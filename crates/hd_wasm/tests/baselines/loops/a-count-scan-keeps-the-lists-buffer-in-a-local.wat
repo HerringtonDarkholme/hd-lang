@@ -27,7 +27,7 @@
     global.set $stack
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -36,8 +36,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub

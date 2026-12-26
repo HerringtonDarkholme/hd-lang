@@ -54,23 +54,6 @@ pub enum DataRank {
     Root,
 }
 
-/// An intrinsic's lowering crosses a runtime boundary instead of being
-/// ordinary local Wasm work. Shared by emission and inline costing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum IntrinsicBoundary {
-    Host,
-    Vm,
-}
-
-#[must_use]
-pub fn intrinsic_boundary(key: &str) -> Option<IntrinsicBoundary> {
-    match key {
-        "string_lower" | "string_upper" | "snapshot_update" => Some(IntrinsicBoundary::Host),
-        "mem_grow" => Some(IntrinsicBoundary::Vm),
-        _ => None,
-    }
-}
-
 /// The entry behavior of the program a module runs
 /// (`crates/hd_wasm/DESIGN.md` §15.4, "Init order").
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -359,6 +342,9 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
+    /// What the calls of a body do ([`BodyCalls`]), asked once per body
+    /// whose units a link makes; the second word: the build names its counts.
+    pub body_calls: &'a (dyn Fn(&Body, bool) -> StageResult<BodyCalls> + Sync),
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
     /// their read modes, `Drop`s and exit sets and decides no count itself
@@ -384,6 +370,24 @@ pub struct Input<'a> {
     /// The stages written in hd ([`ported`], #3384): the emitter, which makes
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
+}
+
+/// What a body's calls do with counts and memory, which their callees'
+/// declarations and summaries say. The emitter decides what each value and
+/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
+/// Each list is in instruction order.
+#[derive(Default)]
+pub struct BodyCalls {
+    /// Each argument a call takes with its count, by the call and the
+    /// argument's position.
+    pub owned: Vec<(u32, u32)>,
+    /// In a build that names its counts: those of them whose thin counts
+    /// stay with the caller, as a function value's may.
+    pub kept: Vec<(u32, u32)>,
+    /// The calls that write no memory their caller can reach, of a body that
+    /// refers to a pointer's target or of a build that names its counts: only
+    /// a short loan and the reason of a copy depend on them.
+    pub quiet: Vec<u32>,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -968,6 +972,7 @@ fn link_hooked(
         runtime: input.runtime,
         features: input.features,
         host_refs: input.host_refs,
+        body_calls: input.body_calls,
         own_cx: input.own_cx,
         mutation_targets: input.mutation_targets,
         coinductive_flags: input.coinductive_flags,

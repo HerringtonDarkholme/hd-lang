@@ -99,7 +99,7 @@ fn bodies(bundle: List[u8], shown: fn(Recorded) -> (usize, string?)) -> string:
     let mut r = reader(bundle)
     for _ in 0..r.count():
         _ := r.str()
-        _ := r.blob()
+        r.skip_blob()
     for _ in 0..r.count():
         body := r.str()
         let (n, text) = shown(

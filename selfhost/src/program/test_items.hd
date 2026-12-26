@@ -1,0 +1,203 @@
+## A driver for unit tests: a program of made-up declarations and summaries,
+## which shares the build's tables and counts what it is asked.
+use pkg.program.asker.Asker
+use pkg.program.build.{Build, new_build}
+use pkg.program.facts.{DECLARED, HAS_BODY}
+use pkg.program.sites.read_callee
+use pkg.tir.body.Callee
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Told,
+    Writer,
+    read_told,
+    reader,
+    table_telling,
+    writer,
+}
+
+## One declaration: an ordinary function of no parameters but what it says.
+pub struct Decl:
+    pub flags: u32 = DECLARED | HAS_BODY
+    ## An intrinsic's name, and the two bytes of its lowering.
+    pub intrinsic: (string, u8, u8)? = .None
+    pub params: List[u32] = []
+    pub result: u32 = u32(VOID)
+    ## Of its own type parameters.
+    pub bounded: List[bool] = []
+    pub lifetimes: List[u32] = []
+
+## What the passes left of an item's one instance.
+pub struct Left:
+    pub settled: bool = true
+    pub loan: u8? = .None
+    pub lent: u64 = 0
+    pub lends: u64 = 0
+    pub relies: u64 = 0
+
+pub struct Items:
+    pool: *mut Pool
+    paths: *mut Paths
+    # What it told and was told, as the build's own copy.
+    told: *mut Told
+    pub decls: Map[u32, Decl] = {}
+    pub left: Map[u32, Left] = {}
+    ## The impl of a trait for every type, and an impl's one method.
+    pub impls: Map[u32, u32] = {}
+    pub methods: Map[u32, u32] = {}
+    ## How often it was asked of each kind, and in all.
+    pub kinds: Map[string, usize] = {}
+    pub asked: usize = 0
+    ## Whether each answer has a note, numbered from 0.
+    pub noted: bool = false
+
+pub fn items() -> *mut Items:
+    box(Items { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) })
+
+## A release build over `program`.
+pub fn build_over(program: *mut Items) -> Build:
+    let mut build = new_build(program, true, false, true)
+    let mut program = program
+    program.pool = build.pool
+    program.paths = build.paths
+    build
+
+impl Items:
+    ## Declares `name`, and gives the item.
+    pub fn declare(&mut self, name: string, decl: Decl) -> u32:
+        def := self.paths.item("app", "main", name)
+        self.decls[def] = decl
+        def
+
+    ## A call of `def` at `args`.
+    pub fn call(&mut self, def: u32, args: List[u32]) -> Callee:
+        .Item(def, if args.is_empty(): EMPTY_LIST else: self.pool.list(&args))
+
+    ## Tables for a job, by what the build was told.
+    pub fn tables(&self) -> TableWriter:
+        table_telling(self.told)
+
+    ## Ends `tables` into `out`.
+    pub fn tell(&self, tables: &TableWriter, out: &mut Writer) -> void:
+        let mut told = self.told
+        tables.tell(&*self.paths, &mut *told, out)
+
+    fn row(&self, tables: &mut TableWriter, t: u32) -> u32:
+        # ruled out: a test's types have a wire form.
+        if t == NONE: NONE else: tables.ty(&*self.pool, &*self.paths, t).unwrap()
+
+    fn no_arguments(&self, tables: &mut TableWriter) -> u32:
+        tables.list(&*self.pool, &*self.paths, EMPTY_LIST).unwrap()
+
+    # Tables, then a record for each item asked about.
+    fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
+        let mut tables = self.tables()
+        let mut w = writer()
+        for _ in 0..r.u32():
+            def := t.def(r.u32()).unwrap()
+            decl := self.decls.get(&def).unwrap()
+            w.u32(decl.flags)
+            match &decl.intrinsic:
+                .Some((name, kind, of)) =>
+                    w.u8(1)
+                    w.str(name)
+                    w.u8(kind)
+                    w.u8(of)
+                .None => w.u8(0)
+            w.u8(0)
+            # Its own type parameters are all in scope.
+            generics := u32(decl.bounded.len())
+            for n in [generics, generics, generics]:
+                w.u32(n)
+            w.u32(tables.def(&*self.paths, def))
+            w.u32(NONE)
+            # An instance's arguments are those parameters.
+            w.u32(generics)
+            w.u32(self.row(&mut tables, decl.result))
+            w.len(decl.params.len())
+            for p in &decl.params:
+                w.u32(self.row(&mut tables, *p))
+            w.u32(NONE)
+            w.len(decl.bounded.len())
+            for on in &decl.bounded:
+                w.u8(if *on: 1 else: 0)
+            w.len(decl.lifetimes.len())
+            for life in &decl.lifetimes:
+                w.u32(*life)
+            w.len(0)
+            w.u8(0)
+        self.tell(&tables, out)
+        out.bytes.append(&mut w.bytes)
+
+impl Asker for Items:
+    fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+        self.asked += 1
+        self.kinds[kind] = self.kinds.get(&kind).copied().unwrap_or(0) + 1
+        let mut pool = self.pool
+        let mut paths = self.paths
+        let mut told = self.told
+        let mut r = reader(request.clone())
+        t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        let mut w = writer()
+        note := if self.noted: u32(self.asked) - 1 else: NONE
+        # Each of several summaries has a note of its own.
+        w.u32(if kind == "own_summaries": NONE else: note)
+        if kind == "item":
+            self.records(&mut r, &t, &mut w)
+            return w.bytes
+        # No parameter has a bound.
+        if kind == "copies":
+            w.u8(2)
+            return w.bytes
+        if kind == "choice":
+            let .Some(made) = self.impls.get(&t.def(r.u32()).unwrap()).copied() else:
+                w.u8(0)
+                return w.bytes
+            w.u8(1)
+            let mut tables = self.tables()
+            row := tables.def(&*self.paths, made)
+            self.tell(&tables, &mut w)
+            w.u32(row)
+            return w.bytes
+        if kind == "call":
+            runs := match read_callee(&mut r, &t):
+                .Some(.TraitMethod(_, _, _, _, _, of)) => self.methods.get(&of).copied()
+                _ => .None
+            let mut tables = self.tables()
+            let rows: (u32, u32)? = runs.map(
+                fn(def: u32): (tables.def(&*self.paths, def), self.no_arguments(&mut tables))
+            )
+            self.tell(&tables, &mut w)
+            w.u32(NONE)
+            match rows:
+                .Some((def, args)) =>
+                    w.u8(1)
+                    w.u32(def)
+                    w.u32(args)
+                .None => w.u8(0)
+            return w.bytes
+        if kind != "own_summaries":
+            return []
+        nodes := [for _ in 0..r.count() => (r.u32(), r.u32())]
+        plain := Left {}
+        for (def, _) in nodes:
+            left := self.left.get(&t.def(def).unwrap()).unwrap_or(&plain)
+            w.u32(note)
+            w.u8(if left.settled: 1 else: 0)
+            match left.loan:
+                .Some(at) =>
+                    w.u8(1)
+                    w.u8(at)
+                .None => w.u8(0)
+            w.u64(left.lent)
+            # No walk recorded what it writes.
+            w.u8(0)
+            # Nor the fields it reaches.
+            w.len(0)
+            if left.settled:
+                w.u64(left.lends)
+                w.u64(left.relies)
+        w.bytes

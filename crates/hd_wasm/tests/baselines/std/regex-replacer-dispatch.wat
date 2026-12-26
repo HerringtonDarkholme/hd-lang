@@ -70,18 +70,20 @@
         i32.const 0
         i32.const 0
         local.set $t1
-        local.tee $t6
-        if
-          i32.const 2
-          local.set $t7
-        else
+        local.set $t6
+        block (result i32)
+          local.get $t6
+          if
+            i32.const 2
+            br 1
+          end
           i32.const 2
           local.get $t2
           i32.load $heap offset=64
           i32.load $heap offset=8
           i32.mul
-          local.set $t7
         end
+        local.set $t7
         local.get $t3
         global.get $heap_floor
         i32.ge_u
@@ -885,18 +887,20 @@
           i32.add
           call $"impl Replacer for string.no_expansion"
           local.set $t1
-          local.tee $t2
-          if
-            i32.const 2
-            local.set $t7
-          else
+          local.set $t2
+          block (result i32)
+            local.get $t2
+            if
+              i32.const 2
+              br 1
+            end
             i32.const 2
             local.get $t3
             i32.load $heap offset=64
             i32.load $heap offset=8
             i32.mul
-            local.set $t7
           end
+          local.set $t7
           local.get $t4
           global.get $heap_floor
           i32.ge_u
@@ -1673,7 +1677,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 11
+    i32.const 10
     i32.const 0
     return_call $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]"
   )
@@ -1705,7 +1709,7 @@
       end
       i32.const 1448 ;; &"whole"
       i32.const 5
-      i32.const 10
+      i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end

@@ -90,12 +90,10 @@
           i32.mul
           i32.add
           local.tee $value
+          local.get $value
           i32.load $heap
           i32.const 1
           i32.add
-          local.set $self'2
-          local.get $value
-          local.get $self'2
           i32.store $heap
     ;; 20 |         for c in 0..4:
           br 1
@@ -107,24 +105,22 @@
       br 0
     end
   )
-  (func $count (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $count (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 33 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 34 |         s += xs[i]
         local.get $value
         local.get $xs
@@ -337,12 +333,10 @@
           i32.mul
           i32.add
           local.tee $value
+          local.get $value
           i32.load $heap
           i32.const 1
           i32.add
-          local.set $self'2
-          local.get $value
-          local.get $self'2
           i32.store $heap
     ;; 24 |         for c in 0..4:
           br 1

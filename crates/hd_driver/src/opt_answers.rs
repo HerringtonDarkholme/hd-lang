@@ -86,6 +86,37 @@ pub(super) fn read_callee(r: &mut Reader<'_>, t: &Tables) -> Option<Callee> {
     })
 }
 
+/// The words [`read_callee`] reads, in `tables`; `None` when a type of it has
+/// no wire form.
+pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Option<Vec<u32>> {
+    Some(match *callee {
+        Callee::Item { def, targs } => vec![0, row_of(tables, def), tables.list(targs).ok()?],
+        Callee::TraitMethod {
+            trait_,
+            method,
+            self_ty,
+            targs,
+            choice: (kind, value),
+        } => {
+            let (kind, value) = match kind {
+                ChoiceKind::Impl => (0, row_of(tables, DefId::from_raw(value))),
+                ChoiceKind::Bound => (1, value),
+                ChoiceKind::TraitValue => (2, row_of(tables, DefId::from_raw(value))),
+                ChoiceKind::Builtin => (3, value),
+            };
+            vec![
+                1,
+                row_of(tables, trait_),
+                row_of(tables, method),
+                tables.ty(self_ty).ok()?,
+                tables.list(targs).ok()?,
+                kind,
+                value,
+            ]
+        }
+    })
+}
+
 impl Env<'_> {
     /// Tables, then item `def`'s row.
     pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
@@ -111,6 +142,26 @@ impl Env<'_> {
         w.tell(tables.finish());
         w.u32(row);
         Some(())
+    }
+
+    /// Whether a trait value's table holds `method` of `trait_`, as code that
+    /// every call of it runs.
+    fn fits_slot(&self, trait_: DefId, method: DefId) -> bool {
+        self.trait_method_dispatches(trait_, method)
+            && (self.sig(method)).is_none_or(|sig| sig.generics.is_empty())
+    }
+
+    /// Whether each type parameter of an item's own has a lifetime that its
+    /// values outlive.
+    fn bounded_by_lifetimes(&self, sig: &hd_iface::FnSig) -> Vec<bool> {
+        let pool = self.run.pool.types();
+        let everywhere = |bound: &Ty| {
+            pool.trait_value(*bound)
+                .is_some_and(|(def, _)| def == self.run.known.static_bound)
+        };
+        (sig.generics.iter())
+            .map(|g| g.outlives != 0 || g.bounds.iter().any(everywhere))
+            .collect()
     }
 
     /// Tables, then an instance's item and arguments.
@@ -259,9 +310,6 @@ impl Env<'_> {
                 let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
                 w.u64(if open { 0 } else { self.declared_lends(node) });
             }
-            "retained" => {
-                w.u32(u32::try_from(self.retained_call_cost(&read_callee(r, t)?)).ok()?);
-            }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;
@@ -270,7 +318,7 @@ impl Env<'_> {
             "member" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
-            _ => self.own_call_answer(kind, r, t, w)?,
+            _ => return None,
         }
         Some(())
     }
@@ -300,8 +348,14 @@ impl Env<'_> {
         let up = self.parent(owner);
         let in_impl = up.is_some_and(|(up, _)| self.impl_head(up).is_some());
         let generated = hd_structure::generated_body(&self.run.names(), def);
-        let trait_method = matches!(data(def), Some(ItemData::Method { owner, .. })
-            if matches!(data(*owner), Some(ItemData::Trait(_))));
+        let trait_method_owner = match data(def) {
+            Some(ItemData::Method { owner, .. })
+                if matches!(data(*owner), Some(ItemData::Trait(_))) =>
+            {
+                Some(*owner)
+            }
+            _ => None,
+        };
         let signature = self.signature(def);
         let of_signature =
             |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
@@ -320,7 +374,7 @@ impl Env<'_> {
             self.derived_method(def),
             self.cold_item(def),
             self.fresh_allocator(def),
-            trait_method,
+            trait_method_owner.is_some(),
             signature.is_some(),
             ProgramEnv::suspends(self, def),
             of_signature(|s| s.2),
@@ -334,9 +388,22 @@ impl Env<'_> {
             hd_mono::layout::LayoutEnv::has_drop(self, def),
             self.run.known.is_fact_lookup(def),
             reads.is_some(),
+            ProgramEnv::has_body(self, def),
+            self.is_derived_newtype_impl(def),
+            trait_method_owner.is_some_and(|owner| self.fits_slot(owner, def)),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);
+            let (kind, of) = match hd_iface::intrinsics::lowering(&name) {
+                None | Some(hd_iface::intrinsics::Lowering::Plain) => (0, 0),
+                Some(hd_iface::intrinsics::Lowering::Body) => (1, 0),
+                Some(hd_iface::intrinsics::Lowering::Host) => (2, 0),
+                Some(hd_iface::intrinsics::Lowering::Raw(mask)) => (3, mask),
+                Some(hd_iface::intrinsics::Lowering::Reference(mask)) => (4, mask),
+                Some(hd_iface::intrinsics::Lowering::View(parameter)) => (5, parameter),
+            };
+            w.u8(kind);
+            w.u8(of);
         }
         w.u8(match self.inline_hint(def) {
             InlineHint::Default => 0,
@@ -370,6 +437,14 @@ impl Env<'_> {
             Some(ty) => tables.ty(ty).ok()?,
             None => NONE,
         });
+        let sig = self.sig(def);
+        let row = match sig {
+            Some(sig) => {
+                let row = self.run.pool.intern_ty(&hd_types::TyData::Row(sig.row));
+                tables.ty(row).ok()?
+            }
+            None => NONE,
+        };
         let mut rows = |types: &mut dyn ExactSizeIterator<Item = Ty>, w: &mut Writer| {
             w.u32(u32::try_from(types.len()).ok()?);
             for ty in types {
@@ -379,6 +454,23 @@ impl Env<'_> {
         };
         let params = signature.map_or_default(|s| s.0);
         rows(&mut params.into_iter(), w)?;
+        w.u32(row);
+        let bounded = sig.map_or_default(|sig| self.bounded_by_lifetimes(sig));
+        w.len_of(&bounded);
+        for on in bounded {
+            w.u8(u8::from(on));
+        }
+        let lifetimes = sig.map_or(&[][..], |sig| &sig.lifetimes);
+        w.len_of(lifetimes);
+        for &lifetime in lifetimes {
+            w.u32(lifetime.into());
+        }
+        rows(
+            &mut hd_types::solver::Declarations::supertraits(self, def)
+                .iter()
+                .copied(),
+            w,
+        )?;
         match data(def) {
             Some(ItemData::Struct(fields, _)) => {
                 w.u8(1);

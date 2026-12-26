@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $item.1 i32) (local $item.2 i32)
     ;; 26 |     row := Row { items: [7] }
     global.get $stack
     global.get $stack_limit
@@ -65,22 +65,20 @@
     i64.const 7
     call $"impl[T] List[T].push[i64]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
-    local.get $t0
-    local.get $block
+    local.set $t1
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     i32.const 56
@@ -111,17 +109,15 @@
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Row]"
     local.set $block
-    local.set $t1
-    local.set $t2
     local.get $t0
     i32.load $heap offset=32
-    local.set $t3
+    local.set $t1
     local.get $t0
     i32.load $heap offset=36
-    local.set $t4
+    local.set $t2
     local.get $t0
     i32.load $heap offset=40
-    local.set $t5
+    local.set $t3
     local.get $t0
     i32.const 56
     i32.add
@@ -130,22 +126,27 @@
     i32.const 0
     i32.const 0
     call $"impl[T] List[T].push[Choice]"
+    local.set $item.2
+    local.set $item.1
     local.get $t0
     i32.const 56
     i32.add
     i32.const 1
-    local.get $t2
-    local.get $t1
+    local.get $item.1
+    local.get $item.2
     local.get $block
     call $"impl[T] List[T].push[Choice]"
     local.get $t0
     i32.const 56
     i32.add
     i32.const 2
+    local.get $t1
+    local.get $t2
     local.get $t3
-    local.get $t4
-    local.get $t5
     call $"impl[T] List[T].push[Choice]"
+    ;; 26 |     row := Row { items: [7] }
+    local.get $t0
+    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     local.get $t0
     i32.load $heap offset=56
     local.get $t0
@@ -154,15 +155,10 @@
     i32.load $heap offset=64
     local.set $block
     local.set $t1
-    local.set $t2
     ;; 26 |     row := Row { items: [7] }
     local.get $t0
     i64.const 0
     i64.store $heap offset=72
-    local.get $t0
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
-    local.get $t2
-    ;; 26 |     row := Row { items: [7] }
     i32.store $heap offset=80
     ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     local.get $t0
@@ -285,14 +281,10 @@
         i32.const 128
         i32.add
         call $"impl[T] Clone for T by Structure.clone[Wrap]"
-        local.set $block
-        local.set $t1
         local.get $t0
         i32.const 128
         i32.add
         call $"release_value[Wrap]"
-        local.get $t1
-        local.get $block
         call $read
         local.get $provider0
         local.get $provider0.vtable
@@ -311,57 +303,34 @@
     i32.add
     global.set $stack
   )
-  (func $read (param $w.item.0 i32) (param $w.item.1 i32) (param $w.item.2 i32) (param $w.item.3 i32) (result i64) (local $t0 i64)
+  (func $read (param $w.item.0 i32) (param $w.item.1 i32) (param $w.item.2 i32) (param $w.item.3 i32) (result i64)
     ;; 20 |     match w.item:
     block
       block
         block
-          block
     ;; 21 |         .Empty => 0
+          block
             block
               block
-                block
-                  local.get $w.item.0
-                  i32.eqz
-                  br_if 3
-                  local.get $w.item.0
-                  i32.const 1
-                  i32.eq
-                  br_if 0
-                  br 1
-                end
-                br 3
+                local.get $w.item.0
+                i32.eqz
+                br_if 3
+                local.get $w.item.0
+                i32.const 1
+                i32.eq
+                br_if 0
+                br 1
               end
               br 3
             end
-    ;; 20 |     match w.item:
-            unreachable
+            br 3
           end
-          br 2
-        end
-    ;; 22 |         .Left(row) => row.items[0]
-        i32.const 0
-        local.get $w.item.3
-        i32.ge_u
-        if
-          i32.const 631 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 650 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $w.item.1
-        i64.load $heap
     ;; 20 |     match w.item:
-        local.get $w.item.1
-        local.get $w.item.2
-        local.get $w.item.3
-        call $rt:release_spilled
+        end
+        i64.const 0
         return
       end
-    ;; 23 |         .Right(row) => -row.items[0]
+    ;; 22 |         .Left(row) => row.items[0]
       i32.const 0
       local.get $w.item.3
       i32.ge_u
@@ -374,18 +343,37 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      i64.const 0
       local.get $w.item.1
       i64.load $heap
-      i64.sub
     ;; 20 |     match w.item:
       local.get $w.item.1
       local.get $w.item.2
       local.get $w.item.3
       call $rt:release_spilled
-      local.set $t0
+      return
     end
-    local.get $t0
+    ;; 23 |         .Right(row) => -row.items[0]
+    i32.const 0
+    local.get $w.item.3
+    i32.ge_u
+    if
+      i32.const 631 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 650 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    i64.const 0
+    local.get $w.item.1
+    i64.load $heap
+    i64.sub
+    ;; 20 |     match w.item:
+    local.get $w.item.1
+    local.get $w.item.2
+    local.get $w.item.3
+    call $rt:release_spilled
   )
   (func $copy (param $w i32) (result i32 i32 i32 i32)
     ;; 17 |     w.clone()

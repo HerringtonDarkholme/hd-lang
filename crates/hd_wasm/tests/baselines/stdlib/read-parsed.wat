@@ -360,11 +360,11 @@
         local.get $t5
         i32.eqz
         br_if 0
+        i32.const 11
         local.get $t6
         i32.const 0
         local.set $t6
         local.set $t3
-        i32.const 11
         local.set $t4
         br 1
       end
@@ -729,12 +729,10 @@
     call $"read_parsed[Leaf, std.encoding.json.JsonReader]"
     local.set $value.0
     local.set $value.1
-    local.set $value.2
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.encoding.json.JsonReader]"
-    local.get $value.2
     local.get $value.1
     local.get $value.0
     local.get $t0

@@ -5,7 +5,7 @@
   (import "fixture" "release_value[std.encoding.serde.EnumTagging?]" (func $"release_value[std.encoding.serde.EnumTagging?]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $unknown (param $unrelated.buffer.ptr i32) (param $unrelated.buffer.capacity i32) (param $unrelated.len i32) (param $value i64) (result i64) (local $t2 i32) (local $alignment i32) (local $t1 i32) (local $t0 i32)
+  (func $unknown (param $unrelated.buffer.ptr i32) (param $unrelated.buffer.capacity i32) (param $unrelated.len i32) (param $value i64) (result i64) (local $t1 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32)
     ;; ...
     ;; 12 |     if facts.find::[EnumTagging]().is_some():
     call $"impl Facts.find[std.encoding.serde.EnumTagging]"
@@ -13,7 +13,6 @@
     local.set $unrelated.buffer.capacity
     local.set $unrelated.len
     local.set $t0
-    local.set $t1
     ;; ...
     if
       local.get $alignment
@@ -29,39 +28,37 @@
     end
     ;; ...
     local.get $t1
-    ;; ...
-    local.get $t2
     local.get $t0
     i32.store $heap offset=36
-    local.get $t2
+    local.get $t1
     local.get $unrelated.len
     i32.store $heap offset=40
-    local.get $t2
+    local.get $t1
     local.get $unrelated.buffer.capacity
     i32.store $heap offset=44
-    local.get $t2
+    local.get $t1
     local.get $unrelated.buffer.ptr
     i32.store $heap offset=48
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=32
     i32.const 3
     i32.ne
     local.set $unrelated.buffer.ptr
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=32
     local.tee $unrelated.buffer.capacity
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=36
     local.set $unrelated.len
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=40
     local.set $alignment
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=44
     local.set $t0
-    local.get $t2
+    local.get $t1
     i32.load $heap offset=48
-    local.set $t1
+    local.set $t2
     i32.const 2
     i32.lt_u
     if
@@ -69,7 +66,7 @@
       local.get $unrelated.len
       local.get $alignment
       local.get $t0
-      local.get $t1
+      local.get $t2
       call $"release_value[std.encoding.serde.EnumTagging?]"
     end
     local.get $unrelated.buffer.ptr

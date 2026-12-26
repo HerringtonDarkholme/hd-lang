@@ -1,16 +1,9 @@
 //! What the driver answers the hd inliner (`selfhost/src/inline`) with, in
-//! the terms both sides share: a declaration's inlining choice, the bound on
-//! what one copy may add, and the callees-first order a release build owns
-//! bodies in ([`bottom_up`]).
+//! the terms both sides share: a declaration's inlining choice, and the bound
+//! on what one copy may add.
 
 use hd_base::{DefId, Hash128, HashMap};
 use hd_tir::ir::Body;
-
-/// The most any site allows a copy to cost, in Wasm instructions: LLVM's
-/// `-locally-hot-callsite-threshold` 525 (`InlineCost.cpp`) at 5 units an
-/// IR instruction, each two Wasm instructions
-/// (`selfhost/src/inline/policy.hd`).
-pub const LOCALLY_HOT_THRESHOLD: usize = 525 * 2 / 5;
 
 /// What one copy may add to its caller's metadata (records, locals,
 /// constants and strings), whatever its price, so that many literal
@@ -79,36 +72,4 @@ pub fn bounded_inline_metadata(body: &Body) -> Option<usize> {
         remaining = next;
     }
     Some(COPY_METADATA_BUDGET - remaining)
-}
-
-/// Visits the call graph from `roots` bottom-up with an iterative Tarjan
-/// walk, so a deep call chain cannot overflow the stack: `scc` gets each
-/// strongly connected component once every component its members call
-/// has had its turn, with whether it is recursive (two members, or one
-/// that calls itself). `done` marks the nodes an earlier walk finished,
-/// which this one skips; `callees` gives a node's edges, once per node.
-pub fn bottom_up<N: Copy + Eq + std::hash::Hash>(
-    roots: &[N],
-    done: &dyn Fn(N) -> bool,
-    callees: &mut dyn FnMut(N) -> Vec<N>,
-    scc: &mut dyn FnMut(&mut Vec<N>, bool),
-) {
-    let mut walk = hd_base::scc::Online::default();
-    for &root in roots {
-        walk.visit(root, |event| {
-            match event {
-                hd_base::scc::Event::Enter(n, out) => {
-                    if done(n) {
-                        return false;
-                    }
-                    out.extend(callees(n));
-                }
-                hd_base::scc::Event::Component(members, recursive) => {
-                    scc(&mut members.to_vec(), recursive);
-                }
-                hd_base::scc::Event::Edge(_, _) | hd_base::scc::Event::Finish(_) => {}
-            }
-            true
-        });
-    }
 }

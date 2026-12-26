@@ -1,0 +1,712 @@
+## How a call passes and keeps its arguments, by its callee's declaration:
+## the one policy of the ownership passes and of emission, as Swift's SIL
+## writes a convention on each operand. What a callee's summary changes of it
+## is the asker's to add (`pkg.program.owning`).
+##
+## Cost: a callee's record once, and one step for each argument asked about.
+## An item's own arguments are read once for all its calls.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.mono.keys.class_ref
+use pkg.mono.program.dispatches_through
+use pkg.mono.subst.{close, substitute_in}
+use pkg.own.cx.Pass
+use pkg.program.build.{Build, Worked, callee_key}
+use pkg.program.effects.{Effects, effects}
+use pkg.program.facts.{DECLARED, HAS_BODY, IN_SLOT, ItemFacts, SUSPENDS, no_intrinsic}
+use pkg.program.test_items.{Decl, build_over, items}
+use pkg.program.types.pass_of
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{CALL, DEFAULT_CALL}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, POISON, Pool, STRING, VOID}
+
+# These intrinsics take over an argument that they receive.
+let OWNING: List[string] = ["string_from_bytes", "thread_spawn"]
+
+# These read or compute from their own arguments' storage and nothing behind
+# it.
+let STORAGE_ONLY: List[string] = [
+    "sqrt",
+    "ptr_offset",
+    "mem_string_bytes",
+    "mem_ref_address",
+    "ptr_size_of",
+    "ptr_align_of",
+    "ptr_needs_drop",
+    "ptr_ref",
+    "ptr_mut",
+    "type_id_of",
+    "bytes_len",
+    "bytes_at",
+    "bytes_index",
+    "bytes_index_pair",
+    "bytes_mismatch",
+    "char_scalar",
+    "char_from_scalar",
+]
+
+## A callee, by its declaration.
+pub struct Called:
+    ## The callee with a bound's call at a closed receiver chosen as
+    ## collection chooses it.
+    pub chosen: Callee
+    ## The instance it runs, where it names one.
+    pub target: (u32, u32)? = .None
+    ## The instance whose summary speaks for it.
+    pub node: (u32, u32)? = .None
+    ## Of a call that makes a suspension: the item, and its parameter types
+    ## at the call's arguments; and whether a trait value's table runs it,
+    ## whose receiver is lent.
+    cold: (u32, List[u32], bool)? = .None
+    ## Whether a call of it may pass the context of a row.
+    pub context: bool = false
+
+# What an item's own signature says of each parameter.
+struct Shape:
+    # Whether nothing keeps an argument past a call: it is a bare type
+    # parameter of the item's own, which no lifetime bounds and which no
+    # other parameter and no result names. Such a value may hold local
+    # references (`ref.generic.outlives.argument`), so the callee can keep it
+    # nowhere (`ref.generic.static.capture`).
+    let_go: List[bool]
+    # The first reference slot of each, and one past the last's.
+    slots: List[usize]
+
+@derive(Clone)
+pub struct Calls:
+    build: Build
+    effects: Effects
+    called: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[*Called]]
+    shapes: *mut Map[u32, *Shape]
+
+pub fn calls(build: &Build, effects: &Effects) -> Calls:
+    Calls { build: build.clone(), effects: effects.clone(), called: box({}), shapes: box({}) }
+
+impl Calls:
+    ## The record of `c`.
+    pub fn of(&self, c: &Callee) -> *Called:
+        self.build.worked(self.called, callee_key(c), fn(): box(self.make(c)))
+
+    ## The instances whose bodies the calls of `b` run, once each in call
+    ## order: every one whose summary the ownership passes over `b` read, so
+    ## the walk has it made before. None at arguments that name a parameter,
+    ## as a generic item's own body has them: no walk reaches those.
+    pub fn runs(&self, b: &Body) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        let mut seen: Set[(u32, u32)] = Set::new()
+        for i in 0..b.len():
+            let node = if b.tags[i] == CALL:
+                match b.callee(i):
+                    .Some(c) => self.of(&c).node
+                    .None => .None
+            else if b.tags[i] == DEFAULT_CALL:
+                # A default argument's record starts with its function and the
+                # call's type arguments.
+                r := b.record(b.a[i])
+                match (r.first(), r.get(1)):
+                    (.Some(def), .Some(args)) => self.effects.instance(&.Item(def, args))
+                    _ => .None
+            else:
+                .None
+            let .Some((def, args)) = node else:
+                continue
+            if !seen.insert((def, args)) || self.effects.open(args):
+                continue
+            if self.build.item(def).intrinsic.is_none() && self.effects.runs_body(def, args):
+                out.push((def, args))
+        out
+
+    fn make(&self, c: &Callee) -> Called:
+        chosen := self.chosen(c)
+        let target: (u32, u32)? = match &chosen:
+            .Item(def, args) => .Some((def, args))
+            .TraitMethod(_, _, _, _, _, _) => self.build.call(&chosen).target
+        node := self.effects.instance(&chosen)
+        cold := self.cold_signature(c, &chosen, target)
+        context := self.takes_context(&chosen, target)
+        Called { chosen, target, node, cold, context }
+
+    # `c` with a bound's call at a closed receiver chosen: a trait value
+    # dispatches through its table, and any other receiver runs its impl. A
+    # derived newtype impl forwards to its base's, which runs.
+    fn chosen(&self, c: &Callee) -> Callee:
+        let .TraitMethod(trait_, method, self_ty, args, choice, value) = c else:
+            return c.clone()
+        build := &self.build
+        let kind = choice
+        let of = value
+        let on = self_ty
+        if kind == CHOICE_BOUND:
+            if build.through_table(on, trait_):
+                kind = CHOICE_TRAIT_VALUE
+                of = 0
+            else:
+                match build.choice(trait_, on, args):
+                    .Some(.Impl(def)) =>
+                        kind = CHOICE_IMPL
+                        of = def
+                    _ => pass
+        while kind == CHOICE_IMPL && build.item(of).newtype_impl():
+            base := build.types().strip(on)
+            if base == on:
+                break
+            match build.choice(trait_, base, args):
+                .Some(.Impl(def)) =>
+                    on = base
+                    of = def
+                _ => break
+        .TraitMethod(trait_, method, on, args, kind, of)
+
+    # The parameter `k` of `item`, one of `n`, as the backend reads it: past
+    # the written ones, the call's own place.
+    fn param(&self, item: &ItemFacts, k: usize) -> u32:
+        let mut pool = self.build.pool
+        match item.params.get(k):
+            .Some(t) => pool.erase_fn_deps(t)
+            .None => u32(STRING)
+
+    fn at(&self, item: &ItemFacts, args: u32, t: u32) -> u32:
+        let mut pool = self.build.pool
+        own := substitute_in(&mut *pool, &item.scope, args, t)
+        close(pool, box(self.build.clone()), own)
+
+    # The list of `first` and then `args`.
+    fn with_self(&self, first: u32, args: u32) -> u32:
+        let mut pool = self.build.pool
+        let mut all = [first]
+        all.extend(pool.list_items(args))
+        pool.list(&all)
+
+    fn cold_signature(
+        &self,
+        c: &Callee,
+        chosen: &Callee,
+        target: (u32, u32)?,
+    ) -> (u32, List[u32], bool)?:
+        declared := self.build.item(item_of(c))
+        if declared.arity().is_none() || !declared.suspends():
+            return .None
+        let (def, args, dynamic) = match chosen:
+            .TraitMethod(_, method, on, args, choice, _) if choice == CHOICE_TRAIT_VALUE =>
+                (method, self.with_self(on, args), true)
+            _ =>
+                let (def, args) = target?
+                (def, args, false)
+        item := self.build.item(def)
+        if item.arity().is_none() || !item.suspends():
+            return .None
+        params := [for k in 0..item.params.len() => self.at(&*item, args, self.param(&*item, k))]
+        .Some((def, params, dynamic))
+
+    # Whether a call of `chosen` passes a row's context: a parameter in scope
+    # is a row, and the call's argument for it is not known to be empty. A
+    # table's method, or one that stays open, has its own row at the trait's
+    # arguments.
+    fn takes_context(&self, chosen: &Callee, target: (u32, u32)?) -> bool:
+        build := &self.build
+        pool := build.pool
+        match target:
+            .Some((def, args)) =>
+                item := build.item(def)
+                if item.intrinsic.is_some():
+                    return false
+                for k in 0..item.rows.len():
+                    if (
+                        item.rows[k]
+                        && (k >= pool.list_len(args) || self.asks(pool.list_at(args, k)))
+                    ):
+                        return true
+                return false
+            .None => pass
+        let .TraitMethod(_, method, _, args, _, _) = chosen else:
+            return false
+        item := build.item(method)
+        if item.intrinsic.is_some():
+            return false
+        if item.arity().is_none() || item.row == NONE:
+            return item.needs_row()
+        let mut pool = pool
+        all := self.with_self(class_ref(&mut *pool), args)
+        self.asks(self.at(&*item, all, item.row)) || item.row_params()
+
+    # Whether row `t` asks for anything, or may in an instance.
+    fn asks(&self, t: u32) -> bool:
+        match self.build.pool.get(t):
+            .Row(r) =>
+                row := self.build.pool.row_data(r)
+                !row.keys.is_empty() || !row.params.is_empty()
+            _ => true
+
+    # Of a call that makes a suspension, the item and the type of its
+    # parameter `k` of `n`; `.None` for a receiver that a table lends.
+    fn cold(&self, called: &Called, k: usize, n: usize) -> (u32, u32)?:
+        let (def, params, dynamic) = called.cold.clone()?
+        if params.len() != n || dynamic && k == 0:
+            return .None
+        .Some((def, params.get(k)?))
+
+    ## Whether the entry that a cold call of `def` starts owns a parameter of
+    ## type `t`: one it owns, but a value with a `Drop`, which its frame
+    ## takes over.
+    pub fn transfers(&self, def: u32, t: u32) -> bool:
+        item := self.build.item(def)
+        if t == POISON || !item.suspends() || item.intrinsic.is_some():
+            return false
+        let mut types = self.build.types()
+        types.mode(t) == .Owned && !types.holds_drop(t)
+
+    ## Whether argument `k` of `n` of a call moves into a suspension's frame.
+    pub fn cold_transfers(&self, c: &Callee, k: usize, n: usize) -> bool:
+        match self.cold(&*self.of(c), k, n):
+            .Some((def, t)) => self.transfers(def, t)
+            .None => false
+
+    ## How a call that makes a suspension passes argument `k` of `n`; `.None`
+    ## for another call. No summary changes it.
+    pub fn cold_passes(&self, c: &Callee, k: usize, n: usize) -> Pass?:
+        let (def, t) = self.cold(&*self.of(c), k, n)?
+        let mut types = self.build.types()
+        moves := self.transfers(def, t) || types.cold_moves(t)
+        .Some(if moves: pass_of(types.mode(t)) else: .Lent)
+
+    ## How any other call passes argument `k` of `n`, where no summary lends
+    ## it.
+    pub fn passes(&self, c: &Callee, k: usize, n: usize) -> Pass:
+        called := self.of(c)
+        if self.slot_lends(&called.chosen, k, n):
+            return .Lent
+        def := item_of(&called.chosen)
+        if self.declared(def, &*self.build.item(def), k, n) == .Lent:
+            return .Lent
+        # The instance's own type decides, where it is known: `id(&u.name)`
+        # borrows.
+        match called.target:
+            .Some((def, args)) => self.at_instance(def, args, k, n).unwrap_or(.Owned)
+            .None => .Owned
+
+    # Whether a call through a trait value lends argument `k` to its slot:
+    # the receiver, whose count its concrete target takes, and any argument
+    # but one whose type is open in the slot or that holds a `Drop` value,
+    # which moves.
+    fn slot_lends(&self, chosen: &Callee, k: usize, n: usize) -> bool:
+        let .TraitMethod(_, method, self_ty, args, choice, _) = chosen else:
+            return false
+        if choice != CHOICE_TRAIT_VALUE:
+            return false
+        build := &self.build
+        item := build.item(method)
+        if item.intrinsic.is_some() || item.arity().is_none() || item.params.len() != n:
+            return false
+        if k == 0:
+            return true
+        if item.suspends():
+            return false
+        on := match build.pool.get(self_ty):
+            .Ref(inner, _, _) => inner
+            _ => self_ty
+        t := self.at(&*item, self.with_self(on, args), self.param(&*item, k))
+        let mut types = build.types()
+        t != POISON && !types.open(t) && !types.holds_drop(t)
+
+    # Parameter `k` of `def` called with `n` arguments, from its declaration
+    # alone. An item with no signature, as a module's init, is never called.
+    # A cold call transfers a `Drop` value, and what the entry owns. An
+    # intrinsic that the backend lowers in place counts what it keeps itself;
+    # one whose code the compiler supplies as a body is called as that body.
+    fn declared(&self, def: u32, item: &ItemFacts, k: usize, n: usize) -> Pass:
+        if item.arity() != .Some(n):
+            return .Lent
+        let mut types = self.build.types()
+        t := self.param(item, k)
+        if item.suspends() && !types.cold_moves(t) && !self.transfers(def, t):
+            return .Lent
+        match &item.intrinsic:
+            # A host operation's leaf frame keeps its arguments until its
+            # first poll reads them, so it takes a `Drop` value, which has no
+            # count to retain, and retains the rest.
+            .Some(_) if item.lowering == .Host =>
+                return if types.cold_moves(t): pass_of(types.mode(t)) else: .Lent
+            .Some(key) if item.lowering != .Body && !OWNING.contains(&key) => return .Lent
+            _ => pass
+        # Unsubstituted: the passes read no other body's generics here.
+        pass_of(types.mode(t))
+
+    # Parameter `k` of instance `(def, args)`; `.None` while it stays open,
+    # for a suspending callee, whose frame keeps its arguments, and for an
+    # intrinsic.
+    fn at_instance(&self, def: u32, args: u32, k: usize, n: usize) -> Pass?:
+        item := self.build.item(def)
+        if item.intrinsic.is_some() || item.suspends() || item.arity() != .Some(n):
+            return .None
+        t := self.at(&*item, args, self.param(&*item, k))
+        let mut types = self.build.types()
+        if t == POISON || types.open(t): .None else: .Some(pass_of(types.mode(t)))
+
+    ## Whether an ordinary call's parameter `k` of `n` may receive an owned
+    ## count.
+    pub fn may_own(&self, c: &Callee, k: usize, n: usize) -> bool:
+        let .Some((def, args)) = self.of(c).target else:
+            return false
+        item := self.build.item(def)
+        if item.suspends() || !item.has_body() || item.arity() != .Some(n) || k >= n:
+            return false
+        if item.intrinsic.is_some() && item.lowering != .Body:
+            return false
+        t := self.at(&*item, args, self.param(&*item, k))
+        t != POISON && self.build.types().mode(t) == .Owned
+
+    ## Whether argument `k` leaves a call with nothing keeping it.
+    pub fn lets_go(&self, c: &Callee, k: usize) -> bool:
+        let .Item(def, _) = c else:
+            return false
+        item := self.build.item(def)
+        if item.intrinsic.is_some() || item.suspends() || item.arity().is_none():
+            return false
+        self.shape(def, &*item).let_go.get(k).unwrap_or(false)
+
+    ## Whether a call may store what argument `from` refers to through
+    ## argument `into`: a place that a `&mut` parameter refers to holds a
+    ## reference of a lifetime that both name.
+    pub fn stores(&self, c: &Callee, into: usize, from: usize) -> bool:
+        let .Item(def, _) = c else:
+            return true
+        item := self.build.item(def)
+        if item.arity().is_none() || item.suspends() || item.intrinsic.is_some():
+            return true
+        let (.Some(dest), .Some(source)) = (item.params.get(into), item.params.get(from)) else:
+            return true
+        pool := &*self.build.pool
+        # A generic slot and a hidden capture have lifetimes that no written
+        # slot shows.
+        for t in [dest, source]:
+            if pool.has_param(t) || pool.has_fn(t) || pool.has_opaque(t) || pool.has_assoc(t):
+                return true
+        match pool.get(dest):
+            .Ref(_, true, false) => pass
+            _ => return true
+        shape := self.shape(def, &*item)
+        let mut given: Set[u32] = Set::new()
+        for s in shape.slots[from]..shape.slots[from + 1]:
+            match item.lifetimes.get(s):
+                .Some(life) if life != 0 => _ := given.insert(life)
+                _ => pass
+        # The outer reference lends the destination's own storage; only its
+        # referent's slots can keep another argument. An elided slot, 0, is a
+        # lifetime of its own (`ref.dep.slot`).
+        for s in shape.slots[into] + 1..shape.slots[into + 1]:
+            match item.lifetimes.get(s):
+                .Some(life) if given.contains(&life) => return true
+                _ => pass
+        false
+
+    fn shape(&self, def: u32, item: &ItemFacts) -> *Shape:
+        match self.shapes.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        made := box(shape_of(&*self.build.pool, def, item))
+        # It reads the item's record alone, which its callers note.
+        let mut shapes = self.shapes
+        shapes[def] = made
+        made
+
+    ## Whether argument `receiver` of a call may read a table's word: it is a
+    ## reference to a value that dispatches, through a method that a table
+    ## holds.
+    pub fn loads_receiver(&self, c: &Callee, receiver: u32) -> bool:
+        let .TraitMethod(trait_, method, self_ty, _, _, _) = c else:
+            return false
+        build := &self.build
+        let .Ref(inner, _, _) = build.pool.get(receiver) else:
+            return false
+        let mut types = build.types()
+        let nested = false
+        match build.pool.get(inner):
+            .Ref(_, _, _) => nested = true
+            _ => pass
+        if !nested && !types.open(inner):
+            return false
+        value := match build.pool.get(self_ty):
+            .Ref(to, _, _) => to
+            _ => self_ty
+        item := build.item(method)
+        (build.through_table(self_ty, trait_) || types.open(value)) && item.in_slot()
+
+    fn intrinsic(&self, c: &Callee) -> *ItemFacts:
+        match c:
+            .Item(def, _) => self.build.item(def)
+            _ => box(no_intrinsic())
+
+    ## The argument whose storage the result is a view of.
+    pub fn view(&self, c: &Callee) -> u32?:
+        match self.intrinsic(c).lowering:
+            .View(k) => .Some(k)
+            _ => .None
+
+    ## Whether the reference result is a plain address.
+    pub fn plain_result(&self, c: &Callee) -> bool:
+        match self.intrinsic(c).lowering:
+            .Reference(_) => true
+            _ => false
+
+    ## The arguments, by bit, that hold a raw address the call uses.
+    pub fn raw_addresses(&self, c: &Callee) -> u32:
+        match self.intrinsic(c).lowering:
+            .Raw(mask) => mask
+            .Reference(mask) => mask
+            _ => 0
+
+    pub fn storage_only(&self, c: &Callee) -> bool:
+        match &self.intrinsic(c).intrinsic:
+            .Some(key) => STORAGE_ONLY.contains(&key)
+            .None => false
+
+    ## Whether `c` is the intrinsic `key`.
+    pub fn is_named(&self, c: &Callee, key: string) -> bool:
+        match &self.intrinsic(c).intrinsic:
+            .Some(name) => name == key
+            .None => false
+
+## The declaration a call names.
+pub fn item_of(c: &Callee) -> u32:
+    match c:
+        .Item(def, _) => def
+        .TraitMethod(_, method, _, _, _, _) => method
+
+# Cost: one step for each part of the signature's types.
+fn shape_of(pool: &Pool, def: u32, item: &ItemFacts) -> Shape:
+    # How many parameters and results name each type parameter of `def`.
+    let mut names: List[usize] = List::filled(item.bounded.len(), 0)
+    let mut all = item.params.clone()
+    all.push(item.result)
+    let mut slots = [0usize]
+    for t in &all:
+        let mut seen: Set[u32] = Set::new()
+        let mut stack = [*t]
+        while true:
+            let .Some(u) = stack.pop() else:
+                break
+            if u == NONE || !pool.has_param(u) || !seen.insert(u):
+                continue
+            match pool.get(u):
+                .Param(owner, k) =>
+                    if owner == def && usize(k) < names.len():
+                        names[usize(k)] += 1
+                _ => pool.children(u, &mut stack)
+        slots.push(slots[slots.len() - 1] + (if *t == NONE: 0 else: pool.ref_slots(*t)))
+    let_go := [for t in &item.params => match pool.get(*t):
+        .Param(owner, k) if owner == def =>
+            !item.bounded.get(usize(k)).unwrap_or(true) && names[usize(k)] == 1
+        _ => false]
+    Shape { let_go, slots }
+
+tests:
+    it("the declared type and the instance decide how an argument passes"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        text := u32(STRING)
+        near := pool.reference(text, false, false)
+        f := program.declare("f", Decl { params: [u32(I32), text, near] })
+        g := program.declare("g", Decl { bounded: [false] })
+        hole := pool.generic_param(g, 0, false)
+        _ := program.declare("g", Decl { bounded: [false], params: [hole] })
+        cx := calls(&build, &effects(build.clone()))
+        plain := program.call(f, [])
+        assert_equal([for k in 0..3 => cx.passes(&plain, k, 3) == .Owned], [false, true, false])
+        assert(!cx.may_own(&plain, 0, 3) && cx.may_own(&plain, 1, 3))
+        # A call of another arity spreads a tuple, whose packet counts.
+        assert(cx.passes(&plain, 1, 2) == .Lent && !cx.may_own(&plain, 1, 2))
+        for (at, moves) in [(text, true), (u32(I32), false), (near, false), (hole, true)]:
+            assert_equal(cx.passes(&program.call(g, [at]), 0, 1) == .Owned, moves)
+        assert_equal(build.take_declined(), "")
+
+    it("an intrinsic lends but where it takes over, runs a body or moves a frame"):
+        let mut program = items()
+        build := build_over(program)
+        cx := calls(&build, &effects(build.clone()))
+        made := fn(name: string, kind: u8, of: u8) -> Callee:
+            def := program.declare(
+                name,
+                Decl { intrinsic: .Some((name, kind, of)), params: [u32(STRING)] },
+            )
+            program.call(def, [])
+        plain := made("bytes_at", 0, 0)
+        assert(cx.passes(&plain, 0, 1) == .Lent && cx.storage_only(&plain))
+        assert(cx.is_named(&plain, "bytes_at") && !cx.may_own(&plain, 0, 1))
+        assert(cx.passes(&made("string_from_bytes", 0, 0), 0, 1) == .Owned)
+        body := made("wire_put", 1, 0)
+        assert(cx.passes(&body, 0, 1) == .Owned && cx.may_own(&body, 0, 1))
+        assert(cx.passes(&made("host", 2, 0), 0, 1) == .Lent)
+        raw := made("load_u32", 3, 5)
+        assert(cx.raw_addresses(&raw) == 5 && !cx.plain_result(&raw))
+        refer := made("ptr_ref", 4, 1)
+        assert(cx.raw_addresses(&refer) == 1 && cx.plain_result(&refer))
+        assert_equal(cx.view(&made("bytes_slice", 5, 2)), .Some(2))
+        assert_equal(cx.view(&plain), .None)
+
+    it("only a bare type parameter that nothing else names leaves a call"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        cx := calls(&build, &effects(build.clone()))
+        nothing := u32(VOID)
+        plain := DECLARED | HAS_BODY
+        # What the parameters and the result are, by the places of an item's
+        # first parameter, its second, and a pair that holds the first.
+        let cases: List[(List[usize], usize?, bool, u32, bool)] = [
+            ([0], .None, false, plain, true),
+            ([0], .None, true, plain, false),
+            ([0], .Some(2), false, plain, false),
+            ([0, 2], .None, false, plain, false),
+            ([0, 1], .Some(1), false, plain, true),
+            ([2], .None, false, plain, false),
+            ([0], .None, false, plain | SUSPENDS, false),
+        ]
+        let n = 0
+        for (params, result, bound, flags, goes) in &cases:
+            n += 1
+            f := program.declare("f$n", Decl {})
+            hole := pool.generic_param(f, 0, false)
+            held := pool.product(pool.list(&[u32(I32), hole]), NONE)
+            types := [hole, pool.generic_param(f, 1, false), held]
+            _ := program.declare(
+                "f$n",
+                Decl {
+                    flags,
+                    params: [for k in params => types[*k]],
+                    result: result.map(fn(k: usize) -> u32: types[k]).unwrap_or(nothing),
+                    bounded: [bound, false],
+                }
+            )
+            assert_equal(cx.lets_go(&program.call(f, [nothing, nothing]), 0), goes)
+
+    it("a mutable reference stores what shares a lifetime with its target"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        near := pool.reference(u32(STRING), false, false)
+        into := pool.reference(near, true, false)
+        cx := calls(&build, &effects(build.clone()))
+        let n = 0
+        for (lifetimes, stores) in [
+            ([1u32, 2, 2], true),
+            ([1, 2, 3], false),
+            # The outer reference lends the place itself.
+            ([2, 1, 2], false),
+            ([0, 0, 0], false),
+        ]:
+            n += 1
+            f := program.declare("f$n", Decl { params: [into, near], lifetimes })
+            c := program.call(f, [])
+            assert_equal(cx.stores(&c, 0, 1), stores)
+            # A shared reference stores nothing that a rule shows.
+            assert(cx.stores(&c, 1, 0))
+
+    it("a thin reference to a trait value loads its table for a slot's method"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        trait_ := program.declare("T", Decl {})
+        held := program.declare("m", Decl { flags: DECLARED | IN_SLOT })
+        apart := program.declare("n", Decl {})
+        value := pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
+        fat := pool.reference(value, false, false)
+        thin := pool.reference(fat, false, false)
+        cx := calls(&build, &effects(build.clone()))
+        on := fn(method: u32, self_ty: u32) -> Callee:
+            .TraitMethod(trait_, method, self_ty, EMPTY_LIST, CHOICE_TRAIT_VALUE, 0)
+        assert(cx.loads_receiver(&on(held, value), thin))
+        assert(!cx.loads_receiver(&on(held, value), fat))
+        assert(!cx.loads_receiver(&on(apart, value), thin))
+        assert(!cx.loads_receiver(&on(held, u32(I32)), thin))
+        assert_equal(build.take_declined(), "")
+
+    it("a suspension's frame takes the counts it owns"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        near := pool.reference(u32(STRING), false, false)
+        f := program.declare(
+            "f",
+            Decl { flags: DECLARED | HAS_BODY | SUSPENDS, params: [u32(STRING), u32(I32), near] },
+        )
+        c := program.call(f, [])
+        cx := calls(&build, &effects(build.clone()))
+        let passes: List[Pass?] = [for k in 0..3 => cx.cold_passes(&c, k, 3)]
+        assert(passes == [.Some(.Owned), .Some(.Lent), .Some(.Lent)])
+        assert(cx.cold_transfers(&c, 0, 3) && !cx.cold_transfers(&c, 1, 3))
+        assert(cx.cold_passes(&c, 0, 2) == .None && !cx.may_own(&c, 0, 3))
+
+    it("asks once about a callee however many arguments its calls pass"):
+        let mut asked: List[usize] = []
+        for n in [8usize, 32]:
+            let mut program = items()
+            build := build_over(program)
+            let mut pool = build.pool
+            near := pool.reference(u32(STRING), false, false)
+            let mut params = List::filled(n, near)
+            params.push(pool.reference(near, true, false))
+            lifetimes := [for k in 0..n + 2 => u32(k) + 1]
+            c := program.call(program.declare("f", Decl { params, lifetimes }), [])
+            cx := calls(&build, &effects(build.clone()))
+            for k in 0..n:
+                assert(cx.passes(&c, k, n + 1) == .Lent && !cx.stores(&c, n, k))
+            asked.push(program.asked)
+        assert_equal(asked, [1, 1])
+
+    it("names each instance whose summary a body's passes read, once"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        f := program.declare("f", Decl {})
+        g := program.declare("g", Decl { bounded: [false] })
+        hole := pool.generic_param(g, 0, false)
+        key := program.declare("k", Decl { intrinsic: .Some(("bytes_at", 0, 0)) })
+        bare := program.declare("bare", Decl { flags: DECLARED })
+        trait_ := program.declare("T", Decl {})
+        made := program.declare("I", Decl { flags: 0 })
+        runs := program.declare("m", Decl {})
+        program.impls[trait_] = made
+        program.methods[made] = runs
+        bound := Callee.TraitMethod(trait_, bare, u32(I32), EMPTY_LIST, CHOICE_BOUND, 0)
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        let last: u32 = 0
+        for c in [
+            program.call(f, []),
+            program.call(key, []),
+            program.call(g, [hole]),
+            program.call(bare, []),
+            # Its passes read the summary of the impl that is chosen for it.
+            bound,
+            program.call(f, []),
+            program.call(g, [u32(I32)]),
+        ]:
+            last = b.call(&c, &[], &.None, VOID, 0)
+        end := b.close_block(root, last, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        found := calls(&build, &effects(build.clone())).runs(&body)
+        one := pool.list(&[u32(I32)])
+        assert_equal(found, [(f, EMPTY_LIST), (runs, EMPTY_LIST), (g, one)])
+        assert_equal(build.take_declined(), "")
+
+    it("notes what it read of a callee for every job that asks about it"):
+        let mut program = items()
+        program.noted = true
+        build := build_over(program)
+        near := u32(STRING)
+        cx := calls(&build, &effects(build.clone()))
+        # Answers of no concern here move the notes away from the frames.
+        for k in 0..5:
+            _ := build.item(program.declare("other$k", Decl {}))
+        _ := build.take_notes()
+        c := program.call(program.declare("f", Decl { params: [near] }), [])
+        assert(cx.passes(&c, 0, 1) == .Owned)
+        first := build.take_notes()
+        assert(!first.is_empty() && first.all(fn(n: &u32): *n >= 5))
+        assert(cx.passes(&c, 0, 1) == .Owned)
+        assert_equal(build.take_notes(), first)
+        _ := cx.of(&c)
+        assert(!build.take_notes().is_empty())

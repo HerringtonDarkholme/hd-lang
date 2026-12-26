@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t0 i32)
     ;; 6 |     let count: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -25,21 +25,18 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
+    local.get $text.0
+    local.get $text.1
     i32.const 517 ;; &" "
     i32.load8_u $heap
-    local.tee $t1
-    local.get $t1
+    local.tee $text.0
+    local.get $text.0
     i64.extend_i32_u
     i64.const 4294967295
     i64.and
     i32.wrap_i64
-    local.set $t1
-    local.set $t2
-    local.get $text.0
-    local.get $text.1
-    local.get $t2
-    local.get $t1
     i32.const 0
     i64.const 0
     i32.const 0
@@ -50,15 +47,10 @@
     call $"impl[T] FromIterator[T] for List[T].from_iter[string, std.text.Split]"
     local.set $text.0
     local.set $text.1
-    local.set $t1
     ;; 6 |     let count: usize = 0
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    ;; 7 |     for word in text.split(" ").collect::[List[string]]():
-    local.get $t1
-    ;; 6 |     let count: usize = 0
     i32.store $heap offset=8
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
     local.get $t0

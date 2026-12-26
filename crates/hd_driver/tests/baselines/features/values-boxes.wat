@@ -30,7 +30,6 @@
     local.get $s.1
     ;; 16 |     copy := box(p)
     i32.store $heap offset=4
-    local.get $t0
     ;; 15 |     let mut p = Point { name: s }
     local.get $s.0
     ;; 17 |     p.name = t
@@ -40,14 +39,11 @@
       local.get $s.0
       call $rt:release_ref
     end
-    ;; 18 |     copy.name.len() + p.name.len()
-    i32.load $heap
     ;; 16 |     copy := box(p)
     local.get $t0
     ;; 18 |     copy.name.len() + p.name.len()
     i32.load $heap offset=4
     local.set $s.0
-    drop
     ;; 16 |     copy := box(p)
     local.get $t0
     ;; 18 |     copy.name.len() + p.name.len()
@@ -116,7 +112,6 @@
         call $retain_known
       end
     end
-    local.get $s.0
     ;; 27 |     b.name = t
     local.get $t0
     i32.load $heap
@@ -145,11 +140,9 @@
       end
     end
     ;; 28 |     h.point.name.len()
-    i32.load $heap
     local.get $s.0
     i32.load $heap offset=4
     local.set $s.1
-    drop
     ;; 25 |     b := box(Point { name: s })
     local.get $s.0
     if

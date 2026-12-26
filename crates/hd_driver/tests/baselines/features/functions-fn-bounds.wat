@@ -13,10 +13,8 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    i32.load $heap
-    local.set $x.0
     local.get $env
-    local.get $x.0
+    i32.load $heap
     local.get $x.1
     i32.add
     i32.store $heap

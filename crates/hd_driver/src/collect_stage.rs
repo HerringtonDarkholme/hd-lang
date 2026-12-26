@@ -28,7 +28,7 @@ use hd_types::{Ty, TyData, TyList};
 
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
-use super::own::Settling;
+use super::own::{Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
@@ -365,8 +365,12 @@ impl Env<'_> {
                 Some(())
             }
             "c_settling" => {
-                let (item, args) = (t.def(r.u32())?, t.list(r.u32())?);
+                // The body's own instance, then those its calls run.
+                let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
+                let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
+                let (&(item, args), callees) = nodes.split_first()?;
                 let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                self.own_callees(callees);
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
                     lent: declared && self.return_loan_layout(item, args).is_some(),

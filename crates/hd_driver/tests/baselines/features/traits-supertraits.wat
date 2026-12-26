@@ -24,7 +24,7 @@
     end
     local.get $a.0
   )
-  (func $use_pup (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $use_pup (param $d.name.1 i32) (param $d.name.0 i32) (result i32) (local $t0 i32)
     ;; 35 |     widen(&p) + loud(p)
     global.get $stack
     global.get $stack_limit
@@ -44,10 +44,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $d.name.1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $d.name.0
     i32.store $heap offset=12
     local.get $t0
     i32.const 8
@@ -64,17 +64,18 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
+    local.set $d.name.1
+    local.set $d.name.0
+    local.get $d.name.1
     i32.const 4
     i32.add
-    local.set $t1
-    local.tee $t2
+    local.get $d.name.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $d.name.0
       call $rt:release_ref
     end
-    local.get $t1
     i32.add
     local.get $t0
     i32.const 16

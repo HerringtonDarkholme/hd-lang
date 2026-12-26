@@ -283,7 +283,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0
@@ -339,7 +339,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $remaining i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
     i64.const 0

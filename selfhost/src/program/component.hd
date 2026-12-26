@@ -1,0 +1,463 @@
+## The ownership passes over the bodies of one component of the program's
+## calls: a function alone, or functions that call each other
+## (`crates/hd_driver/src/own.rs` finds the components, callees first).
+##
+## What a caller passes with no count, its callee's summary decides, and in a
+## component each is the other's callee. So the borrows are Lean 4's
+## inference: each member starts lending every value parameter that may hold
+## a count, the passes run with that assumed, and a parameter that a member
+## keeps is dropped, until none keeps one it lends. Dropping one only makes
+## calls pass owned, which keeps more, so the bits only fall and end at the
+## greatest fixed point, whatever the order.
+##
+## Cost: the passes once over each body, and once more over a body for each
+## parameter that a member it calls stops lending. What the last of these
+## made is the member's own result, not made again.
+use std.cmp.min
+
+use pkg.mono.exclusive.forwarded_local
+use pkg.opt.builds.verifies
+use pkg.opt.lowering.{finding, lowering}
+use pkg.opt.simd_legalize.Refused
+use pkg.opt.stage.after_own
+use pkg.opt.steps.{Gates, VERIFY_OWNED}
+use pkg.own.cx.{OwnCx, Pass}
+use pkg.own.elaborate.elaborate
+use pkg.own.promote.returned_param
+use pkg.own.return_loan.prepare
+use pkg.own.run.{Owned, run as own_body}
+use pkg.program.build.Build
+use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_member}
+use pkg.program.passes.Copies
+use pkg.tir.body.{Body, Callee, KIND_DERIVE_INSTANCE, KIND_FN, S_EXCLUSIVE, is_const, word}
+use pkg.tir.facts.params
+use pkg.tir.owned.verify.verify_owned
+use pkg.tir.root.root_across
+use pkg.tir.tag.CALL
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+use pkg.types.wire.Reader
+
+# Whether a body becomes an instance body before it is owned: never, as a
+# generic item's own; always; or if it is a facts body whose types name no
+# parameter, which collection reaches as its one instance.
+let MARKED: u8 = 1
+let MARKED_CLOSED: u8 = 2
+
+# A summary has a bit for each of this many parameters; it keeps every later
+# one.
+let MASKED: usize = 64
+let ALL: u64 = 0xffff_ffff_ffff_ffff
+
+## What the driver decided of a body before its ownership passes: whether it
+## is an instance body (`MARKED` and the one after it), and whether its
+## result is borrowed.
+pub struct Settling:
+    instance: u8
+    lent: bool
+    # Whether the walk before found that it writes nothing a caller reaches,
+    # which the passes must keep so.
+    silent: bool
+
+## What an ownership job says of a body, a byte each.
+pub fn owned_job(r: &mut Reader) -> (Job, Settling):
+    summarizes := r.u8() != 0
+    checked := r.u8() != 0
+    entry := r.u8() != 0
+    instance := r.u8()
+    lent := r.u8() != 0
+    settling := Settling { instance, lent, silent: r.u8() != 0 }
+    (Job { summarizes, checked, entry }, settling)
+
+## A body to own: the instance `node`.
+pub struct Input:
+    pub job: Job
+    pub how: Settling
+    ## Whether callers read what the passes tell of it. No call names a body
+    ## that collection makes.
+    pub told: bool
+    ## Whether emitted glue calls it with owned arguments, so it lends none.
+    pub glue: bool
+    pub node: (u32, u32)
+    pub body: Body
+
+## What the passes made of a body.
+pub struct Output:
+    pub body: Body
+    pub owned: Owned
+    ## The parameter every result is, or `NONE`.
+    pub returns: u32
+    ## Why it does not lower, `what` empty where it does.
+    pub stopped: Refused
+    ## The value parameters its callers pass with no count, a bit each.
+    pub lends: u64 = 0
+    ## A copy that relies on some reference parameters being exclusive, a bit
+    ## each, where it borrows through one (#1118).
+    pub exclusive: (u64, Body)? = .None
+
+# A body past the first of its passes, which decide its summary and read its
+# callees'.
+struct Half:
+    body: Body
+    owned: Owned
+
+# A member of the component being owned.
+struct Task:
+    input: Input
+    cx: *Owning
+    # The parameter every result is, or why its passes refuse the body.
+    returns: Result[u32, string]
+    # The instances whose bodies its calls run, where the job has summaries.
+    runs: List[(u32, u32)]
+
+## The ownership passes of one stage.
+pub struct Passing:
+    pub build: Build
+    pub copies: Copies
+    pub types: OwnTypes
+    pub gates: *Gates
+    # How often the passes that decide a summary ran.
+    pub ran: *mut usize = box(0)
+
+# Whether a type `b` records names a type parameter.
+fn names_param(pool: &Pool, b: &Body) -> bool:
+    for col in [&b.ty, &b.local_ty]:
+        for t in col:
+            if pool.has_param(*t):
+                return true
+    b.consts.iter().any(fn(c): pool.has_param(c._0))
+
+fn bit(k: usize) -> u64:
+    1 << u64(k)
+
+# The parameters a member may lend to begin with: each it would own whose
+# type may hold a count. None of one that suspends, whose frame keeps them.
+fn may_lend(b: &Body, cx: &Owning) -> u64:
+    if OwnCx.suspending(cx, b.item):
+        return 0
+    list := params(b)
+    let out: u64 = 0
+    for k in 0..min(list.len(), MASKED):
+        counted := OwnCx.counted(cx, b.local_ty[usize(list[k])])
+        if counted && cx.received(b.item, k, list.len()) == .Owned:
+            out |= bit(k)
+    out
+
+# Whether `b` takes a `&T` or `&mut T`.
+fn takes_reference(b: &Body, cx: &Owning) -> bool:
+    n := params(b).len()
+    for k in 0..n:
+        if cx.local_ref_param(b.item, k, n):
+            return true
+    false
+
+# The reference parameters `b` hands to a call, whole or as a part of their
+# referent, where the callee's exclusive copy relies on them: a caller needs a
+# copy of its own to pass that on (`pkg.mono.exclusive.exclusive_call`).
+# Cost: one pass over the calls, and a map of the parameters.
+fn forwarded(b: &Body, cx: &Owning) -> u64:
+    if b.kind != KIND_FN && b.kind != KIND_DERIVE_INSTANCE:
+        return 0
+    list := params(b)
+    # Per local, the parameter it is.
+    let mut place: List[u32] = []
+    let out: u64 = 0
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(c) = b.callee(i) else:
+            continue
+        relies := cx.relies(&c)
+        if relies == 0:
+            continue
+        if place.is_empty():
+            place = List::filled(b.local_ty.len(), NONE)
+            for (k, l) in list.iter().enumerate():
+                place[usize(*l)] = word(k)
+        args := b.call_args(i)
+        for k in 0..min(args.len(), MASKED):
+            let .Some(v) = args.get(k) else:
+                break
+            if relies & bit(k) == 0 || is_const(v):
+                continue
+            let .Some(l) = forwarded_local(b, usize(v)) else:
+                continue
+            at := usize(place[usize(l)])
+            if at < MASKED && cx.local_ref_param(b.item, at, list.len()):
+                out |= bit(at)
+    out
+
+impl Output:
+    # Whether the driver refuses it, for its row or type at fault.
+    fn faulty(&self) -> bool:
+        !self.stopped.what.is_empty() || !self.owned.uncopied.is_empty()
+
+impl Passing:
+    ## Owns the bodies of one component, `recursive` when they call each
+    ## other or one calls itself: each one's result, or why a pass refused it.
+    pub fn component(&self, inputs: List[Input], recursive: bool) -> List[Result[Output, string]]:
+        members := component()
+        let mut tasks: List[Task] = []
+        for input in inputs:
+            tasks.push(self.task(input, &members))
+        halves := if recursive:
+            for t in &tasks:
+                first := if t.input.told && !t.input.glue && t.returns.is_ok():
+                    may_lend(&t.input.body, &*t.cx)
+                else:
+                    0
+                members.lend(t.input.node, first)
+            self.borrows(&tasks, &members)
+        else:
+            [for _ in &tasks => .None]
+        let mut out: List[Result[Output, string]] = []
+        for (t, half) in tasks.into_iter().zip(halves):
+            node := t.input.node
+            made := self.finished(t, half)
+            match &made:
+                .Ok(made) =>
+                    match &made.exclusive:
+                        .Some((relies, _)) => members.rely(node, relies)
+                        .None => pass
+                .Err(_) => pass
+            out.push(made)
+        out
+
+    # What a member's passes take, which reads nothing that another member's
+    # decide.
+    fn task(&self, input: Input, members: &Component) -> Task:
+        let mut input = input
+        cx := box(owning_member(&self.build, &self.types, members, input.job.clone()))
+        runs := if input.job.summarizes: self.types.calls.runs(&input.body) else: []
+        cx.read_callees(runs.clone())
+        returns := self.settle(&mut input.body, &input.how, cx)
+        Task { input, cx, returns, runs }
+
+    # Makes of `b` what the ownership passes take, and gives the parameter
+    # every result of it is, where the job has summaries. Its rows name
+    # themselves until the passes renumber them, so the line table's anchors
+    # stay the checked body's.
+    fn settle(&self, b: &mut Body, how: &Settling, cx: *dyn OwnCx) -> Result[u32, string]:
+        pool := self.build.pool
+        if how.instance == MARKED || how.instance == MARKED_CLOSED && !names_param(pool, b):
+            self.copies.mark_instance(pool, b)
+        if how.lent:
+            prepare(b)
+        if b.anchors.is_empty():
+            b.anchors = [for i in 0..b.len() => word(i)]
+        root_across(b, fn(c: &Callee) -> bool: !cx.may_write(c))?
+        if !cx.summarizes():
+            return .Ok(NONE)
+        .Ok(
+            match returned_param(b):
+                .Some(k) => word(k)
+                .None => NONE
+        )
+
+    # Leaves in `members` what each of `tasks`, which call each other, lends,
+    # and gives what the passes made of each with that known, where they ran.
+    fn borrows(&self, tasks: &List[Task], members: &Component) -> List[Result[Half, string]?]:
+        let mut place: Map[(u32, u32), usize] = {}
+        for (k, t) in tasks.iter().enumerate():
+            place[t.input.node] = k
+        let mut callers: List[List[usize]] = [for _ in tasks => []]
+        for (k, t) in tasks.iter().enumerate():
+            for node in &t.runs:
+                match place.get(node):
+                    .Some(at) => callers[*at].push(k)
+                    .None => pass
+        let mut halves: List[Result[Half, string]?] = [for _ in tasks => .None]
+        # The members to run again, and whether each waits for that.
+        let mut round = [for k in 0..tasks.len() => k]
+        let mut waits = List::filled(tasks.len(), true)
+        while !round.is_empty():
+            let mut next: List[usize] = []
+            for k in round:
+                waits[k] = false
+                t := &tasks[k]
+                lends := members.lends(t.input.node).unwrap_or(0)
+                if lends == 0:
+                    continue
+                half := self.half(t.input.body.clone(), t.cx)
+                kept := match &half:
+                    .Ok(half) =>
+                        half.owned.kept.map(fn(k: (u64, u64)): k._0).unwrap_or(ALL)
+                    .Err(_) => ALL
+                halves[k] = .Some(half)
+                if lends & kept == 0:
+                    continue
+                members.lend(t.input.node, lends & ~kept)
+                for c in &callers[k]:
+                    halves[*c] = .None
+                    if !waits[*c]:
+                        waits[*c] = true
+                        next.push(*c)
+            round = next
+        halves
+
+    # The passes that read what callees decide.
+    fn half(&self, b: Body, cx: *dyn OwnCx) -> Result[Half, string]:
+        let mut ran = self.ran
+        *ran += 1
+        let mut body = b
+        owned := own_body(&mut body, cx, self.build.pool)?
+        .Ok(Half { body, owned })
+
+    # The rest of the passes: the proofs and the conditional moves; the
+    # verifier over what they made, whose first finding is a compiler bug;
+    # the exits as statements; and the vectors' legal forms.
+    fn rest(&self, half: Half, returns: u32, silent: bool, cx: *Owning) -> Result[Output, string]:
+        let Half { body, owned } = half
+        let mut out = Output { body, owned, returns, stopped: Refused { what: "" } }
+        # A copy that should not be is reported by its row, so none moves.
+        if !out.owned.uncopied.is_empty():
+            return .Ok(out)
+        gates := &*self.gates
+        pool := self.build.pool
+        after_own(&mut out.body, cx, gates)?
+        if verifies() && gates.runs(VERIFY_OWNED):
+            match finding("the ownership passes' output", &verify_owned(&out.body, cx, pool)):
+                .Some(why) => return .Err(why)
+                .None => pass
+        elaborate(&mut out.body, cx)?
+        if verifies() && silent && gates.runs(VERIFY_OWNED):
+            if self.types.effects.writes_in(&out.body, fn(c: &Callee): OwnCx.call_writes(&*cx, c)):
+                return .Err("writes after the passes")
+        match lowering(&mut out.body, cx, pool, self.build.known.types.vectors, gates):
+            .Ok(_) => pass
+            .Err(.Broken(why)) => return .Err(why)
+            .Err(.Refused(why)) => out.stopped = why
+        .Ok(out)
+
+    # Member `t` owned, from `half` where the passes ran already, with what
+    # its callers read of it.
+    fn finished(&self, t: Task, half: Result[Half, string]?) -> Result[Output, string]:
+        let Task { input, cx, returns: settled, runs: _ } = t
+        returns := settled?
+        told := input.told && input.job.summarizes
+        # A body that takes a reference is kept as it is before the passes,
+        # for an exclusive copy.
+        let plain: Body? = if told && takes_reference(&input.body, &*cx):
+            .Some(input.body.clone())
+        else:
+            .None
+        half := match half:
+            .Some(made) => made?
+            .None => self.half(input.body, cx)?
+        let mut out = self.rest(half, returns, input.how.silent, cx)?
+        if !told || out.faulty():
+            return .Ok(out)
+        out.lends = match cx.component.lends(input.node):
+            .Some(lends) => lends
+            .None if input.glue => 0
+            .None =>
+                n := params(&out.body).len()
+                all := if n >= MASKED: ALL else: bit(n) - 1
+                match &out.owned.kept:
+                    .Some((kept, _)) => ~kept & all
+                    .None => 0
+        let .Some(plain) = plain else:
+            return .Ok(out)
+        if out.owned.relies | forwarded(&out.body, &*cx) == 0:
+            return .Ok(out)
+        let mut copy = plain
+        copy.sub_flags[0] |= S_EXCLUSIVE
+        copied := self.rest(self.half(copy, cx)?, NONE, false, cx)?
+        if copied.faulty():
+            return .Ok(copied)
+        relies := copied.owned.relies | forwarded(&copied.body, &*cx)
+        if relies != 0:
+            out.exclusive = .Some((relies, copied.body))
+        .Ok(out)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.opt.pipeline.{Knobs, Pipeline}
+    use pkg.opt.sroa.ColdSpill
+    use pkg.opt.steps.gates
+    use pkg.program.effects.effects
+    use pkg.program.owning.own_types
+    use pkg.program.test_items.{Decl, Items, Left, build_over, items}
+    use pkg.tir.body.{L_PARAM, READ_COPY}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.types.pool.{EMPTY_LIST, STRING, VOID}
+
+    fn passing(build: Build) -> Passing:
+        knobs := Knobs { max_insts: 0, max_depth: 0, cold_spill: .Off }
+        Passing {
+            copies: Copies { build: build.clone(), cleaner: box(.None) },
+            types: own_types(effects(build.clone())),
+            gates: box(gates(&Pipeline { name: "test", flags: 0, knobs }, true, true, true)),
+            build,
+        }
+
+    # A function of `n` strings that makes the calls `calls`, each of an item
+    # with the parameters it is given, and gives back parameter `result`.
+    fn function(def: u32, n: usize, calls: List[(u32, List[usize])], result: usize?) -> Input:
+        text := u32(STRING)
+        let mut b = builder(def, 0)
+        root := b.open_block()
+        locals := [for _ in 0..n => b.local(text, 0, L_PARAM, 0)]
+        for (callee, args) in calls:
+            given := [for k in args => b.get(locals[k], READ_COPY, text, 0)]
+            _ := b.call(&.Item(callee, EMPTY_LIST), &given, &.None, VOID, 0)
+        let (value, ty) = match result:
+            .Some(k) => (b.get(locals[k], READ_COPY, text, 0), text)
+            .None => (NONE, u32(VOID))
+        end := b.close_block(root, value, ty, 0)
+        Input {
+            job: Job { summarizes: true },
+            how: Settling { instance: 0, lent: false, silent: false },
+            told: true,
+            glue: false,
+            node: (def, EMPTY_LIST),
+            body: b.finish(end, &[], &[]).unwrap(),
+        }
+
+    fn strings(driver: &mut Items, name: string, n: usize, result: u32) -> u32:
+        def := driver.declare(name, Decl { params: List::filled(n, u32(STRING)), result })
+        driver.left[def] = Left { settled: false }
+        def
+
+    fn lends(made: List[Result[Output, string]]) -> List[u64]:
+        [for m in made => m.unwrap().lends]
+
+    it("members lend what none of them keeps"):
+        let mut driver = items()
+        passing := passing(build_over(driver))
+        f := strings(&mut *driver, "f", 3, u32(VOID))
+        g := strings(&mut *driver, "g", 3, u32(STRING))
+        # Each calls the other with its last two swapped, and `g` gives its
+        # last back: so `f` keeps its second.
+        members := fn() -> List[Input]:
+            [function(f, 3, [(g, [0, 2, 1])], .None), function(g, 3, [(f, [0, 2, 1])], .Some(2))]
+        assert_equal(lends(passing.component(members(), true)), [5, 3])
+        # Whichever is owned first.
+        let mut turned = members()
+        turned.reverse()
+        assert_equal(lends(passing.component(turned, true)), [3, 5])
+
+    it("one that glue calls lends nothing, nor what it passes on"):
+        let mut driver = items()
+        passing := passing(build_over(driver))
+        f := strings(&mut *driver, "f", 1, u32(VOID))
+        let mut called = function(f, 1, [(f, [0])], .None)
+        called.glue = true
+        assert_equal(lends(passing.component([called], true)), [0])
+        assert_equal(lends(passing.component([function(f, 1, [(f, [0])], .None)], true)), [1])
+
+    # A ring where the last one keeps what each hands on: each learns it from
+    # the next, so rounds over all of them would cost their square.
+    it("runs a member again only when one it calls keeps more"):
+        for n in [8usize, 32]:
+            let mut driver = items()
+            passing := passing(build_over(driver))
+            defs := [for k in 0..n => strings(&mut *driver, "f$k", 1, u32(STRING))]
+            inputs := [for k in 0..n => function(
+                defs[k],
+                1,
+                [(defs[(k + 1) % n], [0])],
+                if k + 1 == n: .Some(0) else: .None
+            )]
+            assert_equal(lends(passing.component(inputs, true)), List::filled(n, 0u64))
+            assert_equal(*passing.ran, 2 * n)

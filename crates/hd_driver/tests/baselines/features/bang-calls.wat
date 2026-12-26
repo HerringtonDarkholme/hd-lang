@@ -227,9 +227,9 @@
             local.set $t7
             br 1
           end
+          local.get $t6
           local.get $t5
           local.set $s.0
-          local.get $t6
           global.get $heap_floor
           i32.ge_u
           if
@@ -276,36 +276,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      i32.const 0
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 16
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -736,9 +706,9 @@
             local.set $t5
             br 1
           end
+          local.get $alignment
           local.get $b.1
           local.set $b.0
-          local.get $alignment
           global.get $heap_floor
           i32.ge_u
           if
@@ -792,36 +762,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      i32.const 0
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 32
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -1506,7 +1446,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $y.0
           local.get $t3
     ;; 17 |     x.len() + y.len()
           global.get $heap_floor
@@ -1515,11 +1454,11 @@
             local.get $t3
             call $rt:release_ref
           end
-          local.tee $a.0
+          local.get $y.0
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $a.0
+            local.get $y.0
             call $rt:release_ref
           end
     ;; 16 |     let (x, y) = join!(label(a), label(b))
@@ -1578,36 +1517,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      i32.const 0
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 56
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -2165,37 +2074,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      i32.const 0
-      i32.const 0
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1
@@ -2622,35 +2500,6 @@
         global.set $stack
         return
       end
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const 64
-      i32.or
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -17
-      i32.and
-      i32.store $heap offset=12
-      local.get $frame
-      local.get $frame
-      if
-        local.get $frame
-        local.get $frame
-        i32.load $heap offset=12
-        i32.const -129
-        i32.and
-        local.get $t2
-        i32.or
-        i32.store $heap offset=12
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      global.set $stack
-      return
     end
     local.get $frame
     local.get $t1

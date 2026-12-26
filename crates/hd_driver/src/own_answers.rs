@@ -3,29 +3,50 @@
 //! (`selfhost/src/program/owning.hd` asks, and `job.hd` runs it).
 //!
 //! What a type is, the stage works out of its declarations. A callee's
-//! answer reads summaries, which its own component makes as it goes, so
-//! the stage asks anew in each job, and these answers have no note: what
-//! they read is recorded for the job's body as they are made.
+//! answer reads its summary, which is final once its component is owned.
+//! What the members of the job's own component decide of each other, the
+//! stage works out as well (`pkg.program.component`).
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
-use hd_tir::ir::{Body, Callee, NONE};
-use hd_tir::own::{OwnCx, ParamFields, Pass, Summary, Tri, Uncopied};
-use hd_types::Ty;
-use hd_types::wire::{Tables, Told};
+use hd_tir::ir::{Body, NONE};
+use hd_tir::own::{OwnCx, ParamFields, Summary, Tri, Uncopied};
+use hd_types::wire::Told;
+use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_answers::{flags, opt, read_callee};
-use super::opt_stage::{self, Made, Message};
-use super::own::{Marking, Settling};
+use super::opt_answers::{opt, unhex};
+use super::opt_stage::{self, Made, Message, Note};
+use super::own::{Marking, Node, Settling};
+
+/// A body for the ownership passes: instance `(body.item, args)`.
+pub(super) struct Member {
+    pub(super) body: Body,
+    pub(super) args: TyList,
+    pub(super) settling: Settling,
+    /// Whether callers read what the passes tell of it: no call names a body
+    /// that collection makes.
+    pub(super) told: bool,
+}
 
 /// The body the stage's passes made, and what they tell of it.
 pub(super) struct Decided {
+    pub(super) body: Body,
     pub(super) summary: Option<Summary>,
-    pub(super) relies: u64,
     pub(super) fields: ParamFields,
-    pub(super) uncopied: Vec<Uncopied>,
+    /// The value parameters its callers pass with no count.
+    pub(super) lends: u64,
+    /// The reference parameters that its exclusive copy relies on, and the
+    /// copy, where it has one.
+    pub(super) exclusive: Option<(u64, Body)>,
+}
+
+/// What a job's result says of one body, before the driver checks it.
+struct Owned {
+    decided: Decided,
+    uncopied: Vec<Uncopied>,
+    lowered: Result<(), Unlowered>,
 }
 
 /// Why an owned body did not lower: the instruction or the vector type at
@@ -54,34 +75,75 @@ fn rows(rows: Option<&[u32]>, w: &mut Writer) {
     }
 }
 
-fn arg(k: u32) -> usize {
-    k as usize
-}
-
 impl Env<'_> {
-    /// The ownership passes over `body`: the proofs, the conditional moves,
-    /// the exits as statements, the vectors' legal forms and the tail calls
-    /// are part of them.
+    /// The ownership passes over the bodies `members` of one component,
+    /// `recursive` when they call each other or one calls itself: the
+    /// proofs, the conditional moves, the exits as statements, the vectors'
+    /// legal forms and the tail calls are part of them. Gives each one's
+    /// result, or why the passes refused it.
     ///
     /// # Errors
-    /// [`Env::clean`]'s, and a result that does not read.
+    /// The stage failed, or its result does not read.
     pub(super) fn own_in_stage(
         &self,
-        body: &mut Body,
-        settling: Settling,
-        summarize: bool,
-    ) -> StageResult<Decided> {
-        let job = self.own_job(opt_stage::OWN, body, settling);
-        let (_, (decided, lowered)) = self.stage(body, job, |r, told| {
-            Some((
-                self.read_decided(r, told, summarize)?,
-                self.read_unlowered(r, told)?,
-            ))
-        })?;
-        match lowered {
-            Ok(()) => Ok(decided),
-            Err(why) => Err(self.unlowered(body, why)),
+        members: &[Member],
+        recursive: bool,
+    ) -> StageResult<Vec<StageResult<Decided>>> {
+        let Some(first) = members.first() else {
+            return Ok(Vec::new());
+        };
+        let write = |_: &Body, w: &mut Message<'_>| {
+            w.u8(opt_stage::OWN);
+            w.u8(u8::from(recursive));
+            w.len_of(members);
+            for m in members {
+                self.own_words(m.body.item, m.settling, w);
+                w.u8(u8::from(m.told));
+                w.u8(u8::from(self.called_by_glue(m.body.item)));
+                self.tell_body(&m.body, w)?;
+                (self.write_list(m.args, w))
+                    .ok_or_else(|| "its arguments have no wire form".to_owned())?;
+            }
+            Ok(())
+        };
+        let read = |r: &mut Reader<'_>, told: &mut Told| {
+            let owned = members.iter().map(|_| self.read_owned(r, told));
+            owned.collect::<Option<Vec<_>>>()
+        };
+        let made = match self.staged(&first.body, write, read)? {
+            Made::Done(made) => made,
+            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+        };
+        let checked = members.iter().zip(made).map(|(m, made)| {
+            let owned = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
+            self.held(&m.body, owned)
+        });
+        Ok(checked.collect())
+    }
+
+    /// `owned`, which the stage made of `body`, once it holds as a body.
+    fn held(&self, body: &Body, owned: Owned) -> StageResult<Decided> {
+        let Owned {
+            mut decided,
+            uncopied,
+            lowered,
+        } = owned;
+        let check = |made| {
+            self.checked_made(body, made)
+                .map_err(|why| self.failed(body, &why))
+        };
+        decided.body = check(decided.body)?;
+        if !uncopied.is_empty() {
+            self.uncopied(&decided.body, &uncopied)?;
         }
+        if let Err(why) = lowered {
+            return Err(self.unlowered(&decided.body, why));
+        }
+        decided.exclusive = match decided.exclusive {
+            Some((relies, copy)) => Some((relies, check(copy)?)),
+            None => None,
+        };
+        Ok(decided)
     }
 
     /// Holds `body`, in the form the store keeps, to the owned verifier:
@@ -115,11 +177,15 @@ impl Env<'_> {
         })
     }
 
-    /// What each call of `body` does, in order: whether it may write by its
+    /// What each call of `body` does, in order: the item it runs, or is
+    /// declared by where none is chosen; and whether it may write by its
     /// declaration, as the ownership passes read it, as the inliner does, and
     /// may go.
     #[cfg(feature = "testing")]
-    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<[bool; 4]>> {
+    pub(super) fn call_effects(
+        &self,
+        body: &Body,
+    ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
@@ -128,10 +194,12 @@ impl Env<'_> {
         let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
         let n = calls.count();
         let job = self.own_job(opt_stage::CALLS, body, settled);
-        let read = |r: &mut Reader<'_>, _: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told| {
+            let tables = self.read_told(r, told)?;
+            let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
             Some(
-                (0..n)
-                    .map(|_| std::array::from_fn(|_| r.u8() != 0))
+                (items?.into_iter())
+                    .map(|item| (item, std::array::from_fn(|_| r.u8() != 0)))
                     .collect(),
             )
         };
@@ -175,18 +243,6 @@ impl Env<'_> {
         }
     }
 
-    /// The kept bits of `body` by the ownership passes alone, whose output
-    /// is dropped; `None` when they refuse it or it has no summary. A stage
-    /// that fails here fails again, and is reported, when the body is owned.
-    pub(super) fn trial_kept(&self, body: &Body, settling: Settling) -> Option<u64> {
-        let job = self.own_job(opt_stage::KEPT, body, settling);
-        let made = self.staged(body, job, |r, told| self.read_decided(r, told, true));
-        match made.ok()? {
-            Made::Done(decided) => decided.summary.map(|s| s.kept),
-            Made::Refused(_) => None,
-        }
-    }
-
     fn own_job(
         &self,
         kind: u8,
@@ -208,7 +264,6 @@ impl Env<'_> {
             OwnCx::summarizes(self),
             self.checked_item(item),
             self.entry_root(item),
-            self.rechecking(),
         ] {
             w.u8(u8::from(on));
         }
@@ -217,137 +272,110 @@ impl Env<'_> {
         w.u8(u8::from(settling.silent));
     }
 
-    fn read_decided(
-        &self,
-        r: &mut Reader<'_>,
-        told: &mut Told,
-        summarize: bool,
-    ) -> Option<Decided> {
-        let relies = r.u64();
-        let fields = (0..r.count())
+    /// What the job made of one body, or why a pass refused it.
+    fn read_owned(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<Owned, String>> {
+        if r.u8() != 1 {
+            return Some(Err(r.str().to_owned()));
+        }
+        let (pool, paths, syms) = self.tables();
+        let mut decided = Decided {
+            body: hd_tir::wire::read_told_body(r, pool, paths, syms, told)?,
+            summary: None,
+            fields: ParamFields::default(),
+            lends: 0,
+            exclusive: None,
+        };
+        decided.fields = (0..r.count())
             .map(|_| {
                 let at = r.u32();
-                let known = r.u8() != 0;
-                (at, known.then(|| (0..r.count()).map(|_| r.u32()).collect()))
+                let fields = (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect());
+                (at, fields)
             })
             .collect();
-        let kept = (r.u8() != 0).then(|| (r.u64(), r.u64(), u8::try_from(r.u32()).ok()));
-        let tables = self.read_told(r, told)?;
-        let uncopied = (0..r.count())
-            .map(|_| {
-                Some(Uncopied {
-                    inst: r.u32(),
-                    capture: Some(r.u32()).filter(|&c| c != NONE),
-                    retain: r.u8() != 0,
-                    copies: if r.u8() != 0 { Tri::No } else { Tri::Maybe },
-                    ty: tables.ty(r.u32())?,
-                })
+        decided.summary = if r.u8() != 0 {
+            Some(Summary {
+                kept: r.u64(),
+                borrows: r.u64(),
+                returns: u8::try_from(r.u32()).ok(),
+                writes: true,
             })
-            .collect::<Option<_>>()?;
-        Some(Decided {
-            summary: kept
-                .filter(|_| summarize)
-                .map(|(kept, borrows, returns)| Summary {
-                    kept,
-                    borrows,
-                    returns,
-                    writes: true,
-                }),
-            relies,
-            fields,
-            uncopied,
-        })
-    }
-
-    /// The answers about a callee, which hold for one job.
-    pub(super) fn own_call_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "own_call" => {
-                let callee = &read_callee(r, t)?;
-                let settled = self.settled(callee);
-                w.u8(u8::from(settled));
-                w.u32(flags(&[
-                    self.call_has_requirement_context(callee),
-                    self.retains_result(callee),
-                    self.call_reads_storage_only(callee),
-                    self.wrapping_add(callee),
-                    self.pointer_ref(callee),
-                    self.plain_result(callee),
-                ]));
-                for at in [self.returned_loan(callee), self.shared_argument(callee)] {
-                    if let Some(at) = opt(at, w) {
-                        w.u8(at);
-                    }
-                }
-                w.u32(OwnCx::raw_addresses(self, callee));
-                if let Some(writes) = opt(self.recorded_writes(callee), w) {
-                    super::own::walk::put_writes(w, writes);
-                }
-                // A first reading of an argument settles it for every later
-                // caller ([`Env::summary_lends`]), so only a settled callee
-                // gives the answers no pass has asked for yet.
-                let n = if settled { self.call_arity(callee) } else { 0 };
-                w.u32(hd_tir::ir::u32_of(n));
-                for k in 0..n {
-                    let on = (0..STORES).map(|which| self.argument(callee, which, k, n));
-                    w.u32(flags(&on.collect::<Option<Vec<_>>>()?));
-                    w.u64((0..n).fold(0, |mask, from| {
-                        mask | u64::from(self.stores_arg(callee, k, from)) << from
-                    }));
-                }
-            }
-            "own_argument" => {
-                let (which, k, n) = (r.u32(), arg(r.u32()), arg(r.u32()));
-                let callee = &read_callee(r, t)?;
-                w.u32(u32::from(self.argument(callee, which, k, n)?));
-            }
-            "own_fields" => {
-                let k = arg(r.u32());
-                let callee = &read_callee(r, t)?;
-                w.u8(u8::from(self.settled(callee)));
-                let mut fields = Vec::new();
-                let known = self.param_fields(callee, k, &mut fields);
-                rows(known.then_some(&fields), w);
-            }
-            "own_receiver" => {
-                let receiver = t.ty(r.u32())?;
-                let callee = read_callee(r, t)?;
-                w.u8(u8::from(self.dynamic_receiver_may_load(&callee, receiver)));
-            }
-            _ => return None,
-        }
-        Some(())
-    }
-
-    /// Question `which` of argument `k` of `n` of `callee`.
-    fn argument(&self, callee: &Callee, which: u32, k: usize, n: usize) -> Option<bool> {
-        Some(match which {
-            0 => self.pass(callee, k, n) == Pass::Lent,
-            1 => self.cold_argument_transfers(callee, k, n),
-            2 => self.call_argument_may_own(callee, k, n),
-            3 => self.keeps(callee, k, n),
-            STORES => self.stores_arg(callee, k, n),
-            _ => return None,
-        })
-    }
-
-    /// The arguments a call of `callee` passes, whose answers go in one
-    /// message; 0 for more than its masks have bits, asked one by one.
-    fn call_arity(&self, callee: &Callee) -> usize {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod { method, .. } => method,
+        } else {
+            None
         };
-        let n = self.sig(def).map_or(0, |sig| self.arity(def, sig));
-        if n > 64 { 0 } else { n }
+        let tables = self.read_told(r, told)?;
+        let uncopied = (0..r.count()).map(|_| {
+            Some(Uncopied {
+                inst: r.u32(),
+                capture: Some(r.u32()).filter(|&c| c != NONE),
+                retain: r.u8() != 0,
+                copies: if r.u8() != 0 { Tri::No } else { Tri::Maybe },
+                ty: tables.ty(r.u32())?,
+            })
+        });
+        let uncopied = uncopied.collect::<Option<Vec<_>>>()?;
+        let lowered = self.read_unlowered(r, told)?;
+        decided.lends = r.u64();
+        if r.u8() != 0 {
+            let relies = r.u64();
+            let copy = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            decided.exclusive = Some((relies, copy));
+        }
+        Some(Ok(Owned {
+            decided,
+            uncopied,
+            lowered,
+        }))
+    }
+
+    /// What the summary of instance `node` says of a call that runs it: all
+    /// of it once the instance is owned; before, what holds for one job.
+    fn summary_words(&self, node: Node, w: &mut Writer) {
+        let settled = self.settled(node);
+        w.u8(u8::from(settled));
+        if let Some(at) = opt(self.return_loan_layout(node.0, node.1), w) {
+            w.u8(at);
+        }
+        w.u64(self.lent_mask(node));
+        if let Some(writes) = opt(self.recorded_writes(node), w) {
+            super::own::walk::put_writes(w, writes);
+        }
+        let fields = self.param_fields(node);
+        w.len_of(&fields);
+        for (k, fields) in &fields {
+            w.u32(*k);
+            rows(fields.as_deref(), w);
+        }
+        if settled {
+            let (lends, relies) = self.summary_masks(node);
+            w.u64(lends);
+            w.u64(relies);
+        }
+    }
+
+    /// The answer to a question about the summaries of several callees, a
+    /// count and their rows: each after the number of a note of its own, so
+    /// a job that reads one depends on no other. An unsettled one holds for
+    /// its job alone, whose own frame took its reads in: it needs no note.
+    pub(super) fn summaries_answer(
+        &self,
+        words: &str,
+        notes: &mut Vec<Note>,
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
+        let bytes = unhex(words)?;
+        let r = &mut Reader::new(&bytes);
+        let t = self.read_told(r, told)?;
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+            let answer = self.noted(notes, || {
+                let mut w = Writer::default();
+                self.owning(|| self.summary_words(node, &mut w));
+                let settled = w.bytes.first() == Some(&1);
+                (w.bytes, settled)
+            });
+            w.bytes.extend(answer);
+        }
+        r.ok().then_some(w.bytes)
     }
 }
-
-/// The question of [`Env::argument`] whose second number is an argument too.
-const STORES: u32 = 4;

@@ -235,9 +235,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    ;; 18 |     let mut append = fn(suffix: string) -> void: current += suffix
     i32.const 1
-    ;; 19 |     run_with(append, "!")
     i32.store $heap offset=24
     local.get $t0
     ;; 18 |     let mut append = fn(suffix: string) -> void: current += suffix

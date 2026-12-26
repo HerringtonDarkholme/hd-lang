@@ -1865,16 +1865,15 @@ fn module_above(table: &ModuleTable, m: usize) -> Option<ModuleId> {
 /// `None` when the run
 /// builds no input of `repl`.
 #[inline(never)]
-fn repl_texts(
+fn repl_texts<'a>(
     table: &ModuleTable,
     session: Option<&Session>,
     repl: &ReplInputs,
-    text: &mut dyn FnMut(usize) -> Arc<str>,
+    texts: &Texts<'a>,
     files: &skims::FileSkims<'_>,
-) -> Option<ModuleTexts<'static>> {
+) -> Option<ModuleTexts<'a>> {
     let start = repl.input?;
     let n = table.modules.len();
-    let mut texts: Vec<Arc<str>> = vec![Arc::from(""); n];
     let mut skims: Vec<Option<SkimOut>> = (0..n).map(|_| None).collect();
     let mut stack = vec![start];
     // The compiler roots `std.rt.entry` and the runtime after an entry, a
@@ -1886,7 +1885,6 @@ fn repl_texts(
         if skims[m].is_some() {
             continue;
         }
-        texts[m] = text(m);
         let file = files.get(table, m, || Arc::clone(&texts[m]));
         let mut uses = session_uses(table, repl, m);
         // A retained binding needs its type's impls even if the import
@@ -1911,13 +1909,14 @@ fn repl_texts(
     }
     let reached = Some(skims.iter().map(Option::is_some).collect());
     Some(ModuleTexts {
-        texts: Texts::ready(texts),
+        texts: texts.clone(),
         skims,
         reached,
     })
 }
 
-/// The module texts a run reads, by module: an unread module's is empty.
+/// The module texts of a run, each read on first use. A REPL input reads
+/// those it reaches; std's import index reads the rest of std.
 struct ModuleTexts<'a> {
     texts: Texts<'a>,
     /// The skims computed while reading, by module.
@@ -2171,12 +2170,6 @@ struct RunCaches {
     /// (`Env::holds_drop_value`): each type and its parts answered once,
     /// however many bodies ask.
     drop_types: Mutex<HashMap<Ty, bool>>,
-    /// How each parameter of a callee passes its argument, by the
-    /// callee's item, the parameter and the argument count (`own.rs`).
-    own_params: Mutex<HashMap<(DefId, u32, u32), hd_tir::own::Pass>>,
-    /// Selected cold parameter types and whether the slot lends its receiver,
-    /// keyed by the fixed-width callee record.
-    own_cold: Mutex<HashMap<Vec<u32>, Option<own::ColdSignature>>>,
     /// Checked-body pass-through result facts, independent of summary order.
     own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
     /// Borrowed-result layout eligibility at a concrete instance, queried once.
@@ -3548,16 +3541,14 @@ fn run_setup<'r>(
         texts,
         skims,
         reached,
-    } = repl_texts(&table, packages.session, &repl_inputs, &mut text, &files).unwrap_or_else(
-        || {
-            let n = table.modules.len();
-            ModuleTexts {
-                texts: lazy.clone(),
-                skims: (0..n).map(|_| None).collect(),
-                reached: None,
-            }
-        },
-    );
+    } = repl_texts(&table, packages.session, &repl_inputs, lazy, &files).unwrap_or_else(|| {
+        let n = table.modules.len();
+        ModuleTexts {
+            texts: lazy.clone(),
+            skims: (0..n).map(|_| None).collect(),
+            reached: None,
+        }
+    });
     let graph_phase = phase("module graph");
     let (graph, skims, module_cycles) = module_graph(
         &mut table,
@@ -11836,10 +11827,16 @@ impl Run<'_> {
             .owned
             .get_or_init(|| {
                 let (owned, reads) = own::reading(|| self.own_body(p, raw, *hash));
-                if let (Some(key), Some(owned)) = (key, &owned) {
-                    named = self.store_owned(p, (def, TyList::EMPTY), key, owned, reads);
+                let (owned, callees) = owned?;
+                if let Some(key) = key {
+                    let store = own::Store {
+                        key,
+                        reads,
+                        callees,
+                    };
+                    named = self.store_owned(p, (def, TyList::EMPTY), &owned, store);
                 }
-                owned
+                Some(owned)
             })
             .as_ref();
         if let (Some((body, _)), Some(named)) = (owned, named) {
@@ -11899,14 +11896,14 @@ impl Run<'_> {
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
         let text = hd_check::render(&names, body, &fields);
-        // The function values each call may keep (`hd_tir::own::kept_args`).
-        let mut kept = Vec::new();
+        // The function values each call may keep (`Env::kept_args`).
+        let mut kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
+            .unwrap_or_default();
         // The shared locals that may live in frame slots (`CaptureMode::Frame`).
         let cells: Vec<u32> = (body.cap_local.iter().zip(&body.cap_mode))
             .filter(|(_, m)| **m == hd_tir::ir::CaptureMode::Frame)
             .map(|(l, _)| l.raw())
             .collect();
-        self.with_env(p, |cx| hd_tir::own::kept_args(body, cx, &mut kept));
         kept.retain(|&(_, v)| {
             matches!(
                 names.pool.get(body.ty[v as usize]),
@@ -12237,7 +12234,9 @@ impl Run<'_> {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
-                self.own_program(p, env, &mut out);
+                if self.own_program(p, env, &mut out).is_none() {
+                    return;
+                }
                 let _ = self.collect.set(Box::new(out));
             }
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
@@ -12639,7 +12638,9 @@ impl Run<'_> {
                 table: &c.table,
                 order: &full.order,
                 body: &body,
-            });
+            })
+            // The program linked whole stops at the same calls, and says so.
+            .ok()?;
         }
         let bounds: Vec<(usize, usize)> = std::iter::once(0)
             .chain(cuts.iter().copied())
@@ -12869,7 +12870,9 @@ impl Run<'_> {
                 roots: Roots::Fixture(keep),
                 host_refs: Vec::new(),
             };
-            self.own_program(p, env, &mut out);
+            if self.own_program(p, env, &mut out).is_none() {
+                return;
+            }
             let _ = self.collect.set(Box::new(out));
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
@@ -13990,19 +13993,22 @@ impl Run<'_> {
     /// (`Env::own_program`), then how each call passes its arguments,
     /// decided once and put on the call
     /// (`hd_mono::Collected::decide_lending`): the link reads nothing else.
-    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
+    /// `None` once a stop is reported.
+    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
         {
             let c = &out.collected;
             let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
+            let done = env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
                 order: &out.order,
                 body: &body,
             });
+            self.stage(Stage::Collect, done)?;
         }
         out.collected
             .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
+        Some(())
     }
 
     /// `link`: one linear-memory module
@@ -14411,6 +14417,7 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
+                body_calls: &|body, named| env.body_calls(body, named),
                 own_cx: env,
                 mutation_targets: &mutation_targets,
                 coinductive_flags: &coinductive_flags,
@@ -15950,8 +15957,6 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
-    /// What the owner of a component keeps while its passes run.
-    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -16505,15 +16510,7 @@ impl Env<'_> {
         if !family.index.contains_key(&method) {
             return Ok(None);
         }
-        // The bodies are independent: each is owned as it was generated.
-        let bodies = hd_sched::par_map(&family.bodies, |body| {
-            self.run.with_env(self.p, |env| {
-                env.owned_generated(body.clone(), own::Marking::Template)
-            })
-        });
-        bodies
-            .into_iter()
-            .collect::<StageResult<Vec<_>>>()
+        self.owned_family(family.bodies.clone(), own::Marking::Template)
             .map(Some)
     }
 

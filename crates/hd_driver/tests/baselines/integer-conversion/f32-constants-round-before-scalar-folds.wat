@@ -188,21 +188,17 @@
   (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
     block
-      block
     ;; 7 |         -0.1 => 7
-        local.get $value
-        f32.const -0x1.99999ap-4
-        f32.eq
-        i32.eqz
-        br_if 0
+      local.get $value
+      f32.const -0x1.99999ap-4
+      f32.eq
+      i32.eqz
+      br_if 0
     ;; 6 |     match value:
-        i32.const 7
-        return
-      end
-      i32.const 9
+      i32.const 7
       return
     end
-    i32.const 0
+    i32.const 9
   )
   (func $greater (param $value f32) (result i32)
     ;; 17 |     value > 1.0
@@ -274,21 +270,17 @@
   (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
     block
-      block
     ;; 7 |         -0.1 => 7
-        local.get $value
-        f32.const -0x1.99999ap-4
-        f32.eq
-        i32.eqz
-        br_if 0
+      local.get $value
+      f32.const -0x1.99999ap-4
+      f32.eq
+      i32.eqz
+      br_if 0
     ;; 6 |     match value:
-        i32.const 7
-        return
-      end
-      i32.const 9
+      i32.const 7
       return
     end
-    i32.const 0
+    i32.const 9
   )
   (func $greater (param $value f32) (result i32)
     ;; 17 |     value > 1.0

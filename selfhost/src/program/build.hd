@@ -14,10 +14,12 @@ use std.cmp.max
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
+use pkg.inline.policy.LOCALLY_HOT_THRESHOLD
 use pkg.inline.program.Hashed
 use pkg.opt.simd_reference
 use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
+use pkg.program.cost.crosses
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
@@ -35,6 +37,7 @@ use pkg.program.facts.{
 }
 use pkg.program.types.{Names, Nominal, Types, types_over}
 use pkg.mono.declarations.{Declarations, StdKind}
+use pkg.mono.program.dispatches_through
 use pkg.mono.subst.substitute_in
 use pkg.own.cx.Tri
 use pkg.types.sealed.CopyDecl
@@ -62,6 +65,12 @@ use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_
 pub struct Kept[T]:
     pub value: T
     pub note: u32
+
+## What the stage worked out from answers, and the frame of what that read.
+@derive(Clone)
+pub struct Worked[T]:
+    value: T
+    frame: u32
 
 ## Kept answers about types. The pool numbers its types from 0, so they are a
 ## row each; a body's own types, whose numbers have bit 31 set, are not.
@@ -113,7 +122,6 @@ pub struct Build:
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     lent: *mut Map[(u32, u32), Kept[u64]]
-    boundaries: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[usize]]
     callers: *mut Map[u32, Kept[u32]]
     guards: *mut Map[u32, Kept[bool]]
     choices: *mut Map[(u32, u32, u32), Kept[Chosen?]]
@@ -150,7 +158,6 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         calls: box({}),
         bodies: box({}),
         lent: box({}),
-        boundaries: box({}),
         callers: box({}),
         guards: box({}),
         choices: box({}),
@@ -355,6 +362,27 @@ impl Build:
         note := reads.end()
         let mut memo = memo
         memo.put(t, Kept { value: value.clone(), note })
+        value
+
+    ## What `make` works out for `key`, once: kept with the frame of what that
+    ## read, which every use of it reads again.
+    pub fn worked[K < Eq & Hash, T < Clone, F < FnMut() -> T](
+        &self,
+        memo: *mut Map[K, Worked[T]],
+        key: K,
+        mut make: F,
+    ) -> T:
+        let mut reads = self.reads
+        match memo.get(&key):
+            .Some(known) =>
+                reads.take_in(known.frame)
+                return known.value.clone()
+            .None => pass
+        reads.begin()
+        value := make()
+        frame := reads.end()
+        let mut memo = memo
+        memo[key] = Worked { value: value.clone(), frame }
         value
 
     ## A type's record, shared by every question about it.
@@ -570,19 +598,28 @@ impl Build:
         found := r.u64()
         self.keep(self.lent, key, found, &r, note, "an instance the driver does not know")
 
-    ## What a copy that keeps the call of `c` pays for its boundary.
+    ## What a copy that keeps the call of `c` pays for its boundary: a call
+    ## that is never copied, or that leaves the module, dominates a small
+    ## automatic copy's budget. Explicit `Always` still overrides it.
     pub fn retained(&self, c: &Callee) -> usize:
-        key := callee_key(c)
-        match self.kept(self.boundaries, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = self.tables()
-        let .Some(words) = self.callee_words(&mut tables, c) else:
-            self.decline("a callee with no wire form")
-            return 0
-        let (mut r, note) = self.ask("retained", &tables, &words)
-        found := usize(r.u32())
-        self.keep(self.boundaries, key, found, &r, note, "a callee the driver does not know")
+        def := match c:
+            .Item(def, _) => def
+            .TraitMethod(trait_, method, self_ty, _, choice, _) =>
+                if choice != CHOICE_IMPL || self.through_table(self_ty, trait_):
+                    return 0
+                # An impl with no method of its own runs the declaration's.
+                self.call(c).method.unwrap_or(method)
+        item := self.item(def)
+        outside := match &item.intrinsic:
+            .Some(key) => crosses(&key)
+            .None => false
+        if outside || item.hint == .Never: LOCALLY_HOT_THRESHOLD else: 0
+
+    ## Whether a call of a method of `trait_` on an `on` runs what the value's
+    ## table holds.
+    pub fn through_table(&self, on: u32, trait_: u32) -> bool:
+        build := self.clone()
+        dispatches_through(self.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
 
     ## The arguments a call of `c` only reads through, where its callee is an
     ## operation with no body whose declaration says so.

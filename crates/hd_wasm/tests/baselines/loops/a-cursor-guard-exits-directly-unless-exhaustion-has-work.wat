@@ -30,7 +30,7 @@
     i32.const 1
     i32.add
     i32.store $heap offset=4
-    ;; 28 |         .Some(old)
+    ;; 24 |         if self.current >= self.limit:
     i32.const 1
     ;; 26 |         old := self.current
     local.get $t0
@@ -79,8 +79,7 @@
     ;; 39 |     while true:
       br 0
     end
-    ;; 44 |     result
-    local.get $result
+    unreachable
   )
   (func $sum (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:

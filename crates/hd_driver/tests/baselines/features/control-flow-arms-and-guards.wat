@@ -29,7 +29,6 @@
               br 3
             end
     ;; 12 |     match t:
-            unreachable
           end
     ;; 13 |         .Named(n) if n.len() > 3 => n
           local.get $t.1
@@ -106,7 +105,6 @@
             br 2
           end
     ;; 19 |     match o:
-          unreachable
         end
         br 1
       end

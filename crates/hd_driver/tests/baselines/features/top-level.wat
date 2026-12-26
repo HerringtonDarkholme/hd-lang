@@ -61,8 +61,6 @@
     local.set $at
     block
       loop
-        i32.const 0
-        br_if 1
         local.get $at
         i32.const 1
         i32.sub
@@ -142,8 +140,6 @@
     local.set $at
     block
       loop
-        i32.const 0
-        br_if 1
         local.get $at
         i32.const 1
         i32.sub
@@ -178,23 +174,21 @@
     i32.const 465 ;; &"b"
     i32.const 1
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    i32.const 24 ;; &names
     local.get $t0
     i32.load $heap offset=8
-    local.set $at
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $at
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
-    i32.const 24 ;; &names
-    local.get $at
+    local.set $t1
     i32.store $heap
     i32.const 24 ;; &names
-    local.get $t1
+    local.get $at
     i32.store $heap offset=4
     i32.const 24 ;; &names
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=8
     ;; (no span)
     local.get $t0
