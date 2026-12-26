@@ -187,6 +187,9 @@ impl Spawn for Shared {
     fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
         lock(&self.run).graph.rank(held, cost);
     }
+    fn near(&self, task: TaskId, first: TaskId) {
+        lock(&self.run).graph.near(task, first);
+    }
     fn release(&self, id: TaskId) {
         self.after(|g| g.release(id));
     }
@@ -198,11 +201,11 @@ impl Spawn for Shared {
 /// under the lock, and one wakeup of an idle graph thread per task a
 /// change made ready (a wakeup per idle thread per change woke about 700
 /// threads to find nothing in a cold build of `lib/std`, #2628).
-fn graph_thread(shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
+fn graph_thread(worker: usize, shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
     MAPS.set(Some(Arc::clone(maps)));
     let mut run = lock(&shared.run);
     while run.failed.is_none() {
-        let Some(id) = run.graph.pop(SerialOrder::Priority) else {
+        let Some(id) = run.graph.pop_at(worker) else {
             if run.running == 0 {
                 break;
             }
@@ -290,13 +293,14 @@ pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph
         }),
         changed: Condvar::new(),
     };
+    let (run, maps) = (&shared, &maps);
     let started = std::thread::scope(|scope| {
         (0..threads)
             .map_while(|k| {
                 std::thread::Builder::new()
                     .name(format!("hd-task-{k}"))
                     .stack_size(WORKER_STACK)
-                    .spawn_scoped(scope, || graph_thread(&shared, &maps, exec))
+                    .spawn_scoped(scope, move || graph_thread(k, run, maps, exec))
                     .ok()
             })
             .count()

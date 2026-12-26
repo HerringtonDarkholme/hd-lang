@@ -184,7 +184,9 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 /// dropped with the run, and with it every tree and interface it keeps.
 ///
 /// The run's threads work at once, each in an instance of its own: as many
-/// as [`Self::holding`] allows, which is one for a run on one thread. The
+/// as [`Self::holding`] allows, which is one for a run on one thread. A
+/// thread takes the instance it had last, whose units and modules its next
+/// job is most likely about ([`hd_sched::Spawn::near`]). The
 /// instances share no memory. A unit belongs to one: the one that takes
 /// its first job, which is one that waits for work, the parser of its file
 /// where that waits too. The unit's later jobs run there, since that
@@ -224,6 +226,8 @@ struct Instance {
     front: Option<Box<dyn Front>>,
     /// The thread whose job runs in it.
     serving: Option<ThreadId>,
+    /// The thread whose job ran in it last, or runs in it.
+    served: Option<ThreadId>,
 }
 
 impl Default for Session {
@@ -595,9 +599,12 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// An instance for a job of `unit`, or for a job of no unit: the first
-    /// free one of those that worked on the unit before, the instance
-    /// `near`, any other, else a new one. It waits only when the run holds
+    /// An instance for a job of `unit`, or for a job of no unit: the one this
+    /// thread had last, so that the scheduler, which gives a thread the
+    /// tasks near what it ran (`hd_sched::Spawn::near`), gives them to the
+    /// instance that has what they read; else the first free one of those
+    /// that worked on the unit before, the instance `near`, any other, else
+    /// a new one. It waits only when the run holds
     /// as many as it may and all of them work, so a unit's large job never
     /// holds up its small ones. cost: a look at each instance per job.
     ///
@@ -620,7 +627,9 @@ impl Session {
             }
             let free = |at: &usize| instances.all[*at].serving.is_none();
             let homes = unit.and_then(|unit| instances.homes.get(&unit));
-            let at = (homes.into_iter().flatten().copied())
+            let own = instances.all.iter().position(|i| i.served == Some(here));
+            let at = (own.into_iter())
+                .chain(homes.into_iter().flatten().copied())
                 .chain(near)
                 .chain(0..instances.all.len())
                 .find(free)
@@ -639,6 +648,7 @@ impl Session {
                 }
                 let instance = &mut instances.all[at];
                 instance.serving = Some(here);
+                instance.served = Some(here);
                 return Ok(Held {
                     session: self,
                     at,
