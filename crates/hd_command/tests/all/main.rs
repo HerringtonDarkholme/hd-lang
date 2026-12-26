@@ -24,11 +24,29 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 }
 
 /// Gives a test's cache the images of the compiler's own programs that all
-/// these tests share. With Wasmtime each is a native compile.
-fn shared_images(cache: &std::path::Path) {
+/// these tests share, and returns it. With Wasmtime each is a native compile,
+/// 5 s of processor time in a cache that has none.
+fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     static IMAGES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     let images = IMAGES.get_or_init(|| shared_folder("hd-shared-images"));
-    link(cache, "native/stages", images);
+    link(cache.as_ref(), "native/stages", images);
+    cache
+}
+
+/// Copies the tree at `from` to `to`, but for its links: a cache links the
+/// images that the tests share, as each run does itself.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("dir");
+    for entry in std::fs::read_dir(from).expect("read dir") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type().expect("type");
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else if !kind.is_symlink() {
+            std::fs::copy(entry.path(), target).expect("copy");
+        }
+    }
 }
 
 /// An empty folder `name` for this run of the tests.

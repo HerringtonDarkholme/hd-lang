@@ -219,7 +219,6 @@ fn known_issue(label: string) -> string?:
     match label:
         "dyn-values build" => .Some("#3400")
         "struct-chain-values build" => .Some("#3401")
-        "list-type-nest check" => .Some("#3402")
         _ => .None
 
 fn shape!(
