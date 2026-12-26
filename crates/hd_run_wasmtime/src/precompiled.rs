@@ -3,6 +3,7 @@
 //! the image of a module hd built itself that it keeps in its compiled
 //! cache (`code_cache::compile_image`).
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hd_base::Hash128;
@@ -17,12 +18,15 @@ pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String
 /// The engine of the compiler's own stages: a plain run's, without the
 /// program's profiler (`EngineConfig::profiler`).
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
-    let config = EngineConfig {
+    engine_of(stage_config(jobs, metered), false)
+}
+
+fn stage_config(jobs: usize, metered: bool) -> EngineConfig {
+    EngineConfig {
         profiler: None,
         metered,
         ..release(jobs, false)
-    };
-    engine_of(config, false)
+    }
 }
 
 fn release(jobs: usize, epochs: bool) -> EngineConfig {
@@ -89,6 +93,66 @@ pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, Str
 /// (`EngineConfig::metered`).
 pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
     precompile_on(&stage_engine(jobs, metered)?, wasm, jobs)
+}
+
+/// The image of stage `name` that folder `dir` keeps, of `wasm`, for the
+/// tests: every test process that has the same module maps one file. When it
+/// is missing the first process makes it, on every core, and the others wait.
+/// It takes the machine code of each function that did not change since the
+/// last image of `name` there, as [`precompile_reusing`] does, and replaces
+/// that image.
+///
+/// cost: one engine and one look at the file; for a new module, 46 s of
+/// processor time for the three stages of a build, and after an edit of one
+/// function 3 s on 4 cores, the translation of each function and the hash of
+/// it (dev profile, 2026-12-26).
+pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String> {
+    let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let engine = engine_of(stage_config(jobs, false), true)?;
+    let salt = crate::code_cache::salt(&engine.engine);
+    let mut key = hd_base::StableHasher::new("kept-stage-v1");
+    key.hash(salt);
+    key.hash(hd_base::hash128(wasm));
+    let key = key.finish();
+    let file = format!("{name}-{:032x}.cwasm", key.0);
+    let path = dir.join(&file);
+    let kept = || Native::open(&path).is_ok_and(|image| image.key == key);
+    if kept() {
+        return Ok(path);
+    }
+    let io = |e: std::io::Error| format!("{}: {e}", dir.display());
+    std::fs::create_dir_all(dir).map_err(io)?;
+    let lock = std::fs::File::create(dir.join(format!("{name}.lock"))).map_err(io)?;
+    let lock = hd_cache::LockFile::from(lock);
+    lock.lock().map_err(io)?;
+    if kept() {
+        return Ok(path);
+    }
+    let packs = crate::code_cache::owned(hd_cache::DiskStore::new(dir.join("functions")));
+    let image = if let Some(packs) = packs {
+        let (packs, engine, name) = (&*packs, &engine.engine, name.as_bytes());
+        crate::code_cache::precompile_with(packs, engine, salt, name, wasm, jobs)
+            .0
+            .map_err(|e| format!("{e:#}"))?
+    } else {
+        precompile_on(&engine, wasm, jobs)?
+    };
+    let image = hd_run::artifact::encode(image, wasm, key)?;
+    // Under its name only when it is whole.
+    let mut new = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
+    std::io::Write::write_all(&mut new, &image).map_err(io)?;
+    new.persist(&path).map_err(|e| io(e.error))?;
+    // cost: the folder's few files, once per image made. One that a process
+    // still maps stays its own.
+    for entry in std::fs::read_dir(dir).map_err(io)? {
+        let entry = entry.map_err(io)?.file_name();
+        let old = entry.to_string_lossy();
+        let of_name = old.strip_prefix(name).is_some_and(|k| k.starts_with('-'));
+        if of_name && old.ends_with(".cwasm") && old != *file {
+            let _ = std::fs::remove_file(dir.join(&*old));
+        }
+    }
+    Ok(path)
 }
 
 fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {

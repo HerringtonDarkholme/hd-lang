@@ -294,7 +294,7 @@ hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
 the call (`module.host.package.native-references`, the provider is
-`hd_command`'s `engine/wasmtime/stage.rs`). The trait is
+[`hd_stages_wasmtime`](../hd_stages_wasmtime/src/lib.rs)). The trait is
 `selfhost/src/host.hd`'s `Compiler`, and the stage is the `selfhost`
 package's executable `syntax-stage`:
 
