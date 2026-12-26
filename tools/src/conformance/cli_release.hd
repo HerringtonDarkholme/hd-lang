@@ -450,6 +450,7 @@ impl Release:
                 .args(["-C", "$repository", "ls-tree", "-r", "--name-only", "-z", tree]),
         )?
         let mut files: List[(string, List[u8])] = []
+        let mut only: List[(string, List[u8])] = []
         for path in listed.split("\0").filter(fn(path): !path.is_empty()):
             at := if folder.is_empty(): "$tree$path" else: "$tree/$path"
             shown := Command::new("git")
@@ -458,12 +459,12 @@ impl Release:
                 .map_err(fn(error): "$error")?
             if shown.status != 0:
                 return .Err("git show $at failed")
+            if path == "hd.toml":
+                only.push((path, shown.stdout.clone()))
             files.push((path, shown.stdout))
-        manifest := files.iter().filter(fn(file): file._0 == "hd.toml").collect::[List[_]]()
-        if manifest.is_empty():
+        if only.is_empty():
             return .Err("fixture source tree is absent")
         named := self.named()?
-        only := [manifest[0].clone()]
         write_text!(
             directory.join("hd.sum"),
             "$named ${summary_hash(files)}\n$named/hd.toml ${summary_hash(only)}\n",
