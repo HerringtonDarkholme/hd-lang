@@ -5225,46 +5225,6 @@ fn generic_nest_fingerprints_visit_each_type_once() {
     });
 }
 
-/// `n` functions `bump0` .. that `main` calls, none inlined, each writing
-/// a field through a `*mut` it is given.
-fn pointer_writers(n: usize) -> String {
-    let mut s = String::from("use std.meta.inline\n\nstruct Count:\n    v: i64\n\n");
-    for i in 0..n {
-        let _ = write!(
-            s,
-            "@inline(.Never)\nfn bump{i}(c: *mut Count) -> void:\n    c.v = c.v + {i}\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void $ Console:\n    c := box(Count { v: 0 })\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    bump{i}(c)");
-    }
-    s.push_str("    println(\"${c.v}\")\n");
-    s
-}
-
-// Link: #3342, the link's loan decision put every access of every
-// instance through one set of counted sources, to count an access once
-// across a body's copies. Only a source body with another instance has
-// copies: a lone instance's accesses are counted without the set.
-#[test]
-fn loan_counts_probe_the_source_set_only_for_copied_bodies() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, probes) =
-                hd_tir::work::count_loan_source_probes(|| compile(&pointer_writers(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            probes
-        };
-        work(1);
-        let (small, large) = (work(8), work(32));
-        assert_eq!(small, large, "source-set probes at 8 and 32 writers");
-    });
-}
-
 // Emitter: #1989, a release of a newtype runs each layer's `Drop`, so the
 // drop walk and `holds_drop` step through a value's newtype layers. Each
 // level of a newtype nest is a newtype over the level below.

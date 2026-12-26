@@ -80,8 +80,6 @@ pub fn locate_layout_error(
     crate::locate_layout_error(error, span)
 }
 
-pub use crate::units::place_root;
-
 /// Locate a positionless instance layout failure with its request and note sites.
 pub fn locate_instance_layout_error(
     error: hd_base::NotImplemented,

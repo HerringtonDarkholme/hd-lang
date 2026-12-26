@@ -1,0 +1,535 @@
+## What the link reads of a whole program, found once it is collected: the
+## types whose existing objects it can write (`crates/hd_wasm/DESIGN.md`
+## §23.28), the flag methods on a call cycle
+## (`annot.bound.recursive.flag`), the instances that complete at once
+## (#2419), and the methods driven through a trait value (§23.39). LLVM's
+## `WholeProgramDevirt` likewise needs a closed set of targets.
+##
+## Cost: one pass over each distinct body and each instance's targets, a
+## type's parts once per program, and walks linear in the call graph. No
+## native recursion.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
+use pkg.mono.keys.Sub
+use pkg.mono.links.{AWAITED, BLOCKING, Links}
+use pkg.mono.program.{CallTarget, Collected, Target}
+use pkg.mono.rows.{has_row_params, slot_methods}
+use pkg.mono.subst.{Scope, close, product_fields, scope_of, strip_newtype, subst, substitute_in}
+use pkg.resolve.online.online
+use pkg.tir.body.{Body, Callee, L_MUTATED, L_PARAM, REF_LOCAL, is_call, word}
+use pkg.tir.driven.block_on_of
+use pkg.tir.facts.stored_local
+use pkg.tir.tag.{AWAIT, AWAIT_VALUE, CALL_VALUE, REF}
+use pkg.tir.topo.{Topology, csr, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, Pool}
+
+## The answers, an instance by its row.
+pub struct Whole:
+    ## The types whose existing heap objects the program can write, `.None`
+    ## when that is not asked or a body is missing, so any may be.
+    pub written: List[u32]? = .None
+    ## The flag methods on a call cycle: each one's code answers a call made
+    ## while the same instance is evaluating with `true`.
+    pub cyclic: List[u32] = []
+    ## The suspending instances that complete at once, and the trait methods
+    ## whose every implementation does.
+    pub ready: List[u32] = []
+    pub ready_slots: List[u32] = []
+    ## The trait methods awaited through a trait value, those that a
+    ## `block_on` drives there, and those with no other use there.
+    pub driven: List[u32] = []
+    pub blocking: List[u32] = []
+    pub drive_only: List[u32] = []
+
+## What of them the program's tables are made from, kept apart from its
+## instances: the methods by whose drives a table has slots, and the instances
+## that complete at once.
+pub struct Driven:
+    pub awaited: Set[u32] = Set::new()
+    pub blocking: Set[u32] = Set::new()
+    pub only: Set[u32] = Set::new()
+    pub ready: Set[Hash128] = Set::new()
+
+struct Scan:
+    pool: *mut Pool
+    env: *dyn ProgramEnv
+    c: *Collected
+    links: *Links
+    at: Map[Hash128, u32]
+
+## The answers for `c`. `closed`: the types it writes are asked for. `held`
+## is the item whose polls a test holds, or `NONE`.
+pub fn whole(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    c: *Collected,
+    links: *Links,
+    closed: bool,
+    held: u32,
+) -> Outcome[Whole]:
+    let mut at: Map[Hash128, u32] = {}
+    for i in 0..c.table.len():
+        at[c.table.key[i]] = word(i)
+    s := Scan { pool, env, c, links, at }
+    let mut out = Whole {}
+    if closed:
+        out.written = s.written()
+    out.cyclic = s.cyclic()
+    s.ready(held, &mut out)?
+    s.drives(&mut out)
+    .Ok(out)
+
+# Whether `item` at `args` is a flag method of `annot.bound.recursive.flag`:
+# a method with no parameters, a `bool` result, no requirement row and no
+# suspension.
+fn is_flag_method(pool: *mut Pool, env: *dyn ProgramEnv, item: u32, args: u32) -> bool:
+    let .Some(params) = env.params(item) else:
+        return false
+    (
+        params.is_empty()
+        && env.ret(item) == .Some(u32(BOOL))
+        && env.parent(item).is_some()
+        && !env.suspends(item)
+        && !has_row_params(env, item)
+        && env.row_keys(pool, item, args).is_empty()
+    )
+
+# Whether every type parameter of a trait is a row, so that a drive slot has
+# its method's own signature.
+fn drives_trait(env: *dyn ProgramEnv, trait_: u32) -> bool:
+    env.generic_rows(trait_).all(fn(r): *r)
+
+fn drives_method(env: *dyn ProgramEnv, m: u32) -> bool:
+    env.suspends(m) && env.bounded(m).unwrap_or([]).is_empty()
+
+impl Scan:
+    # Whether instance `i` is an item's own code.
+    fn is_own(&self, i: usize) -> bool:
+        self.c.table.sub[i] == .Body(0)
+
+    # The instance that `call` enters, if it is one.
+    fn callee(&self, call: CallTarget?) -> u32?:
+        c := call?
+        if c.is_instance(): self.at.get(&c.key).copied() else: .None
+
+    # As `callee`, but only an item's own code.
+    fn own_callee(&self, call: CallTarget?) -> u32?:
+        j := self.callee(call)?
+        if self.is_own(usize(j)): .Some(j) else: .None
+
+    # The types whose existing objects a body can write: a mutable
+    # reference's target, and a reassigned local whose cell a counted
+    # reference can keep. An object is written through one of the two alone.
+    fn written(&self) -> List[u32]?:
+        let mut out: Set[u32] = Set::new()
+        let mut seen: Set[u32] = Set::new()
+        let mut work: List[u32] = []
+        for i in 0..self.c.table.len():
+            if self.links.wide[i] == NONE && self.c.table.sub[i] != .Adapter:
+                return .None
+        for w in &self.links.wides:
+            for t in &w.types:
+                if !seen.contains(t):
+                    work.push(*t)
+            self.parts(&mut work, &mut seen, &mut out)
+            for t in &w.cells:
+                _ := out.insert(strip_newtype(self.pool, self.env, *t))
+        .Some([for ty in out.iter() => *ty])
+
+    # What a mutable reference of type `t` names.
+    fn target(&self, t: u32) -> u32?:
+        match self.pool.get(t):
+            .Ref(inner, true, _) => .Some(strip_newtype(self.pool, self.env, inner))
+            _ => .None
+
+    # Adds the targets of the mutable references `work` holds anywhere. Each
+    # type is taken apart once per program (`seen`).
+    fn parts(&self, work: &mut List[u32], seen: &mut Set[u32], out: &mut Set[u32]) -> void:
+        while true:
+            let .Some(t) = work.pop() else:
+                return
+            if !seen.insert(t):
+                continue
+            match self.target(t):
+                .Some(to) => _ := out.insert(to)
+                .None => pass
+            match self.pool.get(t):
+                .Adt(id, args) =>
+                    self.pool.children(t, work)
+                    work.extend(product_fields(self.pool, self.env, id, args))
+                # A row's keys are what a function asks for, and no value it
+                # holds.
+                .Fn(params, result, _, _, _, _) =>
+                    work.extend(self.pool.list_items(params))
+                    work.push(result)
+                .Row(_) => pass
+                .Context(_) => pass
+                _ => self.pool.children(t, work)
+
+    # The flag methods on a cycle of the call graph. One more node, `n`,
+    # stands for the calls that name no instance: it reaches every flag
+    # method, and each such call reaches it. The walk starts at the flags
+    # alone, since each cycle through one is found from it.
+    fn cyclic(&self) -> List[u32]:
+        t := &self.c.table
+        n := word(t.len())
+        let mut flags: Set[u32] = Set::new()
+        for i in 0..t.len():
+            if self.is_own(i) && is_flag_method(self.pool, self.env, t.item[i], t.args[i]):
+                _ := flags.insert(word(i))
+        let all: List[u32] = [for f in flags.iter() => *f]
+        let mut out: List[u32] = []
+        let mut walk = online::[u32]()
+        for f in &all:
+            walk.start(*f)
+            while true:
+                match walk.next():
+                    .Enter(v) =>
+                        walk.expand(&(if v == n: all.clone() else: self.enters(usize(v), n)))
+                    .Component(nodes, true) =>
+                        for v in &nodes:
+                            if flags.contains(v):
+                                out.push(*v)
+                    .Component(_, _) => pass
+                    .Done => break
+        out.sort()
+        out
+
+    # The instances that `i` calls, and `other` when it calls one it does not
+    # name.
+    fn enters(&self, i: usize, other: u32) -> List[u32]:
+        calls := &self.c.calls[i]
+        # A body that is not here may call anything.
+        let named = match self.links.of[i]:
+            .Some(link) => !link.unknown
+            .None => self.c.table.sub[i] == .Adapter
+        let mut out: List[u32] = []
+        for (_, target) in calls:
+            match target:
+                .KnownClosure(key) =>
+                    match self.at.get(&key):
+                        .Some(j) => out.push(*j)
+                        .None => pass
+                .Dyn => named = false
+                # Making a closure or a trait value calls nothing.
+                _ =>
+                    match self.callee(target.call()):
+                        .Some(j) => out.push(j)
+                        .None => pass
+        if !named:
+            out.push(other)
+        out
+
+    # The suspending instances that complete at once: an item's own code
+    # whose every suspension point is an await of such an instance. The slot
+    # of a trait method is one when every implementation is, and no host table
+    # can supply the trait. This is the greatest fixed point: whatever may
+    # wait marks what awaits it.
+    fn ready(&self, held: u32, out: &mut Whole) -> Outcome[void]:
+        t := &self.c.table
+        n := t.len()
+        let mut waits: List[bool] = List::filled(n, true)
+        # Each what may wait and what waits for it.
+        let mut edges: List[(u32, u32)] = []
+        let mut slots: Map[u32, u32] = {}
+        if !self.c.all_slots:
+            self.slots(&mut waits, &mut edges, &mut slots)?
+        for i in 0..n:
+            if !self.is_own(i) || t.item[i] == held || !self.env.suspends(t.item[i]):
+                continue
+            let .Some(link) = self.links.of[i] else:
+                return bug("a collected bang instance without its body")
+            from := edges.len()
+            let ready = !link.stalls
+            for (row, method) in &link.awaits:
+                awaited := match self.c.calls[i].get_ref(&row):
+                    .Some(.Call(c)) => self.own_callee(.Some(c))
+                    _ => slots.get(&method).copied()
+                match awaited:
+                    .Some(j) => edges.push((j, word(i)))
+                    .None =>
+                        ready = false
+                        break
+            if ready:
+                waits[i] = false
+            else:
+                edges.truncate(from)
+        _ := spread(&mut waits, &edges)
+        out.ready = [for i in 0..n if !waits[i] => word(i)]
+        out.ready_slots = [for (m, at) in &slots if !waits[usize(*at)] => *m]
+        .Ok(())
+
+    # A node per driven slot of the program's tables, after those of the
+    # instances, and an edge from each implementation.
+    fn slots(
+        &self,
+        waits: &mut List[bool],
+        edges: &mut List[(u32, u32)],
+        slots: &mut Map[u32, u32],
+    ) -> Outcome[void]:
+        # A table holds every declared slot, so the ones not kept are passed
+        # over in place.
+        let mut methods: Map[u32, List[(u32, bool)]] = {}
+        for table in &self.c.vtables:
+            tr := table.trait_
+            if !methods.contains_key(&tr):
+                fits := drives_trait(self.env, tr)
+                methods[tr] = [for m in slot_methods(self.env, tr) => (
+                    m,
+                    fits && drives_method(self.env, m) && self.c.keeps(self.env, tr, m),
+                )]
+            for (k, (m, kept)) in methods[&tr].iter().enumerate():
+                if !kept:
+                    continue
+                at := match slots.get(&m):
+                    .Some(at) => *at
+                    .None =>
+                        at := word(waits.len())
+                        waits.push(false)
+                        slots[m] = at
+                        at
+                if self.c.host_traits.contains(&tr):
+                    waits[usize(at)] = true
+                match self.own_callee(table.slots[k]):
+                    .Some(j) => edges.push((j, at))
+                    _ => return bug("a kept bang slot without its collected method instance")
+        .Ok(())
+
+    # The trait methods whose calls through a trait value are driven at once,
+    # and those that every such call drives, so their cold slots are unused.
+    fn drives(&self, out: &mut Whole) -> void:
+        let mut driven: Set[u32] = Set::new()
+        let mut blocking: Set[u32] = Set::new()
+        let mut cold: Set[u32] = Set::new()
+        # A call that no method names may use any slot.
+        let known = !self.c.all_slots
+        for i in 0..self.c.table.len():
+            let .Some(link) = self.links.of[i] else:
+                known = known && !self.c.calls[i].values().any(fn(t): *t == .Dyn)
+                continue
+            known = known && !link.cold
+            for d in &link.dynamics:
+                if !drives_trait(self.env, d.trait_) || !drives_method(self.env, d.method):
+                    continue
+                into := if d.how == AWAITED:
+                    &mut driven
+                else if d.how == BLOCKING:
+                    &mut blocking
+                else:
+                    &mut cold
+                _ := into.insert(d.method)
+        if known:
+            out.drive_only = [for m in driven.iter() if !cold.contains(m) => *m]
+            out.drive_only.extend(
+                [for m in blocking.iter() if !cold.contains(m) && !driven.contains(m) => *m],
+            )
+        out.driven = [for m in driven.iter() => *m]
+        out.blocking = [for m in blocking.iter() => *m]
+
+# Marks all that waits for what may wait, over `edges` from the one to the
+# other. Gives the nodes and edges visited, each once.
+fn spread(waits: &mut List[bool], edges: &List[(u32, u32)]) -> usize:
+    let (from, to) = csr(waits.len(), edges)
+    let work = waits.len() + edges.len()
+    let mut stack: List[u32] = [for i in 0..waits.len() if waits[i] => word(i)]
+    while true:
+        let .Some(j) = stack.pop() else:
+            return work
+        for k in usize(from[usize(j)])..usize(from[usize(j) + 1]):
+            work += 1
+            by := usize(to[k])
+            if !waits[by]:
+                waits[by] = true
+                stack.push(word(by))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.instances.FRESH
+    use pkg.mono.links.links
+    use pkg.mono.program.VTable
+    use pkg.mono.stable.ZERO
+    use pkg.mono.table_env.{Sig, Tables, table_env}
+    use pkg.tir.body.{CHOICE_TRAIT_VALUE, READ_COPY, local_place}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.tir.tag.CALL
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    # A program of instances of items `0..n`, whose bodies and targets a test
+    # writes.
+    struct World:
+        pool: *mut Pool
+        tables: Tables = Tables {}
+        c: Collected = Collected {}
+
+    fn world() -> World:
+        World { pool: box(new_pool()) }
+
+    impl World:
+        # An instance of a new item with signature `sig` and what `make`
+        # builds, `targets` the target of each call `make` gives.
+        fn item(
+            &mut self,
+            sig: Sig,
+            targets: List[Target],
+            make: fn(&mut TirBuilder) -> List[u32],
+        ) -> u32:
+            i := word(self.c.table.len())
+            let mut b = builder(i, 0)
+            root := b.open_block()
+            rows := make(&mut b)
+            end := b.close_block(root, NONE, VOID, 0)
+            self.tables.bodies[i] = box(b.finish(end, &[], &[]).unwrap())
+            self.tables.sigs[i] = sig
+            self.tables.parents[i] = (900, 0)
+            _ := self.c.table.push(i, .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, key(i))
+            let mut calls: Map[u32, Target] = {}
+            for (k, row) in rows.iter().enumerate():
+                calls[*row] = targets[k]
+            self.c.calls.push(calls)
+            i
+
+        fn answers(self, closed: bool) -> Whole:
+            env := table_env(&Paths::new(), &[], self.tables)
+            c := box(self.c)
+            found := box(links(self.pool, env, c, closed).unwrap())
+            whole(self.pool, env, c, found, closed, NONE).unwrap()
+
+    fn key(i: u32) -> Hash128:
+        Hash128 { lo: u64(i) + 1, hi: 0 }
+
+    fn to(i: u32) -> Target:
+        .Call(CallTarget { key: key(i), item: i, args: EMPTY_LIST, ret: VOID, kind: .Instance })
+
+    fn sig(ret: u32, suspends: bool) -> Sig:
+        Sig { ret, suspends }
+
+    # A direct call by `tag` of each item.
+    fn calls(tag: u8, items: List[u32]) -> fn(&mut TirBuilder) -> List[u32]:
+        fn(b: &mut TirBuilder) -> List[u32]:
+            let mut rows: List[u32] = []
+            for i in &items:
+                c := b.record(&[0, *i, EMPTY_LIST])
+                a := b.call_args_record(&[], &.None)
+                rows.push(b.emit(tag, c, a, VOID, 0))
+            rows
+
+    # An item with a flag method's signature, or not, that calls `items`.
+    fn flag(w: &mut World, is_flag: bool, items: List[u32]) -> void:
+        given := sig(if is_flag: u32(BOOL) else: u32(I32), false)
+        targets := [for i in &items => to(*i)]
+        _ := w.item(given, targets, calls(CALL, items))
+
+    it("a flag is on a cycle through itself, another or a dynamic call"):
+        let mut w = world()
+        # 0 calls itself; 1 and 2 each other; 3 calls 4, no flag, which calls
+        # it back; 5 only calls 1; 6 makes a dynamic call; 7 is no flag.
+        flag(&mut w, true, [0])
+        flag(&mut w, true, [2])
+        flag(&mut w, true, [1])
+        flag(&mut w, true, [4])
+        flag(&mut w, false, [3])
+        flag(&mut w, true, [1])
+        _ := w.item(sig(u32(BOOL), false), [.Dyn], calls(CALL, [0]))
+        flag(&mut w, false, [7])
+        assert_equal(w.answers(false).cyclic, [0u32, 1, 2, 3, 6])
+
+    # A suspending item that awaits `items`.
+    fn waiter(w: &mut World, items: List[u32]) -> void:
+        targets := [for i in &items => to(*i)]
+        _ := w.item(sig(VOID, true), targets, calls(AWAIT, items))
+
+    it("an instance completes at once when all that it awaits does"):
+        let mut w = world()
+        # 0 awaits nothing; 1 and 2 await each other; 3 awaits an await of no
+        # instance, and 4 awaits 3.
+        waiter(&mut w, [])
+        waiter(&mut w, [2, 0])
+        waiter(&mut w, [1])
+        _ := w.item(sig(VOID, true), [.ConstDefault(0)], calls(AWAIT, [0]))
+        waiter(&mut w, [0, 3])
+        assert_equal(w.answers(false).ready, [0u32, 1, 2])
+
+    fn only(x: u32) -> Set[u32]:
+        let mut out: Set[u32] = Set::new()
+        _ := out.insert(x)
+        out
+
+    # A trait 50 with method 51, whose one table `w`'s item 0 fills, and an
+    # item that calls the method by `tag` through a trait value.
+    fn dispatched(w: &mut World, tag: u8) -> void:
+        w.tables.methods[50] = [51]
+        w.tables.sigs[51] = sig(VOID, true)
+        w.c.dyn_methods = only(51)
+        let .Call(entry) = to(0) else:
+            panic("no call")
+        w.c.vtables.push(
+            VTable { trait_: 50, slots: [.Some(entry)], recv: [], parents: [], digest: ZERO },
+        )
+        _ := w.item(sig(VOID, tag == AWAIT), [.Dyn], fn(b: &mut TirBuilder) -> List[u32]:
+            c := b.record(&[1, 50, 51, VOID, EMPTY_LIST, CHOICE_TRAIT_VALUE, NONE])
+            a := b.call_args_record(&[], &.None)
+            [b.emit(tag, c, a, VOID, 0)]
+        )
+
+    it("a slot completes at once when each implementation does"):
+        let mut w = world()
+        waiter(&mut w, [])
+        dispatched(&mut w, AWAIT)
+        found := w.answers(false)
+        assert_equal((found.ready, found.ready_slots), ([0u32, 1], [51u32]))
+        assert_equal((found.driven, found.blocking, found.drive_only), ([51u32], [], [51u32]))
+        # A host's table may hold another.
+        let mut w = world()
+        waiter(&mut w, [])
+        dispatched(&mut w, AWAIT)
+        w.c.host_traits = only(50)
+        assert_equal(w.answers(false).ready, [0u32])
+
+    it("a cold call through a trait value keeps the cold slot"):
+        let mut w = world()
+        waiter(&mut w, [])
+        dispatched(&mut w, CALL)
+        found := w.answers(false)
+        assert_equal((found.driven.len(), found.drive_only.len()), (0, 0))
+
+    it("a dynamic target at a row that calls nothing keeps every slot"):
+        # As an adapter's: its body reads the arguments before it calls.
+        let mut w = world()
+        waiter(&mut w, [])
+        dispatched(&mut w, AWAIT)
+        _ := w.item(sig(VOID, false), [.Dyn], fn(b: &mut TirBuilder) -> List[u32]:
+            l := b.local(u32(I32), 0, L_PARAM, 0)
+            [b.get(l, READ_COPY, u32(I32), 0)]
+        )
+        found := w.answers(false)
+        assert_equal((found.driven, found.drive_only.len()), ([51u32], 0))
+
+    it("a mutable reference or a reassigned local's cell writes its type"):
+        let mut w = world()
+        let mut pool = w.pool
+        mutable := pool.reference(u32(BOOL), true, true)
+        shared := pool.reference(u32(I32), false, true)
+        _ := w.item(sig(VOID, false), [], fn(b: &mut TirBuilder) -> List[u32]:
+            _ := b.local(mutable, 0, L_PARAM, 0)
+            l := b.local(u32(I32), 0, L_MUTATED, 0)
+            place := b.place(&local_place(l))
+            _ := b.emit(REF, place, 0, shared, 0)
+            []
+        )
+        assert_equal(w.answers(true).written, .Some([u32(BOOL), u32(I32)]))
+
+    it("visits each node and edge once at width and depth"):
+        for width in [1usize, 1000]:
+            n := width * 20
+            let mut edges = [for i in 0..n => (word(i), word((i + width) % n))]
+            for i in 0..width:
+                edges.push((word(i), word((i + 1) % width)))
+            let mut waits: List[bool] = List::filled(n, false)
+            assert_equal(spread(&mut waits, &edges), n + edges.len())
+            assert(!waits.contains(&true))
+            waits[0] = true
+            assert_equal(spread(&mut waits, &edges), n + 2 * edges.len())
+            assert(!waits.contains(&false))

@@ -2,7 +2,7 @@
 # @build: dev | release
 # An inlined `&mut self` method's own accesses go through the caller's
 # lent pointer's key, so they are the loan's own; an alias read panics
-# borrow-conflict in both builds (the inlined-parameter key in `borrow.rs`).
+# borrow-conflict in both builds (the inlined-parameter key in `own/pointer/facts.hd`).
 struct Cell:
     value: string
     other: string

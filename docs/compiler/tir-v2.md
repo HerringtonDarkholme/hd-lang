@@ -85,7 +85,7 @@ from types and use sites. The ownership passes keep those marks
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
-  (`hd_tir/src/own/pointer.rs`). The owner allows whole-program and
+  (`selfhost/src/own/pointer`). The owner allows whole-program and
   cross-function analysis.
 - **Boundary ownership is planned once per instance.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value

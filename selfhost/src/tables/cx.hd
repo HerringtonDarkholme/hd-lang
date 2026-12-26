@@ -31,6 +31,7 @@ use pkg.mono.naming.shown_type
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
 use pkg.mono.rows.has_row_params
 use pkg.mono.subst.{strip_newtype, subst}
+use pkg.mono.whole.Driven
 use pkg.opt.simd_legalize.Vectors
 use pkg.own.cx.ParameterMode
 use pkg.program.build.Build
@@ -77,13 +78,6 @@ pub struct Cycles:
     pub holding: bool = false
     pub recursive: bool = false
 
-## The trait methods that some call through a trait value drives at once, by
-## awaiting it and by `block_on`, and those that no other call names.
-pub struct Driven:
-    pub awaited: Set[u32] = Set::new()
-    pub blocking: Set[u32] = Set::new()
-    pub only: Set[u32] = Set::new()
-
 pub struct Cx:
     pub build: Build
     pub pool: *mut Pool
@@ -94,8 +88,6 @@ pub struct Cx:
     pub open: bool = false
     ## The program runs steps in instances of their own.
     pub steps: bool = false
-    ## The instances that complete at once.
-    pub ready: Set[Hash128] = Set::new()
     ## `std.core.Result`.
     pub result: u32 = NONE
     ## What puts the host's provider of a key behind a new object, by key.
@@ -124,6 +116,8 @@ pub struct Cx:
     pub named_at: Map[(u32, (bool, bool)?), u64] = {}
     ## The vtable of each trait of host handles, and whether a package's.
     pub handles: Map[(u32, bool), u64] = {}
+    ## Of those, the ones whose slots are not made, each with its number.
+    pub unmade_handles: List[(u32, bool, u64)] = []
     pub contract: Contract = Contract {}
     pub interfaces: Set[string] = Set::new()
     pub c_tables: Map[string, *CTable] = {}

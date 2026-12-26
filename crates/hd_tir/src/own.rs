@@ -14,7 +14,6 @@ pub mod full_copy;
 
 pub mod loans;
 
-pub mod pointer;
 mod reason;
 pub(crate) mod splice;
 pub use splice::{BatchInsert, insert_batch};

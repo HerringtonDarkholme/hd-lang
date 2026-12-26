@@ -16,6 +16,7 @@
 use std.cmp.min
 
 use pkg.mono.exclusive.forwarded_local
+use pkg.mono.loans.note_facts
 use pkg.opt.builds.verifies
 use pkg.opt.lowering.{finding, lowering}
 use pkg.opt.simd_legalize.Refused
@@ -28,6 +29,7 @@ use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
 use pkg.program.build.Build
 use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_member}
+use pkg.program.loans.Shaping
 use pkg.program.passes.Copies
 use pkg.tir.body.{Body, Callee, KIND_DERIVE_INSTANCE, KIND_FN, S_EXCLUSIVE, is_const, word}
 use pkg.tir.facts.params
@@ -327,6 +329,8 @@ impl Passing:
             .Ok(_) => pass
             .Err(.Broken(why)) => return .Err(why)
             .Err(.Refused(why)) => out.stopped = why
+        if out.body.instance:
+            note_facts(box(Shaping { build: self.build }), &mut out.body)
         .Ok(out)
 
     # Member `t` owned, from `half` where the passes ran already, with what

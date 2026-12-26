@@ -1,7 +1,6 @@
-## `block_on`, and the cold calls it drives, which
-## `crates/hd_wasm/src/drive.rs` finds. A cold call that one `block_on`
-## alone reads starts where it stands, on the body's fresh path, and a frame
-## is made only if it waits. The drive then polls that frame and waits in
+## `block_on`, and the cold calls it drives, which `pkg.tir.driven` finds.
+## A cold call that one `block_on` alone reads starts where it stands, on the
+## body's fresh path, and a frame is made only if it waits. The drive then polls that frame and waits in
 ## the host in turn, as a single-threaded executor's loop does.
 ##
 ## Cost: the statements between the call and its `block_on`, and O(1) code.
@@ -23,6 +22,7 @@ use pkg.emit.susp.Driven
 use pkg.emit.sym.{Elem, Helper, HostCounts}
 use pkg.emit.value.{From, HEADER, variant_from}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE}
+use pkg.tir.driven
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
@@ -45,61 +45,9 @@ fn is_block_on(em: &Em, x: u32) -> bool:
                 _ => false
         _ => false
 
-## The local that `Store` `i` writes whole.
-fn stored_whole(b: &Body, i: usize) -> u32?:
-    p := b.decode_place(b.a[i])?
-    match p.root:
-        .Local(l) if p.proj.is_empty() => .Some(l)
-        _ => .None
-
-## The `block_on` that drives cold call `c` where it stands
-## (`drive::block_on_of`): nothing between the two runs program code, and
-## it alone reads the call, itself or by one local it was moved through.
+## The `block_on` that drives cold call `c` where it stands.
 pub fn block_on_of(em: &Em, c: u32) -> u32?:
-    b := em.b
-    let local: u32? = .None
-    let moved: u32? = .None
-    let blk = em.facts.blk[usize(c)]
-    let pos = usize(em.facts.pos[usize(c)]) + 1
-    while blk != NONE && b.tags[usize(blk)] == tag.BLOCK:
-        items := b.a[usize(blk)]
-        for k in pos..b.record_len(items):
-            x := b.record_at(items, k)
-            i := usize(x)
-            t := b.tags[i]
-            # A block runs where the instruction that owns it runs, and a
-            # loan's statements run no program code.
-            if (
-                t == tag.BLOCK
-                || t == tag.RELEASE
-                || t == tag.FLAG_SET
-                || t == tag.FLAG_CLEAR
-                || t == tag.LOAN_BEGIN
-                || t == tag.LOAN_CLOSE
-                || t == tag.OWN_LOANS
-            ):
-                continue
-            if t == tag.DROP || t == tag.LOAN_END:
-                match b.decode_place(b.a[i])?.root:
-                    .Value(v) if v != c && moved != .Some(v) => continue
-                    .Local(l) if local != .Some(l) => continue
-                    _ => return .None
-            if t == tag.STORE && local.is_none() && b.b[i] == c:
-                local = .Some(stored_whole(&*b, i)?)
-                continue
-            if t == tag.READ && moved.is_none() && local.is_some() && b.b[i] == READ_MOVE:
-                word := b.a[i]
-                if word & BARE_LOCAL != 0 && local == .Some(word & ~BARE_LOCAL):
-                    moved = .Some(x)
-                    continue
-            if t == tag.CALL && is_block_on(em, x):
-                s := b.call_args(i).first()?
-                let read: u32? = if local.is_none(): .Some(c) else: moved
-                return if read == .Some(s): .Some(x) else: .None
-            return .None
-        blk = b.b[usize(blk)]
-        pos = 0
-    .None
+    driven.block_on_of(&*em.b, &em.facts.blk, &em.facts.pos, c, fn(x): is_block_on(em, x))
 
 ## The `T` of `Suspend[T]` `t`, or of `Ptr[T]`.
 pub fn inner(em: &Em, t: u32) -> Result[u32, string]:

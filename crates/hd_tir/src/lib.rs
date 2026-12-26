@@ -11,6 +11,5 @@ pub const MAX_CHAIN: u32 = 256;
 pub mod own;
 pub mod replay;
 pub mod wire;
-pub mod work;
 
 pub use ir::{Body, BodyKind, Callee, ChoiceKind, PrimOp, Ref, Tag, TirBuilder};

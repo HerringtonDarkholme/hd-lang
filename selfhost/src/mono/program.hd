@@ -9,6 +9,7 @@ use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
 use pkg.mono.instance.argument_bindings
 use pkg.mono.instances.{Instances, instances}
 use pkg.mono.keys.is_trait_value
+use pkg.mono.links.Link
 use pkg.mono.rows.slot_methods
 use pkg.mono.stable.ZERO
 use pkg.mono.subst.subst
@@ -198,6 +199,8 @@ pub struct Collected:
     ## What the scans of this build asked for, by instance, for those whose
     ## requests a later build can make again.
     pub traces: List[(u32, Trace)] = []
+    ## What the link asks of the instances whose scans were not made again.
+    pub played: Map[u32, *Link] = {}
     ## Per instance: the hash of what its code reads besides its own TIR.
     pub callee_reps: List[Hash128] = []
     ## The data types the program builds or reads.

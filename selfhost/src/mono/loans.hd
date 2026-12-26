@@ -1,0 +1,594 @@
+## The pointer loans of a collected program: the adapters that give the
+## analysis (`pkg.own.pointer`) its answers. A body's part asks what its own
+## types and callees are, so the job that owns the body finds it; the
+## program's part reads what collection resolved.
+use std.collections.Set
+use pkg.emit.taken.taken
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
+use pkg.mono.keys.Sub
+use pkg.mono.links.{Link, Links, Wide}
+use pkg.mono.program.{CallTarget, Collected, Target}
+use pkg.own.pointer.context.{CallLoans, Conversion, Enters, PointerCx, ProgramCx, Reference}
+use pkg.own.pointer.decide.{Decisions, Instance, decide}
+use pkg.own.pointer.found.{
+    Facts,
+    Found,
+    Global,
+    PLACED,
+    READ_AT,
+    REACHED,
+    REFERRED,
+    STORED,
+    WRITTEN,
+    find,
+}
+use pkg.own.pointer.packed.{packed, unpacked}
+use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, is_const, word}
+use pkg.tir.tag.{CALL, CALL_VALUE, COERCE, DEFAULT_CALL, READ, REF}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## What the loans read of types and declarations.
+pub trait Shapes:
+    fn reference(&self, ty: u32) -> Reference?
+    ## `ty` without its newtypes.
+    fn strip(&self, ty: u32) -> u32
+    ## The type of field `k` of a tuple or a struct, and that of a variant's.
+    fn field(&self, ty: u32, k: u32) -> u32?
+    fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?
+    ## Whether a value of the type may live by address in some instance.
+    fn large(&self, ty: u32) -> bool
+    ## The trait of a trait value's type.
+    fn trait_of(&self, ty: u32) -> u32?
+    ## For a method that takes `&self` or `&mut self`, whether it is `&mut`.
+    fn receiver(&self, method: u32) -> bool?
+    ## The types of the parameters that a call of `c` fills, or none for a
+    ## callee that is no known item's.
+    fn params(&self, c: &Callee) -> List[u32]
+
+# What a body asks.
+struct BodyCx:
+    shapes: *dyn Shapes
+
+## What `b`, an instance's body, accesses and lends through its pointers.
+## Cost: that of [`find`].
+pub fn facts_of(shapes: *dyn Shapes, b: &Body) -> Facts:
+    let mut work: usize = 0
+    find(box(BodyCx { shapes }), b, &mut work)
+
+impl BodyCx:
+    # Walks `b.extra[from..to]` from a `root` value: the `*T` dereferences,
+    # and the type reached when every step has one.
+    fn walk(&self, b: &Body, from: usize, to: usize, root: u32) -> (List[(u32, u32)], u32?):
+        let mut out: List[(u32, u32)] = []
+        let ty = root
+        let k = from
+        while k < to:
+            s := b.extra[k]
+            let next: u32? = .None
+            if s & PROJ_KIND == PROJ_FIELD:
+                next = self.shapes.field(ty, s & PROJ_INDEX)
+            else if s & PROJ_KIND == PROJ_DEREF:
+                match self.shapes.reference(ty):
+                    .Some(r) =>
+                        if r.whole && !r.fat:
+                            out.push((word(k - from), r.target))
+                        next = .Some(r.target)
+                    .None => pass
+            else:
+                # A variant's step and its field's are one.
+                k += 1
+                if k == to || b.extra[k] & PROJ_KIND != PROJ_FIELD:
+                    return (out, .None)
+                next = self.shapes.payload(ty, s & PROJ_INDEX, b.extra[k] & PROJ_INDEX)
+            match next:
+                .Some(t) => ty = t
+                .None => return (out, .None)
+            k += 1
+        (out, .Some(ty))
+
+impl PointerCx for BodyCx:
+    fn reference(&self, ty: u32) -> Reference?:
+        self.shapes.reference(ty)
+
+    fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]:
+        self.walk(b, from, to, root)._0
+
+    fn call_loans(&self, b: &Body, i: u32) -> CallLoans:
+        tag := b.tags[usize(i)]
+        if tag == CALL_VALUE:
+            return .Args
+        if tag != CALL:
+            return .Nothing
+        # A trait's declaration says how each impl's method takes `self`.
+        method := match b.callee(usize(i)):
+            .Some(.Item(def, _)) => def
+            .Some(.TraitMethod(_, method, _, _, _, _)) => method
+            .None => return .Nothing
+        match self.shapes.receiver(method):
+            .Some(mutable) => .Receiver(mutable)
+            .None => .Args
+
+    fn params(&self, b: &Body, i: u32) -> List[u32]:
+        if b.tags[usize(i)] != CALL:
+            return []
+        match b.callee(usize(i)):
+            .Some(c) => self.shapes.params(&c)
+            .None => []
+
+    fn dyn_receiver(&self, b: &Body, v: u32) -> u32?:
+        i := usize(v)
+        if b.tags[i] != READ && b.tags[i] != REF:
+            return .None
+        p := view(b, b.a[i])
+        if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_DEREF:
+            return .None
+        root := match p.root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Global(_, ty) => ty
+            .Value(r) => b.ty[usize(r)]
+            _ => return .None
+        pointer := self.walk(b, p.from, p.to - 1, root)._1?
+        r := self.shapes.reference(pointer)?
+        if r.whole && r.fat: self.shapes.trait_of(r.target) else: .None
+
+## A type whose objects a loan may hold, or a trait value a call lends, as an
+## instance's accesses reach it, and whether the loan may be exclusive.
+@derive(Eq, Debug)
+pub struct Lent:
+    pub ty: u32
+    pub exclusive: bool
+    pub dynamic: bool
+
+## The answers of the program's part, whose own rows are of the instances with
+## a body, `rows` naming each.
+pub struct Linked:
+    pub decisions: Decisions
+    pub rows: List[u32] = []
+    ## Per instance, what its accesses reach.
+    pub lent: List[List[Lent]] = []
+    ## The top-level bindings that some body writes; and those that need an
+    ## address, each with its type, by instance.
+    pub written: Set[u32] = Set::new()
+    pub addressed: List[List[(u32, u32)]] = []
+
+## How the program is linked, which its bindings depend on.
+pub struct Linking:
+    ## Later inputs extend it, so each binding it names has an address.
+    pub open: bool = false
+    ## It starts threads, which read its bindings, but not the runtime's.
+    pub threads: bool = false
+
+struct Program:
+    shapes: *dyn Shapes
+    collected: *Collected
+    links: *Links
+    # Per row its instance.
+    ids: List[u32]
+    # The row of each instance key.
+    at: Map[Hash128, u32]
+    objects: Set[u32]
+    # The vtables visited, for the counted test.
+    work: *mut usize
+
+## Gives each body of `c` that has none its facts: those that collection made
+## itself, and those owned before they were an instance's. The job that owned
+## any other left them in it. Cost: the few bodies' facts, and a copy of each.
+pub fn find_missing(c: &mut Collected, shapes: *dyn Shapes) -> void:
+    let mut done: Map[u32, BodyRef] = {}
+    ids := [for id in c.bodies.keys() => *id]
+    for id in &ids:
+        c.bodies[*id] = with_facts(c.bodies[id], shapes, &mut done)
+    supplied := [for at in c.supplied.keys() => *at]
+    for at in &supplied:
+        c.supplied[*at] = with_facts(c.supplied[at], shapes, &mut done)
+
+## Leaves in an instance's owned body what the link and the emitter ask of it.
+pub fn note_facts(shapes: *dyn Shapes, b: &mut Body) -> void:
+    b.pointers = packed(&facts_of(shapes, b))
+    b.taken = taken(b, fn(ty: u32) -> bool: shapes.large(ty))
+
+fn with_facts(of: BodyRef, shapes: *dyn Shapes, done: &mut Map[u32, BodyRef]) -> BodyRef:
+    # One the driver kept back has them there.
+    if of.held != NONE && (of.body.instance || of.body.item == NONE):
+        return of
+    match done.get(&of.id):
+        .Some(made) => return *made
+        .None => pass
+    let mut body = Body::clone(&*of.body)
+    note_facts(shapes, &mut body)
+    made := BodyRef { id: of.id, body: box(body) }
+    done[of.id] = made
+    made
+
+## Decides the loans of the instances of `collected`, whose bodies hold their
+## facts. `runtime` says of a binding whether it is the runtime's own.
+##
+## Cost: past [`decide`]'s, the facts of each body and each recorded call
+## once.
+pub fn link_loans(
+    collected: *Collected,
+    links: *Links,
+    shapes: *dyn Shapes,
+    linking: Linking,
+    runtime: fn(u32) -> bool,
+) -> Linked:
+    table := &collected.table
+    let mut inits: Set[Hash128] = Set::new()
+    inits.extend(collected.inits.clone())
+    let mut sources: Map[(u32, u32, u32), u32] = {}
+    let mut instances: List[Instance] = []
+    let mut ids: List[u32] = []
+    let mut at: Map[Hash128, u32] = {}
+    # Per row, what its body says.
+    let mut wide: List[*Wide] = []
+    let mut written: Set[u32] = Set::new()
+    for k in 0..table.len():
+        let .Body(sub) = table.sub[k] else:
+            continue
+        let .Some(shared) = links.wide_of(k) else:
+            continue
+        key := (table.item[k], table.args[k], u32(sub))
+        source := *sources.get_or_insert(key, word(sources.len()))
+        at[table.key[k]] = word(ids.len())
+        ids.push(word(k))
+        wide.push(shared)
+        instances.push(Instance { found: shared.subs[usize(sub)], source })
+        # An init's store of a whole binding runs before any reference to
+        # the binding exists (`ref.excl.alias.global`).
+        starts := inits.contains(&table.key[k])
+        for g in &shared.globals:
+            if g.how & WRITTEN != 0 || g.how & STORED != 0 && !starts:
+                _ := written.insert(g.def)
+    let mut addressed: List[List[(u32, u32)]] = List::filled(table.len(), [])
+    let mut objects: Set[u32] = Set::new()
+    for row in 0..ids.len():
+        for g in &wide[row].globals:
+            changes := written.contains(&g.def)
+            read := g.how & READ_AT != 0
+            named := (
+                linking.open && (read || g.how & PLACED != 0)
+                || linking.threads && read && !runtime(g.def)
+            )
+            if g.how & REFERRED != 0 || named || g.how & REACHED != 0 && changes:
+                addressed[usize(ids[row])].push((g.def, g.ty))
+                if linking.open || changes:
+                    _ := objects.insert(g.def)
+    let work: *mut usize = box(0)
+    program := box(Program { shapes, collected, links, ids: ids.clone(), at, objects, work })
+    let mut decisions = decide(&instances, program)
+    decisions.work += *work
+    let mut lent: List[List[Lent]] = List::filled(table.len(), [])
+    if !decisions.lent.is_empty():
+        for row in 0..ids.len():
+            lent[usize(ids[row])] = reached(&decisions, &*instances[row].found, &wide[row].dyns)
+    Linked { decisions, rows: ids, lent, written, addressed }
+
+fn reached(d: &Decisions, found: &Found, dyns: &List[(u32, u32)]) -> List[Lent]:
+    let mut out: List[Lent] = []
+    let mut seen: Set[(u32, bool)] = Set::new()
+    for a in &found.accesses:
+        for (_, ty) in &a.crossed.steps:
+            match d.lent.get(&ty).copied():
+                .Some(exclusive) if seen.insert((ty, false)) =>
+                    out.push(Lent { ty, exclusive, dynamic: false })
+                _ => pass
+    for (trait_, ty) in dyns:
+        let any: bool? = .None
+        match d.dyn_types.get(&trait_):
+            .Some(types) =>
+                for t in types:
+                    match d.lent.get(t).copied():
+                        .Some(exclusive) => any = .Some(any.unwrap_or(false) || exclusive)
+                        .None => pass
+            .None => pass
+        match any:
+            .Some(exclusive) if seen.insert((ty, true)) =>
+                out.push(Lent { ty, exclusive, dynamic: true })
+            _ => pass
+    out
+
+impl Program:
+    # What `call` enters: nothing for one the compiler lowers.
+    fn entered(&self, call: &CallTarget) -> Enters:
+        if call.is_instance(): self.enters(call.key) else: .Nothing
+
+    fn enters(&self, key: Hash128) -> Enters:
+        match self.at.get(&key).copied():
+            .Some(row) => .Row(row)
+            .None => .Anything
+
+    fn link(&self, row: usize) -> *Link:
+        self.links.of[usize(self.ids[row])].unwrap()
+
+impl ProgramCx for Program:
+    fn reference(&self, ty: u32) -> Reference?:
+        self.shapes.reference(ty)
+
+    fn strip(&self, ty: u32) -> u32:
+        self.shapes.strip(ty)
+
+    fn object(&self, def: u32) -> bool:
+        self.objects.contains(&def)
+
+    fn calls(&self, row: u32) -> List[(u32, Enters)]:
+        let mut calls: Set[u32] = Set::new()
+        calls.extend(self.link(usize(row)).enters.clone())
+        let mut out: List[(u32, Enters)] = []
+        for (i, target) in &self.collected.calls[usize(self.ids[usize(row)])]:
+            let enters: Enters = match target:
+                .Default(call, _, _) => self.entered(&call)
+                _ if !calls.contains(i) => continue
+                .Call(call) => self.entered(&call)
+                .CrossingNumber(call, _) => self.entered(&call)
+                .KnownClosure(key) => self.enters(key)
+                .Dyn => .Anything
+                _ => .Nothing
+            out.push((*i, enters))
+        out.sort_by(fn(a, b): a._0.cmp(&b._0))
+        out
+
+    # Each vtable once: what another conversion reaches again adds nothing.
+    fn conversions(&self) -> List[Conversion]:
+        let mut out: List[Conversion] = []
+        let mut seen: Set[u32] = Set::new()
+        for row in 0..self.ids.len():
+            calls := &self.collected.calls[usize(self.ids[row])]
+            for (i, from) in &self.link(row).conversions:
+                let .Some(.VTable(root)) = calls.get(&i).copied() else:
+                    continue
+                let mut traits: List[u32] = []
+                let mut open = [root]
+                while true:
+                    let .Some(id) = open.pop() else:
+                        break
+                    *self.work += 1
+                    if !seen.insert(id):
+                        continue
+                    table := &self.collected.vtables[usize(id)]
+                    traits.push(table.trait_)
+                    for k in 0..table.parents.len():
+                        open.push(table.parents[table.parents.len() - 1 - k])
+                out.push(Conversion { from, traits })
+        out
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.program.{TargetKind, VTable}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.own.pointer.cases.{begin, close}
+    use pkg.own.pointer.decide.WHOLE_STEP
+    use pkg.own.pointer.facts.access_at
+    use pkg.mono.loan_cases.{
+        Case,
+        METHOD,
+        NOTHING,
+        RUNTIME,
+        SHOW,
+        case,
+        key,
+        lending,
+        number,
+        target,
+        touching,
+        types,
+    }
+    use pkg.tir.body.{Callee, Place, PlaceRoot, Proj, READ_COPY}
+    use pkg.tir.tag.{C_IDENTITY, STORE}
+    use pkg.types.pool.I32
+
+    it("a loan is checked for what each kind of call target may do"):
+        # A write that no call reaches keeps the type written.
+        run := fn(made: fn(u32) -> Target, writes: bool) -> bool:
+            let mut c = case()
+            let at: u32 = 0
+            b := lending(&c.types, fn(d): at = d.call(1, [], NOTHING))
+            c.add(b, { at: made(1) })
+            c.add(touching(&c.types, writes), {})
+            c.add(touching(&c.types, true), {})
+            !c.kept().is_empty()
+        for writes in [true, false]:
+            assert_equal(run(fn(k): .Call(target(k, .Instance)), writes), writes)
+            assert_equal(run(fn(k): .CrossingNumber(target(k, .Instance), 3), writes), writes)
+            assert_equal(run(fn(k): .Default(target(k, .Instance), false, false), writes), writes)
+            assert_equal(run(fn(k): .KnownClosure(key(k)), writes), writes)
+            # What it may enter is not known.
+            assert(run(fn(_k): .Dyn, writes))
+            assert(run(fn(_k): .Call(target(7, .Instance)), writes))
+            # The compiler lowers it.
+            assert(!run(fn(k): .Call(target(k, .Builtin(0, .None))), writes))
+
+    it("a call of a value that the program did not resolve may do anything"):
+        let mut c = case()
+        b := lending(&c.types, fn(d):
+            f := number(d)
+            args := d.b.call_args_record(&[], &.None)
+            _ := d.b.emit(CALL_VALUE, f, args, NOTHING, 1)
+        )
+        c.add(b, {})
+        c.add(touching(&c.types, true), {})
+        assert_equal(c.kept(), [(0, 0)])
+
+    it("a call of an adapter, which has no body, may do anything"):
+        let mut c = case()
+        let at: u32 = 0
+        b := lending(&c.types, fn(d): at = d.call(1, [], NOTHING))
+        c.add(b, { at: .Call(target(1, .Instance)) })
+        c.add(touching(&c.types, false), {})
+        c.collected.table.sub[1] = .Adapter
+        c.add(touching(&c.types, true), {})
+        assert_equal(c.kept(), [(0, 0)])
+
+    it("a counted argument is lent to a parameter by its declared type"):
+        for how in [0, 1, 2]:
+            let mut c = case()
+            let at: u32 = 0
+            let mut d = draft()
+            p := d.param(c.types.cell_ptr)
+            q := d.param(c.types.cell_ptr)
+            place := d.b.place(&Place { root: .Local(p), proj: [.Deref, .Field(0)] })
+            r := d.b.emit(REF, place, 0, c.types.cell_shared, 1)
+            l := begin(&mut d, r, 0)
+            v := d.b.get(q, READ_COPY, c.types.cell_ptr, 1)
+            at = d.call(1, [v], NOTHING)
+            close(&mut d, l, NONE)
+            # A `&mut Cell`, a `&Cell` and a `*mut Cell`.
+            param := [c.types.cell_ref, c.types.cell_shared, c.types.cell_ptr][how]
+            c.declared.params[1] = [param]
+            c.add(d.body(), { at: .Call(target(1, .Builtin(0, .None))) })
+            assert_equal(c.kept(), if how == 0: [(0, 0)] else: [])
+
+    it("a `*T` receiver is lent as its method's declaration takes `self`"):
+        for (mutable, kept) in [(true, true), (false, false)]:
+            for dynamic in [true, false]:
+                let mut c = case()
+                let mut d = draft()
+                p := d.param(c.types.cell_ptr)
+                q := d.param(c.types.cell_ptr)
+                place := d.b.place(&Place { root: .Local(p), proj: [.Deref, .Field(0)] })
+                r := d.b.emit(REF, place, 0, c.types.cell_shared, 1)
+                l := begin(&mut d, r, 0)
+                v := d.b.get(q, READ_COPY, c.types.cell_ptr, 1)
+                let callee: Callee = if dynamic:
+                    .TraitMethod(SHOW, METHOD, c.types.cell, 0, 0, 0)
+                else:
+                    .Item(METHOD, 0)
+                at := d.b.call(&callee, &[v], &.None, NOTHING, 1)
+                close(&mut d, l, NONE)
+                made := CallTarget {
+                    key: key(1),
+                    item: METHOD,
+                    args: 0,
+                    ret: NOTHING,
+                    kind: .Builtin(0, .None),
+                }
+                c.declared.receivers[METHOD] = mutable
+                c.add(d.body(), { at: if dynamic: Target.Dyn else: .Call(made) })
+                assert_equal(c.kept().is_empty(), !kept)
+
+    it("a place crosses a pointer in a field, a payload and a newtype"):
+        t := types()
+        for (root, proj, met) in [
+            (t.node_ptr, [Proj.Deref, .Field(1), .Deref, .Field(0)], [(0u32, t.node), (2, t.cell)]),
+            (
+                t.slot_ptr,
+                [Proj.Deref, .Variant(1), .Field(1), .Deref],
+                [(0u32, t.slot), (3, t.cell)],
+            ),
+            (t.boxed, [Proj.Deref, .Field(0)], [(0u32, t.cell)]),
+            (t.boxed, [Proj.Field(0), .Deref], [(1u32, t.cell)]),
+            (t.cell_ref, [Proj.Deref, .Field(0)], []),
+            # Steps that the type does not have end the walk.
+            (t.slot_ptr, [Proj.Deref, .Variant(5), .Field(0), .Deref], [(0u32, t.slot)]),
+        ]:
+            let mut c = case()
+            let mut d = draft()
+            p := d.param(root)
+            at := d.part(p, proj, READ_COPY, u32(I32))
+            facts := facts_of(box(c.declared), &d.body())
+            found := &facts.subs[0].accesses
+            got := match access_at(found, at):
+                .Some(k) => found[k].crossed.steps.clone()
+                .None => []
+            assert_equal(got, met)
+
+    it("a `*dyn` receiver meets the types converted to its trait or a subtrait"):
+        for (converted, kept) in [(true, true), (false, false)]:
+            let mut c = case()
+            table := fn(trait_: u32, parents: List[u32]) -> VTable:
+                VTable { trait_, slots: [], recv: [], parents, digest: key(trait_) }
+            c.collected.vtables = [table(SHOW, []), table(8, [0]), table(7, [])]
+            let mut d = draft()
+            q := d.param(c.types.cell_ptr)
+            shown := d.param(c.types.dyn_ptr)
+            holder := d.param(c.types.cell_ptr)
+            from := d.b.get(holder, READ_COPY, c.types.cell_ptr, 1)
+            made := d.coerce(C_IDENTITY, from, c.types.dyn_ptr)
+            shows := c.types.cx.kind(c.types.dyn_ptr)
+            let .Ref(value, _, _) = shows else:
+                return assert(false)
+            v := d.part(shown, [.Deref], READ_COPY, value)
+            l := begin(&mut d, v, 0)
+            one := number(&mut d)
+            d.put(q, [.Deref, .Field(0)], one)
+            close(&mut d, l, NONE)
+            c.add(d.body(), { made: .VTable(if converted: 1 else: 2) })
+            found := c.linked()
+            assert_equal(found.decisions.kept.contains(&(0, v, WHOLE_STEP)), kept)
+
+    it("a binding is an object where some body but its init writes it"):
+        # What the second body does to the binding that the first refers to:
+        # a store of the whole, as an init and not, and one in place.
+        for (how, object) in [(0, false), (1, false), (2, true), (3, true)]:
+            let mut c = case()
+            global := PlaceRoot.Global(40, c.types.cell)
+            let mut d = draft()
+            place := d.b.place(&Place { root: global, proj: [.Field(0)] })
+            _ := d.b.emit(REF, place, 0, c.types.cell_shared, 1)
+            c.add(d.body(), {})
+            let mut d = draft()
+            if how > 0:
+                one := number(&mut d)
+                proj := if how == 3: [Proj.Field(0)] else: []
+                at := d.b.place(&Place { root: global, proj })
+                _ := d.b.emit(STORE, at, one, NOTHING, 1)
+            c.add(d.body(), {})
+            if how == 1:
+                c.collected.inits = [key(1)]
+            cell := c.types.cell
+            found := c.linked()
+            assert_equal(found.written.contains(&40), object)
+            assert_equal(found.addressed, [[(40, cell)], []])
+
+    it("a program that threads read, or that goes on, gives its bindings addresses"):
+        for (open, threads) in [(false, false), (false, true), (true, false)]:
+            let mut c = case()
+            c.linking = Linking { open, threads }
+            cell := c.types.cell
+            let mut d = draft()
+            for global in [40, RUNTIME]:
+                at := d.b.place(&Place { root: .Global(global, cell), proj: [] })
+                _ := d.b.emit(READ, at, READ_COPY, cell, 1)
+            at := d.b.place(&Place { root: .Global(41, cell), proj: [] })
+            one := number(&mut d)
+            _ := d.b.emit(STORE, at, one, NOTHING, 1)
+            c.add(d.body(), {})
+            named := if open:
+                [(40, cell), (RUNTIME, cell), (41, cell)]
+            else if threads:
+                [(40, cell)]
+            else:
+                []
+            assert_equal(c.linked().addressed, [named])
+
+    it("an instance is told the types that its accesses reach and a loan holds"):
+        let mut c = case()
+        b := lending(&c.types, fn(d): _ := d.call(1, [], NOTHING))
+        c.add(b, {})
+        c.add(touching(&c.types, true), {})
+        c.add(draft().body(), {})
+        cell := c.types.cell
+        lent := Lent { ty: cell, exclusive: false, dynamic: false }
+        assert_equal(c.linked().lent, [[lent], [lent], []])
+
+    it("shared vtables are visited once"):
+        fn work(n: usize) -> usize:
+            let mut c = case()
+            # A chain of vtables, each converted to on its own.
+            for k in 0..n:
+                let parents: List[u32] = if k == 0: [] else: [word(k - 1)]
+                c.collected.vtables.push(
+                    VTable { trait_: word(k), slots: [], recv: [], parents, digest: key(0) },
+                )
+            let mut d = draft()
+            p := d.param(c.types.cell_ptr)
+            let mut calls: Map[u32, Target] = {}
+            for k in 0..n:
+                v := d.b.get(p, READ_COPY, c.types.cell_ptr, 1)
+                calls[d.coerce(C_IDENTITY, v, c.types.dyn_ptr)] = .VTable(word(n - 1 - k))
+            c.add(d.body(), calls)
+            c.linked().decisions.work
+        small := work(50)
+        assert(small >= 50)
+        assert(work(500) <= small * 11, "50 of each take $small")

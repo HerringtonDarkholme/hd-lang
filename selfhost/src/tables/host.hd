@@ -119,22 +119,41 @@ fn source_of(cx: &mut Cx, def: u32) -> Source:
             c_rows(&*t)
         .None => .Own
 
-## The table of a returned handle of trait `def`, and the import module that
-## releases it, for a package's. One table serves each trait at each kind of
-## boundary, numbered before its slots are made: a slot whose result is a
-## handle of a trait being built names its table.
-pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> Made[(u64, string?)]:
-    path := cx.path(def)
+## The number of the table of a returned handle of trait `def`, and the import
+## module that releases it, for a package's. One table serves each trait at
+## each kind of boundary. [`handle_tables`] makes its slots later: a handle's
+## method may return another handle, in a chain as long as the program's
+## traits.
+pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> (u64, string?):
     package := way.is_some_and(fn(w): w.package)
-    # A trait that std's table does not have is the profile's own.
-    let found: HostTrait? = if package: .None else: std_trait(&TABLE.handles, path)
-    let identity: Identity? = if package: cx.package(def).trait_.clone() else: .None
-    release := identity.as_ref().map(fn(i): module_of(i, true))
+    release := handle_identity(cx, def, package).map(fn(i): module_of(&i, true))
     match cx.handles.get(&(def, package)).copied():
-        .Some(k) => return .Ok((k, release))
+        .Some(k) => return (k, release)
         .None => pass
     k := cx.reserve()
     cx.handles[(def, package)] = k
+    cx.unmade_handles.push((def, package, k))
+    (k, release)
+
+## Makes the slots of every table of handles that has a number, and of those
+## that making them numbers.
+pub fn handle_tables(cx: &mut Cx) -> Made[void]:
+    while true:
+        let .Some((def, package, k)) = cx.unmade_handles.pop() else:
+            break
+        handle_table(cx, def, package, k)?
+    .Ok(())
+
+# The handle's identity in its package's contract. The profile's own handles
+# have none.
+fn handle_identity(cx: &mut Cx, def: u32, package: bool) -> Identity?:
+    if package: cx.package(def).trait_.clone() else: .None
+
+fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
+    path := cx.path(def)
+    # A trait that std's table does not have is the profile's own.
+    let found: HostTrait? = if package: .None else: std_trait(&TABLE.handles, path)
+    identity := handle_identity(cx, def, package)
     # A returned public capability keeps its package handle's identity, but
     # only its wire's methods cross. The library's factory wraps the value once
     # it is decoded. The wrapper's own table reaches the wire's methods, which
@@ -155,7 +174,7 @@ pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> Made[(u64, string?)]:
             prefix := "${own_key(path)}."
             Tree { target, key: t.key, source: rows_of(t, prefix), handle: .Some((handle, k)) }
         .None =>
-            module := release.map(after_hd)
+            module := identity.as_ref().map(fn(i): after_hd(module_of(i, true)))
             Tree {
                 target,
                 key: module.unwrap_or(own_key(path)),
@@ -171,7 +190,7 @@ pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> Made[(u64, string?)]:
         .None => pass
     t := built(cx, target, slots, parents)?
     cx.fill(k, t)
-    .Ok((k, release))
+    .Ok(())
 
 # A trait whose table waits for its supertraits'.
 struct Frame:
@@ -495,3 +514,39 @@ pub fn step_leaf(cx: &mut Cx, bytes: u32, reply: u32) -> Made[Helper]:
     moved := cx.holds_drop(bytes)
     let (area, counts) = area_of(cx, &[bytes], &[moved])?
     .Ok(.HostCold("hd:rt", "step", [arg], area, box(counts), res))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.program.{BoundaryCodecs, Collected}
+    use pkg.mono.table_env.{Sig, Tables, table_env}
+    use pkg.program.test_items.{build_over, items}
+    use pkg.tables.cx.new_cx
+    use pkg.types.intern.NONE
+
+    # `trait H0: fn next(&self) -> *dyn H1`, and so on: `n` of them, and one
+    # whose method gives a number.
+    it("makes the tables of a long chain of handles that return handles"):
+        n := 20_000
+        build := build_over(items())
+        let mut pool = build.pool
+        let mut paths = build.paths
+        traits := [for i in 0..=n => paths.item("app", "main", "H${i}")]
+        let mut tables = Tables {}
+        let mut out = Collected {}
+        for i in 0..=n:
+            next := paths.item("app", "main", "H${i}.next")
+            let mut ret = u32(I32)
+            if i < n:
+                value := pool.intern_ty(&.TraitValue(traits[i + 1], EMPTY_LIST, []))
+                ret = pool.reference(value, false, true)
+                out.boundary[ret] = BoundaryCodecs { handle_ref: .Some(Hash128 { hi: 0, lo: 1 }) }
+            tables.methods[traits[i]] = [next]
+            tables.sigs[next] = Sig { params: [u32(I32)], ret }
+            _ := out.dyn_methods.insert(next)
+        let mut cx = new_cx(&build, table_env(&*paths, &traits, tables), out)
+        let (first, release) = handles(&mut cx, traits[0], .Some(Way {}))
+        assert_equal((first, release), (0, .None))
+        assert_equal(handle_tables(&mut cx), .Ok(()))
+        assert_equal(cx.tables.len(), n + 1)
+        assert(cx.tables.all(fn(t): !t.is_empty()))
+        assert(!build.declines())

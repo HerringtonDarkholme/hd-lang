@@ -2007,9 +2007,6 @@ struct Run<'a> {
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
     package_key: Hash128,
-    /// Which program this is across runs ([`hd_wasm::UnitStore::program`]):
-    /// its root source set's identity and its goal's entry.
-    program_identity: Hash128,
     root_settings: Hash128,
     check_package: Hash128,
     host_reads: HostReads,
@@ -3713,7 +3710,6 @@ fn run_setup<'r>(
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
-    let identity = program_identity(identities[0].0, goal);
     let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
         let mut key = hd_base::StableHasher::new("package-host-profile-v1");
@@ -3774,7 +3770,6 @@ fn run_setup<'r>(
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
         package_key,
-        program_identity: identity,
         root_settings,
         check_package,
         host_reads,
@@ -3914,46 +3909,6 @@ fn run_setup<'r>(
     }
     drop(setup);
     run
-}
-
-/// Which program a build makes, across runs: its root source set's
-/// identity (`SourceSet::identity`; an unnamed set's is its package
-/// name, as its rows' is) and its goal's entry. Two programs whose
-/// exports agree, as every `main` program's do, keep their objects apart
-/// (#3342), as rustc keeps an incremental directory per crate.
-fn program_identity(root: Hash128, goal: &Goal) -> Hash128 {
-    let mut h = hd_base::StableHasher::new("program-identity-v1");
-    h.hash(root);
-    match goal {
-        Goal::Program { entry } => {
-            h.u8(0);
-            h.str(entry);
-        }
-        Goal::Tests { module, filter } => {
-            h.u8(1);
-            h.str(module.as_deref().unwrap_or(""));
-            h.str(filter.as_deref().unwrap_or(""));
-        }
-        Goal::Scenario { entry, .. } => {
-            h.u8(2);
-            h.str(entry);
-        }
-        Goal::Fixture { modules } => {
-            h.u8(3);
-            h.u32(u32_of(modules.len()));
-            for module in modules {
-                h.str(module);
-            }
-        }
-        Goal::ReplInput { input } => {
-            h.u8(4);
-            h.u32(*input);
-        }
-        Goal::Analyze => h.u8(5),
-        Goal::CheckTests => h.u8(6),
-        Goal::Engine => h.u8(7),
-    }
-    h.finish()
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -5197,16 +5152,12 @@ impl Run<'_> {
     }
 
     fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
-        self.put_flagged(kind, key, sections, 0);
-    }
-
-    fn put_flagged(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]], flags: u32) {
         if self.host.std.has_read_errors() {
             self.host.store.abandon(kind, &key);
             return;
         }
         let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
-        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, flags, &s);
+        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
         self.host.store.put(kind, &key, &bytes);
     }
 
@@ -12445,6 +12396,7 @@ impl Run<'_> {
             // A REPL input's tables serve later inputs' calls too, as
             // the link's open world does (`hd_wasm` `Facts::open_world`).
             open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
+            held: self.scenario_hold(p).map(|(item, _)| item),
         });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
@@ -12640,13 +12592,12 @@ impl Run<'_> {
         }
         {
             let c = &full.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &full.order,
-                body: &body,
-            })
+            env.own_program(
+                full.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            )
             // The program linked whole stops at the same calls, and says so.
             .ok()?;
         }
@@ -12797,6 +12748,7 @@ impl Run<'_> {
                 extra: &roots,
                 joined_inputs: false,
                 open_world: false,
+                held: None,
             });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(
@@ -14005,13 +13957,12 @@ impl Run<'_> {
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
         {
             let c = &out.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            let done = env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &out.order,
-                body: &body,
-            });
+            let done = env.own_program(
+                out.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            );
             self.stage(Stage::Collect, done)?;
         }
         out.collected
@@ -14343,18 +14294,6 @@ impl Run<'_> {
                 self.features.default
             };
             let link_units = self.link_units(p, env, &body);
-            let instances = hd_opt::whole::Instances {
-                table: &c.collected.table,
-                order: &c.order,
-                body: &body,
-            };
-            let mutation_targets = || hd_opt::whole::mutation_targets(&self.pool, env, &instances);
-            let coinductive_flags =
-                hd_opt::whole::coinductive_flags(env, &instances, &c.collected.calls);
-            let ready = hd_opt::whole::completes_at_once(env, &instances, &c.collected, &|item| {
-                entry.held(item).is_some()
-            });
-            let ready = self.stage(Stage::Collect, ready)?;
             // How each type counts and its shape, once per run
             // (`hd_layout::shims`). The answers are read under a shared
             // lock; a miss computes under the memo's lock.
@@ -14420,10 +14359,6 @@ impl Run<'_> {
                 host_refs: &c.host_refs,
                 body_calls: &|body, named| env.body_calls(body, named),
                 own_cx: env,
-                mutation_targets: &mutation_targets,
-                coinductive_flags: &coinductive_flags,
-                ready: &ready.instances,
-                ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -14668,29 +14603,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
-        let sections = self.run.lookup(EntryKind::Loans, key)?;
-        let [tys, bytes] = &sections[..] else {
-            return None;
-        };
-        Some((bytes.to_vec(), self.read_tys(tys, &[])?))
-    }
-    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]) {
-        let Some(tys) = self.write_tys(tys, &[]) else {
-            return;
-        };
-        self.run.put_flagged(
-            EntryKind::Loans,
-            key,
-            &[&tys, bytes],
-            hd_cache::store::PROGRAM_PACK,
-        );
-    }
-    fn report_loans(&self, derived: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.loans_derived.extend(derived);
-        c.loans_reused += reused;
-    }
     fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
         self.run.record_link(self.p, f).map(Into::into)
     }
@@ -14702,9 +14614,6 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()
-    }
-    fn program(&self) -> Hash128 {
-        self.run.program_identity
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
@@ -16697,19 +16606,6 @@ impl ProgramEnv for Env<'_> {
         let source = self.run.src(module.idx());
         Some(source.span(source.parse.tree.node(at.node)))
     }
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool> {
-        let item = self.p.items.get(def)?;
-        let (_, ty) = item.sig()?.params.first()?;
-        match self.run.pool.get(*ty) {
-            TyData::Ref {
-                mutable,
-                counted: false,
-                ..
-            } if item.sig().is_some_and(|s| s.receiver) => Some(mutable),
-            _ => None,
-        }
-    }
-
     fn host_bridge(&self, key: Ty) -> Option<hd_mono::HostBridge> {
         let TyData::TraitValue { def, args, .. } = self.run.pool.get(key) else {
             return None;

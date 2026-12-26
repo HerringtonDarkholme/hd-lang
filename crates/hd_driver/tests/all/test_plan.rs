@@ -343,7 +343,7 @@ fn split_link_moves_programs_and_sorts_each_list_once() {
     for out in [&one, &compile(8), &compile(14)] {
         assert_eq!(out.chunks, one.chunks);
         assert_eq!(out.counters.units_emitted, expected.units_emitted);
-        assert_eq!(out.counters.link_sorts, 2, "one sort per list");
+        assert_eq!(out.counters.link_sorts, 1, "one sort of the units");
         assert_eq!(out.counters.copied_output_bytes, 0);
     }
 }

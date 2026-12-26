@@ -600,6 +600,10 @@ impl Types:
                 product_fields(self.pool, self.env, .Declared(def), args).get(usize(k))
             _ => .None
 
+    ## The type of field `k` of variant `v` of an enum or a sum.
+    pub fn payload(&mut self, t: u32, v: u32, k: u32) -> u32?:
+        self.lay(t).variants(t)?.get(usize(v))?.get(usize(k))
+
     ## The largest value field `k` of `t` can hold, where its type says less
     ## than what makes one: a list's length is a room's bytes over an
     ## element's (`module.rt.memory.pages.wasm32`).

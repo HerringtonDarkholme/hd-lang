@@ -183,7 +183,7 @@ pub fn handle_of(cx: &mut Cx, t: u32, def: u32, way: Way?) -> Made[LHandle]:
         .None => pass
     let .Some(wrap) = wrap else:
         return .Err(.Bug("a host handle without its `host_provider` wrapper"))
-    let (vtable, release) = handles(cx, def, way)?
+    let (vtable, release) = handles(cx, def, way)
     .Ok(LHandle { ptr: cx.ptr, vtable, wrap, release })
 
 fn handle(cx: &mut Cx, t: u32, def: u32, way: Way?) -> Made[LTy]:

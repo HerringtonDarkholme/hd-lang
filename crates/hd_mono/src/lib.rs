@@ -90,9 +90,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
-    /// Whether the function is a method with an `&self` or `&mut self`
-    /// receiver, as whether that receiver is mutable.
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool>;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -474,6 +471,63 @@ pub struct Collected {
     /// What the program's tables are made from (`pkg.mono.told.read_for_tables`),
     /// which only that stage reads.
     pub for_tables: Vec<u8>,
+    pub whole: Whole,
+    pub loans: Loans,
+}
+
+/// What the program's pointer loans are, decided once it is collected
+/// (`selfhost/src/mono/loans.hd`); an instance by its row.
+#[derive(Debug, Default)]
+pub struct Loans {
+    /// The loans elision keeps: the instruction that takes one, and the
+    /// step of its place it lies at.
+    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
+    /// Whether a kept loan can cross a return.
+    pub returned: bool,
+    /// The types whose objects a loan may hold, true where one may be
+    /// exclusive. Empty, no access checks a borrow state.
+    pub types: HashMap<Ty, bool>,
+    /// What each instance's accesses reach of them.
+    pub reached: Vec<Vec<Reached>>,
+    /// The top-level bindings that a place writes, which an init's store of
+    /// a whole one does not (`ref.excl.alias.global`).
+    pub written: HashSet<DefId>,
+    /// The bindings that each instance gives an address to, in its
+    /// instruction order.
+    pub addressed: Vec<Vec<(DefId, Ty)>>,
+}
+
+/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
+/// receiver call lends one of the objects the program converts to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    pub ty: Ty,
+    pub exclusive: bool,
+    pub dynamic: bool,
+}
+
+/// What the link reads of a whole program, found once it is collected
+/// (`selfhost/src/mono/whole.hd`).
+#[derive(Debug, Default)]
+pub struct Whole {
+    /// The concrete types whose existing heap objects the program can write
+    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
+    /// link that is not an optimized release of a closed program.
+    pub written: Option<Arc<HashSet<Ty>>>,
+    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
+    /// one's code answers a call made while the same instance is evaluating
+    /// with `true`.
+    pub cyclic: HashSet<Hash128>,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: HashSet<Hash128>,
+    /// The trait methods whose every implementation is one.
+    pub ready_slots: HashSet<DefId>,
+    /// The trait methods awaited through a trait value, those a `block_on`
+    /// drives there, and those with no other use there (§23.39).
+    pub driven: HashSet<DefId>,
+    pub blocking_driven: HashSet<DefId>,
+    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {

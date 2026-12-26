@@ -28,6 +28,7 @@ use pkg.mono.cx.Cx
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.instances.SourceAt
 use pkg.mono.layout_hash.note_data
+use pkg.mono.links.read
 use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.stable.ZERO
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
@@ -69,6 +70,8 @@ let KNOWN: u32 = 13
 let CONSTANT: u32 = 14
 # row, declaration, arguments, two flags.
 let DEFAULT: u32 = 15
+# What the link asks of the instance, last (`pkg.mono.links`).
+pub let LINK: u32 = 16
 
 ## The requests of one instance's scan. A step takes the next entries of
 ## each column.
@@ -246,8 +249,8 @@ impl Tracer:
         out.derived = derived
         .Some(out)
 
-# Reads a trace's columns in order. One that runs out is no trace.
-struct Player:
+## Reads a trace's columns in order. One that runs out is no trace.
+pub struct Player:
     trace: *Trace
     def: usize = 0
     ty: usize = 0
@@ -255,22 +258,29 @@ struct Player:
     word: usize = 0
     node: usize = 0
 
+pub fn player(trace: *Trace) -> Player:
+    Player { trace }
+
 impl Player:
-    fn next_def(&mut self) -> u32:
+    pub fn next_def(&mut self) -> u32:
         self.def += 1
         self.trace.defs[self.def - 1]
 
-    fn next_ty(&mut self) -> u32:
+    pub fn next_ty(&mut self) -> u32:
         self.ty += 1
         self.trace.types[self.ty - 1]
 
-    fn next_list(&mut self) -> u32:
+    pub fn next_list(&mut self) -> u32:
         self.list += 1
         self.trace.lists[self.list - 1]
 
-    fn next(&mut self) -> u32:
+    pub fn next(&mut self) -> u32:
         self.word += 1
         self.trace.words[self.word - 1]
+
+    pub fn next_node(&mut self) -> u32:
+        self.node += 1
+        self.trace.nodes[self.node - 1]
 
 ## Records what a value of type `t` in instance `id` asks for: what its
 ## glue and its layout read, the keys code looks up in it, and the trait
@@ -289,19 +299,21 @@ pub fn note_value(cx: &mut Cx, id: u32, t: u32) -> Outcome[void]:
     .Ok(())
 
 ## Makes the requests of `trace`, instance `id`'s, and gives its calls'
-## targets.
+## targets. Its link is `cx.out.played`'s.
 pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
     k := usize(id)
     item := cx.out.table.item[k]
     cx.out.table.closed_depth[k] = trace.closed
     cx.at = .None
     let mut calls: Map[u32, Target] = {}
-    let mut p = Player { trace }
+    let mut p = player(trace)
     while p.word < trace.words.len():
         step := p.next()
+        if step == LINK:
+            cx.out.played[id] = box(read(&mut p))
+            continue
         if step == AT:
-            p.node += 1
-            node := trace.nodes[p.node - 1]
+            node := p.next_node()
             cx.at = if node == NONE:
                 .None
             else:
@@ -404,12 +416,6 @@ tests:
     use std.ops.Fn
     use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, VOID}
 
-    fn collected(p: Program, main: u32) -> Collected:
-        let (out, _, _) = p.run(main)
-        match out:
-            .Ok(c) => c
-            .Err(e) => panic("${debug(&e)}")
-
     # `next` with the traces of `made` in place of the bodies, but of the
     # items `scanned`, which an edit changed.
     fn replayed(next: Program, made: &Collected, scanned: &List[u32]) -> Program:
@@ -432,17 +438,21 @@ tests:
     # items `scanned` picks.
     fn replays[F < Fn() -> (Program, u32)](scanned: &List[u32], build: F) -> void:
         let (p, main) = build()
-        first := collected(p, main)
+        let (first, links) = p.linked(main)
         let (next, _) = build()
-        again := collected(replayed(next, &first, scanned), main)
-        assert_equal(again.table.key, first.table.key)
-        assert_equal(again.table.item, first.table.item)
-        assert_equal(again.table.args, first.table.args)
-        assert_equal(again.table.parent, first.table.parent)
-        assert_equal(again.table.origin, first.table.origin)
-        assert_equal(again.table.closed_depth, first.table.closed_depth)
-        assert_equal(again.callee_reps, first.callee_reps)
-        assert_equal(again.slot_facts, first.slot_facts)
+        let (again, kept) = replayed(next, &*first, scanned).linked(main)
+        assert_equal(again.played.len(), first.traces.len() - again.traces.len())
+        for k in 0..links.of.len():
+            assert_equal(kept.of[k], links.of[k])
+            assert_equal(kept.wide_of(k), links.wide_of(k))
+        assert(again.table.key == first.table.key)
+        assert(again.table.item == first.table.item)
+        assert(again.table.args == first.table.args)
+        assert(again.table.parent == first.table.parent)
+        assert(again.table.origin == first.table.origin)
+        assert(again.table.closed_depth == first.table.closed_depth)
+        assert(again.callee_reps == first.callee_reps)
+        assert(again.slot_facts == first.slot_facts)
         assert_equal([for v in &again.vtables => v.digest], [for v in &first.vtables => v.digest])
         for k in 0..first.calls.len():
             rows := sorted_rows(&first.calls[k])
@@ -531,7 +541,7 @@ tests:
         codes := [(code, p.pool.list(&[code]))]
         p.function(run, [], VOID, empty(run))
         p.function(main, [], VOID, crossings(main, number, &codes, run))
-        out := collected(p, main)
+        out := p.linked(main)._0
         assert([for (id, _) in &out.traces => id] == [1, 2])
         for (unique, kept) in [(false, true), (true, false)]:
             let mut q = program()
@@ -540,5 +550,5 @@ tests:
             r := q.pool.reference(i, unique, false)
             row := q.pool.list(&[r])
             q.function(entry, [], VOID, calls_of(entry, id, &[(r, row)]))
-            found := collected(q, entry)
+            found := q.linked(entry)._0
             assert_equal(found.traces.any(fn(t): t._0 == 0), kept)

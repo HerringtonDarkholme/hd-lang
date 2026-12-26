@@ -154,11 +154,6 @@ pub struct Counters {
     /// (#2826): the walk reads a stored body's callees and memory
     /// equation from the store beside it.
     pub inlined_decoded: Vec<String>,
-    /// The instances whose loan facts a link derived, by item path,
-    /// sorted, rather than taking them from the store (#3342).
-    pub loans_derived: Vec<String>,
-    /// How many instances' loan facts a link took from the store.
-    pub loans_reused: usize,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
@@ -224,14 +219,12 @@ impl Counters {
         self.instances_owned.sort_stable();
         self.bodies_inlined.sort_stable();
         self.inlined_decoded.sort_stable();
-        // A split test link appends these lists one chunk at a time.
-        // Sort the complete lists once, after all chunks have joined.
-        for names in [&mut self.units_emitted, &mut self.loans_derived] {
-            names.sort_stable();
-            #[cfg(feature = "testing")]
-            {
-                self.link_sorts += 1;
-            }
+        // A split test link appends to this list one chunk at a time.
+        // Sort the complete list once, after all chunks have joined.
+        self.units_emitted.sort_stable();
+        #[cfg(feature = "testing")]
+        {
+            self.link_sorts += 1;
         }
     }
 }

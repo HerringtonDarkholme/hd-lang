@@ -573,6 +573,14 @@ says only what the scan asked for, not what the program made of it. What
 instances share is worked out again in each build: release glue, tables and
 their slots, boundary codecs, and the bodies the compiler writes.
 
+A trace ends with the instance's **link** (`pkg.mono.links`): what the
+questions over the whole program (`pkg.mono.whole`, `pkg.mono.loans`) read of
+its code. The awaits, the calls through a trait value and those of a function
+value are the instance's own. The pointer facts of the body and the types it
+names are kept once, by the item's own code, for the closures beside it. So
+those questions read no body of an unchanged instance either; the one
+exception is a closure whose item no instance runs, whose body is read again.
+
 A trace also holds the owned hash of each body that the scan read besides
 the instance's own: the defaults of its omitted arguments, and the maker of
 each closure type it names, whose captures are that type's layout. A scan
