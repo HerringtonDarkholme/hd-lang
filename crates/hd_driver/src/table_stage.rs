@@ -15,7 +15,7 @@ use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::Given;
-use super::opt_answers::unhex;
+use super::opt_answers::Question;
 use super::opt_stage::Message;
 
 /// What a callee's own body says to the emitter: whether it is a function's,
@@ -38,32 +38,40 @@ pub(super) struct OfLink<'a> {
 }
 
 impl Env<'_> {
-    /// The answer to `request`, a question of a job about `link`: its
+    /// The answer to `asked`, a question of a job about `link`: its
     /// tables, or its units (`pkg.emit.asking`).
-    pub(super) fn link_answer(&self, request: &str, told: &mut Told, link: &OfLink<'_>) -> Vec<u8> {
-        let of_link = request.starts_with("t_") || request.starts_with("e_");
-        if !of_link && !request.starts_with("c_") {
-            return self.stated_answer(request, told);
+    pub(super) fn link_answer(
+        &self,
+        asked: Question<'_>,
+        told: &mut Told,
+        link: &OfLink<'_>,
+    ) -> Vec<u8> {
+        let of_link = asked.kind.starts_with("t_") || asked.kind.starts_with("e_");
+        if !of_link && !asked.kind.starts_with("c_") {
+            return self.stated_answer(asked, told);
         }
         crate::work::stage_ask();
         // What it says of the link is no read: no kept result holds it.
         let answer = if of_link {
-            self.table_answer(request, told, link)
+            self.table_answer(asked, told, link)
         } else {
-            self.collect_answer(request, told, &mut link.given.borrow_mut())
+            self.collect_answer(asked, told, &mut link.given.borrow_mut())
         };
         answer.unwrap_or_default()
     }
 
-    /// The answer to `request`, a question that only a job about a link asks;
+    /// The answer to `asked`, a question that only a job about a link asks;
     /// `None` for one that does not read.
-    fn table_answer(&self, request: &str, told: &mut Told, link: &OfLink<'_>) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    fn table_answer(
+        &self,
+        asked: Question<'_>,
+        told: &mut Told,
+        link: &OfLink<'_>,
+    ) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(asked.bytes);
         let t = self.read_told(r, told)?;
         let mut w = Message::new(told);
-        match kind {
+        match asked.kind {
             "e_callees" => {
                 let of = link.callee?;
                 let mut bodies = Vec::new();

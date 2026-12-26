@@ -8,7 +8,7 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 
-use super::super::opt_answers::opt;
+use super::super::opt_answers::{Question, opt};
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, lock};
 use super::walk::{Facts, Form};
@@ -85,13 +85,13 @@ impl Env<'_> {
                 w.bytes.extend(words.bytes);
                 Ok(())
             },
-            &mut |request, _| {
+            &mut |asked, _| {
                 crate::work::stage_ask();
                 let mut w = Writer::default();
                 // Nothing that it read is kept.
                 w.blob(&[]);
                 // An empty answer does not read, which fails the job.
-                (self.work_round(request, &mut walking, &mut w)).map_or_default(|()| w.bytes)
+                (self.work_round(asked, &mut walking, &mut w)).map_or_default(|()| w.bytes)
             },
             |_, _, _| Some(()),
         );
@@ -104,12 +104,10 @@ impl Env<'_> {
         }
     }
 
-    /// Works the round `request` asks for, and writes what it found.
-    fn work_round(&self, request: &str, walking: &mut Walking, w: &mut Writer) -> Option<()> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = super::super::opt_answers::unhex(words)?;
-        let r = &mut Reader::new(&bytes);
-        match kind {
+    /// Works the round `asked` is for, and writes what it found.
+    fn work_round(&self, asked: Question<'_>, walking: &mut Walking, w: &mut Writer) -> Option<()> {
+        let r = &mut Reader::new(asked.bytes);
+        match asked.kind {
             "w_reach" => {
                 let nodes = walking.named(r)?;
                 self.reach_round(&nodes, walking, w);
