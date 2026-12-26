@@ -503,6 +503,10 @@ impl TableWriter:
     pub fn hashed_tys(&self) -> List[u32]:
         self.hashed_tys.clone()
 
+    ## Gives back the hashes that [`table_hashing`] took.
+    pub fn take_hashes(&mut self) -> Map[u32, Hash128]:
+        replace(&mut self.hashes, {})
+
     ## How many type rows the tables hold.
     pub fn ty_rows(&self) -> usize:
         self.ty_rows.len()

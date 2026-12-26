@@ -2062,54 +2062,6 @@ fn encode_records<'a>(
     Ok(out.bytes)
 }
 
-/// One item's fingerprint and the declarations its record names: the hash
-/// of its record as [`encode_items`] writes it, with tables of its own, so
-/// paths, symbols and types are named by content, not by their positions
-/// in a module's blob; and every path those tables hold (each with its
-/// ancestors). An item added to or removed from the module leaves the
-/// others' fingerprints as they were, as rustc's per-item `hir_owner`
-/// hashes do. A type `hashed` gives a hash for is written as that hash,
-/// not its rows, and listed in `tys` instead of adding its paths, so over
-/// a memo of type hashes the cost is the record's own words.
-pub fn item_fingerprint(
-    names: &Names<'_>,
-    it: &Item,
-    hashed: &dyn Fn(Ty) -> Option<Hash128>,
-) -> StageResult<ItemFingerprint> {
-    let mut t = TableWriter::hashing(names.pool, names.paths, names.syms, hashed);
-    let mut body = Writer::default();
-    body.u32(t.def(it.def));
-    body.u8(impl_tag(it));
-    let (own, params) = param_names(it);
-    body.u8(it.index_flags(own));
-    body.len_of(params);
-    for g in params {
-        body.u32(t.sym(g.name));
-    }
-    put_item(&mut body, &mut t, it)?;
-    let mut w = Writer::default();
-    t.write(&mut w);
-    w.bytes.extend_from_slice(&body.bytes);
-    let mut h = StableHasher::new("item-fingerprint-v1");
-    h.bytes(&w.bytes);
-    Ok(ItemFingerprint {
-        hash: h.finish(),
-        paths: t.paths().collect(),
-        tys: t.hashed_tys().to_vec(),
-        rows: t.ty_rows(),
-    })
-}
-
-/// What [`item_fingerprint`] gives: the record's hash, the paths its
-/// tables hold, the types it wrote as their hash, and how many type rows
-/// it wrote (its work).
-pub struct ItemFingerprint {
-    pub hash: Hash128,
-    pub paths: Vec<PathId>,
-    pub tys: Vec<Ty>,
-    pub rows: usize,
-}
-
 /// An item's index tag: its impl kind's position in `ImplKind::ALL`, with
 /// `INHERENT` set for an inherent block; `TRAIT` for a trait; else
 /// `NOT_IMPL`.
@@ -2174,7 +2126,7 @@ pub fn decode_lazy_in(
     range: std::ops::Range<usize>,
 ) -> Option<(Items, Vec<Export>)> {
     let start = range.start;
-    let mut r = Reader::new(bytes.get(range)?);
+    let mut r = Reader::new(bytes.get(range.clone())?);
     let t = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     let n = r.count();
     let (mut defs, mut offsets, mut tags) = (
@@ -2244,6 +2196,7 @@ pub fn decode_lazy_in(
     }
     let source = Some(Source {
         bytes,
+        range,
         tables: t,
         base,
         offsets,
@@ -2261,6 +2214,8 @@ pub fn decode_lazy_in(
 #[derive(Debug)]
 struct Source {
     bytes: Arc<[u8]>,
+    /// Where the blob is in `bytes`.
+    range: std::ops::Range<usize>,
     tables: Tables,
     base: usize,
     offsets: Vec<u32>,
@@ -2355,6 +2310,13 @@ impl Items {
     #[must_use]
     pub fn defs(&self) -> &[DefId] {
         &self.defs
+    }
+
+    /// The blob the items decode from; `None` for items of a test.
+    #[must_use]
+    pub fn stored(&self) -> Option<&[u8]> {
+        let source = self.source.as_ref()?;
+        source.bytes.get(source.range.clone())
     }
 
     /// Item `i`, decoded on first use; `None` past the end or for a
