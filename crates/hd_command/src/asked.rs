@@ -190,7 +190,7 @@ fn in_session(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
 #[cfg(not(feature = "wasmtime"))]
 fn in_session(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
     let desk = Arc::clone(desk);
-    talk(move |r| desk.answer(r.rest().to_vec()), job)
+    talk(move |mut r| desk.answer(r.rest().to_vec()), job)
 }
 
 /// A job that asks the program something while it runs ([`ask`]), as `hd
