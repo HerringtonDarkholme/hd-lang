@@ -6,7 +6,6 @@
 //! fails when a gate is left out of a body's key.
 
 use hd_base::{Hash128, SliceSort as _};
-use hd_cache::MemoryStore;
 use hd_driver::ide::{Ask, Query};
 use hd_driver::{
     BuildProfile, CacheVerification, CheckOutput, ChunkPrice, Dependency, Discovered, EngineTarget,
@@ -27,7 +26,7 @@ macro_rules! every_field {
 fn key(packages: &Packages<'_>) -> Option<Hash128> {
     let mut src = MemorySources::named("package-inputs");
     src.insert("main.hd", include_str!("programs/package_inputs/main.hd"));
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),

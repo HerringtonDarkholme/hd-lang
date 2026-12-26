@@ -70,16 +70,31 @@ pub fn native_companion(contract: &[u8]) -> Result<String, String> {
     hd_stages::testing::host_abi().native_rust(contract)
 }
 
-/// A [`MemoryStore`] that counts its lookups and the bytes they returned
+/// A store, by default a [`MemoryStore`], that counts its lookups and the
+/// bytes they returned
 /// (Cost Model: a warm run's lookups do not grow with the program).
-#[derive(Default)]
-pub struct CountingStore {
-    store: MemoryStore,
+pub struct CountingStore<S = MemoryStore> {
+    store: S,
     gets: AtomicUsize,
     bytes: AtomicUsize,
 }
 
-impl CountingStore {
+impl Default for CountingStore {
+    fn default() -> Self {
+        Self::over(MemoryStore::default())
+    }
+}
+
+impl<S> CountingStore<S> {
+    /// Counts the lookups in `store`.
+    pub fn over(store: S) -> Self {
+        Self {
+            store,
+            gets: AtomicUsize::new(0),
+            bytes: AtomicUsize::new(0),
+        }
+    }
+
     /// Starts both counts again from zero.
     pub fn reset(&self) {
         self.gets.store(0, Ordering::Relaxed);
@@ -99,7 +114,7 @@ impl CountingStore {
     }
 }
 
-impl CacheStore for CountingStore {
+impl<S: CacheStore> CacheStore for CountingStore<S> {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
         let got = self.store.get(kind, key);
         self.gets.fetch_add(1, Ordering::Relaxed);
@@ -396,7 +411,7 @@ mod tests {
 mod stdlib;
 pub use stdlib::{
     copy_std_fixture, demote_module_doc, engine_file, engine_wasm, fresh_std_library, serial_host,
-    std_archive, std_library, std_sources,
+    std_archive, std_library, std_sources, warm_std_store,
 };
 
 #[derive(serde::Deserialize)]

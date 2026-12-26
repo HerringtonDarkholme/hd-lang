@@ -8,7 +8,7 @@ use hd_driver::{Executor, Goal, Host, Output, Packages, Reuse, build_packages};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
-fn build(main: &str, store: &MemoryStore, goal: &Goal, reuse: Option<&Reuse>) -> Output {
+fn build(main: &str, store: &dyn CacheStore, goal: &Goal, reuse: Option<&Reuse>) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = hd_testkit::serial_host(&src, store);
@@ -161,7 +161,7 @@ fn a_unit_whose_key_moved_is_read_again() {
 #[test]
 fn a_reused_interface_reports_its_header_findings_again() {
     let text = include_str!("programs/reuse_ifaces/header_findings.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let reuse = Reuse::default();
     let check = build(text, &store, &Goal::CheckTests, Some(&reuse));
     assert!(check.diags.has_errors(), "{}", check.render());
@@ -214,7 +214,7 @@ fn anonymous_products_survive_warm_interface_and_body_reads() {
 }
 
 fn assert_anonymous_warm_reads(text: &str) {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(text, &store, &program(), None);
     assert!(cold.wasm.is_some(), "{}", cold.render());
     let warm = build(text, &store, &program(), None);

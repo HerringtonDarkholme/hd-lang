@@ -9,12 +9,12 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
-fn run_in(store: &MemoryStore, executor: Executor, text: &str, goal: &Goal) -> Output {
+fn run_in(store: &dyn CacheStore, executor: Executor, text: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = Host {
@@ -61,7 +61,7 @@ fn a_doubling_type_stops_at_the_limit() {
     // Without the depth limit the doubling cycle reaches 2^34 leaves; the
     // limit stops it 33 levels past the chain's first argument.
     let program = run_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         Executor::Serial(SerialOrder::Priority),
         DOUBLING,
         &whole_program(),
@@ -109,7 +109,7 @@ pub fn main() -> void $ Console:
 
 #[test]
 fn a_warm_rebuild_of_shared_types_links_the_same_module() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = run_in(
         &store,
         Executor::Serial(SerialOrder::Priority),
@@ -153,7 +153,7 @@ pub fn main() -> void:
     _ := bite([1], 3)
 ";
 
-fn check_unit_cycle(store: &MemoryStore, a: &str, b: &str, order: SerialOrder) -> Output {
+fn check_unit_cycle(store: &dyn CacheStore, a: &str, b: &str, order: SerialOrder) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", CYCLE_MAIN);
     src.insert("a.hd", a);
@@ -178,7 +178,7 @@ fn growing_unit_call(out: &Output, file: &str, text: &str, call: &str) {
 #[test]
 fn a_check_accepts_a_same_shape_call_cycle_across_files() {
     let a = CYCLE_A.replace("eat([xs]", "eat(xs");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = check_unit_cycle(&store, &a, CYCLE_B, SerialOrder::Priority);
     assert!(cold.diags.is_empty(), "{}", cold.render());
     let warm = check_unit_cycle(&store, &a, CYCLE_B, SerialOrder::Shuffled(41));
@@ -192,7 +192,7 @@ fn a_check_accepts_a_same_shape_call_cycle_across_files() {
 fn a_unit_call_cycle_tracks_edits_without_rechecking_unchanged_bodies() {
     let plain_a = CYCLE_A.replace("eat([xs]", "eat(xs");
     let growing_b = CYCLE_B.replace("bite(xs", "bite([xs]");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let base = check_unit_cycle(&store, &plain_a, CYCLE_B, SerialOrder::Priority);
     assert!(base.diags.is_empty(), "{}", base.render());
     for (a, b, module, file, call) in [
@@ -262,7 +262,7 @@ fn doubled_declarations(n: usize) -> String {
 // separate gap.
 #[test]
 fn declarations_over_a_doubling_type_visit_each_type_once() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     for levels in [1, 13, 130] {
         let out = run_in(
             &store,
@@ -291,7 +291,7 @@ fn the_ownership_walk_stops_at_the_depth_limit_in_each_profile() {
     for packages in [hd_driver::Packages::default(), release] {
         let mut src = MemorySources::default();
         src.insert("main.hd", text);
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&src, &store);
         let out = hd_driver::build_packages(&host, "app", &packages, &whole_program());
         assert_eq!(codes(&out), ["instantiation-too-deep"], "{}", out.render());
@@ -359,7 +359,11 @@ pub fn main() -> void:
     Plain {}.run::[i32]()
 ";
 
-fn build_two_files(store: &MemoryStore, (grow, main): (&str, &str), order: SerialOrder) -> Output {
+fn build_two_files(
+    store: &dyn CacheStore,
+    (grow, main): (&str, &str),
+    order: SerialOrder,
+) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     src.insert("grow.hd", grow);
@@ -394,7 +398,7 @@ fn a_derived_growing_call_reports_at_the_template_in_cold_and_warm_builds() {
         ((TEMPLATE_GROW, DERIVED_MAIN), "self.run::[Wrap[W]]()"),
         ((PLAIN_GROW, PLAIN_MAIN), "g.run::[Wrap[W]]()"),
     ] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = build_two_files(&store, files, SerialOrder::Priority);
         too_deep_in_grow(&cold, files.0, call);
         let warm = build_two_files(&store, files, SerialOrder::Shuffled(13));
@@ -416,7 +420,7 @@ fn a_derived_growing_call_reports_at_the_template_in_cold_and_warm_builds() {
 fn a_written_list_nest_past_the_depth_limit_builds_in_any_body() {
     let ty = format!("{}i32{}", "List[".repeat(64), "]".repeat(64));
     let value = format!("{}+1{}", "[".repeat(64), "]".repeat(64));
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     for body in [
         format!("pub fn main() -> void:\n    let xs: {ty} = {value}\n    _ := xs.len()\n"),
         format!(
@@ -458,7 +462,7 @@ fn a_struct_chain_of_lists_past_the_chain_limit_builds() {
         "pub fn main() -> void:\n    s := S0 { next: [] }\n    t := s.clone()\n    _ := s == t\n",
     );
     let out = run_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         Executor::Serial(SerialOrder::Priority),
         &body,
         &whole_program(),

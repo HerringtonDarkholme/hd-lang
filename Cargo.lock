@@ -817,6 +817,7 @@ dependencies = [
  "hd_run_wasmtime",
  "hd_sched",
  "hd_stages",
+ "hd_stages_wasmtime",
  "hd_syntax",
  "hd_testkit",
  "libc",
@@ -877,6 +878,7 @@ dependencies = [
  "hd_run_wasmtime",
  "hd_sched",
  "hd_stages",
+ "hd_stages_wasmtime",
  "hd_structure",
  "hd_syntax",
  "hd_testkit",
@@ -1088,6 +1090,18 @@ dependencies = [
  "process-wrap",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hd_stages_wasmtime"
+version = "0.0.14"
+dependencies = [
+ "hd_base",
+ "hd_host_abi",
+ "hd_run",
+ "hd_run_wasmtime",
+ "hd_stages",
+ "hd_syntax",
 ]
 
 [[package]]

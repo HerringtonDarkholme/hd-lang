@@ -4106,18 +4106,22 @@ fn bound_dispatch_names_its_impls_once_per_module() {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
             src.insert("main.hd", &bound_dispatch_impls(n));
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let cold = build(&host, "app", &Goal::Analyze);
             assert!(cold.diags.is_empty(), "{n}: {}", cold.render());
-            let written = store.bytes();
+            let written = store.memory().bytes();
             let warm = build(&host, "app", &Goal::Analyze);
             assert!(
                 warm.counters.modules_checked.is_empty(),
                 "{n}: a rerun with no edit checked {:?}",
                 warm.counters.modules_checked
             );
-            assert_eq!(store.bytes(), written, "{n}: a rerun wrote entries");
+            assert_eq!(
+                store.memory().bytes(),
+                written,
+                "{n}: a rerun wrote entries"
+            );
             written
         };
         let (small, large) = (bytes(200), bytes(2_000));
@@ -4166,11 +4170,11 @@ fn trait_value_dispatch_names_its_impls_once_per_module() {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
             src.insert("main.hd", &trait_value_dispatch_impls(n));
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let out = build(&host, "app", &Goal::Analyze);
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            store.bytes()
+            store.memory().bytes()
         };
         let (small, large) = (bytes(200), bytes(2_000));
         assert!(
@@ -5260,7 +5264,7 @@ fn collect_roots_look_up_each_root_once() {
             // Its own store: both counted tests build test_module_chain at 20 and
             // 200, and a shared store's cache hit skips the work they count (main
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let (out, work) = hd_driver::work::count_root_lookups(|| build(&host, "app", &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
@@ -6258,7 +6262,7 @@ fn positions_find_an_items_module_in_a_probe_or_two() {
             let _ = writeln!(main, "    println(f{k}())");
         }
         src.insert("main.hd", &main);
-        let store = hd_cache::MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&src, &store);
         let goal = Goal::Program {
             entry: "main".into(),

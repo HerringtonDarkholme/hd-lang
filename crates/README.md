@@ -42,6 +42,7 @@ in each crate's `Cargo.toml`.
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
+| `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -77,8 +78,9 @@ with only the `wasmtime` feature and debug builds with all features.
 The optional in-process Wasmtime engine (`--engine wasmtime`,
 `HD_ENGINE=wasmtime`) is the `wasmtime` cargo feature of `hd_command`, off by default, because wasmtime and cranelift are most of a
 cold build (a dev `hd` build is about 8 s without them and 27 s with them).
-`hd_run_wasmtime` is also outside the workspace's `default-members`, so plain
-`cargo build`, `cargo test` and `cargo clippy` never compile it.
+`hd_run_wasmtime` and `hd_stages_wasmtime` are also outside the workspace's
+`default-members`, so plain `cargo build`, `cargo test` and `cargo clippy` never
+compile them.
 
 ```sh
 cargo build --bin hd                       # Node only
@@ -362,6 +364,14 @@ builds the optimizer and the code stage from `selfhost/` (or
   test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
   a test that parses without the driver calls `hd_testkit::parse`, or
   `install_parser` before what it tests.
+- **The driver's tests with `--features wasmtime`**, as CI runs them, have the
+  front, optimizer and code stages as machine code in process
+  (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
+  run on Node, which takes a tenth longer for the stage cases and 1.6 times as
+  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  `target/stages/native`, with the machine code of each function. So the first
+  run after an edit of one function takes 3 s more, and the first of all 13 s
+  more.
 
 ## Pre-Commit Hook
 

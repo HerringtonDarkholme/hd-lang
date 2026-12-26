@@ -93,6 +93,27 @@ fn one_process_serves_every_file() {
     assert_eq!(idle.len(), 1);
 }
 
+/// The stages of a build start and end on V8, where the driver's tests do not
+/// run them when they have Wasmtime.
+#[test]
+fn a_builds_stages_run_on_node() {
+    let dir = folder("build");
+    let programs = [Program::Front, Program::Opt, Program::Code];
+    let modules = programs.map(|program| {
+        let path = dir.join(program.name());
+        std::fs::write(&path, program.embedded().expect("a module")).unwrap();
+        (program, path)
+    });
+    let modules: Vec<_> = modules.iter().map(|(p, path)| (*p, &**path)).collect();
+    let stages = NodeStages::new(&modules, &dir, hd_node::binary().as_os_str(), |_| ());
+    for program in programs {
+        // Its end is the answer to its first request for a job, and only a
+        // process whose stage ended well waits for the next.
+        drop(stages.tool(program).unwrap());
+        assert_eq!(lock(&stages.idle).len(), 1, "{}", program.name());
+    }
+}
+
 /// The frames of a script that stands in for the host.
 const FRAMES: &str = "import { readSync, writeSync } from 'node:fs';
 const read = () => {
