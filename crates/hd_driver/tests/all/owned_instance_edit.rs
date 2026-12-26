@@ -377,8 +377,9 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             }
             let bytes = store.get(kind, &key).ok_or("missing owned entry")?;
             let (_, sections) = hd_cache::decode_entry(&bytes).map_err(|_| "bad owned entry")?;
-            let count = if optimized { sections.len() - 1 } else { 1 };
-            for (_, wire) in sections.iter().skip(1).take(count) {
+            // A form follows its hash and what it was made from.
+            let count = if optimized { sections.len() - 2 } else { 1 };
+            for (_, wire) in sections.iter().skip(2).take(count) {
                 // Only inspect the item name. List's single type parameter
                 // needs a slot in dev, but its value lives in the key.
                 let tables = (&pool, &paths, &syms);

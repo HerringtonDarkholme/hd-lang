@@ -353,8 +353,8 @@ pub fn answer(request: List[u8], asker: *mut dyn Asker) -> List[u8]:
         return none("no answer for $unknown")
     written(&link, steps, units).unwrap_or(none("a type with no stored form"))
 
-# A unit's stored form, the types it names, and the notes of what the driver
-# answered of its bodies' calls.
+# A unit's stored form, the types it names, and the notes of what the driver's
+# answers about its bodies' calls read.
 struct Stored:
     bytes: List[u8]
     tys: List[u32]
@@ -376,7 +376,7 @@ fn written(link: &Link, steps: u64, units: List[Result[Stored, string]]) -> List
             .Ok(made) =>
                 for ty in &made.tys:
                     at.push(t.ty(&*pool, &*paths, *ty)?)
-                size += 24 + 4 * (at.len() + made.notes.len()) + made.bytes.len()
+                size += 24 + 4 * at.len() + made.bytes.len()
                 size += 16 * link.reads[named.len()].len()
         named.push(at)
     # The first type to break a limit is why each unit is refused.
@@ -406,8 +406,9 @@ fn written(link: &Link, steps: u64, units: List[Result[Stored, string]]) -> List
                 w.len(link.reads[k].len())
                 for at in &link.reads[k]:
                     w.hash(link.callees[usize(*at)].key)
-                w.len(made.notes.len())
-                w.words(&made.notes)
+                match &link.asking:
+                    .Some(asking) => asking.build.write_reads(&made.notes, &mut w)
+                    .None => w.len(0)
                 w.take_blob(made.bytes)
         k += 1
     .Some(replace(&mut w.bytes, []))
@@ -427,7 +428,7 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
     (out, link, steps)
 
 ## Emits `link`, and gives `take` what [`emit_link`] lists, one at a time, each
-## with the notes of what the driver answered of its bodies' calls. A body is
+## with the notes of what the driver's answers about its bodies' calls read. A body is
 ## read at its first instance and forgotten after its last one, so the link's
 ## bodies are not held together.
 fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](

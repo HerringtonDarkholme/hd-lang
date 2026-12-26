@@ -1,14 +1,17 @@
-## The notes of the driver's answers that work read, by frame: a port of
-## `hd_driver::reuse`'s frames. A copy the inliner keeps is read again by
-## each caller that takes it, so its frame closes to a number that stands for
-## its notes and the frames inside it. Rustc's dependency graph names a
-## query's reads by one node for the same reason.
+## What work read of the program, by frame. An answer of the driver starts
+## with the queries that made it, each with what it gave; a note stands for
+## them, and what a job made is stored with those of all its notes: a later
+## build makes it again when one gives something else. A copy the inliner
+## keeps is read again by each caller that takes it, so its frame closes to a
+## number that stands for its notes and the frames inside it. Rustc's
+## dependency graph names a query's reads by one node for the same reason.
 ##
 ## Cost: a note is one word looked at; a frame closes in its own notes; and a
 ## job's notes are one walk of the frames it reaches, each once.
 use std.cmp.max
 use std.testing.assert_equal
 use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
 
 # What a closed frame read: its own notes, and the frames inside it. Either
 # may be here more than once: a frame inside this one took it in between.
@@ -30,8 +33,10 @@ pub struct Reads:
     closed: List[Frame] = []
     # The open frames, the job's own first.
     open: List[Frame]
-    # Per note, the frame that noted it last. The driver numbers its notes
-    # from 0, and `turn` numbers the frames from 1.
+    # The queries of each note, as the driver wrote them.
+    queries: List[List[u8]] = []
+    # Per note, the frame that noted it last. Notes are numbered from 0, and
+    # `turn` numbers the frames from 1.
     noted: List[u32] = []
     # Per closed frame, the frame that took it in last.
     taken: List[u32] = []
@@ -47,6 +52,25 @@ pub fn reads() -> Reads:
     Reads { open: [frame()] }
 
 impl Reads:
+    ## Keeps the queries that an answer starts with (`Reads` in
+    ## `crates/hd_driver/src/own/reads.rs`), and gives the note that stands
+    ## for them, or `NONE` where the answer read nothing.
+    pub fn learn(&mut self, r: &mut Reader) -> u32:
+        queries := r.blob()
+        if queries.is_empty() || !r.ok():
+            return NONE
+        self.queries.push(queries)
+        u32(self.queries.len()) - 1
+
+    ## Writes the queries of each of `notes`: one may be there twice.
+    pub fn write(&self, notes: &List[u32], out: &mut Writer) -> void:
+        let size: usize = 0
+        for note in notes:
+            size += self.queries[usize(*note)].len()
+        out.len(size)
+        for note in notes:
+            out.raw(&self.queries[usize(*note)])
+
     ## Notes one answer's reads in the innermost frame, or none for `NONE`.
     pub fn note(&mut self, note: u32) -> void:
         if note == NONE:
@@ -139,6 +163,23 @@ impl Reads:
         out
 
 tests:
+    it("gives a job the queries of the answers it used"):
+        let mut r = reads()
+        let mut answers = writer()
+        for queries in [[1u8, 2], [], [3]]:
+            answers.blob(&queries)
+        let mut from = reader(answers.bytes)
+        let mut notes: List[u32] = []
+        for _ in 0..3:
+            notes.push(r.learn(&mut from))
+        assert_equal(&notes, &[0, NONE, 1])
+        for note in &notes:
+            r.note(*note)
+        used := r.take()
+        let mut out = writer()
+        r.write(&used, &mut out)
+        assert_equal(reader(out.bytes).blob(), [1, 2, 3])
+
     it("gives a job the notes of each copy it takes"):
         let mut r = reads()
         r.note(9)
