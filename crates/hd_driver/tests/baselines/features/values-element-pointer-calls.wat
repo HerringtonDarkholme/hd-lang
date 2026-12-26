@@ -74,7 +74,7 @@
             if
               i32.const 16 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 348 ;; &"collection capacity does not fit the address space"
+              i32.const 312 ;; &"collection capacity does not fit the address space"
               i32.const 50
               i32.const 1
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -136,7 +136,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 344 ;; &vtable[rt:dyn_slot]
+    i32.const 308 ;; &vtable[rt:dyn_slot]
     call $walk
     ;; 40 |     let mut keeper = Keeper { saved: [] }
     i32.const 4
@@ -255,7 +255,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 348 ;; &"collection capacity does not fit the address space"
+        i32.const 312 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)

@@ -1,0 +1,142 @@
+## Durable runs: what `hd resume --list` says of them, the rows of a journal,
+## and a run that is held at one point.
+use pkg.wasm.{named, number}
+use pkg.{Place, exits, tested}
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.io.BufReader
+use std.process.{Child, ChildOutput, ChildStdin, Process, ProcessOutput}
+use std.testing.{assert, assert_equal}
+
+## A run as `hd resume --list --format json` shows it.
+@derive(Debug, Deserialize)
+pub struct Run:
+    pub kind: string
+    pub id: string
+    pub program: string? = .None
+    pub status: string
+    pub rows: u64? = .None
+    ## The status it ended with, or the category of its panic.
+    pub exit: i32? = .None
+    pub panic: string? = .None
+    ## The process that runs it.
+    pub process: u32? = .None
+    ## Why no resume takes it.
+    pub reason: string? = .None
+
+## The runs that `hd resume --list --format json` printed.
+pub fn runs(listed: &ProcessOutput) -> List[Run]:
+    exits(listed, 0)
+    [for line in listed.stdout.lines() => decode::[Run](line).expect(line)]
+
+## The runs of `at`.
+pub fn listed!(at: &Place) -> List[Run] $ Env + FsRead + FsWrite + Process:
+    runs(&at.hd!(["resume", "--list", "--format", "json"]))
+
+## The id that a durable run printed to standard error.
+pub fn announced(errors: string) -> string:
+    # cost: the lines of a report.
+    for line in errors.lines():
+        match line.strip_prefix("durable run ").and_then(fn(rest): rest.split_once(";")):
+            .Some((id, _)) => return id
+            .None => pass
+    panic("no id announced: $errors")
+
+## Asserts that `ran` is a refusal: status 1 and one `error:` line, which
+## holds `says`.
+pub fn refused(ran: &ProcessOutput, says: string) -> void:
+    exits(ran, 1)
+    assert_equal(ran.stderr.lines().count(), 1, ran.stderr)
+    assert(ran.stderr.starts_with("error: ") && ran.stderr.contains(says), "$says: ${ran.stderr}")
+
+## A durable run that waits at one point of its program.
+pub struct Held:
+    # Dropping it ends the run.
+    child: Child
+    input: *mut dyn ChildStdin
+    output: BufReader[*mut dyn ChildOutput]
+    pub id: string
+    ## The process of `hd`.
+    pub process: u32
+
+## `hd ARGS` in `at`, once its program has printed `lines` and its journal has
+## `rows` rows, or, with none given, has stopped growing.
+pub fn held!(
+    at: &Place,
+    args: List[string],
+    lines: List[string],
+    rows: u64? = .None,
+) -> Held $ Env + FsRead + FsWrite + Process:
+    command := at.command!([])
+    command.program = "holding"
+    count := match rows:
+        .Some(count) => "$count"
+        .None => "quiet"
+    command.args = [tested!(), lines.join("\n"), count, args...]
+    let mut child = command.input(.Piped).stdout(.Piped).stderr(.Inherit).spawn!().expect("holding")
+    input := child.take_stdin().expect("standard input")
+    let mut output = BufReader::new(child.take_stdout().expect("standard output"))
+    said := output.read_line!().expect("standard output").expect("the run was not held")
+    let (id, process) = said.trim().split_once(" ").expect(said)
+    Held { child, input, output, id, process: process.parse().expect(said) }
+
+impl Held:
+    ## Ends `hd` as Ctrl-C does, and returns once it has ended.
+    pub fn stop!(&mut self) -> void:
+        self.input.write!("stop\n".to_utf8()).expect("the word to stop")
+        self.input.flush!().expect("the word to stop")
+        assert_equal(self.output.read_line!().expect("standard output"), .Some("stopped\n"))
+
+## The kinds of row that a test looks for, as a journal numbers them
+## (`crates/hd_run/src/durable.rs`): a call, its result, the end of a step's
+## attempt, and the end of the run.
+pub let CALL: u8 = 1
+pub let RESULT: u8 = 2
+pub let STEP_END: u8 = 7
+pub let END: u8 = 8
+
+## A row of a journal, and the offset at which it ends.
+@derive(Debug)
+pub struct Row:
+    pub kind: u8
+    pub payload: List[u8]
+    pub end: usize
+
+## The rows of a whole journal. A row is a frame: `hJ`, its kind, its index in
+## 8 bytes, its payload's length in 4, a check in 4, the payload, a check in 4.
+## `hd` is what tests the checks.
+##
+## cost: linear in the journal.
+pub fn rows(journal: &List[u8]) -> List[Row]:
+    let mut all = []
+    let at: usize = 0
+    while at < journal.len():
+        assert_equal((journal[at], journal[at + 1]), (0x68, 0x4a), "no row at $at")
+        assert_equal(little(journal, at + 3, 8), all.len(), "the row at $at")
+        start := at + 19
+        stop := start + little(journal, at + 11, 4)
+        all.push(Row { kind: journal[at + 2], payload: journal.slice(start, stop), end: stop + 4 })
+        at = stop + 4
+    assert_equal(at, journal.len(), "the last row is cut")
+    all
+
+# The number of `size` bytes at `at`, the lowest byte first.
+fn little(bytes: &List[u8], at: usize, size: usize) -> usize:
+    let value: usize = 0
+    # cost: at most 8 bytes.
+    for i in 0..size:
+        value = value * 256 + usize(bytes[at + size - 1 - i])
+    value
+
+impl Row:
+    ## The category of the panic that ended a step's attempt or the run.
+    pub fn category(&self) -> string?:
+        # An attempt's end names its step and its number first.
+        at := match self.kind:
+            7 => number(&self.payload, number(&self.payload, 0)._1)._1
+            8 => 0
+            _ => return .None
+        # A 0 begins a status or a value.
+        if self.payload[at] == 0: .None else: .Some(named(&self.payload, at + 1)._0)

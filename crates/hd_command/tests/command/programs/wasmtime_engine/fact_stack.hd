@@ -1,0 +1,17 @@
+use std.meta.facts_of
+
+struct Route:
+    path: string
+
+fn deep(n: i32) -> i32:
+    deep(n + 1) + 1
+
+fn route(path: string) -> Route:
+    Route { path: "${deep(+0)}" }
+
+@route("/users")
+fn list_users() -> void:
+    pass
+
+pub fn main() -> void:
+    _ := facts_of(list_users).find::[Route]()

@@ -1,0 +1,15 @@
+fn forever(n: i32) -> i32:
+    forever(n + 1) + 1
+
+fn ping(n: i32) -> i32:
+    pong(n + 1) + 1
+
+fn pong(n: i32) -> i32:
+    ping(n + 1) + 1
+
+tests:
+    it("never stops"):
+        _ := forever(+0)
+
+    it("plays ping pong"):
+        _ := ping(+0)

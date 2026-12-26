@@ -72,7 +72,7 @@
       local.get $o.1
       return
     end
-    i32.const 283 ;; &"none"
+    i32.const 249 ;; &"none"
     i32.const 4
   )
 )

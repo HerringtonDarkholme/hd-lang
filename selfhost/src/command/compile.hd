@@ -8,7 +8,17 @@
 ## | --- | --- | --- |
 ## | `check` | a [`Check`] | the modules checked, and the reports |
 ## | `levels` | the levels of a [`Check`] | nothing |
+## | `std` | nothing | where std is, and its identity |
+## | `doc` | a program, or none for std | the reports of its check, and without an error what its pages need ([`Material`]) |
+## | `examples` | programs by path | the module of each, checked with what `doc` checked last, and what its names mean |
+## | `page-files` | nothing | the pages' templates, and the files beside them |
+## | `analyze` | a program, whose number then names nothing, and a [`Query`] of the language server | the front stage's answer ([`pkg.ide.wire`]) |
+## | `source` | a project, a module, and whether the last completion read it | that file, if there is one |
+## | `close` | a project that `analyze` needs no more | nothing |
+## | `session`, `repl` | a REPL's ([`pkg.command.session`]) | |
+## | `reply` | an answer | what the job that asked says next |
 ## | `programs`, `single` | what is loaded | the number that each program gets |
+## | `granted` | packages that are loaded | the reports that stop it, or the C libraries that they grant |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
@@ -19,6 +29,16 @@
 ## | `runs` | where durable runs are kept | each [`Kept`] run |
 ## | `cancel`, `providers`, `resume` | that and a run's id | why not, if so |
 ##
+## `check`, `doc`, `module`, `package` and `test build` may ask before they
+## answer. What they say starts with a byte, and the reply to a question is the
+## job `reply`:
+##
+## | byte | what follows | reply |
+## | --- | --- | --- |
+## | 0 | the answer | |
+## | 1 | the [`Material`] of a package whose links `hd lint` checks | what is wrong with that, or its broken links |
+## | 2 | the text of an `hd.toml`, capabilities it lacks, and whether tests need them | where it lists them, and the text to put there |
+##
 ## The compiler keeps each program and each module until the command ends, and
 ## a module is written or run from there.
 ##
@@ -26,13 +46,19 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.engine.Engine
-use pkg.deps.select.Edited
-use pkg.diag.record.{Report, read_reports}
+use pkg.command.material.{Material, Std, read_material}
+use pkg.deps.assets.Wanted
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.disk.std_tree.Place
+use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, decode as decode_tables}
 use pkg.host_abi.schema.{Contract, decode as decode_contract}
+use pkg.lsp.server.{Ask, File, Query}
+use pkg.project.edit.capability_insertion
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.fs.FsRead
 
 ## The level that a flag of `hd lint` gives a lint, or a group of them.
 pub enum Level:
@@ -58,7 +84,12 @@ pub struct Target:
     ## The member that it is of a workspace, as reports show its directory.
     pub member: string? = .None
 
-## A job of `kind`, for its fields.
+fn put_number(w: &mut Writer, number: u64?) -> void:
+    w.u8(if number.is_some(): 1 else: 0)
+    for number in number:
+        w.u64(number)
+
+## A job of `kind`, whose fields follow.
 pub fn job(kind: string) -> Writer:
     let mut w = writer()
     w.str(kind)
@@ -90,10 +121,69 @@ fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
 ## The answer to `w`, as `read` reads it.
 pub fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
     let mut r = reader($.use(Launcher).compile!(w.bytes)?)
-    answer := read(&mut r)
+    whole(&mut r, read)
+
+## What `read` reads of an answer, which is all of it.
+pub fn whole[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> Result[T, string]:
+    answer := read(r)
     if r.ok() && r.at_end():
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
+
+## The same for a job that may ask something first.
+pub fn talked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ FsRead + Launcher:
+    let std: Std? = .None
+    let said = $.use(Launcher).compile!(w.bytes)?
+    while true:
+        let mut r = reader(said)
+        reply := match r.u8():
+            0 => return whole(&mut r, read)
+            1 =>
+                material := whole(&mut r, read_material)?
+                if std.is_none():
+                    std = .Some(open_std!(false)?)
+                links!(&material, std.as_ref().unwrap())
+            _ => whole(&mut r, insertion)?
+        said = $.use(Launcher).compile!(reply.bytes)?
+    panic("a job ends")
+
+## The reply about the capabilities that an `hd.toml` lacks.
+fn insertion(r: &mut Reader) -> Writer:
+    text := r.str()
+    names := [for _ in 0..r.count() => r.str()]
+    let mut answer = writer()
+    match capability_insertion(text, &names, r.u8() == 1):
+        .Some((at, text)) =>
+            answer.u8(1)
+            answer.u32(u32(at))
+            answer.str(text)
+        .None => answer.u8(0)
+    let mut w = job("reply")
+    w.blob(&answer.bytes)
+    w
+
+## The reply about the links of `material`.
+fn links!(material: &Material, std: &Std) -> Writer $ FsRead:
+    let mut answer = writer()
+    match material.broken_links!(std):
+        .Ok(broken) =>
+            answer.blob(&reports(&[]))
+            answer.len(broken.len())
+            for link in &broken:
+                answer.str(link.module)
+                answer.str(link.name)
+                answer.u8(if link.private: 1 else: 0)
+        .Err(report) =>
+            answer.blob(&reports(&[report]))
+            answer.len(0)
+    let mut w = job("reply")
+    w.blob(&answer.bytes)
+    w
+
+fn reports(list: &List[Report]) -> List[u8]:
+    let mut w = writer()
+    write_reports(&mut w, list)
+    w.bytes
 
 ## Whether `levels` name lints. Those that a package gives are read with it.
 pub fn named!(levels: List[(string, Level)]) -> Result[void, string] $ Launcher:
@@ -102,7 +192,7 @@ pub fn named!(levels: List[(string, Level)]) -> Result[void, string] $ Launcher:
     asked!(w, fn(r): ())
 
 ## The reports of a check, and how many modules had their bodies checked.
-pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
+pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ FsRead + Launcher:
     let mut w = job("check")
     w.len(check.targets.len())
     for target in &check.targets:
@@ -116,10 +206,108 @@ pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
     for (listed, text) in &check.texts:
         w.str(listed)
         w.str(text)
-    asked!(w, fn(r):
+    talked!(w, fn(r):
         checked := r.u64()
         (checked, read_reports(r))
     )
+
+## Where std is, and its identity.
+pub fn std_place!() -> Result[(Place, Hash128), string] $ Launcher:
+    asked!(job("std"), fn(r):
+        root := r.str()
+        manifest := r.str()
+        (Place { root, manifest, remedy: r.str() }, r.hash())
+    )
+
+pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
+    let (place, identity) = std_place!()?
+    Std::open!(&place, identity, $.use(Launcher).version(), examples)
+
+## Checks `program`, or std, for its documentation: its reports, and without an
+## error what its pages need.
+pub fn documented!(program: u64?) -> Result[(List[Report], Material?), string] $ FsRead + Launcher:
+    let mut w = job("doc")
+    put_number(&mut w, program)
+    talked!(w, fn(r):
+        reports := read_reports(r)
+        let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
+        (reports, material)
+    )
+
+## Checks `programs`, by path, with what [`documented!`] checked last: the
+## module of each, and the front stage's answer about their names
+## ([`pkg.ide.wire.read_facts`]).
+pub fn examples!(
+    programs: &List[(string, string)],
+) -> Result[(List[string?], List[u8]), string] $ Launcher:
+    let mut w = job("examples")
+    w.len(programs.len())
+    for (path, text) in programs:
+        w.str(path)
+        w.str(text)
+    count := programs.len()
+    asked!(w, fn(r):
+        let modules: List[string?] = [for _ in 0..count => read_text(r)]
+        (modules, r.blob())
+    )
+
+## The templates of the pages, by name, and the files beside the pages, by
+## path below the output directory.
+pub fn page_files!(
+) -> Result[(List[(string, string)], List[(string, List[u8])]), string] $ Launcher:
+    asked!(job("page-files"), fn(r):
+        templates := [for _ in 0..r.count() => text_file(r)]
+        (templates, [for _ in 0..r.count() => file(r)])
+    )
+
+fn text_file(r: &mut Reader) -> (string, string):
+    name := r.str()
+    (name, r.str())
+
+fn file(r: &mut Reader) -> (string, List[u8]):
+    path := r.str()
+    (path, r.blob())
+
+## The answer to a question about a name in `program`, which the compiler then
+## forgets.
+pub fn analyzed!(program: u64, query: &Query) -> Result[List[u8], string] $ Launcher:
+    let mut w = job("analyze")
+    w.u64(program)
+    w.str(query.root)
+    w.u8(number_of(&query.ask))
+    w.str(query.file)
+    w.u32(u32(query.offset))
+    w.len(query.open.len())
+    for (file, text) in &query.open:
+        w.str(file)
+        w.str(text)
+    asked!(w, fn(r): r.blob())
+
+pub fn number_of(ask: &Ask) -> u8:
+    match ask:
+        .Refers => 0
+        .Uses => 1
+        .Complete => 2
+
+## The file of the module `module` in the last run of the project `root` that
+## asked for a completion, or for something else.
+pub fn read_by!(root: string, module: string, completed: bool) -> Result[File?, string] $ Launcher:
+    let mut w = job("source")
+    w.str(root)
+    w.str(module)
+    w.u8(if completed: 1 else: 0)
+    asked!(w, fn(r):
+        let found: File? = if r.u8() == 0:
+            .None
+        else:
+            .Some(File { file: r.str(), path: read_text(r), text: r.str() })
+        found
+    )
+
+pub fn close!(root: string) -> Result[void, string] $ Launcher:
+    let mut w = job("close")
+    w.str(root)
+    asked!(w, fn(_r): pass)
 
 ## What the command line says of every build of a command.
 @derive(Eq, Debug)
@@ -130,31 +318,43 @@ pub struct Builds:
 fn put_builds(w: &mut Writer, builds: &Builds) -> void:
     put_settings(w, builds.target, builds.jobs)
 
-## Has the compiler take the packages in `directories`, which the
-## `pkg.deps.program.Loaded` with the JSON text `loaded` holds, listed from
-## `now` on, in Unix milliseconds: a file that changed later is read again.
-## `edited` was read in place of the manifest it is of. The compiler
-## first fetches the C libraries that they need and lack. Gives each program's
-## number, or why it has none.
+## Has the compiler take the packages that the `pkg.deps.program.Loaded` with the
+## JSON text `loaded` holds, listed from `now` on, in Unix milliseconds: a file
+## that changed later is read again. Gives each program's number, or why it has
+## none.
 pub fn programs!(
     builds: &Builds,
     now: i64,
-    directories: &List[string],
-    edited: Edited?,
     loaded: string,
 ) -> Result[List[Result[u64, string]], string] $ Launcher:
     let mut w = job("programs")
     put_builds(&mut w, builds)
     w.u64(if now > 0: u64(now) else: 0)
-    w.len(directories.len())
-    for directory in directories:
-        w.str(*directory)
-    w.u8(if edited.is_some(): 1 else: 0)
-    for edited in edited:
-        w.str(edited.directory)
-        w.str(edited.text)
     w.str(loaded)
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
+
+## The C libraries of the host traits that the packages of `loaded`, as
+## [`programs!`] has it, grant and declare, or the reports that stop the
+## compiler before it knows.
+pub fn granted!(loaded: string) -> Result[Result[List[Wanted], List[Report]], string] $ Launcher:
+    let mut w = job("granted")
+    w.str(loaded)
+    asked!(w, fn(r):
+        reports := read_reports(r)
+        let mut wanted: Result[List[Wanted], List[Report]] = .Err([])
+        wanted = if reports.is_empty():
+            .Ok([for _ in 0..r.count() => read_wanted(r)])
+        else:
+            .Err(reports)
+        wanted
+    )
+
+fn read_wanted(r: &mut Reader) -> Wanted:
+    directory := r.str()
+    source := read_text(r)
+    package := r.str()
+    library := r.str()
+    Wanted { directory, source, package, library, trait_path: r.str() }
 
 fn numbered(r: &mut Reader) -> Result[u64, string]:
     if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
@@ -236,7 +436,7 @@ pub fn module!(
     program: u64,
     entry: string?,
     how: &How,
-) -> Result[(List[Report], Module?), string] $ Launcher:
+) -> Result[(List[Report], Module?), string] $ FsRead + Launcher:
     let mut w = job("module")
     w.u64(program)
     put_text(&mut w, entry)
@@ -257,7 +457,7 @@ pub fn module!(
         .None =>
             w.u8(0)
             w.u8(0)
-    let (reports, module) = asked!(w, fn(r):
+    let (reports, module) = talked!(w, fn(r):
         reports := read_reports(r)
         (reports, if r.u8() == 0: Option.None else: .Some(read_module(r)))
     )?
@@ -301,11 +501,11 @@ fn read_c_tables(r: &mut Reader) -> Result[CTables, string]?:
 pub fn package!(
     program: u64,
     c_tables: bool,
-) -> Result[(List[Report], CTables?), string] $ Launcher:
+) -> Result[(List[Report], CTables?), string] $ FsRead + Launcher:
     let mut w = job("package")
     w.u64(program)
     w.u8(if c_tables: 1 else: 0)
-    let (reports, found) = asked!(w, fn(r):
+    let (reports, found) = talked!(w, fn(r):
         reports := read_reports(r)
         (reports, read_c_tables(r))
     )?
@@ -605,3 +805,52 @@ pub fn resume!(
             w.u8(2)
             w.str(why)
     asked!(w, read_refusal)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.write_material
+    use pkg.diag.record.error
+    use pkg.syntax.std_manifest.{MANIFEST, archive, identity}
+    use std.fs.{FsWrite, MemoryFs, write_bytes, write_text}
+    use std.path.Path
+    use std.testing.it_each
+
+    ## A compiler that asks for the links of the package in `/w`, and reports
+    ## what it hears of them.
+    fn asks(job: List[u8]) -> Result[List[u8], string]:
+        std := archive(MANIFEST, "native-std-manifest", &[])
+        let mut r = reader(job)
+        let mut w = writer()
+        match r.str():
+            "std" =>
+                for text in ["/std", "/std/m", "reinstall"]:
+                    w.str(text)
+                w.hash(identity(&std).unwrap()._0)
+            "check" =>
+                w.u8(1)
+                write_material(&mut w, "shop", "/w", &["src/lib.hd"], &["shop"], "money", "/m")
+            _ =>
+                let mut reply = reader(r.blob())
+                let mut errors = reader(reply.blob())
+                let mut heard = read_reports(&mut errors)
+                for _ in 0..reply.count():
+                    heard.push(error("${reply.str()} ${reply.str()} ${reply.u8()}"))
+                w.u8(0)
+                w.u64(1)
+                write_reports(&mut w, &heard)
+        .Ok(w.bytes)
+
+    it_each("a check hears of each link that leads to nothing", [
+        ("## Of [`gone`].", "shop gone 0"),
+        ("## @include(\"a.md\")", "cannot include `a.md`: not found: /w/a.md"),
+    ], body=fn!(row: (string, string)):
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk, Launcher=box(FakeLauncher { compiled: asks })):
+            for directory in ["/w/src", "/std"]:
+                $.use(FsWrite).create_dir_all!(Path(directory)).unwrap()
+            write_bytes!(Path("/std/m"), archive(MANIFEST, "native-std-manifest", &[])).unwrap()
+            write_text!(Path("/w/src/lib.hd"), "${row._0}\npub fn shown() -> void: pass\n").unwrap()
+            let (_, found) = check!(&Check { targets: [] }).unwrap()
+            said := found.map(fn(report): report.message)
+            assert_equal(said, [row._1])
+    )

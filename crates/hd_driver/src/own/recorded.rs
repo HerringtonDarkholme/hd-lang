@@ -82,6 +82,21 @@ impl Summaries {
         lock(&self.facts).insert((node, fact), told);
     }
 
+    /// The effects of `nodes`, all as they are at one moment: those of a call
+    /// cycle come and are read together, so that a job never has some of its
+    /// members alone.
+    pub(crate) fn effects_of(&self, nodes: &[Node]) -> Vec<Option<Section>> {
+        let facts = lock(&self.facts);
+        let told = nodes.iter().map(|&node| facts.get(&(node, Fact::Effects)));
+        told.map(Option::<&Section>::cloned).collect()
+    }
+
+    /// Keeps the effects that one search found, at one moment.
+    pub(crate) fn effects_found(&self, found: Vec<(Node, Section)>) {
+        let found = found.into_iter();
+        lock(&self.facts).extend(found.map(|(node, told)| ((node, Fact::Effects), told)));
+    }
+
     /// Records what the passes made of `node`.
     pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<Body>) {
         let told = Summary::FACTS.into_iter().zip(summary.0);

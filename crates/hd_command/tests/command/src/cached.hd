@@ -1,0 +1,104 @@
+## What a test sees of a cache on disk (`crates/hd_cache/DESIGN.md`): the
+## packs that hold its entries, the index beside them, and the names and sizes
+## of its files.
+use pkg.{Place, printed, start, tested}
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{Entry, FsError, FsRead, FsWrite, copy, create_dir_all, list_dir, read_text, stat, walk}
+use std.host.Env
+use std.path.Path
+use std.process.Command
+use std.regex.Regex
+use std.text.r
+
+## The folder of the entries of the cache `cache`.
+pub fn objects(cache: Path) -> Path:
+    cache.join("obj/pack-v3")
+
+## `hd ARGS` in `at` over its cache as it is, with no link to what the tests
+## share. In a new cache `hd` first compiles its own program there.
+pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
+    start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
+
+## Gives the cache of `at` a folder of images of its own, for a test of what
+## commands leave there, with the front stage's image in it: they make every
+## image but the largest.
+pub fn own_images!(at: &Place) -> void $ Env + FsRead + FsWrite:
+    # A command's cache has a link to the images that the tests share.
+    sharing := Place { root: at.root, cache: Path("${at.cache}.shared") }
+    _ := sharing.command!([])
+    own := at.cache.join("native/stages")
+    create_dir_all!(own).expect("the images")
+    # cost: one step per image that the tests share.
+    for image in list_dir!(sharing.cache.join("native/stages")).expect("the shared images"):
+        if image.name.starts_with("front-") && !image.name.ends_with(".lock"):
+            copy!(image.path, own.join(image.name)).expect(image.name)
+
+# The files directly in `folder`, none when there is no such folder.
+fn files!(folder: Path) -> Result[List[Entry], FsError] $ FsRead:
+    if stat!(folder)?.is_none():
+        return .Ok([])
+    .Ok(list_dir!(folder)?.filter(fn(entry): entry.kind == .File))
+
+## The names and sizes of the packs of `cache`, by name. A new entry makes one
+## or lengthens one.
+pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
+    let mut found = [for file in files!(objects(cache))? if file.name.ends_with(".pack") => (
+        file.name,
+        file.size,
+    )]
+    found.sort()
+    .Ok(found)
+
+## The bytes of the compiled entries of `cache`: its packs, and the pages of
+## its index. The locks and logs of writers are no entries.
+##
+## cost: one listing of the packs and of each of the 16 parts of the index.
+pub fn compiled!(cache: Path) -> Result[u64, FsError] $ FsRead:
+    let total: u64 = 0
+    for (_, size) in packs!(cache)?:
+        total += size
+    for part in 0..16:
+        for file in files!(objects(cache).join("index").join(u32(part).to_radix(16)))?:
+            if !file.name.contains(".") && file.name != "lock":
+                total += file.size
+    .Ok(total)
+
+## The bytes of every file below `folder`.
+pub fn bytes_below!(folder: Path) -> u64 $ FsRead:
+    let total: u64 = 0
+    for entry in walk!(folder).expect("${folder}"):
+        if entry.kind != .Directory:
+            total += entry.size
+    total
+
+## The files of `cache` by path below it, sorted, with `*` for each name of 16
+## or more hexadecimal digits, a pack or a key: two caches of one shape hold as
+## many files of each kind. The pages that a log of the index folded into are
+## the index's own, and are not listed.
+pub fn shape!(cache: Path) -> List[string] $ FsRead:
+    named := Regex::new(r"\b[0-9a-f]{16,}\b").unwrap()
+    page := Regex::new(r"^obj/pack-v3/index/[0-9a-f]/").unwrap()
+    let mut files = []
+    for entry in walk!(cache).expect("a cache"):
+        path := printed(entry.path.strip_prefix(cache).expect("a path below the cache"))
+        if entry.kind != .Directory && !page.is_match(path):
+            files.push(named.replace_all(path, "*"))
+    files.sort()
+    files
+
+## What the commands over `cache` wrote of the waits that they gave up. A run
+## waits for another run's entry for a second at most and then computes it
+## itself (#2056): on a loaded machine that is the bounded duplicate it is
+## meant to be, and no second computation by mistake.
+pub fn stalls!(cache: Path) -> string? $ FsRead:
+    log := objects(cache).join("stalls")
+    if stat!(log).expect("a cache").is_none(): .None else: .Some(read_text!(log).expect("the log"))
+
+## What `src/paused.hd` saw: how much it read first, the packs then, how much
+## it read after that, and the program's status.
+@derive(Debug, Serialize, Deserialize)
+pub struct Paused:
+    pub first: usize
+    pub meanwhile: List[(string, u64)]
+    pub rest: usize
+    pub status: i32

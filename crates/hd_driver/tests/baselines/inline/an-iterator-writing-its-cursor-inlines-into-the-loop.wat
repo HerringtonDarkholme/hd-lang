@@ -296,13 +296,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 501 ;; &"a"
+    i32.const 467 ;; &"a"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 502 ;; &"bc"
+    i32.const 468 ;; &"bc"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0

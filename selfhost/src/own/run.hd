@@ -3,10 +3,11 @@
 ## known-null values and the arm drops share one batch, and so do the
 ## counts.
 ##
-## - **Prepare places and values:** forward returned loans, normalize local
-##   references, expand struct copies, bind temporaries, remove local aliases,
-##   forward values, and place late operand reads. Each structural rewrite
-##   materializes before the next stage reads its changed instructions.
+## - **Prepare places and values:** join chained string additions, forward
+##   returned loans, normalize local references, expand struct copies, bind
+##   temporaries, remove local aliases, forward values, and place late
+##   operand reads. Each structural rewrite materializes before the next
+##   stage reads its changed instructions.
 ## - **Insert ownership:** frame/cell analysis and storage planning feed
 ##   insertion's initial read modes and lifetime ends.
 ## - **Derive and optimize:** moves out of places, which apply their own
@@ -29,6 +30,7 @@ use pkg.own.derive
 use pkg.own.derive.Derived
 use pkg.own.drop_flags
 use pkg.own.insert
+use pkg.own.joins
 use pkg.own.known
 use pkg.own.late
 use pkg.own.lend_parameters
@@ -103,6 +105,7 @@ pub fn place_drop_flags(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
 ## or edit, a compiler bug. `cx` may write `pool` to answer, so no pass holds
 ## a reference into it across a question.
 pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, string]:
+    joins.run(b)?
     copy_borrows(b, cx)?
     lent_moves.run(b, cx)
     lend_places(b)

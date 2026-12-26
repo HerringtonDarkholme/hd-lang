@@ -637,7 +637,8 @@ fn lend(em: &mut Em, i: u32) -> Lend?:
 ## on its place. A `Store` writes the place, a `Ref` lends it as its
 ## mutability says and a `Read` reads it.
 pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
-    if !em.link.on(LENDS):
+    # An append checked its store before it took the string there.
+    if !em.link.on(LENDS) || em.appended.contains_key(&i):
         return .Ok(())
     let whole: Crossing? = match em.borrows.lent.get(&i).copied():
         .Some((mutable, phased)) => lend_pointer(em, i, mutable, phased)?

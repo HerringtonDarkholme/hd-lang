@@ -144,7 +144,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 276 ;; &"collection capacity does not fit the address space"
+        i32.const 240 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)

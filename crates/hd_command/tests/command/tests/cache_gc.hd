@@ -1,0 +1,461 @@
+## The compiled cache (`cli.cache.obj.*`, `cli.cache.gc.*`): the cap from
+## `HD_CACHE_MAX_SIZE`, automatic eviction over later commands, `hd cache gc`
+## inside and outside a package, fetched versions left alone, evicted entries
+## read as misses, and commands that share a cache at the same time.
+##
+## `crates/hd_command/tests/all/cache_gc.rs` holds the tests that write entries
+## and ages into a store.
+use pkg.cached.{alone, bytes_below, compiled, objects, own_images, packs, shape, stalls}
+use pkg.{Place, checkout, exits, manifest, place, prints, program, set_modified}
+use std.encoding.json.parse
+use std.fs.{
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    read_text,
+    remove_file,
+    set_permissions,
+    write_bytes,
+}
+use std.host.Env
+use std.num.Integer
+use std.process.{Child, Process, ProcessOutput, Stdio}
+use std.task.join
+use std.testing.{TestRunner, skip}
+use std.time.{Clock, elapsed, h, minutes, monotonic, ms, now, s, sleep}
+
+# A package of three modules, with an object store of its own.
+fn shop!() -> Place $ FsRead + FsWrite + TestRunner:
+    shop := place!(
+        "shop",
+        [
+            ("hd.toml", prints("shop")),
+            ("src/main.hd", program!("cache_gc/main.hd")),
+            ("src/cart.hd", program!("cache_gc/cart.hd")),
+            ("src/tax.hd", program!("cache_gc/tax.hd")),
+        ],
+    )
+    shop.own_objects!()
+    shop
+
+# `hd ARGS` in `at` with the cap `cap`.
+fn capped!(
+    at: &Place,
+    cap: string,
+    args: List[string],
+) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+    at.command!(args).env("HD_CACHE_MAX_SIZE", cap).run!().unwrap()
+
+# `hd cache gc` in `at` with the cap `cap`, over the cache as it is.
+fn collect!(at: &Place, cap: string? = .None) -> ProcessOutput $ Env + FsRead + Process:
+    command := alone!(at, ["cache", "gc"])
+    match cap:
+        .Some(cap) => command.env("HD_CACHE_MAX_SIZE", cap).run!().unwrap()
+        .None => command.env_remove("HD_CACHE_MAX_SIZE").run!().unwrap()
+
+# The two sizes that `hd cache gc` printed.
+fn sizes(ran: &ProcessOutput) -> (string, string):
+    exits(ran, 0)
+    lines := [for line in ran.stdout.lines() => line]
+    assert_equal(lines.len(), 2, ran.stdout)
+    before := lines[0].strip_prefix("compiled cache before: ").expect(ran.stdout)
+    (before, lines[1].strip_prefix("compiled cache after: ").expect(ran.stdout))
+
+it("collects outside a package, prints both sizes and makes no entries", timeout=5minutes):
+    at := place!("outside", [])
+    assert_equal(sizes(&collect!(&at)), ("0 B", "0 B (cap 10.0 GiB)"))
+    # `native` holds the image of the program `hd` itself.
+    assert(!list_dir!(at.cache).unwrap().any(fn(entry): entry.name == "obj"))
+    # `cli.cache.gc.anywhere`: it reads no manifest, so a broken one is fine.
+    at.write!([("hd.toml", "[package\nname = ")])
+    assert_equal(sizes(&collect!(&at, cap=.Some("2G")))._1, "0 B (cap 2.0 GiB)")
+
+it("prints no size of a cache that it cannot list", timeout=3minutes):
+    at := place!("unlisted", [])
+    part := at.cache.join("obj/clpack/00")
+    create_dir_all!(part).unwrap()
+    set_permissions!(part, 0o000).unwrap()
+    # A superuser lists the folder anyway: then there is nothing to test. So
+    # does every user of Windows.
+    listed := list_dir!(part).is_ok()
+    ran := collect!(&at)
+    set_permissions!(part, 0o700).unwrap()
+    if listed:
+        skip("this user lists every directory")
+    exits(&ran, 101)
+    assert_equal(ran.stdout, "")
+    assert(ran.stderr.contains("cannot collect compiled cache"), ran.stderr)
+
+it("rejects an invalid cap and extra words", timeout=5minutes):
+    at := place!("usage", [])
+    # cost: five commands that do nothing.
+    for (cap, args) in [
+        ("10X", ["cache", "gc"]),
+        ("", ["cache", "gc"]),
+        ("1G", ["cache"]),
+        ("1G", ["cache", "gc", "now"]),
+        ("1G", ["cache", "trim"]),
+    ]:
+        ran := alone!(&at, args).env("HD_CACHE_MAX_SIZE", cap).run!().unwrap()
+        exits(&ran, 101)
+        assert_equal(ran.stdout, "")
+    # A command that compiles rejects the invalid cap too.
+    ran := capped!(&shop!(), "lots", ["check"])
+    exits(&ran, 101)
+    assert(ran.stderr.contains("HD_CACHE_MAX_SIZE"), ran.stderr)
+
+it("evicts down to the cap and leaves fetched versions", timeout=5minutes):
+    shop := shop!()
+    exits(&shop.hd!(["build"]), 0)
+    full := compiled!(shop.cache).unwrap()
+    assert(full > 65_536, "$full")
+    # A fetched version and another file of the cache that `hd` owns.
+    cache := Place { root: shop.cache, cache: shop.cache }
+    fetched := ["pkg/github.com/acme/json@1.0.0/hd.toml", "hash/github.com"]
+    cache.write!([(fetched[0], prints("json")), (fetched[1], "h1")])
+    let (before, after) = sizes(&collect!(&shop, cap=.Some("16K")))
+    left := compiled!(shop.cache).unwrap()
+    assert(left <= 16_384, "$left bytes left")
+    assert(before.ends_with("KiB") || before.ends_with("MiB"), before)
+    assert(after.ends_with(" (cap 16.0 KiB)"), after)
+    for file in &fetched:
+        assert(cache.has!(*file), *file)
+    # A second run finds the cache within the cap and removes nothing.
+    again := sizes(&collect!(&shop, cap=.Some("16K")))
+    assert_equal(compiled!(shop.cache).unwrap(), left)
+    assert_equal(again._1, again._0 + " (cap 16.0 KiB)")
+    # The evicted entries are misses: the build still succeeds.
+    exits(&shop.hd!(["build"]), 0)
+
+# One command over a smaller cap, whose index alone passes 90% of it, evicts no
+# pack itself (#2842) and asks for a collection, which a detached `hd cache gc`
+# runs to the low-water mark (#1932); the command does not wait for it. The
+# test does. It runs no other command first: that one would compute the evicted
+# entries again, which the spec allows within the hour
+# (`cli.cache.obj.evict`).
+it("evicts behind a command that ends over the cap", timeout=10minutes):
+    shop := shop!()
+    exits(&shop.hd!(["build"]), 0)
+    assert(compiled!(shop.cache).unwrap() > 65_536)
+    # A collection leaves its record there.
+    record := shop.cache.join("obj").join("gc")
+    let mut names = [for entry in list_dir!(shop.cache.join("obj")).unwrap() => entry.path]
+    assert(!names.contains(&record), "the build fits its cap")
+    exits(&capped!(&shop, "16K", ["check"]), 0)
+    # A guard for a collector that never starts, not a time budget. A listing
+    # may miss a file that the collector removes meanwhile, and try again.
+    started := monotonic()
+    while compiled!(shop.cache).unwrap_or(u64::max_value()) > 16_384:
+        assert(elapsed(started) < 2minutes, "no collection under the cap of 16K")
+        sleep!(10ms)
+    # This waits until that collection has ended, and has nothing to evict.
+    let (before, after) = sizes(&collect!(&shop, cap=.Some("16K")))
+    assert_equal(after, before + " (cap 16.0 KiB)")
+
+# The output of a check, but for how many modules it checked again.
+fn summary(ran: &ProcessOutput) -> string:
+    exits(ran, 0)
+    ran.stdout.split_once(",\"modules_checked\":").expect(ran.stdout)._0
+
+it("takes a lost or cut entry for a miss", timeout=5minutes):
+    shop := shop!()
+    check := ["check", "--format", "json"]
+    first := summary(&shop.hd!(check.clone()))
+    # Every other pack disappears, as if another process evicted its entries.
+    # Several rows of the index can name the same file.
+    lost := packs!(shop.cache).unwrap()
+    assert(!lost.is_empty())
+    for (i, (name, _)) in lost.iter().enumerate():
+        if i % 2 == 0:
+            remove_file!(objects(shop.cache).join(name)).unwrap()
+    assert_equal(summary(&shop.hd!(check.clone())), first)
+    # An entry cut short is a miss too.
+    left := packs!(shop.cache).unwrap()
+    assert(!left.is_empty())
+    for (name, _) in left:
+        pack := objects(shop.cache).join(name)
+        bytes := read_bytes!(pack).unwrap()
+        write_bytes!(pack, bytes.slice(0, bytes.len() / 2)).unwrap()
+    assert_equal(summary(&shop.hd!(check)), first)
+
+it("breaks no build beside it", timeout=10minutes):
+    shop := shop!()
+    warm := shop.hd!(["build"])
+    exits(&warm, 0)
+    building := box(true)
+    builds := fn!():
+        # cost: six builds.
+        for _ in 0..6:
+            ran := shop.hd!(["build"])
+            assert_equal((ran.status, ran.stdout), (0, warm.stdout), ran.stderr)
+        *building = false
+    collections := fn!():
+        # cost: as many collections as fit beside the builds.
+        while *building:
+            exits(&collect!(&shop, cap=.Some("0")), 0)
+    _ := join!(builds(), collections())
+
+# The work that the check of a file did: the bodies of items that it checked,
+# and the types of headers.
+@derive(Eq, Debug)
+struct Work:
+    bodies: u64
+    headers: u64
+
+# The counter `name` of the work report `text`.
+fn counter(text: string, name: string) -> u64:
+    after := text.split_once("\"$name\":").expect(name)._1
+    after.chars().take_while(fn(c): c.is_ascii_digit()).collect::[string]().parse().expect(name)
+
+# Waits for each run to end well.
+fn end_all!(runs: List[Child]) -> void:
+    for run in runs:
+        exits(&run.wait!().unwrap(), 0)
+
+# Runs `hd check FILE` for each of `files` together over the cache `cache`,
+# each counting its work on one thread, as counted runs need.
+fn together!(
+    at: &Place,
+    cache: string,
+    files: List[string],
+) -> List[Work] $ Env + FsRead + FsWrite + Process:
+    shared := Place { root: at.root, cache: at.root.join(cache) }
+    shared.own_objects!()
+    let mut runs = []
+    let mut reports = []
+    # cost: one process for each file, run together.
+    for (n, file) in files.into_iter().enumerate():
+        report := at.root.join("$cache-$n.json")
+        command := shared.command!(["check", file])
+            .env("HD_JOBS", "1")
+            .env("HD_WORK", report.to_string())
+        runs.push(command.stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
+        reports.push(report)
+    end_all!(runs)
+    let mut all = []
+    for report in reports:
+        text := read_text!(report).expect("a work report")
+        all.push(
+            Work {
+                bodies: counter(text, "item_body_checks"),
+                headers: counter(text, "header_types"),
+            },
+        )
+    all
+
+fn sum(all: &List[Work]) -> Work:
+    let mut total = Work { bodies: 0, headers: 0 }
+    for one in all:
+        total.bodies += one.bodies
+        total.headers += one.headers
+    total
+
+# Asserts that the runs over `cache` together did the work of `baseline`, runs
+# one after another. After a stall, each did at most that of a cold run.
+fn computed_once!(
+    at: &Place,
+    cache: string,
+    runs: &List[Work],
+    baseline: &List[Work],
+) -> void $ FsRead:
+    match stalls!(at.root.join(cache)):
+        .None => assert_equal(sum(runs), sum(baseline), "${debug(runs)} ${debug(baseline)}")
+        .Some(log) =>
+            # The first of the runs one after another is cold: it checks std.
+            cold := &baseline[0]
+            for run in runs:
+                assert(
+                    run.bodies <= cold.bodies && run.headers <= cold.headers,
+                    "a stalled run did more than a cold one: ${debug(runs)} ${debug(cold)}\n$log",
+                )
+
+# Each entry is computed once (#1932): several `hd check` processes of one file
+# start together on one empty cache. One checks the file and its std; the
+# others wait for those entries and check nothing, by count.
+it("computes each entry once for the checks of one program", timeout=10minutes):
+    name := "processes_checking_one_program_together_compute_each_entry_once"
+    # cost: 4 and 16 processes, run together.
+    for n in [4, 16]:
+        at := place!("once-$n", [("a.hd", program!("cache_gc/$name.hd"))])
+        baseline := together!(&at, "alone", ["a.hd"])
+        runs := together!(&at, "together", [for _ in 0..n => "a.hd"])
+        computed_once!(&at, "together", &runs, &baseline)
+
+# Runs of different programs wait for each other only on what they all need
+# (#1932): four programs that share only std check together over one empty
+# cache. Each checks its own file; std is checked once, as when they run one
+# after another.
+it("checks std once for the checks of different programs", timeout=10minutes):
+    files := [for i in 0..4 => "p$i.hd"]
+    at := place!("programs", [for i in 0..4 => ("p$i.hd", "fn f$i() -> i32:\n    $i\n")])
+    # Checking std's headers can check the bodies of generic defaults, once.
+    let mut baseline = []
+    for file in &files:
+        baseline.extend(together!(&at, "apart", [*file]))
+    runs := together!(&at, "together", files)
+    computed_once!(&at, "together", &runs, &baseline)
+
+it("lists the shape of a cache without the pages of its index"):
+    at := place!("folded", [])
+    pack := "0123456789abcdef0123456789abcdef.pack"
+    index := "obj/pack-v3/index"
+    at.write!(
+        [
+            ("$index/0/head", ""),
+            ("$index/f/page.1", ""),
+            ("$index/f.log", ""),
+            ("$index/f.lock", ""),
+            ("$index/unrelated/head", ""),
+            ("obj/pack-v3/$pack", ""),
+        ],
+    )
+    assert_equal(
+        shape!(at.root),
+        ["obj/pack-v3/*.pack", "$index/f.lock", "$index/f.log", "$index/unrelated/head"],
+    )
+
+# Eight checks of one package at once, twice, leave the files that one check
+# leaves (#2842): the log and lock of each part of the index, the run files and
+# the image of the program `hd`, in no more packs. The front stage's image is
+# there before. Each entry is published once; the runs that met share one pack
+# each, which the last to leave merges, and it removes the claim files, `waits`
+# and `group`. A pack that the first run made before it met another stays, as
+# when it runs alone. So how many there are depends on when the processes start;
+# `hd_cache`'s tests of a group have the merge itself. A stall, which a loaded
+# machine may cause,
+# adds its log and nothing else. A run that reads a part's total while another
+# writes it does not know the total, so it asks for a collection, whose record
+# is `obj/gc`. Runs that meet append more records than one run, so a part's log
+# may pass its size and fold into pages, as in any cache that lives long.
+it("leaves the files of one check after eight at once", timeout=10minutes):
+    shop := shop!()
+    # Keep the files too new to be trusted by their times in both rounds, also
+    # on a loaded machine: once they settle, a check stores a table of their
+    # times in a new pack, even when a single process runs both checks.
+    for name in ["main", "cart", "tax"]:
+        set_modified!(shop.root.join("src/$name.hd"), now() + 1h)
+    alone := Place { root: shop.root, cache: shop.root.join("alone") }
+    shared := Place { root: shop.root, cache: shop.root.join("shared") }
+    for at in [&alone, &shared]:
+        at.own_objects!()
+        own_images!(at)
+    exits(&alone.hd!(["check"]), 0)
+    for _ in 0..2:
+        # cost: eight processes, run together.
+        let mut runs = []
+        for _ in 0..8:
+            command := shared.command!(["check"])
+            runs.push(command.stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
+        end_all!(runs)
+    let mut files = shape!(shared.cache)
+    if stalls!(shared.cache).is_some():
+        files.retain(fn(name): !name.ends_with("stalls"))
+    # The first command starts a collection.
+    files.retain(fn(name): name != "obj/gc")
+    let mut one = shape!(alone.cache)
+    let (all_made, all_most) = (files.len(), one.len())
+    for names in [&mut files, &mut one]:
+        names.retain(fn(name): !name.ends_with("*.pack"))
+    let (made, most) = (all_made - files.len(), all_most - one.len())
+    assert(made >= 1 && made <= most, "$made packs, alone $most")
+    assert_equal(files, one)
+
+# A hundred edits keep the cache under its cap (#2842). Each edit rewrites the
+# forty steps of `tax`, so the entries that it leaves behind would pass the cap
+# many times over; each check that ends over the cap evicts the least recently
+# used entries before it exits, and no check waits for a collection.
+it("stays under its cap over a hundred edits", timeout=20minutes):
+    shop := shop!()
+    entries := shop.cache.join("obj")
+    tax := program!("cache_gc/growth_tax.hd")
+    # Every step multiplies by the number of the edit, so each edit changes the
+    # entry of every function.
+    edited := fn!(edit: u64, cap: string) -> u64:
+        shop.write!([("src/tax.hd", tax.replace("x * 1000", "x * $edit"))])
+        exits(&capped!(&shop, cap, ["check"]), 0)
+        bytes_below!(entries)
+    first := edited!(0, "10G")
+    grown := edited!(1, "10G") - first
+    # The entries of one check fit within 90% of the cap, with room for those
+    # of eight edits; the entries of a hundred edits are twice the cap.
+    cap := first * 10 / 9 + 8 * grown
+    assert(first + 100 * grown > 2 * cap, "$first $grown")
+    # cost: a hundred checks, one after another.
+    for edit in 2..102:
+        size := edited!(edit, "$cap")
+        assert(size <= cap, "$size bytes over the cap $cap after edit $edit")
+    names := [for entry in list_dir!(entries).unwrap() => entry.name]
+    assert(!names.contains(&"gc"), "a check asked for a collection")
+
+# `hd clean --cache` takes a cache that commands filled: a check leaves the
+# image of the program `hd` there, and `hd doc --std` its pages
+# (`cli.clean.cache.owned-entries`).
+it("cleans a cache that commands filled", timeout=5minutes):
+    shop := shop!()
+    own_images!(&shop)
+    images := shop.cache.join("native/stages")
+    given := list_dir!(images).unwrap().len()
+    exits(&shop.hd!(["check"]), 0)
+    assert(list_dir!(images).unwrap().len() > given, "the check leaves an image")
+    create_dir_all!(shop.cache.join("doc")).unwrap()
+    exits(&shop.hd!(["clean", "--cache"]), 0)
+    assert_equal(list_dir!(shop.cache).unwrap(), [])
+
+# The file `name` of the command-line conformance cases.
+fn case!(name: string) -> string $ FsRead:
+    read_text!(checkout!().join("spec/conformance/cli").join(name)).expect(name)
+
+# Checks a package with `files`, which have `errors` errors, cold and warm, and
+# then with the text `good` as its library: four processes each time over one
+# cache, in eight packages. None waits for a claim that another left behind:
+# each round ends within 10 s. The diagnostics themselves are the business of
+# the conformance cases that the files are from.
+fn releases!(
+    files: List[(string, string)],
+    good: string,
+    errors: u64,
+) -> void $ Clock + Env + FsRead + FsWrite + Process + TestRunner:
+    # The parser and the reporter are made here, outside the deadline, which is
+    # for the waits between processes.
+    first := place!("images", [("bad.hd", "let")])
+    exits(&first.hd!(["check", "bad.hd"]), 101)
+    for round in 0..8:
+        at := place!("claims-$round", [("hd.toml", manifest("rejectclaim")), files.clone()...])
+        at.own_objects!()
+        for (batch, status, count) in [
+            ("cold", 101, errors),
+            ("warm", 101, errors),
+            ("good", 0, 0),
+        ]:
+            if batch == "good":
+                at.write!([("src/lib.hd", good)])
+            started := monotonic()
+            let mut runs = []
+            # cost: four processes, run together.
+            for _ in 0..4:
+                command := at.command!(["check", "--format", "json"])
+                    .env("HD_JOBS", if round < 4: "1" else: "2")
+                runs.push(command.stdout(Stdio.Piped).stderr(Stdio.Piped).spawn!().expect("hd"))
+            for run in runs:
+                ran := run.wait!().unwrap()
+                exits(&ran, status)
+                assert(!ran.stderr.contains("panicked"), ran.stderr)
+                summary := ran.stdout.lines().last().expect("a summary")
+                found := parse(summary).expect(summary).get("errors").and_then(fn(n): n.as_u64())
+                assert_equal(found, .Some(count), ran.stdout)
+            assert(elapsed(started) < 10s, "round $round, $batch: ${elapsed(started)}")
+
+# A rejected parse must not keep its claim across other queries, the next
+# command, or an edit (#1981).
+it("releases the claims of a rejected parse", timeout=10minutes):
+    from := "check-fix-elif-continuations"
+    releases!([("src/lib.hd", case!("$from/src/lib.hd"))], case!("$from/want/lib.input"), 2)
+
+it("releases the claims of a rejected type check", timeout=10minutes):
+    from := "trait-reference-messages"
+    let mut files = []
+    for name in ["lib", "left", "right"]:
+        files.push(("src/$name.hd", case!("$from/src/$name.hd")))
+    releases!(files, case!("$from/valid.hd"), 5)

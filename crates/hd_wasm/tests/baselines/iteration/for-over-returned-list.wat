@@ -30,7 +30,7 @@
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
     local.get $text.0
     local.get $text.1
-    i32.const 517 ;; &" "
+    i32.const 483 ;; &" "
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0

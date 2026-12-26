@@ -327,6 +327,21 @@ impl Func:
             .Some(note) => note.origin
             .None => .Some(at)
 
+    ## Keeps where each instruction is from, for tools to show the code before a
+    ## pass ran.
+    pub fn note_before_opt(&mut self) -> void:
+        let mut before: List[u32?] = []
+        match &self.origins:
+            .Some(all) =>
+                for origin in all:
+                    before.push(
+                        match origin:
+                            .Some(at) => self.source_origin(at)
+                            .None => .None
+                    )
+            .None => pass
+        self.origins_before_opt = before
+
     ## Notes that the code from instruction `start` on is one count, of
     ## `subject` for `reason`: each of its origins becomes a note that names
     ## the origin.

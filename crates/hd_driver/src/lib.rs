@@ -1510,7 +1510,7 @@ struct Run<'a> {
     /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
     gates: hd_opt::steps::Gates,
-    /// The ported optimizer's instances, when `HD_SELFHOST` names it.
+    /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
@@ -3106,7 +3106,7 @@ fn run_setup<'r>(
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
-        looping: front::graph::Loop::new(host.executor.threads(), n, nf),
+        looping: front::graph::Loop::new(host.executor.threads(), n, nf, packages.doc_scopes),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),

@@ -766,7 +766,6 @@ dependencies = [
  "libc",
  "mimalloc",
  "nix",
- "object",
  "process-wrap",
  "rustix",
  "rustyline",
@@ -784,7 +783,6 @@ name = "hd_deps"
 version = "0.0.15"
 dependencies = [
  "hd_base",
- "hd_cache",
  "hd_diag",
  "hd_project",
  "hd_stages",
@@ -839,6 +837,7 @@ dependencies = [
  "either",
  "errno",
  "hashbrown 0.17.2",
+ "hd_deps",
  "hd_driver",
  "hd_host_abi",
  "hd_iface",

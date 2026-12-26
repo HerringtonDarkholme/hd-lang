@@ -300,9 +300,10 @@ pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
     again(em, was)
     .Ok(())
 
-## Whether `Store` `i` gives up the count its place holds.
+## Whether `Store` `i` gives up the count its place holds: not when an append
+## took it already.
 pub fn store_releases(em: &Em, i: u32) -> bool:
-    operation(em, i, tag.RELEASE, PART_RESULT, 0)
+    em.appended.get(&i).copied() != .Some(true) && operation(em, i, tag.RELEASE, PART_RESULT, 0)
 
 ## Whether `i` is a count statement that its target's operation or the
 ## function's boundary lowers (`hd_tir::count::boundary`).

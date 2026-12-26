@@ -9,11 +9,11 @@ use pkg.host_abi.c.{Table, encode}
 use pkg.host_abi.schema.{Contract, Identity, Interface}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
+use std.encoding.json.parse
 use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
 use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
 use std.path.Path
 use std.process.{Process, ScriptedProcess}
-use std.testing.assert
 use std.time.{Clock, ManualClock, Timestamp}
 
 ## The manifest of the package `shop`.
@@ -130,11 +130,46 @@ impl FsRead for Counted:
         self.asked.push("canonicalize $path")
         self.files.canonicalize!(path)
 
+## What a check of the package `name` in `directory` with
+## `files` says, which requires the package `key` in `required`.
+pub fn write_material(
+    w: &mut Writer,
+    name: string,
+    directory: string,
+    files: &List[string],
+    pages: &List[string],
+    key: string,
+    required: string,
+) -> void:
+    w.len(2)
+    for (key, name, directory, files) in [
+        ("", name, directory, files.clone()),
+        (key, key, required, ["src/lib.hd"]),
+    ]:
+        w.str(key)
+        w.str(name)
+        w.u8(0)
+        w.str(directory)
+        w.len(files.len())
+        for file in files:
+            w.str(file)
+            w.str(file)
+            w.u8(0)
+    # No executable but `src/main.hd`; then the pages, no scope and no unit.
+    w.len(0)
+    w.len(pages.len())
+    for page in pages:
+        w.str(*page)
+    w.len(0)
+    w.len(0)
+
 ## A compiler that writes down each job that a command gives it, and makes the
 ## same module of every program.
 pub struct Compiler:
     ## A line for each job.
     pub said: List[string] = []
+    ## The name of each program in the last `programs`.
+    pub names: List[string] = []
     ## The reports of each build. One with an error has no module.
     pub reports: List[Report] = []
     pub contract: Contract = Contract {}
@@ -198,6 +233,41 @@ fn levels(r: &mut Reader) -> string:
 fn engine(r: &mut Reader) -> string:
     if r.u8() == 0: " node" else: " wasmtime"
 
+## The directory and the name of each program in the text of a `programs` job.
+fn programs(loaded: string) -> List[(string, string)]:
+    loaded := parse(loaded).unwrap()
+    let mut found: List[(string, string)] = []
+    while true:
+        let .Some(files) = loaded.pointer("/programs/${found.len()}/Ok/files") else:
+            break
+        at := "/files/${files.as_u64().unwrap()}"
+        text := fn(key: string):
+            loaded.pointer("$at/$key").and_then(fn(t): t.as_text()).unwrap()
+        found.push((text("directory"), text("name")))
+    found
+
+# The answer to `programs` that numbers `n` of them from 0.
+fn numbered(n: usize) -> List[u8]:
+    let mut w = writer()
+    w.len(n)
+    for k in 0..n:
+        w.u8(0)
+        w.u64(u64(k))
+    w.bytes
+
+## What a compiler answers to the job `kind`, whose rest is `r`, when it takes
+## what a command loaded.
+pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
+    match kind:
+        "programs" =>
+            for _ in text(r):
+                pass
+            _ := r.u64()
+            _ := r.u64()
+            .Some(numbered(programs(r.str()).len()))
+        "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
+        _ => .None
+
 impl Compiler:
     ## Gives the module the package host trait `disk.Disk`.
     pub fn with_trait(*mut self) -> void:
@@ -224,20 +294,17 @@ impl Compiler:
         said := match kind:
             "programs" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()} now=${r.u64()}"
-                directories := [for _ in 0..r.count() => r.str()]
-                edited := if r.u8() == 0: "" else: " edited ${r.str()}: ${r.str()}"
-                assert(r.str().contains("\"programs\""))
-                w.len(directories.len())
-                for k in 0..directories.len():
-                    w.u8(0)
-                    w.u64(u64(k))
-                "$builds ${directories.join(" ")}$edited"
+                found := programs(r.str())
+                w.bytes = numbered(found.len())
+                self.names = found.map(fn(p): p._1)
+                "$builds ${found.map(fn(p): p._0).join(" ")}"
             "single" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
                 w.u64(0)
                 "$builds ${r.str()}${shown(text(&mut r), "text")}"
             "module" => self.module(&mut r, &mut w)
             "package" =>
+                w.u8(0)
                 write_reports(&mut w, &self.reports)
                 number := r.u64()
                 c_tables := r.u8() == 1
@@ -266,6 +333,8 @@ impl Compiler:
                 ) => " ${r.u64()}${shown(text(&mut r), "only")}${shown(text(&mut r), "member")}"]
                 scope := "${flag(&mut r, "tests")}${flag(&mut r, "all")}${levels(&mut r)}"
                 texts := [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
+                # It asks nothing.
+                w.u8(0)
                 w.u64(3)
                 # A text that a job holds has no fault.
                 write_reports(&mut w, &(if texts.is_empty(): self.reports.clone() else: []))
@@ -353,6 +422,8 @@ impl Compiler:
         image := flag(r, "image")
         epochs := flag(r, "epochs")
         there := text(r)
+        # It asks nothing.
+        w.u8(0)
         write_reports(w, &self.reports)
         if !self.reports.is_empty():
             w.u8(0)

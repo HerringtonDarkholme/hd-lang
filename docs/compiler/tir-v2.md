@@ -75,7 +75,7 @@ from types and use sites. The ownership passes keep those marks
   (`crates/hd_driver/src/own_answers.rs`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every
   machine, so a test can bound its growth
-  (`crates/hd_command/tests/all/stage_work.rs`).
+  (`crates/hd_command/tests/command/tests/stage_work.hd`).
 - **`OwnCx` has about 70 methods.** They include release summaries of
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.

@@ -161,7 +161,7 @@ crates, and the back half (`hd_opt`, `hd_wasm`) depends on
    through the supplied clock. The browser build then needs no stubs.
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
-   derive `serde` just for the package stage's messages;
+   derive `serde` just for what the program `hd` says of packages;
    `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

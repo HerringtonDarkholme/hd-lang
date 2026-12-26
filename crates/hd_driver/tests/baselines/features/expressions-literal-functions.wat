@@ -78,13 +78,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 438 ;; &"<"
+    i32.const 404 ;; &"<"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 439 ;; &">"
+    i32.const 405 ;; &">"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -181,7 +181,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 440 ;; &"select * from users where id = "
+    i32.const 406 ;; &"select * from users where id = "
     i32.const 31
     call $"impl[T] List[T].push[string]"
     local.get $t0
