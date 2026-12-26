@@ -166,6 +166,9 @@ pub struct Build:
     # Whether the build walks the whole program with summaries, as an
     # optimized one does in any profile: the inliner copies ordinary functions.
     pub whole: bool
+    ## Whether other workers of the build take the copies this one makes
+    ## (`pkg.program.copies`).
+    pub shares: bool
     pub wasm64: bool
     ## Whether the build proves facts from the metadata factories' bodies.
     pub proves: bool
@@ -209,6 +212,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         declined: box(""),
         known,
         whole: given.whole,
+        shares: given.shares,
         wasm64: given.wasm64,
         proves,
         wraps: given.release,

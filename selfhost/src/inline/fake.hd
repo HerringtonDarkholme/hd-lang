@@ -2,7 +2,7 @@
 ## a function no table names is an ordinary one with no body. Its passes
 ## change nothing.
 use pkg.hash.xxh3.Hash128
-use pkg.inline.program.{ClosureCode, Hashed, Hint, Passes, Program, Signature}
+use pkg.inline.program.{Candidate, ClosureCode, Hashed, Hint, Passes, Program, Signature}
 use pkg.own.writes.{Writes, writes_at}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
@@ -45,6 +45,8 @@ pub struct Fake:
     pub read_only: u64 = 0
     pub read_through: u64 = 0
     pub asked: *mut Asked = box(Asked {})
+    ## What the workers of a build told each other.
+    pub copies: *mut Map[(u32, u32), Candidate] = box({})
 
 impl Program for Fake:
     fn release(&self) -> bool:
@@ -166,6 +168,15 @@ impl Program for Fake:
 
     fn closure_shares(&self, _closure: u32) -> bool:
         false
+
+    fn shared(&self, def: u32, args: u32) -> Candidate?:
+        match self.copies.get(&(def, args)):
+            .Some(found) => .Some(found.clone())
+            .None => .None
+
+    fn share(&self, def: u32, args: u32, found: &Candidate, _reads: u32) -> void:
+        let mut copies = self.copies
+        copies[(def, args)] = found.clone()
 
 impl Passes for Fake:
     fn instantiate(&self, _pool: *mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:

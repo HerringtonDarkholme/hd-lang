@@ -449,7 +449,7 @@ impl Stage:
                 told.len(subs.len())
                 for k in &subs:
                     told.u32(word(*k))
-                for n in [work.preparations, work.simplified, work.rows, work.depth]:
+                for n in [work.preparations, work.taken, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
                 effects.tell_walk(&reached, equation.as_ref(), &mut told)
                 unknown := self.build.take_declined()
@@ -1237,6 +1237,7 @@ fn plain_settings() -> List[u8]:
         w.u8(on)
     for _ in 0..4:
         w.u32(0)
+    w.u8(0)
     w.bytes
 
 # The function `def` of no parameters.
@@ -1540,7 +1541,7 @@ tests:
             # No generic local function of its own.
             assert_equal(r.count(), 0)
             # The inliner's work.
-            for _ in 0..4:
+            for _ in 0..5:
                 _ := r.u64()
             assert(table.talk.reads(&mut r))
             # Its callee has no body, so the walk goes no further.

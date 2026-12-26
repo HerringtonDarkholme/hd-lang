@@ -1,0 +1,263 @@
+## The copies that the workers of one build share. Each worker is a stage of
+## its own with its own types, so a copy goes through the driver
+## (`crates/hd_driver/src/copies.rs`): a worker tells it each one it made, and
+## asks it for one before it makes it. So a build makes a copy once and not
+## once for each worker, but for one that two make at the same moment, as
+## neither waits for the other. rustc's workers share what its queries gave in
+## the same way, and LLVM's ThinLTO imports a function that another module's
+## thread has summarized.
+##
+## What a copy is does not depend on who made it: it is a function of the
+## program, as each answer it is made from is. The driver keeps what making it
+## read and gives a number for that, so a copy inside another is named and not
+## said again, and a chain of copies costs its links.
+##
+## Cost: for a copy taken, one question, and one read of its body; for one
+## made, one write of its body and of the reads that no copy in it has said. A
+## build with one worker asks and tells nothing.
+use pkg.inline.program.{Candidate, Hashed}
+use pkg.program.build.Build
+use pkg.tir.wire.tell_body
+use pkg.types.wire.{Reader, reader, writer}
+
+# What a call copies, as the wire says it: that there is no answer, then a
+# byte for each `Candidate`.
+let NO_ANSWER: u8 = 0
+let KEPT: u8 = 1
+let READY: u8 = 2
+let READER: u8 = 3
+
+fn read(build: &Build, r: &mut Reader, kind: u8) -> Candidate?:
+    if kind == KEPT:
+        return .Some(.Kept)
+    if kind != READY && kind != READER:
+        return .None
+    refs := if kind == READER: r.u64() else: 0
+    hash := r.hash()
+    copy := box(Hashed { body: build.read_body(r)?, hash })
+    if !r.ok():
+        return .None
+    if kind == READY: .Some(.Ready(copy)) else: .Some(.Reader(copy, refs))
+
+## What another worker found that a call of `def`'s instance at `args`
+## copies, with the reads of that noted.
+pub fn taken(build: &Build, def: u32, args: u32) -> Candidate?:
+    if !build.shares:
+        return .None
+    let mut tables = build.tables()
+    row := tables.def(&*build.paths, def)
+    # A worker tells no other of arguments that have no wire form.
+    list := tables.list(&*build.pool, &*build.paths, args)?
+    let (mut r, _) = build.ask("copy", &tables, &[row, list])
+    kind := r.u8()
+    if r.ok() && kind == NO_ANSWER:
+        return .None
+    found := read(build, &mut r, kind)
+    if found.is_none():
+        build.decline("a copy that another worker made")
+    found
+
+## Tells the other workers what a call of `def`'s instance at `args` copies,
+## which this one made from the answers that frame `frame` read. The frame then
+## stands for the driver's number of them.
+pub fn told(build: &Build, def: u32, args: u32, found: &Candidate, frame: u32) -> void:
+    if !build.shares:
+        return
+    let mut tables = build.tables()
+    row := tables.def(&*build.paths, def)
+    let .Some(list) = tables.list(&*build.pool, &*build.paths, args) else:
+        return
+    let mut out = writer()
+    let mut said = build.told
+    tables.tell(&*build.paths, &mut *said, &mut out)
+    out.u32(row)
+    out.u32(list)
+    let mut reads = build.reads
+    build.write_reads(&reads.notes_of(frame), &mut out)
+    at := out.bytes.len()
+    let copy: (*Hashed)? = match found:
+        .Kept =>
+            out.u8(KEPT)
+            .None
+        .Ready(copy) =>
+            out.u8(READY)
+            .Some(copy)
+        .Reader(copy, refs) =>
+            out.u8(READER)
+            out.u64(refs)
+            .Some(copy)
+    match copy:
+        .Some(copy) =>
+            out.hash(copy.hash)
+            # The driver keeps no body that has no wire form.
+            if !tell_body(&copy.body, &*build.pool, &*build.paths, build.told, &mut out):
+                out.bytes[at] = NO_ANSWER
+        .None => pass
+    let mut asker = build.asker
+    let mut r = reader(asker.ask("copied", &out.bytes))
+    note := build.note_of(&mut r)
+    if r.u8() != 1 || !r.ok():
+        return build.decline("a copy told to the other workers")
+    reads.stand(frame, note)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.hash.xxh3.Hash128
+    use pkg.program.asker.Asker
+    use pkg.program.build.new_build
+    use pkg.program.settings.Settings
+    use pkg.tir.body.Body
+    use pkg.tir.builder.builder
+    use pkg.tir.wire.read_told_body
+    use pkg.types.intern.{NONE, Paths}
+    use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
+    use pkg.types.wire.{Told, read_told}
+
+    # What a worker told of one copy, as the driver has it.
+    struct Copy:
+        kind: u8
+        refs: u64
+        hash: Hash128
+        body: Body?
+        reads: List[u8]
+
+    # What the driver holds for every worker.
+    struct Held:
+        pool: *mut Pool = box(new_pool())
+        paths: *mut Paths = box(Paths::new())
+        copies: List[((u32, u32), Copy)] = []
+        asked: usize = 0
+
+    # One worker's driver: what it told and was told is its own.
+    struct Driver:
+        held: *mut Held
+        told: *mut Told = box(Told::new())
+
+    impl Asker for Driver:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+            let (mut held, mut told) = (self.held, self.told)
+            let (mut pool, mut paths) = (held.pool, held.paths)
+            held.asked += 1
+            let mut r = reader(request.clone())
+            t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
+            let mut w = writer()
+            if kind == "copied":
+                let reads = r.blob()
+                let mut copy = Copy {
+                    kind: r.u8(),
+                    refs: 0,
+                    hash: Hash128 { lo: 0, hi: 0 },
+                    reads,
+                    body: .None,
+                }
+                if copy.kind == READER:
+                    copy.refs = r.u64()
+                if copy.kind != KEPT:
+                    copy.hash = r.hash()
+                    copy.body = read_told_body(&mut r, &mut *pool, &mut *paths, &mut *told)
+                assert(r.ok() && r.at_end())
+                # The number of the copy stands for its reads.
+                w.blob(&[u8(100 + held.copies.len())])
+                held.copies.push((key, copy))
+                w.u8(1)
+                return w.bytes
+            for (k, (of, copy)) in held.copies.iter().enumerate():
+                if of == key:
+                    w.blob(&[u8(100 + k)])
+                    w.u8(copy.kind)
+                    if copy.kind == READER:
+                        w.u64(copy.refs)
+                    match &copy.body:
+                        .Some(body) =>
+                            w.hash(copy.hash)
+                            assert(tell_body(body, &*pool, &*paths, told, &mut w))
+                        .None => pass
+                    return w.bytes
+            w.len(0)
+            w.u8(NO_ANSWER)
+            w.bytes
+
+    fn worker(held: *mut Held, shares: bool) -> Build:
+        new_build(box(Driver { held }), &Settings { whole: true, shares }, true)
+
+    # A function that gives `n`.
+    fn giving(build: &Build, name: string, n: u64) -> Hashed:
+        let mut paths = build.paths
+        def := paths.item("app", "main", name)
+        let mut b = builder(def, 0)
+        root := b.open_block()
+        value := b.const_value(u32(I32), n)
+        end := b.close_block(root, value, u32(I32), 0)
+        Hashed { body: b.finish(end, &[], &[]).unwrap(), hash: Hash128 { lo: n, hi: 1 } }
+
+    # Notes an answer that read query `q`.
+    fn answered(build: &Build, q: u8) -> void:
+        let mut w = writer()
+        w.blob(&[q])
+        build.used(build.note_of(&mut reader(w.bytes)))
+
+    # The queries that the job of `build` read.
+    fn read_by(build: &Build) -> List[u8]:
+        let mut w = writer()
+        build.write_reads(&build.take_notes(), &mut w)
+        reader(w.bytes).blob()
+
+    it("gives a copy to a worker that has not made it"):
+        held := box(Held {})
+        let (a, b) = (worker(held, true), worker(held, true))
+        f := giving(&a, "f", 7)
+        f_there := giving(&b, "f", 7).body.item
+        assert(taken(&b, f_there, EMPTY_LIST).is_none())
+        let mut reads = a.reads
+        reads.begin()
+        answered(&a, 5)
+        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), reads.end())
+        let .Some(.Ready(copy)) = taken(&b, f_there, EMPTY_LIST) else:
+            return assert(false)
+        assert_equal((copy.hash.lo, copy.body.item), (7, f_there))
+        assert_equal(&copy.body.consts, &[(u32(I32), 7)])
+        # Both jobs read what making it did, by the driver's number for that.
+        assert_equal((read_by(&a), read_by(&b)), ([100], [100]))
+        assert_equal(held.asked, 3)
+
+    it("says that a call stays, and what a reader only reads"):
+        held := box(Held {})
+        let (a, b) = (worker(held, true), worker(held, true))
+        let mut paths = b.paths
+        f := giving(&a, "f", 7)
+        told(&a, f.body.item, EMPTY_LIST, &.Kept, NONE)
+        let .Some(.Kept) = taken(&b, paths.item("app", "main", "f"), EMPTY_LIST) else:
+            return assert(false)
+        g := giving(&a, "g", 8)
+        told(&a, g.body.item, EMPTY_LIST, &.Reader(box(g), 6), NONE)
+        let .Some(.Reader(copy, refs)) = taken(&b, paths.item("app", "main", "g"), EMPTY_LIST) else:
+            return assert(false)
+        assert_equal((copy.hash.lo, refs), (8, 6))
+
+    # Without the driver's numbers, each of `n` would say the reads of every
+    # one inside it.
+    it("says each read of a chain of copies once"):
+        held := box(Held {})
+        a := worker(held, true)
+        let mut reads = a.reads
+        n := 100u8
+        for _ in 0..n:
+            reads.begin()
+        for k in 0..n:
+            answered(&a, k)
+            f := giving(&a, "f$k", u64(k))
+            told(&a, f.body.item, EMPTY_LIST, &.Kept, reads.end())
+        said := [for (_, copy) in &held.copies => copy.reads.clone()]
+        assert_equal(&said[0], &[0])
+        for k in 1..n:
+            assert_equal(&said[usize(k)], &[99 + k, k])
+        assert_equal(read_by(&a), [99 + n])
+
+    it("a build with one worker asks nothing"):
+        held := box(Held {})
+        a := worker(held, false)
+        f := giving(&a, "f", 7)
+        assert(taken(&a, f.body.item, EMPTY_LIST).is_none())
+        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), NONE)
+        assert_equal(held.asked, 0)
