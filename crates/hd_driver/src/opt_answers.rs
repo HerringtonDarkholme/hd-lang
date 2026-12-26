@@ -260,13 +260,15 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         let all = self.run.summaries.as_ref()?;
-        for _ in 0..r.count() {
-            let node = (t.def(r.u32())?, t.list(r.u32())?);
-            if kind == "summarized" {
-                let summary: super::own::EffectWords = std::array::from_fn(|_| r.u32());
-                // The first is kept: a second says the same.
-                all.effects_found(node, summary);
-            } else if let Some(summary) = opt(all.effects_of(node), w) {
+        let node = |r: &mut Reader<'_>| Some((t.def(r.u32())?, t.list(r.u32())?));
+        if kind == "summarized" {
+            let found = (0..r.count()).map(|_| Some((node(r)?, std::array::from_fn(|_| r.u32()))));
+            all.effects_found(found.collect::<Option<_>>()?);
+            return Some(());
+        }
+        let nodes: Vec<_> = (0..r.count()).map(|_| node(r)).collect::<Option<_>>()?;
+        for (node, summary) in nodes.iter().zip(all.effects_of(&nodes)) {
+            if let Some(summary) = opt(summary, w) {
                 for word in summary {
                     w.u32(word);
                 }

@@ -41,6 +41,8 @@ enum Bug {
 static BUG: Mutex<Bug> = Mutex::new(Bug::None);
 /// What the instances of the running build did.
 static DONE: Mutex<Vec<Done>> = Mutex::new(Vec::new());
+/// How many interfaces the running build started on.
+static STARTED: AtomicUsize = AtomicUsize::new(0);
 /// One test at a time: they share [`BUG`].
 static RUNNING: Mutex<()> = Mutex::new(());
 
@@ -114,8 +116,9 @@ impl Front for BuggyFront {
             return self.0.run(job, given, serve);
         }
         if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
-            let entries = |job: &&Done| job.job.starts_with("goal entry");
-            self.2 = locked(&DONE).iter().filter(entries).count() == 6;
+            // Counted as they start: two that end at once would step over the
+            // seventh.
+            self.2 = STARTED.fetch_add(1, Ordering::Relaxed) == 6;
             if self.2 {
                 return Err("a trap".to_owned());
             }
@@ -196,6 +199,7 @@ fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
     let _ = selfhost::install(Arc::new(Buggy), Hash128(1), &[]);
     *locked(&BUG) = bug;
     locked(&DONE).clear();
+    STARTED.store(0, Ordering::Relaxed);
     let store = MemoryStore::default();
     // Its import index is the run's to build.
     let std = hd_testkit::fresh_std_library();
