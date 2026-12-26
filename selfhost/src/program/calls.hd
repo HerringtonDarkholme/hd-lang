@@ -692,6 +692,21 @@ tests:
         assert_equal(found, [(f, EMPTY_LIST), (runs, EMPTY_LIST), (g, one)])
         assert_equal(build.take_declined(), "")
 
+    it("reads the items a body uses, and none of those asked for with them"):
+        for n in [10, 40]:
+            let mut program = items()
+            program.noted = true
+            build := build_over(program)
+            defs := [for k in 0..n => program.declare("f$k", Decl {})]
+            build.declare(&defs)
+            assert_equal((program.asked, build.take_notes().len()), (1, 0))
+            _ := build.item(defs[3])
+            one := build.take_notes()
+            _ := build.item(defs[7])
+            assert_equal((one.len(), build.take_notes().len(), program.asked), (1, 1, 1))
+            _ := build.item(defs[3])
+            assert_equal(build.take_notes(), one)
+
     it("notes what it read of a callee for every job that asks about it"):
         let mut program = items()
         program.noted = true

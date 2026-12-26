@@ -9,6 +9,8 @@
 //! what used it again.
 
 use super::own::{note_reads, room_bytes};
+use std::sync::Arc;
+
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
@@ -19,7 +21,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_stage::Message;
+use super::opt_stage::{Message, Note};
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -243,7 +245,6 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "item" => self.raw_items(r, t, w)?,
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             // The parameter that every result of the item's checked body is.
@@ -260,17 +261,44 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The items a question names, over one set of tables
-    /// (`pkg.program.items.read_raws`).
-    fn raw_items(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
-        let mut tables = self.blank(w);
+    /// The items that a question names, over one set of tables
+    /// (`pkg.program.items.read_raws`), each after the number of a note of its
+    /// own, as [`Self::summaries_answer`] gives them: a stage asks for the
+    /// items of many bodies at once, and each body reads its own alone.
+    /// `None`, before the answer names a type, for a question that does not
+    /// read.
+    pub(super) fn items_answer(
+        &self,
+        words: &str,
+        notes: &mut Vec<Arc<Note>>,
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
+        let bytes = unhex(words)?;
+        let r = &mut Reader::new(&bytes);
+        let t = self.read_told(r, told)?;
+        let defs = (0..r.count()).map(|_| t.def(r.u32()));
+        let defs = defs.collect::<Option<Vec<_>>>()?;
+        if !r.ok() {
+            return None;
+        }
+        let mut w = Message::new(told);
+        let mut tables = self.blank(&w);
         let mut out = Writer::default();
-        for _ in 0..r.count() {
-            self.raw_item(t.def(r.u32())?, &mut tables, &mut out)?;
+        for def in defs {
+            let mut has_form = true;
+            let answer = self.noted(notes, || {
+                let mut item = Writer::default();
+                has_form = self.raw_item(def, &mut tables, &mut item).is_some();
+                (item.bytes, true)
+            });
+            if !has_form {
+                return None;
+            }
+            out.bytes.extend(answer);
         }
         w.tell(tables.finish());
         w.bytes.extend(out.bytes);
-        Some(())
+        Some(w.finish())
     }
 
     /// One item: a byte of what no declaration says, then its declaration's
