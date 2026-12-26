@@ -12,10 +12,9 @@
 ## target's pointer class: 4 bytes on Wasm32, 8 on Wasm64, never assumed.
 ##
 ## The program's answers come from [`Env`]: what a type's newtypes strip
-## to, an enum's payloads, a struct's substituted fields and its std kind,
-## as the link recorded them (`hd_layout::replay`). Until the front end is
-## ported they are the Rust compiler's; then the same queries read this
-## compiler's declarations.
+## to, an enum's payloads, a struct's substituted fields and its std kind. A
+## stage adds them before it lays a type out ([`Env.add`]), or gives what
+## answers the first time one is read ([`Answers`]).
 ##
 ## Cost: each type's layout and facts are computed once per [`Cx`], parts
 ## first, on explicit stacks, so a long chain of types held by value takes
@@ -43,14 +42,6 @@ use pkg.types.pool.{
     is_integer,
 }
 
-## `hd_types::Prim`'s `Debug` names, by number.
-let PRIM_DEBUG: List[string] = [
-    "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Char",
-    "String",
-]
-
-let VAL_NAMES: List[string] = ["i32", "i64", "f32", "f64", "v128"]
-
 ## The scalar value classes (`hd_layout::Val`).
 pub let VAL_I32: u8 = 0
 pub let VAL_I64: u8 = 1
@@ -65,12 +56,7 @@ pub let VALUE_SIZE: u32 = 0x7FFF_FFFF
 ## larger one lives by address (rustc's `PassMode::Indirect`).
 pub let INDIRECT: u32 = 16
 
-## What a laid-out type's view shows beside its layout and facts
-## (`hd_layout::replay::shown`).
-pub let SHOWN_MEM: u8 = 1
-pub let SHOWN_FLAT: u8 = 2
-
-## The bits of a recorded answer's flags (`hd_layout::replay::flags`).
+## The bits of an answer's flags ([`Row`]).
 pub let SUSPEND: u32 = 1
 pub let SIMD: u32 = 2
 pub let MASK: u32 = 4
@@ -397,15 +383,59 @@ pub struct RefLeaf:
     pub counted: bool
     pub guards: List[(Discr, usize, usize)]
 
-## The program's answers about types, as a link recorded them.
-pub struct Env:
+## What the program answers about one type.
+pub struct Row:
+    ## The type its newtypes strip to.
+    pub strip: u32
+    ## The bits above, but those of [`Answers.cycles`] and
+    ## [`Answers.input`].
+    pub flags: u32
+    ## An enum's payloads, else what a struct holds.
+    pub variants: List[List[u32]] = []
+    pub fields: List[u32] = []
+
+## What answers for a type when it is first read. An answer may add types to
+## the pool.
+pub trait Answers:
+    fn row(&mut self, t: u32) -> Row
+    ## The `CYCLE_*` and [`RECURSIVE`] bits.
+    fn cycles(&mut self, t: u32) -> u32
+    ## The `INPUT_*` bits.
+    fn input(&mut self, t: u32) -> u32
+
+let CYCLES: u32 = CYCLE_OBJECT | CYCLE_VALUE | RECURSIVE
+let INPUTS: u32 = INPUT_OWNED | INPUT_TRANSFER | INPUT_THIN
+
+# The answers so far.
+struct Known:
     strip: Dense[u32]
     flags: Dense[u32]
     variants: Map[u32, *List[List[u32]]]
     fields: Dense[List[u32]]
+    cycles: Dense[u32]
+    inputs: Dense[u32]
+
+## The program's answers about types.
+pub struct Env:
+    known: *mut Known
+    asked: (*mut dyn Answers)?
 
 pub fn new_env() -> Env:
-    Env { strip: new_dense(), flags: new_dense(), variants: Map::new(), fields: new_dense() }
+    known := Known {
+        strip: new_dense(),
+        flags: new_dense(),
+        variants: Map::new(),
+        fields: new_dense(),
+        cycles: new_dense(),
+        inputs: new_dense(),
+    }
+    Env { known: box(known), asked: .None }
+
+## Answers that `asked` gives, each once.
+pub fn asking(asked: *mut dyn Answers) -> Env:
+    let mut env = new_env()
+    env.asked = .Some(asked)
+    env
 
 impl Env:
     ## Adds one type's answers; a later row of a type replaces an earlier.
@@ -417,13 +447,51 @@ impl Env:
         variants: List[List[u32]],
         fields: List[u32],
     ) -> void:
-        self.strip.put(t, strip)
-        self.flags.put(t, flags)
+        self.put(t, Row { strip, flags, variants, fields })
+
+    ## The same, of a whole row.
+    pub fn put(&self, t: u32, row: Row) -> void:
+        let mut known = self.known
+        let Row { strip, flags, variants, fields } = row
+        known.strip.put(t, strip)
+        known.flags.put(t, flags)
         if flags & ENUM != 0:
-            _ := self.variants.insert(t, box(variants))
+            _ := known.variants.insert(t, box(variants))
         else:
-            _ := self.variants.remove(&t)
-        self.fields.put(t, fields)
+            _ := known.variants.remove(&t)
+        known.fields.put(t, fields)
+
+    # Has the answers for `t`, when there are any.
+    fn meet(&self, t: u32) -> void:
+        if self.known.flags.contains_key(&t):
+            return
+        match self.asked:
+            .Some(asked) =>
+                let mut asked = asked
+                row := asked.row(t)
+                self.put(t, row)
+            .None => pass
+
+    fn flags(&self, t: u32) -> u32:
+        self.meet(t)
+        self.known.flags.get(&t).copied().unwrap_or(0)
+
+    # The cycle bits of `t`, or with `inputs` how a function value takes it.
+    fn decided(&self, t: u32, inputs: bool) -> u32:
+        let .Some(asked) = self.asked else:
+            return self.flags(t)
+        let known = if inputs: self.known.inputs.get(&t) else: self.known.cycles.get(&t)
+        match known:
+            .Some(bits) => return *bits
+            .None => pass
+        let mut asked = asked
+        bits := if inputs: asked.input(t) else: asked.cycles(t)
+        let mut known = self.known
+        if inputs:
+            known.inputs.put(t, bits)
+        else:
+            known.cycles.put(t, bits)
+        bits
 
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
@@ -439,6 +507,14 @@ pub struct Cx:
     thin_refs: Dense[bool]
     drops: Dense[bool]
     members: Dense[*Members]
+    ## The first type that breaks a limit of the language by itself, and so
+    ## has no layout; or `.Captures`, those of a closure together.
+    pub broken: Broken? = .None
+
+@derive(Eq, Debug)
+pub enum Broken:
+    Type(ty: u32)
+    Captures
 
 ## The members of a struct or a tuple, and where each lies in it.
 pub struct Members:
@@ -479,15 +555,26 @@ pub let THIN: u8 = 3
 
 impl Cx:
     pub fn flag(&self, t: u32, bit: u32) -> bool:
-        match self.env.flags.get(&t):
-            .Some(f) => f & bit != 0
-            .None => false
+        bits := if bit & CYCLES != 0:
+            self.env.decided(t, false)
+        else if bit & INPUTS != 0:
+            self.env.decided(t, true)
+        else:
+            self.env.flags(t)
+        bits & bit != 0
 
     ## The type `t`'s newtypes strip to (`strip_newtype`).
     pub fn strip(&self, t: u32) -> u32:
-        match self.env.strip.get(&t):
+        self.env.meet(t)
+        match self.env.known.strip.get(&t):
             .Some(s) => *s
             .None => t
+
+    ## Type `t` without its newtypes. The pool is lent only once the answers
+    ## are read, which may add to it.
+    pub fn stripped(&self, t: u32) -> TyData:
+        u := self.strip(t)
+        self.pool.get(u)
 
     pub fn is_trait_value(&self, t: u32) -> bool:
         match self.pool.get(t):
@@ -521,10 +608,12 @@ impl Cx:
 
     ## An enum's or a sum's variant payloads, by the recorded answer.
     pub fn enum_variants(&self, t: u32) -> (*List[List[u32]])?:
-        self.env.variants.get(&t).copied()
+        self.env.meet(t)
+        self.env.known.variants.get(&t).copied()
 
     pub fn product_fields(&self, t: u32) -> List[u32]:
-        match self.env.fields.get(&t):
+        self.env.meet(t)
+        match self.env.known.fields.get(&t):
             .Some(fs) => fs.clone()
             .None => []
 
@@ -541,7 +630,9 @@ impl Cx:
     fn answered(&self, t: u32) -> bool:
         match self.pool.get(t):
             .Adt(.Product(_), _) => true
-            .Adt(_, _) => self.env.flags.contains_key(&t) && !self.flag(t, SHALLOW)
+            .Adt(_, _) =>
+                self.env.meet(t)
+                self.env.known.flags.contains_key(&t) && !self.flag(t, SHALLOW)
             _ => true
 
     ## The types `t`'s layout is made of, held by value
@@ -575,13 +666,13 @@ impl Cx:
 
     ## Whether `t`, stripped, is an enum or a sum.
     pub fn is_sum(&self, t: u32) -> bool:
-        self.env.variants.contains_key(&self.strip(t))
+        self.enum_variants(self.strip(t)).is_some()
 
     ## The one type a newtype `t` wraps; `.None` for another type.
     pub fn newtype(&self, t: u32) -> u32?:
         if !self.flag(t, NEWTYPE):
             return .None
-        self.env.fields.get(&t)?.first()
+        self.env.known.fields.get(&t)?.first()
 
     ## The types `t`'s layout is made of, newtypes stripped: a sum's fields
     ## are every variant's, in order.
@@ -635,13 +726,13 @@ impl Cx:
     ## The type reference `t` refers to, as declared: its newtypes stay, so a
     ## field path steps into them.
     pub fn referent(&self, t: u32) -> u32:
-        match self.pool.get(self.strip(t)):
+        match self.stripped(t):
             .Ref(inner, _, _) => inner
             _ => t
 
     ## Whether reference `t` lets its referent change.
     pub fn ref_mutable(&self, t: u32) -> bool:
-        match self.pool.get(self.strip(t)):
+        match self.stripped(t):
             .Ref(_, mutable, _) => mutable
             _ => false
 
@@ -874,7 +965,9 @@ impl Cx:
     ## slot, then `fields` in order, each a type's value or, for `.None`, a
     ## cell's address. The layout, and each field's place in it.
     pub fn env_mem(&mut self, fields: &List[u32?]) -> (Mem, List[Part])?:
-        _ := self.env_by(fields, false)?
+        if self.env_by(fields, false).is_none():
+            self.broken = self.broken.or(.Some(.Captures))
+            return .None
         self.env_by(fields, true)
 
     fn env_by(&mut self, fields: &List[u32?], full: bool) -> (Mem, List[Part])?:
@@ -896,10 +989,23 @@ impl Cx:
             _ => pass
         for v in &self.parts_order(u, &self.layouts):
             got := self.build_layout(*v).map(fn(l) -> *Layout: box(l))
+            if got.is_none() && self.broken.is_none() && self.breaks(*v):
+                self.broken = .Some(.Type(*v))
             self.layouts.put(*v, got)
         *self.layouts.get(&u).unwrap()
 
-    ## A part's layout read while building another's.
+    # Whether struct, tuple, enum or vector `t`, which has no layout, has none
+    # though all its parts do.
+    fn breaks(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(_, _) => pass
+            _ => return false
+        for p in &self.value_parts(t):
+            if self.layouts.get(&self.strip(*p)).copied().unwrap_or(.None).is_none():
+                return false
+        true
+
+    # A part's layout read while building another's.
     fn part_layout(&mut self, t: u32) -> (*Layout)?:
         u := self.strip(t)
         match self.layouts.get(&u):
@@ -1572,89 +1678,3 @@ fn assemble(
         offsets,
         leaves,
     }
-
-## The view text of type `t`'s layout: what `hd_layout::replay` prints for
-## it, one line per fact, each after `name`: its values and an enum's
-## flat layout only where `shown` says the link asked for them (the
-## references among its values with its values), as a type
-## past [`INDIRECT`] values has a layout but never its leaves.
-pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
-    let mut out: List[string] = []
-    if shown & SHOWN_MEM != 0:
-        match cx.mem(t):
-            .Some(m) => out.push("$name mem ${mem_text(m)}\n")
-            .None => out.push("$name mem error\n")
-    match cx.layout(t):
-        .Some(l) =>
-            repr := match &l.repr:
-                .Scalars => "scalars"
-                .Memory => "memory"
-                .Vector(s) => "vector(${PRIM_DEBUG[usize(s.lane)]},${s.lanes},${bit(s.mask)})"
-            fields := match &l.fields:
-                .Some(offs) => nested_u32(offs)
-                .None => "primitive"
-            out.push(
-                "$name layout ${l.size} ${l.align} scalars=${l.scalars} repr=$repr contains=${bit(l.contains_memory)} fields=$fields ${niche_text(&l.niche)} uninhabited=${bit(l.uninhabited)}\n",
-            )
-        .None => out.push("$name layout error\n")
-    flat := if shown & SHOWN_FLAT != 0: cx.flat(t) else: .Some(.None)
-    match flat:
-        .Some(.Some(f)) =>
-            disc := match &f.disc:
-                .One(k) => "one($k)"
-                .Cell(d) => "cell(${discr_text(&d)})"
-            positions := (
-                "["
-                + [for v in &f.positions => "[" + [for fs in v => nested_u32(fs)].join(
-                    ",",
-                ) + "]"].join(",")
-                + "]"
-            )
-            offsets := "[" + [for v in &f.offsets => nested_u32(v)].join(",") + "]"
-            out.push("$name flat $disc positions=$positions offsets=$offsets ${mem_text(&f.mem)}\n")
-        .Some(.None) => pass
-        .None => out.push("$name flat error\n")
-    tracked := cx.holds(t, TRACKED)
-    counted := cx.holds(t, COUNTED)
-    local := cx.holds(t, LOCAL)
-    thin := cx.holds(t, THIN)
-    drop := cx.holds_drop(t)
-    out.push(
-        "$name facts tracked=${bit(tracked)} counted=${bit(counted)} local=${bit(local)} thin=${bit(thin)} drop=${bit(drop)}\n",
-    )
-    if shown & SHOWN_MEM != 0:
-        refs := [for r in &cx.ref_leaves(t) => ref_text(r)].join(" ")
-        out.push("$name refs $refs\n")
-    out.join("")
-
-fn bit(b: bool) -> string:
-    if b: "1" else: "0"
-
-fn nested_u32(items: &List[u32]) -> string:
-    "[" + [for x in items => "$x"].join(",") + "]"
-
-fn leaf_text(l: &Leaf) -> string:
-    sign := if l.signed: "s" else: "u"
-    "${l.offset}:${VAL_NAMES[usize(l.val)]}:${l.bytes}$sign"
-
-fn niche_text(n: &(Niche?)) -> string:
-    match n:
-        .Some(n) => "niche=${n.offset}:${n.bytes}:${n.size}/${n.start}..=${n.end}"
-        .None => "niche=-"
-
-fn mem_text(m: &Mem) -> string:
-    leaves := [for l in &m.leaves => leaf_text(l)].join(" ")
-    "${m.size} ${m.align} [$leaves] ${niche_text(&m.niche)} uninhabited=${bit(m.uninhabited)}"
-
-fn enc_text(e: &Enc) -> string:
-    match e:
-        .Direct => "direct"
-        .Niche(untagged, first, last, start, bytes) => "niche($untagged,$first,$last,$start,$bytes)"
-
-fn discr_text(d: &Discr) -> string:
-    "${leaf_text(&d.leaf)} #${d.value} ${enc_text(&d.enc)}"
-
-fn ref_text(r: &RefLeaf) -> string:
-    guards := [for g in &r.guards => "${discr_text(&g._0)}=${g._1}/${g._2}"].join(",")
-    counted := if r.counted: "c" else: "l"
-    "${r.value}:$counted:[$guards]"

@@ -1,8 +1,8 @@
 ## What a link asks of the emitter: a port of the reading side of
-## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, the
-## program's answers about its types, its instances' bodies and what their
+## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, its instances' bodies and what their
 ## calls do, its callees and its instances; types and
-## declarations are named by position in two lists at its front.
+## declarations are named by position in two lists at its front. What a type
+## is, the emitter asks when it first lays one out (`pkg.emit.asking`).
 ##
 ## Cost: linear in the blob, plus one intern per type row. A body is read
 ## when an instance first asks for it.
@@ -10,19 +10,21 @@ use std.collections.Set
 use std.mem.replace
 
 use pkg.emit.codec.{In, new_in, read}
-use pkg.emit.layout.{Cx, new_cx, new_env}
+use pkg.emit.asking.{Asking, Shown, asking}
+use pkg.emit.layout
+use pkg.emit.layout.{Cx, cx_over}
 use pkg.emit.taken.{Signature, by_address}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.Body
 use pkg.tir.wire.read_body_in
+use pkg.program.asker.Asker
 use pkg.types.intern.Paths
-use pkg.types.pool.new_pool
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 12
+pub let VERSION: u32 = 13
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -206,14 +208,6 @@ pub struct Inst:
     ## The host leaf each `task_step_frame` call makes.
     pub leaves: Map[u32, Sym]
 
-## What development tools call the counts of a type, and each of its values
-## by its path in the value (`hd_layout::value_paths`).
-pub struct Shown:
-    ## Its printed name.
-    pub name: string
-    pub subject: string
-    pub paths: List[string]
-
 ## One link's request.
 pub struct Link:
     pub options: u32
@@ -223,7 +217,9 @@ pub struct Link:
     pub retain: Hash128
     ## The pool, the type answers and the layouts.
     pub cx: Cx
-    pub paths: Paths
+    pub paths: *mut Paths
+    ## What answers for a type; `.None` in a link that a test makes.
+    pub asking: (*mut Asking)?
     # The request, and where each body's bytes lie in it: the first and the
     # one past the last, both 0 once the body is taken.
     request: Reader
@@ -258,7 +254,7 @@ pub struct Link:
     ## it shows.
     pub type_ids: Map[u32, (string, string)]
     ## With [`ORIGINS`], by type, how tools show it.
-    pub shown: Map[u32, *Shown]
+    shown: Map[u32, *Shown]
     ## The runtime's test for a collection that traces a frame.
     pub marking: Hash128
     pub insts: List[Inst]
@@ -304,7 +300,8 @@ impl Link:
             float_ops: [.None, .None, .None],
             retain: Hash128 { lo: 0, hi: 0 },
             cx,
-            paths,
+            paths: box(paths),
+            asking: .None,
             request: reader([]),
             bodies: [],
             tables: Tables { paths: [], syms: [], rows: [], tags: [] },
@@ -333,6 +330,19 @@ impl Link:
 
     pub fn on(&self, option: u32) -> bool:
         self.options & option != 0
+
+    ## With [`ORIGINS`], what tools call type `t` and its counts.
+    pub fn shown(&mut self, t: u32) -> *Shown:
+        match self.shown.get(&t):
+            .Some(known) => return *known
+            .None => pass
+        kept := box(
+            match self.asking:
+                .Some(asking) if self.on(ORIGINS) => asking.shown(t)
+                _ => Shown {}
+        )
+        self.shown[t] = kept
+        kept
 
     ## The body of position `at`; `.None` when its bytes are not one, or it
     ## was taken.
@@ -530,15 +540,17 @@ fn named(i: &mut In, t: &Tables) -> List[u32]?:
         out.push(t.ty(i.r.u32())?)
     .Some(out)
 
-## Reads a link's request; `.None` when the bytes are not one of this
+## Reads a link's request, whose first blob is its build's settings and whose
+## types' answers `asker` gives; `.None` when the bytes are not one of this
 ## version.
-pub fn read_link(bytes: List[u8]) -> Link?:
+pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let mut r = reader(bytes)
     if r.u32() != VERSION:
         return .None
-    let mut pool = new_pool()
-    let mut paths = Paths::new()
-    t := read_tables(&mut r, &mut pool, &mut paths, &[])?
+    asking := box(asking(asker, r.blob())?)
+    let mut pool = asking.build.pool
+    let mut paths = asking.build.paths
+    t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
     let mut i = In { r, tys: [] }
     tys := named(&mut i, &t)?
     i.tys = tys
@@ -552,16 +564,6 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     for _ in 0..3:
         float_ops.push(read(&mut a.i)?)
     retain := a.i.r.hash()
-    let mut env = new_env()
-    for _ in 0..a.i.r.count():
-        ty := a.i.ty()?
-        strip := a.i.ty()?
-        flags := a.i.r.u32()
-        let mut variants: List[List[u32]] = []
-        for _ in 0..a.i.r.count():
-            variants.push(a.tys()?)
-        fields := a.tys()?
-        env.add(ty, strip, flags, variants, fields)
     let mut bodies: List[(usize, usize)] = []
     for _ in 0..a.i.r.count():
         start := a.i.r.pos() + 4
@@ -612,12 +614,6 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         t := a.i.ty()?
         name := a.i.r.str()
         type_ids[t] = (name, a.i.r.str())
-    let mut shown: Map[u32, *Shown] = {}
-    for _ in 0..a.i.r.count():
-        t := a.i.ty()?
-        name := a.i.r.str()
-        subject := a.i.r.str()
-        shown[t] = box(Shown { name, subject, paths: read(&mut a.i)? })
     marking := a.i.r.hash()
     let mut insts: List[Inst] = []
     let mut adapts: Map[usize, Adapts] = {}
@@ -641,7 +637,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         hook_at[hook] = (at, lends)
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
-    let mut cx = new_cx(pool, env, options & WASM64 != 0)
+    let mut cx = cx_over(pool, layout.asking(asking), options & WASM64 != 0)
     for k in 0..callees.len():
         c := &callees[k]
         if c.flags & WORKER != 0:
@@ -658,6 +654,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             retain,
             cx,
             paths,
+            asking: .Some(asking),
             request: a.i.r,
             bodies,
             tables: t,
@@ -675,7 +672,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             fn_rows,
             key_ids,
             type_ids,
-            shown,
+            shown: {},
             marking,
             insts,
             adapts,

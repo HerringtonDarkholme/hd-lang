@@ -226,8 +226,8 @@ impl<'i, 'a> Bases<'i, 'a> {
 
 impl<'i, 'a> Keys<'i, 'a> {
     /// The keys of a link whose prepared facts are `facts`, and whose
-    /// units emit under the closed-world mutation `targets`
-    /// (`cycle::mutation_targets`).
+    /// units emit where only `targets` have existing objects that the program
+    /// writes.
     /// Cost: one pass over the program-wide facts and the loan facts.
     pub(crate) fn new(
         bases: Bases<'i, 'a>,

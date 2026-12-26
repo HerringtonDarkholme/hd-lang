@@ -1367,10 +1367,10 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   convention preserves input variance through nested containers without
   wrapping their elements. Thin-reference counts held by value in a tuple,
   struct or optional member remain borrowed, since variance may make that
-  member counted on one side and local on the other (TIR's
-  `FunctionInput` record, `ProgramEnv::function_input`). A noncopy aggregate still transfers its native ownership and other
-  owned counts; `layout::function_input` separates those from the borrowed
-  count carrier. Other inputs keep type-selected ownership.
+  member counted on one side and local on the other
+  (`TypeAnswers.input_mode` of `pkg.program.types`). A noncopy aggregate
+  still transfers its native ownership and other owned counts;
+  `pkg.emit.boundary` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1779,8 +1779,8 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 - **Function-value inputs.** Copy values and references arrive borrowed;
   noncopy values transfer their native ownership, retaining a borrowed
   thin-reference count carrier when reference variance requires one.
-  `ProgramEnv::function_input` answers both from TIR's one
-  `FunctionInput` record per type, which the passes and the emitter read.
+  `pkg.program.types` answers both once per type, for the passes and for
+  the emitter (`Answers.input` of `pkg.emit.layout`).
   An owning declaration adapter or closure entry acquires its own count.
   Unknown calls retain their conservative write and frame-escape effects.
   This uses the same lifetime distinction as [Swift SIL's guaranteed
@@ -1905,10 +1905,10 @@ The backend reclaims reference cycles by synchronous trial deletion
 (Bacon and Rajan, ECOOP 2001). The collector is hd in
 `std.rt.cycle` (`lib/std/rt/cycle.hd`); the backend adds what only it can
 build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
-`CycleFree` and `Opaque`, and `cycle.rs`'s per-type analysis).
+`CycleFree` and `Opaque`, and `pkg.layout.cycles`, the per-type analysis).
 
 - **What takes part.** An object whose type can be on a cycle, which
-  the backend decides when it emits the allocation (`cycle.rs`)
+  the backend decides when it emits the allocation (`pkg.layout.cycles`)
   and records as bit 31 (`CYCLIC`) of the descriptor word
   (§23.4). Strings and other objects without glue hold nothing and never
   take part. A frame is tagged (`Helper::Opaque`, from
@@ -1918,7 +1918,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   until an idle collection. An idle frame participates like any other object.
 - **A type that unfolds without end**, as `struct N[T]: next: *N[List[T]]`
   does, counts as able to be on a cycle. The declarations alone decide it
-  (`cycle_graph::Growth`, ECMA-335 §II.9.2's test of recursive generics),
+  (`pkg.layout.cycles`, ECMA-335 §II.9.2's test of recursive generics),
   so an answer never depends on which type was asked first.
 - **The collector's state** is three bits of the descriptor word
   (§23.4): bits 22 and 23 are the color (black, gray, white) and bit 24
@@ -2985,11 +2985,17 @@ stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
-  bodies: the options, each type's answers (`hd_layout::rows`), the
-  bodies in their wire form, their ownership boundaries, the callees, and
-  each instance's call targets, kept pointer loans, captures, provider
+  bodies: the build's settings, the bodies in their wire form, their
+  ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
+- **What the stage asks.** The emitter lays types out itself
+  (`pkg.emit.layout`). The first time it reads a type's facts it computes
+  them from the declarations (`pkg.emit.asking`), which it asks the compiler
+  for as the other jobs do (`pkg.program.build`), and it asks once for the
+  types that the program writes, which decide what can be on a cycle. A unit's
+  key holds each declaration its types name (§23.41), so these reads need
+  no record of their own. Each request asks afresh.
 - **The answer** is the number of steps the emitter took, then a unit in
   its stored form (§23.41) per instance, or why it refused one. A step is
   one row, place, part, case or exit that a loop of the emitter visits, so
@@ -3000,12 +3006,12 @@ stored makes no call.
   type of the instance, or a closure's captures together, break a limit of
   the language (`types.limit.value-size`), and the error names it at the
   code that asked for the instance, or the refusal is a compiler bug and
-  says so. Rust looks for the limit only after a refusal.
+  says so. The refusal names the type and the limit.
 - **What a unit read.** A stored unit
   (§23.41) needs the instances and summaries its emission read, and
-  the stage reports nothing. It sees only the request
-  and answers for each instance from that instance's part, so what making
-  the part read is all the unit can depend on. `Link::new` makes each part
+  the stage reports nothing. It sees only the request and declarations, and
+  answers for each instance from that instance's part, so what making the
+  part read is all the unit can depend on. `Link::new` makes each part
   under a recording of its own (`UnitStore::record`), and lists each callee
   whose facts it holds. A callee's row, shared by its callers, keeps its
   own recording, which each caller's part takes in. A
