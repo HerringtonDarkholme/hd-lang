@@ -632,8 +632,9 @@ The driver's jobs, each the answer to `next`:
 **What the run's modules are crosses once.** The first job of an instance
 asks for `project`: every package, module and unit by place, with the
 hash of each text, what each module and each unit uses, and what a module's
-job needs besides (`selfhost/src/graph/project.hd`, written by `hd_driver`'s
-`front/project.rs`). A job then names its unit and modules by place, `goal
+job needs besides (`selfhost/src/graph/project.hd`). The stage makes it
+itself, from the run's packages, what the modules' stage said of them, and
+the settings (`selfhost/src/graph/about.hd`). A job then names its unit and modules by place, `goal
 entry UNIT TESTS MODULE...` (`selfhost/src/resolve/job.hd`), and the stage
 works out the rest from the project: use roots, the scope of a REPL input's
 session (below), what `main` binds, whose interfaces the job may read (those

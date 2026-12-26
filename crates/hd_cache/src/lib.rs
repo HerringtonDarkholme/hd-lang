@@ -60,14 +60,6 @@ pub fn toolchain_key(compiler: &str, target: &str, options: &str) -> Hash128 {
     k.finish()
 }
 
-/// The package key: the package's name from its manifest.
-#[must_use]
-pub fn package_key(name: &str) -> Hash128 {
-    let mut k = StableHasher::new("pkg");
-    k.str(name);
-    k.finish()
-}
-
 /// `parse_key(f) = H("parse", toolchain, source_hash(f))`: an empty entry
 /// whose presence says that these bytes parse without a diagnostic. A
 /// `check` hit needs it, since its key ignores comments and blank lines,
@@ -169,6 +161,5 @@ mod tests {
         let modules = [("pkg.main", Hash128(1))];
         let p = prog_key(tc, dev, checked, "pkg.main", &modules);
         assert_ne!(p, prog_key(tc, dev, release, "pkg.main", &modules));
-        assert_ne!(package_key("a"), package_key("b"));
     }
 }

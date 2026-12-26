@@ -33,9 +33,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
-use hd_project::{
-    MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
-};
+use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceEntry, SourceSet};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
@@ -121,54 +119,6 @@ pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 /// (req.ref.host.reference-values); the driver roots one instance per such
 /// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
-
-/// The modules the compiler roots after an entry or a test case, whatever
-/// the program uses: [`ENTRY_MODULE`] (`RT_SOURCE`) and the runtime
-/// allocator's module, whose unit holds the other runtime modules that
-/// emitted code calls.
-fn rt_roots(
-    table: &ModuleTable,
-    checked: bool,
-    report: bool,
-) -> impl Iterator<Item = ModuleId> + '_ {
-    // A checked build links the checked runtime, which has units of its
-    // own (`std.rt.checked`, and `std.rt.checked_report` when it asks for
-    // the report).
-    let checked_rt: &[&str] = match (checked, report) {
-        (true, true) => &[
-            hd_iface::known::CHECKED_MODULE,
-            hd_iface::known::REPORT_MODULE,
-        ],
-        (true, false) => &[hd_iface::known::CHECKED_MODULE],
-        _ => &[],
-    };
-    // The runtime's own modules (`module.rt.modules`): `std.rt` and its
-    // children, whose functions emitted code and the compiler's own
-    // lowering call, whatever the program uses. The checked runtime and
-    // the entry's hd are rooted above.
-    let leaf = table
-        .module(hd_iface::known::RUNTIME_MODULE)
-        .into_iter()
-        .chain(table.modules.iter().filter_map(|module| {
-            let child = module
-                .path
-                .strip_prefix(hd_iface::known::RUNTIME_MODULE)?
-                .strip_prefix('.')?;
-            let own = !child.contains('.')
-                && ![
-                    ENTRY_MODULE,
-                    hd_iface::known::CHECKED_MODULE,
-                    hd_iface::known::REPORT_MODULE,
-                ]
-                .contains(&module.path.as_str());
-            (own && module.role != Role::Test).then_some(module.id)
-        }));
-    [ENTRY_MODULE, hd_iface::known::ALLOC_MODULE]
-        .into_iter()
-        .chain(checked_rt.iter().copied())
-        .filter_map(|path| table.module(path))
-        .chain(leaf)
-}
 
 /// A source set with the virtual [`ENTRY_PATH`] added when it is missing: a
 /// run whose root package is std itself.
@@ -1255,24 +1205,6 @@ struct CollectOut {
     starts: Starts,
 }
 
-/// The fixed language providers: prelude declarations, compiler-known
-/// items and built-in inherent homes. These are checking prerequisites,
-/// not source `use` edges, so they create no artificial module cycles.
-/// Cost: O(K) lookups for the fixed compiler tables, never a path-table scan.
-fn language_modules(table: &ModuleTable) -> Vec<usize> {
-    let paths = hd_iface::known::PRELUDE
-        .iter()
-        .map(|(p, _)| *p)
-        .chain(hd_iface::known::ITEM_MODULES.iter().copied())
-        .chain(hd_iface::known::BUILTIN_HOMES.iter().copied());
-    let mut modules: Vec<usize> = paths
-        .filter_map(|p| table.module(p).map(ModuleId::idx))
-        .collect();
-    modules.sort_stable();
-    modules.dedup();
-    modules
-}
-
 /// What the check stage gave of a module, until its check takes it.
 type GivenModule = Mutex<Option<CheckedModule>>;
 
@@ -1461,12 +1393,11 @@ struct Run<'a> {
     goal: Goal,
     /// Resolve package interfaces only, for native release consent.
     metadata_only: bool,
-    /// The host capability traits of the run ([`Packages::profile`]).
-    hosts: front::Hosts,
+    /// [`Packages::profile`].
+    profile: Option<Vec<String>>,
     host_packages: Vec<HostPackage>,
     /// The sources of each of them, by its package's place.
     declaration_sources: Vec<&'a dyn SourceSet>,
-    host_contract_key: Option<Hash128>,
     table: ModuleTable,
     /// The run's module trie nodes mapped to project rows. Never cast between
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
@@ -1481,10 +1412,8 @@ struct Run<'a> {
     /// run from its interface on first use.
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
-    package_key: Hash128,
-    root_settings: Hash128,
-    check_package: Hash128,
-    host_reads: HostReads,
+    /// What the settings and the packages decide, from the graph's job.
+    decided: modules::Decided,
     pipeline: Hash128,
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
@@ -1527,9 +1456,9 @@ struct Run<'a> {
     parse: Vec<OnceLock<bool>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
-    /// The module graph and its units, built before the run
+    /// Per module: the modules it depends on, sorted, itself left out
     /// ([`module_graph`]).
-    graph: ModuleGraph,
+    deps: Vec<Vec<ModuleId>>,
     /// The loop that says what the front half does next.
     looping: front::graph::Loop,
     iface: Vec<OnceLock<Option<HeldIface>>>,
@@ -1579,10 +1508,6 @@ struct Run<'a> {
     reused_records: Mutex<(usize, usize)>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
-    /// For a REPL input's build, per module: whether the run read it, as
-    /// the input reaches it ([`repl_texts`]); `None` for every other run,
-    /// which reads them all.
-    reached: Option<Vec<bool>>,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
     check_roots: Option<Vec<String>>,
     check_output: CheckOutput,
@@ -1690,17 +1615,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 pub use host_declarations::HostPackage;
-
-/// Package provider inputs of a module check (#3348). Boundary checks
-/// read the providers declared in that module. A C boundary can also
-/// look up a returned handle's entry symbol across modules. Entry checks
-/// read the profile's trait names, independent of provider kind.
-/// Ordinary calls, imports and requirement rows read interfaces only.
-#[derive(Default)]
-struct HostReads {
-    boundaries: HashMap<ModuleId, Hash128>,
-    entry: Option<Hash128>,
-}
 
 /// A package the root package reaches through its requirements (§4.7).
 pub struct Dependency<'a> {
@@ -2210,39 +2124,6 @@ impl Session {
     }
 }
 
-/// The root package's key: its name, and the traits of a runtime profile
-/// other than the default one, whose boundary checks its entries hold.
-fn root_package_key(package: &str, profile: Option<&[String]>) -> Hash128 {
-    let base = hd_cache::package_key(package);
-    let Some(traits) = profile else {
-        return base;
-    };
-    let mut k = hd_base::StableHasher::new("pkg-profile");
-    k.hash(base);
-    for t in traits {
-        k.str(t);
-    }
-    k.finish()
-}
-
-/// What a root decides of its dependencies' check entries: the traits of a
-/// runtime profile other than the default one, and its host contract. Its name
-/// decides nothing, so every program shares std's entries. Nor do the traits
-/// of its own modules, below `root`, which no dependency can name.
-fn root_settings_key(root: &str, profile: Option<&[String]>) -> Hash128 {
-    let mut k = hd_base::StableHasher::new("root-settings");
-    if let Some(traits) = profile {
-        k.u64(1);
-        for t in traits {
-            let own = t.strip_prefix(root).is_some_and(|t| t.starts_with('.'));
-            if !own {
-                k.str(t);
-            }
-        }
-    }
-    k.finish()
-}
-
 /// One run with the caller's sources, store, executor and clock.
 #[must_use]
 pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
@@ -2564,7 +2445,7 @@ fn build_packages_inner(
         let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
         return (output, Vec::new());
     }
-    let run = run_setup(
+    let made = run_setup(
         (host, package, packages, goal),
         metadata_only,
         &ins,
@@ -2573,6 +2454,15 @@ fn build_packages_inner(
         &lazy,
         toolchain,
     );
+    let run = match made {
+        Ok(run) => run,
+        Err((table, why)) => {
+            let mut diags = DiagBuf::default();
+            diags.internal_error(modules::NOWHERE, &why);
+            let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
+            return (output, Vec::new());
+        }
+    };
     {
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
@@ -2603,7 +2493,7 @@ fn build_packages_inner(
 }
 
 /// The run of a build: its tables,
-/// interners and settings, on the heap. A frame of its own, so its
+/// interners and settings, on the heap, or why it has no graph. A frame of its own, so its
 /// temporaries never sit under the run's tasks or its output on the
 /// caller's stack (#2423).
 #[inline(never)]
@@ -2615,7 +2505,7 @@ fn run_setup<'r>(
     mut table: ModuleTable,
     lazy: &Texts<'r>,
     toolchain: Hash128,
-) -> Box<Run<'r>> {
+) -> Result<Box<Run<'r>>, (ModuleTable, String)> {
     let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
     let setup = phase("run setup");
     // Every set keeps its rows, interfaces included, under a name: its
@@ -2657,22 +2547,51 @@ fn run_setup<'r>(
         ),
         &mut text,
     );
+    let planner = packages.planner();
+    let build_profile = match goal {
+        // The engine keeps its state across `step`s, which a checked
+        // case's end would reinitialize, so its caller picks a profile.
+        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
+            packages.build_profile
+        }
+        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
+            BuildProfile::Checked
+        }
+    };
+    // Whether the ownership passes' output is verified
+    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
+    // checked or verifying build with the `checked-builds` feature.
+    let gates = hd_opt::steps::Gates::new(
+        planner,
+        build_profile,
+        cfg!(feature = "checked-builds") && packages.checked,
+        cfg!(debug_assertions)
+            || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
+    );
     let graph_phase = phase("module graph");
-    let (graph, skims, misused) = module_graph(
+    let settings = modules::Settings {
+        single_file: packages.single_file,
+        checked: gates.checked(),
+        report: cfg!(feature = "checked-report") && gates.checked() && packages.report,
+        profile: packages.profile.as_deref(),
+        hosts: &packages.host_packages,
+    };
+    let made = module_graph(
         &mut table,
         host.store,
         lazy,
         &files,
-        (&repl_inputs, packages.session),
+        (&settings, &repl_inputs, packages.session),
         host.executor,
     );
+    let (deps, skims, misused, decided) = match made {
+        Ok(made) => made,
+        Err(why) => return Err((table, why)),
+    };
     let texts = lazy.clone();
-    let reached =
-        (repl_inputs.input.is_some()).then(|| skims.iter().map(|s| s.names.reached).collect());
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let planner = packages.planner();
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
@@ -2717,103 +2636,6 @@ fn run_setup<'r>(
             (node, ModuleId::from_raw(u32_of(i)))
         })
         .collect();
-    let mut profile = packages.profile.clone().unwrap_or_else(|| {
-        hd_host_abi::TABLE
-            .iter()
-            .map(|t| hd_host_abi::public_provider_path(t).to_owned())
-            .collect()
-    });
-    // The packages' own traits follow these.
-    let runtime_traits = profile.len();
-    let mut host_key = hd_base::StableHasher::new("package-host-inputs-v1");
-    // Cost: one contribution per provider, one digest per declaring
-    // module. Share the C entry index digest across all its readers.
-    let mut boundaries = HashMap::<ModuleId, (hd_base::StableHasher, bool)>::default();
-    let mut c_entries = hd_base::StableHasher::new("host-c-entries");
-    let mut entry_traits = hd_base::StableHasher::new("entry-host-traits");
-    let mut has_hosts = false;
-    for p in &packages.host_packages {
-        let Some(declarations) = p.declarations.as_ref() else {
-            continue;
-        };
-        let entries = declarations.providers.as_deref().unwrap_or_default();
-        if entries.is_empty() {
-            continue;
-        }
-        has_hosts = true;
-        host_key.u16(p.package);
-        host_key.str(&p.identity);
-        host_key.str(p.versioned_source.as_deref().unwrap_or(""));
-        for entry in entries {
-            let t = entry.trait_path.as_str();
-            host_key.str(t);
-            // A C provider holds the trait to the C value table
-            // (`module.host.package.c-types`), so binding one rechecks it
-            // (`cli.host.declaration.map-recheck`).
-            host_key.u8(u8::from(entry.binds_c()));
-            let path = format!("{}.{t}", table.roots[usize::from(p.package)]);
-            entry_traits.str(&path);
-            // Even an unavailable module can reserve a C entry name.
-            if let Some(library) = &entry.c {
-                c_entries.str(&path);
-                c_entries.str(library);
-            }
-            if let Some((owner, _)) = path.rsplit_once('.')
-                && let Some(m) = table.module(owner)
-            {
-                let (read, c) = boundaries
-                    .entry(m)
-                    .or_insert_with(|| (hd_base::StableHasher::new("host-boundary"), false));
-                read.str(&p.identity);
-                read.str(p.versioned_source.as_deref().unwrap_or(""));
-                read.str(t);
-                read.u8(u8::from(entry.binds_c()));
-                *c |= entry.binds_c();
-            }
-            // Profile membership is a set for both checks.
-            profile.push(path);
-        }
-    }
-    let host_contract_key = has_hosts.then(|| host_key.finish());
-    let c_entries = c_entries.finish();
-    let host_reads = HostReads {
-        boundaries: boundaries
-            .into_iter()
-            .map(|(m, (mut read, c))| {
-                if c {
-                    read.hash(c_entries);
-                }
-                (m, read.finish())
-            })
-            .collect(),
-        entry: has_hosts.then(|| entry_traits.finish()),
-    };
-    // Entry rows name the public capability; boundaries use the wire trait.
-    let wire_path = |p: &String| {
-        hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
-    };
-    let hosts = front::Hosts {
-        bound: profile.iter().map(wire_path).collect(),
-        provided: (packages.host_packages.iter())
-            .flat_map(|p| {
-                let root = &table.roots[usize::from(p.package)];
-                (p.declarations.iter())
-                    .flat_map(|d| d.providers.iter().flatten())
-                    .map(move |e| (format!("{root}.{}", e.trait_path), e.c.clone()))
-            })
-            .collect(),
-        runtime: runtime_traits,
-        profile,
-    };
-    let root_settings = root_settings_key(&table.roots[0], packages.profile.as_deref());
-    let check_package = root_package_key(package, packages.profile.as_deref());
-    let mut package_key = check_package;
-    if let Some(hosts) = host_contract_key {
-        let mut key = hd_base::StableHasher::new("package-host-profile-v1");
-        key.hash(package_key);
-        key.hash(hosts);
-        package_key = key.finish();
-    }
     // Root and module records distinguish the test role. Dependency
     // units use the library across roots and roles (Rows::new).
     let kind = {
@@ -2822,30 +2644,10 @@ fn run_setup<'r>(
             goal,
             Goal::CheckTests | Goal::Tests { .. }
         )));
-        k.hash(package_key);
+        k.hash(decided.package);
         k.finish()
     };
     let rows = rows::Rows::new(host.store, toolchain, &identities, kind, &table);
-    let build_profile = match goal {
-        // The engine keeps its state across `step`s, which a checked
-        // case's end would reinitialize, so its caller picks a profile.
-        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
-            packages.build_profile
-        }
-        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
-            BuildProfile::Checked
-        }
-    };
-    // Whether the ownership passes' output is verified
-    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
-    // checked or verifying build with the `checked-builds` feature.
-    let gates = hd_opt::steps::Gates::new(
-        planner,
-        build_profile,
-        cfg!(feature = "checked-builds") && packages.checked,
-        cfg!(debug_assertions)
-            || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
-    );
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
     // each built in a frame of its own that holds it two or three times
     // over: the caller's stack pays for the larger, not their sum.
@@ -2865,14 +2667,10 @@ fn run_setup<'r>(
         syms,
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
-        package_key,
-        root_settings,
-        check_package,
-        host_reads,
-        hosts,
+        decided,
+        profile: packages.profile.clone(),
         host_packages: packages.host_packages.clone(),
         declaration_sources: packages.host_declaration_sources.clone(),
-        host_contract_key,
         features: packages.wasm_features(),
         pipeline,
         planner,
@@ -2899,7 +2697,7 @@ fn run_setup<'r>(
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
         looping: front::graph::Loop::new(host.executor.threads(), n, nf),
-        graph,
+        deps,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),
         given: (0..n).map(|_| OnceLock::new()).collect(),
@@ -2937,7 +2735,6 @@ fn run_setup<'r>(
         .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
         repl_inputs,
-        reached,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
@@ -2983,7 +2780,7 @@ fn run_setup<'r>(
         lock(&run.diags).error(*code, span, message);
     }
     drop(setup);
-    run
+    Ok(run)
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -3119,7 +2916,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let mut output = Output {
+    let output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
@@ -3152,12 +2949,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
             .collect(),
         profile: run.build_profile,
-        printed: run
-            .table
-            .modules
-            .iter()
-            .map(|m| run.frame_module(&m.path))
-            .collect(),
+        printed: std::mem::take(&mut run.decided.framed),
         test_bodies,
         shown_roots: run.table.shown_roots.clone(),
         counters,
@@ -3325,23 +3117,10 @@ fn module_graph(
     store: &dyn CacheStore,
     texts: &Texts<'_>,
     files: &skims::FileSkims<'_>,
-    (repl, session): (&ReplInputs, Option<&Session>),
+    (settings, repl, session): (&modules::Settings<'_>, &ReplInputs, Option<&Session>),
     executor: Executor,
-) -> (ModuleGraph, Vec<SkimOut>, DiagBuf) {
+) -> Result<(Vec<Vec<ModuleId>>, Vec<SkimOut>, DiagBuf, modules::Decided), String> {
     let mut found = DiagBuf::default();
-    let starts: Option<Vec<usize>> = repl.input.map(|input| {
-        // The compiler roots `std.rt.entry` and the runtime after an entry,
-        // a REPL input's too (`RT_SOURCE`).
-        let rooted = rt_roots(table, false, false).map(ModuleId::idx);
-        (std::iter::once(input).chain(rooted))
-            // Fixed implicit providers, closed through their real uses.
-            .chain(language_modules(table))
-            .collect()
-    });
-    let from = match &starts {
-        Some(starts) => modules::From::Modules(starts),
-        None => modules::From::All,
-    };
     let discovered = &*table;
     let skims = |wanted: &[usize]| {
         par_files(executor, wanted, |m| {
@@ -3358,13 +3137,10 @@ fn module_graph(
         }
         uses
     };
-    let made = modules::graph(discovered, store, &from, &skims, &session, &|m| {
+    let run = (settings, repl.input);
+    let made = modules::graph(discovered, store, run, &skims, &session, &|m| {
         Arc::clone(&texts[m])
-    });
-    let made = made.unwrap_or_else(|why| {
-        found.internal_error(modules::NOWHERE, &why);
-        modules::no_graph(discovered)
-    });
+    })?;
     for (span, message) in &made.loops {
         found.error(Code::ModuleCycle, *span, message);
     }
@@ -3387,7 +3163,7 @@ fn module_graph(
         })
         .collect();
     made.units.apply(table);
-    (made.graph, skims, found)
+    Ok((made.deps, skims, found, made.decided))
 }
 
 /// For each of `files`, the files of a package that its module reaches
@@ -3659,41 +3435,6 @@ impl Run<'_> {
             out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?.def, name))));
         }
         out
-    }
-
-    /// A module's path as its declarations print (trait.typeid.name.*): a
-    /// single-file program's module by the file's stem
-    /// (trait.typeid.name.single-file), any other package's by its
-    /// manifest name with `-` written `_` (trait.typeid.name.package),
-    /// though its module root may be disambiguated
-    /// (`module.package.identity-part`).
-    fn printed_module(&self, module: &str) -> String {
-        let table = &self.table;
-        let (root, below) = module.split_once('.').unwrap_or((module, ""));
-        let Some(package) = table.roots.iter().position(|r| r == root) else {
-            return module.to_owned();
-        };
-        if package == 0 && self.single_file {
-            return below.to_owned();
-        }
-        let ident = hd_project::package_ident(&table.packages[package]);
-        if below.is_empty() {
-            ident
-        } else {
-            format!("{ident}.{below}")
-        }
-    }
-
-    /// A module's path as a panic frame names its functions
-    /// (`cli.test.report.frame`): as its declarations print, without the
-    /// `$tests` or `$tasks` segment of a test or task module, which no
-    /// source spells, so `tests/cart.hd` is `shop.cart`.
-    fn frame_module(&self, module: &str) -> String {
-        self.printed_module(module)
-            .split('.')
-            .filter(|s| !matches!(*s, "$tests" | "$tasks"))
-            .collect::<Vec<_>>()
-            .join(".")
     }
 
     fn analyze(&self) -> bool {
@@ -4418,7 +4159,7 @@ impl Run<'_> {
             self.report(),
             keyed_entry
         );
-        let keyed_entry = self.host_contract_key.map_or_else(
+        let keyed_entry = self.decided.contract.map_or_else(
             || keyed_entry.clone(),
             |k| format!("{keyed_entry}:package-host={:032x}", k.0),
         );

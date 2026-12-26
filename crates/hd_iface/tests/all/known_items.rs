@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use hd_base::PathId;
-use hd_iface::known::{ENTRY_MODULE, ITEM_MODULES};
+use hd_iface::known::ENTRY_MODULE;
 use hd_intern::{PathKind, PathTable};
 
 /// The module that `dotted` spells, its package first.
@@ -121,9 +121,6 @@ fn declares(text: &str, kind: PathKind, name: &str) -> bool {
 
 #[test]
 fn every_known_item_is_declared() {
-    for module in ITEM_MODULES {
-        assert!(source(module).is_some(), "std has no module `{module}`");
-    }
     let paths = PathTable::new();
     let stage = |below: &str| {
         let path = file("selfhost/src").join(below);
@@ -133,6 +130,13 @@ fn every_known_item_is_declared() {
         let end = text.find("\ntests:").unwrap_or(text.len());
         text[..end].to_owned()
     };
+    // The modules that every program has.
+    let settings = stage("modules/settings.hd");
+    let listed = settings.split_once("ITEM_MODULES: List[string] = [");
+    let listed = listed.and_then(|(_, rest)| rest.split_once(']')).unwrap().0;
+    for module in listed.split('"').skip(1).step_by(2) {
+        assert!(source(module).is_some(), "std has no module `{module}`");
+    }
     // What the compiler declares beside a module's source, and the owner of
     // every alias's parameters, which nothing declares.
     let seeds = stage("resolve/known.hd");

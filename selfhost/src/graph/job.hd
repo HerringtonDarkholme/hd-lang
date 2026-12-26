@@ -1,16 +1,18 @@
 ## The two jobs of the front stage that are the loop of a run, as bytes, whose
 ## other side is `crates/hd_driver/src/front/graph.rs`:
 ##
-## - `graph start` and a [`Given`] starts the loop, which stays for the jobs
-##   after it.
+## - `graph start` and what the compiler has of the run (`pkg.graph.about`)
+##   starts the loop, which stays for the jobs after it. It gives the
+##   [`Project`] first, as one blob, which the compiler hands to the other
+##   instances of the run.
 ## - `graph told` and what ended goes on with it.
 ##
 ## Each gives the list of what the compiler does next ([`Do`]): per entry its
 ## number, and its parts. While it runs it asks
 ## `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
 ## SET`, for the index of a set's record, `text MODULE` and `flow MODULE`.
-use pkg.graph.given.read_given
-use pkg.graph.project.Project
+use pkg.graph.about.begun
+use pkg.graph.project.{Project, write_project}
 use pkg.graph.rows.Bytes
 use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
 use pkg.hash.xxh3.Hash128
@@ -41,16 +43,19 @@ impl Store for Asking:
         (self.ask)("flow $m")
 
 ## Does `job` with the loop `held`, and gives the loop, for the next job, and
-## what the compiler does next. `ask` gives the compiler's answers.
+## what the compiler does next. `keep` takes what the run is about, once, and
+## `ask` gives the compiler's answers.
 pub fn run_graph(
     held: (*mut Run)?,
     job: List[u8],
-    project: *Project,
+    keep: fn(*mut Project) -> void,
     ask: fn(string) -> List[u8],
 ) -> (*mut Run, List[u8]):
     let mut w = writer()
     if job.starts_with(&START.to_utf8()):
-        given := read_given(job, START.len(), project).expect("the start of a run reads")
+        let (project, given) = begun(job, START.len()).expect("the start of a run reads")
+        w.take_blob(write_project(&project))
+        keep(box(project))
         run := box(new_run(box(given), box(Asking { ask })))
         steps(&run.start(), &mut w)
         return (run, w.bytes)

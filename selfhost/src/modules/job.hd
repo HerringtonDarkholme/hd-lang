@@ -8,22 +8,33 @@
 ## `cased` and texts, for each with its case converted
 ## (`pkg.modules.table.discover`); `facts` and modules, for the facts of each;
 ## `text` and a module, for its text and where its `use` lines are.
-use pkg.hash.xxh3.xxh3_128
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.graph.{Graph, build}
 use pkg.modules.loops.{Source, loops}
 use pkg.modules.packages.{package_cycles, shown_roots}
 use pkg.modules.reach.reach
 use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
+use pkg.modules.settings.{
+    Host,
+    Keys,
+    Settings,
+    framed,
+    keys,
+    language_modules,
+    printed,
+    runtime_modules,
+}
 use pkg.modules.table.{Package, Table, discover}
 use pkg.resolve.visible.hidden_prefix
 use pkg.syntax.columns.{Cursor, text, word}
 
 ## The module table.
 pub let TABLE: u8 = 0x74
-## The module graph. Every module's facts follow the packages.
+## The module graph, and what the settings decide (`pkg.modules.settings`),
+## which follow the packages. Every module's facts follow them.
 pub let GRAPH: u8 = 0x67
-## The module graph of the modules that some modules reach, which follow the
-## packages: the stage asks for the facts of those it reaches.
+## The same of a REPL input's build, whose module follows the settings, and the
+## graph of what it reaches: the stage asks for the facts of those modules.
 pub let REACH: u8 = 0x72
 ## The files that sets of modules link, which follow the packages.
 pub let FILES: u8 = 0x66
@@ -46,13 +57,21 @@ pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]
         for set in &sets:
             words(&mut out, &found.closure(set))
     else if what == REACH:
-        found := reach(&t, &modules(&mut c), .Build, fn(wanted): asked_facts(wanted, ask))
+        known := decided(&t, &mut c)
+        # The language's own providers are reached through their real uses.
+        let mut starts = [c.word()]
+        starts.extend(runtime_modules(&t, false, false))
+        starts.extend(known.language.clone())
+        found := reach(&t, &starts, .Build, fn(wanted): asked_facts(wanted, ask))
         graph_answer(&t, &found.facts, &found.refs, &found.reached, ask, &mut out)
+        decided_answer(&t, &known, &mut out)
     else:
+        known := decided(&t, &mut c)
         given := [for _ in &t.modules => facts(&mut c)]
         let mut resolving = Resolving::new(&t)
         refs := [for m in 0..given.len() => resolving.refs(&t, m, &given[m], true)]
         graph_answer(&t, &given, &refs, &List.filled(given.len(), true), ask, &mut out)
+        decided_answer(&t, &known, &mut out)
     out
 
 fn package(c: &mut Cursor) -> Package:
@@ -69,6 +88,43 @@ fn package(c: &mut Cursor) -> Package:
 fn requirement(c: &mut Cursor) -> (string, usize):
     key := c.text()
     (key, c.word())
+
+fn optional(c: &mut Cursor) -> string?:
+    if c.byte() == 0: .None else: .Some(c.text())
+
+# What the settings decide.
+struct Decided:
+    keys: Keys
+    language: List[usize]
+    runtime: List[usize]
+    # How each module prints.
+    printed: List[string]
+
+fn decided(t: &Table, c: &mut Cursor) -> Decided:
+    single_file := c.byte() != 0
+    checked := c.byte() != 0
+    report := c.byte() != 0
+    let profile: List[string]? = if c.byte() == 0:
+        .None
+    else:
+        .Some(c.list(fn(c: &mut Cursor): c.text()))
+    hosts := c.list(fn(c: &mut Cursor):
+        package := c.word()
+        identity := c.text()
+        source := optional(c)
+        traits := c.list(fn(c: &mut Cursor):
+            path := c.text()
+            (path, optional(c))
+        )
+        Host { package, identity, source, traits }
+    )
+    settings := Settings { single_file, profile, hosts }
+    Decided {
+        keys: keys(t, &settings),
+        language: language_modules(t),
+        runtime: runtime_modules(t, checked, report),
+        printed: [for m in 0..t.modules.len() => printed(t, single_file, m)],
+    }
 
 fn modules(c: &mut Cursor) -> List[usize]:
     c.list(fn(c: &mut Cursor): c.word())
@@ -200,10 +256,7 @@ fn graph_answer(
         words(out, &named(t, &paths, 2 * m + 1, &mut listed))
         words(out, &named(t, &refs[m].test_paths, 2 * m + 2, &mut listed))
         words(out, &g.deps[m])
-        hash := xxh3_128(&publication(t, &g, &tops, m, &refs[m]))
-        for half in [hash.lo, hash.hi]:
-            word(out, u32(half & 0xFFFFFFFF))
-            word(out, u32(half >> 32))
+        hash(out, xxh3_128(&publication(t, &g, &tops, m, &refs[m])))
     word(out, u32(g.units.len()))
     for u in &g.units:
         text(out, u.path)
@@ -219,6 +272,36 @@ fn graph_answer(
         word(out, u32(l.lo))
         word(out, u32(l.hi))
         text(out, l.message)
+
+fn hash(out: &mut List[u8], h: Hash128) -> void:
+    for half in [h.lo, h.hi]:
+        word(out, u32(half & 0xFFFFFFFF))
+        word(out, u32(half >> 32))
+
+fn perhaps(out: &mut List[u8], h: Hash128?) -> void:
+    flag(out, h.is_some())
+    for h in h:
+        hash(out, h)
+
+# The compiler reads the first part. Only the front half reads the last
+# (`pkg.graph.about`), as one blob.
+fn decided_answer(t: &Table, known: &Decided, out: &mut List[u8]) -> void:
+    keys := &known.keys
+    hash(out, keys.package)
+    hash(out, keys.dependencies)
+    perhaps(out, keys.contract)
+    for name in &known.printed:
+        text(out, framed(*name))
+    let mut rest: List[u8] = []
+    hash(&mut rest, keys.root)
+    perhaps(&mut rest, keys.entry)
+    for m in 0..t.modules.len():
+        perhaps(&mut rest, keys.boundaries.get(&m).copied())
+        text(&mut rest, known.printed[m])
+    words(&mut rest, &known.language)
+    words(&mut rest, &known.runtime)
+    word(out, u32(rest.len()))
+    out.extend(rest)
 
 # The modules that `paths` name, each once, in order. `listed` holds, per
 # module, the last list that it was put in, and `list` is this one.

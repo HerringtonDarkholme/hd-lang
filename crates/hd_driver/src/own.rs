@@ -311,8 +311,8 @@ impl Run<'_> {
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
         k.hash(self.gates.key());
-        k.hash(self.package_key);
-        k.hash(self.root_settings);
+        k.hash(self.decided.package);
+        k.hash(self.decided.settings);
     }
 
     /// What `t` is across builds ([`hd_types::content`]).
