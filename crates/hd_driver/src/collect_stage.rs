@@ -143,7 +143,7 @@ impl Env<'_> {
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, roots: Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, roots: &Roots<'_>) -> StageResult<Result<Collected, TooDeep>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
