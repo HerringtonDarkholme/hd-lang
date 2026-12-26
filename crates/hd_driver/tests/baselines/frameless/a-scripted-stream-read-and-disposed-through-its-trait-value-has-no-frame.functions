@@ -36,6 +36,7 @@ std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
+std/rt.alloc/settle#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [std.net.ScriptedConnection?, usize]
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
@@ -57,6 +58,7 @@ std/rt.loan/put#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, List[string]]
@@ -157,6 +159,7 @@ std/rt.cycle/mark#0
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
+std/rt.alloc/crowded#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -320,6 +323,7 @@ std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
+std/rt.alloc/settle#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [std.net.ScriptedConnection?, usize]
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
@@ -343,6 +347,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
 std/rt.checked/quarantine_budget#0
@@ -463,6 +468,7 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
+std/rt.alloc/crowded#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -603,6 +609,7 @@ std/rt.alloc/grown#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.net.ScriptedConnection?]
@@ -779,6 +786,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
+std/rt.alloc/settle#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0

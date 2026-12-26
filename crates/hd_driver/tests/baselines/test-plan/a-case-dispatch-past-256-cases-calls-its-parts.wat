@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:test_poll_part'1" (func $rt:test_poll_part'1 (param i32 i32) (result i32)))
   (import "fixture" "rt:test_poll_part'2" (func $rt:test_poll_part'2 (param i32 i32) (result i32)))
+  (import "fixture" "due" (func $due (result i32)))
   (import "fixture" "rt:collect" (func $rt:collect))
   (func $edit_me (param $x i32) (result i32)
     ;; 14 | fn edit_me(x: i32) -> i32: x * 3 + 1
@@ -61,7 +62,17 @@
       end
       unreachable
     end
-    call $rt:collect
+    local.get $t1
+    i32.const -1
+    i32.ne
+    if (result i32)
+      i32.const 1
+    else
+      call $due
+    end
+    if
+      call $rt:collect
+    end
     local.get $t1
   )
 )

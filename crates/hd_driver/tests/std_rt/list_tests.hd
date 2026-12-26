@@ -5,6 +5,7 @@ use std.rt.checked.released
 use std.text.StringBuilder
 use std.rt.bytes.{string_from_bytes}
 use std.rt.alloc.block_of
+use std.testing.{assert_equal}
 
 struct Row:
     name: string
@@ -49,8 +50,47 @@ fn builder_address(at: usize, builder: *StringBuilder) -> usize:
     _ := p.read()
     address
 
+fn reserve_one(xs: &mut List[u64], k: usize) -> void:
+    xs.reserve(1)
+    xs.push(u64(k))
+
+fn append_one(xs: &mut List[u64], k: usize) -> void:
+    let mut one = [u64(k)]
+    xs.append(&mut one)
+
+# How often `grow(list, k)` changes the capacity of an empty list, for each
+# `k` in `0..steps`: a change moves the whole list.
+fn moves(steps: usize, grow: fn(&mut List[u64], usize) -> void) -> usize:
+    let mut xs: List[u64] = []
+    let count: usize = 0
+    for k in 0..steps:
+        before := xs.capacity()
+        grow(&mut xs, k)
+        if xs.capacity() != before:
+            count += 1
+    assert_equal(xs.len(), steps)
+    count
+
 tests:
     use std.testing.{assert, it}
+
+    it("a list that grows an element at a time moves a logarithm of times"):
+        let ways: List[(string, fn(&mut List[u64], usize) -> void)] = [
+            ("push", fn(xs, k): xs.push(u64(k))),
+            ("reserve", reserve_one),
+            ("resize", fn(xs, k): xs.resize(k + 1, 0)),
+            (
+                "resize_with",
+                fn(xs, k):
+                    xs.resize_with(k + 1, fn(): 0)
+            ),
+            ("append", append_one),
+            ("extend", fn(xs, k): xs.extend([u64(k)]))
+        ]
+        for (name, grow) in &ways:
+            # From 4 up by doubling: 1,024 slots after 9 moves, 4,096 after 11.
+            assert(moves(1000, grow) <= 9, "$name: a list of 1,000")
+            assert(moves(4000, grow) <= 11, "$name: a list of 4,000")
 
     # The holder count of the buffer that holds `text`'s bytes.
     fn holders(text: string) -> u32:

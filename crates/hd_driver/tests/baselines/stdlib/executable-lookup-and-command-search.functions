@@ -99,6 +99,7 @@ std/process/ProcessOutput.structure name#0
 std/meta/Structure.structure tuple.structure handle 0 7#0 [std.process.Command, std.process.Stdio?]
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.process.Stdio]
+std/rt.alloc/settle#0
 std/rt.cycle/takes_part#0
 std/meta/Structure.structure tuple.structure handle 0 9#0 [std.process.Command, List[u8]?]
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
@@ -166,6 +167,7 @@ std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
 std/process/ProcessError.structure handle 2#1
@@ -428,6 +430,7 @@ std/format/impl DebugWriter.text#0
 std/format/impl DebugStruct.field#0 [&std.process.ProcessOutput]
 std/process/ProcessError.structure handle 3 0#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.meta.Member, usize]
+std/rt.alloc/crowded#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [i32]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -721,6 +724,7 @@ std/process/impl Command.stderr#0
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.process.Command]
 std/process/impl Command.new#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
+std/rt.alloc/settle#0
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
 std/rt.checked/retain#0
 std/rt.checked/allocate#0

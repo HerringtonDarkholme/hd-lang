@@ -1,16 +1,16 @@
 ## A file the front stage holds for one run of the compiler: its parse and
 ## text, which every unit that holds the file shares, and what its lexer
-## reported and its skeleton, as the columns hold them.
-use pkg.syntax.columns.{encode, file_columns, read_file, skeleton_words}
+## reported and its skim, as the columns hold them.
+use pkg.syntax.columns.{encode, file_columns, read_file}
+use pkg.syntax.file_skim.file_skim
 use pkg.syntax.lexer.lex
 use pkg.syntax.parser.{Parse, parse_within}
-use pkg.syntax.skim.skim_lexed
 
 pub struct File:
     pub parse: *Parse
     pub text: string
     pub diagnostics: List[u8]
-    pub skeleton: List[u32]
+    pub skim: List[u8]
 
 impl File:
     ## Lexes and parses `source`, UTF-8 text whose chains have at most
@@ -19,16 +19,16 @@ impl File:
         text := string::from_utf8_lossy(source)
         lexed := lex(text.to_utf8())
         diagnostics := encode(&lexed.diagnostics)
-        skeleton := skeleton_words(&skim_lexed(&lexed))
-        File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skeleton }
+        skim := file_skim(&lexed, text)
+        File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skim }
 
     ## The file whose parse `bytes` holds: another instance of the front
-    ## stage parsed it, and the compiler has its diagnostics and its skeleton.
+    ## stage parsed it, and the compiler has its diagnostics and its skim.
     pub fn read(bytes: List[u8]) -> File:
         parsed := read_file(bytes)
         text := string::from_utf8_lossy(parsed.source.clone())
-        File { parse: box(parsed), text, diagnostics: [], skeleton: [] }
+        File { parse: box(parsed), text, diagnostics: [], skim: [] }
 
     ## The file's columns, for the compiler and other instances.
     pub fn columns(&self) -> List[u8]:
-        file_columns(self.parse, &self.diagnostics, &self.skeleton)
+        file_columns(self.parse, &self.diagnostics, &self.skim)

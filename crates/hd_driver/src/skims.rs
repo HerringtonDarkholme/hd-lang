@@ -12,7 +12,7 @@ use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
 use hd_syntax::columns::Syntax;
 
-pub use hd_project::file_skim::{EntryFacts, FileSkim};
+pub use hd_syntax::{EntryFacts, FileSkim};
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
@@ -335,18 +335,16 @@ impl<'a> FileSkims<'a> {
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let text = text();
-            let skim = self.with_syntax(m, &text, path, |mut syntax| {
-                let skim = if let Ok(syntax) = &mut syntax {
-                    let skeleton = std::mem::take(&mut syntax.skeleton);
-                    FileSkim::of_syntax(&text, &syntax.lexed, skeleton)
+            self.with_syntax(m, &text, path, |syntax| {
+                let skim = if let Ok(syntax) = &syntax {
+                    Arc::clone(&syntax.skim)
                 } else {
                     // The parse reports the stop; the skim holds nothing.
                     self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
-                    FileSkim::empty()
+                    Arc::new(FileSkim::empty())
                 };
                 (Parsed::Kept(Arc::clone(&text), Box::new(syntax)), skim)
-            });
-            Arc::new(skim)
+            })
         }))
     }
 

@@ -1,0 +1,391 @@
+## What a file's text says before its uses are resolved, which the driver
+## keeps by the text's hash (`hd_syntax::FileSkim`): the skeleton's hashes,
+## the code lines, what each `use` line names, and which later passes have
+## something to read in it. Go's `go list` and Cargo's dep-info likewise keep
+## a file's imports beside its hash, so a warm run opens no source.
+##
+## Cost: one walk over the tokens, the lines and the comments, one search of
+## the text per word it looks for, a binary search per `use` line and per
+## `##` line, and each documentation block hashed once.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.syntax.columns.{text as put_text, word}
+use pkg.syntax.docs.{attached_to, include_path, line_text}
+use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
+use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
+use pkg.syntax.token.{BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
+
+## The skim of the file `text`, whose tokens are `lexed`, in the form that
+## `FileSkim::read` takes. The spans of an entry module's `main`, which a
+## parse gives, are not in it.
+pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
+    skeleton := skim_lexed(lexed)
+    tokens := &lexed.tokens
+    let mut out: List[u8] = List::with_capacity(256 + 8 * skeleton.code_lines.len())
+    docs := documentation(lexed, text)
+    for value in [
+        skeleton.source_hash,
+        skeleton.api_text_hash,
+        skeleton.template_text_hash,
+        skeleton.token_hash,
+        docs.hash,
+    ]:
+        hash(&mut out, value)
+    word(&mut out, u32(lexed.source.len()))
+    code_lines(&mut out, lexed, &skeleton.code_lines)
+    spans(&mut out, &skeleton.uses)
+    for line in &skeleton.uses:
+        put_text(&mut out, written_path(text, *line))
+    for line in &skeleton.uses:
+        shape(&mut out, text, tokens, *line)
+    word(&mut out, u32(skeleton.test_uses.len()))
+    for line in &skeleton.test_uses:
+        put_text(&mut out, written_path(text, *line))
+    flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
+    # The file may declare a host trait, which the driver then parses it for.
+    flag(&mut out, text.contains("@") && text.contains("host"))
+    # It may opt in to a derivation template.
+    flag(&mut out, text.contains("derive") || text.contains("Structure"))
+    fences := bit(text.contains("```"))
+    out.push(fences | (bit(docs.includes) << 1) | (bit(only_uses(tokens, &skeleton.uses)) << 2))
+    let (public, private) = mains(&skeleton, lexed)
+    span(&mut out, public)
+    span(&mut out, private)
+    # The newlines place a test case on its line without the text.
+    cases := text.contains("it(") || text.contains("it_")
+    flag(&mut out, cases)
+    if cases:
+        newlines(&mut out, lexed)
+    # The spans of an entry module.
+    out.push(0)
+    out
+
+fn hash(out: &mut List[u8], value: Hash128) -> void:
+    for half in [value.lo, value.hi]:
+        word(out, u32(half & 0xFFFFFFFF))
+        word(out, u32(half >> 32))
+
+fn bit(value: bool) -> u8:
+    if value: 1 else: 0
+
+fn flag(out: &mut List[u8], value: bool) -> void:
+    out.push(bit(value))
+
+fn span(out: &mut List[u8], value: (u32, u32)?) -> void:
+    flag(out, value.is_some())
+    let .Some((lo, hi)) = value else:
+        return
+    word(out, lo)
+    word(out, hi)
+
+fn spans(out: &mut List[u8], values: &List[(u32, u32)]) -> void:
+    word(out, u32(values.len()))
+    for value in values:
+        word(out, value._0)
+        word(out, value._1)
+
+# Whether `line`, not the first, follows a `\n`: a bare `\r` ends a line too.
+fn after_newline(lexed: &Lexed, line: usize) -> bool:
+    lexed.source[usize(lexed.tokens.line_start[line]) - 1] == 0x0A
+
+# Each code line's start with the number of newlines before it: what a
+# frame's line is relative to. `starts` are lines' starts, in order.
+fn code_lines(out: &mut List[u8], lexed: &Lexed, starts: &List[u32]) -> void:
+    word(out, u32(starts.len()))
+    let line: usize = 0
+    let number: u32 = 0
+    for start in starts:
+        while lexed.tokens.line_start[line] < *start:
+            line += 1
+            if after_newline(lexed, line):
+                number += 1
+        word(out, *start)
+        word(out, number)
+
+fn newlines(out: &mut List[u8], lexed: &Lexed) -> void:
+    at := out.len()
+    word(out, 0)
+    let count: u32 = 0
+    for line in 1..lexed.tokens.line_start.len():
+        if after_newline(lexed, line):
+            word(out, lexed.tokens.line_start[line] - 1)
+            count += 1
+    patch(out, at, count)
+
+# Writes `value` over the word at `at`.
+fn patch(out: &mut List[u8], at: usize, value: u32) -> void:
+    for k in 0..4:
+        out[at + k] = u8((value >> u32(8 * k)) & 255)
+
+# The module path that the `use` line at `line` names as written:
+# `use a.b.{c}` and `use a.b as c` name `a.b`.
+fn written_path(text: string, line: (u32, u32)) -> string:
+    written := text.slice(usize(line._0) + 3, usize(line._1))
+    let end = written.find(".{").unwrap_or(written.len())
+    end = written.slice(0, end).find(" as ").unwrap_or(end)
+    written.slice(0, end).trim()
+
+# The first token that starts at or after byte `at`.
+fn token_from(tokens: &TokenBuf, at: usize) -> usize:
+    tokens.start.partition_point(fn(start): usize(*start) < at)
+
+# What the `use` line at `line` names past its path: whether it is `pub`,
+# whether it is grouped, and each name with the local name it binds. An item
+# that holds a token no well-formed item has names nothing: the parser
+# reports it.
+fn shape(out: &mut List[u8], text: string, tokens: &TokenBuf, line: (u32, u32)) -> void:
+    let (lo, hi) = (usize(line._0), usize(line._1))
+    first := usize(tokens.line_start[tokens.line_of(line._0)])
+    public := bit(text.slice(first, lo).trim() == "pub")
+    open := text.slice(lo, hi).find("{")
+    out.push(public | (bit(open.is_some()) << 1))
+    at := out.len()
+    word(out, 0)
+    let .Some(brace) = open else:
+        return
+    let count: u32 = 0
+    let mut item: List[string] = []
+    let malformed = false
+    let next = token_from(tokens, lo + brace + 1)
+    let done = false
+    while !done:
+        done = (
+            next >= tokens.len()
+            || usize(tokens.start[next]) >= hi
+            || tokens.kind[next] == R_BRACE
+        )
+        kind := if done: COMMA else: tokens.kind[next]
+        if kind == COMMA:
+            if !malformed && !item.is_empty():
+                put_text(out, item[0])
+                put_text(out, if item.len() >= 3 && item[1] == "as": item[2] else: item[0])
+                count += 1
+            item = []
+            malformed = false
+        else if kind == IDENT || kind == RAW_IDENT:
+            written := text.slice(usize(tokens.start[next]), usize(tokens.end[next]))
+            item.push(if kind == RAW_IDENT: written.replace("`", "") else: written)
+        else:
+            malformed = true
+        next += 1
+    patch(out, at, count)
+
+# Whether every line that a token starts on is part of one of `uses`, a
+# group's later lines included, so the file declares nothing. Documentation
+# declares nothing either: what it is attached to does.
+fn only_uses(tokens: &TokenBuf, uses: &List[(u32, u32)]) -> bool:
+    let used: usize = 0
+    for line in 0..tokens.line_start.len():
+        if tokens.line_tok[line] == NONE:
+            continue
+        next := if line + 1 < tokens.line_start.len(): tokens.line_start[line + 1] else: NONE
+        while used < uses.len() && uses[used]._1 <= tokens.line_start[line]:
+            used += 1
+        if used == uses.len() || uses[used]._0 >= next:
+            return false
+    true
+
+# The headers of the first top-level `main` or `main!` that is `pub`, and of
+# the first that is not.
+fn mains(skeleton: &HeaderSkeleton, lexed: &Lexed) -> ((u32, u32)?, (u32, u32)?):
+    tokens := &lexed.tokens
+    let public: (u32, u32)? = .None
+    let private: (u32, u32)? = .None
+    for body in &skeleton.bodies:
+        if body.kind != FUNCTION || body.header_indent != 0:
+            continue
+        header := (body.header_start, body.body_start)
+        let at = token_from(tokens, usize(header._0))
+        end := token_from(tokens, usize(header._1))
+        is_public := at < end && tokens.kind[at] == KW_PUB
+        at += usize(bit(is_public))
+        if at + 2 >= end || tokens.kind[at] != KW_FN || !is_main(lexed, at + 1):
+            continue
+        at += 2 + usize(bit(tokens.kind[at + 2] == BANG))
+        if at >= end || (tokens.kind[at] != L_PAREN && tokens.kind[at] != L_BRACKET):
+            continue
+        if is_public:
+            public = public.or(.Some(header))
+        else:
+            private = private.or(.Some(header))
+    (public, private)
+
+let MAIN: List[u8] = [0x6D, 0x61, 0x69, 0x6E]
+
+fn is_main(lexed: &Lexed, token: usize) -> bool:
+    tokens := &lexed.tokens
+    lo := usize(tokens.start[token])
+    if tokens.kind[token] != IDENT || usize(tokens.end[token]) != lo + MAIN.len():
+        return false
+    for k in 0..MAIN.len():
+        if lexed.source[lo + k] != MAIN[k]:
+            return false
+    true
+
+# What the documentation of a file says.
+struct Docs:
+    # Over each documented token and its text: the only comments that change
+    # what is generated.
+    hash: Hash128
+    # Whether a line includes a file.
+    includes: bool
+    # The bytes hashed: the counted test's work.
+    hashed: usize
+
+# Reads the documentation of the file `text`. Comments are in source order,
+# so the lines above one token are a run, read at its first line and not once
+# a line (#2510).
+fn documentation(lexed: &Lexed, text: string) -> Docs:
+    tokens := &lexed.tokens
+    let mut bytes: List[u8] = []
+    put_text(&mut bytes, "own-docs-v2")
+    let includes = false
+    let last = NONE
+    for comment in 0..tokens.com_kind.len():
+        kind := tokens.com_kind[comment]
+        if kind == PLAIN:
+            continue
+        includes = includes || included(lexed, text, comment).is_some()
+        if kind != DOC:
+            continue
+        token := u32(token_from(tokens, usize(tokens.com_end[comment])))
+        if token == last || usize(token) == tokens.len():
+            continue
+        last = token
+        let (first, end) = attached_to(&lexed.source, tokens, token)
+        at := bytes.len()
+        word(&mut bytes, token)
+        word(&mut bytes, 0)
+        for line in first..end:
+            if line > first:
+                bytes.push(0x0A)
+            for byte in line_text(text, tokens, line).bytes():
+                bytes.push(byte)
+        size := bytes.len() - at - 8
+        if size == 0:
+            bytes.truncate(at)
+        else:
+            patch(&mut bytes, at + 4, u32(size))
+    Docs { hash: xxh3_128(&bytes), includes, hashed: bytes.len() }
+
+## The path that `comment` includes (`cli.doc.include`), when it is a
+## documentation comment and its line's only text.
+pub fn included(lexed: &Lexed, text: string, comment: usize) -> string?:
+    tokens := &lexed.tokens
+    if tokens.com_kind[comment] == PLAIN:
+        return .None
+    path := include_path(line_text(text, tokens, comment))?
+    lo := tokens.com_start[comment]
+    before := text.slice(usize(tokens.line_start[tokens.line_of(lo)]), usize(lo))
+    if before.trim().is_empty(): .Some(path) else: .None
+
+tests:
+    use pkg.syntax.lexer.lex
+
+    # The bytes of documentation hashed for `text`, past the hash's tag.
+    fn hashed(text: string) -> usize:
+        documentation(&lex(text.to_utf8()), text).hashed - 15
+
+    it("hashes each documentation block once"):
+        # The issue's inputs (#2510): `n` lines of `## x` above a function.
+        # Their text is `x` joined by newlines, after a token and a length.
+        of := fn(n: usize) -> usize: hashed("## x\n".repeat(n) + "fn f() -> i32: 1\n")
+        assert_equal(of(100), 8 + 199)
+        assert_equal(of(1000), 8 + 1999)
+        # `n` functions, each documented by a line.
+        many := fn(n: usize) -> usize: hashed("## x\nfn f() -> i32: 1\n\n".repeat(n))
+        assert_equal(many(1000), 10 * many(100))
+
+    it("hashes only documentation that is attached"):
+        plain := hashed("# x\nfn f() -> i32: 1\n")
+        for text in [
+            "## x\n\n# y\nfn f() -> i32: 1\n",
+            "fn f() -> i32: 1\n## x\n",
+            "##\nfn f() -> i32: 1\n",
+        ]:
+            assert_equal(hashed(text), plain, reason=text)
+
+    fn paths(text: string) -> List[string?]:
+        lexed := lex(text.to_utf8())
+        [for k in 0..lexed.tokens.com_kind.len() => included(&lexed, text, k)]
+
+    it("finds the lines that include a file"):
+        text := "## @include(\"a.md\")\n\nfn f() -> void:\n    ##@include(\"b.md\")\r\n    x()\n"
+        assert_equal(paths(text), [.Some("a.md"), .Some("b.md")])
+        # A plain comment, one after code, words around it, and a string.
+        for none in [
+            "# @include(\"a.md\")\n",
+            "x := 1 ## @include(\"a.md\")\n",
+            "## see @include(\"a.md\")\n",
+            "## @include(\"a.md\") too\n",
+        ]:
+            assert_equal(paths(none), [.None], reason=none)
+        assert_equal(paths("x := \"## @include(a.md)\"\n"), [])
+
+    fn declares_nothing(text: string) -> bool:
+        lexed := lex(text.to_utf8())
+        only_uses(&lexed.tokens, &skim_lexed(&lexed).uses)
+
+    it("says which files only use others"):
+        # A module's documentation, a plain comment and a group on several
+        # lines declare nothing (#3368).
+        facade := "## The package.\n##\n## Its parts.\n\npub use pkg.{a,\n    b}\n# Plain.\nuse pkg.c\n"
+        for text in ["", "# x\n", facade, facade.replace("\n", "\r\n")]:
+            assert(declares_nothing(text), reason=text)
+        for text in [
+            facade + "\n## A value.\npub fn d() -> i32: 1\n",
+            "x := 1\n" + facade,
+            "tests:\n    use pkg.a\n",
+        ]:
+            assert(!declares_nothing(text), reason=text)
+
+    # The names that the grouped `use` line `line` binds, as `name=local`.
+    fn names(line: string) -> List[string]:
+        lexed := lex(line.to_utf8())
+        let mut out: List[u8] = []
+        shape(&mut out, line, &lexed.tokens, (0, u32(line.len())))
+        let mut at: usize = 5
+        let mut words: List[string] = []
+        while at < out.len():
+            size := usize(out[at])
+            words.push(string::from_utf8_lossy(out.slice(at + 4, at + 4 + size)))
+            at += 4 + size
+        assert_equal(usize(out[1]) * 2, words.len())
+        [for k in 0..words.len() / 2 => words[2 * k] + "=" + words[2 * k + 1]]
+
+    it("reads the names of a group, but those of a malformed item"):
+        assert_equal(names("use pkg.shop.{a, b as c, `d`,}"), ["a=a", "b=c", "d=d"])
+        assert_equal(names("use pkg.shop.{a, b.c, d}"), ["a=a", "d=d"])
+        assert_equal(names("use pkg.shop.{a, b"), ["a=a", "b=b"])
+
+    it("tells the written path of each form"):
+        for (line, path) in [
+            ("use std.a", "std.a"),
+            ("use self.d as e", "self.d"),
+            ("use a.b.{c as d}", "a.b"),
+        ]:
+            assert_equal(written_path(line, (0, u32(line.len()))), path)
+
+    it("finds the first public and the first private `main`"):
+        found := fn(text: string) -> ((u32, u32)?, (u32, u32)?):
+            lexed := lex(text.to_utf8())
+            mains(&skim_lexed(&lexed), &lexed)
+        assert_equal(found("pub fn main() -> void:\n    pass\n"), (.Some((0, 23)), .None))
+        assert_equal(found("fn main!() -> void:\n    pass\n"), (.None, .Some((0, 20))))
+        for none in [
+            "fn mains() -> void:\n    pass\n",
+            "impl A:\n    fn main() -> void:\n        pass\n",
+        ]:
+            assert_equal(found(none), (.None, .None), reason=none)
+
+    it("counts the newlines before each code line, and lists them for tests"):
+        text := "a := 1\n\n# c\nit(\"x\"):\r\n    pass\n"
+        lexed := lex(text.to_utf8())
+        let mut out: List[u8] = []
+        code_lines(&mut out, &lexed, &skim_lexed(&lexed).code_lines)
+        assert_equal(
+            [for k in 0..3 => (out[4 + 8 * k], out[8 + 8 * k])],
+            [(0, 0), (12, 3), (22, 4)],
+        )
+        let mut lines: List[u8] = []
+        newlines(&mut lines, &lexed)
+        assert_equal([for k in 0..usize(lines[0]) => lines[4 + 4 * k]], [6, 7, 11, 21, 30])

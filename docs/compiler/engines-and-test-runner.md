@@ -179,8 +179,8 @@ browser does not provide is refused before it starts.
 
 1. `hd check --tests`, then the test plan: **one test program per
    package**, holding every module's `tests:` cases and every integration
-   test file's (`hd_driver::test_programs`, joined by
-   `hd_command::test_cmd::one_program`), and one program per doc test,
+   test file's (`hd_driver::test_programs`, built by
+   `build_programs` in `crates/hd_command/src/test_cmd.rs`), and one program per doc test,
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
@@ -288,7 +288,7 @@ are close to what their own cases reach.
 ### 19.2 Listing Cases
 
 - The `hd.runtime` section lists each case's export, name, kind (`it`,
-  `it_each`, `it_prop`, doc test), file and line (`hd_wasm::meta`). The
+  `it_each`, `it_prop`, doc test), file and line. The
   test plan (`hd_run::tests_model::TestPlan`) lists the cases in content
   order, after `--filter`.
 - **`it_each`** rows are evaluated at run time

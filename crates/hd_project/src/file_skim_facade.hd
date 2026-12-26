@@ -1,4 +1,0 @@
-pub use pkg.{a,
-    b}
-# A plain comment.
-use pkg.c

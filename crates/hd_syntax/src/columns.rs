@@ -13,10 +13,10 @@
 
 use hd_base::{FileId, NodeIdx, Span, TokenIdx};
 use hd_diag::{Code, Diagnostic, DiagnosticFix, FixSafety, Severity};
+use std::sync::Arc;
 
 use crate::{
-    CommentKind, GreenTree, HeaderSkeleton, Lexed, LineFlags, Parse, SyntaxKind, TokenBuf,
-    TokenKind,
+    CommentKind, FileSkim, GreenTree, Lexed, LineFlags, Parse, SyntaxKind, TokenBuf, TokenKind,
 };
 
 /// A column's tag: the number a stage gives it by.
@@ -51,11 +51,11 @@ pub enum Tag {
     ParseDiagnostics,
     Broken,
     Whole,
-    /// The file's skeleton (`HeaderSkeleton::of_column`).
-    Skeleton,
+    /// The file's skim ([`FileSkim::read`]).
+    Skim,
 }
 
-const TAGS: usize = Tag::Skeleton as usize + 1;
+const TAGS: usize = Tag::Skim as usize + 1;
 
 /// Every tag, at its number less one.
 pub const ALL_TAGS: [Tag; TAGS - 1] = [
@@ -79,7 +79,7 @@ pub const ALL_TAGS: [Tag; TAGS - 1] = [
     Tag::ParseDiagnostics,
     Tag::Broken,
     Tag::Whole,
-    Tag::Skeleton,
+    Tag::Skim,
 ];
 
 const _: () = {
@@ -105,7 +105,8 @@ impl Tag {
             | Tag::LineFlags
             | Tag::ComKind
             | Tag::LexDiagnostics
-            | Tag::ParseDiagnostics => 1,
+            | Tag::ParseDiagnostics
+            | Tag::Skim => 1,
             Tag::LineIndent | Tag::NodeKind => 2,
             _ => 4,
         }
@@ -169,7 +170,7 @@ impl Owned {
 #[derive(Clone, Debug)]
 pub struct Syntax {
     pub lexed: Lexed,
-    pub skeleton: HeaderSkeleton,
+    pub skim: Arc<FileSkim>,
     green: GreenTree,
     diagnostics: Vec<Diagnostic>,
     broken: Vec<NodeIdx>,
@@ -229,7 +230,7 @@ pub struct Columns {
     parse_diagnostics: Vec<Diagnostic>,
     broken: Vec<NodeIdx>,
     whole: Vec<NodeIdx>,
-    skeleton: HeaderSkeleton,
+    skim: Arc<FileSkim>,
 }
 
 impl Columns {
@@ -252,7 +253,7 @@ impl Columns {
             parse_diagnostics: Vec::new(),
             broken: Vec::new(),
             whole: Vec::new(),
-            skeleton: HeaderSkeleton::default(),
+            skim: Arc::default(),
         }
     }
 
@@ -306,10 +307,14 @@ impl Columns {
             Tag::ParseDiagnostics => self.parse_diagnostics = records(tag, values, len)?,
             Tag::Broken => self.broken = column(tag, values, node)?,
             Tag::Whole => self.whole = column(tag, values, node)?,
-            Tag::Skeleton => {
-                let words = column(tag, values, raw)?;
-                self.skeleton = HeaderSkeleton::of_column(&words, len)
-                    .ok_or_else(|| ColumnError("a skeleton that is no text's".to_owned()))?;
+            Tag::Skim => {
+                let Column::Bytes(bytes) = values else {
+                    return bad(wrong_width(tag, values));
+                };
+                crate::work::column_copy(bytes.len());
+                let skim = FileSkim::of_column(bytes, len)
+                    .ok_or_else(|| ColumnError("a skim that is no text's".to_owned()))?;
+                self.skim = Arc::new(skim);
             }
         }
         Ok(())
@@ -355,18 +360,6 @@ impl Columns {
             tokens: self.tokens,
             diagnostics: self.lex_diagnostics,
         })
-    }
-
-    /// The tokens and the skeleton, from a program that lexes and skims a
-    /// text and parses nothing. cost: as [`Self::finish`].
-    fn finish_skimmed(mut self) -> Result<(Lexed, HeaderSkeleton), ColumnError> {
-        if !std::mem::take(&mut self.put[Tag::Skeleton as usize]) {
-            return bad("the stage gave no Skeleton column");
-        }
-        let mut skeleton = std::mem::take(&mut self.skeleton);
-        let lexed = self.finish_tokens()?;
-        skeleton.broken = !lexed.diagnostics.is_empty();
-        Ok((lexed, skeleton))
     }
 
     /// Checks what one token column says of another.
@@ -444,11 +437,9 @@ impl Columns {
             };
         nodes_of(&self.broken, "Broken")?;
         nodes_of(&self.whole, "Whole")?;
-        let mut skeleton = self.skeleton;
-        skeleton.broken = !lexed.diagnostics.is_empty();
         Ok(Some(Syntax {
             lexed,
-            skeleton,
+            skim: self.skim,
             green: GreenTree::from_columns(
                 self.node_kind,
                 self.node_first,
@@ -462,52 +453,10 @@ impl Columns {
     }
 }
 
-/// A source file that `selfhost/src/bin/columns.hd` lexed.
-#[derive(Clone, Debug)]
-pub struct LexedFile<'a> {
-    /// Its path, as the program was given it.
-    pub path: &'a str,
-    pub lexed: Lexed,
-    /// Its `source_hash` says which text the file held.
-    pub skeleton: HeaderSkeleton,
-}
-
-/// The files that `selfhost/src/bin/columns.hd` wrote to `bytes`, whose
-/// comment gives the form. cost: O(bytes), one copy of each column, and one
-/// more of a column of wider elements.
-///
-/// # Errors
-/// Bytes that program never writes.
-pub fn read_files(bytes: &[u8]) -> Result<Vec<LexedFile<'_>>, ColumnError> {
-    let mut r = hd_base::wire::Reader::new(bytes);
-    let mut files = Vec::new();
-    for _ in 0..r.count() {
-        let path = r.str();
-        let mut columns = Columns::of_len(r.u32());
-        for tag in ALL_TAGS {
-            if tag as usize > Tag::LexDiagnostics as usize && tag != Tag::Skeleton {
-                continue;
-            }
-            columns.put_bytes(tag, r.blob())?;
-        }
-        let (lexed, skeleton) = columns.finish_skimmed()?;
-        files.push(LexedFile {
-            path,
-            lexed,
-            skeleton,
-        });
-    }
-    if r.ok() && r.at_end() {
-        Ok(files)
-    } else {
-        bad("a file of columns that ends early or late")
-    }
-}
-
 /// The syntax of the text `source`, which an instance of the front stage
 /// parsed for a job of its own and gives back for the others: every column,
-/// by tag (`selfhost/src/syntax/columns.hd`'s `file_columns`). cost: as
-/// [`read_files`].
+/// by tag (`selfhost/src/syntax/columns.hd`'s `file_columns`). cost:
+/// one copy of each column, and one more of a column of wider elements.
 ///
 /// # Errors
 /// Columns that make no syntax.
@@ -575,6 +524,15 @@ pub fn write_file(
     raw(out, whole, NodeIdx::raw);
 }
 
+/// Why column `tag` cannot take `values`.
+fn wrong_width(tag: Tag, values: Column<'_>) -> String {
+    format!(
+        "stage column {tag:?} of {}-byte elements; it takes {}-byte ones",
+        values.width(),
+        tag.width()
+    )
+}
+
 /// One column copy: `column`, whose elements are `width` bytes, each
 /// converted and checked by `item` as it is copied. cost: O(elements),
 /// one copy.
@@ -584,11 +542,7 @@ fn column<T>(
     mut item: impl FnMut(u32) -> Option<T>,
 ) -> Result<Vec<T>, ColumnError> {
     if column.width() != tag.width() {
-        return bad(format!(
-            "stage column {tag:?} of {}-byte elements; it takes {}-byte ones",
-            column.width(),
-            tag.width()
-        ));
+        return bad(wrong_width(tag, column));
     }
     crate::work::column_copy(column.len() * column.width());
     let mut out = Vec::with_capacity(column.len());
@@ -647,10 +601,7 @@ pub fn decode_diagnostics(list: &[u8], source_len: u32) -> Result<Vec<Diagnostic
 /// source. cost: O(bytes), one copy of each string.
 fn records(tag: Tag, values: Column<'_>, source_len: u32) -> Result<Vec<Diagnostic>, ColumnError> {
     let Column::Bytes(bytes) = values else {
-        return bad(format!(
-            "stage column {tag:?} of {}-byte elements; it takes bytes",
-            values.width()
-        ));
+        return bad(wrong_width(tag, values));
     };
     crate::work::column_copy(bytes.len());
     let mut r = Reader { bytes, at: 0 };
@@ -757,12 +708,12 @@ impl Reader<'_> {
 }
 
 /// Every column of `parse`, and `lexed_diagnostics`, the lexer's: what a
-/// stage gives with `skeleton`, for tests and measurements.
+/// stage gives with `skim`, for tests and measurements.
 #[must_use]
 pub fn export(
     lexed_diagnostics: &[Diagnostic],
     parse: &Parse,
-    skeleton: &HeaderSkeleton,
+    skim: &FileSkim,
 ) -> Vec<(Tag, Owned)> {
     let mut out = export_tokens(&parse.tokens, lexed_diagnostics);
     let (kind, first, last, len) = parse.tree.columns();
@@ -782,7 +733,7 @@ pub fn export(
         ),
         (Tag::Broken, nodes(&parse.broken)),
         (Tag::Whole, nodes(&parse.whole)),
-        (Tag::Skeleton, Owned::Words(skeleton.column())),
+        (Tag::Skim, Owned::Bytes(skim.column())),
     ]);
     out
 }
