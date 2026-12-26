@@ -604,7 +604,7 @@ lending each that does not copy as a shared borrow.
 A scalar constant default can instead become an immediate, without a
 default-body instance. See
 [§13.13](../../crates/hd_mono/DESIGN.md#1313-omitted-arguments-default-bodies-and-derived-facts)
-and `default_call` in [emit.rs](../../crates/hd_wasm/src/emit.rs).
+and `default_call` in [emitter.hd](../../selfhost/src/emit/emitter.hd).
 
 ### Module Initialization Across Units
 

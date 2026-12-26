@@ -257,7 +257,6 @@ impl Unit:
     pub fn encode(&self) -> (List[u8], List[u32]):
         let mut o = new_out()
         o.w.u32(VERSION)
-        # The compiler reads these first ones (`hd_wasm::emission::Emitted`).
         o.w.len(self.main.params.len())
         self.shims.put(&mut o)
         self.objects.put(&mut o)
