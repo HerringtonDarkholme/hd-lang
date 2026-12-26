@@ -3768,6 +3768,7 @@ impl Ck:
             return self.assign_place(s, lhs, rhs)
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
             return assign_global(self, s, lhs, rhs)
+        local_named(self, l, lhs)
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
             return .Err("ruled out: assignment to a later parameter (the parser builds no other)")
