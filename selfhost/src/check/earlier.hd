@@ -234,6 +234,15 @@ tests:
             (["fn none() -> void: pass", "none()"], ["", ""]),
             (["let n: i32 = 1\nn"], [""]),
             (["let n: i32 = 1", "if n == 1: n"], ["", ""]),
+            # An input may give the type of an earlier one its methods.
+            (
+                [
+                    "struct Box:\n    n: i32\n",
+                    "impl Box:\n    fn twice(self) -> i32: self.n * 2\n",
+                    "Box { n: 1 }.twice()",
+                ],
+                ["", "", "i32"],
+            ),
         ]:
             assert_equal(session(&inputs), says, reason=inputs.join("; "))
 

@@ -128,6 +128,7 @@ pub fn note_seed(u: *mut Unit, s: &Item) -> void:
     if !u.kinds.contains_key(&s.def):
         u.kinds[s.def] = k
     u.seeds[s.def] = box(s.clone())
+    u.forget(s.def)
     match &s.data:
         .Alias(body, lifetimes, fn_lifetimes) =>
             rows := [for g in &s.generics => g.row]

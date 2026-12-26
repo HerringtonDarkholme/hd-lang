@@ -231,12 +231,7 @@ struct Params:
 fn receiver(l: &mut Lower, p: usize, i: usize, token: u32, out: &mut Params) -> void:
     if i == 0:
         out.receiver = true
-    # `grammar.fn.receiver`
-    if l.gn.self_ty.is_none():
-        says := "`self` is the receiver of a method, and this function is in no trait or implementation"
-        l.error("syntax-error", l.src.span(p), says)
-    else if i != 0:
-        l.error("syntax-error", l.src.span(p), "a receiver is the first parameter of its method")
+    # Elsewhere the parser refuses one (`grammar.fn.receiver`).
     let t = l.gn.self_ty.unwrap_or(POISON)
     mutable := l.src.direct_token(p, KW_MUT).is_some()
     counted := l.src.direct_token(p, STAR).is_some()
