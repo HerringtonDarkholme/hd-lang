@@ -93,6 +93,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
         stays: !l.p.tools && hooks.is_none() && input.session.is_none(),
+        compares: input.compares,
     }
     optimize(&mut l, &settings)
     calls := lower(&mut l)?
@@ -138,6 +139,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
         sections: replace(&mut input.made.sections, []),
     }
     let mut linked = write(&mut l, &options)?
+    linked.entries = replace(&mut l.m.entries, [])
+    linked.worked = l.m.worked
     before := options.epoch.and_then(fn(e): e.previous)
     match (before, replace(&mut linked.session, .None)):
         (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
@@ -212,7 +215,7 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
             _ := cold.insert(i.key)
         id := l.name(&.Inst(i.key))
         tables := [for t in &i.tables => input.made.asked[usize(*t)]]
-        l.merge(id, i.unit, &tables, rank_of(marks))
+        l.merge(id, i.unit, &tables, rank_of(marks), i.kept)
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)

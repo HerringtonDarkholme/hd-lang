@@ -11,6 +11,8 @@ use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use super::super::opt_answers::{Question, opt};
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, lock};
+use super::reads::Kind;
+use super::recorded::Fact;
 use super::walk::{Facts, Form};
 use super::{Expanded, Inlined, Node, Owned, Reads};
 
@@ -119,7 +121,7 @@ impl Env<'_> {
             "w_own" => {
                 for n in walking.named(r)? {
                     let all = self.run.summaries.as_ref()?;
-                    all.recorded.set_memory(n, r.blob().into());
+                    all.tell(n, Fact::Read(Kind::Memory), r.blob().into());
                 }
                 let mut components = Vec::new();
                 for _ in 0..r.count() {

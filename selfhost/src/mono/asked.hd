@@ -50,6 +50,7 @@ use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
 use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
+use pkg.program.memory.read_mask
 use pkg.program.written.{Says, dispatcher, family, written}
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
@@ -837,7 +838,8 @@ impl ProgramEnv for Asked:
         q.def(def)
         q.list(args)
         let mut r = q.ask("c_relies")
-        let found: u64? = if r.u8() != 0: .Some(r.u64()) else: .None
+        mask := read_mask(&mut r)
+        let found: u64? = if mask != 0: .Some(mask) else: .None
         if !r.ok():
             self.failed("a call's loans")
         let mut relies = self.relies
