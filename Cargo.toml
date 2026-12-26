@@ -13,7 +13,7 @@ exclude = ["vendor/cranelift-codegen"]
 
 [workspace.package]
 # One version for every published crate (crates/README.md, "Publishing").
-version = "0.0.14"
+version = "0.0.15"
 edition = "2024"
 license = "MIT"
 rust-version = "1.98"
@@ -28,28 +28,28 @@ include = ["/src/**", "/build.rs", "/README.md"]
 # crates: one version then names one set of compiler sources, which is what
 # a published build's id records (crates/hd_driver/build.rs).
 [workspace.dependencies]
-hd_base = { path = "crates/hd_base", version = "=0.0.14" }
-hd_intern = { path = "crates/hd_intern", version = "=0.0.14" }
-hd_diag = { path = "crates/hd_diag", version = "=0.0.14" }
-hd_syntax = { path = "crates/hd_syntax", version = "=0.0.14" }
-hd_project = { path = "crates/hd_project", version = "=0.0.14" }
-hd_types = { path = "crates/hd_types", version = "=0.0.14" }
-hd_iface = { path = "crates/hd_iface", version = "=0.0.14" }
-hd_tir = { path = "crates/hd_tir", version = "=0.0.14" }
-hd_mono = { path = "crates/hd_mono", version = "=0.0.14" }
-hd_opt = { path = "crates/hd_opt", version = "=0.0.14" }
-hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.14" }
-hd_wasm = { path = "crates/hd_wasm", version = "=0.0.14" }
-hd_run = { path = "crates/hd_run", version = "=0.0.14" }
-hd_run_wasmtime = { path = "crates/hd_run_wasmtime", version = "=0.0.14" }
-hd_sched = { path = "crates/hd_sched", version = "=0.0.14" }
-hd_cache = { path = "crates/hd_cache", version = "=0.0.14" }
-hd_deps = { path = "crates/hd_deps", version = "=0.0.14" }
-hd_driver = { path = "crates/hd_driver", version = "=0.0.14" }
-hd_lsp = { path = "crates/hd_lsp", version = "=0.0.14" }
-hd_stages = { path = "crates/hd_stages", version = "=0.0.14" }
-hd_stages_wasmtime = { path = "crates/hd_stages_wasmtime", version = "=0.0.14" }
-hd_command = { path = "crates/hd_command", version = "=0.0.14" }
+hd_base = { path = "crates/hd_base", version = "=0.0.15" }
+hd_intern = { path = "crates/hd_intern", version = "=0.0.15" }
+hd_diag = { path = "crates/hd_diag", version = "=0.0.15" }
+hd_syntax = { path = "crates/hd_syntax", version = "=0.0.15" }
+hd_project = { path = "crates/hd_project", version = "=0.0.15" }
+hd_types = { path = "crates/hd_types", version = "=0.0.15" }
+hd_iface = { path = "crates/hd_iface", version = "=0.0.15" }
+hd_tir = { path = "crates/hd_tir", version = "=0.0.15" }
+hd_mono = { path = "crates/hd_mono", version = "=0.0.15" }
+hd_opt = { path = "crates/hd_opt", version = "=0.0.15" }
+hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.15" }
+hd_wasm = { path = "crates/hd_wasm", version = "=0.0.15" }
+hd_run = { path = "crates/hd_run", version = "=0.0.15" }
+hd_run_wasmtime = { path = "crates/hd_run_wasmtime", version = "=0.0.15" }
+hd_sched = { path = "crates/hd_sched", version = "=0.0.15" }
+hd_cache = { path = "crates/hd_cache", version = "=0.0.15" }
+hd_deps = { path = "crates/hd_deps", version = "=0.0.15" }
+hd_driver = { path = "crates/hd_driver", version = "=0.0.15" }
+hd_lsp = { path = "crates/hd_lsp", version = "=0.0.15" }
+hd_stages = { path = "crates/hd_stages", version = "=0.0.15" }
+hd_stages_wasmtime = { path = "crates/hd_stages_wasmtime", version = "=0.0.15" }
+hd_command = { path = "crates/hd_command", version = "=0.0.15" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
