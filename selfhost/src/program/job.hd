@@ -16,6 +16,7 @@ use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.declarations.Declarations
+use pkg.mono.chunks.{Split, read_split}
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
@@ -529,10 +530,16 @@ impl Stage:
     # roots, each an item's row and its arguments', two bytes: whether
     # each init is a root of the host boundary, and whether later inputs
     # extend the program; the row of the item whose polls a test holds, or
-    # `NONE`; and whether the link asks which types the program writes. The result is what `pkg.mono.told` writes; or why
+    # `NONE`; whether the link asks which types the program writes; and for a
+    # test program that may be split, a byte 1 and what that reads
+    # (`pkg.mono.chunks`). The result is what `pkg.mono.told` writes and, for
+    # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
         let .Some((roots, held, closed)) = self.roots(r) else:
+            return flagged(FAILED, "the job does not read")
+        let split: Split? = if r.u8() != 0: .Some(read_split(r)) else: .None
+        if !r.ok():
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
@@ -604,6 +611,12 @@ impl Stage:
                     &mut out,
                 ):
                     return flagged(DECLINED, "a program with no wire form")
+                match &split:
+                    .Some(split) =>
+                        cuts := split.cuts(&*program)
+                        out.len(cuts.len())
+                        out.words(&cuts)
+                    .None => pass
                 unknown := build.take_declined()
                 if !unknown.is_empty():
                     return flagged(DECLINED, unknown)

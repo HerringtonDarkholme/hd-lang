@@ -54,9 +54,6 @@ pub trait ProgramEnv {
 /// Each distinct target is one row.
 #[derive(Clone, Debug)]
 pub struct CallTarget {
-    /// `NONE` for a target that is no instance: an intrinsic, or a body-less
-    /// method of a built-in family.
-    pub callee: InstId,
     pub item: DefId,
     pub args: TyList,
     pub ret: Ty,
@@ -68,8 +65,7 @@ pub struct CallTarget {
     pub lends: u64,
 }
 
-/// What an instance's unit key and the program's reach graph read of what
-/// collection recorded for its code (`selfhost/src/mono/unit_facts.hd`).
+/// What an instance's unit key reads of what collection recorded for its code (`selfhost/src/mono/unit_facts.hd`).
 #[derive(Debug, Default)]
 pub struct Unit {
     /// Its key, where each of its instructions goes, the closures its types
@@ -78,21 +74,10 @@ pub struct Unit {
     /// The distinct call targets that its code names, as rows of
     /// [`Collected::targets`] in the order of its instructions.
     pub targets: Vec<u32>,
-    /// The closures' code that it names.
-    pub closures: Vec<InstId>,
     /// Each instruction that makes a trait value, in order, with its table.
     pub vtables: Vec<(u32, u32)>,
     /// The types whose objects a loan may hold that its accesses reach.
     pub reached: Vec<Ty>,
-}
-
-/// One concrete instantiated trait's vtable (`crates/hd_mono/DESIGN.md`
-/// §13.5, §13.16), as the program's reach graph reads it: the instances its
-/// slots call, and its parents' tables, which precede it.
-#[derive(Debug)]
-pub struct VTable {
-    pub slots: Vec<InstId>,
-    pub parents: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,7 +120,6 @@ pub struct Collected {
     pub targets: Vec<CallTarget>,
     /// Per instance.
     pub units: Vec<Unit>,
-    pub vtables: Vec<VTable>,
     /// The init bodies' instances, in initialization order.
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
@@ -167,6 +151,9 @@ pub struct Collected {
     /// (`selfhost/src/mono/whole.hd`, `selfhost/src/mono/loans.hd`,
     /// `selfhost/src/mono/bindings.hd`), by content.
     pub link: Hash128,
+    /// For a test program that may be split, the first case of each chunk
+    /// after the first (`selfhost/src/mono/chunks.hd`).
+    pub cuts: Vec<u32>,
 }
 
 impl Collected {

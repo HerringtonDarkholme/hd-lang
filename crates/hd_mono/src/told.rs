@@ -15,7 +15,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::layout::Sub;
-use crate::{CallTarget, Collected, Unit, VTable};
+use crate::{CallTarget, Collected, Unit};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -83,10 +83,8 @@ impl Words<'_, '_> {
     }
 
     fn target(&mut self) -> Option<CallTarget> {
-        let callee = self.row();
         let lends = self.r.u64();
         Some(CallTarget {
-            callee,
             item: self.def()?,
             args: self.list()?,
             ret: self.ty()?,
@@ -128,7 +126,6 @@ impl Words<'_, '_> {
             k => Sub::Body(u16::try_from(k).ok()?),
         };
         let args = self.list()?;
-        let parent = self.row();
         let lent = self.r.u64();
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
@@ -145,7 +142,6 @@ impl Words<'_, '_> {
         t.sub.push(sub);
         t.args.push(args);
         t.lent.push(lent);
-        t.parent.push(parent);
         t.origin.push(origin);
         out.units.push(Unit {
             reached: self.all(Self::ty)?,
@@ -162,7 +158,6 @@ impl Words<'_, '_> {
         for unit in &mut out.units {
             unit.digest = units.hash();
             unit.targets = column(&mut units, Some)?;
-            unit.closures = column(&mut units, |row| Some(InstId::from_raw(row)))?;
             let places = column(&mut units, Some)?;
             unit.vtables = places
                 .as_chunks::<2>()
@@ -179,12 +174,6 @@ impl Words<'_, '_> {
         out.link = self.r.hash();
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.extra = self.all(|w| Some(w.r.hash()))?;
-        out.vtables = self.all(|w| {
-            Some(VTable {
-                parents: w.all(|w| Some(w.r.u32()))?,
-                slots: w.all(|w| Some(w.row()))?,
-            })
-        })?;
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
         let bodies = self.all(|w| Some((w.row(), w.body()?)))?;
         self.maybe(&mut out.worker, Self::root)?;

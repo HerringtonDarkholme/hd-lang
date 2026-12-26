@@ -9774,15 +9774,18 @@ impl Run<'_> {
             return;
         }
         self.with_env(p, |env| {
-            let Some(mut out) =
-                self.collect_roots(p, env, &entry_key, &roots, (script, root), pkey)
-            else {
+            let Some(mut out) = self.collect_roots(
+                p,
+                env,
+                &entry_key,
+                &roots,
+                (script, root),
+                pkey,
+                self.test_chunks,
+            ) else {
                 return;
             };
-            if let Some(price) = self.test_chunks
-                && let Some((cases, chunks)) =
-                    self.split_tests(p, env, &entry_key, &roots, &out, price)
-            {
+            if let Some((cases, chunks)) = self.split_tests(p, env, &entry_key, &roots, &out) {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
@@ -9807,6 +9810,7 @@ impl Run<'_> {
         roots: &[(DefId, String)],
         (script, root): (bool, DefId),
         pkey: Hash128,
+        price: Option<ChunkPrice>,
     ) -> Option<CollectOut> {
         let names = self.names();
         let init_of =
@@ -9982,6 +9986,48 @@ impl Run<'_> {
                 extra.insert(r);
             }
         }
+        let split = price.zip(test_units.as_ref()).map(|(price, units)| {
+            // The entry's place is 0.
+            let place = |r: (DefId, TyList)| extra.position(r).map(|i| u32_of(i + 1));
+            let module_at: HashMap<&str, u32> =
+                root_modules.iter().map(String::as_str).zip(0..).collect();
+            let init_at: HashMap<DefId, u32> = all_inits.iter().copied().zip(0..).collect();
+            let runtime = self.runtime().functions.iter();
+            let runtime = runtime.map(|(module, name)| (names.item(module, name), TyList::EMPTY));
+            chunks::Split {
+                price,
+                cases: roots
+                    .iter()
+                    .zip(&reports)
+                    .enumerate()
+                    .map(|(i, ((d, m), report))| {
+                        let m: &str = if m.is_empty() { entry_key } else { m };
+                        let body = if i == 0 {
+                            Some(0)
+                        } else {
+                            place((*d, TyList::EMPTY))
+                        };
+                        let report = report.and_then(place);
+                        [
+                            module_at[m],
+                            body.unwrap_or(u32::MAX),
+                            report.unwrap_or(u32::MAX),
+                        ]
+                    })
+                    .collect(),
+                units: units
+                    .bodies
+                    .iter()
+                    .map(|bodies| bodies.iter().map(|(d, _)| init_at[d]).collect())
+                    .collect(),
+                deps: &units.deps,
+                groups: &units.groups,
+                base: runtime
+                    .chain(host_refs.iter().map(|(_, r)| *r))
+                    .filter_map(place)
+                    .collect(),
+            }
+        });
         let reach = phase("collect: reach");
         let collected = env.collect(collect_stage::Roots {
             entry: Some(root),
@@ -9992,6 +10038,7 @@ impl Run<'_> {
             // the link's open world does (`hd_wasm` `Facts::open_world`).
             open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
             held: self.scenario_hold(p).map(|(item, _)| item),
+            split,
         });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
@@ -10110,16 +10157,13 @@ impl Run<'_> {
     }
 
     /// A test program's chunks (`docs/compiler/engines-and-test-runner.md`
-    /// §19.1, `chunks::partition`): each chunk's number of running cases and
-    /// its collection from its own cases' roots, or `None` when the cases
-    /// stay one program. `full` is the collection of every case, whose reach
-    /// graph places the cuts. The whole-program ownership pass runs once,
+    /// §19.1): each chunk's number of running cases and its collection from
+    /// its own cases' roots, or `None` when the cases stay one program. `full`
+    /// is the collection of every case, which chose the cuts
+    /// ([`Collected::cuts`]). The whole-program ownership pass runs once,
     /// over `full`'s instances, before any chunk links: its facts are the
-    /// run's, which every chunk's emission reads at both ends of a call.
-    /// Cost: the graph is linear in `full`, built only when the cases times
-    /// its instances can pay for a chunk; the cuts are linear in the
-    /// chunks' reach sets; each chunk collects from the owned bodies the run
-    /// already holds.
+    /// run's, which every chunk's emission reads at both ends of a call. Each
+    /// chunk collects from the owned bodies the run already holds.
     fn split_tests(
         &self,
         p: &ProgramTables,
@@ -10127,63 +10171,12 @@ impl Run<'_> {
         entry_key: &str,
         roots: &[(DefId, String)],
         full: &CollectOut,
-        price: ChunkPrice,
     ) -> Option<(Vec<u32>, Vec<CollectOut>)> {
-        let Roots::Tests {
-            cases,
-            units,
-            deps,
-            groups,
-        } = &full.roots
-        else {
-            return None;
-        };
-        let table = &full.collected.table;
-        if cases.len() != roots.len() || !price.may_split(cases.len(), table.key.len()) {
-            return None;
-        }
-        let _span = phase("collect: chunks");
-        let graph = chunks::Program::new(&full.collected, units, deps, groups);
-        // Every chunk's runtime and host providers.
-        let names = self.names();
-        let base: Vec<u32> = (self.runtime().functions.iter())
-            .filter_map(|(module, name)| {
-                table.get(
-                    names.item(module, name),
-                    hd_mono::Sub::Body(0),
-                    TyList::EMPTY,
-                )
-            })
-            .map(|id| table.key[id.idx()])
-            .chain(full.host_refs.iter().map(|(_, k)| *k))
-            .filter_map(|k| graph.instance(k))
-            .collect();
-        // Each case's roots: its body, its report and its module's group,
-        // numbered as `collect_roots` numbers the groups.
-        let mut group_of: HashMap<&str, usize> = HashMap::default();
-        let mut flat: Vec<u32> = Vec::with_capacity(3 * cases.len());
-        let mut at: Vec<(u32, std::ops::Range<usize>)> = Vec::with_capacity(cases.len());
-        for ((_, key, report), (_, module)) in cases.iter().zip(roots) {
-            let module = if module.is_empty() { entry_key } else { module };
-            let fresh = group_of.len();
-            let j = *group_of.entry(module).or_insert(fresh);
-            let lo = flat.len();
-            flat.extend(graph.instance(*key));
-            flat.extend(report.and_then(|r| graph.instance(r)));
-            flat.push(graph.group(j));
-            at.push((u32_of(j), lo..flat.len()));
-        }
-        let split: Vec<chunks::Case<'_>> = at
-            .iter()
-            .map(|(module, r)| chunks::Case {
-                module: *module,
-                roots: &flat[r.clone()],
-            })
-            .collect();
-        let cuts = chunks::partition(&graph.reach, &base, &split, price);
+        let cuts = &full.collected.cuts;
         if cuts.is_empty() {
             return None;
         }
+        let _span = phase("collect: chunks");
         {
             let c = &full.collected;
             let _span = phase("link: own program");
@@ -10196,8 +10189,12 @@ impl Run<'_> {
             .ok()?;
         }
         let bounds: Vec<(usize, usize)> = std::iter::once(0)
-            .chain(cuts.iter().copied())
-            .zip(cuts.iter().copied().chain(std::iter::once(roots.len())))
+            .chain(cuts.iter().map(|&at| at as usize))
+            .zip(
+                cuts.iter()
+                    .map(|&at| at as usize)
+                    .chain(std::iter::once(roots.len())),
+            )
             .collect();
         let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
@@ -10209,6 +10206,7 @@ impl Run<'_> {
                     roots,
                     (false, roots[0].0),
                     full.prog_key,
+                    None,
                 )?;
                 // The whole program's pass ran over the full collection.
                 c.collected
@@ -10345,6 +10343,7 @@ impl Run<'_> {
                 joined_inputs: false,
                 open_world: false,
                 held: None,
+                split: None,
             });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(

@@ -4,6 +4,7 @@ pub use self.{
     bindings,
     boundary,
     boundary_cases,
+    chunks,
     collect,
     collect_cases,
     cx,

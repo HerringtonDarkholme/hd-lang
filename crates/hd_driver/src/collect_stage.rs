@@ -31,7 +31,6 @@ use super::own::{Marking, Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
-#[derive(Clone, Copy)]
 pub(super) struct Roots<'a> {
     /// The entry; `None` for development fixtures, which have no host
     /// boundary.
@@ -44,6 +43,8 @@ pub(super) struct Roots<'a> {
     pub(super) open_world: bool,
     /// The item whose polls a runtime test holds.
     pub(super) held: Option<DefId>,
+    /// A test program that may be split ([`Collected::cuts`]).
+    pub(super) split: Option<super::chunks::Split<'a>>,
 }
 
 /// What one collection's answers gave: the bodies and the errors its result
@@ -170,6 +171,10 @@ impl Env<'_> {
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
             w.u8(u8::from(closed));
+            w.u8(u8::from(roots.split.is_some()));
+            if let Some(split) = &roots.split {
+                split.write(w);
+            }
             Ok(())
         };
         let made = self.talk(
@@ -186,7 +191,13 @@ impl Env<'_> {
                 w.bytes.extend(answer.unwrap_or_default());
                 w.bytes
             },
-            |r, told, _| self.read_program(r, told, &given.borrow()),
+            |r, told, _| {
+                let mut made = self.read_program(r, told, &given.borrow())?;
+                if let (Some(_), Ok(Ok(program))) = (&roots.split, &mut made) {
+                    program.cuts = (0..r.count()).map(|_| r.u32()).collect();
+                }
+                Some(made)
+            },
         );
         match made {
             Ok(Made::Done(program)) => program,
