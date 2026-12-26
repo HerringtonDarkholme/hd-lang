@@ -520,8 +520,7 @@
         local.get $value
         i32.eqz
         br_if 0
-        local.get $value
-        return
+        br 1
       end
       i32.const 327 ;; &"value"
       i32.const 5
@@ -529,6 +528,6 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    unreachable
+    local.get $value
   )
 )
