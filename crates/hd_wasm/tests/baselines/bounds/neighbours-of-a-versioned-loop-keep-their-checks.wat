@@ -67,7 +67,7 @@
             local.get $t0
             local.get $n
             i32.ge_u
-            br_if 3
+            br_if 0
             local.get $t0
             local.tee $value
             i32.const 1
@@ -112,7 +112,9 @@
               br 2
             end
     ;; 36 |     for i in 0..n:
-            br 1
+          end
+          block
+            br 3
           end
         end
         br 0

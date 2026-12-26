@@ -1,0 +1,285 @@
+## The contract that a package's host reads (`hd.capabilities`): each
+## interface its provider or a returned handle has, the methods that some
+## call reaches, and how each value crosses, by name.
+##
+## Cost: one step per part of a method's types, which nest at most
+## `MAX_DEPTH` deep.
+use std.cmp.Ordering
+use std.collections.Set
+use pkg.host_abi.c.{Num as CNum, Param as CParam, encode as encode_c}
+use pkg.host_abi.schema.{
+    Field,
+    Identity,
+    Interface,
+    MAX_DEPTH,
+    Method,
+    VERSION,
+    Value,
+    Variant,
+    validate,
+}
+use pkg.mono.stable.stable
+use pkg.tables.cx.{Cx, Made}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, F32, F64, NEVER, U8}
+
+## The import module of a trait of a package's: its full nominal identity by
+## lengths, whatever name a dependency has for the package, and its role, which
+## tells a default provider from a returned handle of the same trait.
+pub fn module_of(identity: &Identity, handle: bool) -> string:
+    let mut h = stable("package-host-wire")
+    h.u32(VERSION)
+    h.str(identity.package)
+    h.str(identity.version)
+    h.str(identity.trait_path)
+    h.u8(u8_of(handle))
+    "hd:pkg:${h.finish().hex()}"
+
+## Whether `t`, a host method's result, is `never`
+## (`module.boundary.never-result`).
+pub fn is_never(cx: &Cx, t: u32) -> bool:
+    cx.strip(t) == u32(NEVER)
+
+## The methods of one interface, each once: two paths of supertraits may
+## reach one trait.
+pub struct Methods:
+    all: List[Method] = []
+    names: Set[string] = Set::new()
+
+## The wire name of method `m` of `owner`, a supertrait of the package host
+## trait `target` or `target` itself: its own name, or an inherited one
+## qualified by its trait's package.
+pub fn wire_name(cx: &mut Cx, target: u32, owner: u32, m: u32) -> Made[string]:
+    name := cx.member(m)
+    if target == owner:
+        return .Ok(name)
+    match &cx.package(owner).trait_:
+        .Some(id) => .Ok("${id.package}@${id.version}/${id.trait_path}::${name}")
+        .None => .Err(.Bug("a package host's supertrait with no identity"))
+
+pub fn new_methods() -> Methods:
+    Methods {}
+
+impl Methods:
+    ## Adds method `m` of `owner` at `args`.
+    pub fn add(&mut self, cx: &mut Cx, m: u32, target: u32, owner: u32, args: u32) -> Made[void]:
+        name := wire_name(cx, target, owner, m)?
+        if !self.names.insert(name):
+            return .Ok(())
+        let (params, ret) = cx.signature(m, .Some(args))
+        shown := cx.names(m)
+        let mut fields: List[Field] = []
+        for k in 0..params.len():
+            value := match lent(cx, params[k]):
+                .Some(param) => cx.contract.add(.Lent(param))
+                .None => whole(cx, params[k])?
+            fields.push(Field { name: shown.params.get(k + 1).unwrap_or("_"), value })
+        result := if is_never(cx, ret): cx.contract.add(.Never) else: whole(cx, ret)?
+        self.all.push(
+            Method {
+                name,
+                member: cx.member(m),
+                params: fields,
+                result,
+                suspends: cx.env.suspends(m),
+            },
+        )
+        .Ok(())
+
+    ## Records them as the interface of `identity`'s trait.
+    pub fn record(
+        self,
+        cx: &mut Cx,
+        identity: Identity,
+        selectors: List[string],
+        handle: bool,
+    ) -> void:
+        cx.contract.interfaces.push(
+            Interface {
+                module: module_of(&identity, handle),
+                identity,
+                selectors,
+                handle,
+                methods: self.all,
+            },
+        )
+
+fn u8_of(flag: bool) -> u8:
+    if flag: 1 else: 0
+
+fn by_identity(a: &Interface, b: &Interface) -> Ordering:
+    (a.identity.package, a.identity.version).cmp(&(b.identity.package, b.identity.version))
+        .then(a.identity.trait_path.cmp(&b.identity.trait_path))
+        .then(u8_of(a.handle).cmp(&u8_of(b.handle)))
+
+## The sections that say what the packages' hosts give, and whether a host
+## call lends the host a value in the heap.
+pub fn sections(cx: &mut Cx) -> Made[void]:
+    let mut lends = !cx.c_tables.is_empty()
+    if !cx.contract.interfaces.is_empty():
+        cx.contract.interfaces.sort_by(by_identity)
+        match validate(&cx.contract):
+            .Ok(_) => pass
+            .Err(why) => return .Err(.Bug(why))
+        for i in &cx.contract.interfaces:
+            for m in &i.methods:
+                for p in &m.params:
+                    match &cx.contract.values[p.value]:
+                        .Lent(_) => lends = true
+                        _ => pass
+        cx.made.sections.push(("hd.capabilities", cx.contract.encode()))
+    if !cx.c_tables.is_empty():
+        let mut modules = [for m in cx.c_tables.keys() => *m]
+        modules.sort()
+        tables := [for m in &modules => (*cx.c_tables[m]).clone()]
+        cx.made.sections.push(("hd.c", encode_c(&tables)))
+    cx.made.lends = lends
+    .Ok(())
+
+# The C number of each primitive that is one, by its number.
+let NUMS: List[CNum] = [.I8, .I16, .I32, .I64, .U8, .U16, .U32, .U64, .Usize, .F32, .F64]
+
+# The C number of `t`, when it is a number type.
+fn num_of(cx: &Cx, t: u32) -> CNum?:
+    match cx.pool.get(cx.strip(t)):
+        .Prim(p) => NUMS.get(usize(p)).clone()
+        _ => .None
+
+## The row of host parameter `t` when it is a local reference that a host
+## method lends its provider (`module.host.package.native-references`): one
+## to a number, or to a sequence of numbers that crosses through `AsSpan`. The
+## checker admits no other.
+pub fn lent(cx: &Cx, t: u32) -> CParam?:
+    let .Ref(inner, mutable, false) = cx.pool.get(t) else:
+        return .None
+    match num_of(cx, inner):
+        .Some(num) => return .Some(.Ref(num, mutable))
+        .None => pass
+    seq := cx.codecs(inner)?.seq.as_ref()?
+    if seq.span.len() != 2:
+        return .None
+    .Some(.List(num_of(cx, seq.elem)?, mutable))
+
+fn whole(cx: &mut Cx, t: u32) -> Made[usize]:
+    value(cx, t, &mut Path {}, 0)
+
+# The struct and enum types around a part, outermost first, each with the
+# number that its `Rec` has once a part of it reaches it again.
+struct Path:
+    open: List[(u32, u32)] = []
+    # How many of them are numbered.
+    numbered: u32 = 0
+
+# How `t` crosses, by its place in the contract. A struct or an enum that one
+# of its parts reaches again is a `Rec`, and that part a `Ref` to it.
+fn value(cx: &mut Cx, t: u32, path: &mut Path, depth: usize) -> Made[usize]:
+    if depth > MAX_DEPTH:
+        return .Err(.Bug("package host value nesting exceeds the boundary limit"))
+    of := shape(cx, t, path, depth + 1)?
+    .Ok(cx.contract.add(of))
+
+fn shape(cx: &mut Cx, t: u32, path: &mut Path, below: usize) -> Made[Value]:
+    s := cx.strip(t)
+    # A sequence or a map crosses through its traits, whatever its fields.
+    let mut elem: u32? = .None
+    let mut entry: (u32, u32)? = .None
+    match cx.codecs(t):
+        .Some(codecs) =>
+            elem = codecs.seq.as_ref().map(fn(q): q.elem)
+            entry = codecs.table.as_ref().map(fn(m): (m.key, m.value))
+        .None => pass
+    match (elem, entry):
+        (.Some(e), _) =>
+            if cx.strip(e) == u32(U8):
+                return .Ok(.Bytes)
+            return .Ok(.Items(value(cx, e, path, below)?))
+        (_, .Some((key, val))) =>
+            key := value(cx, key, path, below)?
+            return .Ok(.Entries(key, value(cx, val, path, below)?))
+        _ => pass
+    match cx.pool.get(s):
+        .Prim(p) =>
+            if p == BOOL:
+                return .Ok(.Bool)
+            match cx.int_bits(p):
+                .Some((bits, signed)) => return .Ok(.Int(bits, signed))
+                .None => pass
+            .Ok(if p == CHAR: .Char else if p == F32: .F32 else if p == F64: .F64 else: .Str)
+        .Adt(.Declared(def), _) =>
+            if cx.env.has_private_field(def):
+                return .Ok(.Json)
+            match cx.pool.sole_arg(s, cx.env.option()):
+                .Some(inner) => .Ok(.Optional(value(cx, inner, path, below)?))
+                .None => nominal(cx, s, path, below)
+        .Adt(.Sum, _) => data(cx, s, NONE, path, below)
+        .Adt(.Product(_), _) =>
+            items := cx.fields(s)
+            let mut places: List[usize] = []
+            for item in &items:
+                places.push(value(cx, *item, path, below)?)
+            .Ok(if places.is_empty(): .Void else: .Tuple(places))
+        # A counted reference crosses as its tree, and a returned reference to
+        # a trait value as its handle.
+        .Ref(inner, _, _) => shape(cx, inner, path, below)
+        .TraitValue(def, _, _) =>
+            match &cx.package(def).trait_:
+                .Some(id) => .Ok(.Handle(module_of(&id, true)))
+                .None => .Err(.Bug("a package's returned handle with no identity"))
+        _ => .Err(.Bug("a type in a package host's contract that crosses no boundary"))
+
+fn nominal(cx: &mut Cx, s: u32, path: &mut Path, below: usize) -> Made[Value]:
+    match path.open.iter().position(fn(p): p._0 == s):
+        .Some(at) =>
+            if path.open[at]._1 == NONE:
+                path.open[at]._1 = path.numbered
+                path.numbered += 1
+            return .Ok(.Ref(path.open[at]._1))
+        .None => pass
+    let .Adt(.Declared(def), _) = cx.pool.get(s) else:
+        return .Err(.Bug("a struct or enum with no declaration"))
+    path.open.push((s, NONE))
+    built := data(cx, s, def, path, below)?
+    let .Some((_, id)) = path.open.pop() else:
+        return .Ok(built)
+    if id == NONE:
+        return .Ok(built)
+    path.numbered -= 1
+    .Ok(.Rec(id, cx.contract.add(built)))
+
+# The struct or enum `s`, whose declaration is `def`; `NONE` for a sum.
+fn data(cx: &mut Cx, s: u32, def: u32, path: &mut Path, below: usize) -> Made[Value]:
+    let .Some(payloads) = cx.variants(s) else:
+        names := cx.names(def)
+        types := cx.fields(s)
+        fields := named(cx, &names.fields, &types, path, below)?
+        return .Ok(.Record(names.shown, fields))
+    if def == cx.result && payloads.len() == 2 && payloads.all(fn(p): p.len() == 1):
+        ok := value(cx, payloads[0][0], path, below)?
+        return .Ok(.Outcome(ok, value(cx, payloads[1][0], path, below)?))
+    let mut variants: List[Variant] = []
+    if def == NONE:
+        for k in 0..payloads.len():
+            fields := named(cx, &["0"], &payloads[k], path, below)?
+            variants.push(Variant { name: "_${k}", fields })
+        return .Ok(.Enum("", variants))
+    names := cx.names(def)
+    if names.variants.len() != payloads.len():
+        return .Err(.Bug("an enum's variants are not its names'"))
+    for k in 0..payloads.len():
+        fields := named(cx, &names.variants[k]._1, &payloads[k], path, below)?
+        variants.push(Variant { name: names.variants[k]._0, fields })
+    .Ok(.Enum(names.shown, variants))
+
+fn named(
+    cx: &mut Cx,
+    names: &List[string],
+    types: &List[u32],
+    path: &mut Path,
+    below: usize,
+) -> Made[List[Field]]:
+    if names.len() != types.len():
+        return .Err(.Bug("a data type's fields are not its names'"))
+    let mut out: List[Field] = []
+    for k in 0..names.len():
+        out.push(Field { name: names[k], value: value(cx, types[k], path, below)? })
+    .Ok(out)

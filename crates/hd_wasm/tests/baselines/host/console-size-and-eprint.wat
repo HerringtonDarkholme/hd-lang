@@ -104,6 +104,7 @@
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     drop
     drop
+    local.set $t2
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -111,9 +112,11 @@
       local.get $t3
       call $rt:release_ref
     end
-    i32.const 3
-    i32.ne
-    if
+    block
+      local.get $t2
+      i32.const 3
+      i32.eq
+      br_if 0
       i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52
       i32.const 1
@@ -231,6 +234,7 @@
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     drop
     drop
+    local.set $t2
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -238,9 +242,11 @@
       local.get $t3
       call $rt:release_ref
     end
-    i32.const 3
-    i32.ne
-    if
+    block
+      local.get $t2
+      i32.const 3
+      i32.eq
+      br_if 0
       i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52
       i32.const 1

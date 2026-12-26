@@ -127,7 +127,7 @@
     i32.add
     global.set $stack
   )
-  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32) (local $t7 i32)
+  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 9 |     a <= b
     global.get $stack
     global.get $stack_limit
@@ -211,11 +211,7 @@
     i32.const 2
     i32.eq
     i32.or
-    if
-    else
-      i32.const 1
-      local.set $t7
-    end
+    i32.eqz
     local.get $t0
     i32.const 8
     i32.add
@@ -224,7 +220,6 @@
     i32.const 48
     i32.add
     call $"release_value[List[string]]"
-    local.get $t7
     local.get $t0
     i32.const 80
     i32.add

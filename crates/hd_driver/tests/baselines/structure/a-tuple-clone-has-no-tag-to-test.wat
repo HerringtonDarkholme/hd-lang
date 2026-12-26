@@ -6,12 +6,12 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "release_value[(List[usize], usize)]" (func $"release_value[(List[usize], usize)]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] Clone for List[T].clone[usize]" (func $"impl[T < Clone] Clone for List[T].clone[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.0.len i32) (local $other.0.buffer.capacity i32) (local $other.0.buffer.ptr i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.0.len i32) (local $other.0.buffer.ptr i32) (local $other.0.buffer.capacity i32) (local $t1 i32) (local $t2 i32)
     ;; 6 |     pair := ([3, 4], 5)
     global.get $stack
     global.get $stack_limit
@@ -60,25 +60,23 @@
     i32.const 4
     call $"impl[T] List[T].push[usize]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $other.0.len
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $other.0.buffer.capacity
+    local.set $other.0.len
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $other.0.len
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $other.0.buffer.capacity
+    local.get $other.0.len
     i32.store $heap offset=40
     local.get $t0
     i32.const 5
@@ -193,12 +191,7 @@
         block
     ;; (no span)
           local.get $t0
-          i32.load $heap offset=8
-          local.set $t1
-          local.get $t0
-          i32.const 0
-          local.get $t1
-          call $"impl[T < Clone] List[T] #2.cloned[usize]"
+          call $"impl[T < Clone] Clone for List[T].clone[usize]"
           local.set $t1
           local.set $t2
           local.set $t3
@@ -214,16 +207,6 @@
       local.get $t0
       return
     end
-    block
-      i32.const 65 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
+    unreachable
   )
 )

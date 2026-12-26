@@ -23,10 +23,10 @@
     call $"new_block[bool]"
     local.tee $t0
     local.tee $t1
+    local.get $t2
+    local.get $t1
     i32.const 228 ;; &vtable[std/rt.thread/run#adapter]
     i32.store $heap offset=8
-    local.get $t1
-    local.get $t2
     i32.store $heap offset=20
     local.get $t1
     call $hd:rt/thread_spawn
@@ -84,7 +84,7 @@
     i32.store $heap offset=8
     local.get $t0
   )
-  (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
     i32.const 20
@@ -94,12 +94,13 @@
     i32.const 48
     i32.add
     local.set $t1
-    local.tee $t2
+    local.set $t2
+    local.get $t1
+    local.get $t2
     i32.const 0
     local.get $t2
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.set $t3
     local.get $t2
     if
       local.get $t2
@@ -111,8 +112,6 @@
         call $rt:release_known
       end
     end
-    local.get $t1
-    local.get $t3
     i32.store8 $heap
     local.get $t0
     i32.const 28

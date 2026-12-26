@@ -110,11 +110,9 @@ impl Part:
         let mut values: List[Values] = []
         for item in &mut self.items:
             f := &mut item.f
-            _ := constant.run(f, &[], self.shared.double)
+            _ := literals(f, env, self.shared.double)
             self.check.after(&"constants", f, env)
-            # The first sweep brings more literals to their reads. It also
-            # threads jumps (`pkg.wasm_opt.threads`), which reads the blocks
-            # as emission nests them, so no block goes before it.
+            # The first sweep brings more literals to their reads.
             double := self.shared.double
             locals.sweeps(f, env, fn(f): literals(f, env, double))
             self.check.after(&"locals", f, env)

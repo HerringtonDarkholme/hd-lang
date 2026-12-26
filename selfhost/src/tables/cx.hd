@@ -1,0 +1,425 @@
+## What the builders of a program's tables share: the program as collection
+## left it, how its types are laid out, passed and counted, what its driver
+## says of its packages, and the tables made so far.
+##
+## Cost: each type is laid out once, and each question is asked once.
+use std.collections.Set
+use pkg.emit.code.{Code, new_code}
+use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.layout.{
+    COUNTED,
+    Cx as Layouts,
+    Flat,
+    Leaf,
+    Mem,
+    Part,
+    VAL_I32,
+    VAL_I64,
+    cx_over,
+    new_env,
+}
+use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
+use pkg.emit.tables.ProgramTables
+use pkg.emit.unit.ShimRequest
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.host_abi.c.{Table as CTable, decode as decode_c}
+use pkg.host_abi.schema.{Contract, Identity}
+use pkg.layout.answers.{Answered, answered}
+use pkg.mono.env.ProgramEnv
+use pkg.mono.keys.{Canons, canons, class_ref}
+use pkg.mono.naming.shown_type
+use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
+use pkg.mono.rows.has_row_params
+use pkg.mono.subst.{strip_newtype, subst}
+use pkg.opt.simd_legalize.Vectors
+use pkg.own.cx.ParameterMode
+use pkg.program.build.Build
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, RowData, TyData, U64, U8, USIZE, VOID}
+use pkg.types.wire.Reader
+
+## Why a program has no tables.
+@derive(Eq, Debug)
+pub enum Stop:
+    ## A failed internal check.
+    Bug(what: string)
+    ## A `std.simd` vector at a host boundary, which no codec crosses yet.
+    Vector
+    ## A type that takes more bytes than a value may
+    ## (`types.limit.value-size`).
+    TooLarge(ty: string)
+
+pub type Made[T] = Result[T, Stop]
+
+## What the driver says of a declaration's package.
+pub struct Package:
+    ## Its identity as a trait that a package's host provides, and as any
+    ## trait.
+    pub host: Identity? = .None
+    pub trait_: Identity? = .None
+    ## The source paths that name it to `hd host`.
+    pub selectors: List[string] = []
+    ## Its methods in C, where a C library provides them.
+    pub c: (*CTable)? = .None
+
+## The names that a package's contract states.
+pub struct Names:
+    ## The declaration's own, as its source writes it.
+    pub shown: string = ""
+    pub params: List[string] = []
+    pub fields: List[string] = []
+    pub variants: List[(string, List[string])] = []
+
+## Whether an object of a type can be on a cycle, and whether its release
+## can reach another of its kind.
+@derive(Clone)
+pub struct Cycles:
+    pub holding: bool = false
+    pub recursive: bool = false
+
+## The trait methods that some call through a trait value drives at once, by
+## awaiting it and by `block_on`, and those that no other call names.
+pub struct Driven:
+    pub awaited: Set[u32] = Set::new()
+    pub blocking: Set[u32] = Set::new()
+    pub only: Set[u32] = Set::new()
+
+pub struct Cx:
+    pub build: Build
+    pub pool: *mut Pool
+    pub env: *dyn ProgramEnv
+    pub out: Collected
+    pub driven: Driven = Driven {}
+    ## Later inputs can call the program's tables.
+    pub open: bool = false
+    ## The program runs steps in instances of their own.
+    pub steps: bool = false
+    ## The instances that complete at once.
+    pub ready: Set[Hash128] = Set::new()
+    ## `std.core.Result`.
+    pub result: u32 = NONE
+    ## What puts the host's provider of a key behind a new object, by key.
+    pub refs: Map[u32, Hash128] = {}
+    ## An address's class.
+    pub ptr: u8
+    lay: Layouts
+    laid: Answered
+    counts: Counts
+    code: Code
+    canons: Canons
+    packages: Map[u32, *Package] = {}
+    names: Map[u32, *Names] = {}
+    cycles: Map[u32, Cycles] = {}
+    slot_rows: Map[u32, bool] = {}
+    ## What the link takes.
+    pub made: ProgramTables = ProgramTables {}
+    ## The tables, each in its stored form, and one's number by its hash.
+    pub tables: List[List[u8]] = []
+    at: Map[Hash128, u64] = {}
+    ## The numbered recursive types: one's definition is `.None` until it is
+    ## built.
+    pub named: List[LTy?] = []
+    pub named_at: Map[(u32, (bool, bool)?), u64] = {}
+    ## The vtable of each trait of host handles, and whether a package's.
+    pub handles: Map[(u32, bool), u64] = {}
+    pub contract: Contract = Contract {}
+    pub interfaces: Set[string] = Set::new()
+    pub c_tables: Map[string, *CTable] = {}
+
+pub fn new_cx(build: &Build, env: *dyn ProgramEnv, out: Collected) -> Cx:
+    wide := build.wasm64
+    Cx {
+        build: build.clone(),
+        pool: build.pool,
+        env,
+        out,
+        ptr: if wide: VAL_I64 else: VAL_I32,
+        lay: cx_over(build.pool, new_env(), wide),
+        laid: answered(
+            Vectors { simd: build.known.types.vectors.simd, mask: build.known.types.vectors.mask },
+        ),
+        counts: new_counts(build.paths),
+        code: new_code("", [], [], wide),
+        canons: canons(),
+    }
+
+impl Cx:
+    # Lays `t` out, before a layout, a count or a kind of it is read.
+    fn layouts(&mut self, t: u32) -> &mut Layouts:
+        self.laid.note(&mut self.lay, self.env, t, fn(_t: u32) -> u32: 0)
+        &mut self.lay
+
+    ## The bits of integer `prim`, `bool`'s one, and whether it is signed.
+    pub fn int_bits(&self, prim: u8) -> (u8, bool)?:
+        if prim == BOOL:
+            return .Some((1, false))
+        if prim == USIZE:
+            return .Some((if self.build.wasm64: 64 else: 32, false))
+        if prim > U64:
+            return .None
+        .Some((8 << u32(prim & 3), prim < U8))
+
+    pub fn strip(&self, t: u32) -> u32:
+        strip_newtype(self.pool, self.env, t)
+
+    fn too_large[T](&self, t: u32) -> Made[T]:
+        .Err(.TooLarge(shown_type(self.pool, self.env, t)))
+
+    pub fn mem(&mut self, t: u32) -> Made[*Mem]:
+        match self.layouts(t).mem(t):
+            .Some(m) => .Ok(m)
+            .None => self.too_large(t)
+
+    pub fn vals(&mut self, t: u32) -> Made[List[u8]]:
+        .Ok([for l in &self.mem(t)?.leaves => l.val])
+
+    ## The values of each of `tys`, in order.
+    pub fn all_vals(&mut self, tys: &List[u32]) -> Made[List[u8]]:
+        let mut out: List[u8] = []
+        for t in tys:
+            out.extend(self.vals(*t)?)
+        .Ok(out)
+
+    ## An enum's layout.
+    pub fn flat(&mut self, t: u32) -> Made[*Flat]:
+        match self.layouts(t).flat(t):
+            .Some(.Some(f)) => .Ok(f)
+            _ => self.too_large(t)
+
+    ## `fields` as one record, and each one's place in it.
+    pub fn record(&mut self, fields: &List[u32]) -> Made[(Mem, List[Part])]:
+        for t in fields:
+            _ := self.layouts(*t)
+        match self.lay.payload_mem(fields):
+            .Some(got) => .Ok(got)
+            .None =>
+                let mut pool = self.pool
+                self.too_large(pool.product(pool.list(fields), NONE))
+
+    ## An enum's payloads by variant, of a type that no newtype wraps.
+    pub fn variants(&mut self, t: u32) -> (*List[List[u32]])?:
+        self.layouts(t).enum_variants(t)
+
+    ## What a struct or a tuple holds.
+    pub fn fields(&mut self, t: u32) -> List[u32]:
+        lay := self.layouts(t)
+        match lay.pool.get(t):
+            .Adt(.Product(_), _) => lay.tuple_members(t)
+            _ => lay.product_fields(t)
+
+    pub fn held(&mut self, t: u32) -> Made[LHeld]:
+        m := self.mem(t)?
+        vals := [for l in &m.leaves => l.val]
+        .Ok(LHeld { vals, size: m.size, leaves: m.leaves.clone() })
+
+    pub fn leaves(&mut self, t: u32) -> Made[List[Leaf]]:
+        .Ok(self.mem(t)?.leaves.clone())
+
+    pub fn holds_drop(&mut self, t: u32) -> bool:
+        self.layouts(t).holds_drop(t)
+
+    ## How a value of `t` counts, whose shims the link then has.
+    pub fn counted(&mut self, t: u32) -> Made[Counted]:
+        _ := self.layouts(t)
+        match self.counts.glue(&mut self.lay, &mut self.code, t):
+            .Ok(way) => .Ok(way)
+            .Err(why) => .Err(.Bug(why))
+
+    ## The count shims that the tables ask for.
+    pub fn shims(&self) -> &List[ShimRequest]:
+        &self.code.unit.shims
+
+    ## Whether a value of `t` is itself the data of a trait value made of it,
+    ## as one address is; any other lies in an object.
+    pub fn is_data(&mut self, t: u32) -> Made[bool]:
+        if self.vals(t)? != [self.ptr]:
+            return .Ok(false)
+        refs := self.lay.ref_leaves(t)
+        .Ok(refs.len() == 1 && refs[0].value == 0 && refs[0].guards.is_empty())
+
+    ## A value of `t` where a reference finds it.
+    pub fn referred(&mut self, t: u32) -> Made[RefLayout]:
+        m := self.mem(t)?
+        .Ok(RefLayout { size: m.size, leaves: m.leaves.clone(), counted: self.counted(t)? })
+
+    ## Whether a parameter of type `t` takes a count with its argument, which
+    ## its callee gives back.
+    pub fn owned(&mut self, t: u32) -> bool:
+        let mut types = self.build.types()
+        types.mode(t) == .Owned && self.layouts(t).holds(t, COUNTED)
+
+    ## Whether the frame of a cold call of `def` takes over the argument of a
+    ## parameter of type `t`.
+    pub fn cold_transfers(&mut self, def: u32, t: u32) -> bool:
+        if !self.env.suspends(def) || self.env.intrinsic(def).is_some():
+            return false
+        let mut types = self.build.types()
+        types.mode(t) == .Owned && !self.holds_drop(t)
+
+    ## `method`'s parameters after its receiver, and its result, at `args`,
+    ## whose first is `Self`; by default a trait value alone.
+    pub fn signature(&self, method: u32, args: u32?) -> (List[u32], u32):
+        full := args.unwrap_or(self.receiver(EMPTY_LIST))
+        params := self.env.params(method).unwrap_or([])
+        rest := [for k in 1..params.len() => subst(self.pool, self.env, method, full, params[k])]
+        (rest, subst(self.pool, self.env, method, full, self.env.ret(method).unwrap_or(VOID)))
+
+    ## The parameters of `target`'s instance.
+    pub fn params(&self, target: &CallTarget) -> List[u32]:
+        params := self.env.params(target.item).unwrap_or([])
+        [for p in &params => subst(self.pool, self.env, target.item, target.args, *p)]
+
+    ## Supertrait `sup` of `owner` at `args`, whose first is `Self`.
+    pub fn super_at(&self, owner: u32, args: u32, sup: u32) -> TyData:
+        at := subst(self.pool, self.env, owner, args, sup)
+        self.pool.get(at)
+
+    ## `args` after `Self`, a trait value's.
+    pub fn receiver(&self, args: u32) -> u32:
+        let mut pool = self.pool
+        let mut all = [class_ref(&mut *pool)]
+        all.extend(pool.list_items(args))
+        pool.list(&all)
+
+    ## What the host boundary's values of `t` cross through.
+    pub fn codecs(&self, t: u32) -> (&BoundaryCodecs)?:
+        match self.out.boundary.get(&t):
+            .Some(got) => .Some(got)
+            .None => self.out.boundary.get(&self.strip(t))
+
+    ## A context's name for the provider of key `k`.
+    pub fn key_id(&mut self, k: u32) -> u64:
+        self.canons.of(&*self.pool, &*self.build.paths, k).lo
+
+    ## The path of `def` as the host's table writes it.
+    pub fn path(&self, def: u32) -> string:
+        self.build.paths.display(def).replace("/", ".")
+
+    ## The last name of `def`'s path.
+    pub fn member(&self, def: u32) -> string:
+        name := self.build.paths.segment(def)
+        match name.rfind("."):
+            .Some(at) => name.slice(at + 1, name.len())
+            .None => name
+
+    ## Whether the slot of trait method `m` takes a context: its row lists a
+    ## key or names a row parameter of its trait's, or it has row parameters
+    ## of its own. Every trait value of the trait has slots of that shape, so
+    ## `dyn Runnable[$()]`'s takes one too, empty, and a row-polymorphic body
+    ## calls `dyn Runnable[$ R]` the same way (`trait.dyn.generic-trait`).
+    pub fn slot_context(&mut self, m: u32) -> bool:
+        match self.slot_rows.get(&m).copied():
+            .Some(known) => return known
+            .None => pass
+        found := self.takes_context(m)
+        self.slot_rows[m] = found
+        found
+
+    fn takes_context(&self, m: u32) -> bool:
+        if has_row_params(self.env, m):
+            return true
+        # Each argument of the trait a row of one key, the trait's own value: a
+        # row parameter's keys then show it, a type parameter's name it.
+        let (trait_, n) = self.env.parent(m).unwrap_or((m, 1))
+        let mut pool = self.pool
+        key := pool.bare_trait(trait_)
+        row := pool.row(&RowData { keys: [key], params: [] })
+        probe := pool.intern_ty(&.Row(row))
+        args := pool.list(&[for _ in 1..n => probe])
+        full := self.receiver(args)
+        !self.env.row_keys(self.pool, m, full).is_empty()
+
+    ## The number of the table stored as `form`: that of an equal one made
+    ## before.
+    pub fn table(&mut self, form: List[u8]) -> u64:
+        hash := xxh3_128(&form)
+        match self.at.get(&hash):
+            .Some(k) => return *k
+            .None => pass
+        k := self.reserve()
+        self.at[hash] = k
+        self.fill(k, form)
+        k
+
+    ## The number of a table that [`Cx.fill`] gives later: its own slots name
+    ## it.
+    pub fn reserve(&mut self) -> u64:
+        self.tables.push([])
+        u64(self.tables.len() - 1)
+
+    pub fn fill(&mut self, k: u64, form: List[u8]) -> void:
+        self.tables[usize(k)] = form
+
+    pub fn package(&mut self, def: u32) -> *Package:
+        match self.packages.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut tables = self.build.tables()
+        row := tables.def(&*self.build.paths, def)
+        let (mut r, _) = self.build.ask("t_package", &tables, &[row])
+        host := read_identity(&mut r)
+        trait_ := read_identity(&mut r)
+        selectors := [for _ in 0..r.count() => r.str()]
+        let mut got = Package { host, trait_, selectors }
+        bytes := r.blob()
+        if !bytes.is_empty():
+            match decode_c(bytes):
+                .Ok(tables) if tables.len() == 1 => got.c = .Some(box(tables[0].clone()))
+                _ => self.build.decline("a C table that does not read")
+        if !r.ok():
+            self.build.decline("a package the driver does not know")
+        kept := box(got)
+        self.packages[def] = kept
+        kept
+
+    pub fn names(&mut self, def: u32) -> *Names:
+        match self.names.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut tables = self.build.tables()
+        row := tables.def(&*self.build.paths, def)
+        let (mut r, _) = self.build.ask("t_names", &tables, &[row])
+        kept := box(
+            Names {
+                shown: r.str(),
+                params: texts(&mut r),
+                fields: texts(&mut r),
+                variants: [for _ in 0..r.count() => (r.str(), texts(&mut r))],
+            },
+        )
+        if !r.ok():
+            self.build.decline("names the driver does not know")
+        self.names[def] = kept
+        kept
+
+    ## What the driver's graph of the program's types says of `t`.
+    pub fn cycles(&mut self, t: u32) -> Cycles:
+        match self.cycles.get(&t):
+            .Some(known) => return known.clone()
+            .None => pass
+        let mut tables = self.build.tables()
+        let got = Cycles {}
+        match tables.ty(&*self.pool, &*self.build.paths, t):
+            .Some(row) =>
+                let (mut r, _) = self.build.ask("t_cycle", &tables, &[row])
+                got = Cycles { holding: r.u8() != 0, recursive: r.u8() != 0 }
+                if !r.ok():
+                    self.build.decline("a type the driver does not know")
+            .None => self.build.decline("a type with no wire form")
+        self.cycles[t] = got.clone()
+        got
+
+    ## Whether a value of one of `tys` can hold an object on a cycle.
+    pub fn holding(&mut self, tys: &List[u32]) -> bool:
+        for t in tys:
+            if self.cycles(*t).holding:
+                return true
+        false
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn read_identity(r: &mut Reader) -> Identity?:
+    if r.u8() == 0:
+        return .None
+    .Some(Identity { package: r.str(), version: r.str(), trait_path: r.str() })

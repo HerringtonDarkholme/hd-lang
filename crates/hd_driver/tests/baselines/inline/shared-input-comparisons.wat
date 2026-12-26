@@ -96,15 +96,7 @@
                 end
                 block
                   block
-                    block
-                      br 2
-                    end
                     br 1
-                  end
-                  block
-                    i32.const 0
-                    local.set $value
-                    br 5
                   end
                 end
                 br 2
@@ -119,7 +111,6 @@
                 local.set $value
                 br 3
               end
-              br 1
             end
             block
               block
@@ -253,15 +244,7 @@
                   end
                   block
                     block
-                      block
-                        br 2
-                      end
                       br 1
-                    end
-                    block
-                      i32.const 0
-                      local.set $key
-                      br 5
                     end
                   end
                   br 2
@@ -276,7 +259,6 @@
                   local.set $key
                   br 3
                 end
-                br 1
               end
               block
                 block
@@ -322,28 +304,15 @@
             block
               block
                 block
-                  block
-                    local.get $t0
-                    i32.load8_u $heap offset=24
-                    local.tee $value
-                    i32.eqz
-                    br_if 0
-                    local.get $value
-                    i32.const 1
-                    i32.eq
-                    br_if 1
-                    br 2
-                  end
-                  block
-                    block
-                      br 1
-                    end
-                  end
-                  block
-                    i32.const 0
-                    local.set $value
-                    br 4
-                  end
+                  local.get $t0
+                  i32.load8_u $heap offset=24
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
                   br 2
                 end
                 block
@@ -356,20 +325,21 @@
                   local.set $value
                   br 3
                 end
-                br 1
               end
               block
                 block
-                  block
-                    br 2
-                  end
                   br 1
                 end
-                block
-                  i32.const 0
-                  local.set $value
-                  br 3
-                end
+              end
+              block
+                i32.const 0
+                local.set $value
+                br 2
+              end
+            end
+            block
+              block
+                br 1
               end
             end
             i32.const 1
@@ -466,15 +436,7 @@
                   end
                   block
                     block
-                      block
-                        br 2
-                      end
                       br 1
-                    end
-                    block
-                      i32.const 0
-                      local.set $key
-                      br 5
                     end
                   end
                   br 2
@@ -489,7 +451,6 @@
                   local.set $key
                   br 3
                 end
-                br 1
               end
               block
                 block
@@ -547,28 +508,15 @@
             block
               block
                 block
-                  block
-                    local.get $t0
-                    i32.load8_u $heap offset=24
-                    local.tee $value
-                    i32.eqz
-                    br_if 0
-                    local.get $value
-                    i32.const 1
-                    i32.eq
-                    br_if 1
-                    br 2
-                  end
-                  block
-                    block
-                      br 1
-                    end
-                  end
-                  block
-                    i32.const 0
-                    local.set $value
-                    br 4
-                  end
+                  local.get $t0
+                  i32.load8_u $heap offset=24
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
                   br 2
                 end
                 block
@@ -581,20 +529,21 @@
                   local.set $value
                   br 3
                 end
-                br 1
               end
               block
                 block
-                  block
-                    br 2
-                  end
                   br 1
                 end
-                block
-                  i32.const 0
-                  local.set $value
-                  br 3
-                end
+              end
+              block
+                i32.const 0
+                local.set $value
+                br 2
+              end
+            end
+            block
+              block
+                br 1
               end
             end
             i32.const 1
@@ -694,7 +643,9 @@
         local.set $value
     ;; 49 |             n += 1
         local.get $n
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
         local.get $value
+    ;; 49 |             n += 1
         i32.add
         local.set $n
     ;; 47 |     for i in 1..points.len():
@@ -822,15 +773,7 @@
                 end
                 block
                   block
-                    block
-                      br 2
-                    end
                     br 1
-                  end
-                  block
-                    i32.const 0
-                    local.set $value
-                    br 5
                   end
                 end
                 br 2
@@ -845,7 +788,6 @@
                 local.set $value
                 br 3
               end
-              br 1
             end
             block
               block
@@ -1356,7 +1298,9 @@
         local.set $value
     ;; 49 |             n += 1
         local.get $n
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
         local.get $value
+    ;; 49 |             n += 1
         i32.add
         local.set $n
     ;; 47 |     for i in 1..points.len():

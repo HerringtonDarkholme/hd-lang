@@ -2327,7 +2327,7 @@ is below.
   (`Cx::exclusive_slots`). Every other call, a function value's
   included, runs the plain body, and no borrow flag is needed.
   A caller that hands its own parameter on to a relied-on position gets
-  a copy too (`Env::forwarded_relies`).
+  a copy too (`pkg.program.component`).
 - **Checked by** fixtures covering invalidating alias calls, generic
   getter temporaries and early returns.
 
@@ -3118,13 +3118,13 @@ REPL input also get each function's map and the session's new tables.
   `let`, which every constant of the optimizer is.
 - **A step leaves nothing for the next to find.** A run of the local rules
   walks a body about twenty times, so a later pass that changes a body costs
-  another twenty. The first step therefore folds the literals before the
-  local rules run. Before each later sweep of these it folds them again,
-  since the sweep before has brought more literals to their reads, and drops
-  the blocks that no branch names. No block goes before the first sweep:
-  jump threading (`pkg.wasm_opt.threads`) reads the blocks as emission nests
-  them, and without it a test that every path decides stays, with all that
-  the code behind it names. A pass reports a change only when the body differs: a literal that it
+  another twenty. The first step therefore folds the literals and drops the
+  blocks that no branch names before the local rules run, and again before
+  their second sweep, since the first has brought more literals to their
+  reads. The rules must then hold without the blocks that emission nests: a
+  test that every path decides goes by the fold of its literal where no block
+  marks the paths (`pkg.wasm_opt.constant`), with all that the code behind it
+  names. A pass reports a change only when the body differs: a literal that it
   showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in

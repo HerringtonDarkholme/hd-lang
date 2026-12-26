@@ -121,17 +121,16 @@
     local.get $t12
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t12
       i64.const 3
       i64.sub
-      local.set $t12
     else
       local.get $t12
       i64.const 9
       i64.add
-      local.set $t12
     end
+    local.set $t12
     i64.const 153
     local.get $t12
     i64.mul
@@ -427,17 +426,16 @@
     local.get $t12
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t12
       i64.const 3
       i64.sub
-      local.set $t12
     else
       local.get $t12
       i64.const 9
       i64.add
-      local.set $t12
     end
+    local.set $t12
     i64.const 153
     local.get $t12
     i64.mul

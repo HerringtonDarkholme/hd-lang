@@ -43,7 +43,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $fetch.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $fetch.poll (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     key + "?"
     local.get $t0
     if
@@ -84,13 +84,12 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
     call $fetch'1
-    local.set $t1
-    local.set $t3
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -103,9 +102,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t3
-    local.get $t1
     local.get $t0
     if
       local.get $t0
@@ -148,7 +144,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 14 |     match block_on(fetch(key)):
     call $rt:forbid_check
     i32.const 0
@@ -160,27 +156,16 @@
     local.set $t0
     block
       block
-    ;; 15 |         .Completed(value) => value.len()
-        local.get $t0
-        br_if 0
-        local.get $key.0
-    ;; 14 |     match block_on(fetch(key)):
-        local.set $t1
         br 1
       end
     end
     local.get $t0
-    i32.const 1
-    i32.lt_u
-    if
-      local.get $t0
-      local.get $key.1
-      local.get $key.0
-      call $"release_value[std.task.BlockOn[string]]"
-    end
-    local.get $t1
+    local.get $key.1
+    local.get $key.0
+    call $"release_value[std.task.BlockOn[string]]"
+    local.get $key.0
   )
-  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 25 |     let pending: Suspend[string] = fetch(key)
     local.get $key.0
     local.get $key.1
@@ -262,8 +247,6 @@
     global.get $rewake
     i32.or
     global.set $rewake
-    i32.const 0
-    local.set $t1
     local.get $key.0
     if
       local.get $key.0
@@ -279,28 +262,17 @@
     end
     block
       block
-    ;; 28 |         .Completed(value) => value.len()
-        local.get $t1
-        br_if 0
-        local.get $key.1
-    ;; 27 |     match block_on(pending):
-        local.set $t2
         br 1
       end
     end
     ;; 25 |     let pending: Suspend[string] = fetch(key)
-    local.get $t1
-    i32.const 1
-    i32.lt_u
-    if
-      local.get $t1
-      local.get $log
-      local.get $key.1
-      call $"release_value[std.task.BlockOn[string]]"
-    end
-    local.get $t2
+    i32.const 0
+    local.get $log
+    local.get $key.1
+    call $"release_value[std.task.BlockOn[string]]"
+    local.get $key.1
   )
-  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 20 |     match block_on(pending):
     call $rt:forbid_check
     ;; 19 |     let pending: Suspend[string] = fetch(key)
@@ -314,25 +286,14 @@
     local.set $t0
     block
       block
-    ;; 21 |         .Completed(value) => value.len()
-        local.get $t0
-        br_if 0
-        local.get $key.0
-    ;; 20 |     match block_on(pending):
-        local.set $t1
         br 1
       end
     end
     ;; 19 |     let pending: Suspend[string] = fetch(key)
     local.get $t0
-    i32.const 1
-    i32.lt_u
-    if
-      local.get $t0
-      local.get $key.1
-      local.get $key.0
-      call $"release_value[std.task.BlockOn[string]]"
-    end
-    local.get $t1
+    local.get $key.1
+    local.get $key.0
+    call $"release_value[std.task.BlockOn[string]]"
+    local.get $key.0
   )
 )

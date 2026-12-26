@@ -60,7 +60,6 @@
       i32.add
       i32.store $heap
     end
-    local.get $t1
     ;; 15 |     run_plain(fn() -> void: p.value = "b")
     local.get $t0
     i32.const 4
@@ -89,6 +88,8 @@
       local.get $t3
       call $rt:release_ref
     end
+    ;; 14 |     r := &p.other
+    local.get $t1
     ;; 16 |     (*r, p.value)
     i32.load $heap
     ;; 14 |     r := &p.other

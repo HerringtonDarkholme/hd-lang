@@ -36,6 +36,7 @@ pub struct Left:
     pub loan: u8? = .None
     pub lent: u64 = 0
     pub lends: u64 = 0
+    pub relies: u64 = 0
 
 pub struct Items:
     pool: *mut Pool
@@ -113,6 +114,7 @@ impl Items:
                 w.u32(n)
             w.u32(tables.def(&*self.paths, def))
             w.u32(NONE)
+            # An instance's arguments are those parameters.
             w.u32(generics)
             w.u32(self.row(&mut tables, decl.result))
             w.len(decl.params.len())
@@ -175,7 +177,6 @@ impl Asker for Items:
                     w.u32(args)
                 .None => w.u8(0)
             return w.bytes
-        k := if kind == "own_summary": 0u32 else: r.u32()
         def := t.def(r.u32()).unwrap()
         plain := Left {}
         left := self.left.get(&def).unwrap_or(&plain)
@@ -192,7 +193,6 @@ impl Asker for Items:
                 w.u8(0)
                 if left.settled:
                     w.u64(left.lends)
-            "own_lends" =>
-                w.u8(if left.lends >> u64(k) & 1 != 0: 1 else: 0)
+                    w.u64(left.relies)
             _ => return []
         w.bytes

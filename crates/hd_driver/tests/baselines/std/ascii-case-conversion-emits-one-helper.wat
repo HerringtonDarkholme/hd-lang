@@ -292,21 +292,20 @@
           i32.le_u
           if
             local.get $t4
-            if
+            if (result i32)
               local.get $t8
               i32.const 32
               i32.sub
               i32.const 255
               i32.and
-              local.set $t8
             else
               local.get $t8
               i32.const 32
               i32.add
               i32.const 255
               i32.and
-              local.set $t8
             end
+            local.set $t8
             local.get $t7
             local.get $t5
             i32.add

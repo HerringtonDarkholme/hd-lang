@@ -161,43 +161,31 @@
     local.get $i
   )
   (func $forever (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 24 |     let out = s
-    block
     ;; 25 |     while true:
-      loop
+    loop
     ;; 26 |         if out.len() > 8:
-        local.get $s.1
-        i32.const 8
-        i32.gt_u
-        if
-    ;; 27 |             return out
-          local.get $s.0
-          local.get $s.1
-          return
-    ;; 26 |         if out.len() > 8:
-        end
-    ;; 28 |         out += "!"
-        local.get $s.0
-        local.get $s.1
-        i32.const 396 ;; &"!"
-        i32.const 1
-        call $rt:str_append
-        local.set $s.1
-        local.set $s.0
-    ;; 25 |     while true:
-        br 0
-      end
-    ;; 24 |     let out = s
-      local.get $s.0
-      global.get $heap_floor
-      i32.ge_u
+      local.get $s.1
+      i32.const 8
+      i32.gt_u
       if
+    ;; 27 |             return out
         local.get $s.0
-        call $rt:release_ref
+        local.get $s.1
+        return
+    ;; 26 |         if out.len() > 8:
       end
-      unreachable
+    ;; 28 |         out += "!"
+      local.get $s.0
+      local.get $s.1
+      i32.const 396 ;; &"!"
+      i32.const 1
+      call $rt:str_append
+      local.set $s.1
+      local.set $s.0
+    ;; 25 |     while true:
+      br 0
     end
-    i32.const 0
-    i32.const 0
+    ;; 24 |     let out = s
+    unreachable
   )
 )

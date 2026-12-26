@@ -25,6 +25,7 @@ pub use self.{
     request,
     rt,
     sym,
+    tables,
     unit,
     value,
     vector,

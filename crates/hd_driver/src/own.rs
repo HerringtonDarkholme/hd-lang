@@ -30,7 +30,7 @@ use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::inline::Chosen;
-use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
+use hd_tir::ir::{Body, Callee, ChoiceKind};
 use hd_tir::own::{OwnCx, Pass, Summary, Tri, Uncopied, Writes};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
@@ -38,6 +38,7 @@ use hd_types::solver::{
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use super::opt_stage::{Shared, Start};
+use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 /// The operation selected by collection for a supplied body.
@@ -90,7 +91,7 @@ pub(super) struct Summaries {
     /// The members of recursive strongly connected components, each with
     /// its component's first member in path order: a call between two
     /// members reads the component's fixed point
-    /// ([`Env::component_borrows`]).
+    /// (`pkg.program.component`).
     cycle: std::sync::Mutex<HashMap<Node, Node>>,
     /// The entries the passes read of other components, each read
     /// recorded as it is answered ([`reuse::Recorded`]).
@@ -176,16 +177,6 @@ impl Expanded {
     fn walked(self) -> (walk::Form, Hash128, walk::Facts) {
         (walk::Form::Body(Box::new(self.body)), self.hash, self.facts)
     }
-}
-
-/// What [`Env::own_passes`] gives: the body after the passes, its
-/// summary and parameter fields when asked, and the parameters it relies
-/// on staying exclusive.
-pub(super) struct Passed {
-    pub(super) body: Body,
-    pub(super) summary: Option<Summary>,
-    pub(super) relies: u64,
-    pub(super) fields: Option<hd_tir::own::ParamFields>,
 }
 
 /// An exclusive copy: the parameters it relies on, and the body after the
@@ -658,33 +649,26 @@ impl Env<'_> {
         facts
     }
 
-    /// Runs the ownership passes over `body`, which verify their output in
-    /// checked and debug builds, and lower it; with `summarize`, also
-    /// returns the body's summary and its parameter fields.
+    /// Owns the bodies `members` of one component ([`Env::own_in_stage`]).
     pub(super) fn own_passes(
         &self,
-        mut body: Body,
-        settling: Settling,
-        summarize: bool,
-    ) -> StageResult<Passed> {
-        let decided = self.own_in_stage(&mut body, settling, summarize)?;
-        if !decided.uncopied.is_empty() {
-            self.uncopied(&body, &decided.uncopied)?;
-        }
+        members: &[Member],
+        recursive: bool,
+    ) -> StageResult<Vec<StageResult<Decided>>> {
+        let made = self.own_in_stage(members, recursive)?;
+        let copies = |d: &StageResult<Decided>| match d {
+            Ok(d) => 1 + usize::from(d.exclusive.is_some()),
+            Err(_) => 0,
+        };
         if self.run.gates.runs(Step::VerifyElaborated) {
-            lock(&self.run.counters).elaborated_verified += 1;
+            lock(&self.run.counters).elaborated_verified += made.iter().map(copies).sum::<usize>();
         }
-        Ok(Passed {
-            body,
-            summary: decided.summary,
-            relies: decided.relies,
-            fields: summarize.then_some(decided.fields),
-        })
+        Ok(made)
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on
     /// the first with an internal error.
-    fn uncopied(&self, body: &Body, sites: &[Uncopied]) -> StageResult<()> {
+    pub(super) fn uncopied(&self, body: &Body, sites: &[Uncopied]) -> StageResult<()> {
         let names = self.run.names();
         let path = names.path(body.item);
         let line = |s: &Uncopied| {
@@ -814,21 +798,61 @@ impl Env<'_> {
     /// A body collection generates (a supplied method's, a `dbg` body),
     /// after the ownership passes. Its places are rooted at their locals
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
-    pub(super) fn owned_generated(&self, mut body: Body, marking: Marking) -> StageResult<Body> {
-        // A generated body is built at its concrete type and gets no
-        // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
-        // as a list literal's builder calls, is chosen at its closed
-        // receiver here, as `fold_and_inline` chooses a plain body's.
-        hd_tir::inline::rechoose(&mut body, &|t, s, a| Env::select_choice(self, t, s, a));
-        Self::root(&mut body);
+    pub(super) fn owned_generated(&self, body: Body, marking: Marking) -> StageResult<Body> {
+        let mut owned = self.owned_family(vec![body], marking)?;
+        owned.pop().ok_or_else(no_body)
+    }
+
+    /// [`Env::owned_generated`] of each of `bodies`, which do not call each
+    /// other through a summary: no call names one by an instance.
+    pub(super) fn owned_family(
+        &self,
+        mut bodies: Vec<Body>,
+        marking: Marking,
+    ) -> StageResult<Vec<Body>> {
+        for body in &mut bodies {
+            // A generated body is built at its concrete type and gets no
+            // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
+            // as a list literal's builder calls, is chosen at its closed
+            // receiver here, as `fold_and_inline` chooses a plain body's.
+            hd_tir::inline::rechoose(body, &|t, s, a| Env::select_choice(self, t, s, a));
+            Self::root(body);
+        }
+        // The passes read what a callee's summary lends, so it is owned
+        // before them, as the walk owns every other body's callees.
+        if self.run.summarizes() {
+            self.own_callees(&self.callees_of(&bodies)?);
+        }
         let settling = Settling {
             marking,
             lent: false,
             silent: false,
         };
-        let body = self.own_passes(body, settling, false)?.body;
-        lock(&self.run.counters).uncached_owned += 1;
-        Ok(body)
+        lock(&self.run.counters).uncached_owned += bodies.len();
+        let own = |member: &Member| {
+            self.run.with_env(self.p, |env| {
+                let made = env.own_passes(std::slice::from_ref(member), false)?;
+                one(made).map(|made| made.body)
+            })
+        };
+        let members = (bodies.into_iter())
+            .map(|body| Member {
+                body,
+                args: TyList::EMPTY,
+                settling,
+                told: false,
+            })
+            .collect::<Vec<_>>();
+        // The bodies are independent.
+        (hd_sched::par_map(&members, own).into_iter()).collect()
+    }
+
+    /// Owns the instances `nodes`, whose summaries the passes over a body
+    /// that collection makes are about to read.
+    pub(super) fn own_callees(&self, nodes: &[Node]) {
+        if self.run.summarizes() {
+            self.run.owned_bottom_up(self.p, nodes);
+        }
     }
 }
 
@@ -1477,22 +1501,6 @@ impl Env<'_> {
         self.supplied_member(node)
     }
 
-    /// The instance a call runs, where the call names one: a direct
-    /// call's callee at its type arguments, or a trait call's impl method
-    /// where the call is chosen as an impl.
-    fn callee_node(&self, callee: &Callee) -> Option<Node> {
-        let (def, args) = match *callee {
-            Callee::Item { def, targs } => (def, targs),
-            Callee::TraitMethod { .. } => {
-                if let Some(node) = self.supplied_walk_node(callee) {
-                    return Some(node);
-                }
-                self.impl_target(callee)?
-            }
-        };
-        Some(self.node(def, args))
-    }
-
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
     fn render_lifted(&self, (def, args): Node, owned: &Body) {
@@ -1665,53 +1673,6 @@ impl Env<'_> {
             .unwrap_or(Writes::EXTERNAL)
     }
 
-    /// The reference parameters `body` hands to a call, whole or as a part
-    /// of their referent (`hd_tir::own::forwarded_local`), at a position
-    /// the callee's exclusive copy relies on: the caller needs a copy of its
-    /// own to pass that exclusivity on (`pkg.mono.exclusive.exclusive_call`).
-    fn forwarded_relies(&self, body: &Body) -> u64 {
-        let Some(all) = &self.run.summaries else {
-            return 0;
-        };
-        if !matches!(
-            body.kind,
-            hd_tir::BodyKind::Fn | hd_tir::BodyKind::DeriveInstance
-        ) {
-            return 0;
-        }
-        let params = hd_tir::own::params(body);
-        let mut out = 0;
-        for i in 0..body.len() {
-            if body.tags[i] != Tag::Call {
-                continue;
-            }
-            let Some(mask) = body
-                .callee(i)
-                .and_then(|c| self.callee_node(&c))
-                .and_then(|node| all.exclusive(self.run, node))
-                .map(|e| e.0)
-            else {
-                continue;
-            };
-            for (k, &arg) in body.record(body.data[i][1]).iter().enumerate().take(64) {
-                let Some(r) = hd_tir::ir::Ref(arg).as_inst().map(|r| r.0 as usize) else {
-                    continue;
-                };
-                if mask & (1 << k) == 0 {
-                    continue;
-                }
-                let at = hd_tir::own::forwarded_local(body, r)
-                    .and_then(|l| params.iter().position(|&x| x == l));
-                if let Some(q) = at
-                    && self.local_ref_param(body.item, q, params.len())
-                {
-                    out |= 1 << q;
-                }
-            }
-        }
-        out
-    }
-
     /// How `body`, about to be owned as instance `(body.item, args)`,
     /// becomes an instance body (`hd_tir::ir::Body::instance`), which holds
     /// no generic form (invariant 24, checked with the passes' output by
@@ -1735,143 +1696,103 @@ impl Env<'_> {
         }
     }
 
-    /// What the ownership passes do first to instance `(item, args)`'s
-    /// inlined body `body`.
-    fn settling(&self, body: &Body, args: TyList) -> Settling {
-        Settling {
-            marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
-            lent: self.return_loan_layout(body.item, args).is_some(),
-            silent: false,
-        }
+    /// Inlined body `body` of instance `(body.item, args)`, with hash `hash`
+    /// (`selfhost/src/inline/driver.hd`), owned alone
+    /// ([`Env::own_members`]).
+    fn own_inlined(&self, body: Body, hash: Hash128, args: TyList) -> StageResult<(Body, Hash128)> {
+        one(self.own_members(vec![(body, hash, args)], false, true)?)
     }
 
-    /// Inlined body `body` of instance `(body.item, args)`, with hash
-    /// `hash` (`selfhost/src/inline/driver.hd`), after the ownership
-    /// passes, and its hash, which changes with them; in release, its
-    /// summary is recorded.
-    fn own_inlined(&self, body: Body, hash: Hash128, args: TyList) -> StageResult<(Body, Hash128)> {
+    /// Each of `bodies`, the inlined bodies of one component, with its hash
+    /// and its type arguments, after the ownership passes, and its hash,
+    /// which changes with them; or why the passes refused it. In release, a
+    /// summary of each is recorded. `recursive` when they call each other or
+    /// one calls itself; `counted` unless a stored component is made again
+    /// to be compared, which is no work the build needed.
+    fn own_members(
+        &self,
+        bodies: Vec<(Body, Hash128, TyList)>,
+        recursive: bool,
+        counted: bool,
+    ) -> StageResult<Vec<StageResult<(Body, Hash128)>>> {
         let _span = super::phase("collect: own passes");
-        let node = (body.item, args);
-        self.run.register(node);
-        if !self.task.rechecks() {
-            let path = self.run.names().path(body.item);
-            let mut counters = lock(&self.run.counters);
-            let owned = if args == TyList::EMPTY {
-                &mut counters.bodies_owned
-            } else {
-                &mut counters.instances_owned
-            };
-            owned.push(path);
-        }
-        let mut settling = self.settling(&body, args);
-        let writes = (self.run.summaries.as_ref())
-            .is_some_and(|all| (all.recorded.memory(self.run, node)).is_none_or(Writes::any));
-        #[cfg(feature = "testing")]
-        test_hooks::observe_call_effects(self, &body)?;
-        // Release: a body with a `&T` or `&mut T` parameter is kept as it
-        // is before the passes, for an exclusive copy (#1118).
-        let n = hd_tir::own::params(&body).len();
-        let plain = (self.run.summarizes()
-            && (0..n).any(|k| self.local_ref_param(body.item, k, n)))
-        .then(|| body.clone());
-        let Passed {
-            body,
-            summary,
-            relies,
-            fields,
-        } = {
-            settling.silent = self.run.summarizes() && !writes;
-            self.own_passes(body, settling, self.run.summarizes())?
-        };
-        if let (Some(all), Some(fields)) = (&self.run.summaries, fields)
-            && !lock(&all.cycle).contains_key(&node)
-        {
-            all.recorded.set_fields(node, fields);
-        }
-        let relies = relies | self.forwarded_relies(&body);
-        if let (Some(all), Some(mut plain)) = (&self.run.summaries, plain)
-            && relies != 0
-        {
-            plain.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
-            let Passed {
-                body: excl, relies, ..
-            } = self.own_passes(
-                plain,
-                Settling {
-                    silent: false,
-                    ..settling
+        let mut hashes = Vec::with_capacity(bodies.len());
+        let mut members = Vec::with_capacity(bodies.len());
+        for (body, hash, args) in bodies {
+            let node = (body.item, args);
+            self.run.register(node);
+            if counted {
+                let path = self.run.names().path(body.item);
+                let mut counters = lock(&self.run.counters);
+                let owned = if args == TyList::EMPTY {
+                    &mut counters.bodies_owned
+                } else {
+                    &mut counters.instances_owned
+                };
+                owned.push(path);
+            }
+            #[cfg(feature = "testing")]
+            test_hooks::observe_call_effects(self, &body)?;
+            let writes = (self.run.summaries.as_ref())
+                .is_some_and(|all| (all.recorded.memory(self.run, node)).is_none_or(Writes::any));
+            hashes.push((node, hash, writes));
+            members.push(Member {
+                settling: Settling {
+                    marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
+                    lent: self.return_loan_layout(body.item, args).is_some(),
+                    silent: self.run.summarizes() && !writes,
                 },
-                false,
-            )?;
-            if !self.task.rechecks() {
-                lock(&self.run.counters).uncached_owned += 1;
-            }
-            let relies = relies | self.forwarded_relies(&excl);
-            if relies != 0 {
-                let copy = std::sync::Arc::new(excl);
-                all.recorded.set_exclusive(node, (relies, copy));
-            }
+                body,
+                args,
+                told: true,
+            });
         }
-        if let (Some(all), Some(mut s)) = (&self.run.summaries, summary) {
-            s.writes = writes;
-            lock(&all.by_item).insert(node, s);
-            // What it lends: a recursive component's member its fixed
-            // point, which its callers inside the component read; nothing
-            // emitted glue calls with owned arguments (the runtime and a
-            // host boundary codec's items); and no bit the passes already
-            // read as kept.
-            let item = body.item;
-            let glue = self.called_by_glue(item);
-            let n = hd_tir::own::params(&body).len().min(64);
-            // A reader's first answers, each recorded.
-            let read: Vec<_> = (0..hd_tir::ir::u32_of(n))
-                .map(|k| all.recorded.read(self.run, node, k))
-                .collect();
-            let mut lent = !s.kept
-                & u64::MAX
-                    .checked_shr(64 - hd_tir::ir::u32_of(n))
-                    .unwrap_or(0);
-            if glue {
-                lent = 0;
-            }
-            if let Some(fixed) = self.task.assumed(node) {
-                // The fixed point holds of the passes' last run.
-                assert!(
-                    fixed & s.kept == 0,
-                    "{}: keeps a parameter its component lends",
-                    self.run.names().path(item)
-                );
-                lent = fixed;
-            }
-            for (k, &first) in read.iter().enumerate() {
-                if first == Some(false) {
-                    lent &= !(1 << k);
+        let made = self.own_passes(&members, recursive)?;
+        let owned = hashes
+            .into_iter()
+            .zip(made)
+            .map(|((node, hash, writes), decided)| {
+                let decided = decided?;
+                if counted && decided.exclusive.is_some() {
+                    lock(&self.run.counters).uncached_owned += 1;
                 }
-            }
-            if lent != 0 {
-                all.recorded.set_lent(node, lent);
+                let body = self.keep_summary(node, decided, recursive, writes);
+                let mut k = StableHasher::new("own-passes");
+                k.hash(hash);
+                Ok((body, k.finish()))
+            });
+        Ok(owned.collect())
+    }
+
+    /// Records what the passes decided of instance `node`, a member of a
+    /// component, for its callers, and gives its body.
+    fn keep_summary(&self, node: Node, decided: Decided, recursive: bool, writes: bool) -> Body {
+        let Some(all) = &self.run.summaries else {
+            return decided.body;
+        };
+        // The members of a recursive component reach what each other do.
+        if !recursive {
+            all.recorded.set_fields(node, decided.fields);
+        }
+        if let Some((relies, copy)) = decided.exclusive {
+            all.recorded
+                .set_exclusive(node, (relies, std::sync::Arc::new(copy)));
+        }
+        if let Some(mut summary) = decided.summary {
+            summary.writes = writes;
+            lock(&all.by_item).insert(node, summary);
+            if decided.lends != 0 {
+                all.recorded.set_lent(node, decided.lends);
             }
         }
-        let mut k = StableHasher::new("own-passes");
-        k.hash(hash);
-        Ok((body, k.finish()))
+        decided.body
     }
 
     /// Whether what the summary of instance `node` says is final: it has none,
-    /// as a declaration with no body never does, or the passes over its
-    /// component are done. Until then a member reads its
-    /// component's assumptions, and the first reading of a parameter
-    /// settles it. A recheck reads what its first run read, so nothing is
-    /// settled for it.
+    /// as a declaration with no body never does, or its component is owned.
     pub(super) fn settled(&self, node: Node) -> bool {
-        if self.rechecking() {
-            return false;
-        }
         if !ProgramEnv::has_body(self, node.0) {
             return true;
-        }
-        if self.task.assumed(node).is_some() {
-            return false;
         }
         if node.1 == TyList::EMPTY {
             // How far the walk came is no input of the body that asks.
@@ -1882,97 +1803,26 @@ impl Env<'_> {
         }
     }
 
-    /// Whether the passes recheck a stored component.
-    pub(super) fn rechecking(&self) -> bool {
-        self.task.rechecks()
-    }
-
-    /// Release (`crates/hd_opt/DESIGN.md` §9, "Who reads them"): whether every caller
-    /// passes parameter `k` of instance
-    /// `node` with no count, as its summary lends it. The first answer
-    /// stays, so a caller's passes and its emission agree; one read before
-    /// the record is no.
-    pub(super) fn summary_lends(&self, node: Node, k: usize) -> bool {
+    /// Release (`crates/hd_opt/DESIGN.md` §9, "Who reads them"): the
+    /// parameters of settled instance `node` that every caller passes with no
+    /// count, as its summary lends them, and the reference parameters that
+    /// its exclusive copy relies on, a bit each.
+    pub(super) fn summary_masks(&self, node: Node) -> (u64, u64) {
         let Some(all) = &self.run.summaries else {
-            return false;
+            return (0, 0);
         };
-        let lends = |m| {
-            hd_tir::own::ParameterMode::Owned.with_lends(m, k) == hd_tir::own::ParameterMode::Lent
-        };
-        if let Some(m) = self.task.assumed(node) {
-            return lends(m);
-        }
-        all.recorded.lends(self.run, node, hd_tir::ir::u32_of(k))
+        (
+            all.recorded.lent(self.run, node).unwrap_or(0),
+            all.exclusive(self.run, node)
+                .map_or(0, |(relies, _)| relies),
+        )
     }
 
     /// Whether emitted glue calls `item` with owned arguments, so it lends
     /// nothing: a runtime function emitted code calls, an entry's status
     /// function, or a host boundary codec.
-    fn called_by_glue(&self, item: DefId) -> bool {
+    pub(super) fn called_by_glue(&self, item: DefId) -> bool {
         self.run.glue_items().contains(&item)
-    }
-
-    /// Release (#1289, #1232): the borrows of each member of recursive component
-    /// `members`, whose inlined bodies are `bodies`, by Lean 4's borrow
-    /// inference: every member starts borrowing each value parameter that
-    /// may hold a count, and the passes run over each member with calls inside
-    /// the component lending what is assumed. A parameter the body keeps
-    /// is dropped from the assumption, until no member keeps an assumed
-    /// one. Dropping a parameter only makes calls pass owned, which keeps
-    /// more, so the bits only fall and the loop ends. A member with no
-    /// inlined body, one the passes refuse, one that suspends, and one
-    /// glue calls ([`Env::called_by_glue`]) borrow nothing, as does a
-    /// parameter a caller's passes already read as kept.
-    pub(super) fn component_borrows(
-        &self,
-        members: &[Node],
-        bodies: &Decoded,
-    ) -> HashMap<Node, u64> {
-        let mut assume: HashMap<Node, u64> = HashMap::default();
-        let Some(all) = &self.run.summaries else {
-            return assume;
-        };
-        for &m in members {
-            let mut mask = 0;
-            if let Some((b, ..)) = bodies.get(&m)
-                && !self.called_by_glue(m.0)
-                && !ProgramEnv::suspends(self, m.0)
-            {
-                let params = hd_tir::own::params(b);
-                for (k, &l) in params.iter().enumerate().take(64) {
-                    let kept_before = all.recorded.read(self.run, m, hd_tir::ir::u32_of(k));
-                    if self.counted(b.local_ty[l as usize])
-                        && self.received(m.0, k, params.len()) == Pass::Owned
-                        && kept_before != Some(false)
-                    {
-                        mask |= 1 << k;
-                    }
-                }
-            }
-            assume.insert(m, mask);
-        }
-        self.task.assume(assume.clone());
-        let mut fell = true;
-        while fell {
-            fell = false;
-            for &m in members {
-                let a = assume[&m];
-                if a == 0 {
-                    continue;
-                }
-                let kept = bodies
-                    .get(&m)
-                    .and_then(|(b, ..)| self.trial_kept(b, self.settling(b, m.1)))
-                    .unwrap_or(u64::MAX);
-                if a & kept != 0 {
-                    assume.insert(m, a & !kept);
-                    self.task.assume_member(m, a & !kept);
-                    fell = true;
-                }
-            }
-        }
-        self.task.assume(HashMap::default());
-        assume
     }
 
     /// Read the original checked body once, without entering an ownership
@@ -2039,10 +1889,9 @@ impl Env<'_> {
     /// (`hd_mono::Collected::decide_lending`). The decision only turns a
     /// lend into an owned pass, never the reverse: every answer read
     /// before it lends at least what it lends. Those answers are the
-    /// summary's mask ([`Env::lent_mask`], which `keeps` and the inliner
-    /// read) and each first reader's ([`Env::summary_lends`], which the
-    /// passes read). A summary drops each parameter a first reader read as
-    /// owned, and `own_program` only clears bits. A call compiled to lend
+    /// summary's mask ([`Env::lent_mask`], [`Env::summary_masks`]), which is
+    /// final when its component is owned, before any caller's passes, and
+    /// `own_program` only clears bits. A call compiled to lend
     /// an argument the decision passes owned gives it a count of its own
     /// at emission. The inliner's answers end the same way:
     /// a copy it admitted replaces the call, and a call it keeps is such a
@@ -2056,11 +1905,10 @@ impl Env<'_> {
         let program = all.recorded.program_lent(node).unwrap_or(0);
         if self.run.checked() {
             let summary = fixed | all.recorded.summary_lent(node).unwrap_or(0);
-            let read_owned = all.recorded.read_owned(self.run, node, program);
             assert!(
-                program & !summary == 0 && read_owned == 0,
+                program & !summary == 0,
                 "{}: lending decided after collection lends {program:#x}, more than \
-                 read before it: summary {summary:#x}, first read as owned {read_owned:#x}",
+                 its summary, read before it: {summary:#x}",
                 self.run.names().path(node.0)
             );
         }
@@ -2218,88 +2066,34 @@ impl Drop for OwnWork {
     }
 }
 
-/// What the owner of a component keeps while its passes run (#3303), on
-/// the [`Env`] they run with rather than on the thread: while a recursive
-/// component is owned, each member's borrows, which
-/// [`Env::summary_lends`] answers without recording; assumed while its
-/// fixed point runs ([`Env::component_borrows`]), then the fixed point
-/// while the passes run over the members. Each `Env` has its own, so a
-/// component a nested walk owns, on an `Env` of its own, starts with
-/// none, and the outer component's stay for its remaining members.
-#[derive(Default)]
-pub(super) struct OwnTask {
-    assume: std::sync::Mutex<HashMap<Node, u64>>,
-    /// Whether the passes recheck a stored component ([`Recheck`]).
-    recheck: std::sync::atomic::AtomicBool,
-}
-
-impl OwnTask {
-    /// Whether the passes recheck a stored component: the counters,
-    /// which report what a build had to own, leave them out.
-    fn rechecks(&self) -> bool {
-        self.recheck.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Member `node`'s assumed borrows, while its component is owned.
-    fn assumed(&self, node: Node) -> Option<u64> {
-        lock(&self.assume).get(&node).copied()
-    }
-
-    /// Sets each member's assumed borrows, the map before given back.
-    fn assume(&self, borrows: HashMap<Node, u64>) -> HashMap<Node, u64> {
-        std::mem::replace(&mut *lock(&self.assume), borrows)
-    }
-
-    /// Lowers member `node`'s assumed borrows to `m`.
-    fn assume_member(&self, node: Node, m: u64) {
-        lock(&self.assume).insert(node, m);
-    }
-}
-
-/// The passes on a task recheck a stored component until dropped, panic
-/// or not ([`OwnTask::rechecks`]).
-struct Recheck<'t>(&'t OwnTask, bool);
-
-impl<'t> Recheck<'t> {
-    fn enter(task: &'t OwnTask) -> Self {
-        Self(
-            task,
-            task.recheck
-                .swap(true, std::sync::atomic::Ordering::Relaxed),
-        )
-    }
-}
-
-impl Drop for Recheck<'_> {
-    fn drop(&mut self) {
-        (self.0.recheck).store(self.1, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
 /// A component is owned until dropped, panic or not: this thread's
-/// `OWNING` is set and the task's assumptions from before are set aside,
-/// then both are put back. Cost: two moves of the map.
-pub(super) struct Owning<'t> {
-    task: &'t OwnTask,
+/// `OWNING` is set, then put back.
+struct Owning {
     outer: bool,
-    assumed: HashMap<Node, u64>,
 }
 
-impl<'t> Owning<'t> {
-    pub(super) fn enter(task: &'t OwnTask) -> Self {
+impl Owning {
+    fn enter() -> Self {
         Self {
-            task,
             outer: OWNING.replace(true),
-            assumed: task.assume(HashMap::default()),
         }
     }
 }
 
-impl Drop for Owning<'_> {
+impl Drop for Owning {
     fn drop(&mut self) {
         OWNING.set(self.outer);
-        self.task.assume(std::mem::take(&mut self.assumed));
     }
+}
+
+/// The one of `made`, which a component of one body gave.
+fn one<T>(made: Vec<StageResult<T>>) -> StageResult<T> {
+    made.into_iter().next().unwrap_or_else(|| Err(no_body()))
+}
+
+fn no_body() -> NotImplemented {
+    // ruled out: a job gives a result for each body.
+    NotImplemented::bug(Stage::Collect, "the passes gave no body")
 }
 
 /// One thread's copies of answers the run memoizes behind a mutex, and
@@ -2449,13 +2243,11 @@ impl Run<'_> {
             hidden: hd_types::lookup::Unseen::default(),
             plans: Some(self),
         };
-        let task = OwnTask::default();
         f(&Env {
             run: self,
             p,
             impls: hd_types::solver::Impls::Owned(&view),
             sealed: self.known.sealed(),
-            task: &task,
         })
     }
 
@@ -2510,7 +2302,6 @@ impl Run<'_> {
                 }
                 hit => hit,
             };
-            let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
             let Some((walk::Form::Body(body), hash, _)) = bodies.remove(&n) else {
                 return Err(NotImplemented::bug(
                     Stage::Collect,
@@ -2525,7 +2316,9 @@ impl Run<'_> {
                 &[n],
                 || inputs,
                 |keep| {
-                    let made = env.own_inlined(*body, hash, TyList::EMPTY);
+                    let one_body = vec![(*body, hash, TyList::EMPTY)];
+                    let made = env.own_members(one_body, false, hit.is_none());
+                    let made = made.and_then(one);
                     if let Ok((body, hash)) = &made {
                         keep(n, body, *hash);
                     }
@@ -3607,14 +3400,14 @@ impl Run<'_> {
     }
 
     /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
-    /// recursive one's borrows first ([`Env::component_borrows`]), then the
+    /// recursive one's borrows first (`pkg.program.component`), then the
     /// passes over each member in path order; in dev each owned member is
     /// stored with the bodies its inlining and its passes read.
     fn own_component(&self, p: &ProgramTables, env: &Env<'_>, c: &Component) {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let _owning = Owning::enter(env.task);
+        let _owning = Owning::enter();
         let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).
@@ -3634,7 +3427,6 @@ impl Run<'_> {
             }
             hit => hit,
         };
-        let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
         let mut owned_hashes = HashMap::default();
         // What the inlined bodies name, for the record (`reuse`).
         let inputs = key.and_then(|_| {
@@ -3663,22 +3455,32 @@ impl Run<'_> {
             &members,
             || inputs,
             |keep| {
-                if recursive {
-                    let borrows = env.component_borrows(&members, &bodies);
-                    env.task.assume(borrows);
+                // In release the members are one job. In dev none reads
+                // another's summary, and each is stored with its own reads.
+                let mut made = HashMap::default();
+                if self.summaries.is_some() {
+                    let taken: Vec<_> = (members.iter())
+                        .filter_map(|&m| Some((m, bodies.remove(&m)?)))
+                        .collect();
+                    let (nodes, inputs): (Vec<_>, Vec<_>) = (taken.into_iter())
+                        .map(|(m, (body, hash, _))| (m, (body, hash, m.1)))
+                        .unzip();
+                    // A stage that fails here fails on each body again,
+                    // where its readers ask for it.
+                    let owned = env.own_members(inputs, recursive, hit.is_none());
+                    made = (nodes.into_iter()).zip(owned.unwrap_or_default()).collect();
                 }
                 for &m in &members {
                     let (owned, named) = match bodies.remove(&m) {
-                        Some((body, hash, Some(mut store))) => {
+                        Some((body, hash, store)) => {
                             let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
-                            let named = owned.as_ref().and_then(|owned| {
+                            let named = owned.as_ref().zip(store).and_then(|(owned, mut store)| {
                                 store.reads.extend(passes);
                                 self.store_owned(p, m, owned, store)
                             });
                             (owned, named)
                         }
-                        Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
-                        None => (None, None),
+                        None => (made.remove(&m).and_then(StageResult::ok), None),
                     };
                     if let Some((body, hash)) = &owned {
                         keep(m, body, *hash);

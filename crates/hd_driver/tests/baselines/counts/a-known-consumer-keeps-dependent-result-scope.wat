@@ -10,14 +10,16 @@
               local.get $t0
               i32.const 2
               i32.ge_u
-              br_if 4
+              br_if 1
               local.get $t0
               i32.const 1
               i32.add
               local.set $t0
               br 2
             end
-            br 1
+          end
+          block
+            br 3
           end
         end
         br 0

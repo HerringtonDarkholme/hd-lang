@@ -8,19 +8,19 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
-  (func $escaping (param $read.0 i32) (param $size i32) (param $t0 i32) (result i32) (local $items i32)
+  (func $escaping (param $size i32) (param $t0 i32) (param $t1 i32) (result i32) (local $items i32)
     ;; 25 |     read := fn() -> usize: items.len()
     i32.const 32
     i32.const 1
     call $rt:new/class-3
     local.tee $items
-    local.get $read.0
+    local.get $size
     i32.store $heap
     local.get $items
-    local.get $size
+    local.get $t0
     i32.store $heap offset=4
     local.get $items
-    local.get $t0
+    local.get $t1
     i32.store $heap offset=8
     local.get $items
     i32.const 1
@@ -48,8 +48,6 @@
         call $retain_known
       end
     end
-    i32.const 5
-    local.set $read.0
     ;; 26 |     items.push(91)
     local.get $items
     i32.load $heap offset=8
@@ -110,7 +108,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $size
-    local.get $read.0
+    i32.const 5
     i32.store $heap
     local.get $size
     local.get $items

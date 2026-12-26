@@ -1,0 +1,313 @@
+## The vtables of trait values: a slot per method that keeps one, which
+## adapts the trait value's payload to its target, then the supertraits'
+## tables, then the slots that call and drive at once
+## (`crates/hd_wasm/DESIGN.md` §23.8, §23.19, §23.39).
+##
+## Cost: each table of the program's graph once per payload, on an explicit
+## stack, and a slot once for each of its parameters.
+use pkg.emit.layout.Leaf
+use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts}
+use pkg.emit.tables.table_form
+use pkg.mono.naming.{printed_type_name, type_name}
+use pkg.mono.program.{CallTarget, RUNTIME_TYPE}
+use pkg.mono.rows.{declared_row_keys, has_row_params, slot_methods}
+use pkg.tables.cx.{Cx, Made}
+use pkg.tables.host.uncalled
+
+## The numbers of the tables that coercions ask for: collection's table and
+## the type each is made from.
+pub fn coercions(cx: &mut Cx, asked: &List[(u32, u32)]) -> Made[void]:
+    let mut made: Map[(u32, u32), u64] = {}
+    for (root, from) in asked:
+        k := coercion(cx, root, from, &mut made)?
+        cx.made.asked.push(k)
+    .Ok(())
+
+# The number of table `root` for a payload of type `from`, and in `made`
+# those of the tables it reaches.
+fn coercion(cx: &mut Cx, root: u32, from: u32, made: &mut Map[(u32, u32), u64]) -> Made[u64]:
+    let leaves: List[Leaf]? = if cx.is_data(from)?: .None else: .Some(cx.leaves(from)?)
+    let mut stack: List[(u32, usize)] = [(root, 0)]
+    while true:
+        let .Some((id, next)) = stack.pop() else:
+            break
+        if made.contains_key(&(id, from)):
+            continue
+        parents := cx.out.vtables[usize(id)].parents.clone()
+        if next < parents.len():
+            stack.push((id, next + 1))
+            stack.push((parents[next], 0))
+            continue
+        above := [for p in &parents => made[&(*p, from)]]
+        made[(id, from)] = one(cx, id, &leaves, from, above)?
+    .Ok(made[&(root, from)])
+
+fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u64]) -> Made[u64]:
+    trait_ := cx.out.vtables[usize(id)].trait_
+    targets := cx.out.vtables[usize(id)].slots.clone()
+    recv := cx.out.vtables[usize(id)].recv.clone()
+    # Only a payload that is a reference is read through.
+    let read: RefRead? = if recv.contains(&.ReadThrough):
+        .Some(RefRead { value: cx.referred(referent(cx, from))? })
+    else:
+        .None
+    methods := slot_methods(cx.env, trait_)
+    let mut slots: List[*Helper] = []
+    for k in 0..methods.len():
+        if !cx.out.keeps(cx.env, trait_, methods[k]):
+            continue
+        let .Some(target) = targets[k] else:
+            return .Err(.Bug("a vtable's slot has no target"))
+        # What a table's `runtime_type` answers is the type it is made at
+        # (`trait.inspect.dynamic`).
+        match &target.kind:
+            .Builtin(self_ty, .Some(op)) if op == RUNTIME_TYPE =>
+                slots.push(box(Helper.RuntimeType(type_id(cx, self_ty))))
+                continue
+            _ => pass
+        through := recv[k] == .ReadThrough
+        payload := Payload {
+            ty: from,
+            leaves: if through: .None else: leaves.clone(),
+            read: if through: read.clone() else: .None
+        }
+        slots.push(box(slot(cx, methods[k], &target, &payload)?))
+    table(cx, trait_, slots, parents)
+
+# What the reference `t` refers to.
+fn referent(cx: &Cx, t: u32) -> u32:
+    match cx.pool.get(cx.strip(t)):
+        .Ref(inner, _, _) => cx.strip(inner)
+        _ => t
+
+# What a value of `t`, or what the reference `t` refers to, says it is.
+fn type_id(cx: &Cx, t: u32) -> TypeIdParts:
+    t := match cx.pool.get(t):
+        .Ref(inner, _, _) => inner
+        _ => t
+    TypeIdParts {
+        name: type_name(cx.pool, cx.env, t),
+        shown: printed_type_name(cx.pool, cx.env, t),
+    }
+
+## What a slot's receiver is: a value of type `ty`, which lies as `leaves` in
+## an object or is the trait value's data itself; the value behind it, which
+## `read` says; or the data beside table `table`.
+pub struct Payload:
+    pub ty: u32
+    pub leaves: List[Leaf]? = .None
+    pub read: RefRead? = .None
+    pub table: u64? = .None
+
+# What a slot passes on: its parameters after the receiver, by their values,
+# and how each one counts.
+struct Passed:
+    params: List[u8] = []
+    # What the target needs a count of: the receiver, and each argument, by
+    # how many values it has.
+    receiver: Counted? = .None
+    own: List[(u32, Counted)] = []
+    # The arguments that the call hands in and the target only borrows, by
+    # place: the slot gives them back once it returns.
+    given: List[(u32, RefLayout)] = []
+
+fn passed(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) -> Made[Passed]:
+    let mut out = Passed {}
+    item := target.item
+    params := cx.params(target)
+    suspends := cx.env.suspends(item)
+    for k in 0..params.len():
+        let t = params[k]
+        if k == 0:
+            # A local receiver borrows. A counted one is the payload, whose
+            # count the target may keep, as it may any value's.
+            match cx.pool.get(cx.strip(t)):
+                .Ref(_, _, false) =>
+                    out.receiver = .Some(.None)
+                    continue
+                .Ref(_, _, true) => pass
+                _ =>
+                    t = if payload.read.is_some(): referent(cx, payload.ty) else: payload.ty
+        lent := k < 64 && (target.lends >> u64(k)) & 1 == 1
+        drops := cx.holds_drop(t)
+        cold := cx.cold_transfers(item, t)
+        owned := cx.owned(t)
+        takes := owned && (cold || !lent) && (!suspends || cold || drops)
+        count := if takes: cx.counted(t)? else: .None
+        if k == 0:
+            out.receiver = .Some(count)
+            continue
+        vals := cx.vals(t)?
+        n := u32(vals.len())
+        out.params.extend(vals)
+        # A frame's argument and one with a hook come with their counts.
+        if owned && (drops || cx.cold_transfers(method, t)):
+            if count == .None:
+                out.given.push((u32(k - 1), cx.referred(t)?))
+            out.own.push((n, .None))
+        else:
+            out.own.push((n, count))
+    .Ok(out)
+
+## The slot of `method` that calls `target` on `payload`.
+pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) -> Made[Helper]:
+    let mut to = passed(cx, method, target, payload)?
+    item := target.item
+    # A method with a row takes its caller's context last, in which the slot
+    # finds its target's keys.
+    let mut ctx: SlotCtx? = .None
+    if cx.slot_context(method):
+        to.params.push(cx.ptr)
+        keys := declared_row_keys(cx.pool, cx.env, item, target.args)
+        ctx = .Some(
+            SlotCtx {
+                ids: [for k in &keys => cx.key_id(*k)],
+                forward: has_row_params(cx.env, item),
+            },
+        )
+    # A suspending method's slot makes its cold frame.
+    results := if cx.env.suspends(item): [cx.ptr] else: cx.vals(target.ret)?
+    if !target.is_instance():
+        # The compiler's own method has no code to call.
+        let mut params = [cx.ptr]
+        params.extend(to.params)
+        return .Ok(.DynTrap(params, results))
+    retained_result := if cx.env.return_loan_parameter(item, target.args).is_some():
+        cx.counted(target.ret)?
+    else:
+        .None
+    let .Some(receiver) = to.receiver else:
+        return .Err(.Bug("a vtable slot's target has no receiver"))
+    let Passed { params, own, given, receiver: _ } = to
+    .Ok(
+        match &payload.read:
+            .Some(read) =>
+                .DynRead(
+                    target.key,
+                    retained_result,
+                    read.clone(),
+                    params,
+                    results,
+                    receiver,
+                    own,
+                    given,
+                    ctx,
+                )
+            .None =>
+                .DynSlot(
+                    target.key,
+                    false,
+                    retained_result,
+                    payload.leaves.clone(),
+                    payload.table,
+                    params,
+                    results,
+                    receiver,
+                    own,
+                    given,
+                    ctx,
+                )
+    )
+
+## The table of `trait_` whose methods that keep a slot have `slots`. The
+## slots that drive a call at once, by an await and then by `block_on`, come
+## after the parents. A value that later inputs can call has both of every
+## method that can have them.
+pub fn table(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[u64]:
+    let t = built(cx, trait_, slots, parents)?
+    .Ok(cx.table(t))
+
+## The stored form of that table.
+pub fn built(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[List[u8]]:
+    let mut slots = slots
+    methods := cx.out.slots(cx.env, trait_)
+    if methods.len() != slots.len():
+        return .Err(.Bug("a table's slots are not its trait's"))
+    let mut drives: List[*Helper] = []
+    for blocking in [false, true]:
+        for k in 0..methods.len():
+            if drives_at(cx, trait_, methods[k], blocking):
+                drives.push(box(drive(cx, methods[k], slots[k], blocking)?))
+    # A drive slot calls the cold one that it was made from, so a cold slot
+    # that no call reads traps.
+    if !cx.open:
+        for k in 0..methods.len():
+            if cx.driven.only.contains(&methods[k]):
+                slots[k] = box(uncalled(cx, methods[k], .None)?)
+    .Ok(table_form(&slots, &parents, &drives))
+
+# Whether tables of `trait_` have `method`'s drive slot.
+fn drives_at(cx: &Cx, trait_: u32, method: u32, blocking: bool) -> bool:
+    if !cx.open:
+        methods := if blocking: &cx.driven.blocking else: &cx.driven.awaited
+        return methods.contains(&method)
+    # It has the method's own signature: no type argument, and only rows on
+    # its trait.
+    (
+        cx.env.generic_rows(trait_).all(fn(row): *row)
+        && cx.env.suspends(method)
+        && cx.env.bounded(method).unwrap_or([]).is_empty()
+    )
+
+fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper]:
+    let (tys, ret) = cx.signature(method, .None)
+    # The data, the context, a blocking call's room and a frame are addresses.
+    let mut params = [cx.ptr]
+    params.extend(cx.all_vals(&tys)?)
+    if cx.slot_context(method):
+        params.push(cx.ptr)
+    results := cx.vals(ret)?
+    match &*cold:
+        .HostCold(module, name, args, area, counts, res) =>
+            return .Ok(
+                .HostDrive(
+                    blocking,
+                    module.clone(),
+                    name.clone(),
+                    args.clone(),
+                    area.clone(),
+                    box((*counts).clone()),
+                    res.clone(),
+                ),
+            )
+        .DynTrap(_, _) =>
+            if blocking:
+                params.push(cx.ptr)
+            let mut all = [cx.ptr]
+            all.extend(results)
+            return .Ok(.DynTrap(params, all))
+        _ => pass
+    # An implementation that completes at once makes no frame: its body is
+    # called.
+    let mut called = cold
+    match &*cold:
+        .DynSlot(
+            key,
+            _,
+            kept,
+            leaves,
+            table,
+            to,
+            _,
+            receiver,
+            own,
+            given,
+            ctx,
+        ) if (cx.ready.contains(&key)) =>
+            called = box(
+                Helper.DynSlot(
+                    key,
+                    true,
+                    kept.clone(),
+                    leaves.clone(),
+                    table,
+                    to.clone(),
+                    results.clone(),
+                    receiver.clone(),
+                    own.clone(),
+                    given.clone(),
+                    ctx.clone(),
+                ),
+            )
+        _ => pass
+    .Ok(.Drive(blocking, called, params, results))

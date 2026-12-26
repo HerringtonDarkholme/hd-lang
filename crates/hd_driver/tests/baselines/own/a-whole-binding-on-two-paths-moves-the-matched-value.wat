@@ -20,7 +20,6 @@
           br 2
         end
     ;; 24 |     match (small, n):
-        unreachable
       end
     ;; 25 |         (.Some(p), 1) => p.width
       local.get $small.1
@@ -80,7 +79,7 @@
     end
     i32.const 0
   )
-  (func $made (param $w i32) (result i32) (local $t1 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32)
+  (func $made (param $w i32) (result i32) (local $capacity i32) (local $alignment i32) (local $other.0 i32) (local $t0 i32)
     ;; 34 |     match make(w):
     i32.const 1
     local.set $alignment
@@ -89,30 +88,26 @@
         br 1
       end
     end
-    i32.const 1
-    ;; 36 |         other => width(other) + 100
-    local.set $t0
-    ;; 34 |     match make(w):
     block
       block
     ;; 35 |         .Some(p) if p.width > 3 => p.width
         local.get $w
         i32.const 3
         i32.gt_u
-        if
-          br 1
-        else
-          br 2
-        end
+        br_if 0
+    ;; 36 |         other => width(other) + 100
+        i32.const 1
+        local.set $other.0
+    ;; 35 |         .Some(p) if p.width > 3 => p.width
+        br 1
     ;; 34 |     match make(w):
-        unreachable
       end
     ;; 35 |         .Some(p) if p.width > 3 => p.width
       local.get $w
     ;; 34 |     match make(w):
       local.get $w
       local.get $alignment
-      local.get $t1
+      local.get $capacity
       i32.const 0
       call $rt:release_spilled
       return
@@ -120,20 +115,20 @@
     ;; 36 |         other => width(other) + 100
     block
       block
-        local.get $t0
+        local.get $other.0
         i32.eqz
         br_if 0
         local.get $w
         local.get $w
         local.get $alignment
-        local.get $t1
+        local.get $capacity
         i32.const 0
         call $rt:release_spilled
-        local.set $t2
+        local.set $t0
         br 1
       end
     end
-    local.get $t2
+    local.get $t0
     i32.const 100
     i32.add
   )
@@ -156,7 +151,6 @@
           br 2
         end
     ;; 29 |     match small:
-        unreachable
       end
     ;; 30 |         .Some(p) if p.width > 3 => p.width
       local.get $small.1

@@ -182,7 +182,6 @@
     local.tee $xs.buffer.ptr
     i32.const 1
     local.set $t1
-    local.tee $t2
     local.get $s.0
     global.get $heap_floor
     i32.ge_u
@@ -190,6 +189,7 @@
       local.get $s.0
       call $retain
     end
+    local.tee $t2
     local.get $s.0
     i32.store $heap
     local.get $t2

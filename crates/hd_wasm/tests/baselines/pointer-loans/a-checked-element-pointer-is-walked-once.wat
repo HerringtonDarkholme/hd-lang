@@ -186,30 +186,28 @@
     local.get $t2
     local.get $t1
     call $"impl[T] List[T].push[List[*Cell]]"
+    ;; 30 |     a := box(Cell { alive: true, name: "a" })
+    local.get $t0
+    ;; 34 |     cells := [[a, b]]
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
     local.get $t0
     i32.load $heap offset=12
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $block
+    local.set $t2
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
-    local.get $t0
-    ;; 34 |     cells := [[a, b]]
-    local.get $t1
-    ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=56
     ;; 34 |     cells := [[a, b]]
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=60
     local.get $t0
-    local.get $block
+    local.get $t2
     i32.store $heap offset=64
     local.get $t0
     i32.const 1
@@ -320,30 +318,28 @@
     local.get $t2
     local.get $t1
     call $"impl[T] List[T].push[List[*Cell]]"
+    ;; 30 |     a := box(Cell { alive: true, name: "a" })
+    local.get $t0
+    ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     local.get $t0
     i32.load $heap offset=96
-    local.set $t1
     local.get $t0
     i32.load $heap offset=100
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=104
-    local.set $block
+    local.set $t2
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap offset=136
-    local.get $t0
-    ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
-    local.get $t1
-    ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=144
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=148
     local.get $t0
-    local.get $block
+    local.get $t2
     i32.store $heap offset=152
     local.get $t0
     i32.const 1

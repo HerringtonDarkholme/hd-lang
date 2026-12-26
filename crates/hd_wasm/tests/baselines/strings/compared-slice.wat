@@ -729,16 +729,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $text.0
-    local.set $text.1
-    local.get $text.0
     i32.const 1
     i32.eq
-    local.tee $text.0
-    local.get $text.1
+    local.set $text.0
     i32.const 321 ;; &"a"
     local.get $text.0
     select
+    local.set $text.1
+    local.get $text.0
+    local.get $text.1
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -826,13 +825,11 @@
       call_indirect $table0 
       unreachable
     end
-    i32.const 1
-    local.get $text.0
-    i32.lt_u
-    local.set $start
     block
       block
-        local.get $start
+        i32.const 1
+        local.get $text.0
+        i32.lt_u
         if
           local.get $text.1
           i32.load8_u $heap offset=1
@@ -968,16 +965,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $holder
-    local.set $start
-    local.get $holder
     i32.const 1
     i32.eq
-    local.tee $holder
-    local.get $start
+    local.set $holder
     i32.const 321 ;; &"a"
     local.get $holder
     select
+    local.set $start
+    local.get $holder
+    local.get $start
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -1063,16 +1059,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $text.0
-    local.set $text.1
-    local.get $text.0
     i32.const 1
     i32.eq
-    local.tee $text.0
-    local.get $text.1
+    local.set $text.0
     i32.const 321 ;; &"a"
     local.get $text.0
     select
+    local.set $text.1
+    local.get $text.0
+    local.get $text.1
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -1160,13 +1155,11 @@
       call_indirect $table0 
       unreachable
     end
-    i32.const 1
-    local.get $text.0
-    i32.lt_u
-    local.set $start
     block
       block
-        local.get $start
+        i32.const 1
+        local.get $text.0
+        i32.lt_u
         if
           local.get $text.1
           i32.load8_u $heap offset=1
@@ -1302,16 +1295,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $holder
-    local.set $start
-    local.get $holder
     i32.const 1
     i32.eq
-    local.tee $holder
-    local.get $start
+    local.set $holder
     i32.const 321 ;; &"a"
     local.get $holder
     select
+    local.set $start
+    local.get $holder
+    local.get $start
     i32.load8_u $heap
     i32.const 97
     i32.eq

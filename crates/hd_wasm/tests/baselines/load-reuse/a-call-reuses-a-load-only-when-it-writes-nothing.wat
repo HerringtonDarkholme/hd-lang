@@ -7,17 +7,16 @@
     local.get $x
     i64.mul
   )
-  (func $call_pure (param $p i32) (result i64) (local $t0 i64) (local $t1 i64)
+  (func $call_pure (param $p i32) (result i64) (local $t0 i64)
     ;; 22 |     x := p.a
     local.get $p
     i64.load $heap
     local.tee $t0
-    ;; 23 |     y := square(x)
-    call $square
-    local.set $t1
     ;; 24 |     p.a + y
     local.get $t0
-    local.get $t1
+    ;; 23 |     y := square(x)
+    call $square
+    ;; 24 |     p.a + y
     i64.add
   )
   (func $bump (param $p i32)
