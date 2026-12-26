@@ -22,11 +22,9 @@ mod durable_cmd;
 mod editor;
 mod engine;
 mod fix;
-mod fmt_cmd;
-mod formatter;
-mod help;
 mod host_text;
 mod install_cmd;
+mod launcher;
 mod lint_cmd;
 mod linter;
 #[cfg(any(unix, windows))]
@@ -59,7 +57,6 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
-mod release_cmd;
 mod repl;
 mod report;
 mod snapshot_update;
@@ -88,9 +85,9 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
+/// The end of a command line that names no command: the list of them.
 fn usage() -> ExitCode {
-    eprint!("{}", help::list());
-    ExitCode::from(HD_FAILURE)
+    launcher::command(&[])
 }
 
 /// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
@@ -184,6 +181,7 @@ fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
+        Some(arg) if arg == "--launcher" => return launcher::serve(),
         _ => {}
     }
     selfhost::install_packages();
@@ -204,9 +202,13 @@ fn dispatch_command() -> ExitCode {
         .iter()
         .take_while(|a| *a != "--")
         .any(|a| a == "--help");
-    if asks_help && let Some(text) = help::command(command) {
-        print!("{text}");
-        return ExitCode::SUCCESS;
+    // The `--help` after a FILE to run is the program's own.
+    let runs_file = command.starts_with('-')
+        || ["hd", "wasm", "cwasm"]
+            .iter()
+            .any(|e| has_extension(command.as_ref(), e));
+    if launcher::PORTED.contains(&command) || (asks_help && !runs_file) {
+        return launcher::command(&arguments);
     }
     if compiles(command, &arguments)
         && let Err(error) = cache_cap().and_then(|_| selfhost::install())
@@ -218,20 +220,6 @@ fn dispatch_command() -> ExitCode {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("help" | "--help", []) => {
-            print!("{}", help::list());
-            ExitCode::SUCCESS
-        }
-        ("help", [name]) => match help::command(&name.to_string_lossy()) {
-            Some(text) => {
-                print!("{text}");
-                ExitCode::SUCCESS
-            }
-            None => fail(&format!(
-                "`{}` is no command of hd; `hd help` lists them",
-                name.to_string_lossy()
-            )),
-        },
         ("test", rest) => test_cmd::command(rest),
         ("--repl", rest) => repl_script_command(rest),
         ("new", rest) => new_cmd::command(rest),
@@ -241,11 +229,9 @@ fn dispatch_command() -> ExitCode {
         ("update", rest) => dep_cmd::update(rest),
         ("remove", rest) => dep_cmd::remove(rest),
         ("fetch", rest) => dep_cmd::fetch(rest),
-        ("release", rest) => release_cmd::command(rest),
         ("install", rest) => install_cmd::install(rest),
         ("uninstall", rest) => install_cmd::uninstall(rest),
         ("--installed", rest) => install_cmd::run(rest),
-        ("fmt", rest) => fmt_cmd::command(rest),
         ("run", rest) => run_command(rest),
         ("resume", rest) => durable_cmd::command(rest),
         ("build", rest) => build_command(rest),
@@ -325,14 +311,13 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
     repl::script(&script, engine)
 }
 
-/// Follow command dispatch: a source argument to `fmt` is not a program run.
+/// Follow command dispatch: a FILE after a command is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
         "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
-        "help" | "--help" | "--version" | "new" | "clean" | "add" | "update" | "remove"
-        | "fetch" | "release" | "fmt" | "cache" => false,
+        "--version" | "new" | "clean" | "add" | "update" | "remove" | "fetch" | "cache" => false,
         _ => arguments
             .iter()
             .take_while(|a| *a != "--")

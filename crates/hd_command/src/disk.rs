@@ -374,13 +374,8 @@ fn walk_below(
             continue;
         }
         let source = p.extension().is_some_and(|x| x == "hd");
-        let kind = match kind {
-            Ok(kind) => kind,
-            // A dangling .hd link must not make a format check look clean.
-            Err(e) if source && listing == Listing::Format => {
-                return Err(format!("{}: {e}", p.display()));
-            }
-            Err(_) => continue,
+        let Ok(kind) = kind else {
+            continue;
         };
         if kind == Kind::Dir {
             let Ok(real) = hd_run::canonicalize(&p) else {
@@ -1166,16 +1161,10 @@ pub fn sources_of(root: &Path) -> Result<(DiskSources, String), String> {
     sources_listed(root, Listing::Package)
 }
 
-/// The full package, reporting unresolved source links to the formatter.
-pub(crate) fn format_sources(root: &Path) -> Result<DiskSources, String> {
-    sources_listed(root, Listing::Format).map(|(sources, _)| sources)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Listing {
     Library,
     Package,
-    Format,
 }
 
 /// [`sources_of`], with tests and tasks only for a whole package. A
