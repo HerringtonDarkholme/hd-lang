@@ -864,9 +864,8 @@ impl Lexer:
                 self.new_line()
                 f.escaped = false
                 continue
-            if byte == 0x0D && self.peek(1) == 0x0A:
-                self.pos += 2
-                self.new_line()
+            if byte == 0x0D:
+                self.carriage_return()
                 f.escaped = false
                 continue
             if !f.prefixed && byte == 0x5C && !f.escaped:
@@ -1335,6 +1334,22 @@ tests:
         assert_equal(at_limit.diagnostics.len(), 0)
         over := lex(List::filled(FILE_SIZE + 1, 0x20))
         assert_equal(over.diagnostics[0].code, "file-too-large")
+
+    it("refuses a bare carriage return in a multiline literal, and counts its line"):
+        # `x := """a`, the ending, `b"""`, a line feed, `y`.
+        around := fn(ending: List[u8]) -> List[u8]:
+            let mut source = [0x78, 0x20, 0x3A, 0x3D, 0x20, 0x22, 0x22, 0x22, 0x61]
+            source.extend(ending)
+            source.extend([0x62, 0x22, 0x22, 0x22, 0x0A, 0x79])
+            source
+        for ending in [[0x0A], [0x0D, 0x0A]]:
+            assert_equal(lex(around(ending)).diagnostics.len(), 0)
+        bare := lex(around([0x0D]))
+        assert_equal(bare.diagnostics.len(), 1)
+        assert_equal(bare.diagnostics[0].code, "invalid-token")
+        assert_equal(bare.diagnostics[0].lo, 9)
+        # `y` begins the third line, after `x`, `:=` and the literal.
+        assert_equal(bare.tokens.line_tok[2], 3)
 
     it("answers a line of tabs in one scan"):
         # Without the remembered answer, each tab would rescan the tabs
