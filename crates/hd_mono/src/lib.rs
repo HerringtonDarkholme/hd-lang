@@ -8,9 +8,7 @@
 //! interfaces only, never syntax.
 
 pub mod layout;
-pub mod rows;
 pub mod told;
-pub mod work;
 
 use hd_base::HashMap;
 use std::sync::Arc;
@@ -24,30 +22,6 @@ mod type_depth;
 pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
-
-/// What the driver's program answers here and in the backend.
-pub trait ProgramEnv {
-    /// Per instance argument: is a row parameter (`$R`), including owner
-    /// arguments. A trait owner's implicit `Self` is not a row parameter.
-    fn generic_rows(&self, def: DefId) -> Vec<bool>;
-    /// A method's owner (impl, trait, or the data type or enum that owns
-    /// its declaration `Structure`'s generated methods) and how many of
-    /// the instance's arguments are the owner's: an impl's or a type's
-    /// parameters, or a trait's `Self` and parameters.
-    fn parent(&self, def: DefId) -> Option<(DefId, usize)>;
-    /// The item whose type parameters `def`'s types name: a default body's
-    /// declaring function, method or data type, whose instance arguments
-    /// it shares (`crates/hd_mono/DESIGN.md` §13.13); `def` itself for every other item.
-    fn generics_owner(&self, def: DefId) -> DefId;
-    /// An impl's head: self type, trait arguments, parameter count.
-    fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)>;
-    fn path_hash(&self, def: DefId) -> Hash128;
-    /// The source position of a checked body's instruction, in the
-    /// module that holds the body's source ([`SourceAt`]). A node of
-    /// `NodeIdx::NONE` asks for the item's declaration anchor, when one
-    /// is available.
-    fn source_span(&self, at: SourceAt) -> Option<hd_base::Span>;
-}
 
 /// Where calls go: the callee's instance, its item, arguments and result type
 /// under its own arguments (an erased result is cast back at the caller).
@@ -177,7 +151,6 @@ impl Collected {
 }
 
 pub use layout::InstanceTable;
-pub use rows::rowless;
 
 /// Collection stopped at an instantiation limit (`crates/hd_mono/DESIGN.md` §13.4):
 /// `instantiation-too-deep`, at the call that would exceed it.

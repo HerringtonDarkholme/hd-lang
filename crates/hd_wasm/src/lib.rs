@@ -22,10 +22,10 @@ use module::units;
 pub mod views;
 pub mod work;
 
-use hd_base::{DefId, Hash128, HashSet, InstId, StageResult};
-use hd_mono::{Collected, ProgramEnv};
+use hd_base::{DefId, Hash128, HashSet, InstId, Span, StageResult};
+use hd_mono::Collected;
 use hd_opt::steps::Gates;
-use hd_tir::ir::Body;
+use hd_tir::ir::{Body, SourceAt};
 use hd_types::{InternPool, Ty};
 
 #[cfg(feature = "checked-report")]
@@ -127,7 +127,8 @@ impl Reads for Input<'_> {
 #[derive(Clone)]
 pub struct Input<'a> {
     pub pool: &'a InternPool,
-    pub env: &'a (dyn ProgramEnv + Sync),
+    /// Where in the source an instruction is.
+    pub span: &'a (dyn Fn(SourceAt) -> Option<Span> + Sync),
     /// The lang items whose instances count shims are: the retain of a
     /// value and the release of one.
     pub shim_items: (DefId, DefId),
@@ -192,6 +193,9 @@ pub trait UnitStore: Sync {
     /// path: what a unit's emission can read of the program's
     /// declarations. `None` when one has no record the store can hash.
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128>;
+    /// The hash of what `t` is ([`hd_types::content`]); `None` for a type that
+    /// no entry holds.
+    fn type_content(&self, t: Ty) -> Option<Hash128>;
     /// The unit stored under `key`: the reads it recorded, its types and
     /// its bytes. `known` are types the key pins, which the entry names
     /// by position instead of writing them (`hd_types::wire::TableWriter::knowing`):
@@ -321,7 +325,7 @@ fn link_hooked(
     let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
     let test_input = Input {
         pool: input.pool,
-        env: input.env,
+        span: input.span,
         shim_items: input.shim_items,
         path: input.path,
         collected: input.collected,
@@ -449,10 +453,10 @@ pub(crate) fn locate_unit_error(
     let table = &input.collected.table;
     locate_instance_layout_error(
         error,
-        || input.env.source_span(table.origin[id.idx()]),
+        || (input.span)(table.origin[id.idx()]),
         || {
             let item = table.item[id.idx()];
-            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
+            (input.span)(SourceAt::decl(item))
         },
     )
 }

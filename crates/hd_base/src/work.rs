@@ -52,7 +52,6 @@ counters! {
     DecisionRows = "decision_rows",
     SolveWork = "solve_work",
     EnumSteps = "enum_steps",
-    TypeSteps = "type_steps",
     Control = "control",
     TraitLookup = "trait_lookup",
     TypeNodes = "type_nodes",

@@ -14,9 +14,7 @@
 
 use std::sync::OnceLock;
 
-use hd_base::sharded::Memo;
 use hd_base::{DefId, Hash128, InstId, SliceSort as _, StableHasher};
-use hd_mono::layout::CanonMemo;
 use hd_types::Ty;
 
 use crate::module::Facts;
@@ -47,9 +45,6 @@ pub(crate) struct Keys<'i, 'a> {
     /// Each distinct body's hash and the declarations it names, made on
     /// first use.
     bodies: Vec<OnceLock<BodyNames>>,
-    /// Each type's `canon` digest, for the link. In shards by type, so the
-    /// link's threads look a digest up without waiting on each other.
-    canons: Memo<Ty, Hash128, CanonMemo>,
 }
 
 impl<'i, 'a> Keys<'i, 'a> {
@@ -73,18 +68,9 @@ impl<'i, 'a> Keys<'i, 'a> {
             bodies: (0..groups.distinct.len())
                 .map(|_| OnceLock::new())
                 .collect(),
-            canons: Memo::new(hd_sched::map_width()),
         };
         keys.link = keys.link(facts);
         keys
-    }
-
-    /// Type `t`'s `canon` digest, from the link's memo.
-    fn canon(&self, t: Ty) -> Hash128 {
-        let (pool, env) = (self.input.pool, self.input.env);
-        (self.canons).get(t, u64::from(t.0), |memo| {
-            hd_mono::layout::canon(pool, &|d| env.path_hash(d), memo, t)
-        })
     }
 
     /// The part of every key that the run and the whole link give.
@@ -242,7 +228,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         let mut h = StableHasher::new("emit-shim-v1");
         h.hash(self.link);
         h.hash(shim);
-        h.hash(self.canon(t));
+        h.hash(self.store.type_content(t)?);
         h.hash(self.store.decls(&[], &[t])?);
         Some(h.finish())
     }

@@ -37,7 +37,7 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::{Collected, HostItems, ProgramEnv};
+use hd_mono::{Collected, HostItems};
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
 };
@@ -1880,7 +1880,7 @@ struct Run<'a> {
     /// Each type's `canon` digest, for the instance store keys
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
-    own_canons: Mutex<hd_mono::layout::CanonMemo>,
+    type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
     /// ([`Packages::body_fuel`]).
     body_fuel: Option<u64>,
@@ -3624,7 +3624,7 @@ fn run_setup<'r>(
             packages.verify_tir,
         ),
         summaries: gates.runs(Step::Summarize).then(Box::default),
-        own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
+        type_contents: Mutex::default(),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -4856,7 +4856,7 @@ impl Run<'_> {
     /// Reports collection's stop at an instantiation limit
     /// (`types.generic.instantiation-depth.error`) on the call that would
     /// exceed it, in the module that holds the calling body's source: a
-    /// derive instance's is its template's ([`ProgramEnv::source_span`]).
+    /// derive instance's is its template's ([`Env::source_span`]).
     fn too_deep(&self, env: &Env<'_>, deep: &hd_mono::TooDeep) {
         let span = deep.at.and_then(|at| env.source_span(at)).unwrap_or(Span {
             file: FileId::from_raw(u32::MAX),
@@ -10752,7 +10752,7 @@ impl Run<'_> {
             };
             let input = hd_wasm::Input {
                 pool: &self.pool,
-                env,
+                span: &|at| env.source_span(at),
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 collected: &c.collected,
@@ -10961,6 +10961,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             "an owned form's stored hash is not its encoding's"
         );
         Some(wired)
+    }
+    fn type_content(&self, t: Ty) -> Option<Hash128> {
+        self.run.type_content(t)
     }
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
@@ -11990,8 +11993,8 @@ impl Env<'_> {
     }
 }
 
-impl ProgramEnv for Env<'_> {
-    fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
+impl Env<'_> {
+    pub(crate) fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
             return Some(self.run.item_span(at.item, 0));
@@ -12005,7 +12008,7 @@ impl ProgramEnv for Env<'_> {
         let source = self.run.src(module.idx());
         Some(source.span(source.parse.tree.node(at.node)))
     }
-    fn generic_rows(&self, def: DefId) -> Vec<bool> {
+    pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self
             .sig(def)
             .map(|s| &s.generics)
@@ -12028,7 +12031,7 @@ impl ProgramEnv for Env<'_> {
         rows.extend(own.into_iter().flatten().map(|g| g.row));
         rows
     }
-    fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
+    pub(crate) fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
         let ItemData::Method { owner, .. } = &self.p.items.get(def)?.data else {
             return None;
         };
@@ -12043,7 +12046,7 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
-    fn generics_owner(&self, def: DefId) -> DefId {
+    pub(crate) fn generics_owner(&self, def: DefId) -> DefId {
         // A declared item is never a default or facts body: the item
         // table answers for every function, with no decode.
         if self.p.items.get(def).is_some() {
@@ -12072,7 +12075,7 @@ impl ProgramEnv for Env<'_> {
         }
         def
     }
-    fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)> {
+    pub(crate) fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)> {
         let it = self.p.items.get(impl_)?;
         match &it.data {
             ItemData::Impl {
@@ -12086,9 +12089,6 @@ impl ProgramEnv for Env<'_> {
             )),
             _ => None,
         }
-    }
-    fn path_hash(&self, def: DefId) -> Hash128 {
-        self.run.names().path_hash(def)
     }
 }
 

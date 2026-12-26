@@ -17,7 +17,6 @@
 use hd_base::stable::StableHasher;
 use hd_base::{Hash128, PathId};
 use hd_cache::EntryKind;
-use hd_mono::layout::{KeyArg, Sub, instance_key};
 use hd_tir::ir::Body;
 use hd_tir::wire::{read_body_knowing, write_body_knowing};
 use hd_types::TyList;
@@ -138,18 +137,7 @@ impl Run<'_> {
         k.len(wire.len());
         k.bytes(&wire);
         // The bytes name the types of `about` by position.
-        let args: Vec<_> = (self.pool.list_items(about).iter())
-            .map(|&t| KeyArg::Canon(t))
-            .collect();
-        let paths = self.names();
-        k.hash(instance_key(
-            &self.pool,
-            &|d| paths.path_hash(d),
-            &mut lock(&self.own_canons),
-            body.item,
-            Sub::Body(0),
-            &args,
-        ));
+        k.hash(self.node_content((body.item, about))?);
         Some(Place {
             key: k.finish(),
             names,

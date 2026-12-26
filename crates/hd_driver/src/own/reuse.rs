@@ -467,9 +467,8 @@ struct Wrote {
 }
 
 impl Run<'_> {
-    /// Node `n`'s identity across builds: its item's path and its type
-    /// arguments' canonical digests (`hd_mono::layout::instance_key`), as
-    /// the link keys its instance. Once per node and run.
+    /// Node `n`'s identity across builds ([`Run::node_content`]). Once per node
+    /// and run.
     pub(super) fn stable_id(&self, n: Node) -> Hash128 {
         let Some(all) = &self.summaries else {
             return Hash128::default();
@@ -477,18 +476,8 @@ impl Run<'_> {
         if let Some(&id) = lock(&all.ids).get(&n) {
             return id;
         }
-        let names = self.names();
-        let args: Vec<_> = (self.pool.list_items(n.1).iter())
-            .map(|&t| hd_mono::layout::KeyArg::Canon(t))
-            .collect();
-        let id = hd_mono::layout::instance_key(
-            &self.pool,
-            &|d| names.path_hash(d),
-            &mut lock(&self.own_canons),
-            n.0,
-            hd_mono::layout::Sub::Body(0),
-            &args,
-        );
+        // ruled out: an instance's arguments hold no inference variable.
+        let id = self.node_content(n).expect("finished types");
         lock(&all.ids).insert(n, id);
         id
     }

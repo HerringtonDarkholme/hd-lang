@@ -259,6 +259,9 @@ Panics run no suite: a panic is a trap
 
 ### 12.4 Rows And Providers
 
+`selfhost/src/mono/keys.hd` makes both. The driver's stores of owned forms and
+of emitted units key a type by the hash of its wire form
+(`hd_types::content`), which nothing compares with these.
 Requirement rows never become type arguments
 ([`req.poly.one-body`](../../spec/lang/11-requirements-and-suspension.md#r-req.poly.one-body)).
 
@@ -280,7 +283,7 @@ Requirement rows never become type arguments
   first 64 bits of the key's content hash, so adding a key elsewhere
   changes no context-using body. Every instance of an item takes the
   open row as the argument of each of its own and inherited row
-  parameters (`hd_mono::rowless`), so one instance serves every row
+  parameters (`Env::node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
   placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, ProgramEnv, TooDeep};
+use hd_mono::{Collected, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};

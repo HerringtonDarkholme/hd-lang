@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_mono::ProgramEnv as _;
 use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{Tri, Uncopied};
 use hd_types::TyList;
