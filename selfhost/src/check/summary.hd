@@ -61,14 +61,30 @@ struct Paths:
     names: *mut Names
     number: Map[u32, u32] = {}
     list: List[string] = []
+    # The text of each path that one of them lies in.
+    above: Map[u32, string] = {}
 
 impl Paths:
     fn of(&mut self, def: u32) -> u32:
         next := u32(self.list.len())
         k := *self.number.get_or_insert(def, next)
         if k == next:
-            self.list.push(self.names.path(def))
+            self.list.push(self.text(def))
         k
+
+    # The path of `def`: those of one module or type begin alike.
+    fn text(&mut self, def: u32) -> string:
+        paths := &self.names.paths
+        up := paths.parent(def)
+        if up == NONE:
+            return paths.display(def)
+        above := match self.above.get(&up):
+            .Some(text) => *text
+            .None =>
+                text := paths.display(up)
+                self.above[up] = text
+                text
+        paths.display_in(def, above)
 
     fn all(&mut self, defs: &List[u32]) -> List[u32]:
         [for d in defs => self.of(*d)]

@@ -2212,6 +2212,17 @@ pub fn see_from(m: *Module, at: u32) -> void:
         m.carried.forget()
         m.projected.forget()
 
+# Room in `b` for the instructions that a function of `nodes` syntax nodes
+# makes: about one for two nodes.
+fn make_room(b: &mut Body, nodes: usize) -> void:
+    n := nodes / 2 + 8
+    b.tags = List::with_capacity(n)
+    b.a = List::with_capacity(n)
+    b.b = List::with_capacity(n)
+    b.ty = List::with_capacity(n)
+    b.syn = List::with_capacity(n)
+    b.extra = List::with_capacity(2 * n)
+
 pub fn fn_body(
     m: *Module,
     at: (u32, usize),
@@ -2254,6 +2265,7 @@ pub fn fn_body(
         suspends: [sig.suspends],
         in_template: is_template(m, outer.def),
     }
+    make_room(&mut ck.b.body, src.end(node) - node)
     scope_generics(&mut ck, outer, outer_generics, def, &sig.generics)
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
     ck.rows.push(Frame { kind: base, row: sig.row })
@@ -4504,6 +4516,8 @@ impl Ck:
     ) -> Result[List[u32], Declined]:
         # Nothing names the parameter of an `impl Trait`
         # (`types.impl-parameter.explicit`).
+        if gs.is_empty() && all.is_empty():
+            return .Ok([])
         named := gs.iter().filter(fn(g): !g.anonymous).count()
         if all.len() > named:
             # `fn.generic.explicit.too-long-count`
@@ -6687,8 +6701,13 @@ impl Ck:
                 (sig, attrs.call.intrinsic)
             .Method(_, sig, _, call) => (sig, call.intrinsic)
             _ => return .Err("ruled out: call of another item (checked before)")
-        accessor := intrinsic.map(fn(k): self.names.text(k))
-            .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
+        let accessor: string? = .None
+        match intrinsic:
+            .Some(k) =>
+                key := self.names.text(k)
+                if key == "caller_location" || key == "caller_args":
+                    accessor = .Some(key)
+            .None => pass
         # A member's handle relates the type of the fact it reads to its own
         # (`annot.handle.fact.typed`).
         reads_fact := (
@@ -6756,14 +6775,9 @@ impl Ck:
             handle_fact(self, c.owner_args[1], &c.written, n)?
         else:
             self.fresh_vars(&sig.generics, c.def, &c.written)?
-        unsolvable(
-            self,
-            &sig.generics,
-            [for (_, t) in &sig.params => t],
-            &Slots { owner: c.def, written: c.written.len() },
-            &vars,
-            n,
-        )
+        if sig.generics.any(fn(g): g.const_type.is_some()):
+            at := Slots { owner: c.def, written: c.written.len() }
+            unsolvable(self, &sig.generics, [for (_, t) in &sig.params => t], &at, &vars, n)
         own := self.owed.len()
         # The bounds on the parameters of the method's owner (`trait.where.call`).
         for (t, bound) in &sig.wheres:

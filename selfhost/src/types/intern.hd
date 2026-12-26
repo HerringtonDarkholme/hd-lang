@@ -204,22 +204,26 @@ impl Paths:
             chain.push(p)
             p = self.parent[usize(p)]
         let mut out: List[string] = []
-        let prev: u8 = KINDS
         let k = chain.len()
         while k > 0:
             k -= 1
-            q := chain[k]
-            kind := self.kind[usize(q)]
-            if prev != KINDS:
-                if prev == PACKAGE:
-                    out.push("/")
-                else if prev == MODULE && (kind == ITEM || kind == IMPL || kind == HIDDEN):
-                    out.push("/")
-                else:
-                    out.push(".")
-            out.push(self.segment(q))
-            prev = kind
+            out.push(self.joint(chain[k]))
+            out.push(self.segment(chain[k]))
         out.join("")
+
+    ## [`Paths.display`] of `id`, where `above` is that of its parent.
+    pub fn display_in(&self, id: u32, above: string) -> string:
+        "$above${self.joint(id)}${self.segment(id)}"
+
+    # What is written between path `id` and its parent.
+    fn joint(&self, id: u32) -> string:
+        above := self.parent[usize(id)]
+        if above == NONE:
+            return ""
+        from := self.kind[usize(above)]
+        kind := self.kind[usize(id)]
+        item := kind == ITEM || kind == IMPL || kind == HIDDEN
+        if from == PACKAGE || (from == MODULE && item): "/" else: "."
 
 ## The stable hash of the path `seg` of kind `kind` under the path whose
 ## hash is `parent` (zero for a root), as `PathTable::child_hash` gives it:
