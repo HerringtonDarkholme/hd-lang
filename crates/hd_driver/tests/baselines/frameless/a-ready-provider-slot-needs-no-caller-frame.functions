@@ -14,6 +14,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 app/main/impl Read for Other.read#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/head#0
@@ -97,6 +98,7 @@ app/main/impl Read for Other.read#0
 std/rt.checked/known_payload#0
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0

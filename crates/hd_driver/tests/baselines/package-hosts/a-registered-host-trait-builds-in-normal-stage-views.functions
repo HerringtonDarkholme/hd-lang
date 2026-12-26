@@ -5,6 +5,7 @@ std/rt.entry/host_provider#0 [app.main.Input]
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/full#0
+std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/head#0
@@ -49,6 +50,7 @@ app/main/main#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0

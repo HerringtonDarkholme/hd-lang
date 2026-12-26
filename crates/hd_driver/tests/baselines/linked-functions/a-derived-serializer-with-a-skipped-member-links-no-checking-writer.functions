@@ -19,6 +19,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].pop_fram
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/text/replace_text#0

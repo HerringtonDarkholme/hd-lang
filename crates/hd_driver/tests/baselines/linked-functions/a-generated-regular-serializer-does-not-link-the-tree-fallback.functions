@@ -23,6 +23,7 @@ std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/Row.structure handle 0 1#1
 app/main/Row.structure handle 0#1
