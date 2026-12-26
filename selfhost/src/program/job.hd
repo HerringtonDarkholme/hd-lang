@@ -4,7 +4,7 @@
 ##
 ## Cost: the body's passes, one read and one write of its wire form, and the
 ## questions no earlier job of the instance asked (`pkg.program.build`).
-use std.collections.Set
+use std.collections.{Map, Set}
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
@@ -20,6 +20,7 @@ use pkg.mono.collect.{Stopped, collect}
 use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
+use pkg.mono.program.Collected
 use pkg.mono.stable.ZERO
 use pkg.mono.starts.{Plan, read_plan}
 use pkg.mono.told.tell
@@ -46,7 +47,7 @@ use pkg.program.calls.item_of
 use pkg.program.context_keys.context_keys
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling, owned_job}
-use pkg.program.sites.{kept_args, open_owned}
+use pkg.program.sites.kept_args
 use pkg.program.sound.{fault, open_type}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
@@ -115,6 +116,8 @@ let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
 let VALUE_SIZE: u8 = 6
+let NO_ENTRY: u8 = 7
+
 let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
@@ -568,27 +571,24 @@ impl Stage:
 
     # Every instance a program reaches (`pkg.mono.collect`), then what its
     # link reads of the whole (`pkg.mono.whole`). The job is
-    # tables, the entry's row or `NONE`, the rows of the inits, the further
-    # roots, each an item's row and its arguments', two bytes: whether
-    # each init is a root of the host boundary, and whether later inputs
-    # extend the program; the row of the item whose polls a test holds, or
-    # `NONE`; whether the link asks which types the program writes; and for a
-    # test program that may be split, a byte 1 and what that reads
-    # (`pkg.mono.chunks`). The result is what `pkg.mono.told` writes and, for
+    # tables, the plan (`pkg.mono.starts.read_plan`), and whether the link asks
+    # which types the program writes. The result is what `pkg.mono.told` writes and, for
     # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some((given, held, closed)) = self.plan(r) else:
+        let .Some((plan, closed)) = self.plan(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
-        let mut plan = given
-        let (first, calls) = env.runtime()
-        plan.link_runtime(build.paths, env, first, &calls)
-        started := match plan.start(build.pool, env):
+        held := plan.held.map_or(NONE, fn(h): h._0)
+        begun := plan.begin(build.pool, build.paths, env, env.runtime())
+        missing := build.take_declined()
+        if !missing.is_empty():
+            return flagged(DECLINED, missing)
+        started := match begun:
             .Ok(started) => started
             .Err(stop) =>
                 let mut out = writer()
@@ -607,9 +607,8 @@ impl Stage:
                 shapes := box(Shaping { build: build.clone() })
                 let mut settled = all
                 find_missing(&mut settled, shapes)
-                # The driver adds what the whole program's pass decides.
+                self.decide_lending(&mut settled)
                 lending := self.build.clone()
-                settled.decide_lending(fn(def: u32, args: u32) -> u64: lending.lends(def, args))
                 settled.find_loans(
                     fn(def: u32, args: u32) -> bool: lending.loan(def, args).is_some()
                 )
@@ -675,6 +674,34 @@ impl Stage:
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
 
+    # Decides what each instance of `out` receives lent: what its declaration
+    # says, and in a build with summaries what its own does. Every body that
+    # a call runs is owned, so its summary is what its callers' passes read.
+    # Cost: one question for all of them.
+    fn decide_lending(&self, out: &mut Collected) -> void:
+        build := self.build.clone()
+        let mut lends: Map[(u32, u32), u64] = {}
+        if build.whole:
+            out.decide_lending(fn(item: u32, args: u32) -> u64:
+                lends[(item, args)] = 0
+                0
+            )
+        if !lends.is_empty():
+            let mut tables = build.tables()
+            let mut words: List[u32] = List::with_capacity(2 * lends.len())
+            for ((item, args), _) in &lends:
+                words.push(tables.def(&*build.paths, item))
+                words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
+            let (mut r, _) = build.ask("c_lent", &tables, &words)
+            for (_, mask) in &mut lends:
+                *mask = r.u64()
+            if !r.ok():
+                build.decline("what an instance receives lent")
+        out.decide_lending(
+            fn(item: u32, args: u32) -> u64:
+                lends.get(&(item, args)).copied().unwrap_or(0) | build.lends(item, args)
+        )
+
     # The program as collection reads it.
     fn program(&self) -> Asked?:
         asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
@@ -696,15 +723,14 @@ impl Stage:
         out.append(made)
         out.bytes
 
-    # A collection's plan, whose calls a runtime test holds, and whether no
-    # later input of a session extends an optimized program.
-    fn plan(&self, r: &mut Reader) -> (Plan, u32, bool)?:
+    # A collection's plan, and whether no later input of a session extends an
+    # optimized program.
+    fn plan(&self, r: &mut Reader) -> (Plan, bool)?:
         t := self.build.read(r)?
         let mut paths = self.build.paths
         plan := read_plan(r, &t, &mut *paths)?
-        held := t.def_or_none(r.u32())?
         closed := r.u8() != 0
-        if r.ok(): .Some((plan, held, closed)) else: .None
+        if r.ok(): .Some((plan, closed)) else: .None
 
     # Why collection stopped, a byte, its words, and the instruction it was
     # at: tables, its item's row or `NONE`, whether its node is a derive
@@ -729,6 +755,7 @@ impl Stage:
             .TooLarge(what) =>
                 out.u8(VALUE_SIZE)
                 out.str(too_large(what))
+            .NoEntry => out.u8(NO_ENTRY)
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
@@ -879,36 +906,21 @@ impl Stage:
         out.bytes.append(&mut rows.bytes)
         out.bytes
 
-    # What the calls of some finished bodies do (`pkg.program.sites`): a byte,
-    # whether it asks what a receiver that stays open takes with a count, in
-    # place of what the calls keep, then the bodies, a count and their wire
-    # forms. The result is tables, then the rows of the trait methods, or each
-    # call, with the argument.
+    # What the calls of a finished body keep (`pkg.program.sites`): the body's
+    # wire form. The result is each call with the argument.
     fn sites(&self, r: &mut Reader) -> List[u8]:
-        open := r.u8() != 0
-        let mut bodies: List[Body] = []
-        for _ in 0..r.count():
-            let .Some(body) = self.build.read_body(r) else:
-                return flagged(FAILED, "a body of the job does not read")
-            bodies.push(body)
+        let .Some(body) = self.build.read_body(r) else:
+            return flagged(FAILED, "a body of the job does not read")
         cx := owning(&self.build, &self.types, Job { summarizes: self.build.whole })
-        found := if open:
-            open_owned(&cx, &bodies)
-        else:
-            [for b in &bodies for at in kept_args(&cx, b) => at]
+        found := kept_args(&cx, &body)
         unknown := self.build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
-        paths := &*self.build.paths
-        let mut tables = self.build.tables()
-        rows := [for (at, _) in &found => if open: tables.def(paths, at) else: at]
         let mut out = writer()
         out.u8(MADE)
-        let mut told = self.build.told
-        tables.tell(paths, &mut *told, &mut out)
         out.len(found.len())
-        for (k, (_, argument)) in found.iter().enumerate():
-            out.u32(rows[k])
+        for (call, argument) in found:
+            out.u32(call)
             out.u32(argument)
         out.bytes
 

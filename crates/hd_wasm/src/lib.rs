@@ -22,7 +22,7 @@ use module::units;
 pub mod views;
 pub mod work;
 
-use hd_base::{DefId, Hash128, HashSet, InstId, Span, StageResult};
+use hd_base::{DefId, Hash128, InstId, Span, StageResult};
 use hd_mono::Collected;
 use hd_opt::steps::Gates;
 use hd_tir::{Body, SourceAt};
@@ -143,11 +143,6 @@ pub struct Input<'a> {
     /// The known `std.core.Result` declaration, whose package host values
     /// cross as a result (`hd_host_abi::schema::Value::Result`).
     pub result: DefId,
-    /// What only the host calls: `main`, or the test cases.
-    pub roots: HashSet<DefId>,
-    /// The function whose polls a scenario holds, and whether a held poll
-    /// flags the frame active.
-    pub held: Option<(DefId, bool)>,
     /// Whether a host runs it: not a fixture, whose definitions are only kept.
     pub runs: bool,
     /// Whether it is a REPL session's inputs, which later ones extend.

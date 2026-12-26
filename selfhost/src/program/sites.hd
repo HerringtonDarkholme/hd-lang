@@ -1,6 +1,6 @@
 ## What the calls of a finished body do with the counts of their arguments
 ## and with memory, for what reads the body after its ownership passes:
-## emission, the whole program's lends, and the `own` view. The same policy
+## emission and the `own` view. The same policy
 ## answers as answered the passes (`pkg.program.owning`).
 ##
 ## Cost: each function is one pass over the body's rows, and a lookup for each
@@ -76,24 +76,6 @@ pub fn kept_args(cx: &Owning, b: &Body) -> List[(u32, u32)]:
                 out.push((word(i), args[k]))
     out
 
-## Each trait method and argument that `bodies` pass with a count at a
-## receiver that stays open, once each: no impl is chosen for it.
-pub fn open_owned(cx: &Owning, bodies: &List[Body]) -> List[(u32, u32)]:
-    let mut seen: Set[(u32, u32)] = Set::new()
-    let mut out: List[(u32, u32)] = []
-    for b in bodies:
-        for (i, callee) in calls(b):
-            let .TraitMethod(_, method, _, _, _, _) = &callee else:
-                continue
-            if !cx.leaves_open(&callee):
-                continue
-            n := b.call_args(i).len()
-            for k in 0..n:
-                at := (method, word(k))
-                if cx.passes(&callee, k, n) == .Owned && seen.insert(at):
-                    out.push(at)
-    out
-
 # The calls of `b` that run their callee at once.
 fn calls(b: &Body) -> List[(usize, Callee)]:
     let mut out: List[(usize, Callee)] = []
@@ -148,5 +130,4 @@ tests:
             [(applied, moved), (applied, texts[0])],
         )
         assert(!kept_args(&cx, &body).iter().any(fn(at): is_const(at._1)))
-        assert_equal(open_owned(&cx, &[body.clone(), body.clone()]), [(f, 0), (f, 1)])
         assert_equal(build.take_declined(), "")

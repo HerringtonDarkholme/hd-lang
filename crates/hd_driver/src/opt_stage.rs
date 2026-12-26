@@ -53,10 +53,6 @@ pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
-/// What a [`SITES`] job asks of the calls: which arguments they keep, or what
-/// a receiver that stays open takes with a count.
-const KEEPS: u8 = 0;
-const OPEN: u8 = 1;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
@@ -267,46 +263,18 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What the calls of finished `bodies` do with their arguments
-    /// (`pkg.program.sites`), each a word and an argument.
-    fn call_args(
-        &self,
-        ask: u8,
-        bodies: &[&Body],
-        what: impl Fn(&Tables, u32) -> Option<u32>,
-    ) -> StageResult<Vec<(u32, u32)>> {
-        if bodies.is_empty() {
-            return Ok(Vec::new());
-        }
+    /// Each argument a call of finished `body` may keep past it, as (call,
+    /// argument value): stored, captured or returned by the callee
+    /// (`pkg.program.sites`). Any of a function value's call, whose callee is
+    /// unknown. A constant argument is no value.
+    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
         let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            w.u8(ask);
-            w.len_of(bodies);
-            (bodies.iter()).try_for_each(|body| self.tell_body(body, w))
+            self.tell_body(body, w)
         };
-        self.told_job("the calls of a body", write, |r, told| {
-            let t = self.read_told(r, told)?;
-            (0..r.count())
-                .map(|_| Some((what(&t, r.u32())?, r.u32())))
-                .collect()
+        self.plain_job("the calls of a body", write, |r| {
+            Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
         })
-    }
-
-    /// Each argument a call of `body` may keep past it, as (call, argument
-    /// value): stored, captured or returned by the callee. Any of a function
-    /// value's call, whose callee is unknown. A constant argument is no
-    /// value.
-    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
-        self.call_args(KEEPS, &[body], |_, call| Some(call))
-    }
-
-    /// Each trait method and argument that generated `bodies` pass with a
-    /// count at a receiver that stays open.
-    pub(super) fn open_owned(&self, bodies: &[&Body]) -> StageResult<Vec<(DefId, u32)>> {
-        let found = self.call_args(OPEN, bodies, |t, method| Some(t.def(method)?.raw()))?;
-        Ok((found.into_iter())
-            .map(|(method, k)| (DefId::from_raw(method), k))
-            .collect())
     }
 
     /// The runtime's functions that a program of this build holds, each with

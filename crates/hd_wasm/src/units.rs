@@ -35,7 +35,7 @@ pub(crate) struct Keys<'i, 'a> {
     contents: Vec<OnceLock<Option<Hash128>>>,
     /// Of each call target, by row, what a caller's code reads of it that
     /// the instance's digest does not hold, made on first use: the
-    /// declarations it names, and what it receives lent.
+    /// declarations it names.
     targets: Vec<OnceLock<Option<Hash128>>>,
     /// Each instance's body, by number: the instances of one item's
     /// sub-bodies share their body, which is hashed once
@@ -115,8 +115,7 @@ impl<'i, 'a> Keys<'i, 'a> {
     }
 
     /// Instance `id`'s content: the body emission reads, without its node
-    /// indices; what it receives lent; whether it is an entry root or the
-    /// held item; what collection found of it ([`hd_mono::Unit::digest`]);
+    /// indices; what collection found of it ([`hd_mono::Unit::digest`]);
     /// and the program's declarations its emission can read
     /// ([`UnitStore::decls`]): those its body, its type arguments, its loans
     /// and its call targets name, each by its fingerprint, as rustc keys a
@@ -130,7 +129,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             let t = &input.collected.table;
             let unit = &input.collected.units[id.idx()];
             let item = t.item[id.idx()];
-            let mut h = StableHasher::new("emit-unit-content-v5");
+            let mut h = StableHasher::new("emit-unit-content-v6");
             let (body, names) = match t.sub[id.idx()] {
                 // It has no body but where collection built its call: its
                 // code is one call of its target, which the digest below
@@ -142,12 +141,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             };
             h.hash(body);
             h.hash(unit.digest);
-            h.u64(t.lent(id));
-            h.u8(u8::from(self.input.roots.contains(&item)));
-            h.str(&format!(
-                "{:?}",
-                input.held.filter(|&(held, _)| held == item)
-            ));
             let mut defs = names.to_vec();
             defs.push(item);
             let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
@@ -163,8 +156,7 @@ impl<'i, 'a> Keys<'i, 'a> {
 
     /// What a caller's code reads of call target `row` beside what the
     /// instance's digest holds: its item's declaration, those of its
-    /// arguments, result and receiver, whose layouts it reads, and what the
-    /// callee receives lent.
+    /// arguments, result and receiver, whose layouts it reads.
     fn target(&self, row: u32) -> Option<Hash128> {
         *self.targets[row as usize].get_or_init(|| {
             let to = &self.input.collected.targets[row as usize];
@@ -172,7 +164,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             tys.push(to.ret);
             tys.extend(to.self_ty);
             let mut h = StableHasher::new("emit-unit-target");
-            h.u64(to.lends);
             h.hash(self.store.decls(&[to.item], &tys));
             Some(h.finish())
         })

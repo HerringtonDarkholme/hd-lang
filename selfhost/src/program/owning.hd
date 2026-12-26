@@ -289,12 +289,6 @@ impl Owning:
         node := self.kept.calls.of(c).node?
         if self.build.item(node._0).intrinsic.is_some(): .None else: .Some(node)
 
-    ## Whether a call of `c` names no code: its receiver's type stays open.
-    pub fn leaves_open(&self, c: &Callee) -> bool:
-        match &self.kept.calls.of(c).chosen:
-            .TraitMethod(_, _, _, _, choice, _) => choice == CHOICE_BOUND
-            _ => false
-
     fn summed(&self, c: &Callee) -> *Summed:
         match self.node(c):
             .Some(node) => self.summary(node)

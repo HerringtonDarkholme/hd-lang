@@ -33,7 +33,6 @@ use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod made;
 pub(super) mod names;
-mod program;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod reuse;
@@ -545,35 +544,12 @@ impl Env<'_> {
         .then_some(param)
     }
 
-    /// What the whole-program pass (`Env::own_program`) decided that `node`
-    /// receives lent beside what its declaration lends
-    /// (`pkg.program.build.Build.lends`), which collection puts on each call
-    /// (`hd_mono::Collected::decide_lending`). The decision only turns a
-    /// lend into an owned pass, never the reverse: every answer read
-    /// before it lends at least what it lends. Those answers are the
-    /// summary's mask ([`Env::summary_masks`]), which is
-    /// final when its component is owned, before any caller's passes, and
-    /// `own_program` only clears bits. A call compiled to lend
-    /// an argument the decision passes owned gives it a count of its own
-    /// at emission. The inliner's answers end the same way:
-    /// a copy it admitted replaces the call, and a call it keeps is such a
-    /// call. The reverse would move a value the callee only borrows. A
-    /// checked build asserts the rule.
-    pub(super) fn program_lent(&self, node: Node) -> u64 {
-        let Some(all) = &self.run.summaries else {
-            return 0;
-        };
-        let program = all.recorded.program_lent(node);
-        if self.run.checked() {
-            let summary = all.recorded.after_collection(node).0.lends;
-            assert!(
-                program & !summary == 0,
-                "{}: lending decided after collection lends {program:#x}, more than \
-                 its summary, read before it: {summary:#x}",
-                self.run.names().path(node.0)
-            );
-        }
-        program
+    /// The parameters that settled instance `node` receives with no count, as
+    /// its summary lends them, beside what its declaration does
+    /// (`pkg.program.job.Stage.decide_lending`): what every caller's passes
+    /// read of it, for collection, whose result no store keeps.
+    pub(super) fn lent(&self, node: Node) -> u64 {
+        (self.run.summaries.as_ref()).map_or(0, |all| all.recorded.after_collection(node).0.lends)
     }
 }
 

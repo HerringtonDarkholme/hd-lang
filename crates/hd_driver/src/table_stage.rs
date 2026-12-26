@@ -12,8 +12,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
-use hd_types::TyList;
-use hd_types::wire::{Tables, Told};
+use hd_types::wire::Told;
 use hd_wasm::ported::{CalleeBody, Program, TableAsks};
 
 use super::Env;
@@ -166,12 +165,6 @@ impl Env<'_> {
                 })?;
             }
             "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
-            "t_lent" => {
-                while !r.at_end() {
-                    let (item, args) = target(r, &t)?;
-                    w.u64(self.program_lent(self.node(item, args)));
-                }
-            }
             _ => return None,
         }
         r.ok().then(|| w.stated())
@@ -196,10 +189,6 @@ impl Env<'_> {
             hd_host_abi::c::encode(std::slice::from_ref(table))
         }));
     }
-}
-
-fn target(r: &mut Reader<'_>, t: &Tables) -> Option<(DefId, TyList)> {
-    Some((t.def(r.u32())?, t.list(r.u32())?))
 }
 
 fn texts(all: &[String], w: &mut Writer) {
