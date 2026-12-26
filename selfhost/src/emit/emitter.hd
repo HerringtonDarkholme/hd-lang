@@ -65,7 +65,6 @@ use pkg.emit.indirect.Homes
 use pkg.emit.op
 use pkg.emit.request.{
     Adapts,
-    BodyCalls,
     CHECKED,
     COINDUCTIVE,
     CallKind,
@@ -338,10 +337,14 @@ let LANES: u8 = 3
 pub fn answer(request: List[u8], asker: *mut dyn Asker) -> List[u8]:
     let .Some(link) = read_link(asker, request) else:
         return none("the request does not read")
-    let mut units: List[Stored] = []
+    let mut units: List[Result[Stored, string]] = []
     # A unit's code is several times its stored form, so each is kept stored.
-    let (link, steps) = emit_each(link, fn(unit):
-        units.push(unit.map(fn(made): made.encode()))
+    let (link, steps) = emit_each(link, fn(unit, notes):
+        units.push(
+            match unit:
+                .Ok(made) => .Ok(stored(made, notes))
+                .Err(why) => .Err(why)
+        )
     )
     unknown := match &link.asking:
         .Some(asking) => asking.build.take_declined()
@@ -350,10 +353,18 @@ pub fn answer(request: List[u8], asker: *mut dyn Asker) -> List[u8]:
         return none("no answer for $unknown")
     written(&link, steps, units).unwrap_or(none("a type with no stored form"))
 
-# A unit's stored form and the types it names, or why there is none.
-type Stored = Result[(List[u8], List[u32]), string]
+# A unit's stored form, the types it names, and the notes of what the driver
+# answered of its bodies' calls.
+struct Stored:
+    bytes: List[u8]
+    tys: List[u32]
+    notes: List[u32]
 
-fn written(link: &Link, steps: u64, units: List[Stored]) -> List[u8]?:
+fn stored(unit: Unit, notes: List[u32]) -> Stored:
+    let (bytes, tys) = unit.encode()
+    Stored { bytes, tys, notes }
+
+fn written(link: &Link, steps: u64, units: List[Result[Stored, string]]) -> List[u8]?:
     let (pool, paths) = (link.cx.pool, link.paths)
     let mut t = table_writer()
     let mut named: List[List[u32]] = List::with_capacity(units.len())
@@ -362,10 +373,11 @@ fn written(link: &Link, steps: u64, units: List[Stored]) -> List[u8]?:
         let mut at: List[u32] = []
         match unit:
             .Err(why) => size += 12 + why.len()
-            .Ok((bytes, tys)) =>
-                for ty in tys:
+            .Ok(made) =>
+                for ty in &made.tys:
                     at.push(t.ty(&*pool, &*paths, *ty)?)
-                size += 20 + 4 * at.len() + 16 * link.reads[named.len()].len() + bytes.len()
+                size += 24 + 4 * (at.len() + made.notes.len()) + made.bytes.len()
+                size += 16 * link.reads[named.len()].len()
         named.push(at)
     # The first type to break a limit is why each unit is refused.
     let (refused, message) = match (link.cx.broken, &link.asking):
@@ -387,15 +399,16 @@ fn written(link: &Link, steps: u64, units: List[Stored]) -> List[u8]?:
             .Err(why) =>
                 w.u8(refused)
                 w.str(if refused == REFUSED: why else: message)
-            .Ok((bytes, _)) =>
+            .Ok(made) =>
                 w.u8(UNIT)
                 w.len(named[k].len())
-                for at in &named[k]:
-                    w.u32(*at)
+                w.words(&named[k])
                 w.len(link.reads[k].len())
                 for at in &link.reads[k]:
                     w.hash(link.callees[usize(*at)].key)
-                w.take_blob(bytes)
+                w.len(made.notes.len())
+                w.words(&made.notes)
+                w.take_blob(made.bytes)
         k += 1
     .Some(replace(&mut w.bytes, []))
 
@@ -410,13 +423,17 @@ fn none(why: string) -> List[u8]:
 ## steps it took ([`Em`]).
 pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
     let mut out: List[Result[Unit, string]] = List::with_capacity(link.insts.len())
-    let (link, steps) = emit_each(link, fn(unit): out.push(unit))
+    let (link, steps) = emit_each(link, fn(unit, _notes): out.push(unit))
     (out, link, steps)
 
-## Emits `link`, and gives `take` what [`emit_link`] lists, one at a time. A
-## body is read at its first instance and forgotten after its last one, so the
-## link's bodies are not held together.
-fn emit_each[F < FnMut(Result[Unit, string]) -> void](link: Link, mut take: F) -> (Link, u64):
+## Emits `link`, and gives `take` what [`emit_link`] lists, one at a time, each
+## with the notes of what the driver answered of its bodies' calls. A body is
+## read at its first instance and forgotten after its last one, so the link's
+## bodies are not held together.
+fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
+    link: Link,
+    mut take: F,
+) -> (Link, u64):
     let mut link = link
     insts := replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
@@ -430,7 +447,8 @@ fn emit_each[F < FnMut(Result[Unit, string]) -> void](link: Link, mut take: F) -
     for inst in insts:
         gives := adapts.remove(&k)
         used := bodies_of(&inst, gives.as_ref())
-        take(em.instance(inst, gives))
+        made := em.instance(inst, gives)
+        take(made, em.link.sites.read_by(&used))
         for at in &used:
             if last.get(at).copied() == .Some(k):
                 em.drop_body(*at)
@@ -438,7 +456,7 @@ fn emit_each[F < FnMut(Result[Unit, string]) -> void](link: Link, mut take: F) -
     shims := replace(&mut em.link.shims, [])
     had := replace(&mut em.link.shims_had, .None)
     for unit in shim.units(&mut em, shims, had):
-        take(unit)
+        take(unit, [])
     (em.link, em.steps)
 
 ## The bodies that the code of `inst` is written from.
@@ -959,9 +977,7 @@ impl Em:
 
     # Keeps `b` as body `at` with what it says of itself.
     fn know(&mut self, at: u32, b: *Body) -> void:
-        let none: List[(u32, u32)] = []
-        calls := self.link.body_calls.get_ref(usize(at))
-        f := facts(&*b, calls.map(fn(c): &c.owned).unwrap_or(&none))
+        f := facts(&*b, &self.link.sites.counts(at, &*b).owned)
         self.census_of[at] = box(census(&mut self.link.cx, &*b, &f))
         self.facts_of[at] = box(f)
         self.steps += u64(b.len())
@@ -969,6 +985,7 @@ impl Em:
 
     ## Makes `b` body `at`, one the stage made and the request does not hold.
     pub fn lend_body(&mut self, at: u32, b: Body) -> void:
+        self.link.sites.counts_nothing(at)
         self.know(at, box(b))
 
     ## How many bodies it holds.
@@ -983,6 +1000,7 @@ impl Em:
         _ := self.uses_of.remove(&at)
         _ := self.short_uses.remove(&at)
         _ := self.copy_reasons.remove(&at)
+        self.link.sites.forget(at)
         _ := self.loans_of.remove(&at)
         _ := self.rooted.remove(&at)
         _ := self.counted_bodies.remove(&at)
@@ -1046,9 +1064,9 @@ impl Em:
         self.retyped.clear()
         named := self.link.on(CHECKED) || self.link.on(ORIGINS)
         if named && !self.copy_reasons.contains_key(&self.body_at):
-            let none = BodyCalls { owned: [], kept: [], quiet: [] }
-            calls := self.link.body_calls.get_ref(usize(self.body_at)).unwrap_or(&none)
-            found := copied.reasons(&mut self.link.cx, &*b, calls)
+            counts := self.link.sites.counts(self.body_at, &*b)
+            quiet := self.link.sites.quiet(self.body_at, &*b)
+            found := copied.reasons(&mut self.link.cx, &*b, &*counts, &*quiet)
             self.copy_reasons[self.body_at] = box(found)
         rows := self.facts.rows[usize(self.sub)].clone()
         self.steps += u64(rows.len())

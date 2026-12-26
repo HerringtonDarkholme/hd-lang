@@ -123,11 +123,11 @@ fn gather(src: &Src, scope: &ModuleScope, names: &Names) -> CaptureFixes:
             continue
         let mut params: List[usize] = []
         let mut generics: Set[string] = Set::new()
-        for part in src.children(*decl):
+        for part in src.each(*decl):
             if src.kind(part) == PARAMETER_LIST:
-                params.extend([for p in src.children(part) if src.kind(p) == PARAMETER => p])
+                params.extend([for p in src.each(part) if src.kind(p) == PARAMETER => p])
             else if src.kind(part) == GENERIC_PARAMETER_LIST:
-                for g in src.children(part):
+                for g in src.each(part):
                     match src.name(g):
                         .Some(t) => _ := generics.insert(src.text(t))
                         .None => pass
@@ -196,7 +196,7 @@ fn callee_edits(
         if src.kind(call) != CALL_EXPR:
             return .None
         callee = src.first_child(call)?
-        for c in src.children(path[path.len() - 2]):
+        for c in src.each(path[path.len() - 2]):
             if c == parent:
                 break
             if src.kind(c) == ARGUMENT:
@@ -224,7 +224,7 @@ fn callee_edits(
         kw := src.token_span(src.direct_token(ty, KW_FN)?)
         edits.push(Edit { lo: kw.lo, hi: kw.hi, text: "impl ${name.word}" })
     else:
-        types := [for c in src.children(ty) if (
+        types := [for c in src.each(ty) if (
             is_type(src.kind(c))
             && src.kind(c) != REQUIREMENT_ROW
         ) => c]

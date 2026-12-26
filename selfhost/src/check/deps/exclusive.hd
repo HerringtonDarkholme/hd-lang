@@ -22,8 +22,8 @@ use pkg.check.deps.stab.{Stab, stab}
 use pkg.check.deps.words.{InCall, Row, Words, source_name}
 use pkg.resolve.src.Src
 use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signature, word}
-use pkg.tir.slots.{Operand, slots, taken}
-use pkg.tir.tag.{COERCE, LOOP, MATCH, READ, REF, STORE}
+use pkg.tir.slots.{Operand, OperandTable, slots}
+use pkg.tir.tag.{CLOSURE, COERCE, LOOP, MATCH, READ, REF, STORE}
 use pkg.tir.topo.view
 use pkg.types.few.Seen
 use pkg.types.intern.NONE
@@ -88,14 +88,12 @@ struct Users:
     first: List[u32]
     last: List[u32]
 
-fn users(b: &Body) -> Users:
+fn users(b: &Body, ops: &OperandTable) -> Users:
     let mut out = Users { first: List::filled(b.len(), NONE), last: List::filled(b.len(), NONE) }
-    let mut ops: List[Operand] = []
     for j in 0..b.len():
-        slots(b, j, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
-            if !is_const(op.value) && op.slot.uses_value() && v < j:
+        for k in ops.at(j):
+            v := usize(ops.uses[k].value)
+            if v < j:
                 if out.first[v] == NONE:
                     out.first[v] = word(j)
                 out.last[v] = word(j)
@@ -221,12 +219,12 @@ fn lowest(n: usize) -> usize:
     n ^ (n & (n - 1))
 
 ## The accesses of the solved body that conflict with a reference.
-pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
+pub fn conflicts(g: &Gen, sol: &Solution, ops: &OperandTable, words: &Words) -> List[Row]:
     let mut found: List[(u32, string)] = []
     if g.f.places.loan.all(fn(p): p._0 == NONE):
         return []
     order := Order::unread(g.f.b, g.f.src, g.f.topo)
-    let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
+    let mut x = Exclusive { g, sol, order, users: users(g.f.b, ops) }
     let mut marked = Marked { src: g.f.src }
     x.moved = x.moves()
     x.written = x.writes()
@@ -250,9 +248,10 @@ impl['a] Exclusive['a]:
         self.sets = [for _ in &b.local_ty => []]
         for i in 0..b.len():
             tag := b.tags[i]
-            for l in b.captures(i):
-                if holds[usize(l)]:
-                    self.reads[usize(l)].push(word(i))
+            if tag == CLOSURE:
+                for l in b.captures(i):
+                    if holds[usize(l)]:
+                        self.reads[usize(l)].push(word(i))
             if tag != READ && tag != REF && tag != STORE:
                 continue
             p := view(b, b.a[i])
@@ -440,8 +439,9 @@ impl['a] Exclusive['a]:
             tag := b.tags[i]
             if base[i]:
                 continue
-            for l in b.captures(i):
-                out.push((word(i), (l, 0), word(i), .Use))
+            if tag == CLOSURE:
+                for l in b.captures(i):
+                    out.push((word(i), (l, 0), word(i), .Use))
             if tag != READ && tag != REF && (tag != STORE || self.declares(i)):
                 continue
             place := self.g.f.places.at[i]
@@ -613,17 +613,21 @@ impl['a] Exclusive['a]:
             _ => NONE]
         let mut by_effect: List[Touch]? = .None
         let mut told: Seen[u32] = Seen::new()
+        let mut ops: List[Operand] = []
         for c in 0..b.len():
             if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue
-            args := taken(b, c)
+            slots(b, c, &mut ops)
             let (lends, writes) = (false, false)
-            for v in &args:
-                if g.f.places.loan[usize(*v)]._0 != NONE:
+            for op in &ops:
+                v := usize(op.value)
+                if v < c && g.f.places.loan[v]._0 != NONE:
                     lends = true
-                    writes = writes || is_mut(&g.ls.u.names.pool, b.ty[usize(*v)])
+                    writes = writes || is_mut(&g.ls.u.names.pool, b.ty[v])
             if !lends:
                 continue
+            # Those of `taken`.
+            args := [for op in &ops if usize(op.value) < c => op.value]
             # The loans that the arguments hold, by the binding they are of.
             let mut held: Map[u32, List[(u32, u32)]] = {}
             if writes:

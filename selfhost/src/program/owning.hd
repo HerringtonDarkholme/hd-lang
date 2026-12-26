@@ -34,6 +34,7 @@ use pkg.tir.body.{
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
+use pkg.program.memory.{read_fields, read_known}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
 use pkg.types.wire.Reader
@@ -257,11 +258,6 @@ pub fn owning_member(build: &Build, kept: &OwnTypes, component: &Component, job:
     }
 
 # A byte, then a count and words when it is 1.
-fn words_of(r: &mut Reader) -> List[u32]?:
-    if r.u8() == 0:
-        return .None
-    .Some([for _ in 0..r.count() => r.u32()])
-
 impl Owning:
     # A type's record, shared by every question about it.
     fn ty(&self, t: u32) -> *OwnType:
@@ -347,13 +343,8 @@ impl Owning:
             note := r.u32()
             settled := r.u8() != 0
             let mut out = Summed {}
-            if r.u8() != 0:
-                out.writes = .Some(
-                    Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() },
-                )
-            for _ in 0..r.count():
-                k := r.u32()
-                out.reached.push((k, words_of(&mut r)))
+            out.writes = read_known(&mut r)
+            out.reached = read_fields(&mut r)
             if settled:
                 out.lends = r.u64()
                 out.relies = r.u64()

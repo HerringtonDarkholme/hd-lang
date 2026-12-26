@@ -123,7 +123,7 @@ fn members_of(
 fn field_span(src: &Src, node: usize?, k: usize) -> Span?:
     block := src.child(node?, BLOCK)?
     let field = k
-    for n in src.children(block):
+    for n in src.each(block):
         kind := src.kind(n)
         if kind != DATA_FIELD && kind != EMBEDDED_FIELD:
             continue

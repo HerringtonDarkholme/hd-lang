@@ -5,23 +5,14 @@
 //! Constants: `Ref::konst(i)` names row `i` of the body's own constant
 //! column (`consts`), so a body and its TIR hash need no run-wide table.
 
-use hd_base::SliceSort as _;
-
 use hd_base::{DefId, LocalId, NodeIdx, Range32, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
 #[cfg(any(test, feature = "testing"))]
 mod builder;
-mod nest;
-mod slots;
-mod topo;
 mod view;
 #[cfg(any(test, feature = "testing"))]
 pub use builder::TirBuilder;
-pub(crate) use nest::Nest;
-pub use slots::{Role, operands};
-pub(crate) use slots::{Word, slots};
-pub use topo::Topology;
 pub use view::Root;
 
 pub const NONE: u32 = u32::MAX;
@@ -61,14 +52,8 @@ macro_rules! tags {
         pub enum Tag { $($tag = $code,)* }
 
         impl Tag {
-            pub(crate) const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
             // Explicit codes follow LLVM's Instruction.def: removing an
             // operation does not renumber a live operation's wire encoding.
-            const TABLE_LEN: usize = {
-                let mut end = 0;
-                $(if $code >= end { end = $code + 1; })*
-                end
-            };
             pub(crate) const fn from_u32(code: u32) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$tag),)*
@@ -211,21 +196,12 @@ tags! {
 }
 
 /// The kind word of a `LoanBegin`.
-pub mod loan_word {
-    /// A begin taking the guard of a dependent call result.
-    pub const RESULT: u32 = 4;
-    /// A close handing its active guard to the caller, instead of ending it.
-    pub const TRANSFER: u32 = 8;
-}
+pub mod loan_word {}
 
 /// The operation of an `Intrinsic` whose first operand is a constant that
 /// holds a place word (`I_CELL_FLAG` in `selfhost/src/tir/tag.hd`, which has
 /// the others and says what each does).
 pub(crate) const CELL_FLAG: u32 = 5;
-
-/// The operation of an `Intrinsic` that says whether this instance owns the
-/// parameter local that its constant operand names (`I_PARAM_OWNED`).
-pub(crate) const PARAM_OWNED: u32 = 4;
 
 /// The bit of an `Intrinsic`'s operation word that is no part of the
 /// operation: a proof showed a `StrIndex`'s index in range.
@@ -585,15 +561,6 @@ pub(crate) mod sub_flags {
     /// function's first own type parameter and its type arguments; that
     /// value's code is the body's instance at those arguments.
     pub(crate) const GENERIC: u8 = 1;
-    /// The root result forwards an input loan. Callers that keep its bits
-    /// state their own retain; this body returns no owned count.
-    pub(crate) const BORROWED_RESULT: u8 = 4;
-}
-
-/// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
-/// owned result convention; only ownership planning writes this mode.
-pub(crate) mod return_word {
-    pub(crate) const BORROWED: u32 = 1;
 }
 
 /// How far a body is lowered: as the checker built it, built lowered, or
@@ -892,38 +859,6 @@ pub struct Inlined {
 /// `Body::new` comes with the wire form from one column table
 /// (`wire::columns!`).
 impl Body {
-    /// Whether instruction `i` is a `Coerce` that keeps its operand's
-    /// values as they are (`Weaken`, `Variance`, `RowSubsume`,
-    /// `SuspendFnToCtor`, `Identity`, `ProviderAsRef`): its value is its
-    /// operand's, so it takes the operand's count, or none of a borrow.
-    #[must_use]
-    pub(crate) fn same_value_coercion(&self, i: usize) -> bool {
-        self.tags.get(i) == Some(&Tag::Coerce)
-            && self
-                .extra
-                .get(self.data[i][1] as usize + 1)
-                .is_some_and(|&k| {
-                    [
-                        Coercion::Weaken,
-                        Coercion::Variance,
-                        Coercion::RowSubsume,
-                        Coercion::SuspendFnToCtor,
-                        Coercion::Identity,
-                        Coercion::ProviderAsRef,
-                    ]
-                    .iter()
-                    .any(|c| *c as u32 == k)
-                })
-    }
-
-    /// Whether instruction `i` is an optional injection, a `Coerce` that
-    /// wraps its operand in `.Some`.
-    #[must_use]
-    pub(crate) fn wraps_some(&self, i: usize) -> bool {
-        self.tags.get(i) == Some(&Tag::Coerce)
-            && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::WrapSome as u32))
-    }
-
     /// The explicit arguments of any call form, before its provider footer.
     /// Noncalls and empty argument records have no arguments.
     #[must_use]
@@ -1018,18 +953,6 @@ impl Body {
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// The parameter local whose ownership value `v` is ([`PARAM_OWNED`]), if
-    /// it is one.
-    #[must_use]
-    pub(crate) fn param_owned(&self, v: u32) -> Option<u32> {
-        let i = Ref(v).as_inst()?.0 as usize;
-        if self.tags.get(i) != Some(&Tag::Intrinsic) || self.data[i][0] & !IN_RANGE != PARAM_OWNED {
-            return None;
-        }
-        let k = *self.record(self.data[i][1]).first()? & !Ref::CONST_BIT;
-        u32::try_from(self.consts.get(k as usize)?.1).ok()
-    }
-
     /// The parameter locals explicitly recorded for sub-body `sub`.
     /// Empty ranges do not dereference their offset, including a copied
     /// body's default root range. The range length is authoritative.
@@ -1059,12 +982,6 @@ impl Body {
     #[must_use]
     pub fn is_instantiation(&self, i: usize) -> bool {
         self.tags[i] == Tag::Closure && matches!(self.record(self.data[i][1]).len(), 4 | 5)
-    }
-
-    /// Each instruction's sub-body ([`Topology::sub`]).
-    #[must_use]
-    pub fn inst_subs(&self) -> Vec<u32> {
-        Topology::new(self).sub
     }
 
     /// A `CellFlag` instruction's constant row and the place word it
@@ -1157,101 +1074,6 @@ impl Body {
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty()
     }
-}
-
-/// What a type word in a record holds ([`record_type_words`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TypeWord {
-    Ty,
-    List,
-}
-
-/// Calls `f` with each `extra` position that holds a type or a type list,
-/// each once: the records [`map_body_types`] maps (callees, `ItemRef`,
-/// `DefaultCall`, instantiated closures, `ProviderGet`, `With` and
-/// `ContextNew`, `RowAdapt` evidence, provider keys and global place
-/// roots). One pass over the instructions, plus a sort of the provider
-/// keys and place roots that instructions may share.
-pub fn record_type_words(b: &Body, f: &mut dyn FnMut(usize, TypeWord)) {
-    for i in 0..b.tags.len() {
-        inst_record_type_words(b, i, f);
-    }
-    let mut keys = Vec::new();
-    for i in 0..b.len() {
-        if let Providers::Pairs(r) = b.call_providers(i) {
-            keys.extend((0..r.len).step_by(2).map(|k| (r.start + k) as usize));
-        }
-    }
-    keys.sort_stable();
-    keys.dedup();
-    for at in keys {
-        f(at, TypeWord::Ty);
-    }
-    // A global root's type; instructions may share a place record, which
-    // is visited once.
-    for at in global_place_types(b) {
-        f(at, TypeWord::Ty);
-    }
-}
-
-/// The type words of instruction `i`'s own records ([`record_type_words`]),
-/// without its call's provider keys or a global place root's type.
-pub(crate) fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeWord)) {
-    let [a, w] = b.data[i];
-    match b.tags[i] {
-        Tag::Call | Tag::Await => {
-            // `[0, def, targs]` or `[1, trait, method, self_ty, targs,
-            // kind, value]` (`Callee::words`).
-            let at = a as usize + 1;
-            match b.extra.get(at).copied() {
-                Some(0) => f(at + 2, TypeWord::List),
-                Some(1) => {
-                    f(at + 3, TypeWord::Ty);
-                    f(at + 4, TypeWord::List);
-                }
-                _ => {}
-            }
-        }
-        Tag::Coerce if b.row_adaptation(i).is_some() => f(w as usize + 2, TypeWord::List),
-        Tag::ProviderGet => f(a as usize + 1, TypeWord::Ty),
-        Tag::With | Tag::ContextNew => {
-            let len = b.extra[a as usize] as usize;
-            for k in 0..len / 2 {
-                f(a as usize + 1 + 2 * k, TypeWord::Ty);
-            }
-        }
-        Tag::ItemRef => f(w as usize + 1, TypeWord::List),
-
-        Tag::DefaultCall => f(a as usize + 2, TypeWord::List),
-        Tag::Closure if b.is_instantiation(i) => {
-            f(w as usize + 4, TypeWord::List);
-            if b.record(w).len() == 5 {
-                f(w as usize + 5, TypeWord::List);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The `extra` positions of the type words of global place roots, each
-/// once, though instructions share a record ([`place`]).
-#[must_use]
-pub(crate) fn global_place_types(b: &Body) -> Vec<usize> {
-    let mut out: Vec<usize> = (0..b.len())
-        .flat_map(|i| {
-            let (oa, ob) = b.tags[i].operands();
-            [(b.data[i][0], oa), (b.data[i][1], ob)]
-        })
-        .filter(|&(word, op)| {
-            op == Op::Place
-                && word & place::BARE_LOCAL == 0
-                && b.extra.get(word as usize + 1) == Some(&place::ROOT_GLOBAL)
-        })
-        .map(|(word, _)| word as usize + 3)
-        .collect();
-    out.sort_stable();
-    out.dedup();
-    out
 }
 
 /// An instruction number or column length as the `u32` the columns hold.

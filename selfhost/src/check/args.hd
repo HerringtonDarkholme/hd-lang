@@ -285,10 +285,46 @@ pub fn arguments(
     base := ck.scopes.len()
     out := given_values(ck, c, f, recv, args, n)
     # The names that the arguments after a closure that waited bound.
+    if ck.scopes.len() == base:
+        return out
     for names in ck.scopes.split_off(base):
         for (name, l) in names.into_entries():
             ck.scopes[base - 1].set(name, l)
     out
+
+# Whether each argument is written for the parameter in its place, and none
+# waits for another: a call of no vararg, whose trait is chosen, with a value
+# a parameter and no closure. Most calls are.
+fn in_order(ck: &Ck, c: &Member, f: &Formals, recv: u32?, args: &List[usize]) -> bool:
+    given := args.len() + (if recv.is_some(): 1usize else: 0usize)
+    if f.sig.variadic || given != f.types.len() || given != f.sig.params.len():
+        return false
+    if c.through.is_some() && !c.owner_args.is_empty():
+        return false
+    for e in args:
+        kind := ck.src.kind(*e)
+        if kind == NAMED_ARGUMENT || kind == SPREAD_EXPR || is_literal_fn(ck, *e):
+            return false
+    true
+
+# [`arguments`] of a call that [`in_order`] tells.
+fn in_order_values(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    recv: u32?,
+    args: &List[usize],
+) -> Result[(List[u32], bool), Declined]:
+    let mut values: List[u32] = List::with_capacity(f.types.len())
+    let mut met: Map[u32, u32] = {}
+    let spoils = false
+    for v in recv:
+        values.push(v)
+    for e in args:
+        let (v, bad) = argument(ck, c, f, &mut met, values.len(), *e, .None)?
+        values.push(v)
+        spoils = spoils || bad
+    .Ok((values, spoils))
 
 # As `arguments`. The names bound after each closure that waits are left in a
 # scope of their own, since the closure does not see them
@@ -301,6 +337,8 @@ fn given_values(
     args: &List[usize],
     n: usize,
 ) -> Result[(List[u32], bool), Declined]:
+    if in_order(ck, c, f, recv, args):
+        return in_order_values(ck, c, f, recv, args)
     # A given value of the type `()` is `NONE`, so a parameter left out is
     # `.None`.
     let mut slots: List[u32?] = List::filled(f.types.len(), .None)
@@ -578,7 +616,7 @@ fn later(
 pub fn held_by(ck: &Ck, e: usize) -> List[usize]:
     let .Some(list) = ck.src.child(ck.unwrapped(e), ARGUMENT_LIST) else:
         return []
-    given_args(ck.src, &ck.src.children(list)).unwrap_or([])
+    given_args(ck.src, list).unwrap_or([])
 
 ## The token that names the variant that the value `e` is or builds, when what
 ## is expected there says of which enum (`expr.name.contextual`).

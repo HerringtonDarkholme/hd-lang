@@ -781,13 +781,13 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
     }
 }
 
-/// A link asks the program about a body's calls only when it emits one of
-/// its units (#3342): an edit of `note` asks about as many bodies at 8
-/// functions as at 32, and a cold build asks about one for each function
-/// at least, all in as many jobs of the stage. The builds trust their cache hits: a verifying build emits
-/// each reused unit again.
+/// A link sends the emitter only the bodies of the units it emits, and the
+/// emitter asks the program about the calls of no other (#3342): an edit of
+/// `note` sends as many bodies at 8 functions as at 32, and a cold build one
+/// for each function at least. The builds trust their cache hits: a verifying
+/// build emits each reused unit again.
 #[test]
-fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
+fn a_warm_link_sends_the_bodies_of_the_units_it_emits_only() {
     let trusting = |store: &dyn CacheStore, files: &[(String, String)]| {
         let mut src = MemorySources::default();
         for (path, text) in files {
@@ -803,26 +803,22 @@ fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
         };
         build_packages(&host, "own", &packages, &goal)
     };
-    let (mut warm_asked, mut jobs) = (Vec::new(), Vec::new());
+    let mut warm_sent = Vec::new();
     for n in [8, 32] {
         let store = hd_testkit::warm_std_store();
         let base = program(n, "\"a\"", "x + 1");
-        let ((cold, asked), cold_jobs) = hd_driver::work::count_site_jobs(|| {
-            hd_wasm::work::count_body_calls(|| trusting(&store, &base))
-        });
-        jobs.push(cold_jobs);
-        assert!(asked >= n as u64, "n = {n}: {asked} bodies cold");
+        let (cold, sent) = hd_wasm::work::count_link_bodies(|| trusting(&store, &base));
+        assert!(sent >= n as u64, "n = {n}: {sent} bodies cold");
         assert!(cold.wasm.is_some(), "{}", cold.render());
         let noted = program(n, "\"b\"", "x + 1");
-        let (warm, asked) = hd_wasm::work::count_body_calls(|| trusting(&store, &noted));
+        let (warm, sent) = hd_wasm::work::count_link_bodies(|| trusting(&store, &noted));
         assert_eq!(warm.counters.units_emitted.len(), 2, "n = {n}");
         assert_eq!(
             warm.wasm,
             build(&hd_testkit::warm_std_store(), &noted).wasm,
             "n = {n}"
         );
-        warm_asked.push(asked);
+        warm_sent.push(sent);
     }
-    assert_eq!(warm_asked[0], warm_asked[1], "bodies at 8 and 32 functions");
-    assert_eq!(jobs[0], jobs[1], "a link asks about its bodies together");
+    assert_eq!(warm_sent[0], warm_sent[1], "bodies at 8 and 32 functions");
 }

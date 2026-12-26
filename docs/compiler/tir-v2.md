@@ -506,14 +506,14 @@ and the instances of either.
 
 Dev and release run the passes from one driver, `Run::owned_bottom_up`:
 the first time collection asks for a body, the walk owns it and what it
-calls. Release records each body's summary for its callers, so it inlines
-every body the walk reaches first, and one stage job (`pkg.program.walk`)
-gives what each writes and the order to own them in: callees' strongly
-connected components first, one level of components at a time on the
-build's threads. Dev records none, so its bodies are owned in any order,
-and it takes each node
-the walk meets from the store when it is current, without inlining it,
-owning it or walking its callees.
+calls. One stage job (`pkg.program.walk`) runs the walk: it asks for the
+bodies of each round, which the driver makes on the build's threads, and
+says which to own at once. Release records each body's summary for its
+callers, so the walk makes every body it reaches first, works out what each
+writes, and owns callees' strongly connected components first, one level of
+components at a time. Dev records none, so its bodies are owned in one
+round, and it takes each body it meets from the store when it is current,
+without inlining it, owning it or walking its callees.
 
 - **Why after decoding, not in `ModuleFinish`.** At decode the program's
   layout facts are at hand (whether a type has counted leaves), and the passes run only on the bodies a program reaches, a small share

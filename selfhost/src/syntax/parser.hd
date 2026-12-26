@@ -769,6 +769,10 @@ struct BinaryFrame:
 let FRAME_PREFIX: u8 = 0
 let FRAME_DEREF: u8 = 1
 let FRAME_POWER_TAIL: u8 = 2
+
+# Whether `kind` is a prefix operator other than `*`.
+fn is_prefix(kind: u8) -> bool:
+    kind == PLUS || kind == MINUS || kind == BANG || kind == TILDE || kind == AMP
 let FRAME_POWER: u8 = 3
 
 struct UnaryFrame:
@@ -4312,6 +4316,14 @@ impl Parser:
     fn unary(&mut self) -> Done:
         outer := self.links
         self.links = 0
+        # Most operands have neither, and need no frame.
+        let first: Done? = .None
+        if !self.at(STAR) && !is_prefix(self.current()):
+            done := self.chain_operand(0)
+            if !self.at(STAR_STAR):
+                self.links = if outer > self.links: outer else: self.links
+                return done
+            first = .Some(done)
         let mut frames: List[UnaryFrame] = []
         # The operator frames on `frames`: links above the next operand.
         let above: u32 = 0
@@ -4319,6 +4331,15 @@ impl Parser:
             let tail = true
             let done = Done { start: 0, kind: ERROR_NODE }
             while true:
+                match first:
+                    .Some(operand) =>
+                        first = .None
+                        frames.push(
+                            UnaryFrame { tag: FRAME_POWER_TAIL, marker: 0, kind: 0, left: 0 },
+                        )
+                        done = operand
+                        break
+                    .None => pass
                 deref := self.at(STAR)
                 if deref && self.nth(1) == KW_MUT:
                     error := self.errors.len()
@@ -4332,15 +4353,7 @@ impl Parser:
                         "construct the writable reference",
                         [Edit { lo, hi, text: "&" }],
                     )
-                kind := self.current()
-                prefix := (
-                    kind == PLUS
-                    || kind == MINUS
-                    || kind == BANG
-                    || kind == TILDE
-                    || kind == AMP
-                )
-                if !deref && !prefix:
+                if !deref && !is_prefix(self.current()):
                     if tail:
                         frames.push(
                             UnaryFrame { tag: FRAME_POWER_TAIL, marker: 0, kind: 0, left: 0 },
