@@ -19,6 +19,7 @@ use pkg.syntax.token.L_BRACE
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.{BREAK, IF, SWITCH_TAG}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, POISON, USIZE, VOID}
 use pkg.types.unify.GENERAL
@@ -269,7 +270,7 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
     let .Some(last) = element else:
         return .Err("ruled out: form of a comprehension (the parser builds no other)")
     built := prepared(ck, n, map, want)?
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     if !map && clauses.len() == 1 && ck.src.kind(clauses[0]) == COMPREHENSION_FOR:
         kids := ck.parts(clauses[0])
         inner := built.clone()

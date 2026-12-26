@@ -25,6 +25,7 @@ use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signa
 use pkg.tir.slots.{Operand, slots, taken}
 use pkg.tir.tag.{COERCE, LOOP, MATCH, READ, REF, STORE}
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -513,7 +514,7 @@ impl['a] Exclusive['a]:
     # The loops and `match`es around the instructions `at`, each once.
     fn containers(&self, at: &List[u32]) -> List[u32]:
         b := self.g.f.b
-        let mut met: Set[u32] = Set::new()
+        let mut met: Seen[u32] = Seen::new()
         let mut out: List[u32] = []
         for i in at:
             let c = *i
@@ -536,7 +537,7 @@ impl['a] Exclusive['a]:
                 receivers[call] = arg
         let mut by_comp: Map[u32, *List[u32]] = {}
         let mut tables: Tables? = .None
-        let mut told: Set[u32] = Set::new()
+        let mut told: Seen[u32] = Seen::new()
         for c in 0..b.len():
             if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue

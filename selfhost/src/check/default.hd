@@ -156,7 +156,7 @@ fn default_body(
             # The parameter itself and the later ones are named, but not
             # visible (`fn.default.later-parameter`).
             l := ck.b.local(t, name, if i < k: L_PARAM else: L_NOT_YET, word(e))
-            ck.scopes[0][name] = l
+            ck.scopes[0].set(name, l)
     let (v, found) = ck.expr(e, .Some(ty))?
     r := ck.coerce(v, found, ty, e)?
     end := ck.b.close_block(root, r, ty, word(e))

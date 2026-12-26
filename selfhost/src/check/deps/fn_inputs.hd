@@ -54,6 +54,7 @@ use pkg.tir.tag.{
     STORE,
 }
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -811,7 +812,7 @@ impl FnValues:
     # Whether no type on the way to part `path` of a value of type `t` holds
     # itself: a walk through a list's links has no end.
     fn ends(&self, ls: &mut Layouts, t: u32, path: u32) -> bool:
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let ty = t
         let mut variant = NONE
         for step in self.steps.list(path):
@@ -1104,7 +1105,7 @@ impl FnValues:
             if a == NONE:
                 continue
             let (t, ids) = &dep.params[p]
-            let mut seen: Set[u32] = Set::new()
+            let mut seen: Seen[u32] = Seen::new()
             for at in 0..ids.len():
                 # A reference passed at the lifetime: what it lives for.
                 if seen.insert(ids[at]):

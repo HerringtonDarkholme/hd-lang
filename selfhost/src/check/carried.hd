@@ -14,6 +14,7 @@ use pkg.check.bounds.Bounds
 use pkg.check.by_type.{ByType, by_type}
 use pkg.check.normalize.{Normals, normal_with, rigid_past}
 use pkg.resolve.state.Unit
+use pkg.types.few.Seen
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 
 ## Why the checker does not carry a type.
@@ -90,9 +91,9 @@ fn closed(pool: &Pool, t: u32, rigid: &mut Set[u32]) -> Result[void, Refused]:
 
 # `from`, and each type that holds one of them, by what holds each. Takes
 # the edges it follows.
-fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Set[u32]:
+fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Seen[u32]:
     let mut work = from
-    let mut met: Set[u32] = Set::new()
+    let mut met: Seen[u32] = Seen::new()
     while true:
         let .Some(at) = work.pop() else:
             break
@@ -146,7 +147,7 @@ impl Carried:
             .None => pass
         self.start()
         # The types met, and for each type the ones that hold it.
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let mut holders: Map[u32, List[u32]] = {}
         let mut moving: List[u32] = []
         let mut work = [t]
@@ -175,8 +176,8 @@ impl Carried:
                         moving.push(at)
                 .Err(why) =>
                     # So is each type that holds it.
-                    for x in reach([at], &mut holders):
-                        self.refuse(b, x, why)
+                    for x in reach([at], &mut holders).items():
+                        self.refuse(b, *x, why)
                     return .Err(why)
             for p in &parts:
                 match holders.get_mut(p):
@@ -184,7 +185,7 @@ impl Carried:
                     .None => holders[*p] = [at]
                 work.push(*p)
         moves := reach(moving, &mut holders)
-        for s in &seen:
+        for s in seen.items():
             if rests(b, *s):
                 self.here[*s] = !moves.contains(s)
             else:
@@ -196,7 +197,7 @@ impl Carried:
     ## distinct type it holds, for a message.
     pub fn blocker(&mut self, b: &mut Bounds, t: u32) -> Result[u32?, Refused]:
         self.start()
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let mut work = [t]
         let mut parts: List[u32] = []
         while true:

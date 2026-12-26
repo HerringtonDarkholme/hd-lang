@@ -18,6 +18,7 @@
 ## the clauses it drops; a renewal links each unkeyed clause once.
 use std.collections.Set
 
+use pkg.types.few.Seen
 use pkg.types.walk_memo.{WalkMemo, walk_memo}
 
 ## The key of an environment with no clause: it names no parameter.
@@ -269,7 +270,7 @@ impl ParamEnv:
 # Adds to `have` the bindings of `more` it lacks: whether it grew.
 fn merge_bindings(have: &mut List[(u32, u32)], more: List[(u32, u32)]) -> bool:
     before := have.len()
-    let mut known: Set[u32] = Set::new()
+    let mut known: Seen[u32] = Seen::new()
     if !more.is_empty():
         for (a, _) in &*have:
             _ := known.insert(a)

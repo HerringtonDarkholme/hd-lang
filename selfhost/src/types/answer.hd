@@ -11,6 +11,7 @@
 ## Cost: a node is one hash probe over its steps; a map visits each
 ## distinct node that may change once.
 use pkg.types.canon.{CanonGoal, Fold, unshared}
+use pkg.types.few.{Few, Seen}
 use pkg.types.impls.{ImplOrigin, ImplRef}
 use pkg.types.pool.Pool
 
@@ -208,7 +209,7 @@ impl Proofs:
     ## node after the ones below it.
     pub fn lists(&self, p: u32, flag: u8) -> List[(u32, u32)]:
         let mut out: List[(u32, u32)] = []
-        let mut met: Map[u32, bool] = {}
+        let mut met: Seen[u32] = Seen::new()
         let mut work: List[(u32, bool)] = [(p, false)]
         while true:
             let .Some((q, exit)) = work.pop() else:
@@ -216,9 +217,8 @@ impl Proofs:
             if exit:
                 out.push((q, self.nodes[usize(q) - 1].args))
                 continue
-            if !self.holds_any(q, flag) || met.contains_key(&q):
+            if !self.holds_any(q, flag) || !met.insert(q):
                 continue
-            met[q] = true
             work.push((q, true))
             for (_, s) in &self.nodes[usize(q) - 1].steps:
                 work.push((s, false))
@@ -233,7 +233,7 @@ impl Proofs:
         lists: &List[(u32, u32)],
         mapped: &List[u32],
     ) -> u32:
-        let mut done: Map[u32, u32] = {}
+        let mut done: Few[u32, u32] = Few::new()
         for k in 0..lists.len():
             q := lists[k]._0
             row := self.nodes[usize(q) - 1].row
@@ -241,10 +241,10 @@ impl Proofs:
             for i in 0..steps.len():
                 let (s, below) = steps[i]
                 match done.get(&below):
-                    .Some(b) => steps[i] = (s, *b)
+                    .Some(b) => steps[i] = (s, b)
                     .None => pass
-            done[q] = self.node(pool, row, mapped[k], steps)
-        done.get(&p).copied().unwrap_or(p)
+            done.set(q, self.node(pool, row, mapped[k], steps))
+        done.get(&p).unwrap_or(p)
 
     ## A retained candidate's proof with `owner`'s parameters replaced by
     ## `args`, once the candidate is selected.

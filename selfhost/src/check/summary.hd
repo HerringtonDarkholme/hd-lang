@@ -29,6 +29,7 @@ use pkg.syntax.kind.EXPR_STMT
 use pkg.tir.body.is_call
 use pkg.tir.tag.{CLOSURE, ITEM_REF}
 use pkg.tir.topo.topology
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.wire.{TableWriter, Writer, writer}
 
@@ -112,13 +113,13 @@ pub fn write_summary(
     for c in bodies:
         if !c.taken.crossing.is_empty():
             roots_of(m, package, c, &mut roots)
-    let mut keys: Set[u32] = Set::new()
+    let mut keys: Seen[u32] = Seen::new()
     for part in &stmts:
-        keys.extend(part.dispatch.clone())
+        keys.extend(&part.dispatch)
     for (_, part) in &fns:
-        keys.extend(part.dispatch.clone())
+        keys.extend(&part.dispatch)
     for root in &roots:
-        keys.extend(root.part.dispatch.clone())
+        keys.extend(&root.part.dispatch)
     let mut index: Map[u32, usize] = {}
     let mut answers: List[(u32, List[u32])] = []
     for (key, method) in &gathered.answers:
@@ -187,7 +188,7 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
     let mut number: Map[usize, usize] = {}
     for (k, (_, node, _)) in gathered.stmts.iter().enumerate():
         number[node] = k
-    let mut constant: Set[u32] = Set::new()
+    let mut constant: Seen[u32] = Seen::new()
     for c in bodies:
         match &c.body:
             .Ok(b) if c.kind == INIT =>
@@ -216,7 +217,7 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
         else if !shared(m, ty):
             flags += UNSHARED
         out.push(Binding { def, ty, stmt, flags })
-    let mut written: Set[u32] = Set::new()
+    let mut written: Seen[u32] = Seen::new()
     for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
         for d in &f.writes:
             if !own[k].contains(d):
@@ -249,7 +250,7 @@ fn part_of(m: *Module, package: u32, f: &Facts, own: &Set[u32]) -> Part:
     }
 
 fn once(found: List[u32], but: &Set[u32]) -> List[u32]:
-    let mut met: Set[u32] = Set::new()
+    let mut met: Seen[u32] = Seen::new()
     [for d in found if !but.contains(&d) && met.insert(d) => d]
 
 # Adds the crossing closures of the body `c`. What one reads and runs is what
@@ -297,7 +298,7 @@ fn below(inside: &List[List[usize]], sub: usize) -> List[usize]:
 # each once, and the methods of remote implementations with the result that
 # their callers see (`module.remote.r2.public`).
 fn inferred(m: *Module, bodies: &List[Checked]) -> List[(u32, u32?, u32?)]:
-    let mut met: Set[u32] = Set::new()
+    let mut met: Seen[u32] = Seen::new()
     let mut out: List[(u32, u32?, u32?)] = []
     for c in bodies:
         # A refused body gives neither, and one of a configured pair does.
@@ -328,7 +329,7 @@ fn dbg_uses(m: *Module, bodies: &List[Checked]) -> List[(Span, bool)]:
     gathered := &*m.gathered
     printer := m.u.names.item("std.format", "dbg")
     let mut out: List[(Span, bool)] = []
-    let mut naming: Set[u32] = Set::new()
+    let mut naming: Seen[u32] = Seen::new()
     for (def, f) in &gathered.bodies:
         if f.calls.contains(&printer):
             _ := naming.insert(def)

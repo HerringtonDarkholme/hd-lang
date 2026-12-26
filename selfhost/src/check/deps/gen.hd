@@ -16,7 +16,6 @@ use std.cmp.min
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty, called_local}
 use pkg.check.deps.escape.is_lifetime_arg
-use pkg.check.deps.few.Few
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
 use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent, under_mut}
@@ -80,6 +79,7 @@ use pkg.tir.tag.{
     WITH,
 }
 use pkg.tir.topo.{Topology, view}
+use pkg.types.few.{Few, Seen}
 use pkg.types.intern.NONE
 
 ## The regions of a value or a part of one, one per slot of its type.
@@ -149,7 +149,7 @@ pub struct Facts['a]:
     ## Whether each instruction may take a run-time loan.
     pub runtime: List[bool]
     ## The references that `box(..)` makes.
-    pub boxes: Set[u32]
+    pub boxes: Seen[u32]
     ## The body's own result paths.
     pub paths: List[Path] = []
     ## By loan site, the call whose result holds only a part of its place,
@@ -167,7 +167,7 @@ pub struct Facts['a]:
     ## (`fn.type.lifetime.call.written.closure`).
     pub annotated: Map[u32, List[u32]] = {}
     ## The locals whose capture by a closure is an error already.
-    pub kept_captures: Set[u32] = Set::new()
+    pub kept_captures: Seen[u32] = Seen::new()
     ## By the local of a local function's default, its closure and the
     ## variables that it captures and lends.
     pub lends: Map[u32, (u32, List[u32])] = {}
@@ -241,7 +241,7 @@ pub struct Gen['a]:
     ## The region of each top slot of each result that is checked.
     pub results: List[List[u32]] = []
     ## The result regions that may hold what the closure captured as well.
-    pub opened: Set[u32] = Set::new()
+    pub opened: Seen[u32] = Seen::new()
     ## For each closure's sub-body, what its captures hold that are errors
     ## already: its returned value may hold it too.
     pub reported: Map[u32, u32] = {}
@@ -257,7 +257,7 @@ pub struct Gen['a]:
     # The same regions, by call and lifetime.
     # The regions of what a type written `'static` holds, and of what a
     # mutable reference to one refers to there.
-    pinned: Set[u32] = Set::new()
+    pinned: Seen[u32] = Seen::new()
     lifetime_at: Map[(u32, u32), u32] = {}
     # Where what each read of a counted reference refers to lies.
     lying: *mut Map[u32, At]
@@ -266,13 +266,13 @@ pub struct Gen['a]:
     pub bound: Map[(u32, usize), (u32, u32)] = {}
 
 # The variables that `links` make one with those of `from`, `from` included.
-fn linked(links: &List[Link], from: List[Var]) -> Few:
-    let mut out = Few::new()
+fn linked(links: &List[Link], from: List[Var]) -> Seen[Var]:
+    let mut out: Seen[Var] = Seen::new()
     if from.is_empty():
         return out
     if links.is_empty():
         for v in from:
-            _ := out.add(v, 0)
+            _ := out.insert(v)
         return out
     let mut near: Map[Var, List[Var]] = {}
     for (a, b) in links:
@@ -284,7 +284,7 @@ fn linked(links: &List[Link], from: List[Var]) -> Few:
     while true:
         let .Some(v) = work.pop() else:
             break
-        if out.add(v, 0):
+        if out.insert(v):
             match near.get(&v):
                 .Some(list) => work.extend(list.clone())
                 .None => pass
@@ -292,11 +292,11 @@ fn linked(links: &List[Link], from: List[Var]) -> Few:
 
 # The regions of one call's variables.
 struct Vars:
-    of: Few = Few::new()
+    of: Few[Var, u32] = Few::new()
 
 impl Vars:
     fn region(&mut self, t: &mut RegionTable, v: Var) -> u32:
-        match self.of.get(v):
+        match self.of.get(&v):
             .Some(r) => return r
             .None => pass
         r := t.fresh(1)
@@ -938,13 +938,13 @@ impl['a] Gen['a]:
                 .Own(l) =>
                     if l == STATIC:
                         statics.push(v)
-                    else if !vars.of.contains(v):
+                    else if !vars.of.contains(&v):
                         _ := vars.of.add(v, self.own_lifetime(l))
                         fixed.push(v)
                 .At(c, l) =>
                     if l == STATIC:
                         statics.push(v)
-                    else if !vars.of.contains(v):
+                    else if !vars.of.contains(&v):
                         match self.lifetime_at.get(&(c, l)).copied():
                             .Some(r) =>
                                 _ := vars.of.add(v, r)
@@ -957,7 +957,7 @@ impl['a] Gen['a]:
                 .unwrap_or([])
         ):
             let mine: Var = .Life(l)
-            if !vars.of.contains(mine):
+            if !vars.of.contains(&mine):
                 _ := vars.of.add(mine, r)
         # A call that may change a pinned slot of an argument puts only
         # static references there.
@@ -996,7 +996,7 @@ impl['a] Gen['a]:
                 continue
             let .Some(at) = arg_ty(&mut self.ls.u.names.pool, self.f.b, a, pt) else:
                 continue
-            checks := vs.any(fn(v): of_own.contains(*v) || of_static.contains(*v))
+            checks := vs.any(fn(v): of_own.contains(v) || of_static.contains(v))
             keeps := self.ls.holds(at) && sig.cats[p].any(fn(c): *c != FLOW)
             if !flows && !checks && !keeps:
                 continue
@@ -1011,12 +1011,12 @@ impl['a] Gen['a]:
                 if any:
                     into.push(.Life(ANY))
                 for v in into:
-                    if !flows && !of_own.contains(v) && !of_static.contains(v):
+                    if !flows && !of_own.contains(&v) && !of_static.contains(&v):
                         continue
                     r := vars.region(&mut self.t, v)
-                    if of_static.contains(v):
+                    if of_static.contains(&v):
                         self.checked(h, r, STATIC_VALUE, self.here())
-                    else if base == FLOW && of_own.contains(v):
+                    else if base == FLOW && of_own.contains(&v):
                         self.checked(h, r, BOUND, self.node(a))
                     else:
                         self.flow_into(h, r, base)
@@ -1039,11 +1039,11 @@ impl['a] Gen['a]:
                 if k >= v.r.len():
                     break
                 id := vs[k]
-                if !flows && !of_own.contains(id) && !of_static.contains(id):
+                if !flows && !of_own.contains(&id) && !of_static.contains(&id):
                     continue
                 r := vars.region(&mut self.t, id)
-                is_static := of_static.contains(id)
-                bound := base == FLOW && of_own.contains(id)
+                is_static := of_static.contains(&id)
+                bound := base == FLOW && of_own.contains(&id)
                 end := if k < lay.slots.len(): lay.slots[k].end else: k + 1
                 if under_mut(&*self.ls, &*lay, k):
                     self.equal(v.r.at(k), r)

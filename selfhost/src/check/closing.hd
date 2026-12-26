@@ -19,6 +19,7 @@ use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AWAIT, BLOCK, CALL, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, RETURN, STORE}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.answer.NO_PROOF
 use pkg.types.pool.Pool
@@ -43,7 +44,7 @@ fn stored(place: string) -> string:
 ## region check.
 pub fn unregistered(ck: &mut Ck, topo: &Topology, root: u32) -> List[Marker]:
     let mut closing: Map[u32, u32] = {}
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     let last = NONE
     for i in 0..ck.b.body.ty.len():
         t := ck.b.body.ty[i]
@@ -95,10 +96,7 @@ pub fn unregistered(ck: &mut Ck, topo: &Topology, root: u32) -> List[Marker]:
 
 # Whether `t` is a declared type or a parameter, which alone can be marked.
 fn may_mark(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Adt(_, _) => true
-        .Param(_, _) => true
-        _ => false
+    pool.is_adt_or_param(t)
 
 # What proves the lifetimes that the marker of the type `t` asks for, or
 # `NO_PROOF`; `.None` for a type that is not marked.

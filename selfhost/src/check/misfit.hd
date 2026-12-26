@@ -20,6 +20,7 @@ use pkg.resolve.item.Field
 use pkg.resolve.suggest.did_you_mean
 use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, SPREAD_PATTERN}
 use pkg.tir.body.L_ASSIGNED
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, TyData, VOID}
 use pkg.types.unify.GENERAL
@@ -52,7 +53,7 @@ fn bind_lost(ck: &mut Ck, token: u32, n: usize, seen: &mut Patterns) -> Result[v
         once(ck, sym, n, seen)
     check_bindable(ck, sym, n)
     l := ck.b.local(u32(POISON), sym, L_ASSIGNED, ck.syn(n))
-    ck.scopes[ck.scopes.len() - 1][sym] = l
+    ck.scopes[ck.scopes.len() - 1].set(sym, l)
     .Ok(())
 
 ## Notes that the pattern of an arm binds the name `sym` at `n`, and reports
