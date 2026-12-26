@@ -1,5 +1,4 @@
-## Tests of [`pkg.mono.folds`]: the Rust unit tests of
-## `hd_mono::defaults`, over bodies built here. Each folded body is
+## Tests of [`pkg.mono.folds`], over bodies built here. Each folded body is
 ## verified.
 use std.testing.{assert, assert_equal}
 use pkg.mono.folds.{collapse, constant, fold, specialize, value_given}

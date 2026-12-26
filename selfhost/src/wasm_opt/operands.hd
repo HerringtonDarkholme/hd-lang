@@ -8,8 +8,10 @@
 ##   height it keeps the last position that started at it and the last that
 ##   took the stack below it, so the start of the run that pushes the top
 ##   value ([`Starts.start`]) is a lookup.
-## - [`Producers`] reads value runs, which every block edge ends. Its stack
-##   is a persistent list, one node per pushed value that names its producer.
+## - [`Producers`] reads value runs. A block starts one of its own, since it
+##   can't reach the stack below it, and the run around it goes on after its
+##   `end`, over the same values. Its stack is a persistent list, one node
+##   per pushed value that names its producer.
 ##
 ## Cost: a scan is linear in the body; a query is constant time.
 use pkg.emit.op
@@ -187,22 +189,26 @@ pub struct Producers:
 pub fn producers(body: &List[Ins], env: &Env) -> Producers:
     let mut s = Producers { top: List::with_capacity(body.len() + 1), nodes: [] }
     let top = NONE
-    let mut openers: List[usize] = []
+    # Each open block, and the values under it.
+    let mut openers: List[(usize, u32)] = []
     for at in 0..body.len():
         s.top.push(top)
         p := u32(at)
         c := code(&body[at])
         if c == op.BLOCK || c == op.LOOP || c == op.IF:
-            openers.push(at)
+            openers.push((at, if c == op.IF: s.below(top) else: top))
             top = NONE
         else if c == op.ELSE:
             top = NONE
         else if c == op.END:
             top = NONE
             match openers.pop():
-                .Some(o) =>
-                    if block_results(&body[o]) == .Some(1):
-                        top = s.push(p, JOIN, NONE)
+                .Some((o, under)) =>
+                    match block_results(&body[o]):
+                        .Some(0) => top = under
+                        .Some(_) => top = s.push(p, JOIN, under)
+                        # It may take values from under it.
+                        .None => pass
                 .None => pass
         # The value a tee pushes is its operand's.
         else if c == op.LOCAL_TEE:
@@ -293,3 +299,20 @@ tests:
         assert_equal(s.source(s.top(10)), .Some(.At(9, 0)))
         assert_equal(s.source(s.top(7)), .None)
         assert_equal(s.source(s.top(body.len())), .None)
+
+    # Neither an `if` without a result nor what it runs reaches the value
+    # under its test.
+    it("a value stays on the stack over a block"):
+        body := [
+            i32c(8),
+            get(0),
+            .Op(Op { code: op.IF, a: 0, b: 0, simd: 0 }),
+            i32c(1),
+            set(1),
+            ins(op.END),
+            set(2),
+        ]
+        s := producers(&body, &Env {})
+        assert_equal(s.source(s.top(4)), .Some(.At(3, 0)))
+        assert_equal(s.source(s.top(3)), .None)
+        assert_equal(s.source(s.top(6)), .Some(.At(0, 0)))

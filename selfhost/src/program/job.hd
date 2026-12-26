@@ -8,11 +8,14 @@ use std.mem.replace
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.builds.{optimizes, verifies}
+use pkg.mono.asked.asked
+use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
+use pkg.mono.told.tell
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.{Knobs, Pipeline}
 use pkg.opt.sroa.ColdSpill
-use pkg.opt.steps.{Gates, VERIFY_OWNED, gates}
+use pkg.opt.steps.{FACT_PROOFS, Gates, VERIFY_OWNED, gates}
 use pkg.opt.lowering.{finding, lowering}
 use pkg.opt.simd_legalize.{Refused, Vectors}
 use pkg.opt.stage.{Stage as Folds, after_own}
@@ -33,16 +36,19 @@ use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
 use pkg.program.effects.{Effects, Told as Written, effects}
 use pkg.program.env.Env
+use pkg.program.fact_folds.{Passes, folding}
+use pkg.program.made.{chosen, list_starts, source}
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
+use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.root.root_across
+use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
@@ -67,10 +73,28 @@ let FAILED: u8 = 2
 
 # What a job asks for.
 let INSTANCE: u8 = 0
+
+# The bits of an instance's job: it has arguments; its body is in the job, not
+# its item's; the generator made that body, whose places get their roots here;
+# and its own calls of `Structure` are the compiler's walk.
+let GENERIC: u8 = 1
+let GIVEN: u8 = 2
+let ROOTED: u8 = 4
+let WALKS: u8 = 8
+
 let OWN: u8 = 1
 let KEPT: u8 = 2
 let VERIFY: u8 = 3
 let PRICE: u8 = 4
+let COLLECT: u8 = 5
+
+# What a collection's result says after its status: the program, or why it
+# stopped.
+let COLLECTED: u8 = 0
+let BUG: u8 = 1
+let TOO_DEEP: u8 = 2
+let BITCAST_SIZE: u8 = 3
+let DRIVER: u8 = 4
 let EFFECTS: u8 = 6
 let MEMORY: u8 = 7
 let CALLS: u8 = 8
@@ -87,6 +111,7 @@ let SHARED_BUILD: u8 = 2
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
+@derive(Clone)
 pub struct Stage:
     build: Build
     copies: Copies
@@ -98,6 +123,10 @@ pub struct Stage:
     # stage holds (`pkg.opt.builds`).
     ready: bool
     holds: bool
+    # What plans the bodies collection reads.
+    pipeline: *Pipeline
+    # Whether the first job, whose settings could ask nothing, was prepared.
+    prepared: *mut bool
 
 fn spill(w: u32) -> ColdSpill:
     if w == 0:
@@ -119,11 +148,13 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     max_insts := r.u32()
     max_depth := r.u32()
     cold_spill := spill(r.u32())
-    pipeline := Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } }
+    pipeline := box(
+        Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } },
+    )
     holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
-    build := new_build(asker, whole, wasm64)
+    steps := box(gates(&*pipeline, release, checked, verify))
+    build := new_build(asker, whole, wasm64, steps.runs(FACT_PROOFS))
     ready := build.learn(&mut r)
-    steps := box(gates(&pipeline, release, checked, verify))
     effects := effects(build.clone())
     env := Env { build: build.clone(), effects: effects.clone(), gates: steps }
     copies := Copies { build: build.clone(), cleaner: box(.None) }
@@ -146,7 +177,17 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         ),
     )
     folds := box(Folds { cleaner, facts: declared_facts(&build), clone: build.known.clone_trait })
-    Stage { copies, folds, inliner: folder, build, types: own_types(effects), ready, holds }
+    Stage {
+        copies,
+        folds,
+        inliner: folder,
+        build,
+        types: own_types(effects),
+        ready,
+        holds,
+        pipeline,
+        prepared: box(false),
+    }
 
 # The ownership passes over `b`, the proofs and the conditional moves; the
 # verifier over what they made, whose first finding is a compiler bug; and
@@ -222,6 +263,8 @@ impl Stage:
             self.own(&mut r)
         else if kind == KEPT:
             self.kept(&mut r)
+        else if kind == COLLECT:
+            self.collected(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == MEMORY:
@@ -245,20 +288,59 @@ impl Stage:
         out.bytes.append(&mut made)
         out.bytes
 
-    # An instance's body before its ownership passes: its hash, which shared
-    # traversal it is, whether it was instantiated, its wire form, then tables
-    # and the row of its arguments. After the result's body comes the work the
-    # inliner did (`pkg.inline.driver.Work`), and in a whole build what the
-    # body writes (`Effects.tell_equation`).
+    # Learns, in the first job, what starts a fact list, which the settings
+    # leave to the bodies. A job calls this once it has read all that it was
+    # given: an answer names rows after the job's own. No job reads what this
+    # did: std's bodies answer it.
+    fn prepare(&self) -> void:
+        let mut prepared = self.prepared
+        if *prepared:
+            return
+        *prepared = true
+        let .Some(known) = self.build.known.shape.builder.clone() else:
+            return
+        let mut builder = known
+        builder.forwards = list_starts(&self.build)
+        let mut known = self.build.known
+        known.shape.builder = .Some(builder.clone())
+        known.factory_shape.builder = .Some(builder)
+        let mut folds = self.folds
+        folds.facts = declared_facts(&self.build)
+        _ := self.build.take_notes()
+
+    # An instance's body before its ownership passes: its flags, which shared
+    # traversal it is, for `GIVEN` a hash and a body as checked, then tables
+    # and the rows of its item and arguments. Without `GIVEN` it starts from
+    # its item's body, which the stage keeps for the item's other instances.
+    # After the result's body come the generic local functions it is the code
+    # of, the work the inliner did (`pkg.inline.driver.Work`), and in a whole
+    # build what the body writes (`Effects.tell_equation`).
     fn instance(&self, r: &mut Reader) -> List[u8]:
-        hash := r.hash()
+        flags := r.u8()
         shared := r.u8()
-        generic := r.u8() != 0
-        let .Some(taken) = self.build.read_checked(r) else:
-            return flagged(FAILED, "the job's body does not read")
-        let (.Some(args), true) = (self.build.named_list(r), r.ok()) else:
+        generic := flags & GENERIC != 0
+        let given: Hashed? = .None
+        if flags & GIVEN != 0:
+            hash := r.hash()
+            let .Some(body) = self.build.read_checked(r) else:
+                return flagged(FAILED, "the job's body does not read")
+            given = .Some(Hashed { body, hash })
+        let .Some(t) = self.build.read(r) else:
             return flagged(FAILED, "the job does not read")
-        let mut body = taken
+        let (.Some(def), .Some(args), true) = (t.def(r.u32()), t.list(r.u32()), r.ok()) else:
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        let (start, subs) = match given:
+            .Some(start) => (start, [])
+            .None =>
+                let .Some(found) = source(&self.build, def, args) else:
+                    return flagged(FAILED, "its item has no body")
+                found
+        let (mut body, hash) = (start.body, start.hash)
+        if generic:
+            chosen(&self.build, def, args, &mut body, flags & WALKS != 0)
+        if flags & ROOTED != 0 && root_places(&mut body).is_err():
+            return flagged(FAILED, "a generated body's places")
         pool := self.build.pool
         let mut folds = self.folds
         whole := if shared == SHARED_WALK:
@@ -287,6 +369,9 @@ impl Stage:
             .Some(inliner) if out[0] == MADE =>
                 work := replace(&mut inliner.work, Work {})
                 let mut told = writer()
+                told.len(subs.len())
+                for k in &subs:
+                    told.u32(word(*k))
                 for n in [work.preparations, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
                 match &equation:
@@ -306,6 +391,7 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
             return flagged(FAILED, "the job does not read")
+        self.prepare()
         found := self.types.effects.digest(def, args)
         unknown := self.build.take_declined()
         if !unknown.is_empty():
@@ -339,6 +425,7 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         let .Some(taken) = self.build.read_body(r) else:
             return flagged(FAILED, "the job's body does not read")
+        self.prepare()
         let mut body = taken
         cx := box(owning(&self.build, &self.types, job))
         returns := match self.settle(&mut body, &settling, cx):
@@ -405,6 +492,79 @@ impl Stage:
         out.u32(row)
         out.bytes
 
+    # Every instance a program reaches (`pkg.mono.collect`). The job is
+    # tables, the entry's row or `NONE`, the rows of the inits, the further
+    # roots, each an item's row and its arguments', and two bytes: whether
+    # each init is a root of the host boundary, and whether later inputs
+    # extend the program. The result is what `pkg.mono.told` writes; or why
+    # collection stopped and where.
+    fn collected(&self, r: &mut Reader) -> List[u8]:
+        let .Some(roots) = self.roots(r) else:
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        let .Some(program) = asked(
+            &self.build,
+            self.pipeline,
+            box(folding(&self.build, box(self.clone()))),
+        ) else:
+            return self.refused("the build says nothing of itself")
+        env := box(program)
+        build := &self.build
+        made := collect(build.pool, build.paths, env, env, &roots, build.wasm64)
+        unknown := build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        match made:
+            .Ok(program) =>
+                out.u8(COLLECTED)
+                if !tell(&program, build.pool, build.paths, build.told, build.tables(), &mut out):
+                    return flagged(DECLINED, "a program with no wire form")
+            .Err(why) => self.stopped(&why, &mut out)
+        out.bytes
+
+    fn roots(&self, r: &mut Reader) -> Roots?:
+        t := self.build.read(r)?
+        let mut roots = Roots { entry: t.def(r.u32()) }
+        for _ in 0..r.count():
+            roots.inits.push(t.def(r.u32())?)
+        for _ in 0..r.count():
+            roots.extra.push((t.def(r.u32())?, t.list(r.u32())?))
+        roots.joined_inputs = r.u8() != 0
+        roots.open_world = r.u8() != 0
+        if r.ok(): .Some(roots) else: .None
+
+    # Why collection stopped, a byte, its words, and the instruction it was
+    # at: tables, its item's row or `NONE`, whether its node is a derive
+    # template's, and its node.
+    fn stopped(&self, why: &Stopped, out: &mut Writer) -> void:
+        let at = why.at
+        match &why.stop:
+            .Bug(what) =>
+                out.u8(BUG)
+                out.str(what)
+            .TooDeep(site, message) =>
+                out.u8(TOO_DEEP)
+                out.str(message)
+                at = site
+            .BitcastSize => out.u8(BITCAST_SIZE)
+            .Driver(error) =>
+                out.u8(DRIVER)
+                out.u32(error)
+        let mut tables = self.build.tables()
+        row := match &at:
+            .Some(site) => tables.def(&*self.build.paths, site.item)
+            .None => NONE
+        let mut told = self.build.told
+        tables.tell(&*self.build.paths, &mut *told, out)
+        out.u32(row)
+        match &at:
+            .Some(site) =>
+                out.u8(if site.derived: 1 else: 0)
+                out.u32(site.node)
+            .None => pass
+
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.
     fn verify(&self, r: &mut Reader) -> List[u8]:
@@ -466,6 +626,7 @@ impl Stage:
         let (job, settling) = owned_job(r)
         let (.Some(taken), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
+        self.prepare()
         let mut body = taken
         cx := box(owning(&self.build, &self.types, job))
         returns := match self.settle(&mut body, &settling, cx):
@@ -546,6 +707,40 @@ impl Stage:
                     what := unwritable(body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
+
+impl Passes for Stage:
+    fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:
+        _ := self.folded(b, args, hash)?
+        # The work is told of an instance's own job alone.
+        let mut inliner = self.inliner
+        match &mut *inliner:
+            .Some(inliner) => inliner.work = Work {}
+            .None => pass
+        .Ok(())
+
+    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]:
+        let (job, settling) = owned_job(how)
+        if !how.ok():
+            return .Err("what an ownership job says does not read")
+        let mut body = b
+        cx := box(owning(&self.build, &self.types, job))
+        gates := &*self.folds.cleaner.gates
+        _ := self.settle(&mut body, &settling, cx)?
+        owned := owned_by(&mut body, cx, cx, self.build.pool, gates)?
+        if !owned.uncopied.is_empty():
+            return .Err("a fact lookup copies a value that does not copy")
+        known := &self.build.known
+        vectors := known.types.vectors
+        match lowering(&mut body, cx, self.build.pool, vectors, gates):
+            .Ok(_) => .Ok(body)
+            .Err(.Broken(why)) => .Err(why)
+            .Err(.Refused(why)) => .Err(why.what)
+
+    fn cx(&self) -> Cx:
+        self.folds.cleaner.cx.clone()
+
+    fn ctor_payload(&self) -> u32:
+        self.folds.cleaner.ask.ctor_payload()
 
 # The driver's side of a talk: its own types, paths and copy of what was told.
 @derive(Clone)
@@ -649,6 +844,7 @@ impl Asker for Family:
                         w.u32(0)
                     for _ in 0..2:
                         w.u32(NONE)
+                    w.u32(0)
                     if reads:
                         w.u64(0)
                     w.u32(NONE)
@@ -687,7 +883,6 @@ fn plain_settings(talk: &Talk) -> List[u8]:
     w.u64(0)
     for _ in 0..4:
         w.u32(NONE)
-    w.len(0)
     w.bytes
 
 # One item's record: its flags, its hint, and its result, a row.
@@ -697,7 +892,7 @@ fn record(w: &mut Writer, flags: u32, hint: u8, result: u32) -> void:
     w.u8(hint)
     for _ in 0..3:
         w.u32(0)
-    for row in [NONE, NONE, result]:
+    for row in [NONE, NONE, 0, result]:
         w.u32(row)
     w.len(0)
     w.u8(0)
@@ -782,13 +977,15 @@ fn giving(
 fn instance_job(talk: &Talk, caller: &Body) -> List[u8]:
     let mut w = writer()
     w.u8(INSTANCE)
+    w.u8(GIVEN)
+    w.u8(0)
     w.hash(ZERO)
-    for _ in 0..2:
-        w.u8(0)
     talk.body(caller, &mut w)
     let mut tables = table_telling(talk.told)
+    def := tables.def(&*talk.paths, caller.item)
     args := tables.list(&*talk.pool, &*talk.paths, EMPTY_LIST).unwrap()
     talk.tell(&tables, &mut w)
+    w.u32(def)
     w.u32(args)
     w.bytes
 
@@ -808,15 +1005,13 @@ fn coded(talk: &Talk, body: &Body) -> List[u8]:
     talk.body(body, &mut code)
     code.bytes
 
-# The answer for a constant that `init` stores the value `value` in.
-fn constant_in(talk: &Talk, init: u32, value: u32) -> List[u8]:
+# The answer for a constant that `init` stores.
+fn constant_in(talk: &Talk, init: u32) -> List[u8]:
     let mut w = writer()
-    w.u8(1)
     let mut tables = table_telling(talk.told)
     row := tables.def(&*talk.paths, init)
     talk.tell(&tables, &mut w)
     w.u32(row)
-    w.u32(value)
     w.bytes
 
 tests:
@@ -877,8 +1072,9 @@ tests:
                 answers: {
                     "item": plain_item,
                     "guards": unguarded,
-                    "constant": fn(t): constant_in(t, init.item, seven),
-                    "init": fn(t): coded(t, &init)
+                    "constant": fn(t): constant_in(t, init.item),
+                    "body": fn(t): coded(t, &init),
+                    "close": fn(_t): [0u8]
                 }
             }
         )
@@ -887,7 +1083,7 @@ tests:
         _ := r.hash()
         # A binding's number stays a read, by the resolver's rule.
         assert(talk.read_body(&mut r).tags.contains(&READ))
-        assert_equal(table.asked.get(&"init").copied(), .Some(1))
+        assert_equal(table.asked.get(&"body").copied(), .Some(1))
 
     it("owns a body, asking about its item once and its types never"):
         talk := talk()
@@ -948,6 +1144,8 @@ tests:
             let (mut r, _) = made_by(&stage, guarded(&table.talk, n))
             assert(r.hash() != ZERO)
             made := table.talk.read_body(&mut r)
+            # No generic local function of its own.
+            assert_equal(r.count(), 0)
             # The inliner's work.
             for _ in 0..4:
                 _ := r.u64()

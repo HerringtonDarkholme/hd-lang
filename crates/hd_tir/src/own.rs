@@ -9,7 +9,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, Callee, Coercion, NONE, Ref, Root, Tag, u32_of};
+use crate::ir::{Body, Callee, NONE, Root, Tag, u32_of};
 
 pub mod full_copy;
 
@@ -19,7 +19,7 @@ pub mod pointer;
 pub mod promote;
 mod reason;
 pub(crate) mod splice;
-pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
+pub use splice::{BatchInsert, insert_batch};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
@@ -430,7 +430,8 @@ impl Writes {
     }
 }
 
-pub use crate::ir::{Loc, Operand, Role, operands};
+pub use crate::ir::Loc;
+pub use crate::ir::{Operand, Role, operands};
 
 /// The uses of each value in compressed rows, into reused buffers: value
 /// `v`'s are `rows[at[v]..at[v + 1]]`, in instruction order, each its user
@@ -470,62 +471,11 @@ pub(crate) fn use_rows<T: Copy>(
     at.truncate(n + 1);
 }
 
-/// The block owners whose value takes their block's tail: the arms of an
-/// `If`, a `Match` and a switch (a switch outside a decision tree has a
-/// value, as a generated body's do), a cleanup scope's and a `With`'s
-/// body, a `RefDyn`'s address form, the right block of `And` and `Or`,
-/// and a `Guard`'s condition. A loop's body, a match's decision block, a
-/// `Guard`'s arms and a cleanup scope's suites end in no value anyone
-/// reads.
-pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
-    let Some(&tag) = b.tags.get(owner as usize) else {
-        return false;
-    };
-    let [a, w] = b.data[owner as usize];
-    match tag {
-        Tag::If
-        | Tag::With
-        | Tag::RefDyn
-        | Tag::And
-        | Tag::Or
-        | Tag::SwitchTag
-        | Tag::SwitchInt => true,
-        Tag::Match => b.record(w).first() != Some(&blk),
-        Tag::Scope => a == blk,
-        Tag::Guard => a == blk,
-        _ => false,
-    }
-}
-
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
 /// of its tables.
 pub(crate) fn fill<T: Clone>(v: &mut Vec<T>, n: usize, x: T) {
     v.clear();
     v.resize(n, x);
-}
-
-/// The `RefDyn` of a `&dyn`, a local reference, whose trait value
-/// coercion `i` makes, widening one (`Supertrait`) or converting a local
-/// reference (`RefToTraitValue`): `i` is the tail of the `RefDyn`'s block,
-/// which the checker closes right after it (`hd_check`'s `dynref.rs`), with
-/// a few statements at most between. A `&dyn` counts nothing
-/// (`ref.count.local`), so `i` lends its operand, which lives until the
-/// `&dyn`'s last use (`frame`, rule 5).
-pub fn dyn_view(b: &Body, cx: &dyn OwnCx, i: usize) -> Option<usize> {
-    if b.tags.get(i) != Some(&Tag::Coerce)
-        || ![Coercion::Supertrait, Coercion::RefToTraitValue]
-            .iter()
-            .any(|&c| b.record(b.data[i][1]).first() == Some(&(c as u32)))
-    {
-        return None;
-    }
-    let block = (i + 1..b.len().min(i + 6))
-        .find(|&k| b.tags[k] == Tag::Block && b.data[k][1] == u32_of(i))?;
-    let owner = block + 1;
-    (b.tags.get(owner) == Some(&Tag::RefDyn)
-        && b.data[owner][0] == u32_of(block)
-        && cx.plain_reference(b.ty[owner]))
-    .then_some(owner)
 }
 
 /// Each argument a call may keep past it, as (call, argument value): a
@@ -621,70 +571,8 @@ pub fn params(b: &Body) -> Vec<u32> {
         .collect()
 }
 
-/// Stage 8 (#1118): whether `Call` `call` of `b` may run its callee's
-/// exclusive copy, which borrows through its parameters in `relies`
-/// across calls that may write. Each such argument must be one that stage
-/// 7 keeps exclusive for the call: `&` or `&mut` of a part of a local no
-/// closure captures, a parameter of `b` in `own` (those its own exclusive
-/// copy relies on; none in a plain body) handed on ([`forwarded_local`]),
-/// or a value in `loaned` ([`exclusive_loans`]), as a `*mut T` receiver
-/// of a `&mut self` method is: any other path that writes its object
-/// fails that loan's check until the call returns, as for a trait slot
-/// (#2948). After a local, only fields and variant payloads may follow:
-/// no other dereference, no element, no top-level binding. A body with a
-/// suspension point keeps the plain callee.
-#[must_use]
-pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64, loaned: &[u32]) -> bool {
-    if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| t.is_await()) {
-        return false;
-    }
-    let params = params(b);
-    let exclusive_param =
-        |l: u32| (params.iter().position(|&p| p == l)).is_some_and(|k| own & (1 << k) != 0);
-    let args = b.call_args(call);
-    (0..64).filter(|k| relies & (1 << k) != 0).all(|k| {
-        let Some(i) = args
-            .get(k)
-            .and_then(|&v| Ref(v).as_inst())
-            .map(|r| r.0 as usize)
-        else {
-            return false;
-        };
-        if loaned.binary_search(&args[k]).is_ok() {
-            return true;
-        }
-        if let Some(l) = forwarded_local(b, i) {
-            return exclusive_param(l);
-        }
-        if b.tags[i] != Tag::Ref {
-            return false;
-        }
-        // A closure's capture is the only way to a local besides the call.
-        let p = b.view(b.data[i][0]);
-        matches!(p.root, Root::Local(l) if !b.cap_local.iter().any(|c| c.raw() == l))
-            && p.steps(b)
-                .all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
-    })
-}
-
-/// The values of `b` that a `LoanBegin` loans exclusively, sorted: a
-/// `&mut` place's (`loan_word::EXCL`) or a two-phase `&mut self`
-/// receiver's at its call (`loan_word::ACTIVATE`). The loan is on the last
-/// object the place crosses, and holds until the call returns
-/// (`ref.excl.alias.call-loan`). Cost: one pass over `b`.
-#[must_use]
-pub fn exclusive_loans(b: &Body) -> Vec<u32> {
-    use crate::ir::loan_word::{ACTIVATE, EXCL};
-    let mut out: Vec<u32> = (0..b.len())
-        .filter(|&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & (EXCL | ACTIVATE) != 0)
-        .map(|i| b.data[i][0])
-        .collect();
-    hd_base::SliceSort::sort_stable(&mut out[..]);
-    out
-}
-
 /// The local whose referent argument `i` of a call lends on, as
-/// [`exclusive_call`] accepts it from a parameter: a whole read of the
+/// `pkg.mono.exclusive.exclusive_call` accepts it from a parameter: a whole read of the
 /// local, or a `Ref` of a part of its referent, reached by a dereference
 /// of the local or of a whole read of it, then fields and variant
 /// payloads only. A parameter's exclusive copy hands its exclusivity on

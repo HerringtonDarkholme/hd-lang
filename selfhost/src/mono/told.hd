@@ -1,0 +1,275 @@
+## What collection gave, as the driver reads it
+## (`crates/hd_driver/src/collect_stage.rs`): the tables, the distinct call
+## targets, then each part of the output with a target as its row. A body
+## the driver gave is named by its number there, and only one made here is
+## written.
+##
+## Cost: the output's size, each distinct target once.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
+use pkg.mono.instances.SourceAt
+use pkg.mono.keys.Sub
+use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, SlotRecv, Target}
+use pkg.mono.value.Value
+use pkg.tir.wire.tell_body
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.wire.{TableWriter, Told, Writer, writer}
+
+struct Teller:
+    pool: *mut Pool
+    paths: *mut Paths
+    tables: TableWriter
+    # The distinct targets, and the rows of them.
+    targets: Map[CallTarget, u32] = {}
+    calls: Writer = writer()
+    # The words after them.
+    out: Writer = writer()
+    # The bodies made here, in the order their numbers were written.
+    made: List[BodyRef] = []
+    # Whether every type had a wire form.
+    ok: bool = true
+
+impl Teller:
+    fn def(&mut self, d: u32) -> u32:
+        if d == NONE: NONE else: self.tables.def(self.paths, d)
+
+    fn ty(&mut self, t: u32) -> u32:
+        if t == NONE:
+            return NONE
+        match self.tables.ty(self.pool, self.paths, t):
+            .Some(row) => row
+            .None =>
+                self.ok = false
+                NONE
+
+    fn list(&mut self, l: u32) -> u32:
+        match self.tables.list(self.pool, self.paths, l):
+            .Some(row) => row
+            .None =>
+                self.ok = false
+                NONE
+
+    # The row of target `c`.
+    fn call(&mut self, c: &CallTarget) -> u32:
+        match self.targets.get(c):
+            .Some(row) => return *row
+            .None => pass
+        row := u32(self.targets.len())
+        self.targets[*c] = row
+        words := [self.def(c.item), self.list(c.args), self.ty(c.ret)]
+        self.calls.hash(c.key)
+        for w in words:
+            self.calls.u32(w)
+        match &c.kind:
+            .Instance => self.calls.u8(0)
+            .Intrinsic(key) =>
+                self.calls.u8(1)
+                self.calls.str(key)
+            .Builtin(self_ty, op) =>
+                at := self.ty(self_ty)
+                self.calls.u8(2)
+                self.calls.u32(at)
+                self.calls.u32(op.unwrap_or(NONE))
+        row
+
+    fn call_of(&mut self, c: &CallTarget) -> void:
+        row := self.call(c)
+        self.out.u32(row)
+
+    fn def_of(&mut self, d: u32) -> void:
+        row := self.def(d)
+        self.out.u32(row)
+
+    fn ty_of(&mut self, t: u32) -> void:
+        row := self.ty(t)
+        self.out.u32(row)
+
+    fn target(&mut self, t: &Target) -> void:
+        match t:
+            .Call(c) =>
+                self.out.u8(0)
+                self.call_of(&c)
+            .CrossingNumber(c, number) =>
+                self.out.u8(1)
+                self.call_of(&c)
+                self.out.u64(number)
+            .Default(c, bracket, owned) =>
+                self.out.u8(2)
+                self.call_of(&c)
+                self.flag(bracket)
+                self.flag(owned)
+            .ConstDefault(bits) =>
+                self.out.u8(3)
+                self.out.u64(bits)
+            .VTable(id) =>
+                self.out.u8(4)
+                self.out.u32(id)
+            .Dyn => self.out.u8(5)
+            .Closure(key) =>
+                self.out.u8(6)
+                self.out.hash(key)
+            .KnownClosure(key) =>
+                self.out.u8(7)
+                self.out.hash(key)
+            .Dead => self.out.u8(8)
+
+    fn flag(&mut self, on: bool) -> void:
+        self.out.u8(if on: 1 else: 0)
+
+    fn key(&mut self, key: Hash128?) -> void:
+        self.flag(key.is_some())
+        match key:
+            .Some(k) => self.out.hash(k)
+            .None => pass
+
+    # The body's number at the driver, or `NONE` for the next one made here.
+    fn body(&mut self, b: BodyRef) -> void:
+        self.out.u32(b.held)
+        if b.held == NONE:
+            self.made.push(b)
+
+    fn source(&mut self, at: &SourceAt) -> void:
+        self.def_of(at.item)
+        self.flag(at.derived)
+        self.out.u32(at.node)
+
+    # No target, or all of `list`.
+    fn group(&mut self, list: &List[CallTarget]) -> void:
+        self.flag(!list.is_empty())
+        for c in list:
+            self.call_of(c)
+
+    fn codecs(&mut self, c: &BoundaryCodecs) -> void:
+        for key in [c.package_encode, c.package_decode, c.encode, c.decode, c.handle_ref]:
+            self.key(key)
+        self.flag(c.seq.is_some())
+        match &c.seq:
+            .Some(s) =>
+                self.ty_of(s.elem)
+                self.group(&s.span)
+                self.group(&s.build)
+            .None => pass
+        self.flag(c.table.is_some())
+        match &c.table:
+            .Some(m) =>
+                self.ty_of(m.key)
+                self.ty_of(m.value)
+                self.group(&m.walk)
+                if !m.walk.is_empty():
+                    self.ty_of(m.cursor)
+                    self.ty_of(m.next)
+                self.group(&m.build)
+            .None => pass
+
+    fn instance(&mut self, out: &Collected, k: usize) -> void:
+        t := &out.table
+        self.out.hash(t.key[k])
+        self.def_of(t.item[k])
+        self.out.u32(
+            match t.sub[k]:
+                .Body(n) => u32(n)
+                .Adapter => NONE
+        )
+        args := self.list(t.args[k])
+        for w in [args, t.parent[k]]:
+            self.out.u32(w)
+        self.source(&t.origin[k])
+        self.out.len(t.known[k].len())
+        for (p, key) in &t.known[k]:
+            self.out.u32(p)
+            self.out.hash(key)
+        self.out.len(t.defaults[k].len())
+        for (p, value) in &t.defaults[k]:
+            self.out.u32(p)
+            match value:
+                .Scalar(bits) =>
+                    self.out.u8(0)
+                    self.out.u64(bits)
+                .Variant(tag) =>
+                    self.out.u8(1)
+                    self.out.u32(tag)
+        self.out.hash(out.callee_reps[k])
+        self.out.len(out.calls[k].len())
+        for (row, target) in &out.calls[k]:
+            self.out.u32(*row)
+            self.target(target)
+
+    fn rest(&mut self, out: &Collected) -> void:
+        self.out.len(out.vtables.len())
+        for v in &out.vtables:
+            self.def_of(v.trait_)
+            self.out.hash(v.digest)
+            self.out.len(v.parents.len())
+            for p in &v.parents:
+                self.out.u32(*p)
+            self.out.len(v.slots.len())
+            for s in &v.slots:
+                match s:
+                    .Some(c) => self.call_of(&c)
+                    .None => self.out.u32(NONE)
+            self.out.len(v.recv.len())
+            for r in &v.recv:
+                self.flag(*r == .ReadThrough)
+        for set in [&out.host_traits, &out.data, &out.dyn_methods]:
+            self.out.len(set.len())
+            for d in set:
+                self.def_of(*d)
+        self.out.len(out.host_defaults.len())
+        for ((d, t), c) in &out.host_defaults:
+            self.def_of(d)
+            self.ty_of(t)
+            self.call_of(c)
+        for keys in [&out.inits, &out.extra, &out.slot_facts]:
+            self.out.len(keys.len())
+            for key in keys:
+                self.out.hash(*key)
+        self.out.len(out.supplied.len())
+        for ((d, t), b) in &out.supplied:
+            self.def_of(d)
+            self.ty_of(t)
+            self.body(*b)
+        self.out.len(out.bodies.len())
+        for (id, b) in &out.bodies:
+            self.out.u32(*id)
+            self.body(*b)
+        self.out.len(out.boundary.len())
+        for (t, c) in &out.boundary:
+            self.ty_of(*t)
+            self.codecs(c)
+        self.out.len(out.drop_glue.len())
+        for (t, key) in &out.drop_glue:
+            self.ty_of(*t)
+            self.out.hash(*key)
+        for one in [out.worker, out.step]:
+            self.flag(one.is_some())
+            match one:
+                .Some((d, key)) =>
+                    self.def_of(d)
+                    self.out.hash(key)
+                .None => pass
+        self.flag(out.threads)
+
+## Writes `out` after `w`; whether every type and body it names has a wire
+## form.
+pub fn tell(
+    out: &Collected,
+    pool: *mut Pool,
+    paths: *mut Paths,
+    told: *mut Told,
+    tables: TableWriter,
+    w: &mut Writer,
+) -> bool:
+    let mut t = Teller { pool, paths, tables }
+    t.out.len(out.table.len())
+    for k in 0..out.table.len():
+        t.instance(out, k)
+    t.rest(out)
+    t.tables.tell(paths, told, w)
+    w.len(t.targets.len())
+    w.append(t.calls.bytes)
+    w.append(t.out.bytes)
+    let ok = t.ok
+    for b in &t.made:
+        ok = tell_body(b.body, pool, paths, told, w) && ok
+    ok

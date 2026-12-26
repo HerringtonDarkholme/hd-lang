@@ -1,5 +1,4 @@
-## Which annotation facts a body's values carry: a port of
-## `hd_mono::facts`. Declaration-fact argument contexts follow LLVM
+## Which annotation facts a body's values carry. Declaration-fact argument contexts follow LLVM
 ## `FunctionSpecialization`'s argument signatures and separate clones.
 ## Values and their initializers stay in the ordinary body; only their
 ## immutable, exact-type shape crosses calls.
