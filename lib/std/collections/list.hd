@@ -189,9 +189,10 @@ impl List[u8]:
         self.buffer.grow(capacity)
 
 # Rust RawVec uses max(geometric, required), without intermediate allocations.
-# cost: O(1); the checked multiply cannot wrap in any profile.
+# cost: O(1). `minimum` is over `current`, so a product that wraps, which
+# is below `current`, gives `minimum`.
 fn growth_capacity(current: usize, minimum: usize) -> usize:
-    capacity := if current == 0: 4 else: current.checked_mul(2).unwrap_or(minimum)
+    capacity := if current == 0: 4 else: current.wrapping_mul(2)
     if capacity < minimum: minimum else: capacity
 
 impl[T] List[T]:
