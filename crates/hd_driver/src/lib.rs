@@ -18,6 +18,7 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
+#[cfg(feature = "fixtures")]
 use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -658,6 +659,7 @@ pub struct OwnText {
 }
 
 /// A concrete fixture type and the source declaration the view filters.
+#[cfg(feature = "fixtures")]
 #[derive(Clone, Debug)]
 pub struct FixtureLayout {
     pub item: String,
@@ -795,6 +797,7 @@ pub struct Output {
     /// Deterministic development fixture notes, separate from language diagnostics.
     pub fixture_notes: Vec<String>,
     /// Actual backend layouts of a development fixture's concrete struct declarations.
+    #[cfg(feature = "fixtures")]
     pub fixture_layouts: Vec<FixtureLayout>,
     /// A test run's selected cases, in content order.
     pub tests: Vec<TestCase>,
@@ -2119,6 +2122,7 @@ struct RunCaches {
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
+    #[cfg(feature = "fixtures")]
     fixture_layouts: OnceLock<Vec<FixtureLayout>>,
     fixture_modules: OnceLock<HashSet<String>>,
     wasm: OnceLock<Vec<u8>>,
@@ -4132,6 +4136,7 @@ fn run_output(
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
+        #[cfg(feature = "fixtures")]
         fixture_layouts: run.fixture_layouts.get().cloned().unwrap_or_default(),
         pool_items: run.pool.item_count(),
         session_added,
@@ -4287,6 +4292,7 @@ fn stored_output(
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
+        #[cfg(feature = "fixtures")]
         fixture_layouts: Vec::new(),
         tests: Vec::new(),
         pool_items: 0,

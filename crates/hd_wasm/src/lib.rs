@@ -1004,7 +1004,7 @@ fn link_prepared(
     facts.init_insts.clone_from(&input.collected.inits);
     facts.threads = input.collected.threads;
     facts.held =
-        (session.is_some()).then(|| previous.map_or_else(Default::default, |p| p.bindings()));
+        (session.is_some()).then(|| previous.map_or_else(Default::default, module::Session::bindings));
     facts.gates = input.gates;
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
