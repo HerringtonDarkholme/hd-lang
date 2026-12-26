@@ -13,7 +13,6 @@ CORE := [
     "hd_tir",
     "hd_mono",
     "hd_opt",
-    "hd_layout",
     "hd_wasm",
     "hd_driver",
     "hd_structure",
@@ -468,7 +467,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
         fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
     emitter := pattern(
-        r"^crates/(hd_wasm/src|hd_layout/src|hd_tir/src/own|hd_tir/src/inline|hd_opt/src|hd_mono/src)|^lib/std/",
+        r"^crates/(hd_wasm/src|hd_tir/src/own|hd_tir/src/inline|hd_opt/src|hd_mono/src)|^lib/std/",
     )?
     wat := pattern(r"/baselines/.*\.wat$")?
     program := pattern(

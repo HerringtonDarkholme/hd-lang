@@ -12,7 +12,6 @@
 mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod drive;
 mod emission;
 mod emit;
 mod module;
@@ -20,7 +19,7 @@ mod origins;
 pub mod ported;
 #[cfg(feature = "testing")]
 pub mod testing;
-use hd_layout as layout;
+use hd_mono::held;
 use module::units;
 pub mod views;
 pub mod work;
@@ -29,7 +28,7 @@ use hd_base::{DefId, Hash128, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
 use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
-use hd_types::{InternPool, Ty};
+use hd_types::{InternPool, Prim, Ty, TyData};
 
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
@@ -854,12 +853,12 @@ impl Runtime {
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {
     // Every layout and walk the link asks for is computed once.
-    layout::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
+    held::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
 }
 
 /// Builds the same module bytes as [`build`], with instruction origins separately.
 pub fn build_with_origins(input: &Input<'_>) -> StageResult<MappedModule> {
-    layout::cached(|| link(input, true, None, None))
+    held::cached(|| link(input, true, None, None))
 }
 
 /// Builds a REPL base and records the symbols its later modules can import.
@@ -869,7 +868,7 @@ pub fn build_session_base(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = layout::cached(|| link(input, track_origins, Some(&mut session), None))?;
+    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), None))?;
     Ok((mapped, session))
 }
 
@@ -880,7 +879,7 @@ pub fn build_session_extension(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = layout::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
+    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
     Ok((mapped, session))
 }
 
@@ -1025,14 +1024,14 @@ fn link_prepared(
         }
     }
     // A pool thread keeps one layout cache for this link's maps, as the
-    // link's own thread has its own (`hd_layout::cached_for_run`).
+    // link's own thread has its own (`hd_mono::held::cached_for_run`).
     let layouts = {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m, session.is_some(), previous)?;
+    const_globals(input, &mut m, session.is_some(), previous);
     let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
@@ -1171,14 +1170,21 @@ fn address_globals(
     previous: Option<&Session>,
 ) -> StageResult<()> {
     let loans = &input.collected.loans;
-    let globals = (input.order.iter())
+    let mut seen = hd_base::HashSet::default();
+    let globals: Vec<(DefId, Hash128, Ty)> = (input.order.iter())
         .filter_map(|id| loans.addressed.get(id.idx()))
-        .flatten();
-    for &(def, ty) in globals {
-        let h = input.env.path_hash(def);
-        if m.addressed.contains_key(&h) {
-            continue;
-        }
+        .flatten()
+        .map(|&(def, ty)| (def, input.env.path_hash(def), ty))
+        .filter(|&(_, h, _)| seen.insert(h))
+        .collect();
+    // An earlier input's binding has its slot.
+    let held = |h: Hash128| previous.is_some_and(|p| p.has_binding(h));
+    let new: Vec<Ty> = (globals.iter())
+        .filter(|&&(_, h, _)| !held(h))
+        .map(|&(_, _, ty)| ty)
+        .collect();
+    let mut sizes = input.ported.sizes(&new)?.into_iter();
+    for (def, h, ty) in globals {
         if session && m.track_origins {
             m.storage_names.insert(h, (input.path)(def));
         }
@@ -1187,29 +1193,45 @@ fn address_globals(
         // one that this one only reads.
         let object = session || loans.written.contains(&def);
         let header = if object { module::HEADER } else { 0 };
-        let address = if session {
-            if !previous.is_some_and(|p| p.has_binding(h)) {
-                let lay = layout::mem(input.pool, input.env, ty).map_err(|error| {
-                    locate_layout_error(error, || global_source_span(input, def))
-                })?;
-                let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
-                m.facts_mut().binding_slots.insert(h, at);
-                m.label_static(at, &(input.path)(def));
-            }
-            module::Address::Binding(h)
-        } else {
-            let lay = layout::mem(input.pool, input.env, ty)
-                .map_err(|error| locate_layout_error(error, || global_source_span(input, def)))?;
-            let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
+        let mut address = module::Address::Binding(h);
+        if !held(h) {
+            let Some((size, align)) = sizes.next().flatten() else {
+                let error =
+                    hd_mono::held::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
+                return Err(locate_layout_error(error, || {
+                    global_source_span(input, def)
+                }));
+            };
+            let at = m.static_slot(header + size, align.max(4)) + header;
             m.label_static(at, &(input.path)(def));
-            module::Address::Static(at)
-        };
+            if session {
+                m.facts_mut().binding_slots.insert(h, at);
+            } else {
+                address = module::Address::Static(at);
+            }
+        }
         if object {
             m.facts_mut().objects.insert(h);
         }
         m.facts_mut().addressed.insert(h, address);
     }
     Ok(())
+}
+
+/// The Wasm value that a `ty` of one scalar is; `None` for any other type.
+fn scalar_val(input: &Input<'_>, ty: Ty) -> Option<module::Val> {
+    let stripped = hd_mono::layout::strip_newtype(input.pool, input.env, ty);
+    let TyData::Prim(p) = input.pool.get(stripped) else {
+        return None;
+    };
+    Some(match p {
+        Prim::I64 | Prim::U64 => module::Val::I64,
+        Prim::Usize if input.pool.target().memory64() => module::Val::I64,
+        Prim::F32 => module::Val::F32,
+        Prim::F64 => module::Val::F64,
+        Prim::String => return None,
+        _ => module::Val::I32,
+    })
 }
 
 /// The constant-initialized bindings (`module.init.constant`): one in a
@@ -1249,7 +1271,7 @@ fn const_globals(
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
-) -> StageResult<()> {
+) {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
     let first = match (&input.entry, session) {
         (Entry::Inputs(inputs), true) => {
@@ -1306,7 +1328,7 @@ fn const_globals(
             }
             // ruled out: the checker gives a constant initializer only to
             // an integer, a `bool` or a `char`, one Wasm value each.
-            let Ok([v]) = <[_; 1]>::try_from(layout::vals(input.pool, input.env, ty)?) else {
+            let Some(v) = scalar_val(input, ty) else {
                 continue;
             };
             m.const_inits.insert(h, (v, bits, reset));
@@ -1345,7 +1367,6 @@ fn const_globals(
     }
     m.facts_mut().slot_consts = slots;
     m.facts_mut().init_values = values;
-    Ok(())
 }
 
 /// Whether the item at `path` is in a runtime module, `std.rt` or one

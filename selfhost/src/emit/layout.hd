@@ -1,5 +1,4 @@
-## Type layouts: a port of `hd_layout` (`crates/hd_layout/src/lib.rs` and
-## `layouts.rs`), the sizes, offsets, niches and enum encodings that the
+## Type layouts: the sizes, offsets, niches and enum encodings that the
 ## ownership passes and the backend read (`crates/hd_wasm/DESIGN.md`
 ## §23._3, §23.14).
 ##
@@ -42,7 +41,7 @@ use pkg.types.pool.{
     is_integer,
 }
 
-## The scalar value classes (`hd_layout::Val`).
+## The scalar value classes.
 pub let VAL_I32: u8 = 0
 pub let VAL_I64: u8 = 1
 pub let VAL_F32: u8 = 2
@@ -295,7 +294,7 @@ impl Enc:
                 rel := niche_value(raw.wrapping_sub(start), 0, bytes)
                 if rel <= last - first: first + rel else: untagged
 
-## A test of a discriminant cell's value (`hd_layout::Is`).
+## A test of a discriminant cell's value.
 @derive(Eq, Debug)
 pub enum Is:
     ## No value is the variant.
@@ -345,14 +344,14 @@ enum Say:
     One(k: u32)
     Cell(leaf: Leaf, enc: Enc)
 
-## How a layout's values are kept (`hd_layout::Repr`).
+## How a layout's values are kept.
 @derive(Eq, Debug)
 pub enum Repr:
     Scalars
     Memory
     Vector(shape: VectorShape)
 
-## A type's layout as a part of another (`hd_layout::Layout`): its size,
+## A type's layout as a part of another: its size,
 ## alignment and value count, saturated past [`INDIRECT`], and how its
 ## values are kept.
 @derive(Eq, Debug)
@@ -569,7 +568,7 @@ pub fn cx_over(pool: *mut Pool, env: Env, wasm64: bool) -> Cx:
         members: new_dense(),
     }
 
-## What a type is to the backend (`hd_layout::Kind`): its values, or a
+## What a type is to the backend: its values, or a
 ## reference to a place of `target`.
 pub enum Kind:
     Value
@@ -664,7 +663,6 @@ impl Cx:
             _ => true
 
     ## The types `t`'s layout is made of, held by value
-    ## (`hd_layout::value_parts`).
     fn value_parts(&self, t: u32) -> List[u32]:
         match self.pool.get(t):
             .Adt(.Product(_), _) => self.tuple_members(t)
@@ -808,7 +806,7 @@ impl Cx:
             .Some((_, parts)) => [for p in &parts => (u32(p.first), p.offset)]
             .None => []
 
-    ## The members of struct or tuple type `t` (`hd_layout::members`), laid
+    ## The members of struct or tuple type `t`, laid
     ## out once a link.
     pub fn members(&mut self, t: u32) -> *Members:
         u := self.strip(t)
@@ -842,7 +840,7 @@ impl Cx:
             .Err(what) => .Err(Failed { what })
 
     ## `t` and every type it holds by value that `done` lacks, parts
-    ## first (`hd_layout::by_parts`), each stripped: the order to compute
+    ## first, each stripped: the order to compute
     ## them in. A stack of its own: no native depth per level.
     fn parts_order[X](&self, t: u32, done: &Dense[X]) -> List[u32]:
         let mut order: List[u32] = []
@@ -866,7 +864,7 @@ impl Cx:
             order.push(u)
         order
 
-    ## A concrete type's layout (`hd_layout::mem`), `.None` when it fails.
+    ## A concrete type's layout, `.None` when it fails.
     pub fn mem(&mut self, t: u32) -> (*Mem)?:
         u := self.strip(t)
         match self.mems.get(&u):
@@ -893,7 +891,7 @@ impl Cx:
                 .Some(l) => .Some(box(l.part()))
                 .None => .None
 
-    ## `t`'s layout from its parts' (`hd_layout::mem_one`); an enum's
+    ## `t`'s layout from its parts'; an enum's
     ## kept for [`Cx.flat`] when `full`.
     fn mem_one(&mut self, t: u32, full: bool) -> Mem?:
         t := self.strip(t)
@@ -989,7 +987,7 @@ impl Cx:
         _ := self.payload_by(fields, false)?
         self.payload_by(fields, true)
 
-    ## A closure's environment (`hd_layout::env_mem`): its code's table
+    ## A closure's environment: its code's table
     ## slot, then `fields` in order, each a type's value or, for `.None`, a
     ## cell's address. The layout, and each field's place in it.
     pub fn env_mem(&mut self, fields: &List[u32?]) -> (Mem, List[Part])?:
@@ -1009,7 +1007,7 @@ impl Cx:
         let (m, parts) = place(&ms, &offsets, 0, false)
         .Some((m, parts.slice(1, parts.len())))
 
-    ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
+    ## A type's [`Layout`], `.None` when it fails.
     pub fn layout(&mut self, t: u32) -> (*Layout)?:
         u := self.strip(t)
         match self.layouts.get(&u):
@@ -1100,7 +1098,7 @@ impl Cx:
         l.contains_memory = contains
         .Some(l)
 
-    ## The layout of enum or optional type `t` (`hd_layout::flat`); the
+    ## The layout of enum or optional type `t`; the
     ## outer `.None` when it fails, the inner for another type.
     pub fn flat(&mut self, t: u32) -> (*Flat)??:
         u := self.strip(t)
@@ -1205,7 +1203,7 @@ impl Cx:
             _ => self.flag(t, CLASS_REF)
 
     ## Whether a value of `t` holds, by value, one whose type implements
-    ## `std.rt.Drop` (`hd_layout::holds_drop`): keyed by the type itself,
+    ## `std.rt.Drop`: keyed by the type itself,
     ## so a newtype layer's own hook counts. A part met while it is open
     ## (a cyclic newtype) adds nothing. O(types + parts).
     pub fn holds_drop(&mut self, t: u32) -> bool:
@@ -1239,7 +1237,7 @@ impl Cx:
         flag_of(&self.drops, t)
 
     ## The references among a value of `t`'s values, with the variant
-    ## tests that hold each (`hd_layout::ref_leaves`).
+    ## tests that hold each.
     pub fn ref_leaves(&mut self, t: u32) -> List[RefLeaf]:
         let mut out: List[RefLeaf] = []
         width := match self.mem(t):

@@ -361,9 +361,9 @@ impl Env<'_> {
                 let picked = self.pick(trait_, self_ty, args, choice, &mut given.memo);
                 self.give_choice(picked.as_ref(), w)
             }
-            "c_exclusive" | "c_promoted" | "c_relies" | "c_loan" => {
+            "c_exclusive" | "c_relies" | "c_loan" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
-                self.answer_instance(kind, node, r, given, w)
+                self.answer_instance(kind, node, given, w)
             }
             "c_supplied" | "c_written" | "c_crossing" | "c_step" => {
                 self.answer_generated(kind, r, t, given, w)
@@ -481,7 +481,6 @@ impl Env<'_> {
         &self,
         kind: &str,
         (def, args): (DefId, TyList),
-        r: &mut Reader<'_>,
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
@@ -498,23 +497,11 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_exclusive" => {
+            _ => {
                 let made = self.exclusive_body(def, args);
                 match opt(made, w) {
                     Some((_, body)) => {
                         w.u32(1);
-                        self.give_body(Some(&body), &body, given, w)
-                    }
-                    None => Some(()),
-                }
-            }
-            _ => {
-                let exclusive = r.u32() != 0;
-                let mut mask = || u64::from(r.u32()) | u64::from(r.u32()) << 32;
-                let want = (mask(), mask());
-                match opt(self.promoted_body(def, args, exclusive, want), w) {
-                    Some((by_value, body)) => {
-                        w.u64(by_value);
                         self.give_body(Some(&body), &body, given, w)
                     }
                     None => Some(()),

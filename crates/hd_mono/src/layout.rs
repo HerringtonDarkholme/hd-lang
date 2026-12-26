@@ -115,11 +115,6 @@ pub trait LayoutEnv {
     /// An enum's variant payload types as declared, over its own
     /// parameters; `None` for any other item.
     fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>>;
-    /// Whether `def` is an enum: [`Self::enum_declared`] without building
-    /// its variants, which a type test asks once per use.
-    fn is_enum(&self, def: DefId) -> bool {
-        self.enum_declared(def).is_some()
-    }
     /// Which built-in std type `def` is, if any. Required: a default of
     /// `Other` would lay out `List`, `Map` and `Suspend` as plain data.
     fn std_kind(&self, def: DefId) -> StdKind;

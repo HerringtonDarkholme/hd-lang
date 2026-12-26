@@ -34,6 +34,9 @@ pub(super) struct OfLink<'a> {
     /// The types whose existing objects the program writes; `None` when any
     /// may be.
     pub(super) written: Option<&'a HashSet<Ty>>,
+    /// The link whose units it makes, which says what its calls need of a
+    /// trait's tables.
+    pub(super) units: Option<&'a hd_wasm::ported::Link<'a>>,
     /// The table of each host trait whose provider is a C library's.
     pub(super) c: &'a HashMap<DefId, Table>,
     pub(super) given: RefCell<Given>,
@@ -53,6 +56,7 @@ impl Env<'_> {
     ) -> StageResult<Program> {
         let link = OfLink {
             written: asks.written,
+            units: None,
             c,
             given: RefCell::default(),
         };
@@ -178,12 +182,11 @@ impl Env<'_> {
                     })?;
                 }
             }
-            "e_shown" => {
-                let (name, subject, paths) =
-                    hd_wasm::ported::shown(&self.run.pool, self, t.ty(r.u32())?);
-                w.str(&name);
-                w.str(&subject);
-                texts(&paths, &mut w);
+            "e_slots" => {
+                let units = link.units?;
+                while !r.at_end() {
+                    w.u8(units.slot(t.def(r.u32())?));
+                }
             }
             "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
             "t_names" => self.names_of(t.def(r.u32())?, &mut w),

@@ -1085,8 +1085,7 @@ fn counts(em: &Em, k: u32) -> bool:
 ## own loans through key `k`.
 fn check(em: &mut Em, header: u32, mask: u32, k: u32, t: u32, writes: bool) -> Result[void, string]:
     conflict(em, header, mask, k, 0)?
-    let .Some(name) = em.link.lent_names.get(&t).map(fn(s): s.clone()) else:
-        return .Err("a lent type of no name")
+    name := em.link.printed(t)
     done := if writes: "written" else: "read"
     em.code.trap_if(
         "borrow-conflict: a `$name` a live reference borrows was $done through another `*T`",

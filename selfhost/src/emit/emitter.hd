@@ -53,6 +53,7 @@ use pkg.emit.settle.{Rooted, settle}
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
+use pkg.emit.signed.DynCall
 use pkg.emit.tagmap
 use pkg.emit.text
 use pkg.emit.text.{IN_RANGE, Texts}
@@ -85,7 +86,6 @@ use pkg.emit.request.{
     Target,
     WASM64,
     WORKER,
-    Walks,
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
@@ -211,8 +211,6 @@ pub struct Em:
     pub calls: *Map[u32, Target]
     ## The host leaf that each `task_step_frame` call makes.
     pub leaves: Map[u32, Sym]
-    ## The vtable walks its calls make beside those of the slots they reach.
-    pub paths: Walks
     ## Whether integer arithmetic wraps and shift counts are masked: in the
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
@@ -474,7 +472,6 @@ pub fn new_em(link: Link) -> Em:
         code: new_code("", [], [], false),
         calls: box({}),
         leaves: {},
-        paths: {},
         wraps: false,
         retyped: new_dense(),
         vals: new_dense(),
@@ -631,8 +628,12 @@ impl Em:
         # A closure's code takes its environment first, and one context
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
-        self.calls = box(inst.calls)
-        self.paths = inst.paths
+        let mut calls = inst.calls
+        for (i, target) in &mut calls:
+            match target:
+                .Dyn(_) => *target = .Dyn(self.dyn_call(*i))
+                _ => pass
+        self.calls = box(calls)
         self.leaves = inst.leaves
         root := self.b.sub_root[usize(self.sub)]
         let mut state = susp.plan(self, root)
@@ -721,7 +722,7 @@ impl Em:
         self.code = new_code(inst.name, params, answers, self.link.on(WASM64))
         self.trace()
         if self.link.on(ORIGINS):
-            self.name_params(inst.shown_args.clone(), suspending, context)
+            self.name_params(&inst.args, suspending, context)
         self.wraps = (
             self.link.on(RELEASE)
             || inst.name.starts_with("std/rt/")
@@ -913,11 +914,12 @@ impl Em:
 
     ## Names the parameters that are no local of the body, by what each
     ## holds, and the type arguments `args`.
-    fn name_params(&mut self, args: List[string], suspending: bool, context: u32?) -> void:
+    fn name_params(&mut self, args: &List[u32], suspending: bool, context: u32?) -> void:
+        shown := [for t in args => self.link.printed(*t)]
         f := &mut self.code.f
         f.local_names = .Some([])
         f.statics = .Some([])
-        f.origin_args = args
+        f.origin_args = shown
         if suspending:
             f.name_local(susp.FRAME, "frame")
         if self.sub != 0:
@@ -1932,6 +1934,11 @@ impl Em:
             .Value(_) => .Err("a store to a value")
 
     # Calls.
+
+    # The slot that call or await `i` reads; `.None` for a function value's.
+    fn dyn_call(&mut self, i: u32) -> *DynCall?:
+        let signed = self.link.signed.as_mut()?
+        .Some(box(signed.call(&mut self.link.cx, self.b, usize(i))?))
 
     fn call(&mut self, i: u32) -> Result[void, string]:
         args := self.b.call_args(usize(i))

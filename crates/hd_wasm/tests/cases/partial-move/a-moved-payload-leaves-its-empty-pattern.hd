@@ -1,5 +1,5 @@
 # @dump: wat
-# A move out of a part leaves `hd_layout`'s empty pattern
+# A move out of a part leaves the layout's empty pattern
 # (`place_part(..).empty_pattern(..)`): zeros in the part's values, then
 # a repair of each enum cell on the way that would read 0 as another
 # variant. Each function reaches one case: `first` moves the string whose

@@ -225,7 +225,7 @@ what the spec names as intrinsic or what only it can build.
 | the backend up to units: layouts and emission from TIR | the crate `crates/hd_wasm`, and its port `selfhost/src/emit` (§23.44) |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
-| `hd_layout`, `selfhost/src/emit/layout.hd` | a type's linear layout: its values, size, alignment and field offsets (§23.3), and in hd its loads, stores and discriminant tests |
+| `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
@@ -504,7 +504,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   vtable is a static record of the method slots in the trait's declared
   order, then each direct supertrait's vtable address. A closed program
   keeps a slot only for a method some call through a trait value names
-  (`hd_mono::Collected::slots`, crates/hd_mono/DESIGN.md §13.5), for host
+  (`Collected.slots`, crates/hd_mono/DESIGN.md §13.5), for host
   providers and handles too; a REPL session keeps every slot. `Inspectable`'s
   `runtime_type` slot answers the type's identity (§15.2's `TypeId`).
 - **Providers** are trait values, passed as `(data, vtable)` pairs in key
@@ -579,9 +579,9 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   or the static empty string for no bytes.
 - **Hooks only.** A type whose values hold no counted address but
   implement `std.rt.Drop` (a `List` of scalars) is still counted
-  (`hd_layout::counted`), so the ownership passes and the parameter
+  (`layout::counted`), so the ownership passes and the parameter
   convention treat it as owned and released, and its release shim runs
-  the hook in place, where the value lives (`hd_layout::shims::in_place`,
+  the hook in place, where the value lives (`pkg.layout.shims`,
   as Rust's `drop_in_place`). A reference to such a value is never
   promoted to its value (`layout::holds_drop`, §23.40), since that would
   bind it twice.
@@ -641,7 +641,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 
 ### 23.14 Inline Aggregate Layouts
 
-Aggregate layouts come from `hd_layout` (§23.3); `selfhost/src/emit/value.hd`
+Aggregate layouts come from `selfhost/src/emit/layout.hd` (§23.3); `selfhost/src/emit/value.hd`
 lowers their instructions.
 
 - **One walk, two forms.** `layout::mem` gives a type's values as leaves,
@@ -767,7 +767,7 @@ The ownership passes (`hd_tir::own`, docs/compiler/tir-v2.md, "The
 ownership passes") decide every count of a body; `selfhost/src/emit/own.hd` lowers
 their decisions and decides none itself. A count of one address is a
 count call; any other count calls its type's retain or release shim, a
-lowered TIR body per type (`hd_layout::shims`, as rustc's
+lowered TIR body per type (`pkg.layout.shims`, as rustc's
 `drop_glue::<T>`), which counts the type's own fields and calls the
 shims of the parts that have their own. A heap object's release glue
 (`emit/rt/glue.hd`) releases its payload the same way.
@@ -790,7 +790,7 @@ shims of the parts that have their own. A heap object's release glue
   numbers) is freed in `rt:release_ref` itself, with no drain call; in
   an acyclic module a known address's count is inline there too, with
   no call of std's `release_known`.
-- **Which values count.** `hd_layout::counted` says whether counting a
+- **Which values count.** `layout::counted` says whether counting a
   value of a type does anything: a counted address in it, through inline
   structs, tuples and enum payloads, or a `Drop` hook. Its shims retain
   or release those parts. Closure environments, owning trait values and
@@ -1421,7 +1421,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   may lend an open parameter even when the value takes an owning argument. Weakening a suspending function
   value to an ordinary constructor preserves its argument convention. The
   body runs over the resulting frame. Function-value calls pass the
-  context selected from the callee type's row (`ctx::push_fn_ctx`). An
+  context selected from the callee type's row (`provider.hd`, `pass_to_value`). An
   open row forwards the caller's context with nearer `$.with` providers
   in front, as crates/hd_mono/DESIGN.md §12.4 describes.
 - **Cancellation.** Each point's cancellation branch cancels the child
@@ -2173,7 +2173,7 @@ references, and open values.
   suspension and collection headers, and collection buffers.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
-  (`hd_layout::shims::Count::Address { known }`), so the shims of struct
+  (`Address` of `pkg.layout.shims`), so the shims of struct
   and enum values, list element and map entry glue count those leaves
   through the known path. A string's bytes, a local reference and an open
   value stay unknown, counted through the page table. 
@@ -2608,7 +2608,7 @@ A bang method's vtable slot is its cold constructor
 `Console.write` through `&mut dyn Console`, made a frame even when the
 host finishes the call at once. Such a call goes through a second slot
 instead, the method's **drive slot**: the cold call and its first poll
-in one (`drive.rs`).
+in one (`Slots.drive` of `selfhost/src/emit/signed.hd`).
 
 - **Awaited at once.** A bang call `x.m!(args)` of a trait value, a
   shielded one in a `using` suite too: it steps as a direct shielded
@@ -2687,7 +2687,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   into the argument, with no cell, and the `Ref`'s own `Drop`, after the
   call, releases it. Any other `Ref` keeps the address, as its local's
   `Drop` may come before the call.
-- **Which parameters.** `hd_tir::own::promote::read_only_params`: every
+- **Which parameters.** `read_only_params` (`selfhost/src/own/promote.hd`): every
   place rooted at the parameter is a `Read` through it (`[*$p .f]`) or a
   `Drop` of it. A read of all of it counts too when its value is only
   read through (`[*%v .f]`), dropped or matched, as `match self:` in a
@@ -2696,11 +2696,12 @@ dev builds keep the address at a call; the inliner's by-value binding
   with `is` or pass it on), a `Ref` through it, a `Store` through it, a
   capture and a suspension point each keep the address.
 - **The copy.** Collection gives a direct or static trait call its
-  callee's promoted copy at its type arguments (`promoted_target`, keyed
+  callee's promoted copy at its type arguments
+  (`selfhost/src/program/promoted.hd` makes it; `promoted_target`, keyed
   by the mark `defaults::promoted(mask)`), when the target is the plain
   instance and each promoted argument is a read-only `Ref` of a part of a
   local no closure captures, used only by the call and its `Drop`s
-  (`hd_tir::own::promote::promotable_args_in`). Collection computes that
+  (`promotable_args`). Collection computes that
   candidate mask once; the callee returns a nonzero subset, so no caller
   recheck is needed. Thus one argument passed on
   from a reference keeps the others promoted. A call that may also run
@@ -2726,7 +2727,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads
   through it (`hd_opt/src/inline.rs`, `by_value`), at a call whose
-  argument for each is a `Ref` as above (`promotable_args_in`). The copy is
+  argument for each is a `Ref` as above (`promotable_args`). The copy is
   promoted, and the caller's `Ref` becomes a `Read` of its place
   (`pkg.inline.policy`), so the copy's parameter binds the
   value: no reference lives in a local, which keeps the reason such
@@ -3006,6 +3007,13 @@ stored makes no call.
   types that the program writes, which decide what can be on a cycle. A unit's
   key holds each declaration its types name (§23.41), so these reads need
   no record of their own. Each request asks afresh.
+- **Signatures.** What a callee takes and gives (`request.hd`,
+  `sign_callee`), the rows and key ids of function values and contexts, and
+  the slot and the walks of a call through a trait value (`signed.hd`) come
+  from the declarations too: the request names an instance by its
+  declaration and its type arguments. One question takes the records of all
+  the declarations that a request names, and one for each trait says which
+  of its methods the program's calls name, await or block on.
 - **The answer** is the number of steps the emitter took, then a unit in
   its stored form (§23.41) per instance, or why it refused one. A step is
   one row, place, part, case or exit that a loop of the emitter visits, so
@@ -3049,8 +3057,10 @@ stored makes no call.
   the body does with the parameters whose types may live by address
   (`Body.taken`). Whoever emits the function, or a call of it, asks its own
   layouts which of them do.
-- **What stays in Rust**: the choice of which coercions and methods the
-  program's tables answer (`drive.rs`, `hd_driver/src/table_stage.rs`).
+- **What stays in Rust**: which coercions the program's tables answer
+  (`hd_driver/src/table_stage.rs`), and what an instance reads of other
+  bodies, such as whose loan its result carries, which its unit's key
+  records.
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

@@ -247,7 +247,7 @@ counted range loops need not construct one.
 
 A newtype uses its underlying layout, with no wrapper allocation.
 Nominal identity remains distinct. See the layout walk in
-[hd_layout](../../crates/hd_layout/src/lib.rs)
+[layout.hd](../../selfhost/src/emit/layout.hd)
 and the [collection rules](../../crates/hd_mono/DESIGN.md#132-collection).
 
 ### `TypeId`

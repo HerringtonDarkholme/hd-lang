@@ -337,7 +337,7 @@ wire_tuple!(A a, B b, C c);
 wire_tuple!(A a, B b, C c, D d);
 wire_tuple!(A a, B b, C c, D d, E e);
 
-wire_enum!(hd_layout::Val {
+wire_enum!(crate::module::Val {
     0 => I32,
     1 => I64,
     2 => F32,
@@ -365,8 +365,8 @@ wire_enum!(super::Address {
     1 => Binding(key),
 });
 
+use crate::module::{Portion, Shim};
 use crate::views::CountAction;
-use hd_layout::shims::{Portion, Shim};
 use hd_tir::own::Reason;
 
 wire_enum!(CountAction {

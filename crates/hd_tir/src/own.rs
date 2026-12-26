@@ -1,7 +1,6 @@
 //! What the Rust compiler still reads of an owned body: the facts the
-//! passes are asked ([`OwnCx`]), the write effects and argument promotions
-//! the inliner decides from, the count and loan statements the backend
-//! lowers, and the whole-program loan analysis at link time ([`pointer`]).
+//! passes are asked ([`OwnCx`]), the write effects, and the count and loan statements the backend
+//! lowers.
 //!
 //! The ownership passes themselves are hd: `selfhost/src/own/run.hd` runs
 //! them over one body in the optimizer stage, and
@@ -9,13 +8,12 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, NONE, u32_of};
+use crate::ir::{Body, u32_of};
 
 pub mod full_copy;
 
 pub mod loans;
 
-pub mod promote;
 mod reason;
 pub(crate) mod splice;
 pub use splice::{BatchInsert, insert_batch};
@@ -150,44 +148,6 @@ impl Writes {
 
 pub use crate::ir::Loc;
 pub use crate::ir::{Operand, Role, operands};
-
-/// The uses of each value in compressed rows, into reused buffers: value
-/// `v`'s are `rows[at[v]..at[v + 1]]`, in instruction order, each its user
-/// and what `keep` makes of the operand there (`None` leaves the operand
-/// out; it must answer the same twice). Each pass keeps its own filter.
-/// Two scans of the operands: O(instructions + operands).
-pub(crate) fn use_rows<T: Copy>(
-    b: &Body,
-    ops: &mut Vec<Operand>,
-    mut keep: impl FnMut(usize, &Operand) -> Option<T>,
-    blank: T,
-    (at, rows): (&mut Vec<u32>, &mut Vec<(u32, T)>),
-) {
-    let n = b.len();
-    // Counted one slot up, so the fill below leaves each row's start.
-    fill(at, n + 2, 0);
-    for i in 0..n {
-        operands(b, i, ops);
-        for op in ops.iter().filter(|op| keep(i, op).is_some()) {
-            at[op.value as usize + 2] += 1;
-        }
-    }
-    for v in 0..n {
-        at[v + 2] += at[v + 1];
-    }
-    fill(rows, at[n + 1] as usize, (NONE, blank));
-    for i in 0..n {
-        operands(b, i, ops);
-        for op in ops.iter() {
-            if let Some(x) = keep(i, op) {
-                let k = &mut at[op.value as usize + 1];
-                rows[*k as usize] = (u32_of(i), x);
-                *k += 1;
-            }
-        }
-    }
-    at.truncate(n + 1);
-}
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
 /// of its tables.

@@ -1,9 +1,7 @@
 ## Type facts the ownership passes and the optimizer read from a type's
 ## layout: whether it is counted, a reference's target and ownership, the
 ## parts a value holds in place, and the referents a promoted copy may take
-## by value. A port of `hd_layout::facts`, but for `place_part` and its
-## empty pattern, which the emitter's `value.hd` holds, and of
-## `newtype_layers`, `overlapping` and `value_paths` of `hd_layout`.
+## by value.
 ##
 ## Cost: each question reads memoized answers of the type's own parts.
 use std.ops.FnMut

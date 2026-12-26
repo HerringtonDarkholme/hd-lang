@@ -5,45 +5,6 @@
 
 use std::cell::Cell;
 
-/// Work in path queries of instantiated dyn supertrait DAGs. Count real
-/// edges: duplicate traversal must be visible. The tables' own work is
-/// counted in `selfhost/src/tables/slots.hd`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DynWork {
-    pub paths: u64,
-}
-
-thread_local! {
-    static DYN_WORK: Cell<Option<DynWork>> = const { Cell::new(None) };
-}
-
-pub fn count_dyn_work<R>(run: impl FnOnce() -> R) -> (R, DynWork) {
-    struct Restore(Option<DynWork>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            DYN_WORK.set(self.0);
-        }
-    }
-    let restore = Restore(DYN_WORK.replace(Some(DynWork::default())));
-    let result = run();
-    let work = DYN_WORK.get().unwrap_or_default();
-    drop(restore);
-    (result, work)
-}
-
-fn dyn_add(n: usize, field: impl FnOnce(&mut DynWork) -> &mut u64) {
-    DYN_WORK.with(|cell| {
-        if let Some(mut work) = cell.get() {
-            *field(&mut work) += n as u64;
-            cell.set(Some(work));
-        }
-    });
-}
-
-pub fn dyn_path(n: usize) {
-    dyn_add(n, |w| &mut w.paths);
-}
-
 thread_local! {
     static TYPE_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
 }

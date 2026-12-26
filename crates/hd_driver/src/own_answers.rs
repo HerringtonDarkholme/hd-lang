@@ -230,8 +230,8 @@ impl Env<'_> {
     /// The error of a vector the target has no form for, which only an
     /// instance's types show: the program's, or the compiler's own.
     fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
-        let shape = |ty| hd_layout::vector_shape(&self.run.pool, self, ty);
-        if let Some(Err(e)) = why.ty.and_then(shape) {
+        let lanes = |ty| hd_mono::held::lane_count_error(&self.run.pool, self, ty);
+        if let Some(e) = why.ty.and_then(lanes) {
             return e;
         }
         let Some(at) = why.at else {
