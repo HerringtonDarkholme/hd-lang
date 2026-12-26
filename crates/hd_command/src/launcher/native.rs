@@ -93,6 +93,7 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
     };
     Ok(match name.as_str() {
         "version" => Asked::Version,
+        "releases" => Asked::Releases,
         "lock_file" => Asked::LockFile(wire::text(args)),
         "existing_lock_file" => Asked::ExistingLockFile(wire::text(args)),
         "lock" => decoded(|d| Ok(Asked::Lock(d.bool()?)))?,
@@ -121,7 +122,7 @@ fn ask_launcher(
         out.handle(Box::new(File { held, traits }), number, ask_file)
     };
     match launcher(&asked) {
-        // `version`, whose type is no `Result`.
+        // `version` and `releases`, whose type is no `Result`.
         Ok(Value::Text(text)) => out.string(&text),
         Ok(Value::File(held)) => {
             out.tag(0);

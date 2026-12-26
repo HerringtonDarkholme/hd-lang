@@ -109,6 +109,8 @@ export function launcher(path: string, version: string) {
   const files = new LockFiles(path);
   return {
     version: () => version,
+    // A build that runs on Node fetches no release (`native_assets.rs`).
+    releases: () => "https://github.com/",
     lock_file: (file: string) => files.open({ lock_file: file }),
     existing_lock_file: (file: string) => files.open({ existing_lock_file: file }),
   };

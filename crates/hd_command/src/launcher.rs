@@ -53,6 +53,9 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<RunEnd, String> {
+    if args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache") {
+        crate::selfhost::keep_apart();
+    }
     let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
     run_on_engine(&contract, &setup(&contract, args))
 }
@@ -74,15 +77,9 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
     }
 }
 
-/// Whether the command is `hd clean --cache`, which leaves no file of its own
-/// in the cache that it empties (`cli.clean.cache.output`).
-fn empties_cache(args: &[String]) -> bool {
-    args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache")
-}
-
 #[cfg(feature = "wasmtime")]
 fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
-    let image = crate::selfhost::program_image(empties_cache(&host.args))?;
+    let image = crate::selfhost::program_image()?;
     native::run(&image, contract, host, hd_run_wasmtime::HostIo::process())
 }
 
@@ -93,7 +90,7 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String
         .iter()
         .find(|i| !i.handle)
         .ok_or("the program `hd` has no host trait")?;
-    let glue = crate::selfhost::program_glue(empties_cache(&host.args))?;
+    let glue = crate::selfhost::program_glue()?;
     crate::node::run_program(hd_stages::HD, host, root, &glue)
 }
 
@@ -103,6 +100,7 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String
 #[serde(rename_all = "snake_case")]
 enum Asked {
     Version,
+    Releases,
     LockFile(String),
     ExistingLockFile(String),
     Lock(bool),
@@ -141,6 +139,7 @@ struct Held(Option<Arc<LockFile>>);
 fn launcher(asked: &Asked) -> Answered {
     let (path, create) = match asked {
         Asked::Version => return Ok(Value::Text(disk::TOOLCHAIN.to_owned())),
+        Asked::Releases => return Ok(Value::Text(releases())),
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),
         other => return Err(format!("the launcher has no {other:?}")),
@@ -163,6 +162,16 @@ fn launcher(asked: &Asked) -> Answered {
         Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Maybe(None)),
         Err(e) => Err(format!("{path}: {e}")),
     }
+}
+
+/// Where the releases of GitHub's repositories are; a test's own server in a
+/// test build.
+fn releases() -> String {
+    #[cfg(feature = "testing")]
+    if let Ok(base) = std::env::var("HD_TEST_NATIVE_RELEASE_BASE") {
+        return format!("{}/", base.trim_end_matches('/'));
+    }
+    "https://github.com/".to_owned()
 }
 
 impl Held {

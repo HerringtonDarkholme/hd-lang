@@ -10,6 +10,7 @@ pub fn main!() -> void $ Args + Clock + Console + Launcher:
     launcher := $.use(Launcher)
     path := args()[0]
     println("version ${launcher.version()}")
+    println("releases ${launcher.releases()}")
     println("there ${launcher.existing_lock_file!(path).unwrap().is_some()}")
     first := launcher.lock_file!(path).unwrap()
     second := launcher.existing_lock_file!(path).unwrap().unwrap()
