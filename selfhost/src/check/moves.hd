@@ -136,30 +136,32 @@ fn used_values(
         i -= 1
         if b.tags[i] == READ && x.moved[i]:
             hidden.passes(b, i)
+        tag := b.tags[i]
+        # A guard's view of a binding takes nothing.
+        if tag == STORE && fills_twin(b, i):
+            continue
         operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
-            mutable := is_mut_ref(&u.names.pool, b.ty[v])
-            # A guard's view of a binding takes nothing.
-            if b.tags[i] == STORE && fills_twin(b, i):
-                continue
+        if tag == STORE:
             match hidden.stored(b, i):
                 .Some(moves) =>
-                    x.moved[v] = x.moved[v] || moves
+                    for op in &ops:
+                        x.moved[usize(op.value)] = x.moved[usize(op.value)] || moves
                     continue
                 .None => pass
-            if b.closure_to_fn(i):
-                # The function value holds the closure's captures
-                # (`fn.closure.coerce`).
-                x.moved[v] = true
-                continue
-            if b.tags[i] == COERCE:
-                # A conversion to a type that copies reborrows; another
-                # passes the value on.
-                x.moved[v] = x.moved[v] || (!copied[i] && x.moved[i])
-                x.kept[v] = x.kept[v] || (is_mut_ref(&u.names.pool, b.ty[i]) && x.kept[i])
-                continue
-            if op.role == .Consume && mutable && x.stays(i, op.value):
+        if tag == COERCE:
+            # A function value holds the closure's captures
+            # (`fn.closure.coerce`). Another conversion to a type that copies
+            # reborrows, and one to a type that does not passes the value on.
+            moves := b.closure_to_fn(i) || (!copied[i] && x.moved[i])
+            keeps := x.kept[i] && !b.closure_to_fn(i) && is_mut_ref(&u.names.pool, b.ty[i])
+            for op in &ops:
+                v := usize(op.value)
+                x.moved[v] = x.moved[v] || moves
+                x.kept[v] = x.kept[v] || keeps
+            continue
+        for op in &ops:
+            v := usize(op.value)
+            if op.role == .Consume && is_mut_ref(&u.names.pool, b.ty[v]) && x.stays(i, op.value):
                 x.kept[v] = true
                 continue
             if x.moved[v]:

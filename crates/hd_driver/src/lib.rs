@@ -5264,7 +5264,10 @@ impl Run<'_> {
     /// Every task is added held, ranked by its critical path
     /// ([`Spawn::rank`], [`Self::task_cost`]), then released, so a long
     /// chain such as `std.http`'s check starts before short tasks that
-    /// became ready earlier (#2631).
+    /// became ready earlier (#2631). A unit's tasks run near each other
+    /// ([`Spawn::near`]): the thread that parsed its first module has the
+    /// tree its interface is read from, and the one that built its
+    /// interface has the build its modules are checked in.
     #[inline(never)]
     fn unit_graph(&self, sp: &dyn Spawn) {
         let g = &self.graph;
@@ -5346,6 +5349,9 @@ impl Run<'_> {
             let modules = &self.table.units[f.idx()].modules;
             deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
             let t = add(TaskKind::UnitIface(f.raw()), &deps);
+            if let Some(parse) = modules.iter().find_map(|m| parse_task[m.idx()]) {
+                sp.near(t, parse);
+            }
             iface_task[f.idx()] = Some(t);
         }
         if self.metadata_only {
@@ -5363,6 +5369,9 @@ impl Run<'_> {
             let mut deps = language_deps.clone();
             deps.extend(iface_task[f.idx()]);
             let hc = add(TaskKind::HeaderCheck(f.raw()), &deps);
+            if let Some(iface) = iface_task[f.idx()] {
+                sp.near(hc, iface);
+            }
             sp.edge(hc, pr);
         }
         // A program's collection crosses packages (`crates/hd_mono/DESIGN.md` §13.2): the
@@ -5425,6 +5434,9 @@ impl Run<'_> {
             deps.sort_stable_by_key(|t| t.0);
             deps.dedup();
             let prep = add(TaskKind::ModulePrep(u32_of(m)), &deps);
+            if let Some(iface) = iface_task[module.unit.idx()] {
+                sp.near(prep, iface);
+            }
             sp.edge(prep, pr);
             prep_task[m] = Some(prep);
         }

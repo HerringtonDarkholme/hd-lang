@@ -575,6 +575,13 @@ impl Build:
             k += 1
         true
 
+    ## Asks for `defs`, functions that the driver has supplied since, again: a
+    ## body of an earlier build may have named one before.
+    pub fn renew(&self, defs: &List[u32]) -> void:
+        if !self.fetch(defs):
+            self.decline("the functions of a family")
+        self.declare(defs)
+
     ## What the driver said of `def`.
     pub fn raw(&self, def: u32) -> *Raw:
         _ := self.item(def)
@@ -1208,3 +1215,55 @@ impl Nominal for Build:
         match &self.item(def).data:
             .Struct(_) => true
             _ => false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.types.pool.I32
+    use pkg.types.wire.{read_told, table_telling}
+
+    # Says of each item it is asked about that it has no declaration, is its
+    # own owner, and gives `gives`.
+    struct Supplying:
+        pool: *mut Pool
+        paths: *mut Paths
+        told: *mut Told
+        gives: u32? = .None
+        asked: usize = 0
+
+    impl Asker for Supplying:
+        fn ask(&mut self, _kind: string, request: &List[u8]) -> List[u8]:
+            self.asked += 1
+            let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
+            let mut r = reader(request.clone())
+            t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            let mut tables = table_telling(told)
+            let mut words = writer()
+            for _ in 0..r.count():
+                words.u8(0)
+                words.u32(tables.def(&*paths, t.def(r.u32()).unwrap()))
+                words.u32(
+                    match self.gives:
+                        .Some(t) => tables.ty(&*pool, &*paths, t).unwrap()
+                        .None => NONE
+                )
+            let mut w = writer()
+            w.u32(NONE)
+            tables.tell(&*paths, &mut *told, &mut w)
+            w.bytes.append(&mut words.bytes)
+            w.bytes
+
+    it("a function that the driver supplies after a body named it has its result"):
+        let mut driver = box(
+            Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
+        )
+        build := new_build(driver, true, false, true)
+        let mut paths = build.paths
+        def := paths.item("app", "main", "structure choices#0")
+        driver.pool = build.pool
+        driver.paths = build.paths
+        assert_equal(build.raw(def).result, NONE)
+        driver.gives = .Some(u32(I32))
+        # What was said of it is kept until it is supplied.
+        assert_equal((build.raw(def).result, driver.asked), (NONE, 1))
+        build.renew(&[def])
+        assert_equal((build.raw(def).result, driver.asked), (u32(I32), 2))

@@ -314,8 +314,8 @@ impl Env<'_> {
 
     /// One item: a byte of what no declaration says, then its declaration's
     /// record, or for a body with none the item whose parameters its types
-    /// use; and for want of a signature, its body's result, parameters and
-    /// keys.
+    /// use and what it gives where the compiler supplied it; and for want of a
+    /// signature, its body's result, parameters and keys.
     fn raw_item(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
         use hd_tir::BodyKind;
         let item = self.p.items.get(def);
@@ -344,9 +344,12 @@ impl Env<'_> {
             self.template_method(def).is_some_and(is_std),
         ]))
         .ok()?);
-        match item {
-            Some(item) => hd_iface::put_item(w, tables, item).ok()?,
-            None => w.u32(tables.def(self.generics_owner(def))),
+        if let Some(item) = item {
+            hd_iface::put_item(w, tables, item).ok()?;
+        } else {
+            w.u32(tables.def(self.generics_owner(def)));
+            let gives = super::lock(&self.p.supplied_rets).get(&def).copied();
+            w.u32(gives.map_or(Some(NONE), |t| tables.ty(t).ok())?);
         }
         let Some(body) = typed else {
             return Some(());

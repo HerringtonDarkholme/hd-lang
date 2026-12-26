@@ -96,8 +96,6 @@ pub struct Asked:
     start: *Start
     pipeline: *Pipeline
     folds: *dyn FactFolds
-    # What each function of a family the compiler supplied returns.
-    returns: *mut Map[u32, u32]
     nodes: *mut Map[Item, Found]
     # What the scans of an instance's sub-bodies ask for.
     traces: *mut Map[(u32, u32, u32), *Trace]
@@ -246,7 +244,6 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             start: box(start),
             pipeline,
             folds,
-            returns: box({}),
             nodes: box({}),
             traces: box({}),
             absent: box(unsent()),
@@ -625,15 +622,12 @@ impl ProgramEnv for Asked:
         .Some(out)
 
     fn ret(&self, def: u32) -> u32?:
-        match self.returns.get(&def):
-            .Some(known) => return .Some(*known)
-            .None => pass
         raw := self.build.raw(def)
         let mut pool = self.build.pool
         match raw.sig():
             .Some(sig) => .Some(pool.erase_fn_deps(sig.ret))
-            # A script's init gives a result when its top level uses `?`
-            # (`module.init.script-try.reference-values`).
+            # A supplied function's; or a script's init's, which gives one when
+            # its top level uses `?` (`module.init.script-try.reference-values`).
             .None =>
                 if raw.result == NONE: .None else: .Some(raw.result)
 
@@ -976,17 +970,12 @@ impl ProgramEnv for Asked:
             _ => return .Err(.Driver(r.u32()))
         let .Some(tables) = self.build.read(&mut r) else:
             return bug("a family's names do not read")
-        let mut returns = self.returns
         let mut family: List[u32] = []
         for _ in 0..r.count():
             let .Some(def) = tables.def(r.u32()) else:
                 return bug("a family's member has no name")
-            # Of the functions it calls, whose signatures are not theirs.
-            match tables.ty(r.u32()):
-                .Some(t) => returns[def] = t
-                .None => pass
             family.push(def)
-        self.build.declare(&family)
+        self.build.renew(&family)
         .Ok(.Some(family))
 
     fn dbg_body(

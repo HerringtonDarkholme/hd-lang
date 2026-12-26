@@ -540,6 +540,8 @@ pub struct Store:
     pub units: Map[string, Iface] = {}
     ## The unit that holds each module of `units`.
     pub module_unit: Map[string, string] = {}
+    ## The units of each package, in the order they were added.
+    pub packages: Map[string, List[string]] = {}
     pub names: *mut Names
     ## The scope of `src/lib.hd`, once a REPL input's session took it.
     pub lib: (*mut Library)? = .None
@@ -594,7 +596,8 @@ impl Store:
     pub fn add(&mut self, path: string, i: Iface) -> void:
         for m in &i.modules:
             self.module_unit[*m] = path
-        self.units[path] = i
+        if self.units.insert(path, i).is_none():
+            self.packages.get_or_insert(package_of(path), []).push(path)
 
     ## Drops the unit at `path`.
     pub fn drop(&mut self, path: string) -> void:
@@ -602,7 +605,13 @@ impl Store:
             .Some(i) =>
                 for m in &i.modules:
                     _ := self.module_unit.remove(m)
+                for units in self.packages.get_mut(&package_of(path)):
+                    units.retain(fn(u): *u != path)
             .None => pass
+
+## The package of the unit or module at `path`: its first name.
+pub fn package_of(path: string) -> string:
+    path.slice(0, path.find(".").unwrap_or(path.len()))
 
 # A hash as `Hash128.hex` writes it.
 fn hash_of_hex(text: string) -> Hash128?:
