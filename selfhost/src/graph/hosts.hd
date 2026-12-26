@@ -1,0 +1,167 @@
+## The host traits of a run's packages: what the host knows each by, and how the
+## root package's manifest names it (`module.host.package`,
+## `cli.cap.table.keys.with-package-host`).
+##
+## Cost: one lookup per trait asked about. The first name of a package's trait
+## reads the exports of the root package and of the packages it requires once.
+use pkg.graph.owners.{Bound, Known, Listed, Owning, imported_from, write_owners}
+use pkg.graph.project.{Owner, Project}
+use pkg.host_abi.c.{Table, decode}
+use pkg.host_abi.schema.{Identity, VERSION}
+use pkg.host_abi.table.capability_key
+use pkg.resolve.iface.{finish, tagged}
+use pkg.resolve.world.{Answers, Questions, Store}
+use pkg.types.wire.reader
+use std.collections.Set
+
+## What a host knows the package `owner` by; `.None` for one of a source without
+## a version.
+pub fn known(owner: &Owner) -> Known?:
+    let (package, version) = match owner.source:
+        .Some(source) => source.rsplit_once("@")?
+        .None =>
+            let mut key = tagged("local-host-package-v1")
+            key.str(owner.identity)
+            ("local:${finish(&key).hex()}", "")
+    .Some(Known { package, version })
+
+## The traits of a run, each by its module and its name.
+pub struct Named:
+    live: *mut dyn Questions
+    store: *mut Store
+    project: *mut Project
+    # How the root's manifest names each trait of the packages' tables, by its
+    # definition, once one is asked for.
+    index: Map[u32, Set[string]]? = .None
+
+pub fn named(live: *mut dyn Questions, store: *mut Store) -> Named:
+    Named { live, store, project: live.project() }
+
+impl Named:
+    # The package of `module`, and the path of `name` in it below its root.
+    fn below(&self, module: string, name: string) -> (usize, string)?:
+        project := &*self.project
+        package := project.modules[project.module(module)?].package
+        path := "$module.$name".strip_prefix("${project.packages[package].root}.")?
+        .Some((package, path))
+
+    ## What any host knows the trait by; `.None` in a package that owns none.
+    pub fn identity(&self, module: string, name: string) -> Identity?:
+        let (package, path) = self.below(module, name)?
+        known := self.known(package)?
+        .Some(Identity { package: known.package, version: known.version, trait_path: path })
+
+    # What a host knows a package by, the last of them std.
+    fn known(&self, package: usize) -> Known?:
+        match &self.project.packages[package].host:
+            .Some(owner) => known(owner)
+            .None if package + 1 == self.project.packages.len() =>
+                .Some(Known { package: "std", version: "abi:$VERSION" })
+            .None => .None
+
+    ## The names by which the root's manifest grants the trait, in order: none
+    ## for one that no host provides, or that the root cannot name.
+    pub fn selectors(&mut self, trait_: &(string, string)) -> List[string]:
+        let (module, name) = *trait_
+        let .Some(id) = self.identity(module, name) else:
+            return []
+        if id.package == "std":
+            return [for key in capability_key("std.${id.trait_path}") => key]
+        self.names_of(self.store.names.item(module, name))
+
+    # How the root's manifest names a trait of the packages' tables.
+    fn names_of(&mut self, def: u32) -> List[string]:
+        if self.index.is_none():
+            self.index = .Some(self.read_names())
+        match self.index.as_ref().and_then(fn(index): index.get(&def)):
+            .Some(names) =>
+                let mut out = [for n in names => *n]
+                out.sort()
+                out
+            .None => []
+
+    # The names of all. An entry module exports nothing, so the root's own are
+    # named by their places too.
+    fn read_names(&mut self) -> Map[u32, Set[string]]:
+        let mut names = self.store.names
+        project := self.project
+        let mut listed: Set[u32] = Set::new()
+        let mut out: Map[u32, Set[string]] = {}
+        for (k, p) in project.packages.iter().enumerate():
+            for owner in p.host.as_ref():
+                for (path, _, _) in &owner.listed:
+                    let (module, name) = placed(p.root, path)
+                    def := names.item(module, name)
+                    listed.insert(def)
+                    if k == 0:
+                        out.get_or_insert(def, Set::new()).insert("pkg.$path")
+        # What each package's root is called in the root package.
+        let mut prefixes: Map[string, List[string]] = { project.packages[0].root: ["pkg"] }
+        for (name, root) in &project.packages[0].deps:
+            prefixes.get_or_insert(root, []).push("dep.$name")
+        let mut world = Answers { live: .Some(self.live) }
+        for unit in &project.units:
+            root := project.packages[unit.package].root
+            let .Some(called) = prefixes.get(&root) else:
+                continue
+            if !self.store.open(&mut world, unit.path):
+                continue
+            for ((module, name), (def, _)) in &self.store.units[&unit.path].exports:
+                if !listed.contains(&def):
+                    continue
+                under := module.strip_prefix(root).unwrap_or("")
+                for prefix in called:
+                    out.get_or_insert(def, Set::new()).insert("$prefix$under.$name")
+        out
+
+# The module and the name of the trait at `path` below the root `root`.
+fn placed(root: string, path: string) -> (string, string):
+    match path.rsplit_once("."):
+        .Some((module, name)) => ("$root.$module", name)
+        .None => (root, path)
+
+## What the packages say of their host traits (`pkg.graph.owners`), with the C
+## tables that `asked` holds: a count of modules, and of each what its check made
+## of them (section 9 of `pkg.check.kept`).
+pub fn owners(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
+    let mut named = named(live, store)
+    project := named.project
+    let mut packages: List[Owning] = []
+    for (k, p) in project.packages.iter().enumerate():
+        let mut listed: List[Listed] = []
+        for owner in p.host.as_ref():
+            for (path, _, _) in &owner.listed:
+                let (module, name) = placed(p.root, path)
+                selectors := named.names_of(store.names.item(module, name))
+                listed.push(Listed { path, selectors })
+        packages.push(Owning { root: p.root, known: named.known(k), listed })
+    let mut seen: Set[string] = Set::new()
+    let mut bound: List[Bound] = []
+    let mut r = reader(asked)
+    for _ in 0..r.count():
+        let mut section = reader(r.blob())
+        libraries := [for _ in 0..section.count() => section.str()]
+        for tables in decode(section.blob()).ok():
+            for (library, table) in libraries.iter().zip(&tables):
+                path := "${table.module}.${table.trait_name}"
+                for id in named.identity(table.module, table.trait_name):
+                    if seen.insert(path):
+                        table := Table {
+                            ...table.clone(),
+                            module: imported_from(&id, table.handle),
+                        }
+                        bound.push(Bound { path, library: *library, table })
+    write_owners(&packages, &bound)
+
+tests:
+    use std.testing.assert_equal
+
+    it("knows a trait by its package's version, or by the place of a local one"):
+        shown := fn(source: string?) -> string:
+            owner := Owner { identity: "../lamp", source, manifest: "", line: 1 }
+            match known(&owner):
+                .Some(id) => "${id.package} ${id.version}"
+                .None => "none"
+        assert_equal(shown(.Some("github.com/a/lamp@1.2.3")), "github.com/a/lamp 1.2.3")
+        assert_equal(shown(.Some("github.com/a/lamp")), "none")
+        assert_equal(shown(.None), "local:d1131229d41c0ed020496ec04f67e435 ")

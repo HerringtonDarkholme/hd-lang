@@ -24,8 +24,8 @@ use hd_stages::Program;
 #[derive(Clone, Copy)]
 enum Bug {
     None,
-    /// An instance ends at the seventh interface that the run builds, as a trap
-    /// ends it.
+    /// An instance ends at the first interface that starts after six were
+    /// built, as a trap ends it.
     TrapsAt7,
     /// It ends once it was asked to parse a file for other
     /// instances and to build std's import index, which it then holds.
@@ -115,7 +115,8 @@ impl Front for BuggyFront {
         }
         if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
             let entries = |job: &&Done| job.job.starts_with("goal entry");
-            self.2 = locked(&DONE).iter().filter(entries).count() == 6;
+            // Several may end at once, so none may start at exactly six.
+            self.2 = locked(&DONE).iter().filter(entries).count() >= 6;
             if self.2 {
                 return Err("a trap".to_owned());
             }

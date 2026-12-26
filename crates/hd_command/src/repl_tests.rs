@@ -763,6 +763,16 @@ fn a_module_use_survives_a_rebuild() {
     assert!(t.out.contains("duplicate-binding"), "{}", t.out);
 }
 
+/// A name in backticks is the name of an earlier input, and `$name` in a
+/// string is a use of the library's or an input's (`lex.interp`).
+#[test]
+fn an_input_reads_backtick_names_and_names_in_strings() {
+    let dir = package("repl-names", &[("src/lib.hd", "let rate: i32 = 3\n")]);
+    let lines = ["`type` := +1", "\"$rate\"", "`type` + 1", "\"$rate\""];
+    let t = session_in(&dir, Script::of(&lines), |_| {});
+    assert_eq!(t.out, "\"3\" : string\n2 : i32\n\"3\" : string\n");
+}
+
 /// `cli.repl.outside`: outside any package the session uses only `std`.
 #[test]
 fn outside_a_package_only_std_is_used() {

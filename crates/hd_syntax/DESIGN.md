@@ -215,7 +215,7 @@ pub struct NodeRef<'t> { tree: &'t GreenTree, index: NodeIdx }
   `parent` keeps them, built on its first question.
 - **Typed views.** Two: `Decl` (any named declaration) and `ImplDecl`
   (`header_types`). The resolver, checker and lints read children by
-  kind (`NodeRef::part`, `Src::child`).
+  kind (`NodeRef::part`).
 - **No red tree and no incremental reparse.** A whole file reparses
   quickly.
 - About 14 bytes per node.

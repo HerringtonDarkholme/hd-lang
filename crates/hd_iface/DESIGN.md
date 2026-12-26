@@ -5,7 +5,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), and a typed view of a parsed file (`src/view.rs`). It goes when those stages run in hd (#3384).
+(`src/iface.rs`). It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -625,6 +625,9 @@ The driver's jobs, each the answer to `next`:
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
+| `hosts` | whether the manifests' `[host]` tables and the traits marked `@host` agree (`selfhost/src/check/hosts.hd`) |
+| `plan`, `needs`, then the entry points of the root's modules | the test cases that run, and the capabilities that a manifest must grant (`selfhost/src/check/entries.hd`) |
+| `owners`, then the C tables that the checks made | what the packages say of their host traits: identities, the names a manifest grants each by, C tables (`selfhost/src/graph/owners.hd`). The driver keeps the bytes for the collection, the link and `hd`, and reads none |
 
 **What the run's modules are crosses once.** The first job of an instance
 asks for `project`: every package, module and unit by place, with the
@@ -649,6 +652,8 @@ flag `0` or `1`:
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `project` | the run's packages, modules and units (above) |
+| `lines M` | the length of module `M`'s file and where its code lines start, which place what a `check` entry holds |
+| `text M`, `sources P`, `left P PATH` | for `hosts`: a module's text, the paths of a package's sources, and the text of one that the build leaves out |
 | `outside M` | the file outside the source root that would be module `M`, or nothing |
 | `iface U` | whether unit `U` has an interface, for a job of no unit. A unit's job knows: one that its uses lead to has, and it does not read any other, built by now or not |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |

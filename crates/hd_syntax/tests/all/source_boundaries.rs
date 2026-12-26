@@ -1,6 +1,6 @@
 //! Source queries remain usable at empty, truncated and non-UTF-8 boundaries.
 
-use hd_syntax::{GreenTree, top_level_names};
+use hd_syntax::GreenTree;
 use hd_testkit::lex;
 use hd_testkit::parse;
 
@@ -29,17 +29,4 @@ fn text_that_is_not_utf8_has_no_tokens_and_one_error() {
         let codes: Vec<_> = lexed.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes, [hd_diag::Code::InvalidToken]);
     }
-}
-
-#[test]
-fn an_unfinished_annotation_does_not_invent_a_declaration_name() {
-    hd_testkit::install_parser();
-    for tail in ["@derive(", "@derive(Eq", "@derive((Eq)"] {
-        let source = format!("fn earlier() -> void: pass\n{tail}");
-        assert_eq!(top_level_names(&source), ["earlier"]);
-    }
-    assert_eq!(
-        top_level_names("@derive(Eq) pub struct Kept: pass\n"),
-        ["Kept"]
-    );
 }

@@ -129,7 +129,10 @@ fn waits!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + Tes
     released := signalled!(&at, ["-", "never", "-"], ["test", "tests/released.hd", options...])
     assert_equal(released.signal, .Some(number("TERM")), released.stdout)
 
+# A command without Wasmtime runs through Node itself, which hands no signal on
+# (#3384).
 it("completes the waits of a signal's kind in a test on Node", timeout=2minutes):
+    wasmtime()
     waits!("node")
 
 it("completes the waits of a signal's kind in a test on Wasmtime", timeout=2minutes):
@@ -164,6 +167,7 @@ fn hears!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + Tes
             assert_equal(ended.signal, .Some(number("INT")), ended.stdout)
 
 it("hands a signal sent to hd to the tests on Node", timeout=5minutes):
+    wasmtime()
     hears!("node")
 
 it("hands a signal sent to hd to the tests on Wasmtime", timeout=5minutes):

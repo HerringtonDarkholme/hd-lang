@@ -481,7 +481,7 @@ impl<'t> Iterator for ChildIter<'t> {
 
 /// A typed view of the one node kind that callers outside the parser
 /// name, `ImplDecl` (`ImplDecl::header_types`). Everything else reads
-/// children by kind (`NodeRef::part`, `Src::child`).
+/// children by kind (`NodeRef::part`).
 #[derive(Clone, Copy)]
 pub struct ImplDecl<'t>(NodeRef<'t>);
 

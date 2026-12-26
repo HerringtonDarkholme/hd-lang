@@ -2,51 +2,6 @@
 
 use super::{BuildProfile, Hash128, InitRun, Item, Names, Reader, Writer};
 
-/// A file's code lines (`FileSkim::code_lines`) and length. A `check`
-/// entry stores a byte offset as `(code line, offset from its start)`,
-/// which an edit of comments and blank lines keeps, since its key holds
-/// the lines' contents; an offset before the first code line stays raw.
-pub(crate) struct Lines<'a> {
-    pub(crate) starts: &'a [u32],
-    pub(crate) len: u32,
-}
-
-impl Lines<'_> {
-    /// The offset in this file; one past its code line's content stays
-    /// before the next code line.
-    pub(crate) fn read(&self, r: &mut Reader<'_>) -> u32 {
-        let (line, off) = (r.u32() as usize, r.u32());
-        let first = self.starts.first().copied().unwrap_or(self.len);
-        let Some(&start) = self.starts.get(line) else {
-            return off.min(first);
-        };
-        let next = self.starts.get(line + 1).copied().unwrap_or(self.len);
-        start.saturating_add(off).min(next)
-    }
-}
-
-/// Reads a module's test registrations, the section 4 of its `check` entry.
-pub(crate) fn decode_regs(
-    r: &mut Reader<'_>,
-    lines: &Lines<'_>,
-) -> Vec<crate::check::tests::TestReg> {
-    let opt = |r: &mut Reader<'_>| (r.u8() == 1).then(|| r.str().to_owned());
-    let n = r.count();
-    let mut out = Vec::new();
-    for _ in 0..n {
-        out.push(crate::check::tests::TestReg {
-            name: r.str().to_owned(),
-            kind: r.str().to_owned(),
-            body: opt(r),
-            ignore: opt(r),
-            expect_panic: opt(r),
-            unsupported: opt(r),
-            at: lines.read(r),
-        });
-    }
-    out
-}
-
 /// Reads the runs of an `order` job (`selfhost/src/check/together.hd`): one list
 /// per module cycle of the unit.
 pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {

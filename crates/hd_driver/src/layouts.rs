@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use hd_base::wire::Reader;
-use hd_base::{HashMap, NotImplemented, Stage, StageResult};
+use hd_base::{NotImplemented, Stage, StageResult};
 use hd_types::Ty;
 
 use super::Env;
@@ -88,7 +88,6 @@ impl Env<'_> {
         }
         let link = OfLink {
             callee: None,
-            c: &HashMap::default(),
             given: RefCell::<Given>::default(),
         };
         let made = self.talk(

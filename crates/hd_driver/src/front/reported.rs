@@ -142,7 +142,7 @@ impl Run<'_> {
         }
         let mut instance = self.files.stages.hold(None, None)?;
         let answer = self.answering(&mut instance, |instance, serve| {
-            instance.reported(job.bytes, serve)
+            instance.package("report", job.bytes, serve)
         })?;
         let mut r = Reader::new(&answer);
         let all: Option<Vec<T>> = entries.iter().map(|_| read(&mut r)).collect();

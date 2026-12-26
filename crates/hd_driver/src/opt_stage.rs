@@ -50,14 +50,12 @@ pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
-const EFFECTS: u8 = 6;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
-const KEYS: u8 = 13;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
 pub(super) const NAMES: u8 = 17;
@@ -238,22 +236,6 @@ impl Env<'_> {
         Ok(Some(made))
     }
 
-    /// The digest of what every call below `node` does, which the inliner
-    /// reads of its callees (`pkg.program.effects`): a function of the
-    /// program, as a query of rustc's is, never of the walk's timing.
-    /// Cost: a lookup, but for the first instance to reach a callee, whose
-    /// job reads each body below it that none has read yet.
-    pub(super) fn effects_digest(&self, node: Node) -> StageResult<Hash128> {
-        if let Some(found) = (self.run.summaries.as_ref()).and_then(|all| all.effects_of(node)) {
-            return Ok(super::own::effects_digest(&found));
-        }
-        let ask = |w: &mut Message<'_>| {
-            w.u8(EFFECTS);
-            (self.write_node(node, w)).ok_or_else(|| "an instance has no wire form".to_owned())
-        };
-        self.plain_job("the effects", ask, |r| Some(r.hash()))
-    }
-
     /// Each argument a call of finished `body` may keep past it, as (call,
     /// argument value): stored, captured or returned by the callee
     /// (`pkg.program.sites`). Any of a function value's call, whose callee is
@@ -265,28 +247,6 @@ impl Env<'_> {
         };
         self.plain_job("the calls of a body", write, |r| {
             Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
-        })
-    }
-
-    /// The keys that each of `defs`' rows requires
-    /// (`pkg.program.job.Stage.required`).
-    pub(super) fn told_keys(&self, defs: &[DefId]) -> StageResult<Vec<Vec<Ty>>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(KEYS);
-            let named = self.rows(w, |rows| {
-                rows.count(defs.len());
-                for &def in defs {
-                    rows.def(def);
-                }
-                Some(())
-            });
-            named.ok_or_else(|| "an item has no wire form".to_owned())
-        };
-        self.told_job("the keys of an item", ask, |r, told| {
-            let t = self.read_told(r, told)?;
-            defs.iter()
-                .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
-                .collect()
         })
     }
 
@@ -356,7 +316,7 @@ impl Env<'_> {
     }
 
     /// Runs a job that is about no one body, whose result names no type.
-    fn plain_job<T>(
+    pub(super) fn plain_job<T>(
         &self,
         what: &str,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,

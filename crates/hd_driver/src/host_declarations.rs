@@ -1,12 +1,12 @@
-//! The packages' host providers, and the job that compares each manifest's
-//! `[host]` table with the traits marked `@host` (`selfhost/src/check/hosts.hd`).
-use std::collections::{BTreeMap, BTreeSet};
-
+//! The packages' host providers, and the jobs about them: whether each
+//! manifest's `[host]` table and the traits marked `@host` agree
+//! (`selfhost/src/check/hosts.hd`), and what the packages say of their host
+//! traits (`selfhost/src/graph/hosts.hd`).
 use hd_base::wire::{Reader, Writer};
-use hd_base::{FileId, Span, Stage};
+use hd_base::{FileId, NotImplemented, Span, Stage, StageResult};
 use hd_diag::Code;
 
-use crate::{Packages, Run, lock};
+use crate::{Run, lock};
 
 /// Package metadata needed to validate paired host declarations and form
 /// nominal provider identities. It neither installs nor grants a provider.
@@ -44,136 +44,115 @@ impl HostPackage {
         })
     }
 
-    /// The module of each trait that the manifest lists, below the package's
-    /// root.
-    fn modules(&self) -> impl Iterator<Item = &str> {
-        let listed = self
-            .declarations
-            .iter()
-            .flat_map(hd_project::HostDeclarations::trait_paths);
-        listed.map(|path| path.rsplit_once('.').map_or("", |(module, _)| module))
+    /// Whether the package's `[host]` table lists a trait.
+    fn lists(&self) -> bool {
+        let declarations = self.declarations.iter();
+        (declarations.flat_map(hd_project::HostDeclarations::trait_paths))
+            .next()
+            .is_some()
     }
 }
 
-/// An error of the job: its file, the source bytes there and the message.
-pub(crate) type Told = (FileId, (u32, u32), String);
-
-fn file(w: &mut Writer, package: u16, module: &str, number: FileId, name: &str, text: &str) {
-    w.u32(u32::from(package));
-    w.str(module);
-    w.u32(number.raw());
-    w.str(name);
-    w.str(text);
-}
-
-pub(crate) fn read_told(r: &mut Reader<'_>) -> Vec<Told> {
-    let count = r.count();
-    let one = |_| {
-        let number = FileId::from_raw(r.u32());
-        (number, (r.u32(), r.u32()), r.str().to_owned())
-    };
-    (0..count).map(one).collect()
-}
-
 impl Run<'_> {
+    /// Runs the job `what` about the packages' hosts, whose input is `job`.
+    fn hosts_job(&self, what: &str, job: Vec<u8>) -> StageResult<Vec<u8>> {
+        let mut instance = self.files.stages.hold(None, None)?;
+        self.answering(&mut instance, |instance, serve| {
+            instance.package(what, job, serve)
+        })
+    }
+
     /// Checks that sources and manifests agree, on every build, cache hits
-    /// included. The job gets the files that may hold a marker and those of
-    /// the modules that a table lists, which the build may leave out.
+    /// included.
     ///
-    /// Cost: a look at each module; the job when a file is given or a table
-    /// lists a trait.
-    pub(crate) fn check_host_declarations(&self, packages: &Packages<'_>) {
-        let owners: BTreeMap<u16, &HostPackage> =
-            hd_base::btree_map(packages.host_packages.iter().map(|p| (p.package, p)));
-        let listed: BTreeSet<(u16, &str)> = (owners.values())
-            .flat_map(|p| p.modules().map(|m| (p.package, m)))
-            .collect();
-        let table = &self.table;
-        let mut held = BTreeSet::new();
-        let mut files = Writer::default();
-        let mut count = 0_u32;
-        for (m, module) in table.modules.iter().enumerate() {
-            let package = usize::from(module.package);
+    /// Cost: a look at each module; the job when a file may hold a marker or a
+    /// table lists a trait.
+    pub(crate) fn check_host_declarations(&self) {
+        let marked = |m: usize| {
+            let package = usize::from(self.table.modules[m].package);
             // The compiler-owned standard library has no manifest.
-            if table.identities[package] == "std" {
-                continue;
-            }
-            let below = module.path.strip_prefix(&table.roots[package]);
-            let below = below.unwrap_or("").trim_start_matches('.');
-            let is_listed = listed.contains(&(module.package, below));
-            if is_listed {
-                held.insert((module.package, below));
-            }
-            if is_listed || self.skim_of(m).file.host_marker {
-                count += 1;
-                let name = &table.files[module.file.idx()];
-                let text = &self.texts[m];
-                file(&mut files, module.package, below, module.file, name, text);
-            }
-        }
-        // One listing of the sources of each package with a module missing.
-        for package in owners.values() {
-            let missing: BTreeSet<&str> = (package.modules())
-                .filter(|m| !held.contains(&(package.package, *m)))
-                .collect();
-            let sources = packages
-                .host_declaration_sources
-                .get(usize::from(package.package))
-                .filter(|_| !missing.is_empty());
-            for entry in sources.into_iter().flat_map(|s| s.list()) {
-                let module = hd_project::module_below(&entry.path);
-                if !missing.contains(module.as_str()) {
-                    continue;
-                }
-                if let Some(bytes) = sources.and_then(|s| s.read(&entry.path)) {
-                    count += 1;
-                    let text = String::from_utf8_lossy(&bytes);
-                    let path = &entry.path;
-                    file(
-                        &mut files,
-                        package.package,
-                        &module,
-                        FileId::NONE,
-                        path,
-                        &text,
-                    );
-                }
-            }
-        }
-        if count == 0 && listed.is_empty() {
+            self.skim_of(m).file.host_marker && self.table.identities[package] != "std"
+        };
+        if !self.host_packages.iter().any(HostPackage::lists)
+            && !(0..self.table.modules.len()).any(marked)
+        {
             return;
         }
-        let mut job = Writer::default();
-        job.u32(u32::try_from(owners.len()).unwrap_or(0));
-        for package in owners.values() {
-            job.u32(u32::from(package.package));
-            job.str(&table.roots[usize::from(package.package)]);
-            job.str(&package.manifest);
-            let declarations = package.declarations.as_ref();
-            job.u32(declarations.map_or(1, |d| d.line));
-            let entries: Vec<_> = declarations
-                .iter()
-                .flat_map(|d| d.providers.iter().flatten())
-                .collect();
-            job.len_of(&entries);
-            for entry in entries {
-                job.str(&entry.trait_path);
-                job.u32(entry.line);
-            }
+        let found = self.hosts_job("hosts", b"hosts\n".to_vec());
+        let Some(found) = self.stage(Stage::PackageResult, found) else {
+            return;
+        };
+        let mut r = Reader::new(&found);
+        let mut diags = lock(&self.diags);
+        for _ in 0..r.count() {
+            let module = self.table.modules.get(r.u32() as usize);
+            let file = module.map_or(FileId::NONE, |module| module.file);
+            let (lo, hi) = (r.u32(), r.u32());
+            diags.error(Code::InvalidManifest, Span { file, lo, hi }, r.str());
         }
-        job.u32(count);
-        job.bytes.append(&mut files.bytes);
-        let held = self.files.stages.hold(None, None);
-        match held.and_then(|mut held| held.hosts(&job.bytes)) {
-            Ok(found) => {
-                let mut diags = lock(&self.diags);
-                for (file, (lo, hi), message) in found {
-                    diags.error(Code::InvalidManifest, Span { file, lo, hi }, &message);
+        drop(diags);
+        if !r.ok() {
+            let why = "what the packages' hosts lack does not read";
+            let bug = NotImplemented::bug(Stage::PackageResult, why);
+            self.stage::<()>(Stage::PackageResult, Err(bug));
+        }
+    }
+
+    /// The sources of the package at the place `p`.
+    fn sources_of(&self, p: &str) -> Option<&dyn crate::SourceSet> {
+        self.declaration_sources
+            .get(p.parse::<usize>().ok()?)
+            .copied()
+    }
+
+    /// The answer to a question of the job `hosts`: the text of a module, the
+    /// paths of a package's sources, or the text of one of them.
+    pub(crate) fn hosts_answer(&self, question: &str, key: &str) -> Option<Vec<u8>> {
+        Some(match question {
+            "text" => {
+                let m = key.parse().ok().filter(|m| *m < self.table.modules.len());
+                m.map_or_default(|m: usize| self.texts[m].as_bytes().to_vec())
+            }
+            "sources" => {
+                let mut w = Writer::default();
+                let listed = self
+                    .sources_of(key)
+                    .map_or_default(hd_project::SourceSet::list);
+                w.len_of(&listed);
+                for entry in &listed {
+                    w.str(&entry.path);
                 }
+                w.bytes
             }
-            Err(e) => {
-                self.stage::<()>(Stage::PackageResult, Err(e));
+            "left" => {
+                let (p, path) = key.split_once(' ')?;
+                (self.sources_of(p)?.read(path)).map_or_default(|bytes| bytes.to_vec())
             }
-        }
+            _ => return None,
+        })
+    }
+
+    /// What the packages say of their host traits (`pkg.graph.owners`), with
+    /// the C tables of the modules checked so far; empty when no table lists a
+    /// trait. A run asks once its checks are done.
+    pub(crate) fn host_owners(&self) -> &[u8] {
+        self.host_owners.get_or_init(|| {
+            if !self.host_packages.iter().any(HostPackage::lists) {
+                return Vec::new();
+            }
+            let checked = self.check.iter().filter_map(|check| check.get()?.as_ref());
+            let sections: Vec<_> = checked
+                .map(|checked| &checked.c_tables)
+                .filter(|section| !section.is_empty())
+                .collect();
+            let mut job = Writer::default();
+            job.bytes.extend_from_slice(b"owners\n");
+            job.len_of(&sections);
+            for section in &sections {
+                job.blob(section);
+            }
+            let made = self.hosts_job("owners", job.bytes);
+            self.stage(Stage::PackageResult, made).unwrap_or_default()
+        })
     }
 }

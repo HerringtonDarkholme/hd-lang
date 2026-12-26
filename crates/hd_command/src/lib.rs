@@ -355,7 +355,16 @@ fn run_record_name() -> hd_base::Hash128 {
     let mut h = hd_base::StableHasher::new("run-record");
     let cwd = std::env::current_dir().unwrap_or_default();
     h.str(&cwd.to_string_lossy());
-    for arg in std::env::args_os() {
+    let mut args = std::env::args_os().peekable();
+    let program = args.next().unwrap_or_default();
+    h.str(&program.to_string_lossy());
+    // `hd --launcher` has a file of its own before the command's words, and two
+    // runs of one command share no file.
+    if args.peek().is_some_and(|arg| arg == "--launcher") {
+        args.by_ref().take_while(|arg| arg != "--").for_each(drop);
+    }
+    // cost: one word for each of the command line.
+    for arg in args {
         h.str(&arg.to_string_lossy());
     }
     let exe = std::env::current_exe().unwrap_or_default();

@@ -12,7 +12,7 @@ use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
 use hd_syntax::columns::File;
 
-pub use hd_syntax::{EntryFacts, FileSkim};
+pub use hd_syntax::FileSkim;
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
@@ -301,16 +301,6 @@ impl<'a> FileSkims<'a> {
             self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
             Arc::new(FileSkim::empty())
         }))
-    }
-
-    /// Notes that module `m`'s skim gained facts this run
-    /// ([`FileSkim::entry`]), so its set's record is written again.
-    pub(crate) fn gained(&self, table: &ModuleTable, m: usize) {
-        if let Some(record) = &self.records[usize::from(table.modules[m].package)] {
-            record
-                .fresh
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
     }
 
     /// After the run: records the `depfiles` entry if it was missed, and

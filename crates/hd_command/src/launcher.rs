@@ -344,12 +344,15 @@ enum Said {
 ///
 /// With `--cache-warned` the command has said already that its cache cannot
 /// be written. The flag before that is the file for what the command runs
-/// last.
+/// last. The words after `--` are the command's.
 pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(file) = flags.next() {
         crate::asked::run::hand_over(file.into());
     }
-    if flags.any(|flag| flag == "--cache-warned") {
+    if flags
+        .take_while(|flag| flag != "--")
+        .any(|flag| flag == "--cache-warned")
+    {
         crate::CACHE_WARNED.call_once(|| {});
     }
     let out = Arc::new(Mutex::new(std::io::stdout()));

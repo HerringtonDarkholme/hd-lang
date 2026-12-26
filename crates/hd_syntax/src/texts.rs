@@ -1,4 +1,4 @@
-//! What [`crate::lex`] and [`modules`] call: the hd program that
+//! What [`crate::lex`], [`modules`] and [`names`] call: the hd program that
 //! [`install_lexer`] gave.
 
 use hd_base::{FileId, Span};
@@ -6,12 +6,13 @@ use hd_diag::{Code, Diagnostic, Severity};
 
 use crate::Lexed;
 
-/// Lexes a text and does a job about a build's modules, or says why it could
-/// not.
+/// Lexes a text and does the jobs of [`modules`] and [`names`], or says why
+/// it could not.
 #[derive(Clone, Copy)]
 pub struct Lexer {
     pub lex: fn(&str) -> Result<Lexed, String>,
     pub modules: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
+    pub names: fn(&str) -> Result<Names, String>,
 }
 
 /// Answers a request that a job makes.
@@ -55,6 +56,25 @@ pub fn lex(source: &[u8]) -> Lexed {
 /// The program failed, or none is installed.
 pub fn modules(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
     (installed()?.modules)(job, ask)
+}
+
+/// The names of a text (`selfhost/src/syntax/names.hd`).
+#[derive(Clone, Debug, Default)]
+pub struct Names {
+    /// Those it reads, each once, and a few more.
+    pub read: Vec<String>,
+    /// Those its top-level declarations bring in.
+    pub top_level: Vec<String>,
+    /// The functions and methods it declares.
+    pub functions: Vec<String>,
+}
+
+/// The names of `text`.
+///
+/// # Errors
+/// The program failed, or none is installed.
+pub fn names(text: &str) -> Result<Names, String> {
+    (installed()?.names)(text)
 }
 
 fn no_tokens(why: Diagnostic) -> Lexed {

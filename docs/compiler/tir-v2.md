@@ -75,7 +75,7 @@ from types and use sites. The ownership passes keep those marks
   (`crates/hd_driver/src/own_answers.rs`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every
   machine, so a test can bound its growth
-  (`crates/hd_command/tests/all/stage_work.rs`).
+  (`crates/hd_command/tests/command/tests/stage_work.hd`).
 - **`OwnCx` has about 70 methods.** They include release summaries of
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
@@ -498,7 +498,7 @@ component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later
 release build takes it while every answer is the same and replays what
-the passes wrote (`own/reuse.rs`). After a body edit, the passes
+the passes wrote (`own/entries.rs`). After a body edit, the passes
 run on the edited bodies, the bodies that read them or their summaries,
 and the instances of either.
 

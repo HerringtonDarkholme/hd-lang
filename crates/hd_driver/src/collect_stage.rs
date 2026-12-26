@@ -27,7 +27,7 @@ use hd_types::{Ty, TyList};
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
-use super::own::made::Place;
+use super::own::entries::Place;
 use super::own::reads::Reads;
 use super::own::scans::Scans;
 use super::starts::Starts;
@@ -331,6 +331,10 @@ impl Env<'_> {
                 self.start(rows);
                 Some(())
             }),
+            "c_hosts" => {
+                w.blob(self.run.host_owners());
+                Some(())
+            }
             "c_nodes" => {
                 let scanned = r.u32() != 0;
                 let near = r.u32() as usize;
@@ -658,16 +662,5 @@ impl Env<'_> {
             w.str(&hd_project::package_ident(package));
         }
         w.u8(u8::from(run.single_file));
-        let mut hosts: Vec<String> = (run.host_index.iter())
-            .filter(|((_, path), at)| run.host_packages[**at].trait_identity(path).is_some())
-            .map(|((package, path), _)| {
-                format!("{}.{path}", run.table.roots[usize::from(*package)])
-            })
-            .collect();
-        hosts.sort_stable();
-        w.len_of(&hosts);
-        for host in &hosts {
-            w.str(host);
-        }
     }
 }

@@ -56,6 +56,9 @@ impl Run<'_> {
         if let Some(answer) = self.editor_answer(question, key) {
             return answer;
         }
+        if let Some(answer) = self.hosts_answer(question, key) {
+            return answer;
+        }
         let answer = match question {
             "project" => return self.project().to_vec(),
             "flow" | "joint" => return self.part_of(question, key),
@@ -418,13 +421,14 @@ impl Run<'_> {
                 here.max(kept)
             };
             let mut deps: BTreeSet<u32> = BTreeSet::new();
+            let text = text_names(&self.texts[k]);
             // What it declares beyond bindings, a later build may call,
             // instantiate or lay out, and that reads what it names.
             let code = (0..iface.items.len())
                 .filter_map(|i| iface.items.get(i))
                 .any(|item| !matches!(item.data, ItemData::Binding(_)));
             if code {
-                deps.extend(identifiers(&self.texts[k]).into_iter().filter_map(latest));
+                deps.extend(text.read.iter().filter_map(|name| latest(name)));
             }
             for path in entries.iface.iter().flat_map(HeldIface::mentions) {
                 let unit = self.table.unit_at(path);
@@ -462,12 +466,12 @@ impl Run<'_> {
             deps.remove(&number);
             entries.deps = deps.into_iter().collect();
             entries.lib = repl.with_lib[k];
-            entries.scope = hd_syntax::top_level_names(&self.texts[k]);
+            entries.scope.clone_from(&text.top_level);
             if iface.items.impls().next().is_some() {
                 impls.insert(number);
             }
             // Each name it declares, binds or brings in with `use`, as the
-            // library's names are read (`lib_names`): a superset of what its
+            // library's names are read (`declared`): a superset of what its
             // scope binds, so a later build never leaves out a binder. A
             // trait it binds also brings in its methods' names, since a
             // method call finds a trait by its method's name, not its own
@@ -492,7 +496,7 @@ impl Run<'_> {
                 .flatten();
             let exported = (own().map(|e| e.name).chain(methods))
                 .map(|name| syms.resolve(name).to_owned())
-                .chain(lib_names(&self.texts[k]));
+                .chain(declared(text));
             for name in exported {
                 names.entry(name).or_default().push(number);
             }

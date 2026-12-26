@@ -1,0 +1,360 @@
+## What a run says of the entry points of the root package's modules, from what
+## the check of each says (`pkg.check.starts`): which test cases it runs and in
+## which program each is ([`planned`]), and which capabilities the manifest must
+## grant ([`needed`], `cli.cap.total.needs`).
+##
+## Precedent: `go test` and cargo's libtest list the tests of a package from
+## what its compiler wrote of each file. Neither reads a source file for it.
+##
+## Cost: linear in the test cases, the needs, and, when a need is a package's
+## trait, the exports of the root package and of what it depends on
+## (`pkg.graph.hosts`).
+use pkg.check.code_lines.kept_lines
+use pkg.check.starts.{Case, Need, read_starts}
+use pkg.graph.hosts.named
+use pkg.graph.project.TASK
+use pkg.resolve.world.{Questions, Store}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# A module with test cases or another entry point.
+struct Entries:
+    module: usize
+    cases: List[Case]
+    needs: List[Need]
+
+# Reads a count of modules, each its place and its section, whose code lines
+# `live` gives.
+fn read_entries(r: &mut Reader, live: *mut dyn Questions) -> List[Entries]:
+    let mut out: List[Entries] = []
+    for _ in 0..r.count():
+        module := usize(r.u32())
+        lines := kept_lines(live.give("lines", "$module"))
+        let (cases, needs) = read_starts(&mut reader(r.blob()), &lines)
+        out.push(Entries { module, cases, needs })
+    out
+
+# The test cases that a run asks for.
+struct Filter:
+    # The module they are in, and a part of their names.
+    module: string?
+    name: string?
+
+impl Filter:
+    # Whether it takes `case`. A row name `name[i]` takes the whole `it_each`,
+    # whose rows the runner chooses.
+    fn takes(&self, case: &Case) -> bool:
+        let .Some(part) = &self.name else:
+            return true
+        if case.name.contains(part):
+            return true
+        let .Some((before, _)) = part.rsplit_once("[") else:
+            return false
+        case.kind == "it_each" && case.name.ends_with(before)
+
+# Numbers the cases that run in the order of the plan, which is the order in
+# which a program has them (`hd.test(i, ctx)`), and their modules in the order of
+# the first of each (`hd.test.init(j)`). Each program numbers its own.
+struct Numbers:
+    # How many cases each program runs; none when one runs them all.
+    counts: List[u32]
+    program: usize = 0
+    left: u32
+    modules: Map[usize, u32] = {}
+    next: u32 = 0
+
+impl Numbers:
+    fn number(&mut self, module: usize) -> (u32, u32):
+        if self.left == 0:
+            self.program += 1
+            self.left = self.count(self.program)
+            self.modules = {}
+            self.next = 0
+        self.left -= 1
+        fresh := u32(self.modules.len())
+        init := *self.modules.get_or_insert(module, fresh)
+        self.next += 1
+        (self.next - 1, init)
+
+    fn count(&self, program: usize) -> u32:
+        self.counts.get(program).unwrap_or(0xFFFF_FFFF)
+
+## The plan of a test run. `asked` has the module and the part of a name that
+## the run is narrowed to, each a text or none; a count and how many cases each
+## program runs; and the modules, each with where the lines of its file start.
+##
+## The answer is a count, and for each case its module's place, its line, its
+## name, its registration function, its item, its `ignore` and its
+## `expect_panic`, whether it runs and as which number after which module's
+## initialization, and its program.
+pub fn planned(asked: List[u8], live: *mut dyn Questions) -> List[u8]:
+    project := live.project()
+    let mut r = reader(asked)
+    filter := Filter { module: read_text(&mut r), name: read_text(&mut r) }
+    counts := [for _ in 0..r.count() => r.u32()]
+    newlines := [for _ in 0..r.count() => [for _ in 0..r.count() => r.u32()]]
+    found := read_entries(&mut r, live)
+    let mut numbers = Numbers { counts, left: 0 }
+    numbers.left = numbers.count(0)
+    let mut rows = writer()
+    let count: usize = 0
+    for (k, of) in found.iter().enumerate():
+        path := project.modules[of.module].path
+        if filter.module.is_some_and(fn(m): m != path):
+            continue
+        for case in &of.cases:
+            if !filter.takes(case):
+                continue
+            count += 1
+            rows.len(of.module)
+            rows.len(newlines[k].partition_point(fn(at): *at < case.at) + 1)
+            rows.str(case.name)
+            rows.str(case.kind)
+            rows.str(case.item)
+            write_text(case.ignore, &mut rows)
+            write_text(case.expect_panic, &mut rows)
+            if case.ignore.is_some():
+                rows.u8(0)
+            else:
+                let (number, init) = numbers.number(of.module)
+                rows.u8(1)
+                rows.u32(number)
+                rows.u32(init)
+            rows.len(numbers.program)
+    let mut w = writer()
+    w.len(count)
+    w.append(rows.bytes)
+    w.bytes
+
+fn read_text(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+fn write_text(text: string?, w: &mut Writer) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for t in text:
+        w.str(t)
+
+# A capability that an entry point needs.
+struct Row:
+    module: usize
+    lo: u32
+    hi: u32
+    # How a manifest names it.
+    selectors: List[string]
+    entry: u8
+    # The test case.
+    test: string = ""
+    # Whether the row of `main` names it.
+    written: bool = false
+
+# The entry points, as an answer has them.
+let MAIN: u8 = 0
+let TASK_START: u8 = 1
+let TEST_CASE: u8 = 2
+
+## The capabilities that the entry points of `asked` need, in the order of their
+## places: a count, and for each its module's place, its bytes there, a count and
+## how a manifest names it, whose entry point it is, the test case's name when it
+## is one, and whether the row of a `main` names it.
+pub fn needed(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
+    project := live.project()
+    let mut named = named(live, store)
+    found := read_entries(&mut reader(asked), live)
+    let mut rows: List[Row] = []
+    for of in &found:
+        module := of.module
+        entry := if project.modules[module].has(TASK): TASK_START else: MAIN
+        for need in &of.needs:
+            for key in &need.needs:
+                # A script that is no task writes no row, so no error names one.
+                if !need.main && entry == MAIN:
+                    continue
+                selectors := named.selectors(key)
+                let (lo, hi, written) = (need.lo, need.hi, need.written)
+                rows.push(Row { module, lo, hi, selectors, entry, written })
+        for case in &of.cases:
+            for key in &case.needs:
+                selectors := named.selectors(key)
+                hi := case.at + u32(case.kind.len())
+                rows.push(
+                    Row { module, lo: case.at, hi, selectors, entry: TEST_CASE, test: case.name },
+                )
+    rows.retain(fn(row): !row.selectors.is_empty())
+    rows.sort_by_key(fn(row): (row.module, row.lo, row.selectors.clone()))
+    let mut w = writer()
+    w.len(rows.len())
+    for row in &rows:
+        w.len(row.module)
+        w.u32(row.lo)
+        w.u32(row.hi)
+        w.len(row.selectors.len())
+        for s in &row.selectors:
+            w.str(*s)
+        w.u8(row.entry)
+        w.str(row.test)
+        w.u8(if row.written: 1 else: 0)
+    w.bytes
+
+tests:
+    use std.testing.assert_equal
+    use pkg.graph.project.{Module, Owner, Package, Unit, new_project}
+    use pkg.graph.project.Project
+    use pkg.resolve.world.{Place, new_store}
+    use pkg.syntax.file.File
+    use pkg.types.intern.NONE
+
+    # A driver of the modules `app.a` and `tasks.b`, whose files are one line of
+    # 99 bytes each.
+    struct Known:
+        project: *mut Project
+
+    impl Questions for Known:
+        fn give(&mut self, question: string, _key: string) -> List[u8]:
+            assert_equal(question, "lines")
+            let mut w = writer()
+            w.u32(99)
+            w.len(0)
+            w.bytes
+        fn project(&mut self) -> *mut Project:
+            self.project
+        fn file(&mut self, _key: string, _module: string) -> *File:
+            panic("no file")
+        fn ask(&mut self, _question: string, _key: string) -> string:
+            ""
+        fn place(&mut self, _module: string) -> *Place:
+            panic("no place")
+        fn interface(&mut self, _key: string) -> List[u8]:
+            []
+
+    fn known() -> *mut Known:
+        module := fn(path: string, package: usize, flags: u32) -> Module:
+            Module { path, file: "", shown: "", package, unit: 0, flags, base: "", floor: "" }
+        owner := Owner {
+            identity: "app",
+            source: .None,
+            manifest: "hd.toml",
+            line: 1,
+            listed: [("a.Lamp", 2, .None)],
+        }
+        modules := [module("app.a", 0, 0), module("app.b", 0, TASK), module("std.fs", 1, 0)]
+        units := [Unit { path: "app", package: 0, modules: [0, 1], uses: [], namespace: false }]
+        packages := [Package { root: "app", host: .Some(owner) }, Package { root: "std" }]
+        box(Known { project: box(new_project(packages, modules, units)) })
+
+    # The section of a module with the cases `cases`, each its name, its kind and
+    # whether it is ignored, which need `needs`; and with a `main` that needs it
+    # or a script that does.
+    fn section(
+        cases: List[(string, string, bool)],
+        starts: List[bool],
+        needs: List[(string, string)],
+    ) -> List[u8]:
+        let mut w = writer()
+        put := fn(w: &mut Writer) -> void:
+            w.len(needs.len())
+            for (module, name) in &needs:
+                w.str(module)
+                w.str(name)
+        w.len(cases.len())
+        for (k, (name, kind, ignored)) in cases.iter().enumerate():
+            w.str(name)
+            w.str(kind)
+            w.str("\$test$k")
+            write_text(if ignored: .Some("why") else: .None, &mut w)
+            write_text(.None, &mut w)
+            w.u32(NONE)
+            w.len(10 * k)
+        for _ in &cases:
+            put(&mut w)
+        w.len(starts.len())
+        for main in starts:
+            w.u8(if main: 1 else: 0)
+            for at in [NONE, 3, NONE, 7]:
+                w.u32(at)
+            w.u8(0)
+            put(&mut w)
+        w.bytes
+
+    fn asked(w: &mut Writer, sections: List[List[u8]]) -> List[u8]:
+        w.len(sections.len())
+        for (m, bytes) in sections.iter().enumerate():
+            w.len(m)
+            w.blob(bytes)
+        w.bytes.clone()
+
+    # Each case of the plan: its name, its line, its numbers and its program.
+    fn plan(module: string?, name: string?, counts: List[u32]) -> List[string]:
+        cases := [("one", "it", false), ("two", "it", true), ("each", "it_each", false)]
+        let mut w = writer()
+        write_text(module, &mut w)
+        write_text(name, &mut w)
+        w.len(counts.len())
+        for count in counts:
+            w.u32(count)
+        w.len(2)
+        for _ in 0..2:
+            w.len(2)
+            w.u32(5)
+            w.u32(15)
+        sections := [section(cases.clone(), [], []), section(cases, [], [])]
+        let mut r = reader(planned(asked(&mut w, sections), known()))
+        [for _ in 0..r.count() => shown_case(&mut r)]
+
+    fn shown_case(r: &mut Reader) -> string:
+        let (module, line, name) = (r.u32(), r.u32(), r.str())
+        _ := (r.str(), r.str(), read_text(r), read_text(r))
+        runs := if r.u8() == 1: "${r.u32()} ${r.u32()}" else: "-"
+        "$module:$line $name $runs ${r.u32()}"
+
+    it("numbers the cases that run, and their modules, in each program"):
+        assert_equal(
+            plan(.None, .None, []),
+            [
+                "0:1 one 0 0 0",
+                "0:2 two - 0",
+                "0:3 each 1 0 0",
+                "1:1 one 2 1 0",
+                "1:2 two - 0",
+                "1:3 each 3 1 0",
+            ],
+        )
+        assert_equal(
+            plan(.None, .None, [1, 3]),
+            [
+                "0:1 one 0 0 0",
+                "0:2 two - 0",
+                "0:3 each 0 0 1",
+                "1:1 one 1 1 1",
+                "1:2 two - 1",
+                "1:3 each 2 1 1",
+            ],
+        )
+
+    it("takes the cases of a module and those that a name is part of (cli.test.filter)"):
+        assert_equal(plan(.Some("app.b"), .Some("n"), []), ["1:1 one 0 0 0"])
+        # A row's name takes the call whose rows it is of.
+        assert_equal(plan(.Some("app.a"), .Some("each[3]"), []), ["0:3 each 0 0 0"])
+        assert_equal(plan(.None, .Some("one[3]"), []), [])
+
+    # Each need: its module, its place, its names, whose it is and its test.
+    fn needs(sections: List[List[u8]]) -> List[string]:
+        let mut r = reader(needed(asked(&mut writer(), sections), known(), new_store()))
+        [for _ in 0..r.count() => shown_need(&mut r)]
+
+    fn shown_need(r: &mut Reader) -> string:
+        place := "${r.u32()}:${r.u32()}..${r.u32()}"
+        names := [for _ in 0..r.count() => r.str()].join(",")
+        let (entry, test, _) = (r.u8(), r.str(), r.u8())
+        "$place $names $entry$test"
+
+    it("names what a manifest must grant (cli.cap.total.needs)"):
+        file := [("std.fs", "FsRead")]
+        lamp := [("app.a", "Lamp")]
+        case := [("one", "it", false)]
+        assert_equal(
+            needs([section(case.clone(), [true], file.clone()), section([], [false], lamp)]),
+            ["0:0..2 FsRead 2one", "0:3..7 FsRead 0", "1:3..7 pkg.a.Lamp 1"],
+        )
+        # A script that is no task, a trait of no host, and one that the table
+        # does not list.
+        others := [("std.fs", "File"), ("app.a", "Other")]
+        assert_equal(needs([section([], [false], file), section(case, [], others)]), [])

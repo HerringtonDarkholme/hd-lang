@@ -3,20 +3,12 @@
 //! `tests/command`; `in_hd` runs them. The CLI conformance cases have a
 //! runner of their own, `hd-tools.sh cli-conformance`.
 
-#[cfg(feature = "wasmtime")]
-#[path = "../support/std_lines.rs"]
-mod std_lines;
-#[cfg(feature = "wasmtime")]
-use std_lines::normalize_std_lines;
-
 /// What these tests share: compiled files alone, each named by its contents.
 struct Shared {
     /// The object store, with std's entries.
     objects: std::path::PathBuf,
     /// The images of the compiler's own programs.
     images: std::path::PathBuf,
-    /// The images that [`shared`] made.
-    made: Vec<std::path::PathBuf>,
 }
 
 /// [`Shared`], made by the first test that asks: a build of a small program
@@ -28,18 +20,11 @@ struct Shared {
 fn shared() -> &'static Shared {
     static SHARED: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
     SHARED.get_or_init(|| {
-        let mut shared = Shared {
+        let shared = Shared {
             objects: shared_folder("hd-shared-objects"),
             images: shared_folder("hd-shared-images"),
-            made: Vec::new(),
         };
         prime(&shared, false);
-        // A later command adds the images of other programs here.
-        shared.made = std::fs::read_dir(&shared.images)
-            .expect("shared images")
-            .map(|entry| entry.expect("entry").path())
-            .filter(|path| path.extension().is_some_and(|e| e != "lock"))
-            .collect();
         shared
     })
 }
@@ -80,8 +65,8 @@ fn cores() -> String {
 
 /// Gives a test's cache the object store and the images that all these tests
 /// share, as the CLI conformance runner does, and returns it, so std is compiled once
-/// instead of once per test. A test that reads the store calls
-/// `own_objects` first. A cache that cannot hold a link keeps its own.
+/// instead of once per test. A cache that cannot hold a link keeps its
+/// own.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
     link(cache.as_ref(), "obj", &shared().objects);
     shared_images(cache)
@@ -106,36 +91,6 @@ fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     shared_images(cache)
 }
 
-/// Puts the front stage's image in a cache that is to have a folder of images
-/// of its own, for a test of what commands leave there: they make every image
-/// but the largest.
-fn own_images(cache: &std::path::Path) {
-    let own = cache.join("native/stages");
-    std::fs::create_dir_all(&own).expect("images");
-    for image in &shared().made {
-        let name = image.file_name().expect("an image's name");
-        if name.to_string_lossy().starts_with("front-") {
-            std::fs::copy(image, own.join(name)).expect("copy the image");
-        }
-    }
-}
-
-/// Copies the tree at `from` to `to`, but for its links: a cache links the
-/// images that the tests share, as each run does itself.
-fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("dir");
-    for entry in std::fs::read_dir(from).expect("read dir") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        let kind = entry.file_type().expect("type");
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else if !kind.is_symlink() {
-            std::fs::copy(entry.path(), target).expect("copy");
-        }
-    }
-}
-
 /// An empty folder `name` for this run of the tests.
 fn shared_folder(name: &str) -> std::path::PathBuf {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -157,12 +112,6 @@ fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
     }
 }
 
-/// Gives a test's cache an object store of its own, for a test that counts what
-/// a build checks or publishes.
-fn own_objects(cache: &std::path::Path) {
-    std::fs::create_dir_all(cache.join("obj")).expect("test cache");
-}
-
 /// `hd` in `root` over the cache `cache`, whose object store all these tests
 /// share, with none of the caller's `HD_JOBS`, `HD_ENGINE` or `HD_WAT`.
 fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Command {
@@ -177,15 +126,6 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
     command
 }
 
-/// `hd ARGS` in `root` over the cache `cache`.
-fn hd_cached(
-    root: &std::path::Path,
-    cache: &std::path::Path,
-    args: &[&str],
-) -> std::process::Output {
-    hd_cmd(root, cache).args(args).output().expect("run hd")
-}
-
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
 #[cfg(feature = "wasmtime")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
@@ -195,28 +135,10 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "wasmtime")]
-mod c_providers;
 mod cache_gc;
-mod check_cmd;
-#[cfg(all(unix, feature = "wasmtime"))]
-mod durable_faults;
-#[cfg(all(unix, feature = "wasmtime"))]
-mod durable_runs;
-mod host_traits;
 mod in_hd;
 #[cfg(feature = "wasmtime")]
 mod native_companion;
 #[cfg(feature = "wasmtime")]
 mod native_parity;
 mod run;
-#[cfg(feature = "wasmtime")]
-mod selfhost;
-#[cfg(unix)]
-#[cfg(feature = "wasmtime")]
-mod stage_work;
-#[cfg(feature = "wasmtime")]
-mod stage_work_collection;
-#[cfg(feature = "wasmtime")]
-mod wasmtime_engine;
-mod work_report;

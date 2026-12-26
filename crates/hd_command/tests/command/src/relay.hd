@@ -1,0 +1,48 @@
+## Runs the program that its first argument names with the arguments after it,
+## and passes each piece of its input and output on as it arrives, for a test
+## that writes and reads them while the program runs. `src/main.hd` reads its
+## whole input first and prints at the end. `hd test` runs this program itself,
+## so a program that shared its streams would print into the test's report.
+use std.cli.{Args, args}
+use std.console.{Console, ConsoleInput, stdin}
+use std.io.{Read, Write}
+use std.process.{ChildOutput, ChildStdin, Command, ExitCode, Process}
+use std.task.{Receiver, channel, race}
+
+# Passes this program's input on, then waits until `over` is closed: the
+# program may print after its input ended.
+fn input!(to: *mut dyn ChildStdin, over: Receiver[bool]) -> void $ ConsoleInput:
+    let mut from = stdin()
+    # cost: one step per piece that arrives.
+    while true:
+        piece := from.read!(65536).expect("the input")
+        if piece.is_empty():
+            break
+        # A program that no longer reads its input is no fault here.
+        if to.write!(piece).is_err() || to.flush!().is_err():
+            break
+    to.close()
+    _ := over.recv!()
+
+# Passes the program's output on to its end.
+fn output!(from: *mut dyn ChildOutput) -> void $ Console:
+    to := $.use(Console).stdout()
+    # cost: one step per piece that arrives.
+    while true:
+        piece := from.read!(65536).expect("the output")
+        if piece.is_empty():
+            break
+        to.write!(piece).expect("the output")
+        to.flush!().expect("the output")
+
+pub fn main!() -> ExitCode $ Args + Console + ConsoleInput + Process:
+    named := args()
+    command := Command::new(named[0]).args([for arg in named.iter().skip(1) => *arg])
+    piped := command.input(.Piped).stdout(.Piped).stderr(.Piped)
+    let mut run = piped.spawn!().expect(named[0])
+    let (open, over) = channel::[bool](1)
+    race!(output(run.take_stdout().unwrap()), input(run.take_stdin().unwrap(), over))
+    open.close()
+    ran := run.wait!().expect("its end")
+    $.use(Console).stderr().write!(ran.stderr.to_utf8()).expect("the errors")
+    ExitCode(u8(ran.status))

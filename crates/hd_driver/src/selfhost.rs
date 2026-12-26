@@ -45,7 +45,6 @@ use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{ColumnError, Columns, File, Syntax};
 
-use crate::host_declarations;
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
@@ -409,33 +408,21 @@ impl Held<'_> {
         })
     }
 
-    /// Where the packages' `[host]` tables and their traits marked `@host`
-    /// disagree: `answer` of `selfhost/src/check/hosts.hd`, which says what
-    /// `asked` holds.
+    /// The answer to `job` about a run's packages: `report`
+    /// (`selfhost/src/check/reported.hd`), `plan` and `needs`
+    /// (`selfhost/src/check/entries.hd`), `hosts`
+    /// (`selfhost/src/check/hosts.hd`), and `owners`
+    /// (`selfhost/src/graph/hosts.hd`). A trace names it `what`.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn hosts(
+    pub(crate) fn package(
         &mut self,
-        asked: &[u8],
-    ) -> Result<Vec<host_declarations::Told>, NotImplemented> {
-        let job = [b"hosts\n", asked].concat();
-        let none = &mut |_: &[u8]| Vec::new();
-        self.answer("hosts", Stage::PackageResult, job, none, |r| {
-            Some(host_declarations::read_told(r))
-        })
-    }
-
-    /// The rows of the job `report` (`selfhost/src/check/reported.hd`), placed.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn reported(
-        &mut self,
+        what: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer("report", Stage::PackageResult, job, serve, |r| {
+        self.answer(what, Stage::PackageResult, job, serve, |r| {
             Some(r.rest().to_vec())
         })
     }
@@ -605,15 +592,15 @@ fn install_syntax() {
             let syntax = alone(text);
             syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
         },
-        modules: |job, ask| {
-            static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
-                let installed = installed().ok_or(NOT_INSTALLED)?;
-                installed.runner.tool(hd_stages::Program::Lex)
-            });
-            TEXTS.modules(job, ask)
-        },
+        modules: |job, ask| TEXTS.modules(job, ask),
+        names: |text| TEXTS.names(text),
     });
 }
+
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    installed.runner.tool(hd_stages::Program::Lex)
+});
 
 /// What `hd_syntax::parse` calls: each text in an instance of its own,
 /// dropped with its tree.

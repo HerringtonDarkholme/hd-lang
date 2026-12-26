@@ -8,8 +8,8 @@ pub struct Section:
     pub name: string
     pub bytes: List[u8]
 
-# The unsigned LEB128 number at `at` in `bytes`, and where it ends.
-fn number(bytes: &List[u8], at: usize) -> (usize, usize):
+## The unsigned LEB128 number at `at` in `bytes`, and where it ends.
+pub fn number(bytes: &List[u8], at: usize) -> (usize, usize):
     let value: usize = 0
     let shift: usize = 1
     let next = at
@@ -23,8 +23,8 @@ fn number(bytes: &List[u8], at: usize) -> (usize, usize):
         shift *= 128
     (value, next)
 
-# The name at `at` in `bytes`, after its length, and where it ends.
-fn named(bytes: &List[u8], at: usize) -> (string, usize):
+## The name at `at` in `bytes`, after its length, and where it ends.
+pub fn named(bytes: &List[u8], at: usize) -> (string, usize):
     let (len, start) = number(bytes, at)
     (string::from_utf8(bytes.slice(start, start + len)).expect("a name"), start + len)
 

@@ -4,10 +4,10 @@
 ##
 ## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
 ## found once to the compiler as JSON.
-use pkg.command.compile.{Builds, granted, programs, single}
+use pkg.command.compile.{Builds, owned, programs, single}
 use pkg.command.contents.contents
 use pkg.command.places.{cache_root, here}
-use pkg.deps.assets.Assets
+use pkg.deps.assets.{Assets, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
 use pkg.deps.machine.Machine
@@ -18,6 +18,7 @@ use pkg.deps.select.Edited
 use pkg.deps.sources.has
 use pkg.deps.workspace.{Manifests, Start, read_sum}
 use pkg.diag.record.{Report, error}
+use pkg.graph.owners.Owners
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
 use pkg.types.wire.writer
@@ -129,19 +130,55 @@ pub fn libraries!(
 ) -> Result[Result[Map[string, string], List[Report]], string] $ FsRead + Launcher + Machine:
     let .Some(target) = $.use(Launcher).target() else:
         return .Ok(.Ok({}))
-    wanted := match granted!(json(loaded))?:
-        .Ok(wanted) => wanted
+    owned := match owned!(json(loaded))?:
+        .Ok(owned) => owned
         .Err(reports) => return .Ok(.Err(reports))
     let mut pins: Map[string, string] = {}
-    for program in &loaded.programs:
+    let mut wanted: List[Wanted] = []
+    for (i, program) in loaded.programs.iter().enumerate():
         match program:
-            .Ok(program) => pins.extend(program.pins.clone())
+            .Ok(program) =>
+                pins.extend(program.pins.clone())
+                wanted.extend(granted(program, &loaded.files, &owned[i]))
             .Err(why) => return .Ok(.Err([error(why)]))
     assets := Assets { cache: remote.cache.clone(), target }
     .Ok(
         assets.fetch!(&wanted, &pins)
             .map_err(fn(why): [Report { code: why.code, message: why.message }])
     )
+
+# The C libraries of the host traits that the packages of `program` declare and
+# its `[capabilities]` table grants (`cli.host.c.asset.*`). A denial of one of a
+# trait's names wins (`cli.cap.order.deny`).
+fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Wanted]:
+    let mut grants: Map[string, bool] = {}
+    for (key, grant) in &program.capabilities:
+        match grant:
+            .Scopes(_) => ()
+            _ => grants[key] = grant == .All && grants.get(&key) != .Some(&false)
+    let mut out: List[Wanted] = []
+    for (k, host) in program.host_packages.iter().enumerate():
+        let .Some(entries) = host.declarations.as_ref().and_then(fn(d): d.providers.as_ref()) else:
+            continue
+        # The front half lists them in the same order.
+        for (i, entry) in entries.iter().enumerate():
+            let .Some(library) = entry.c else:
+                continue
+            listed := &owners.packages[k].listed[i]
+            said := [for name in &listed.selectors for grant in grants.get(name) => *grant]
+            if said.is_empty() || said.contains(&false):
+                continue
+            of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
+            out.push(
+                Wanted {
+                    directory: of.directory,
+                    source: host.versioned_source,
+                    package: of.name,
+                    library,
+                    trait_path: entry.trait_path,
+                },
+            )
+    out
 
 ## Adds `lines` to the `hd.sum` in `directory`.
 fn record!(
@@ -310,3 +347,63 @@ pub fn alone!(
             problems: single.problems,
         },
     )
+
+tests:
+    use pkg.deps.program.{Dependency, HostPackage}
+    use pkg.graph.owners.{Listed, Owning, read_owners, write_owners}
+    use pkg.project.manifest.{HostDeclarations, HostProvider}
+    use std.testing.assert_equal
+
+    # The libraries fetched for a program whose dependency `lamp` lists a trait
+    # without a library and two of the library `bulb`, and whose own grants are
+    # `capabilities`.
+    fn libraries_of(capabilities: List[(string, Grant)]) -> List[string]:
+        entry := fn(trait_path: string, c: string?) -> HostProvider:
+            HostProvider { trait_path, c, line: 1 }
+        host := fn(identity: string, providers: List[HostProvider]) -> HostPackage:
+            HostPackage {
+                identity,
+                versioned_source: .None,
+                declarations: .Some(HostDeclarations { providers: .Some(providers), line: 1 }),
+                manifest: "hd.toml",
+                libraries: [],
+            }
+        listed := fn(path: string) -> Listed:
+            Listed { path, selectors: ["dep.lamp.$path", "pkg.$path"] }
+        files := [for name in ["app", "lamp"] => Files {
+            directory: "/w/$name",
+            name,
+            source_directory: "/w/$name/src",
+            files: [],
+        }]
+        lamps := [entry("Js", .None), entry("a.On", .Some("bulb")), entry("Off", .Some("bulb"))]
+        program := Program {
+            files: 0,
+            dependencies: [Dependency { files: 1, identity: "lamp", fetched: false, requires: [] }],
+            host_packages: [host(".", []), host("../lamp", lamps)],
+            capabilities,
+        }
+        owned := [
+            Owning { root: "app", known: .None },
+            Owning {
+                root: "lamp",
+                known: .None,
+                listed: [listed("Js"), listed("a.On"), listed("Off")],
+            },
+        ]
+        owners := read_owners(write_owners(&owned, &[])).unwrap()
+        [for w in granted(
+            &program,
+            &files,
+            &owners,
+        ) => "${w.directory} ${w.package} ${w.library} ${w.trait_path}"]
+
+    it("a library is fetched when a name of its trait is granted and none is denied"):
+        assert_equal(libraries_of([]), [])
+        assert_equal(
+            libraries_of([("dep.lamp.a.On", .All), ("dep.lamp.Js", .All)]),
+            ["/w/lamp lamp bulb a.On"],
+        )
+        assert_equal(libraries_of([("pkg.Off", .All), ("dep.lamp.Off", .Deny)]), [])
+        assert_equal(libraries_of([("pkg.Off", .Scopes(["/a"]))]), [])
+        assert_equal(libraries_of([("pkg.Off", .Deny), ("pkg.Off", .All)]), [])

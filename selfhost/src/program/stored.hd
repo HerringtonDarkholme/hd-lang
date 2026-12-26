@@ -78,6 +78,35 @@ pub struct Name:
     pub id: Hash128
     pub key: Hash128?
 
+## The key of an instance's inlined body in a release build: the instance's
+## own, and the digest of what every call below it does, which the inliner reads
+## (`pkg.program.effects`).
+pub fn inlined_key(own: Hash128, effects: Hash128) -> Hash128:
+    let mut h = stable("stored-inlined-v1")
+    h.hash(own)
+    h.hash(effects)
+    h.finish()
+
+## The key of what a call of an instance does, which a release build keeps beside
+## what each callee does (`pkg.program.effects`).
+pub fn effects_key(own: Hash128) -> Hash128:
+    let mut h = stable("stored-effects-v1")
+    h.hash(own)
+    h.finish()
+
+## The key of the owned forms of one component of a release build's calls,
+## `recursive` where they call each other or one itself: of each member, in the
+## walk's order, its own key and the hash of its inlined body, which covers all
+## that the folds and the inliner copied into it.
+pub fn component_key(recursive: bool, members: &List[(Hash128, Hash128)]) -> Hash128:
+    let mut h = stable("stored-component-v1")
+    h.u8(if recursive: 1 else: 0)
+    h.len(members.len())
+    for (own, inlined) in members:
+        h.hash(own)
+        h.hash(inlined)
+    h.finish()
+
 pub struct Naming:
     canons: Canons
     # Whether each path is std's, and whether each type names std's alone.
@@ -205,6 +234,7 @@ impl Naming:
             _ => true
 
 tests:
+    use std.collections.Set
     use pkg.program.asker.Asker
 
     # A driver that no name has a question for.
@@ -316,6 +346,16 @@ tests:
         for i in 0..keys.len():
             for j in 0..i:
                 assert(keys[i] != keys[j], "$j and $i")
+
+    it("keys an inlined body and a component by all that they were made from"):
+        let (a, b, c) = (stable("a").finish(), stable("b").finish(), stable("c").finish())
+        let mut keys = [inlined_key(a, b), inlined_key(b, a), inlined_key(a, c)]
+        for recursive in [false, true]:
+            for members in [[(a, b)], [(a, c)], [(c, b)], [(a, b), (c, b)], [(c, b), (a, b)]]:
+                keys.push(component_key(recursive, &members))
+        assert_equal(keys.len(), 13)
+        let mut seen: Set[Hash128] = Set::new()
+        assert(keys.all(fn(key): seen.insert(*key)))
 
     it("asks nothing, and hashes each type once"):
         work := fn(n: usize) -> (usize, usize):

@@ -19,7 +19,7 @@
 ## | `reply` | an answer | what the job that asked says next |
 ## | `kept` | keys | what the cache has under each |
 ## | `programs`, `single` | what is loaded | the number that each program gets |
-## | `granted` | packages that are loaded | the reports that stop it, or the C libraries that they grant |
+## | `granted` | packages that are loaded | the reports that stop it, or what the packages of each say of their host traits (`pkg.graph.owners`) |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
@@ -48,9 +48,9 @@
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.engine.Engine
 use pkg.command.material.{Material, Std, read_material}
-use pkg.deps.assets.Wanted
 use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.disk.std_tree.Place
+use pkg.graph.owners.{Owners, read_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, decode as decode_tables}
@@ -334,28 +334,20 @@ pub fn programs!(
     w.append(contents)
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
 
-## The C libraries of the host traits that the packages of `loaded`, as
-## [`programs!`] has it, grant and declare, or the reports that stop the
-## compiler before it knows.
-pub fn granted!(loaded: string) -> Result[Result[List[Wanted], List[Report]], string] $ Launcher:
+## What the packages of each program of `loaded`, as [`programs!`] has it, say of
+## their host traits, or the reports that stop the compiler before it knows.
+pub fn owned!(loaded: string) -> Result[Result[List[Owners], List[Report]], string] $ Launcher:
     let mut w = job("granted")
     w.str(loaded)
     asked!(w, fn(r):
         reports := read_reports(r)
-        let mut wanted: Result[List[Wanted], List[Report]] = .Err([])
-        wanted = if reports.is_empty():
-            .Ok([for _ in 0..r.count() => read_wanted(r)])
+        let mut owned: Result[List[Owners], List[Report]] = .Err([])
+        owned = if reports.is_empty():
+            .Ok([for _ in 0..r.count() => read_owners(r.blob()).unwrap_or(Owners::none())])
         else:
             .Err(reports)
-        wanted
+        owned
     )
-
-fn read_wanted(r: &mut Reader) -> Wanted:
-    directory := r.str()
-    source := read_text(r)
-    package := r.str()
-    library := r.str()
-    Wanted { directory, source, package, library, trait_path: r.str() }
 
 fn numbered(r: &mut Reader) -> Result[u64, string]:
     if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
@@ -490,11 +482,13 @@ fn read_module(r: &mut Reader) -> Result[Module, string]:
 fn read_c_tables(r: &mut Reader) -> Result[CTables, string]?:
     if r.u8() == 0:
         return .None
-    names := [for _ in 0..r.count() => (r.str(), r.str())]
     .Some(
-        match decode_tables(r.blob()):
-            .Ok(tables) => .Ok(CTables { names, tables })
-            .Err(why) => .Err(why)
+        match read_owners(r.blob()):
+            .Some(owners) =>
+                bound := owners.of_root()
+                names := [for (path, library, _) in &bound => (path, library)]
+                .Ok(CTables { names, tables: [for (_, _, table) in bound => table] })
+            .None => .Err("what the packages say of their host traits does not read")
     )
 
 ## Checks the package of `program` without its tests and tasks. Gives its C

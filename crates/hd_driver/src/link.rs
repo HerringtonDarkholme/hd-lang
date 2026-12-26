@@ -14,7 +14,6 @@ use std::cell::RefCell;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, InstId, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_host_abi::c::Table;
 use hd_mono::Sub;
 use hd_tir::{Body, BodyKind, NONE, SourceAt, u32_of};
 use hd_types::wire::{TableWriter, Told};
@@ -24,9 +23,7 @@ use super::opt_stage::Message;
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
 use super::table_stage::{CalleeBody, OfLink};
 use super::unit_decls::Decls;
-use super::{
-    CacheSection, CollectOut, Env, Goal, HostTargets, ProgramTables, Run, Session, lock, own, work,
-};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, Session, lock, own, work};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -111,20 +108,10 @@ impl Run<'_> {
     /// The program `c` links to, or `None` once a stop is reported.
     fn link_program(&self, p: &ProgramTables, c: &CollectOut) -> Option<Vec<u8>> {
         self.with_env(p, |env| {
-            let c_tables = self.c_link_tables();
-            // The contract of the engine is that of the values which the host
-            // gives the entry. A returned handle and an unused declaration are
-            // none. No work for fixed targets or host-free packages.
-            let features = if self.host_contract_key.is_some()
-                && self.features != HostTargets::fixed(self.features.default)
-            {
-                self.features
-                    .for_module(c.collected.traits.iter().filter_map(|&def| {
-                        self.host_index.get(&self.package_trait_path(def)?)?;
-                        Some(c_tables.contains_key(&def))
-                    }))
-            } else {
-                self.features.default
+            let features = match c.collected.providers {
+                hd_mono::Providers::None => self.features.default,
+                hd_mono::Providers::Libraries => self.features.native,
+                hd_mono::Providers::Other => self.features.external,
             };
             #[cfg(feature = "testing")]
             {
@@ -146,7 +133,7 @@ impl Run<'_> {
                 own::test_hooks::observe_prices(env, bodies);
             }
             work::emission();
-            let link = Link::new(self, (p, env), c, &c_tables, features);
+            let link = Link::new(self, (p, env), c, features);
             let made = self.stage(Stage::Link, link.make())?;
             // A session's build always links: a REPL input over earlier
             // modules imports them.
@@ -229,7 +216,6 @@ struct Link<'r, 'a> {
     env: &'r Env<'r>,
     c: &'r CollectOut,
     /// The table of each host trait whose provider is a C library's.
-    c_tables: &'r HashMap<DefId, Table>,
     flags: u32,
     /// The distinct bodies that the instances run, each with the first of
     /// those, and which one each instance runs, by its row, or `NONE`.
@@ -243,7 +229,6 @@ impl<'r, 'a> Link<'r, 'a> {
         run: &'r Run<'a>,
         (p, env): (&'r ProgramTables, &'r Env<'r>),
         c: &'r CollectOut,
-        c_tables: &'r HashMap<DefId, Table>,
         features: hd_wasm::WasmFeatures,
     ) -> Self {
         let fixture = matches!(run.goal, Goal::Fixture { .. });
@@ -289,7 +274,6 @@ impl<'r, 'a> Link<'r, 'a> {
             p,
             env,
             c,
-            c_tables,
             flags: (flags.into_iter())
                 .filter(|&(on, _)| on)
                 .fold(0, |all, (_, bit)| all | bit),
@@ -665,7 +649,6 @@ impl<'l> Talk<'l> {
     fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {
         let of = OfLink {
             callee: Some(callee),
-            c: link.c_tables,
             given: RefCell::default(),
         };
         Talk {

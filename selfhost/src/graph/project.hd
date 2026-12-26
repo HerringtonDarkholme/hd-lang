@@ -75,6 +75,8 @@ pub let EXECUTABLE: u32 = 4096
 pub let TASK: u32 = 8192
 ## The output prints a body of it.
 pub let PRINTED: u32 = 16384
+## Its text may hold `@host`.
+pub let MARKED: u32 = 32768
 
 ## What an editor asks about its modules ([`Project.asks`]).
 pub let ASKS_NOTHING: u8 = 0
@@ -93,6 +95,23 @@ pub struct Package:
     ## What `dep.NAME` names in it.
     pub deps: List[(string, string)] = []
     pub dev: List[DevDep] = []
+    ## What its manifest says as the owner of host traits.
+    pub host: Owner? = .None
+
+## A package that may own host traits (`module.host.package`).
+pub struct Owner:
+    ## A fetched package's language identity (`module.dep.identity`), or a local
+    ## one's directory from the root package's, which no build directory
+    ## changes (`module.host.package.local-identity`).
+    pub identity: string
+    ## The exact `HOST_PATH@VERSION` that was selected, of a fetched one.
+    pub source: string?
+    ## Its manifest's path, and the line of the `[host]` table, 1 without one.
+    pub manifest: string
+    pub line: u32
+    ## The traits that the table lists, by their paths below the package's root,
+    ## each with its line and the C library that provides it.
+    pub listed: List[(string, u32, string?)] = []
 
 pub struct Module:
     pub path: string
@@ -180,6 +199,19 @@ pub fn places(r: &mut Reader) -> List[usize]:
 fn optional(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
 
+fn owner(r: &mut Reader) -> Owner?:
+    if r.u8() == 0:
+        return .None
+    .Some(
+        Owner {
+            identity: r.str(),
+            source: optional(r),
+            manifest: r.str(),
+            line: r.u32(),
+            listed: [for _ in 0..r.count() => (r.str(), r.u32(), optional(r))],
+        },
+    )
+
 fn main_at(r: &mut Reader) -> (u32, u32, bool)?:
     if r.u8() == 0:
         return .None
@@ -203,6 +235,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             root: r.str(),
             cyclic: r.u8() != 0,
         }],
+        host: owner(&mut r),
     }]
     modules := [for _ in 0..r.count() => Module {
         path: r.str(),

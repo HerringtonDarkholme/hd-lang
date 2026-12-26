@@ -1,0 +1,177 @@
+## `hd check` (`cli.check.*`, `cli.file.check-test`, `cli.json.*`): package
+## and file mode, the exit status, the JSON lines, and the warm second run.
+use pkg.cached.{Paused, alone, objects, own_images, packs}
+use pkg.{Place, checkout, exits, place, prints, program, tested, unix}
+use std.encoding.json.{Json, decode, parse}
+use std.fs.{FsRead, FsWrite, list_dir, read_text, remove, set_permissions, symlink, write_text}
+use std.host.Env
+use std.path.Path
+use std.process.Process
+use std.testing.{TestRunner, skip}
+use std.time.minutes
+
+let JSON: List[string] = ["check", "--format", "json"]
+
+# The package `shop`, whose program is `main`.
+fn shop!(main: string) -> Place $ FsWrite + TestRunner:
+    place!("shop", [("hd.toml", prints("shop")), ("main.hd", main)])
+
+# A program with an error.
+fn broken!() -> string $ FsRead:
+    read_text!(checkout!().join("spec/conformance/cli/json-run/broken.hd")).unwrap()
+
+# The JSON lines of a report.
+fn rows(report: string) -> List[Json]:
+    [for line in report.lines() => parse(line).expect(line)]
+
+# How many modules the check checked, by the summary of its report.
+fn checked(report: string) -> u64:
+    rows(report)
+        .last()
+        .and_then(fn(row): row.get("modules_checked"))
+        .and_then(fn(n): n.as_u64())
+        .expect(report)
+
+it("checks the package from a directory below it", timeout=3minutes):
+    shop := shop!(broken!())
+    shop.write!([("docs/none", "")])
+    ran := shop.at("docs").hd!(["check"])
+    exits(&ran, 101)
+    assert(ran.stderr.contains("main.hd:2:13"), ran.stderr)
+
+it("checks nothing again in a second run", timeout=3minutes):
+    shop := shop!(program!("prints_ok.hd"))
+    shop.own_objects!()
+    cold := shop.hd!(JSON.clone())
+    exits(&cold, 0)
+    warm := shop.hd!(JSON.clone())
+    exits(&warm, 0)
+    assert(checked(cold.stdout) > 0, cold.stdout)
+    assert_equal(checked(warm.stdout), 0, warm.stdout)
+
+# `crates/hd_cache/DESIGN.md` §5.4: a cache directory that cannot be written
+# gives one warning, and the check still succeeds without it.
+it("warns once of a cache that it cannot write, and succeeds", timeout=5minutes):
+    unix()
+    shop := shop!(program!("prints_ok.hd"))
+    own_images!(&shop)
+    folders := [shop.cache, shop.cache.join("native/stages")]
+    for folder in &folders:
+        set_permissions!(*folder, 0o555).unwrap()
+    # A superuser writes there anyway: then there is nothing to test.
+    writes := write_text!(shop.cache.join("probe"), "").is_ok()
+    command := alone!(&shop, ["check", "--tests"])
+    ran := command.run!().unwrap()
+    for folder in &folders:
+        set_permissions!(*folder, 0o755).unwrap()
+    if writes:
+        skip("this user writes in every directory")
+    exits(&ran, 0)
+    assert_equal(ran.stderr.count("warning: cannot write the compiled cache"), 1, ran.stderr)
+    assert(ran.stderr.contains("check result: ok."), ran.stderr)
+
+# A cache changes no command's result (`cli.cache.obj.derived`). Where it takes
+# no file, the programs of the compiler run from a folder that the command
+# makes, and removes.
+#
+# cost: each command compiles the images that it runs, 15 s of processor time
+# for the front stage's with an unoptimized `hd`, so one alone is a check.
+it("gives the same results over a cache that is no directory", timeout=10minutes):
+    # cost: three commands.
+    for (source, args, status, says) in [
+        (program!("prints_ok.hd"), ["fmt", "--check"], 0, "continuing without it\n"),
+        ("fn main(\n", ["fmt"], 101, "the file does not parse, so `hd fmt` leaves it as it is\n"),
+        (
+            program!("unknown_name.hd"),
+            JSON.clone(),
+            101,
+            "\"severity\":\"error\",\"message\":\"`y` is not defined\",\"file\":\"main.hd\"",
+        ),
+    ]:
+        shop := shop!(source)
+        temporary := place!("temporary", []).root
+        write_text!(shop.cache, "").unwrap()
+        command := alone!(&shop, args)
+        for name in ["TMPDIR", "TMP", "TEMP"]:
+            _ := command.env(name, temporary.to_string())
+        ran := command.run!().unwrap()
+        exits(&ran, status)
+        assert_equal(ran.stderr.count("warning: cannot write the compiled cache"), 1, ran.stderr)
+        assert((ran.stderr + ran.stdout).contains(says), "$says: ${ran.stderr}${ran.stdout}")
+        assert_equal(list_dir!(temporary).unwrap(), [])
+        remove!(shop.cache).unwrap()
+
+# A linked directory that leads back above itself (`src/loop -> ..`) is
+# skipped, not walked again until the path runs out (#285).
+it("skips a cycle of links under src", timeout=3minutes):
+    unix()
+    shop := place!("shop", [("hd.toml", prints("shop")), ("src/main.hd", program!("prints_ok.hd"))])
+    symlink!(Path(".."), shop.root.join("src/loop")).unwrap()
+    ran := shop.hd!(["check"])
+    assert_equal((ran.status, ran.stderr, ran.stdout), (0, "check result: ok.\n", ""))
+
+# `hd check FILE` checks only FILE's module and the modules it uses, deeply
+# (`crates/hd_command/DESIGN.md` §7.2): a sibling that it does not reach is not
+# checked, and the output is as before.
+it("checks only the modules that a file reaches", timeout=3minutes):
+    shop := shop!(program!("reach/main.hd"))
+    shop.write!(
+        [
+            ("util.hd", program!("reach/util.hd")),
+            ("side.hd", program!("reach/side.hd")),
+            ("extra/broken.hd", program!("reach/broken.hd")),
+        ],
+    )
+    shop.own_objects!()
+    main := shop.hd!([JSON.clone()..., "main.hd"])
+    exits(&main, 0)
+    assert_equal(checked(main.stdout), 2, "main and util only: ${main.stdout}")
+    other := shop.hd!([JSON.clone()..., "extra/broken.hd"])
+    exits(&other, 101)
+    assert(other.stdout.contains("\"code\":\"unknown-name\""), other.stdout)
+    assert_equal(checked(other.stdout), 1, other.stdout)
+
+# Print, then publish (`crates/hd_cache/DESIGN.md` §5.4, #250): after a warm
+# edit, `hd check` writes its report before any new cache entry. The report is
+# larger than a pipe holds, so `hd` waits in it until the rest is read, and the
+# packs of entries that `paused` sees meanwhile are the ones from before.
+it("prints its report before it stores an entry", timeout=5minutes):
+    main := program!("prints_ok.hd")
+    noisy := [for i in 0..3000 => "fn f$i() -> i32: missing$i\n"].join("")
+    shop := place!(
+        "shop",
+        [("hd.toml", prints("shop")), ("src/main.hd", main), ("src/noisy.hd", noisy)],
+    )
+    shop.own_objects!()
+    exits(&shop.hd!(JSON.clone()), 101)
+    before := packs!(shop.cache).unwrap()
+    assert(!before.is_empty(), "the first check stores entries")
+    shop.write!([("src/main.hd", main.replace("\"ok\"", "\"edited\""))])
+    command := shop.command!([])
+    command.program = "paused"
+    command.args = [shop.cache.to_string(), tested!(), JSON.clone()...]
+    ran := command.run!().unwrap()
+    exits(&ran, 0)
+    paused := decode::[Paused](ran.stdout).expect(ran.stdout)
+    assert(paused.first > 0, "the report starts")
+    assert_equal(&paused.meanwhile, &before, "no entry before the report")
+    assert(paused.rest > 100_000, "the report outgrows the pipe: ${paused.rest}")
+    assert_equal(paused.status, 101)
+    assert(packs!(shop.cache).unwrap() != before, "the edit's entries follow")
+
+# Compact JSON keeps actual repairs, but omits empty fixes and the counters of
+# tests. Its counts describe diagnostics, whatever the cache did.
+it("omits empty fields from its JSON", timeout=3minutes):
+    ran := shop!(broken!()).hd!(JSON.clone())
+    exits(&ran, 101)
+    rows := rows(ran.stdout)
+    let (found, others) = rows.partition(fn(row): row.get("kind") == .Some(Json.Text("diagnostic")))
+    assert(!found.is_empty(), ran.stdout)
+    for row in &found:
+        assert(row.get("fixes").is_none(), "$row")
+    summary := others.last().expect("a summary")
+    assert_equal(summary.get("kind"), .Some(Json.Text("summary")))
+    assert_equal(summary.get("errors").and_then(fn(n): n.as_u64()), .Some(u64(found.len())))
+    assert(summary.get("modules_checked").and_then(fn(n): n.as_u64()).is_some(), "$summary")
+    for key in ["passed", "failed", "ignored"]:
+        assert(summary.get(key).is_none(), "$summary")

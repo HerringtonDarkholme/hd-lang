@@ -259,10 +259,9 @@ fn known(case: &Case) -> Verdict?:
         .Some(.Passed) => return .Some(.Passed)
         .Some(.Failed(why)) => return .Some(.Failed(why))
         .None => ()
-    match (case.unsupported, case.ignore):
-        (.Some(what), _) => .Some(.Unsupported(what))
-        (_, .Some(reason)) => .Some(.Ignored(reason))
-        _ =>
+    match case.ignore:
+        .Some(reason) => .Some(.Ignored(reason))
+        .None =>
             if case.exports.is_some():
                 .None
             else:

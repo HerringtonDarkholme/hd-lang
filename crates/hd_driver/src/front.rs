@@ -65,14 +65,6 @@ impl Run<'_> {
         })
     }
 
-    pub(crate) fn src(&self, m: usize) -> Src<'_> {
-        Src {
-            parse: self.syntax[m].get_or_init(|| hd_syntax::parse(self.texts[m].as_bytes())),
-            text: &self.texts[m],
-            file: FileId::from_raw(u32_of(m)),
-        }
-    }
-
     /// Whether module `m` of the root package is an entry module that the
     /// entry-point rules cover (`module.entry.private-main.lint`,
     /// `module.entry.parameters`): a root file other than the library

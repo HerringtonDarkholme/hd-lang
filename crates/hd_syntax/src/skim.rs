@@ -4,22 +4,6 @@
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use std::sync::OnceLock;
-
-/// A byte range of a text: start and end.
-type Range = (u32, u32);
-
-/// The spans an entry module's capability rows are reported at
-/// (`Run::entry_capabilities`), from a full parse: a function of the text
-/// and the module path, kept with the skim so a warm run does not parse
-/// the entry module again.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EntryFacts {
-    /// The top-level `main`'s header and its requirement row, if written.
-    pub main: Option<(Range, Option<Range>)>,
-    /// The first top-level statement, a task's init.
-    pub init: Option<(u32, u32)>,
-}
 
 /// A library `use` line past its path: whether it is `pub`, whether it is
 /// grouped, and each grouped name with the local name it binds
@@ -116,8 +100,6 @@ pub struct FileSkim {
     /// (it holds `it(` or `it_`): what places a case on its line without
     /// the text (test planning). `None` in any other text.
     pub newlines: Option<Vec<u32>>,
-    /// An entry module's [`EntryFacts`], set once a run parses it.
-    pub entry: OnceLock<EntryFacts>,
 }
 
 impl FileSkim {
@@ -195,15 +177,6 @@ impl FileSkim {
             }
             None => w.u8(0),
         }
-        match self.entry.get() {
-            Some(facts) => {
-                w.u8(1);
-                span(w, facts.main.map(|(head, _)| head));
-                span(w, facts.main.and_then(|(_, row)| row));
-                span(w, facts.init);
-            }
-            None => w.u8(0),
-        }
     }
 
     pub fn read(r: &mut Reader<'_>) -> FileSkim {
@@ -229,16 +202,6 @@ impl FileSkim {
         let public_main = span(r);
         let private_main = span(r);
         let newlines = (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect());
-        let entry = OnceLock::new();
-        if r.u8() != 0 {
-            let head = span(r);
-            let row = span(r);
-            let init = span(r);
-            let _ = entry.set(EntryFacts {
-                main: head.map(|h| (h, row)),
-                init,
-            });
-        }
         FileSkim {
             source_hash,
             api_text_hash,
@@ -261,7 +224,6 @@ impl FileSkim {
             public_main,
             private_main,
             newlines,
-            entry,
         }
     }
 }

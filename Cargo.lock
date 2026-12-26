@@ -766,7 +766,6 @@ dependencies = [
  "libc",
  "mimalloc",
  "nix",
- "object",
  "process-wrap",
  "rustix",
  "rustyline",
@@ -875,7 +874,6 @@ dependencies = [
  "hd_intern",
  "hd_project",
  "hd_sched",
- "hd_syntax",
  "hd_testkit",
  "hd_types",
 ]
