@@ -5,7 +5,6 @@
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use hd_base::Stage;
 use hd_cache::{CacheStore, MemoryStore};
@@ -268,7 +267,7 @@ fn blobs_decode_to_equal_interfaces() {
 #[test]
 fn blob_bytes_are_equal_across_shuffled_serial_orders() {
     let src = hello();
-    let blobs = |order| -> BTreeMap<String, Arc<[u8]>> {
+    let blobs = |order| -> BTreeMap<String, hd_driver::CacheSection> {
         run_with(&src, &MemoryStore::default(), order)
             .ifaces
             .into_iter()

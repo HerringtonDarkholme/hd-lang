@@ -18,6 +18,7 @@ use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.declarations.Declarations
 use pkg.mono.collect.{Stopped, collect}
 use pkg.mono.env.{ProgramEnv, Stop}
+use pkg.mono.instances.source_of
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.program.Collected
@@ -31,7 +32,7 @@ use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.Pipeline
 use pkg.opt.steps.{FACT_PROOFS, Gates, VERIFY_OWNED, gates}
 use pkg.opt.lowering.{finding, lowering}
-use pkg.opt.simd_legalize.{Refused, Vectors}
+use pkg.opt.simd_legalize.Vectors
 use pkg.opt.stage.{Stage as Folds, after_own}
 use pkg.opt.prove.cx.Cx as Proof
 use pkg.opt.structures.env.Cx
@@ -42,12 +43,14 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{run as own_body}
+use pkg.own.uncopied.Uncopied
 use pkg.program.memory.write_fields
 use pkg.program.calls.item_of
 use pkg.program.context_keys.context_keys
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
+use pkg.mono.scanning.{Scanning, scanning}
 use pkg.program.sound.{fault, open_type}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
@@ -59,7 +62,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts}
 use pkg.program.start.start
-use pkg.program.stored.{Naming, Settings, naming}
+use pkg.program.stored.{Naming, Settings, naming, read_source}
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
@@ -68,10 +71,21 @@ use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.program.cleaning.Folder
-use pkg.tables.program.{read_asks, run as tables}
 use pkg.program.reached.{Reached, Reaching, reaching}
 use pkg.program.walk.walk
-use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, L_PARAM, Place, READ_COPY, word}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    ELABORATED,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    LOAN_RESULT,
+    L_PARAM,
+    Place,
+    READ_COPY,
+    word,
+}
+use pkg.tir.facts.params
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
@@ -108,9 +122,9 @@ let VERIFY: u8 = 3
 let PRICE: u8 = 4
 let COLLECT: u8 = 5
 
-# What a collection's result says after its status: the program, or why it
-# stopped.
-let COLLECTED: u8 = 0
+# What a result says after its status of a program or an owned body: that it
+# follows, or why there is none (`Stage.stopped`).
+let DONE: u8 = 0
 let BUG: u8 = 1
 let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
@@ -118,12 +132,12 @@ let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
 let VALUE_SIZE: u8 = 6
 let NO_ENTRY: u8 = 7
+let LANE_COUNT: u8 = 8
 
 let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
-let TABLES: u8 = 10
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
 let FINGERPRINTS: u8 = 15
@@ -142,6 +156,14 @@ impl Sizing:
         self.laid.note(&mut self.cx, self.env, t, fn(_t: u32) -> u32: 0)
         self.cx.mem(t)
 
+# What a dev build says of a body that one job makes and owns: whether its item
+# is an entry, the generic local functions it is the code of, and whether the
+# compiler wrote it.
+struct Alone:
+    entry: bool
+    subs: List[usize]
+    written: bool
+
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
 @derive(Clone)
@@ -150,6 +172,8 @@ pub struct Stage:
     copies: Copies
     folds: *mut Folds[Factories]
     inliner: Folder
+    # Scans each body that a dev build owns.
+    scanning: *Scanning
     # What the ownership passes asked of types, kept between jobs.
     types: OwnTypes
     # What a body makes the walk of the program reach.
@@ -201,6 +225,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         copies,
         folds,
         inliner: folder,
+        scanning: box(scanning(&build, pipeline)),
         build,
         reaching: reaching(&types.effects, &types.calls),
         types,
@@ -270,8 +295,6 @@ impl Stage:
             self.collected(&mut r)
         else if kind == NAMES:
             self.names(&mut r)
-        else if kind == TABLES:
-            self.tables(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == WALK:
@@ -337,8 +360,9 @@ impl Stage:
     # What each instance is stored under (`pkg.program.stored`): the settings
     # of a body that the program says, whether every program shares std's, and
     # what then keys those, then tables, a count, and each one's item and
-    # arguments. The result has for each its name across builds, whether a
-    # build may store it, and then its key.
+    # arguments with where its body is from (`pkg.program.stored.read_source`).
+    # The result has for each its name across builds, whether a build may
+    # store it, and then its key.
     fn names(&self, r: &mut Reader) -> List[u8]:
         program := r.hash()
         let shared: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
@@ -346,16 +370,16 @@ impl Stage:
         build := &self.build
         let .Some(t) = build.read(r) else:
             return flagged(FAILED, "the job does not read")
-        nodes := [for _ in 0..r.count() => (t.def(r.u32()), t.list(r.u32()))]
+        nodes := [for _ in 0..r.count() => (t.def(r.u32()), t.list(r.u32()), read_source(r))]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         let mut naming = self.naming
         let mut out = writer()
         out.u8(MADE)
         for node in &nodes:
-            let (.Some(def), .Some(args)) = node else:
+            let (.Some(def), .Some(args), source) = node else:
                 return flagged(FAILED, "the job does not read")
-            name := naming.name(build, &settings, def, args)
+            name := naming.name(build, &settings, def, args, &source)
             out.hash(name.id)
             match name.key:
                 .Some(key) =>
@@ -385,7 +409,7 @@ impl Stage:
         let .Some(from) = start(&self.build, def, args) else:
             unknown := self.build.take_declined()
             return if unknown.is_empty(): [MADE] else: flagged(DECLINED, unknown)
-        let (mut body, hash, subs) = (from.body, from.hash, from.subs)
+        let (mut body, hash, subs, written) = (from.body, from.hash, from.subs, from.written)
         if generic:
             chosen(&self.build, def, args, &mut body, from.walks)
         if from.rootless && root_places(&mut body).is_err():
@@ -412,16 +436,13 @@ impl Stage:
             .Some(effects.equation(&body))
         else:
             .None
-        let (mut runs, mut others) = if folded.is_ok():
+        let (runs, others) = if folded.is_ok():
             (self.reaching.runs(&body), self.reaching.of(&body))
         else:
             ([], Reached {})
-        # Only a release walk owns callees first, so only it tells them apart.
-        if !self.build.whole:
-            runs.append(&mut others.nodes)
-            others = Reached {}
         reached := others.after(runs)
-        let mut out = self.made(body, open, folded, args, alone)
+        own := alone.map(fn(entry): Alone { entry, subs: subs.clone(), written })
+        let mut out = self.made(body, open, folded, args, own)
         let mut inliner = self.inliner
         match &mut *inliner:
             .Some(inliner) if out[0] == MADE =>
@@ -475,8 +496,9 @@ impl Stage:
     # (`pkg.program.component`). The job says whether they are recursive, then
     # of each member whether its item is an entry, whether it must stay without
     # a write that a caller reaches, its wire form, and tables and the row of
-    # its arguments. The result has for each why it is refused, or
-    # nothing, then its body and what the passes tell of it (`Stage.told`).
+    # its arguments. The result has for each why there is no owned body
+    # (`Stage.stopped`), or its body and what the passes tell of it
+    # (`Stage.written`).
     fn own(&self, r: &mut Reader) -> List[u8]:
         recursive := r.u8() != 0
         let mut given: List[(Body, u32, bool, bool)] = []
@@ -501,7 +523,7 @@ impl Stage:
         )]
         let mut out = writer()
         out.u8(MADE)
-        why := self.component(inputs, recursive, &mut out)
+        why := self.component(inputs, recursive, fn(_member): .None, &mut out)
         if why.is_empty(): out.bytes else: flagged(DECLINED, why)
 
     # `body`, the instance of its item at `args`, for the passes.
@@ -515,24 +537,46 @@ impl Stage:
             body,
         }
 
-    # Owns the bodies of one component, and writes for each a byte, whether
-    # its passes took it, then what they made or why not. Gives why the job
-    # is declined, or "".
-    fn component(&self, inputs: List[Input], recursive: bool, out: &mut Writer) -> string:
+    # Owns the bodies of one component, and writes what each came to, with what
+    # `scan` gives for it. Gives why the job is declined, or "".
+    fn component(
+        &self,
+        inputs: List[Input],
+        recursive: bool,
+        scan: fn(&Output) -> List[u8]?,
+        out: &mut Writer,
+    ) -> string:
+        silent := [for input in &inputs => input.how.silent]
         made := self.passing().component(inputs, recursive)
+        refused := [for member in &made => match member:
+            .Ok(member) => self.refusal(member)
+            .Err(why) => .Some(Stopped { stop: .Bug(why) })]
+        let mut scans: List[List[u8]?] = []
+        for (k, member) in made.iter().enumerate():
+            scans.push(
+                match member:
+                    .Ok(member) if refused[k].is_none() => scan(member)
+                    _ => .None
+            )
         unknown := self.build.take_declined()
         if !unknown.is_empty():
             return unknown
-        for member in &made:
-            match member:
-                .Err(why) =>
-                    out.u8(FAILED)
-                    out.str(why)
-                .Ok(member) =>
-                    out.u8(MADE)
-                    match self.written(member, recursive, out):
-                        .Some(what) => return "a body with no wire form: $what"
-                        .None => pass
+        for (k, member) in made.iter().enumerate():
+            match &refused[k]:
+                .Some(why) =>
+                    self.stopped(&why, out)
+                    continue
+                .None => pass
+            let .Ok(member) = member else:
+                continue
+            out.u8(DONE)
+            view := self.view(member, recursive, silent[k])
+            match self.written(member, recursive, view, out):
+                .Some(what) => return "a body with no wire form: $what"
+                .None => pass
+            match &scans[k]:
+                .Some(asks) => out.blob(asks)
+                .None => pass
         ""
 
     fn passing(&self) -> Passing:
@@ -543,16 +587,22 @@ impl Stage:
             gates: self.folds.cleaner.gates,
         }
 
-    # Writes one owned body: the body, what the passes tell of it, whether it
-    # lowered, and what its exclusive copy relies on, with the copy where that
-    # is not 0. Gives what has no wire form.
-    fn written(&self, made: &Output, recursive: bool, out: &mut Writer) -> string?:
+    # Writes one owned body: the body, what its callers read of it, its `view`,
+    # and what its exclusive copy relies on, with the copy where that is not
+    # 0. The driver keeps the fields and the view as bytes
+    # (`pkg.program.memory`). The members of a recursive component reach what
+    # each other do, so none has its fields. Gives what has no wire form.
+    fn written(&self, made: &Output, recursive: bool, view: string, out: &mut Writer) -> string?:
         pool := &*self.build.pool
         paths := &*self.build.paths
         if !tell_body(&made.body, pool, paths, self.build.told, out):
             return .Some(unwritable(&made.body, pool, paths))
-        self.told(made, recursive, out)
-        self.unlowered(&made.stopped, out)
+        if recursive:
+            out.len(0)
+        else:
+            write_fields(&made.owned.param_fields, out)
+        out.str(view)
+        out.u64(made.lends)
         match &made.exclusive:
             .Some((relies, copy)) =>
                 out.u64(relies)
@@ -561,22 +611,79 @@ impl Stage:
             .None => out.u64(0)
         .None
 
-    # Why the body did not lower, or an empty text; whether a vector type of the
-    # program has a lane count that none may have; and the row at fault, or
-    # `NONE`.
-    fn unlowered(&self, why: &Refused, out: &mut Writer) -> void:
-        let lanes: string? = .None
+    # The `own` view's line for an owned body: its kept parameters, by local,
+    # those it borrows, the one every result is, whether a call of it may
+    # write, what its exclusive copy relies on, and whether it is recursive;
+    # "summary none" for a function with no summary (one that suspends), and
+    # nothing for any other body or in a dev build, which makes no summaries.
+    fn view(&self, made: &Output, recursive: bool, silent: bool) -> string:
+        if !self.build.whole:
+            return ""
+        b := &made.body
+        let .Some((kept, borrows)) = made.owned.kept else:
+            function := b.kind == KIND_FN || b.kind == KIND_DERIVE_INSTANCE
+            return if function: "summary none\n" else: ""
+        own := params(b)
+        locals := fn(mask: u64) -> string:
+            [for (k, l) in own.iter().take(64).enumerate() if mask >> u32(
+                k,
+            ) & 1 != 0 => "\$$l"].join(" ")
+        let mut line = "summary kept [${locals(kept)}]"
+        if borrows != 0:
+            line += " borrows [${locals(borrows)}]"
+        match own.get(usize(made.returns)):
+            .Some(l) => line += " returns \$$l"
+            .None => pass
+        if !silent:
+            line += " writes"
+        match &made.exclusive:
+            .Some((relies, _)) => line += " relies [${locals(relies)}]"
+            .None => pass
+        if recursive:
+            line += " recursive"
+        "$line\n"
+
+    # Why the build does not take an owned body: a copy of a value whose type
+    # does not copy, which is the compiler's own fault (#1295), or a vector
+    # the target has no form for, which only an instance's types show.
+    fn refusal(&self, made: &Output) -> Stopped?:
+        b := &made.body
+        copies := &made.owned.uncopied
+        match copies.first():
+            .Some(first) =>
+                site := "%${first.inst}: ${self.uncopied(&first)}"
+                what := "internal: copy of a non-copyable value in `${self.build.paths.display(b.item)}` $site (${copies.len()} findings)"
+                return .Some(Stopped { stop: .Bug(what) })
+            .None => pass
+        why := &made.stopped
+        if why.what.is_empty():
+            return .None
         if why.ty != NONE:
             match self.program():
-                .Some(program) => lanes = refused_lanes(self.build.pool, box(program), why.ty)
+                .Some(program) =>
+                    match refused_lanes(self.build.pool, box(program), why.ty):
+                        .Some(lanes) => return .Some(Stopped { stop: .LaneCount(lanes) })
+                        .None => pass
                 .None => pass
-        out.u8(if lanes.is_some(): 1 else: 0)
-        out.str(lanes.unwrap_or(why.what))
-        out.u32(
+        .Some(
             match why.at:
-                .Some(at) => word(at)
-                .None => NONE
+                .Some(i) => Stopped { stop: .BitcastSize, at: .Some(source_of(b.item, b, i)) }
+                .None => Stopped { stop: .Bug(why.what) }
         )
+
+    # One copy of a value that does not copy, and the value's type.
+    fn uncopied(&self, site: &Uncopied) -> string:
+        what := if site.retain:
+            "Retain"
+        else:
+            match site.capture:
+                .Some(k) => "copy of capture $k"
+                .None => "Read copy"
+        open := if site.copies == .Maybe: " (a type parameter without a Copy bound)" else: ""
+        shown := match self.program():
+            .Some(program) => shown_type(self.build.pool, box(program), site.ty)
+            .None => "a type"
+        "$what : $shown$open"
 
     # Every instance a program reaches (`pkg.mono.collect`), then what its
     # link reads of the whole (`pkg.mono.whole`). The job is
@@ -651,7 +758,7 @@ impl Stage:
                         stop := Stop.TooLarge(shown_type(build.pool, env, ty))
                         self.stopped(&Stopped { stop, at: .Some(at) }, &mut out)
                         return out.bytes
-                out.u8(COLLECTED)
+                out.u8(DONE)
                 tables := build.tables()
                 pool := build.pool
                 merging := env.merging(&*program)
@@ -713,24 +820,8 @@ impl Stage:
 
     # The program as collection reads it.
     fn program(&self) -> Asked?:
-        asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
-
-    # The tables of the program's link, or one step's frame
-    # (`pkg.tables.program`).
-    fn tables(&self, r: &mut Reader) -> List[u8]:
-        let .Some(asks) = read_asks(&self.build, r) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        let .Some(program) = self.program() else:
-            return self.refused("the build says nothing of itself")
-        made := tables(&self.build, box(program), asks)
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        out.append(made)
-        out.bytes
+        folds := box(folding(&self.build, box(self.clone())))
+        asked(&self.build, self.pipeline, folds, .Some(self.scanning))
 
     # A collection's plan, and whether no later input of a session extends an
     # optimized program.
@@ -741,8 +832,8 @@ impl Stage:
         closed := r.u8() != 0
         if r.ok(): .Some((plan, closed)) else: .None
 
-    # Why collection stopped, a byte, its words, and the instruction it was
-    # at: tables, its item's row or `NONE`, whether its node is a derive
+    # Why there is no program or no owned body, a byte, its words, and the
+    # instruction at fault: tables, its item's row or `NONE`, whether its node is a derive
     # template's, and its node.
     fn stopped(&self, why: &Stopped, out: &mut Writer) -> void:
         let at = why.at
@@ -765,6 +856,9 @@ impl Stage:
                 out.u8(VALUE_SIZE)
                 out.str(too_large(what))
             .NoEntry => out.u8(NO_ENTRY)
+            .LaneCount(what) =>
+                out.u8(LANE_COUNT)
+                out.str(what)
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
@@ -943,53 +1037,20 @@ impl Stage:
             return flagged(FAILED, why)
         flagged(DECLINED, unknown)
 
-    # What the passes tell of a body: what its callers read, then the copies
-    # of values that do not copy, each its row, its capture or `NONE`, whether
-    # it is a `Retain`, whether every instance copies one, and its type. The
-    # driver keeps the fields and the view as bytes (`pkg.program.memory`).
-    # The view, for the `own` stage's text, is the kept and the borrows bits
-    # and `returns`, or nothing of a body with no summary. The members of a
-    # recursive component reach what each other do, so none has its fields.
-    fn told(&self, made: &Output, recursive: bool, out: &mut Writer) -> void:
-        owned := &made.owned
-        if recursive:
-            out.len(0)
-        else:
-            write_fields(&owned.param_fields, out)
-        match owned.kept:
-            .Some((kept, borrows)) =>
-                out.len(20)
-                out.u64(kept)
-                out.u64(borrows)
-                out.u32(made.returns)
-            .None => out.len(0)
-        out.u64(made.lends)
-        let mut tables = self.build.tables()
-        rows := [for u in &owned.uncopied => tables.ty(&*self.build.pool, &*self.build.paths, u.ty)
-            .unwrap_or(NONE)]
-        let mut told = self.build.told
-        tables.tell(&*self.build.paths, &mut *told, out)
-        out.len(rows.len())
-        for (k, u) in owned.uncopied.iter().enumerate():
-            out.u32(u.inst)
-            out.u32(u.capture.unwrap_or(NONE))
-            out.u8(if u.retain: 1 else: 0)
-            out.u8(if u.copies == .No: 1 else: 0)
-            out.u32(rows[k])
-
     # The result: the body with its hash, or why there is none. In a build
     # that verifies, the body is held to a checked body's invariants, which
     # the ownership passes read it by. `open`: whether the body given recorded
     # an open type.
-    # With `alone`, which says whether its item is an entry, the body goes
-    # through the ownership passes first, and its result is as [`Stage.component`] writes one.
+    # With `alone`, the body goes through the ownership passes first, and its
+    # result is as [`Stage.component`] writes one, with what its scans ask for
+    # (`pkg.program.scanning`).
     fn made(
         &self,
         body: Body,
         open: bool,
         made: Result[Hash128, string],
         args: u32,
-        alone: bool?,
+        alone: Alone?,
     ) -> List[u8]:
         # A pass that went on past an answer it did not get proves nothing.
         why := self.build.take_declined()
@@ -1008,9 +1069,25 @@ impl Stage:
                 out.u8(MADE)
                 out.hash(hash)
                 match alone:
-                    .Some(entry) =>
-                        input := self.input(body, args, entry, false)
-                        why := self.component([input], false, &mut out)
+                    .Some(alone) =>
+                        input := self.input(body, args, alone.entry, false)
+                        stage := self.clone()
+                        scan := fn(made: &Output) -> List[u8]?:
+                            # An item's own body at no arguments may be generic.
+                            item := stage.build.item(made.body.item)
+                            open := args == EMPTY_LIST && item.arguments > 0
+                            if open || !made.stopped.what.is_empty():
+                                return .Some([])
+                            subs := alone.subs.clone()
+                            .Some(
+                                stage.scanning.of(
+                                    box(made.body.clone()),
+                                    args,
+                                    subs,
+                                    alone.written,
+                                ),
+                            )
+                        why := self.component([input], false, scan, &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
                 if !tell_body(&body, pool, paths, self.build.told, &mut out):
@@ -1406,7 +1483,7 @@ tests:
         # In one job with its ownership passes, as an instance's body.
         let (mut r, read) = made_by(&stage, instance_job(&talk, &caller, &[1, 0, 1, 1, 1, 1, 0, 0]))
         assert(r.hash() != ZERO)
-        assert_equal(r.u8(), MADE)
+        assert_equal(r.u8(), DONE)
         owned := talk.read_body(&mut r)
         assert_equal((owned.phase, owned.tags.contains(&CALL)), (ELABORATED, false))
         assert_equal(read, [5])
@@ -1457,10 +1534,10 @@ tests:
         stage := new_stage(table, plain_settings())
         for _ in 0..2:
             let (mut r, _) = made_by(&stage, own_job(&talk, &[body.clone()]))
-            assert_equal(r.u8(), MADE)
+            assert_equal(r.u8(), DONE)
             assert_equal(talk.read_body(&mut r).phase, ELABORATED)
-            # No reference parameter.
-            assert_equal(r.count(), 0)
+            # No reference parameter, and the `own` view's line.
+            assert_equal((r.count(), r.str()), (0, "summary kept [] writes\n"))
         assert_equal([for (kind, n) in &table.asked => (*kind, *n)], [("item", 1)])
 
     # The answer about the first member names the type that the second tells.
@@ -1477,7 +1554,7 @@ tests:
         table := box(Table { talk: talk.clone(), answers: { "item": paired_item } })
         stage := new_stage(table, plain_settings())
         let (mut r, _) = made_by(&stage, own_job(&talk, &[first, second]))
-        assert_equal(r.u8(), MADE)
+        assert_equal(r.u8(), DONE)
 
     # A nest told in full by each message that names a level of it would send
     # a square of its depth.

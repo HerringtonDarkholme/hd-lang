@@ -1,0 +1,194 @@
+## What is left to do with a function once a link has settled the whole program:
+## the calls that cost more than what they run, the jumps, and its code in
+## bytes ([`Object`]).
+##
+## A worker does this for each function that it still has (`Parts.ends` of
+## `pkg.wasm_opt.parts`), so a function's code crosses back only when the link's
+## own steps read it whole: LLVM's ThinLTO backends write object files too, and
+## the linker reads these. The link does the same steps on the functions that
+## it has.
+##
+## Cost: a fixed number of walks of the function.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.op
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.object.{Object, encode}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, is_void, number_const}
+use pkg.wasm_opt.tail
+use pkg.wasm_opt.tail.Results
+use pkg.wasm_opt.verify.Check
+
+## A function that only pushes constants or globals.
+pub struct Leaf:
+    ## What stands for a call of it.
+    pub code: List[Ins]
+    ## What it names in the static data, folded addresses included.
+    pub refs: List[DataAddr]
+    pub params: usize
+
+## What stands for the direct calls (`pkg.link.leaves`), by callee: nothing for
+## most, and both are empty when no call changes.
+pub struct Calls:
+    pub leaves: List[Leaf?] = []
+    ## The function that a call of a forwarder calls.
+    pub to: List[u32?] = []
+
+## What the last steps read of the program.
+pub struct Ends:
+    pub calls: Calls
+    pub results: Results
+    pub env: Env
+
+## A function that has had them: its symbol, its code, and the static data that
+## it names now beside what it named before.
+pub struct Ended:
+    pub at: u32
+    pub object: Object
+    pub refs: List[DataAddr]
+
+## How many instructions of `body` come before the returns that close it.
+pub fn closed(body: &List[Ins]) -> usize:
+    let n = body.len()
+    while n > 0 && code(&body[n - 1]) == op.RETURN:
+        n -= 1
+    n
+
+## Whether `pkg.link.leaves` may take `f` for a leaf or a forwarder: it reads
+## the code of no other function.
+pub fn read_whole(f: &Func) -> bool:
+    if !f.locals.is_empty():
+        return false
+    for i in f.body.iter().take(closed(&f.body)):
+        c := code(i)
+        plain := (
+            number_const(c)
+            || c == STATIC
+            || c == GLOBAL_GET
+            || c == op.LOCAL_GET
+            || c == op.END
+            || c == op.BLOCK && is_void(i)
+        )
+        if plain:
+            continue
+        match i:
+            .Call(_, _) => pass
+            # A plain call by then.
+            .CallCount(_, _) => pass
+            _ => return false
+    true
+
+## Makes each count of `f` a plain call.
+pub fn lower_counts(f: &mut Func) -> void:
+    for k in 0..f.body.len():
+        match f.body[k]:
+            .CallCount(count, site) => f.body[k] = .Call(count.to, site)
+            _ => pass
+
+impl Calls:
+    ## Makes each call in `f` what it runs.
+    pub fn apply(&self, f: &mut Func) -> void:
+        if self.to.is_empty():
+            return
+        let mut at: List[usize] = []
+        for k in 0..f.body.len():
+            match f.body[k]:
+                .Call(id, site) =>
+                    id := match self.to[id]:
+                        .Some(next) =>
+                            f.body[k] = .Call(next, site)
+                            next
+                        .None => id
+                    if self.leaves[id].is_some():
+                        at.push(k)
+                _ => pass
+        if at.is_empty():
+            return
+        let mut refs: List[DataAddr] = []
+        let mut e = edit(f, 2 * at.len())
+        for k in at:
+            match &self.leaves[arg(&e.body[k])]:
+                .Some(leaf) =>
+                    e.upto(k)
+                    e.put(&leaf.code, k, k + 1)
+                    e.skip(k + 1)
+                    refs.extend(leaf.refs.clone())
+                .None => pass
+        e.finish(f)
+        match &mut f.statics:
+            .Some(statics) => statics.extend(refs.clone())
+            .None => pass
+        f.data_refs.extend(refs)
+
+impl Ends:
+    ## The last steps of `f`, function `at`, whose static data the link has.
+    pub fn run(&self, at: u32, f: &mut Func, check: &mut Check) -> Ended:
+        lower_counts(f)
+        self.calls.apply(f)
+        check.after(&"the last calls in place", f, &self.env)
+        _ := tail.run(f, at, &self.results, &self.env)
+        check.jumps = true
+        check.after(&"tail calls", f, &self.env)
+        check.jumps = false
+        Ended { at, object: encode(f, false), refs: f.data_refs.clone() }
+
+impl Coded for Leaf:
+    fn put(&self, o: &mut Out) -> void:
+        self.code.put(o)
+        self.refs.put(o)
+        o.w.len(self.params)
+
+    fn get(i: &mut In) -> Leaf?:
+        .Some(Leaf { code: read(i)?, refs: read(i)?, params: usize(i.r.u32()) })
+
+# The entries of `list` that are there, each after its place.
+fn put_few[T < Coded](list: &List[T?], o: &mut Out) -> void:
+    let n: usize = 0
+    for x in list:
+        n += if x.is_some(): 1 else: 0
+    o.w.len(list.len())
+    o.w.len(n)
+    for k in 0..list.len():
+        match &list[k]:
+            .Some(x) =>
+                o.w.len(k)
+                x.put(o)
+            .None => pass
+
+fn next_few[T < Coded](i: &mut In) -> List[T?]?:
+    n := usize(i.r.u32())
+    let mut out: List[T?] = []
+    out.resize_with(n, fn(): .None)
+    for _ in 0..i.r.count():
+        at := usize(i.r.u32())
+        if at >= n:
+            return .None
+        out[at] = .Some(read(i)?)
+    .Some(out)
+
+impl Coded for Ends:
+    fn put(&self, o: &mut Out) -> void:
+        put_few(&self.calls.leaves, o)
+        put_few(&self.calls.to, o)
+        self.results.calls.put(o)
+        self.results.signatures.put(o)
+        self.env.put(o)
+
+    fn get(i: &mut In) -> Ends?:
+        .Some(
+            Ends {
+                calls: Calls { leaves: next_few(i)?, to: next_few(i)? },
+                results: Results { calls: read(i)?, signatures: read(i)? },
+                env: read(i)?,
+            },
+        )
+
+impl Coded for Ended:
+    fn put(&self, o: &mut Out) -> void:
+        self.at.put(o)
+        self.object.put(o)
+        self.refs.put(o)
+
+    fn get(i: &mut In) -> Ended?:
+        .Some(Ended { at: read(i)?, object: read(i)?, refs: read(i)? })

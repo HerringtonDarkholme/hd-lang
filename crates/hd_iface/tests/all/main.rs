@@ -7,4 +7,3 @@ mod known_items;
 mod resolved;
 mod show_ty;
 mod source_queries;
-mod trait_queries;

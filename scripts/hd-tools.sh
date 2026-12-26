@@ -29,6 +29,8 @@ case "$tools_compiler" in
   *) tools_compiler="$PWD/$tools_compiler" ;;
 esac
 export HD_CACHE="${HD_CACHE:-$tools_root/target/tools-cache}"
+# The caller's own count, for the hd that a task tests.
+export HD_TOOLS_JOBS="${HD_JOBS:-}"
 export HD_JOBS=2
 export HD_TOOLS_HD="$tools_compiler"
 # Preserve the invocation directory for driver tasks before entering the package.
@@ -48,6 +50,10 @@ fi
 # The full metrics run includes the existing ten-minute soak and suite checks.
 if [[ "$tools_task" == metrics || "$tools_task" == metrics-conformance || "$tools_task" == bench ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-90min}"
+fi
+# A comparison runs every case twice, each time from a cold object store.
+if [[ "$tools_task" == cli-conformance ]]; then
+  tools_deadline="${HD_TOOLS_TIME_LIMIT:-60min}"
 fi
 if [[ "$tools_task" == publish-crates ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-9h}"

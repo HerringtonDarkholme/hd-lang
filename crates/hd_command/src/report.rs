@@ -33,58 +33,31 @@ pub(crate) fn relocate(diags: &mut [Diag], display: impl Fn(&str) -> String) {
 /// The jobs of `selfhost/src/diag/jobs.hd`, which says what each holds.
 const LINES: u8 = 0;
 const SUMMARY: u8 = 1;
-const CHECK: u8 = 2;
-const FIX: u8 = 3;
 
 /// The program that words this command's report, `selfhost/src/diag`,
 /// started by the first thing to report.
-static WORDS: Mutex<Jobs> = Mutex::new(reporter());
+static WORDS: Mutex<Jobs> = Mutex::new(Jobs::new("reporter", crate::selfhost::start_reporter));
 
-/// One such program. A fix has its own, since the checks it asks for may
-/// report.
-const fn reporter() -> Jobs {
-    Jobs::new("reporter", crate::selfhost::start_reporter)
-}
-
-/// The text of `job`, and whether it says that an error is left.
+/// The text of `job`. `hd` that cannot run the program still says what is
+/// wrong, on standard error and in `plain` words, and why they are plain.
 ///
-/// cost: the text, and [`Jobs::serve`]'s: the first job loads an image.
-fn words(
-    jobs: &mut Jobs,
-    job: Writer,
-    answer: &mut dyn FnMut(&str) -> Vec<u8>,
-) -> Result<(String, bool), String> {
-    let [text, failed, ..] = jobs.serve(job.bytes, answer)?;
-    let text = text.ok_or_else(|| jobs.failed("it gave no text"))?;
-    let text = String::from_utf8(text).map_err(|e| jobs.failed(&e.to_string()))?;
-    Ok((text, failed.is_some()))
-}
-
-/// The text of a job that asks nothing. `hd` that cannot run the program
-/// still says what is wrong, on standard error and in `plain` words, and why
-/// they are plain.
+/// cost: the text, and [`Jobs::run`]'s: the first job loads an image.
 fn told(job: Writer, plain: impl FnOnce() -> String) -> String {
     let mut jobs = WORDS.lock().unwrap_or_else(PoisonError::into_inner);
-    match words(&mut jobs, job, &mut |_| Vec::new()) {
-        Ok((text, _)) => text,
-        Err(why) => {
-            eprintln!("{}error: {why}", plain());
-            String::new()
-        }
-    }
+    let text = jobs.run(job.bytes).and_then(|[text, ..]| {
+        let text = text.ok_or_else(|| jobs.failed("it gave no text"))?;
+        String::from_utf8(text).map_err(|e| jobs.failed(&e.to_string()))
+    });
+    text.unwrap_or_else(|why| {
+        eprintln!("{}error: {why}", plain());
+        String::new()
+    })
 }
 
 fn job(kind: u8) -> Writer {
     let mut job = Writer::default();
     job.u8(kind);
     job
-}
-
-fn number(job: &mut Writer, value: Option<usize>) {
-    job.u8(value.is_some().into());
-    if let Some(value) = value {
-        job.u64(value as u64);
-    }
 }
 
 /// What the text of `d` says, for telling two texts apart: neither where its
@@ -125,78 +98,25 @@ pub(crate) fn lines(diags: &[Diag], json: bool) -> String {
     told(lines, || messages(diags))
 }
 
-/// The text report of `hd check` and `hd lint` (`cli.check.*`): each
-/// diagnostic, or `by_file` one line for each severity, file and code, and
-/// no more after `max_errors` errors.
-///
-/// cost: nothing for no diagnostic, the common case of a warm check; else
-/// their text, once each way.
-pub(crate) fn check(diags: &[Diag], by_file: bool, max_errors: Option<usize>) -> String {
-    if diags.is_empty() {
-        return "check result: ok.\n".to_owned();
-    }
-    let mut check = job(CHECK);
-    check.u8(by_file.into());
-    number(&mut check, max_errors);
-    check.bytes.extend(encode(diags));
-    told(check, || messages(diags))
-}
-
-/// Fixes the package of `files`, each its shown name and text, for `hd check
-/// --fix`, or with `lint` for `hd lint --fix`: what to print, and whether an
-/// error is left. `package` answers the checks and the writes the fix asks
-/// for.
-///
-/// cost: the texts and the report, once each way, and the checks.
-pub(crate) fn fix(
-    lint: bool,
-    files: &[(String, String)],
-    package: &mut dyn FnMut(&str) -> Vec<u8>,
-) -> Result<(String, bool), String> {
-    let mut fix = job(FIX);
-    fix.u8(lint.into());
-    fix.len_of(files);
-    for (name, text) in files {
-        fix.str(name);
-        fix.str(text);
-    }
-    words(&mut reporter(), fix, package)
-}
-
 /// The counts of a JSON summary (`cli.json.summary.common-fields`).
-#[derive(Default)]
 pub(crate) struct Summary {
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
-    /// The passed, failed and ignored tests, of every command but a check.
-    pub(crate) tests: Option<[usize; 3]>,
+    /// The passed, failed and ignored tests.
+    pub(crate) tests: [usize; 3],
     pub(crate) status: u8,
-    /// Check/lint work count (`cli.json.summary.modules-checked`).
-    pub(crate) modules_checked: Option<usize>,
 }
 
 impl Summary {
-    /// The errors and warnings of `diags`, counted.
-    pub(crate) fn of(diags: &[Diag]) -> Summary {
-        let errors = diags.iter().filter(|d| d.is_error()).count();
-        Summary {
-            errors,
-            warnings: diags.len() - errors,
-            ..Summary::default()
-        }
-    }
-
     /// Its JSON line.
     pub(crate) fn line(&self) -> String {
         let mut summary = job(SUMMARY);
         summary.u64(self.errors as u64);
         summary.u64(self.warnings as u64);
-        summary.u8(self.tests.is_some().into());
-        for n in self.tests.iter().flatten() {
-            summary.u64(*n as u64);
+        for n in self.tests {
+            summary.u64(n as u64);
         }
         summary.u8(self.status);
-        number(&mut summary, self.modules_checked);
         told(summary, String::new)
     }
 }
@@ -211,9 +131,24 @@ pub(crate) struct Reporter {
     to_stderr: bool,
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
+    /// The diagnostics so far, for the program `hd` to print.
+    kept: Option<Vec<Diag>>,
 }
 
 impl Reporter {
+    /// A reporter that prints nothing, for a job of the program `hd`.
+    pub(crate) fn keeping() -> Reporter {
+        Reporter {
+            kept: Some(Vec::new()),
+            ..Reporter::stdout(false)
+        }
+    }
+
+    /// What a reporter made by [`Reporter::keeping`] was told.
+    pub(crate) fn kept(self) -> Vec<Diag> {
+        self.kept.unwrap_or_default()
+    }
+
     /// A reporter for `hd build`, `hd check` and `hd test`.
     pub(crate) fn stdout(json: bool) -> Reporter {
         Reporter {
@@ -221,6 +156,7 @@ impl Reporter {
             to_stderr: false,
             errors: 0,
             warnings: 0,
+            kept: None,
         }
     }
 
@@ -252,7 +188,10 @@ impl Reporter {
         let errors = ds.iter().filter(|d| d.is_error()).count();
         self.errors += errors;
         self.warnings += ds.len() - errors;
-        self.write(&lines(ds, self.json));
+        match &mut self.kept {
+            Some(kept) => kept.extend_from_slice(ds),
+            None => self.write(&lines(ds, self.json)),
+        }
         errors > 0
     }
 
@@ -269,6 +208,12 @@ impl Reporter {
     pub(crate) fn fail(&mut self, message: &str) -> std::process::ExitCode {
         self.diag(&Diag::error(None, message));
         self.finish(crate::HD_FAILURE)
+    }
+
+    /// The end of a durable run that is refused (`cli.resume.refused`).
+    pub(crate) fn refuse(&mut self, message: &str) -> std::process::ExitCode {
+        self.diag(&Diag::error(None, message));
+        self.finish(1)
     }
 
     /// The end of the command: in JSON mode its summary
@@ -289,9 +234,8 @@ impl Reporter {
             let summary = Summary {
                 errors: self.errors,
                 warnings: self.warnings,
-                tests: Some([passed, failed, ignored]),
+                tests: [passed, failed, ignored],
                 status,
-                modules_checked: None,
             };
             self.write(&summary.line());
         }

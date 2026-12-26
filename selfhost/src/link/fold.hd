@@ -17,7 +17,7 @@
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.unit.Func
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.link.object.Object
+use pkg.wasm_opt.object.Object
 use pkg.wasm_opt.ins.{NONE, call_anchor}
 
 pub struct Folds:
@@ -136,7 +136,7 @@ fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
 tests:
     use std.testing.assert_equal
     use pkg.emit.unit.Site
-    use pkg.link.object.encode
+    use pkg.wasm_opt.object.encode
     use pkg.wasm_opt.case
 
     fn folded(bodies: &List[string]) -> List[u32]:

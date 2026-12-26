@@ -293,10 +293,7 @@ impl Positions {
     /// it reads, when it reads one.
     #[must_use]
     pub fn fallback(&self, item: &str, inst: u32) -> Option<Option<&str>> {
-        let (_, source) = self.module_of(item)?;
-        let body = source.module()?.bodies.get(item)?;
-        let at = body.fallback.binary_search_by_key(&inst, |r| r.0).ok()?;
-        Some(body.fallback[at].1.as_deref())
+        self.body(item)?.fallback(inst)
     }
 
     /// The function a frame in the body of the item with stable path
@@ -375,6 +372,15 @@ impl<'p> BodyAt<'p> {
     #[must_use]
     pub fn hidden(&self) -> bool {
         self.body.hidden
+    }
+
+    /// The literal's default of instruction `inst`, as
+    /// [`Positions::fallback`].
+    #[must_use]
+    pub fn fallback(&self, inst: u32) -> Option<Option<&'p str>> {
+        let fallback: &'p [(u32, Option<String>)] = &self.body.fallback;
+        let at = fallback.binary_search_by_key(&inst, |r| r.0).ok()?;
+        Some(fallback[at].1.as_deref())
     }
 }
 

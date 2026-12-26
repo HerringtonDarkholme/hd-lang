@@ -1,0 +1,543 @@
+## `hd run [NAME]` (`cli.run.*`), `hd FILE` (`cli.file.run`), a program on
+## standard input (`cli.stdin.program`) and `hd FILE.wasm` (`cli.wasm.*`): each
+## makes a module ready, and says how it runs. It runs after this program has
+## ended, as the last thing of the command ([`Start`]).
+##
+## Cost: the compiler's build, and what that reports.
+use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
+use pkg.command.compile.{Durable, Features, Hosts, How, Module, Start, exec, module, prebuilt}
+use pkg.command.denied.{Needs, denied}
+use pkg.command.engine.{Choice, chosen, for_module}
+use pkg.command.help
+use pkg.command.loaded.{Package, alone, load, no_package}
+use pkg.command.options.{Options, options}
+use pkg.command.places.here
+use pkg.command.resume.kept_in
+use pkg.command.report.{HD_FAILURE, Reporter, fail}
+use pkg.deps.machine.Machine
+use pkg.deps.runnable.{Runnable, member_to_run}
+use pkg.deps.workspace.Manifests
+use pkg.host.Launcher
+use pkg.project.manifest.Grant
+use std.console.{ConsoleInput, eprintln, read_all}
+use std.fs.{FsRead, FsWrite, stat}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.time.Clock
+
+## The program that a command runs, beside what its command line says.
+pub struct Ready:
+    pub module: Module
+    pub name: string
+    pub hosts: Hosts = Hosts.None
+    pub table: List[(string, Grant)] = []
+    pub directory: string? = .None
+    pub here: string? = .None
+    pub durable: Durable? = .None
+    pub optimized: bool
+
+## Has `ready` run last, unless something keeps it from starting: a total deny
+## (`cli.cap.total.refuse`, `cli.cap.order.deny`), before the choice of its
+## engine, or that. The status is the program's then.
+pub fn start!(ready: Ready, options: Options, reporter: &mut Reporter) -> u8 $ Console + Launcher:
+    contract := &ready.module.contract
+    needs := Needs {
+        host: ready.module.needs.clone(),
+        packages: [for i in &contract.interfaces if !i.handle => i.selectors.clone()],
+    }
+    match denied(&needs, &ready.table, "hd.toml", &options.caps):
+        .Some(found) => return reporter.stop(&[found.report("the program")])
+        .None => ()
+    # The run never changes its engine afterwards.
+    choice := if !ready.module.image:
+        options.engine
+    else if options.engine.engine == .Wasmtime:
+        Choice { engine: .Wasmtime, named: true }
+    else:
+        return reporter.fail(
+            "a .cwasm module requires wasmtime; build `--format wasm` for a portable module",
+        )
+    engine := match for_module(choice, contract, &ready.module.tables):
+        .Ok(engine) => engine
+        .Err(report) => return reporter.stop(&[report])
+    if ready.durable.is_some():
+        if engine != .Wasmtime:
+            return reporter.fail("a durable run runs on wasmtime; add `--engine wasmtime`")
+        if ready.module.image:
+            return reporter.fail("a durable run runs a Wasm module, not a native artifact")
+    started := exec!(
+        &Start {
+            module: ready.module.number,
+            name: ready.name,
+            args: options.args,
+            engine,
+            optimized: ready.optimized,
+            hosts: ready.hosts,
+            table: ready.table,
+            directory: ready.directory,
+            flags: [for cap in &options.caps => (cap.key, cap.grant.clone())],
+            time_limit: options.time_limit,
+            profile: options.profile,
+            here: ready.here,
+            durable: ready.durable,
+            json: options.json,
+            errors: reporter.errors,
+            warnings: reporter.warnings,
+        },
+    )
+    match started:
+        .Ok((reports, run)) =>
+            if !reports.is_empty():
+                return reporter.stop(&reports)
+            for id in run:
+                eprintln(started_run(id, options.json))
+            0
+        .Err(why) => reporter.fail(why)
+
+## How a durable run says its id, before its program does anything.
+fn started_run(id: string, json: bool) -> string:
+    if json:
+        "{\"kind\":\"run\",\"id\":\"$id\"}"
+    else:
+        "durable run $id; continue it with `hd resume $id`"
+
+fn ended(result: Result[u8, u8]) -> u8:
+    match result:
+        .Ok(status) => status
+        .Err(status) => status
+
+## The build of a program that runs at once. One with a package host trait may
+## run on another engine than the command's, unless that is named.
+fn how(options: &Options) -> How:
+    How {
+        release: options.release,
+        engine: options.engine.engine,
+        features: if options.engine.named: Features.Own else: Features.Chosen
+    }
+
+## Whether a word names a file or a directory, not a NAME.
+fn is_path(word: string) -> bool:
+    runnable_file(word).is_some() || word.contains("/") || word.contains("\\")
+
+## The extension of a FILE that `hd` runs: `hd`, `wasm` or `cwasm`.
+fn runnable_file(word: string) -> string?:
+    extension := Path(word).extension()?.to_ascii_lowercase()
+    if ["hd", "wasm", "cwasm"].contains(&extension): .Some(extension) else: .None
+
+## `hd run [NAME]`.
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    options := match options(.Run, args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::beside_program(options.json)
+    ended(named!(options, &mut reporter))
+
+fn named!(
+    options: Options,
+    reporter: &mut Reporter,
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    if options.words.len() > 1:
+        return .Err(reporter.fail("`hd run` takes at most one NAME"))
+    name := options.words.first()
+    for word in name:
+        if is_path(word):
+            return .Err(reporter.fail(no_name!(word)))
+    found := unless_failed(package!(name, &options), reporter)?
+    if found.program.unread:
+        return .Err(reporter.stop(&found.program.problems))
+    chosen := unless_failed(chosen_of(&found, name), reporter)?
+    is_task := chosen.file.starts_with("tasks/")
+    # A durable run keeps the module's bytes, so it makes no native image.
+    image := options.release && options.engine.engine == .Wasmtime && !options.durable
+    built := if image:
+        wanted := Wanted {
+            program: found.number,
+            entry: chosen.file,
+            root: found.files.directory,
+            name: chosen.name,
+            epochs: options.time_limit.is_some() || options.profile.is_some(),
+            runs: true,
+        }
+        artifact!(&wanted, &options, reporter)?
+    else:
+        let (reports, built) = unless_failed(
+            module!(found.number, .Some(chosen.file), &how(&options)),
+            reporter,
+        )?
+        unless_reported(&reports, built, reporter)?
+    grants := &found.program.capabilities
+    ready := Ready {
+        module: built,
+        name: chosen.name,
+        hosts: .Program(found.number),
+        table: if is_task: with_dev(grants, &found.program.dev_capabilities) else: grants.clone(),
+        directory: .Some(found.files.directory),
+        here: if is_task: .Some(found.files.directory) else: .None,
+        durable: if options.durable: .Some(Durable { root: kept_in!(unless_failed(here(), reporter)?), package: .Some(found.files.directory), file: chosen.file }) else: .None,
+        optimized: options.release,
+    }
+    .Ok(start!(ready, options, reporter))
+
+## Why `word`, which looks like a path, is no NAME.
+fn no_name!(word: string) -> string $ FsRead:
+    match stat!(Path(word)):
+        .Ok(.Some(entry)) if entry.kind == .Directory =>
+            "`$word` is a directory, neither a NAME nor a FILE; select a package member with `-p NAME`"
+        _ =>
+            "`hd run` takes no FILE (`$word`); use `hd run` for the package's executable or `hd run NAME` for a named executable or task, and `hd FILE` to run one file"
+
+## The package that `hd run NAME` runs in: at a workspace's root, or with `-p`,
+## the member with that executable or task (`cli.workspace.run-*`,
+## `cli.workspace.select.*`), else the one here.
+fn package!(
+    name: string?,
+    options: &Options,
+) -> Result[Package, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    at := "${here()?}"
+    let mut manifests = Manifests::new()
+    directory := match manifests.scope!(at, &options.packages)?:
+        .Some(members) =>
+            member_to_run!(&mut manifests, &members, name, !options.packages.is_empty())?
+        .None =>
+            match manifests.mode!(at):
+                .Package(directory) => directory
+                _ => return .Err(no_package("run"))
+    for package in load!([directory], &options.builds)?:
+        return .Ok(package)
+    .Err(no_package("run"))
+
+## What `name` names in the package, or without it the one executable
+## (`cli.run.bare`, `cli.run.name`).
+fn chosen_of(found: &Package, name: string?) -> Result[Runnable, string]:
+    package := found.files.name
+    executables := &found.program.executables
+    tasks := &found.program.tasks
+    for task in tasks:
+        if executables.iter().any(fn(e): e.name == task.name):
+            return .Err("the task `${task.name}` and an executable have the same name")
+    match name:
+        .None if executables.len() == 1 => .Ok(executables[0].clone())
+        .None if executables.is_empty() =>
+            .Err("package `$package` has no executable to run; `hd run NAME` runs a task")
+        .None => .Err("package `$package` has several executables; run one with `hd run NAME`")
+        .Some(name) =>
+            [executables.clone()..., tasks.clone()...].into_iter()
+                .find(fn(r: &Runnable): r.name == name)
+                .ok_or("package `$package` has no executable or task named `$name`")
+
+## The grants of a task: the package's own and those for development. A deny
+## stays, `true` holds every scope, and scopes add up.
+pub fn with_dev(base: &List[(string, Grant)], dev: &List[(string, Grant)]) -> List[(string, Grant)]:
+    let mut merged: Map[string, Grant] = {}
+    for (key, grant) in [base.clone()..., dev.clone()...]:
+        old := merged.get(&key).map(fn(g): g.clone())
+        merged[key] = match (old, grant):
+            (.None, grant) => grant
+            (.Some(.Deny), _) => Grant.Deny
+            (_, .Deny) => Grant.Deny
+            (.Some(.All), _) => Grant.All
+            (_, .All) => Grant.All
+            (.Some(.Scopes(old)), .Scopes(more)) =>
+                let mut scopes = old
+                for scope in more:
+                    if !scopes.contains(&scope):
+                        scopes.push(scope)
+                Grant.Scopes(scopes)
+    merged.into_iter().collect()
+
+## `hd FILE`, or the usage for a command line that names none.
+pub fn file!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+    let mut kinds: List[string] = []
+    for word in args.iter().take_while(fn(word): *word != "--"):
+        for kind in runnable_file(*word):
+            kinds.push(kind)
+    if kinds.is_empty():
+        return help.usage()
+    options := match options(.File, args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    if options.words.len() > 1:
+        return fail("`hd FILE` takes one FILE; put the program's arguments after `--`")
+    let mut reporter = Reporter::beside_program(options.json)
+    let .Some(file) = options.words.first() else:
+        return help.usage()
+    ended(
+        if kinds.iter().any(fn(kind): *kind != "hd"):
+            written!(file, options, &mut reporter)
+        else:
+            source!(file, .None, options, &mut reporter)
+    )
+
+## Standard input as a program of one file. Only `HD_ENGINE` says anything of
+## its run.
+pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + Launcher + Sys:
+    text := match read_all!():
+        .Ok(text) => text
+        .Err(why) => return fail("standard input: $why")
+    engine := match chosen(.None):
+        .Ok(engine) => engine
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::beside_program(false)
+    ended(source!("main.hd", .Some(text), Options { engine }, &mut reporter))
+
+fn source!(
+    file: string,
+    text: string?,
+    options: Options,
+    reporter: &mut Reporter,
+) -> Result[u8, u8] $ Console + FsRead + Launcher + Sys:
+    path := Path(file)
+    if path.extension() != .Some("hd"):
+        return .Err(reporter.fail("$file: not an .hd file"))
+    found := unless_failed(alone!(file, text, &options.builds), reporter)?
+    let (reports, built) = unless_failed(module!(found.number, .None, &how(&options)), reporter)?
+    module := unless_reported(&reports, built, reporter)?
+    ready := Ready {
+        module,
+        name: file,
+        hosts: .Program(found.number),
+        table: found.capabilities,
+        directory: found.directory,
+        durable: if options.durable:
+            from := unless_failed(here(), reporter)?
+            .Some(Durable { root: kept_in!(from), file: "${from.join(file)}" })
+        else: .None,
+        optimized: options.release,
+    }
+    .Ok(start!(ready, options, reporter))
+
+## A module that `hd build` wrote (`cli.wasm.*`). Builtin traits take the
+## grants of `--cap` alone. The providers of package traits need the consent
+## of the package around the file, never of the one here.
+fn written!(
+    file: string,
+    options: Options,
+    reporter: &mut Reporter,
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+    if options.durable:
+        return .Err(
+            reporter.fail(
+                "`--durable` runs a source FILE or a package target; run `hd --durable FILE.hd` or `hd run --durable`",
+            ),
+        )
+    image := runnable_file(file) == .Some("cwasm")
+    if options.release:
+        kind := if image: "cwasm" else: "wasm"
+        return .Err(
+            reporter.fail(
+                "--release does not apply to FILE.$kind; its optimization level is recorded in the module",
+            ),
+        )
+    rebuild := "it was not written by this `hd build`; rebuild it with `hd build`"
+    let (optimized, module) = match unless_failed(prebuilt!(file, image), reporter)?:
+        .Built(optimized, module) => (optimized, module)
+        .Unreadable(why) if image =>
+            return .Err(
+                reporter.fail(
+                    "$file: $why; rebuild with `hd build --release`, or build `--format wasm` for a portable module",
+                ),
+            )
+        .Unreadable(why) => return .Err(reporter.fail("$file: $why"))
+        .Invalid(why) => return .Err(reporter.fail("`$file` is not a valid Wasm module: $why"))
+        .NoEntry(name) =>
+            return .Err(reporter.fail("`$file` has no entry export `$name`: $rebuild"))
+        .BadMetadata(why) => return .Err(reporter.fail("`$file` has invalid module metadata: $why"))
+        .Unknown(import) =>
+            return .Err(
+                reporter.fail("`$file` imports $import, which `hd` does not provide: $rebuild"),
+            )
+    let mut ready = Ready { module, name: file, optimized }
+    if !ready.module.contract.interfaces.is_empty():
+        found := unless_failed(around!(file, &options), reporter)?
+        if reporter.reports(&found.program.problems):
+            return .Err(reporter.finish(HD_FAILURE))
+        ready.hosts = .Program(found.number)
+        ready.table = found.program.capabilities.clone()
+        ready.directory = .Some(found.files.directory)
+    .Ok(start!(ready, options, reporter))
+
+## The package around the module `file`.
+fn around!(
+    file: string,
+    options: &Options,
+) -> Result[Package, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    path := here()?.join(file)
+    let mut manifests = Manifests::new()
+    match manifests.mode!("${path.parent().unwrap_or(path)}"):
+        .Package(directory) =>
+            for package in load!([directory], &options.builds)?:
+                return .Ok(package)
+        _ => ()
+    .Err("package host capabilities need an app hd.toml above the Wasm file")
+
+tests:
+    use pkg.command.testing.{SHOP, World}
+    use pkg.diag.record.Report
+    use std.testing.it_each
+
+    fn both() -> string:
+        "[capabilities]\nClock = true\nFsRead = [\"a\"]\nNet = false\n[dev-capabilities]\nFsRead = [\"a\", \"b\"]\nNet = true\nEnv = true\n"
+
+    fn shop!(toml: string = "") -> World:
+        World::new!(
+            [
+                ("/work/hd.toml", "$SHOP$toml"),
+                ("/work/src/main.hd", "pass\n"),
+                ("/work/tasks/seed.hd", "pass\n"),
+                ("/work/a.hd", "pass\n"),
+            ],
+        )
+
+    it_each("a run asks for one module and its start", [
+        (
+            "",
+            [
+                "module 0 entry=src/main.hd node chosen",
+                "exec 7 shop() node program=0 in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+            ],
+        ),
+        (
+            "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
+            [
+                "module 0 entry=src/main.hd node own",
+                "exec 7 shop(a,b) node program=0 in=/work table: Clock:all FsRead:a Net:deny caps: Http:x limit=5000 json 0/0",
+            ],
+        ),
+        (
+            "seed --release",
+            [
+                "module 0 entry=tasks/seed.hd release node chosen",
+                "exec 7 seed() node optimized program=0 here=/work in=/work table: Clock:all FsRead:a,b Net:deny Env:all caps: 0/0",
+            ],
+        ),
+        (
+            "--release --engine wasmtime --profile=p",
+            [
+                "module 0 entry=src/main.hd release wasmtime own image epochs there=/work/build/release/shop.cwasm",
+                "native 7 epochs /work/build/release/shop.cwasm",
+                "exec 7 shop() wasmtime optimized program=0 in=/work table: Clock:all FsRead:a Net:deny caps: profile=p 0/0",
+            ],
+        ),
+        (
+            "--release --engine wasmtime --durable",
+            [
+                "module 0 entry=src/main.hd release wasmtime own",
+                "exec 7 shop() wasmtime optimized program=0 durable=/work of=/work:src/main.hd in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+            ],
+        ),
+    ], body=fn!(row: (string, List[string])):
+        world := shop!(both())
+        said := if row._0.contains("--durable"):
+            "durable run abc; continue it with `hd resume abc`\n"
+        else:
+            ""
+        assert_equal(world.run!(run, row._0), (0, "", said))
+        assert_equal(world.compiler.lines().into_iter().skip(1).collect(), row._1)
+    )
+
+    it("a host trait that Wasmtime lacks sends a release to Node, unless it is named"):
+        let mut world = shop!()
+        world.env = [("HD_ENGINE", "")]
+        world.compiler.with_trait()
+        let (status, _, err) = world.run!(run, "--release --engine wasmtime")
+        assert_equal(status, 101)
+        assert(err.contains("wasmtime"), err)
+        assert(!world.compiler.lines().iter().any(fn(line): line.starts_with("native")))
+
+    it_each("`hd FILE` and standard input are programs of their own", [
+        (
+            "a.hd --engine node -- x",
+            [
+                "single jobs=0 a.hd",
+                "module 0 node own",
+                "exec 7 a.hd(x) node program=0 in=/work table: caps: 0/0",
+            ],
+        ),
+        (
+            "a.hd --release --durable --engine wasmtime",
+            [
+                "single jobs=0 a.hd",
+                "module 0 release wasmtime own",
+                "exec 7 a.hd() wasmtime optimized program=0 durable=/work:/work/a.hd in=/work table: caps: 0/0",
+            ],
+        ),
+        (
+            "/tmp/none/x.wasm --engine node",
+            [
+                "prebuilt /tmp/none/x.wasm",
+                "exec 7 /tmp/none/x.wasm() node optimized table: caps: 0/0",
+            ],
+        ),
+    ], body=fn!(row: (string, List[string])):
+        world := shop!()
+        said := if row._0.contains("--durable"):
+            "durable run abc; continue it with `hd resume abc`\n"
+        else:
+            ""
+        assert_equal(world.run!(file, row._0), (0, "", said))
+        assert_equal(world.compiler.lines(), row._1)
+    )
+
+    it("standard input is `main.hd`, without a package"):
+        let mut world = shop!(both())
+        world.input = ["pass"]
+        assert_equal(world.run!(fn!(_words): stdin!(), ""), (0, "", ""))
+        start := world.compiler.lines()[2]
+        assert_equal(start, "exec 7 main.hd() node program=0 table: caps: 0/0")
+
+    it_each("what it cannot run is an error", [
+        ("a b", "`hd run` takes at most one NAME"),
+        ("nope", "package `shop` has no executable or task named `nope`"),
+        ("src", "package `shop` has no executable or task named `src`"),
+        (
+            "/work/src",
+            "`/work/src` is a directory, neither a NAME nor a FILE; select a package member with `-p NAME`",
+        ),
+        (
+            "a.hd",
+            "`hd run` takes no FILE (`a.hd`); use `hd run` for the package's executable or `hd run NAME` for a named executable or task, and `hd FILE` to run one file",
+        ),
+        ("--durable", "a durable run runs on wasmtime; add `--engine wasmtime`"),
+        (
+            "--cap Clock=false",
+            "denied-capability: the program needs Clock, which `--cap Clock=false` denies, so it does not start",
+        ),
+    ], body=fn!(row: (string, string)):
+        world := shop!()
+        world.compiler.needs = ["Clock"]
+        assert_equal(world.run!(run, row._0), (101, "", "error: ${row._1}\n"))
+    )
+
+    it_each("a module that `hd build` did not write is an error", [
+        (1, "a.wasm: why"),
+        (2, "`a.wasm` is not a valid Wasm module: why"),
+        (
+            3,
+            "`a.wasm` has no entry export `why`: it was not written by this `hd build`; rebuild it with `hd build`",
+        ),
+        (4, "`a.wasm` has invalid module metadata: why"),
+        (
+            5,
+            "`a.wasm` imports why, which `hd` does not provide: it was not written by this `hd build`; rebuild it with `hd build`",
+        ),
+    ], body=fn!(row: (u8, string)):
+        world := shop!()
+        world.compiler.prebuilt = (row._0, "why")
+        assert_equal(world.run!(file, "a.wasm"), (101, "", "error: ${row._1}\n"))
+    )
+
+    it("a module with package host traits needs the package around it"):
+        world := shop!(both())
+        world.compiler.with_trait()
+        assert_equal(world.run!(file, "x.wasm"), (0, "", ""))
+        start := world.compiler.lines()[2]
+        assert_equal(
+            start,
+            "exec 7 x.wasm() node optimized program=0 in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+        )
+        assert_equal(
+            world.run!(file, "/tmp/x.wasm"),
+            (101, "", "error: package host capabilities need an app hd.toml above the Wasm file\n"),
+        )

@@ -20,6 +20,7 @@ use pkg.resolve.item.{
     DERIVED,
     Generic,
     Item,
+    Mark as Line,
     ModuleMark,
     POISON_IMPL,
     ResultPath,
@@ -167,8 +168,9 @@ pub struct Unit:
     ## The lifecycle lines of the unit's modules.
     pub module_marks: List[ModuleMark] = []
     # The marked members of the declarations and modules asked of so far, the
-    # empty path for the declaration itself, and the units whose modules are.
-    marked: Map[u32, Set[List[u32]]] = {}
+    # empty path for the declaration itself, each with its `@deprecated` line if
+    # it has one, and the units whose modules are.
+    marked: Map[u32, Map[List[u32], Line?]] = {}
     marks_read: Set[string] = Set::new()
     ## Whether the unit is built: its items stay as they are, and a lookup
     ## no longer decides what a use of the unit is keyed by.
@@ -190,6 +192,11 @@ pub struct Unit:
     enclosing: Map[string, *Enclosing] = {}
     ## Module nodes whose interface a lookup read, in first-read order.
     pub reads: List[u32] = []
+
+fn note_mark(of: &mut Map[List[u32], Line?], m: &Line) -> void:
+    held := of.get_or_insert(m.member.clone(), .None)
+    if !m.experimental && held.is_none():
+        *held = .Some(m.clone())
 
 impl Unit:
     pub fn new(store: *mut Store, r: *mut Resolver) -> Unit:
@@ -410,17 +417,27 @@ impl Unit:
     ## first ask of an item reads its lines once, and the first of a module
     ## those of its unit's modules.
     pub fn is_marked(&mut self, d: u32, member: &List[u32]) -> bool:
+        self.read_marks(d)
+        self.marked.get(&d).is_some_and(fn(of): of.contains_key(member))
+
+    ## The `@deprecated` line of `d` or of its member, as [`Unit.is_marked`]
+    ## finds it.
+    pub fn deprecated(&mut self, d: u32, member: &List[u32]) -> Line?:
+        self.read_marks(d)
+        self.marked.get(&d)?.get(member)?.clone()
+
+    fn read_marks(&mut self, d: u32) -> void:
+        if self.marked.contains_key(&d):
+            return
+        let mut of: Map[List[u32], Line?] = {}
+        match self.item(d):
+            .Some(it) =>
+                self.work += it.marks.len()
+                for m in &it.marks:
+                    note_mark(&mut of, m)
+            .None => self.read_module_marks(d)
         if !self.marked.contains_key(&d):
-            let mut of: Set[List[u32]] = Set::new()
-            match self.item(d):
-                .Some(it) =>
-                    self.work += it.marks.len()
-                    for m in &it.marks:
-                        _ := of.insert(m.member.clone())
-                .None => self.read_module_marks(d)
-            if !self.marked.contains_key(&d):
-                self.marked[d] = of
-        self.marked.get(&d).is_some_and(fn(of: &Set[List[u32]]): of.contains(member))
+            self.marked[d] = of
 
     # Reads the lines of every module of the unit that holds the module `d`.
     fn read_module_marks(&mut self, d: u32) -> void:
@@ -436,7 +453,7 @@ impl Unit:
             []
         self.work += lines.len()
         for m in lines:
-            _ := self.marked.get_or_insert(m.module, Set::new()).insert(m.mark.member)
+            note_mark(self.marked.get_or_insert(m.module, {}), &m.mark)
 
     ## Whether the nominal type `d` implements the trait `trait_def` in the
     ## unit that declares it, where an implementation of a foreign trait

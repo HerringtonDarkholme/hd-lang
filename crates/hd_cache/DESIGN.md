@@ -31,8 +31,7 @@ says.
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`); per job about a build's modules, the same (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/made.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads | `Collect`, after the passes on a miss | `Collect`, before running them |
-| `scans` | what collection's scans of one instance, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), under its `owned` entry's key: the digest of what that entry was made from and the owned hash of each other body they read, checked on load, then each scan's columns | `Collect`, after a scan in a dev build | `Collect`, in place of the instance's body |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/made.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. A dev build's entry of a whole body also holds what the walk of the program reads of it and what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2) | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
 | `clpack` | the Cranelift machine code of every function of one module, by Cranelift's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_run_wasmtime::code_cache`, after a compile that compiled a function | the next compile of the same module on wasmtime |
@@ -65,7 +64,10 @@ sections it needs.
 ### 5.3 Key Composition
 
 Every key is `H(kind tag, fields...)` over canonical bytes, with
-xxh3-128 (`hd_base::StableHasher`). The built keys:
+xxh3-128. The keys of interfaces, headers and checks are hd's
+(`selfhost/src/graph/keys.hd`), made in the run's loop
+(`selfhost/src/graph/run.hd`), which also decides what is taken from a
+record and what is built; the others are `hd_cache`'s. The built keys:
 
 ```text
 toolchain_key = H("tc", compiler id, target ("wasm32" or "wasm64"), layout version, "xxh3-128",
@@ -213,7 +215,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **The solver memo is never persisted** and is never part of a key. It
   lives for one run (docs/compiler/type-checking.md (trait solver) §7.1). A
   goal that reads the candidate directory holds its context's
-  `ImplUniverseId`, a run ID computed from the closure that the key
+  impl universe, a run ID computed from the closure that the key
   lists.
 - **Header checks (stage B)** read interfaces only, no bodies, so
   `hdr_key` names interface hashes. A tuple template's member steps come
@@ -622,7 +624,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   the same entry. Every place `hd_driver` misses a claimed kind, and what
   it reads while it holds the claim (`crates/hd_driver/src/front/`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
-  - `unit_graph` (`graph`, each built set's unit rows): it claims its
+  - The start of the loop (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets
     earlier in that order while it waits: two-phase locking in one global
     order, which closes no cycle among sets. The holder keeps each claim
@@ -808,7 +810,7 @@ It works as follows.
   written again only when a row was made that it lacked, or a file it
   holds is gone; a module not checked keeps its row; a partial listing
   keeps the rows of the files it does not list.
-- **Unit rows** (`hd_driver::rows`, its `Iface` and `Header` rows). Beside the module
+- **Unit rows** (`hd_driver::rows`, its `Interface` and `Header` rows). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
   interface's sections, then its last header key and the header
@@ -820,7 +822,10 @@ It works as follows.
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
   reads no entry for an unchanged unit. The keys hash each unit's closure through a digest folded once
-  per unit (`Run::digest`), not its closure's units one by one.
+  per unit (`Keys` of `selfhost/src/graph/keys.hd`), not its closure's units
+  one by one. An entry is the index of its rows, which hd reads and writes
+  (`selfhost/src/graph/rows.hd`), then the rows' bytes, which the driver
+  keeps and never moves through the stage.
 - **Texts on demand.** Module texts are read on first use
   (`hd_driver::Texts`): by a check that misses its entry, a parse whose
   `parse` entry misses, a module that may opt in to a user derivation

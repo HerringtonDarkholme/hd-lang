@@ -38,6 +38,7 @@ in each crate's `Cargo.toml`.
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
+| `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
 | `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
@@ -106,8 +107,8 @@ conformance test (`HD_CONFORMANCE_ENGINE=wasmtime` and `wasmtime-only`) and
 the float text comparison. In those modes each engine runs a build for its
 own target, so the compare mode builds each program for `V8` and for
 `Wasmtime`; CI runs it, and a local run without the variable tests the `V8`
-target on Node only. The wasmtime modes of `cli_conformance` need an
-`hd` built with the feature. Without it those modes are refused and the
+target on Node only. The wasmtime modes of the CLI cases' runner
+(`hd-tools.sh cli-conformance`) need an `hd` built with the feature. Without it those modes are refused and the
 other tests run unchanged.
 
 ```sh
@@ -122,8 +123,10 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 The version-cut command, binary workflow, draft validation and recovery
 procedure are in [RELEASING.md](../RELEASING.md).
 
-Release archives contain `hd`, `.node-version`, and the original plain
-`lib/std` tree with `hd-std.manifest`. The binary contains no std sources.
+Release archives contain `hd`, `.node-version`, the original plain
+`lib/std` tree with `hd-std.manifest`, and `stages/` in its `lib/`, the machine code of
+the compiler's own stages (`crates/hd_command/DESIGN.md`). The binary contains
+no std sources.
 The manifest supplies source hashes and lexical facts generated at build
 time, and the hashes of the files std's documentation includes
 (`cli.doc.include.std`); native commands read only the files they need. `HD_STD`
@@ -195,7 +198,7 @@ check keys, so it cannot reuse an unchecked result.
   instead, so a test build compiles the library once, not again in test
   mode: `[lib] test = false`, and a `testing` feature, which the crate's
   dev-dependency on itself turns on, exports what they reach
-  (`hd_driver/src/testing.rs`, `hd_wasm/src/testing.rs`, and `hd_run_wasmtime/src/internals.rs`, whose
+  (`hd_driver/src/testing.rs`, and `hd_run_wasmtime/src/internals.rs`, whose
   crate already has a public `testing` module). Run them with
   `cargo test -p <crate> --test unit`.
 - Compiler output is tested with stage cases: a plain `.hd` file under
@@ -203,9 +206,13 @@ check keys, so it cannot reuse an unchecked result.
   `tests/baselines/<topic>/`. `hd_syntax` (tokens, tree),
   `hd_wasm` (wat) and `hd_driver` (tir, diagnostics, counts, layout) each run theirs
   with `cargo test -p <crate> --test stages` (`hd_syntax`:
-  `cargo test -p hd_syntax --test all stages::`). The harness is
-  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs); the format, views
-  and how to write a case are in the
+  `cargo test -p hd_syntax --test all stages::`). The runner is hd,
+  [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
+  build holds: run `scripts/build-stages.sh` after an edit there. It asks
+  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) for the views that
+  need a stage still in Rust. The header's directives are in
+  [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
+  case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
 - Parser corpus, fuzz, and tree snapshots are under
   `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
@@ -231,8 +238,11 @@ check keys, so it cannot reuse an unchecked result.
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
   `engine`, `reason`), and a listed case that passes fails too. Both
-  tiers (`hd_driver/tests/conformance.rs`, `hd_command/tests/cli_conformance.rs`)
-  print their counts.
+  tiers (`hd_driver/tests/conformance.rs`,
+  `../tools/src/conformance/cli_suite.hd`) print their counts. The driver tier's runner is hd
+  (`../selfhost/src/conformance`): the Rust test runs an instance of it per
+  case and does what it asks, a build or a run. The test's module
+  documentation lists the variables that both read.
   Both build with the linear backend, the default.
   `HD_CONFORMANCE_CHECKED=1 cargo test -p hd_driver --test
   conformance` builds every case in checked mode instead, so a leak or a
@@ -367,6 +377,41 @@ builds the optimizer and the code stage from `selfhost/` (or
   `target/stages/native`, with the machine code of each function. So the first
   run after an edit of one function takes 3 s more, and the first of all 13 s
   more.
+
+## Stages As Machine Code
+
+A shipped `hd`, and one that `cargo install` builds, runs the stages of a
+build as machine code that `rustc` made (`hd_native`): the front, optimizer and
+code stages, and those of packages and of host bindings. Their modules are the ones that other builds run, so there is
+one source and one compiler. The profiles `dev` and `release` do not make it
+(the workspace's `Cargo.toml`), so no daily build or test waits for it, and
+`cargo test -p hd_native --profile dist` tests it.
+
+- **The build.** `hd_native`'s build script writes each module as Rust
+  (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
+  compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no C
+  compiler and no tool beside `rustc`, so `cargo install hd-lang` has it too.
+- **The rules of Wasm hold.** A trap ends the instance with the stage's
+  message, arithmetic wraps, and an address reaches only the instance's own
+  reservation, as on Wasmtime. `crates/hd_native/tests/instructions.rs` runs each instruction
+  that the translator knows, on Node too, and compares the results; the
+  translator refuses a module with any other.
+- **An instance** waits on a stack of its own (`src/instance.rs`), the same
+  fiber as Wasmtime's. An access outside its memory, or a full stack, ends `hd`
+  with an internal error that names the stage (`src/fault.rs`).
+- **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
+  by how often each branch ran while it checked and built `selfhost`. The cost
+  of these stages is spread over thousands of small functions, which is where a
+  profile helps: a check takes a fifth less time. `cargo install` builds
+  without one.
+- **A work report** (`HD_WORK`) counts the instructions of the modules, so it
+  runs them on Wasmtime. So does every other stage, such as the formatter: it is
+  small, and its command compiles it once.
+
+A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
+module on Wasmtime, and a cold build of its optimizer's stage 26.9 s, against
+35.4 s. The first check of a small program by a new `hd` takes 0.2 s, against
+7.2 s, since nothing has to compile the modules.
 
 ## Pre-Commit Hook
 

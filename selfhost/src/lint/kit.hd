@@ -38,8 +38,8 @@ impl Decls for FakeDecls:
     fn item_named(&self, name: string) -> DeclItem?:
         self.items.get(&name).copied()
 
-    fn derived(&self) -> List[Derived]:
-        self.derives.clone()
+    fn derived(&self, targets: &List[u32]) -> List[Derived]:
+        [for d in &self.derives if targets.contains(&d.target) => d.clone()]
 
     fn deprecation(&self, used: &WrittenUse) -> Mark?:
         match self.marks.get(&used.def):

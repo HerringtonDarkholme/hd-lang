@@ -12,6 +12,7 @@ use pkg.doc.shell.Bar
 use pkg.doc.site.render
 use pkg.doc.text.expand_includes
 use pkg.ide.wire.read_facts
+use pkg.types.wire.{Reader, reader}
 
 ## Asks the compiler for a file: `include PATH` of the package, `std PATH`
 ## of std, or `page STEM`, a Markdown page of std. None when there is none.
@@ -20,15 +21,16 @@ pub type Ask = fn(string) -> string?
 fn modules(f: &mut Fields) -> List[Module]:
     [for (path, text) in f.pairs() => Module { path, text }]
 
-fn named(f: &mut Fields) -> (string, Named):
-    name := f.text()
-    module := f.text()
-    (
-        name,
-        match f.maybe():
-            .Some(item) => Named.Item(module, item)
-            .None => Named.Module(module)
-    )
+# The names that a module's scope binds, as the front stage gives them
+# (`scope_names` of `src/front.hd`).
+fn scope(bytes: List[u8]) -> List[(string, Named)]:
+    let mut r = reader(bytes)
+    [for _ in 0..r.count() => named(&mut r)]
+
+fn named(r: &mut Reader) -> (string, Named):
+    name := r.str()
+    module := r.str()
+    (name, if r.u8() == 1: Named.Item(module, r.str()) else: Named.Module(module))
 
 fn checked(f: &mut Fields) -> Checked:
     Checked {
@@ -66,7 +68,7 @@ fn package(f: &mut Fields, ask: Ask, pages: bool) -> Package:
     }
     p.scopes = f.list(fn(f):
         module := f.text()
-        (module, f.list(fn(f): named(f)))
+        (module, scope(f.field()))
     )
     units := f.list(fn(f):
         unit := f.text()

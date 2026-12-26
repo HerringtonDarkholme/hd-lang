@@ -569,13 +569,15 @@ every closure entry.
 
 **Scans between builds.** A scan is a function of the instance's owned
 form and of the declarations that form reaches, and the store proves both
-unchanged when it gives the form back. So a dev build keeps a **trace** of
-each scan beside the form (`pkg.mono.trace`, `hd_driver`'s `own::scans`;
-the `scans` entry): the types whose glue, layout and data it asked for, the
+unchanged when it gives the form back. So a dev build scans each body in the
+job that owns it (`pkg.mono.scanning`), on the thread that has it, and keeps a
+**trace** of each scan in the form's own entry (`pkg.mono.trace`,
+`pkg.mono.scans`): the types whose glue, layout and data it asked for, the
 calls with their resolved item and arguments, the tables, closures and
-defaults, all in order. A rebuild plays the trace of an unchanged instance:
-it pushes the same instances in the same order, so the program is the one a
-scan of every body gives, and the body never reaches the stage. A trace
+defaults, all in order. Collection plays the trace, of a new instance as of an
+unchanged one: it pushes the same instances in the same order, so the program
+is the one a scan of every body gives, and the body never reaches the
+collecting job. A trace
 says only what the scan asked for, not what the program made of it. What
 instances share is worked out again in each build: release glue, tables and
 their slots, boundary codecs, and the bodies the compiler writes.
@@ -588,11 +590,12 @@ names are kept once, by the item's own code, for the closures beside it. So
 those questions read no body of an unchanged instance either; the one
 exception is a closure whose item no instance runs, whose body is read again.
 
-A trace also holds the owned hash of each body that the scan read besides
-the instance's own: the defaults of its omitted arguments, and the maker of
-each closure type it names, whose captures are that type's layout. A scan
-whose requests rest on more than that keeps no trace, and its instance is
-scanned in every build:
+What a scan reads of other bodies, as the maker of each closure type it names,
+whose captures are that type's layout, is in the job's reads, which the
+form's entry lists. An argument that a call omits is asked for as what the call
+leaves out, and collection finds its default, whose value may name an
+instance. A scan whose requests rest on more than that keeps no trace, and its
+instance is scanned in every build:
 
 - its body holds code under a `threads_reachable()` guard: whether a
   thread starts is the program's to say;
@@ -610,11 +613,12 @@ A body the compiler writes is written again in every build. A derived
 traversal's methods are instances like any other. An intrinsic's body
 (`is_copy`, a `dbg` body) and an adapter's call have their owned forms
 stored too (`hd_driver`'s `own::made`), so the passes run only on a new one,
-and it goes to the stage only where no trace of it stands.
+and it goes to the stage only where it has no trace.
 
 A release build keeps none: which copy a call runs depends on both bodies.
-Precedent: rustc's `items_of_instance` query, whose stored result a rebuild
-loads in place of the MIR. Cost: linear in what the scans asked for.
+Precedent: rustc's `items_of_instance` query, which runs on each of the
+collector's threads and whose stored result a rebuild loads in place of the
+MIR. Cost: linear in what the scans asked for.
 
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
@@ -623,7 +627,7 @@ impl's bounds and tuple-template member steps
 The result names the impl and its concrete type arguments. Collection asks
 the solver inside its own stage (`pkg.program.build`).
 
-`select` and `normalize_concrete` keep their answers in one **selection
+`select` and `normalize` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared
 across programs. It is not the solver's proof memo: a selection assumes
 a proof and does not make one, so a selection entry and a proof entry
@@ -762,7 +766,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_iface::assoc`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`selfhost/src/resolve/assoc.hd`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <
@@ -924,6 +928,9 @@ printed:
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
   and printed name, without columns (`hd_run::frames::positions_section`).
+  A tail lists the rows whose value a debug build would have named
+  (`flow.panic.report.fallback`), each with its local, so a module that runs
+  far from its sources gives the same advice.
   The cached `link` entry stays anchored.
 
 So a comment edit above a panic changes the line it reports and nothing
@@ -957,7 +964,7 @@ thread (`hd_wasm::build`), and links them into one module.
   calls through it. A REPL session's table may grow; a program's has a
   fixed size.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
-  (`Module::finish_link`; docs/compiler/tiering.md §2.2).
+  (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one
@@ -973,7 +980,7 @@ program and linear in output size.
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value
-(`selfhost/src/check/fnref.hd`, `item_value`: the item plus its instantiated
+(`selfhost/src/check/fnref.hd`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
 (crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
@@ -1036,7 +1043,7 @@ constant, so emission pushes that value directly and creates no default
 instance (`scalar_constant`). Other defaults have shared body instances;
 the call feeds earlier arguments to them once, in declaration order
 (`fn.default.eval`). It lends each earlier argument that does not copy
-as a shared borrow (`fn.default.earlier-borrows`, `Env::default_borrows`):
+as a shared borrow (`fn.default.earlier-borrows`):
 the default body owns none of them, and the call consumes its arguments
 as any call does.
 
@@ -1266,7 +1273,7 @@ lookup.
 
 ### 13.19 Development Fixture Roots
 
-`collect_fixtures` shares ordinary collection's work queue, specialization,
+Collection of a fixture shares ordinary collection's work queue, specialization,
 layout planning and depth limits. It accepts zero or many explicit roots;
 their keys are returned in `Collected.extra`. Module initialization bodies
 are collected as usual. Ordinary calls supply any generic instantiations,

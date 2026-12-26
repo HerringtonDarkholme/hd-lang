@@ -66,7 +66,12 @@ impl Directories:
             .Some(error) => .Err(error)
             .None => .Ok(())
 
-fn remove!(path: Path, reader: *dyn FsRead, writer: *mut dyn FsWrite) -> Result[void, ToolError]:
+## Removes a tree, also one with read-only entries.
+pub fn remove!(
+    path: Path,
+    reader: *dyn FsRead,
+    writer: *mut dyn FsWrite,
+) -> Result[void, ToolError]:
     if writer.remove_dir_all!(path).is_ok():
         return .Ok(())
     $.with(FsRead=reader, FsWrite=writer):

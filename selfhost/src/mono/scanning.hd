@@ -1,0 +1,92 @@
+## The scan of a body in the job that owns it (`pkg.mono.scans`): a dev
+## build's, whose collection plays what the scans asked. It asks the driver
+## what an ownership pass may, so what it read of the program is in the job's
+## reads, and the driver keeps its result in the entry of the owned form.
+##
+## Cost: linear in the body, and its item's source body once a stage.
+use std.cmp.max
+use pkg.mono.asked.{Asked, Start, over, std_start}
+use pkg.mono.env.NoFolds
+use pkg.mono.scans.{Known, Scanned, scans, write_scans}
+use pkg.mono.type_depth.{Depths, closed_types, depths}
+use pkg.opt.pipeline.Pipeline
+use pkg.program.build.Build
+use pkg.tir.body.Body
+use pkg.types.pool.EMPTY_LIST
+
+## What the jobs of a stage keep for it. None of it is of the program but the
+## depths of its items, whose bodies each job asks for again.
+@derive(Clone)
+pub struct Scanning:
+    build: Build
+    pipeline: *Pipeline
+    start: *mut (*Start?)
+    known: *mut Known
+    depths: *mut Depths
+    deepest: *mut Map[u32, u32]
+
+pub fn scanning(build: &Build, pipeline: *Pipeline) -> Scanning:
+    Scanning {
+        build: build.clone(),
+        pipeline,
+        start: box(.None),
+        known: box(Known {}),
+        depths: box(depths()),
+        deepest: box({}),
+    }
+
+impl Scanning:
+    ## What the scans of `body`, its item's instance at `args`, ask for, as a
+    ## build stores them; empty where no scan of it can be kept. It is the code
+    ## of the generic local functions `subs`, or of its item with none.
+    ## `written`: the compiler wrote it.
+    pub fn of(&self, body: *Body, args: u32, subs: List[usize], written: bool) -> List[u8]:
+        build := &self.build
+        env := box(over(build, self.pipeline, box(NoFolds {}), self.std(), .None))
+        found := scans(
+            build.pool,
+            build.paths,
+            env,
+            env,
+            build.wasm64,
+            self.known,
+            &Scanned {
+                item: body.item,
+                args,
+                body,
+                subs,
+                closed: self.closed(body.item, args),
+                written,
+            },
+        )
+        if found.is_empty():
+            return []
+        write_scans(&found, &*build.pool, &*build.paths).unwrap_or([])
+
+    fn std(&self) -> *Start:
+        match *self.start:
+            .Some(known) => return known
+            .None => pass
+        let mut paths = self.build.paths
+        found := box(std_start(&mut *paths))
+        let mut start = self.start
+        *start = .Some(found)
+        found
+
+    # The depth of the deepest type that `item`'s source body writes closed,
+    # which only a request of a generic instance reads (§13.4).
+    fn closed(&self, item: u32, args: u32) -> u32:
+        if args == EMPTY_LIST:
+            return 0
+        let .Some(source) = self.build.body(item) else:
+            return 0
+        match self.deepest.get(&item):
+            .Some(depth) => return *depth
+            .None => pass
+        let mut depths = self.depths
+        let depth: u32 = 0
+        for t in closed_types(&*self.build.pool, &source.body):
+            depth = max(depth, depths.of(&*self.build.pool, t))
+        let mut deepest = self.deepest
+        deepest[item] = depth
+        depth

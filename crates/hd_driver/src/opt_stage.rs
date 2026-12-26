@@ -55,7 +55,6 @@ pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
-pub(super) const TABLES: u8 = 10;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
@@ -227,7 +226,6 @@ impl Env<'_> {
             Made::Done(None) => return Ok(None),
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        hd_base::stage_log::made(1);
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert(node, lifted);
         }
@@ -341,9 +339,8 @@ impl Env<'_> {
         )
     }
 
-    /// Runs a job that asks of declarations and of where bodies are from,
-    /// which the driver says itself. So an answer to a body's job may wait
-    /// for it.
+    /// Runs a job that asks of declarations alone, which the driver says
+    /// itself. So an answer to a body's job may wait for it.
     pub(super) fn nested_job<T>(
         &self,
         what: &str,

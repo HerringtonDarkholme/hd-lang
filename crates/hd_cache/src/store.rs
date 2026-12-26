@@ -25,16 +25,13 @@ pub enum EntryKind {
     /// A module's uses index, beside its `check` entry under the same key:
     /// what each name it spells refers to, which references read.
     Uses,
-    /// What collection's scans of an instance asked for, beside its owned
-    /// form (#3384).
-    Scans,
     /// The deep hash of each declaration of a program, under the items of its
     /// modules.
     Decls,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 13] = [
+    pub const ALL: [EntryKind; 12] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -46,7 +43,6 @@ impl EntryKind {
         EntryKind::Owned,
         EntryKind::Unit,
         EntryKind::Uses,
-        EntryKind::Scans,
         EntryKind::Decls,
     ];
     #[must_use]
@@ -63,7 +59,6 @@ impl EntryKind {
             EntryKind::Owned => "owned",
             EntryKind::Unit => "unit",
             EntryKind::Uses => "uses",
-            EntryKind::Scans => "scans",
             EntryKind::Decls => "decls",
         }
     }

@@ -5,8 +5,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), a module's scope (`src/module_wire.rs`), and the queries
-the driver and the tools share. It goes when those stages run in hd (#3384).
+(`src/iface.rs`), and a typed view of a parsed file (`src/view.rs`). It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -57,8 +56,7 @@ the module graph (`modules/graph.hd`) marks each module whose parent writes
 `pub use PARENT.{child}`, and the resolver asks the world `published(path)`
 for each segment of a use path past the second (`resolve/visible.hd`),
 O(segments) per use. That fact lives in the parent's text, which the user's
-unit may not depend on, so a unit's reads key hashes the facts its uses read
-(`Run::hash_publication`), and a lowering's read answers hash them too. A
+unit may not depend on, so a unit's reads key hashes the facts its uses read, and a lowering's read answers hash them too. A
 refused use still binds its names; the diagnostic is reported with the
 interface, as `std-only-use` is.
 
@@ -232,7 +230,7 @@ are frozen (`build_unit`, `resolve/unit.hd`):
    heads.
 5. Run the header checks of stage A in §4.10.1: everything that reads
    only headers, F's own and its dependencies'.
-6. Write the blob, then compute `api_hash` and `deep_hash`.
+6. Write the blob and its digest, `api_hash` among its hashes.
 
 Each run builds a unit's impl table and its `arg_impls` rows from the
 interface's impl items (`impl_table`, `src/iface.rs`; `UnitImpls` in
@@ -406,12 +404,13 @@ Every header rule runs in exactly one of three stages:
 
 #### 4.11.1 Layout
 
-The driver stores ten interface sections (`Run::unit_iface`): the
+The driver stores eight interface sections (`HeldIface`): the
 items blob, stage-A diagnostics, anchors, private names, loop names,
-REPL module uses, the API hash, mentioned-unit hashes, documentation,
-and the transitive section: the hash of what a unit reads without
-naming this one (`visible_hash`), then the units whose functions or
-bindings the interface names (`value_units`).
+REPL module uses, documentation and the digest, which is all that the
+keys of a run read of an interface (`selfhost/src/resolve/digest.hd`):
+the API hash, the hash of what a unit reads without naming this one,
+the units that the interface names, and those whose functions or
+bindings it names.
 The items blob holds entry-local string, path and type tables, an item
 index and variable-length item records, followed by exports.
 
@@ -433,7 +432,9 @@ deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G)) for G in m
 
 - `mentions(F)` is every other unit, in any package or in std, whose
   items `F`'s interface names: in signatures, field types, bounds, impl
-  heads and re-export targets (`mentioned_defs`, `resolve/iface.hd`).
+  heads and re-export targets (`Digest.mentions`,
+  `selfhost/src/resolve/digest.hd`). The run's loop folds the hash
+  (`selfhost/src/graph/keys.hd`), so no entry stores it.
 - The unit and package graphs are acyclic, so this is a Merkle hash
   computed bottom-up in the order the tasks already run. A merged cycle
   is one unit.
@@ -496,7 +497,7 @@ the directory of its own closure. The `check` key's closure part, each
 unit's `visible_hash` (every item but a free function or a public
 binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
 (§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
-`ImplUniverseId`.
+impl universe.
 
 Every unit consulted declares something the goal mentions, or is in
 the asking module's dependency closure. Trait lookup therefore reads
@@ -624,7 +625,7 @@ The driver's jobs, each the answer to `next`:
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
-| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
 path, file key and use roots, and what a REPL input's session is made of
@@ -653,26 +654,27 @@ names, module uses, hidden hash, mentions, documentation, transitive
 hash); the broken names; and the uses' diagnostics, the one column of
 `goal uses`. A module's are its items, as an entry holds them; their
 documentation; its scopes, anchors, inline sites, derivation blocks and
-written names (`module_wire.rs`); what its uses report; and what its
+written names; what its uses report; and what its
 `tests:` block reports. A stage that gives no column, or an entry with one
 missing, is a compiler bug.
 
 **A module's job never builds a unit.** When this run built the unit, the
 instance holds that build, and the module is read out of it. Otherwise
 the module alone is lowered over the unit's finished interface
-(`Run::lower_module`): every name of the unit, the
+(`held_module` in `selfhost/src/front.hd`): every name of the unit, the
 module's own public ones too, is read through the interface, and only the
 module's own scope holds its private names. A module in the test role
 always takes the second way, since a unit's build leaves its `tests:`
 block out. So a run builds a unit at most once, however many of its
 modules are asked for, and none for an edit that leaves the interface.
-`HD_WORK`'s `stage_ifaces` counts the builds, and `stage_modules` the jobs
-that only read a module's names; a check makes none. The first module
+`HD_WORK`'s `stage_ifaces` counts the builds. The first module
 read from a build groups the build's records by module once, so a cycle's
 modules cost their own size each.
 
-This goes when the checks are ported: they read the build in place, as
-rustc's read the resolver's tables.
+The checks and the linter read the build in place, as rustc's read the
+resolver's tables. `goal module` gives a module's bytes to the view of the
+resolver's output alone (`hd_driver`'s `src/resolve_trace.rs`), and
+`goal scope` the names a module binds to the documentation and the REPL.
 
 - **Cost.** One parse per file, one resolution per unit, and at most one
   lowering per module checked. One request per module, and per unit

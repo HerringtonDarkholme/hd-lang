@@ -57,6 +57,27 @@ pub struct Instance:
     ## may be exclusive, and whether it is a trait value that a call lends.
     pub reached: List[(u32, bool, bool)]
 
+## What the key of an instance's unit holds of it (`pkg.link.keys`).
+pub struct Named:
+    ## What collection found of it (`pkg.mono.unit_facts`).
+    pub digest: Hash128
+    pub item: u32
+    pub args: u32
+    pub adapter: bool
+    ## The types whose objects its accesses reach through a loan.
+    pub reached: List[u32]
+    ## The rows of the targets that its instructions name, each once, in the
+    ## order of these.
+    pub targets: List[u32]
+
+## What a caller's code names of a call target.
+pub struct Reach:
+    pub item: u32
+    pub args: u32
+    pub ret: u32
+    ## A builtin operation's operand type, else `NONE`.
+    pub receiver: u32
+
 ## What the link reads of a whole program (`pkg.mono.whole.Whole`), an
 ## instance by its row.
 pub struct Linking:
@@ -89,6 +110,20 @@ pub struct Linking:
     pub runtime: Runtime?
     pub floats: List[Hash128?]
 
+## What a program's tables and its module are made from beside its units.
+pub struct ForTables:
+    ## The program with no instance: the targets its host may call, and the
+    ## methods it calls through a trait value.
+    pub collected: Collected
+    ## What is driven there.
+    pub driven: Driven
+    ## The types whose existing objects it writes, where that is known.
+    pub written: Set[u32]?
+    pub runtime: Runtime?
+    ## The module inits, in the order they run.
+    pub inits: List[Hash128]
+    pub threads: bool
+
 pub struct ProgramFile:
     s: Sought
     targets: Rows
@@ -99,6 +134,8 @@ pub struct ProgramFile:
     calls: Map[u32, (CallTarget, u32)] = {}
     # The row of each instance that one of them reaches.
     rows: Map[Hash128, u32] = {}
+    # Where what the units' keys hold of each instance starts, once asked.
+    units: List[usize] = []
 
 fn rows(r: &mut Reader) -> Rows:
     count := r.count()
@@ -114,7 +151,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..6:
+    for _ in 0..7:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -244,15 +281,97 @@ impl ProgramFile:
     ## Instance `row`; `.None` when there is none.
     pub fn instance(&mut self, row: u32) -> Instance?:
         let mut out = self.head(row)?
+        out.reached = self.loans()?
+        out.kept = [for _ in 0..self.s.r.count() => (self.s.r.u32(), self.s.r.u32())]
         for _ in 0..self.s.r.count():
             at := self.s.r.u32()
             out.calls.push((at, self.reach()?))
-        out.kept = [for _ in 0..self.s.r.count() => (self.s.r.u32(), self.s.r.u32())]
+        if self.ok(): .Some(out) else: .None
+
+    fn loans(&mut self) -> List[(u32, bool, bool)]?:
+        let mut out: List[(u32, bool, bool)] = []
         for _ in 0..self.s.r.count():
             t := self.ty()?
             exclusive := self.flag()
-            out.reached.push((t, exclusive, self.flag()))
-        if self.ok(): .Some(out) else: .None
+            out.push((t, exclusive, self.flag()))
+        .Some(out)
+
+    ## How many instances the program has, and how many call targets.
+    pub fn count(&self) -> usize:
+        self.instances.count
+
+    pub fn target_count(&self) -> usize:
+        self.targets.count
+
+    ## The key of instance `row`.
+    pub fn key_of(&mut self, row: u32) -> Hash128:
+        of := Rows {
+            starts: self.instances.starts,
+            count: self.instances.count,
+            base: self.instances.base,
+        }
+        _ := self.at(&of, row)
+        self.s.r.hash()
+
+    ## What every unit's key holds of the whole program
+    ## (`pkg.mono.unit_facts`).
+    pub fn program_hash(&mut self) -> Hash128:
+        self.s.r.seek(self.parts[6])
+        self.s.r.hash()
+
+    # Finds where each instance's part of what the units' keys hold starts.
+    fn find_units(&mut self) -> void:
+        self.s.r.seek(self.parts[6] + 16)
+        for _ in 0..self.instances.count:
+            self.units.push(self.s.r.pos())
+            self.s.r.skip(16)
+            # Its call targets, then its tables.
+            for _ in 0..2:
+                self.s.r.skip(4 * usize(self.s.r.u32()))
+
+    ## What the key of instance `row`'s unit holds.
+    pub fn named(&mut self, row: u32) -> Named?:
+        if self.units.is_empty():
+            self.find_units()
+        of := self.head(row)?
+        loans := self.loans()?
+        self.s.r.seek(self.units[usize(row)])
+        digest := self.s.r.hash()
+        n := self.s.r.count()
+        named := Named {
+            digest,
+            item: of.item,
+            args: of.args,
+            adapter: of.sub == .Adapter,
+            reached: [for (t, _, _) in loans => t],
+            targets: self.s.r.words(n),
+        }
+        if self.ok(): .Some(named) else: .None
+
+    ## The table that instruction `at` of instance `row` makes, by its row
+    ## among them, for each of `ats`; `.None` when one makes none.
+    pub fn tables_at(&mut self, row: u32, ats: &List[u32]) -> List[u32]?:
+        if self.units.is_empty():
+            self.find_units()
+        self.s.r.seek(self.units[usize(row)] + 16)
+        self.s.r.skip(4 * usize(self.s.r.u32()))
+        let mut made: Map[u32, u32] = {}
+        # The words of its pairs.
+        for _ in 0..self.s.r.count() / 2:
+            at := self.s.r.u32()
+            made[at] = self.s.r.u32()
+        let mut out: List[u32] = []
+        for at in ats:
+            out.push(made.get(at).copied()?)
+        .Some(out)
+
+    ## What a caller's code names of call target `row`.
+    pub fn reached(&mut self, row: u32) -> Reach?:
+        let (to, _) = self.target(row)?
+        receiver := match to.kind:
+            .Builtin(self_ty, _) => self_ty
+            _ => NONE
+        .Some(Reach { item: to.item, args: to.args, ret: to.ret, receiver })
 
     fn methods(&mut self) -> Set[u32]?:
         let mut out: Set[u32] = Set::new()
@@ -420,11 +539,8 @@ impl ProgramFile:
         out.entry = read(&mut new_in(self.s.r.blob(), []))?
         if self.ok(): .Some(out) else: .None
 
-    ## What the program's tables are made from: a collected program with no
-    ## instance, the targets its host may call, and the methods it calls
-    ## through a trait value; what is driven there; the types whose existing
-    ## objects the program writes, where that is known; and the runtime.
-    pub fn for_tables(&mut self) -> (Collected, Driven, Set[u32]?, Runtime?)?:
+    ## What the program's tables are made from.
+    pub fn for_tables(&mut self) -> ForTables?:
         linking := self.linking()?
         let mut driven = Driven {
             awaited: linking.awaited,
@@ -440,7 +556,16 @@ impl ProgramFile:
         for _ in 0..self.s.r.count():
             out.vtables.push(self.vtable()?)
         self.crossings(&mut out)?
-        .Some((out, driven, linking.written, linking.runtime))
+        .Some(
+            ForTables {
+                collected: out,
+                driven,
+                written: linking.written,
+                runtime: linking.runtime,
+                inits: [for key in linking.inits.iter() => *key],
+                threads: linking.threads,
+            },
+        )
 
     ## Gives `out` what the program's host may call, and the values that
     ## cross to it.
@@ -506,7 +631,13 @@ tests:
         size := call(9, items[3], .Intrinsic("size_of"))
         lost := call(8, items[3], .Instance)
         all.calls = [
-            { 4: .Call(first), 6: .Default(size, true, false), 9: .Call(lost) },
+            {
+                4: .Call(first),
+                6: .Default(size, true, false),
+                9: .Call(lost),
+                12: .VTable(3),
+                14: .VTable(5),
+            },
             {},
             { 0: .Call(first) },
         ]
@@ -572,8 +703,11 @@ tests:
         one := file.instance(0).unwrap()
         assert_equal(names.display(one.item), "app/main/f0")
         assert_equal((one.key, one.lent, one.promoted), (key(0), 0, 0))
-        assert_equal([for (at, _) in &one.calls => at], [4, 6, 9])
-        assert_equal([for (_, t) in &one.calls => t.call().unwrap().key], [key(1), key(9), key(8)])
+        assert_equal([for (at, _) in &one.calls => at], [4, 6, 9, 12, 14])
+        assert_equal(
+            [for (_, t) in one.calls.slice(0, 3) => t.call().unwrap().key],
+            [key(1), key(9), key(8)],
+        )
         assert_equal(one.kept, [(7, 0)])
         assert_equal(one.reached, [(into.reference(u32(I32), true, true), true, true)])
         assert_equal([for n in 0..10 => file.row_of(key(u64(n)))][1], 1)
@@ -583,17 +717,34 @@ tests:
         assert_equal(file.callee(2).unwrap().sub, .Adapter)
         assert(file.instance(3).is_none())
 
+        # What the units' keys hold, of each instance.
+        assert_equal((file.count(), file.target_count()), (3, 3))
+        assert_equal(file.tables_at(0, &[14, 12]), .Some([5, 3]))
+        assert_equal((file.tables_at(0, &[4]), file.tables_at(2, &[12])), (.None, .None))
+        named := [for row in 0u32..3 => file.named(row).unwrap()]
+        assert_equal([for n in &named => n.targets.clone()], [[0, 1, 2], [], [0]])
+        assert_equal(
+            [for n in &named => names.display(n.item)],
+            ["app/main/f0", "app/main/f1", "app/main/f2"],
+        )
+        assert_equal([for n in &named => n.adapter], [false, false, true])
+        assert_equal(named[0].reached.clone(), [into.reference(u32(I32), true, true)])
+        assert(named[0].digest != named[1].digest && file.program_hash() != named[0].digest)
+        assert_equal([for row in 0u32..3 => file.key_of(row)], [key(0), key(1), key(2)])
+        to := file.reached(1).unwrap()
+        assert_equal((names.display(to.item), to.ret), ("app/main/f3", u32(STRING)))
+
         link := file.linking().unwrap()
         text_there := into.reference(u32(STRING), true, true)
         assert_equal(link.lent.get(&text_there).copied(), .Some(true))
         assert_equal(link.hooks, [(text_there, key(1), 1)])
         assert(link.cyclic.contains(&1) && link.ready.contains(&0) && link.borrowing.contains(&2))
-        assert(link.inits.contains(&key(0)) && link.written.is_none() && !link.all_slots)
+        assert(link.inits.contains(&key(0)) && link.written.is_none())
         assert_equal(&link.runtime, &runtime)
         assert_equal(&link.floats, &merging.floats)
-        let (tables, driven, _, _) = file.for_tables().unwrap()
-        assert_equal((tables.dyn_methods.len(), driven.awaited.len()), (1, 1))
-        assert(driven.ready.contains(&key(0)))
+        given := file.for_tables().unwrap()
+        assert_equal((given.collected.dyn_methods.len(), given.driven.awaited.len()), (1, 1))
+        assert(given.driven.ready.contains(&key(0)))
 
         runs := file.starts().unwrap()
         assert_equal([for d in &runs.polled => names.display(*d)], ["app/main/f1"])

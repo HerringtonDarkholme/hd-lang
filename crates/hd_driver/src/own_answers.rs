@@ -9,12 +9,12 @@
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_tir::own::{Tri, Uncopied};
-use hd_tir::{Body, NONE};
+use hd_tir::Body;
 use hd_types::TyList;
 use hd_types::wire::Told;
 
 use super::Env;
+use super::collect_stage::DONE;
 use super::opt_answers::unhex;
 use super::opt_stage::{self, Made, Message};
 use super::own::Node;
@@ -36,21 +36,6 @@ pub(super) struct Decided {
     pub(super) summary: Summary,
     /// Its exclusive copy, where the summary relies on parameters.
     pub(super) exclusive: Option<Body>,
-}
-
-/// What a job's result says of one body, before the driver checks it.
-pub(super) struct Owned {
-    decided: Decided,
-    uncopied: Vec<Uncopied>,
-    lowered: Result<(), Unlowered>,
-}
-
-/// Why an owned body did not lower: a vector type that has a lane count none
-/// may have, or the instruction at fault.
-struct Unlowered {
-    what: String,
-    lanes: bool,
-    at: Option<u32>,
 }
 
 impl Env<'_> {
@@ -93,23 +78,7 @@ impl Env<'_> {
             Made::Done(made) => made,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        Ok(made.into_iter().map(|made| self.decided(made)).collect())
-    }
-
-    /// What the stage made of a body, or why no instance has it.
-    pub(super) fn decided(&self, made: Result<Owned, String>) -> StageResult<Decided> {
-        let Owned {
-            decided,
-            uncopied,
-            lowered,
-        } = made.map_err(|why| NotImplemented::bug(Stage::Collect, why))?;
-        if !uncopied.is_empty() {
-            self.uncopied(&decided.body, &uncopied)?;
-        }
-        if let Err(why) = lowered {
-            return Err(self.unlowered(&decided.body, why));
-        }
-        Ok(decided)
+        Ok(made)
     }
 
     /// Holds `body`, in the form the store keeps, to the owned verifier:
@@ -169,78 +138,28 @@ impl Env<'_> {
         })
     }
 
-    /// Whether the body lowered.
-    fn read_unlowered(r: &mut Reader<'_>) -> Result<(), Unlowered> {
-        let lanes = r.u8() != 0;
-        let what = r.str().to_owned();
-        let at = Some(r.u32()).filter(|&at| at != NONE);
-        if what.is_empty() {
-            Ok(())
-        } else {
-            Err(Unlowered { what, lanes, at })
-        }
-    }
-
-    /// The error of a vector the target has no form for, which only an
-    /// instance's types show: the program's, or the compiler's own.
-    fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
-        if why.lanes {
-            return NotImplemented::limit(Stage::Emit, hd_base::Limit::LaneCount, why.what);
-        }
-        let Some(at) = why.at else {
-            return NotImplemented::bug(Stage::Emit, why.what);
-        };
-        let e = NotImplemented::limit(Stage::Emit, hd_base::Limit::BitcastSize, why.what);
-        let at = hd_tir::SourceAt::of(body.item, body, at as usize);
-        match self.source_span(at) {
-            Some(span) => e.at(span),
-            None => e,
-        }
-    }
-
-    /// What the job made of one body, or why a pass refused it.
+    /// What the job made of one body, or why no instance has it.
     pub(super) fn read_owned(
         &self,
         r: &mut Reader<'_>,
         told: &mut Told,
-    ) -> Option<Result<Owned, String>> {
-        if r.u8() != 1 {
-            return Some(Err(r.str().to_owned()));
+    ) -> Option<StageResult<Decided>> {
+        let status = r.u8();
+        if status != DONE {
+            return Some(Err(self.read_stop(status, r, told, &[])?.error));
         }
         let (pool, paths, syms) = self.tables();
         let body = Body::read_told(r, (pool, paths, syms), told)?;
-        let mut summary = Summary {
-            fields: r.blob().into(),
-            view: r.blob().into(),
-            lends: r.u64(),
-            relies: 0,
-        };
-        let tables = self.read_told(r, told)?;
-        let uncopied = (0..r.count()).map(|_| {
-            Some(Uncopied {
-                inst: r.u32(),
-                capture: Some(r.u32()).filter(|&c| c != NONE),
-                retain: r.u8() != 0,
-                copies: if r.u8() != 0 { Tri::No } else { Tri::Maybe },
-                ty: tables.ty(r.u32())?,
-            })
-        });
-        let uncopied = uncopied.collect::<Option<Vec<_>>>()?;
-        let lowered = Self::read_unlowered(r);
-        summary.relies = r.u64();
+        let summary = Summary::read(r);
         let exclusive = if summary.relies == 0 {
             None
         } else {
             Some(Body::read_told(r, (pool, paths, syms), told)?)
         };
-        Some(Ok(Owned {
-            decided: Decided {
-                body,
-                summary,
-                exclusive,
-            },
-            uncopied,
-            lowered,
+        Some(Ok(Decided {
+            body,
+            summary,
+            exclusive,
         }))
     }
 

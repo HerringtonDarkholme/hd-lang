@@ -20,6 +20,9 @@ export default {
   version(): string {
     return "";
   },
+  default_engine(): string {
+    return "node";
+  },
   default_jobs(): number {
     return 1;
   },
@@ -28,6 +31,9 @@ export default {
   },
   async next(): Promise<null> {
     return null;
+  },
+  async compile(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no compiler" };
   },
   async lock_file(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no launcher" };

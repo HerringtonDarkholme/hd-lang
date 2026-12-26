@@ -2,8 +2,9 @@
 //! stage names them, and the run keeps each name.
 
 use hd_base::wire::Writer;
-use hd_base::{Hash128, HashMap, StableHasher, StageResult};
+use hd_base::{DefId, Hash128, HashMap, StableHasher, StageResult};
 
+use super::super::opt_answers::flags;
 use super::super::opt_stage::NAMES;
 use super::super::{ProgramTables, Run, lock};
 use super::{Env, Node};
@@ -85,8 +86,9 @@ impl Env<'_> {
         lock(&self.run.instance_names).extend(part.iter().copied().zip(made));
     }
 
-    /// The names of `part`, whose job asks nothing that starts another. So an
-    /// answer to a body's job may name an instance.
+    /// The names of `part`, whose job asks of a generated family's
+    /// declarations at most. So an answer to a body's job may name an
+    /// instance.
     fn named_in_stage(&self, part: &[Node]) -> StageResult<Vec<Name>> {
         let ask = |w: &mut super::super::opt_stage::Message<'_>| {
             w.u8(NAMES);
@@ -95,7 +97,9 @@ impl Env<'_> {
                 rows.count(part.len());
                 (part.iter()).try_for_each(|&(def, args)| {
                     rows.def(def);
-                    rows.list(args)
+                    rows.list(args)?;
+                    self.write_source(def, &mut rows.words);
+                    Some(())
                 })
             });
             told.ok_or_else(|| "an instance has no wire form".to_owned())
@@ -110,5 +114,34 @@ impl Env<'_> {
                 })
                 .collect()
         })
+    }
+
+    /// Where item `def`'s checked body is from
+    /// (`pkg.program.stored.read_source`): a hash and a few flags, or that
+    /// it has none an earlier build could have. A name is a part of a key, so
+    /// it says no reads.
+    fn write_source(&self, def: DefId, w: &mut Writer) {
+        let run = self.run;
+        let body = run.lazy_body(self.p, def);
+        let body = body.filter(|_| !self.collection_writes(def));
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry, at), hash)) = source else {
+            w.u8(0);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        // The views show the owned form's node indices, which the body's own
+        // hash leaves out. Emission reads only whether one is present, so in
+        // any other build a body moved in its file keeps its entry.
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, self.entry_root(def), run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let mut shown = StableHasher::new("shown-body");
+            shown.bytes(entry.get(at.clone()).unwrap_or_default());
+            w.hash(shown.finish());
+        }
     }
 }

@@ -5,10 +5,11 @@
 # does it (`pkg.front`), until there is none.
 use pkg.front.new_front
 use pkg.host.Compiler
+use pkg.lint.run.analyze
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut front = new_front(compiler)
+    let mut front = new_front(compiler, .Some(fn(m): analyze(m)))
     while true:
         job := front.driver.next()
         if job.is_empty():

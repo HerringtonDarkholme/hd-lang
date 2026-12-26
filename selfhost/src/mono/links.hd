@@ -120,16 +120,30 @@ struct Linker:
     wide: Map[(Number, u32, u32), u32] = {}
     wides: List[*Wide] = []
 
+## Ends each of `traces`, those of the scans of instances of `c`, with what the
+## link reads of its instance.
+pub fn end_traces(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    c: *mut Collected,
+    traces: &mut List[(u32, Trace)],
+) -> Outcome[void]:
+    let mut l = Linker { pool, env, c, typed: true }
+    for k in 0..traces.len():
+        match l.link(usize(traces[k]._0))?:
+            .Some(link) => write(&*link, &mut traces[k]._1)
+            .None => pass
+    .Ok(())
+
 ## The links of `c`'s instances, whose bodies hold their pointer facts.
-## Leaves in each trace of this build that of its instance. `closed`: the
-## types that bodies name are asked for.
+## `closed`: the types that bodies name are asked for.
 pub fn links(
     pool: *mut Pool,
     env: *dyn ProgramEnv,
     c: *mut Collected,
     closed: bool,
 ) -> Outcome[Links]:
-    let mut l = Linker { pool, env, c, typed: closed || !c.traces.is_empty() }
+    let mut l = Linker { pool, env, c, typed: closed }
     let mut out = Links {}
     # An item's own code first: its links have what its body says.
     for i in 0..c.table.len():
@@ -139,10 +153,6 @@ pub fn links(
         if out.of[i].is_some() && c.table.sub[i] != .Adapter:
             out.wide[i] = l.wide_of(i)?.unwrap_or(NONE)
     out.wides = l.wides
-    for k in 0..c.traces.len():
-        match out.of[usize(c.traces[k]._0)]:
-            .Some(link) => write(&*link, &mut c.traces[k]._1)
-            .None => pass
     .Ok(out)
 
 impl Linker:

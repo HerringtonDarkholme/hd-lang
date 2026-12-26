@@ -28,7 +28,7 @@ contract. §3.11 to §3.23 describe each structure.
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
 | instance table | §3.22 | `hd_mono::layout::InstanceTable` |
-| Wasm emission state | §3.23 | `hd_wasm::emit` |
+| Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
 
 ### 3.1 IDs And Their Scopes
 
@@ -407,7 +407,7 @@ a release store; readers acquire `len` and read only slots below it.
   flushes the range into `extra` and truncates the scratch back. Nested
   lists nest checkpoints.
 - **Rollback is truncation.** Every column is append-only while a body
-  is checked, so a checkpoint is a tuple of lengths. `TirCheckpoint`
+  is checked, so a checkpoint is a tuple of lengths. A `Checkpoint`
   holds the lengths of instructions, `extra`, scratch, locals, captures,
   sub-bodies, labels, constants and strings. The
   checker's speculations emit no TIR: they unwind the inference trail
@@ -744,7 +744,7 @@ module-level context the bodies share.
   is deliberately no path compression: `root` is a read, and each
   compressed link would need its own trail entry.
 - **Snapshot** (§3.9.5): the trail length and variable count
-  (`TrialMark`), the output lengths and a `TirCheckpoint`. The local pool
+  (`TrialMark`), the output lengths and a `Checkpoint`. The local pool
   has no length in it: it is never truncated, so an index survives a
   rollback.
 
@@ -873,8 +873,9 @@ key). An index maps `(item, sub, args, known)` to the instance.
 
 ### 3.23 Wasm Emission Buffers
 
-`Link` emits every instance of the program and writes the module, in
-one task. Emission state (`hd_wasm::emit::Em`) is made per
+A link emits each instance whose unit the store lacks, on several instances
+of the stage at once, and one writes the module. Emission state
+(`selfhost/src/emit/emitter.hd`) is made per
 instance: the assembler buffer, value and local maps, the control stack,
 cleanup scopes and suspension state.
 

@@ -1,0 +1,223 @@
+## An LSP session of a command-line case (`spec/conformance/README.md`, "LSP
+## Session Cases"): a file of client messages, framed into the server's
+## standard input, and the server's framed output, read back as one JSON line
+## per message.
+##
+## The framing is written here and not taken from the server, so the runner
+## judges it. As a client does, it sends what follows a request only after the
+## request's response.
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, canonicalize, read_text}
+use std.path.Path
+use std.process.{ChildOutput, ChildStdin}
+use std.text.StringBuilder
+
+# One message, and the id of the response that it waits for: a request's own,
+# or `null` for a body that is no message, which is answered too.
+struct Message:
+    body: string
+    waits: Json? = .None
+
+## One step's messages and the root URI that they name.
+pub struct Session:
+    messages: List[Message]
+    root: string
+
+fn framed(body: string) -> List[u8]:
+    "Content-Length: ${body.len()}\r\n\r\n$body".to_utf8()
+
+# The `file` URI of the canonical directory `real`. On Windows it has no `\\?\`
+# prefix, and the drive's `:` is `%3A`, as VS Code sends it.
+fn root_uri(real: string) -> string:
+    path := real.strip_prefix("\\\\?\\").unwrap_or(real).replace("\\", "/")
+    let mut uri = StringBuilder::new()
+    uri.push(if path.starts_with("/"): "file://" else: "file:///")
+    for c in path.chars():
+        if c.is_ascii_alphanumeric() || "-._~/".contains("$c"):
+            uri.push_char(c)
+        else:
+            for byte in "$c".bytes():
+                uri.push("%${byte:02X}")
+    uri.build()
+
+fn messages(text: string, root: string) -> List[Message]:
+    let mut found: List[Message] = []
+    for line in text.lines():
+        trimmed := line.trim_end()
+        if trimmed.is_empty():
+            continue
+        body := trimmed.replace("\${ROOT}", root)
+        waits := match parse(body):
+            .Ok(message) if message.get("method").is_some() => message.get("id")
+            .Ok(_) => .None
+            .Err(_) => .Some(.Null)
+        found.push(Message { body, waits })
+    found
+
+## Reads the messages of the file `path`, one a line, for a session in
+## `directory`.
+pub fn session!(directory: Path, path: string) -> Result[Session, string] $ FsRead:
+    text := read_text!(directory.join(path)).map_err(fn(error): "$path: $error")?
+    real := canonicalize!(directory).map_err(fn(error): "$directory: $error")?
+    root := root_uri("$real")
+    .Ok(Session { messages: messages(text, root), root })
+
+# The output that has arrived, and where its next frame starts. `bodies` holds
+# the frames that are whole.
+struct Frames:
+    bytes: List[u8] = []
+    at: usize = 0
+    # Where the search for the header's end goes on, so no byte is seen again.
+    seen: usize = 0
+    # The start and the end of the body whose header has been read.
+    body: (usize, usize)? = .None
+
+CR := 13u8
+LF := 10u8
+
+fn content_length(header: string) -> usize?:
+    for line in header.split("\r\n"):
+        let .Some((name, value)) = line.split_once(":") else:
+            continue
+        if name.trim().lower() == "content-length":
+            return value.trim().parse::[usize]().ok()
+    .None
+
+impl Frames:
+    # cost: each byte is looked at once for a header's end and copied once.
+    # The next whole body, or `.None` until more bytes arrive.
+    fn next(&mut self) -> Result[string?, string]:
+        if self.body.is_none():
+            while self.seen + 4 <= self.bytes.len():
+                at := self.seen
+                if self.bytes[at] == CR && self.bytes.slice(at, at + 4) == [CR, LF, CR, LF]:
+                    header := string::from_utf8_lossy(self.bytes.slice(self.at, at))
+                    let .Some(length) = content_length(header) else:
+                        return .Err("a header has no Content-Length: ${debug(header)}")
+                    self.body = .Some((at + 4, at + 4 + length))
+                    break
+                self.seen += 1
+        let .Some((from, to)) = self.body else:
+            return .Ok(.None)
+        if to > self.bytes.len():
+            return .Ok(.None)
+        self.at = to
+        self.seen = to
+        self.body = .None
+        match string::from_utf8(self.bytes.slice(from, to)):
+            .Ok(body) => .Ok(.Some(body))
+            .Err(error) => .Err("a body is not UTF-8: $error")
+
+    # Why the output may not end here.
+    fn ended(&self) -> Result[void, string]:
+        if self.body.is_some():
+            return .Err("output ends inside a body")
+        if self.at < self.bytes.len():
+            return .Err("output ends inside a header")
+        .Ok(())
+
+# Whether `body` is the response with `id`.
+fn answers(body: string, id: &Json) -> bool:
+    match parse(body):
+        .Ok(message) => message.get("method").is_none() && message.get("id") == .Some(id.clone())
+        .Err(_) => false
+
+## Holds a whole session over a server's pipes: writes the messages in order,
+## waits for the response after each request, closes `input`, and reads
+## `output` to its end. Returns the server's messages as JSON lines, with the
+## root URI written `${ROOT}`, or why the output is not framed.
+##
+## A server that has ended reads no more, so what is left of the messages is
+## dropped, and its output is judged. It has no time limit of its own.
+pub fn converse!(
+    session: &Session,
+    input: *mut dyn ChildStdin,
+    output: *mut dyn ChildOutput,
+) -> Result[string, string]:
+    let mut frames = Frames {}
+    let mut lines = StringBuilder::new()
+    let open = true
+    for message in &session.messages:
+        if input.write!(framed(message.body)).is_err() || input.flush!().is_err():
+            break
+        let .Some(id) = &message.waits else:
+            continue
+        let answered = false
+        while !answered && open:
+            match frames.next()?:
+                .Some(body) =>
+                    lines.push("${body.replace(session.root, "\${ROOT}")}\n")
+                    answered = answers(body, id)
+                .None =>
+                    chunk := output.read!(8192).unwrap_or([])
+                    open = !chunk.is_empty()
+                    frames.bytes.extend(chunk)
+    input.close()
+    while true:
+        match frames.next()?:
+            .Some(body) => lines.push("${body.replace(session.root, "\${ROOT}")}\n")
+            .None =>
+                chunk := output.read!(8192).unwrap_or([])
+                if chunk.is_empty():
+                    break
+                frames.bytes.extend(chunk)
+    frames.ended()?
+    .Ok(lines.build())
+
+tests:
+    use std.process.{Command, Process, ScriptedChild, ScriptedProcess}
+
+    fn frame(body: string) -> string:
+        "Content-Length: ${body.len()}\r\n\r\n$body"
+
+    # What a session with `text` says of a server that writes `output`.
+    fn held!(text: string, output: string) -> Result[string, string]:
+        process := ScriptedProcess::new()
+        process.reply_spawn("hd", ScriptedChild { stdout: output })
+        $.with(Process=process):
+            let mut child = Command::new("hd").input(.Piped).stdout(.Piped).spawn!().unwrap()
+            session := Session { messages: messages(text, "file:///case"), root: "file:///case" }
+            converse!(&session, child.take_stdin().unwrap(), child.take_stdout().unwrap())
+
+    it("a directory's URI is written as VS Code writes it"):
+        assert_equal(root_uri("/tmp/a b/é-c_1.~"), "file:///tmp/a%20b/%C3%A9-c_1.~")
+        assert_equal(root_uri("\\\\?\\C:\\Users\\a"), "file:///C%3A/Users/a")
+
+    it("a message waits for its own response"):
+        found := messages(
+            "{\"id\":1,\"method\":\"a\",\"uri\":\"\${ROOT}/x\"}\r\n\n{\"method\":\"b\"}\n{\"id\":2}\nnot json\n",
+            "file:///r",
+        )
+        assert_equal(found.len(), 4)
+        assert_equal(found[0].body, "{\"id\":1,\"method\":\"a\",\"uri\":\"file:///r/x\"}")
+        assert_equal(found[0].waits.clone().and_then(fn(id): id.as_i64()), .Some(1))
+        assert(found[1].waits.is_none() && found[2].waits.is_none())
+        assert(found[3].waits.clone().expect("an id").is_null())
+
+    it("frames are read wherever the output is cut"):
+        text := frame("{\"é\":1}") + "content-length:2\r\nX: y\r\n\r\n{}"
+        for size in 1..text.len() + 1:
+            let mut frames = Frames {}
+            let mut found: List[string] = []
+            for chunk in text.to_utf8().chunks(size):
+                frames.bytes.extend([for byte in chunk.iter() => *byte])
+                while (body := frames.next().expect("framed")).is_some():
+                    found.push(body.expect("a body"))
+            assert_equal(&found, &["{\"é\":1}", "{}"])
+            assert_equal(frames.ended(), .Ok(()))
+
+    it("the server's messages come back as lines with the root replaced"):
+        output := frame("{\"id\":1,\"at\":\"file:///case/a.hd\"}") + frame("{\"id\":2}")
+        assert_equal(
+            held!("{\"id\":1,\"method\":\"a\"}\n{\"id\":2,\"method\":\"b\"}\n", output),
+            .Ok("{\"id\":1,\"at\":\"\${ROOT}/a.hd\"}\n{\"id\":2}\n"),
+        )
+
+    it("output that is not framed is an error"):
+        for (output, why) in [
+            ("hello", "inside a header"),
+            (frame("{}") + "Content-Length: 9\r\n\r\n{}", "inside a body"),
+            ("Length: 2\r\n\r\n{}", "no Content-Length"),
+        ]:
+            error := held!("{\"id\":1,\"method\":\"a\"}\n", output).err().expect("not framed")
+            assert(error.contains(why), reason=error)

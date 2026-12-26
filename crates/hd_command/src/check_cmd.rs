@@ -1,155 +1,42 @@
-//! `hd check [FILE] [--tests | --all] [--format json]` (`cli.package.whole`, `cli.check.*`,
-//! `cli.file.check-test`, `cli.json.*`): the pipeline through checking and
-//! coherence, with no collection or emission.
+//! The checks of `hd check [FILE] [--tests | --all]` and `hd lint`
+//! (`cli.package.whole`, `cli.check.*`, `cli.file.check-test`): the pipeline
+//! through checking and coherence, with no collection or emission. The
+//! program `hd` reads the command line and prints the report
+//! (`selfhost/src/command/check.hd`).
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
-use std::path::Path;
-use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
 use hd_cache::{CacheStore, DeferredStore};
-use hd_diag::Code;
 use hd_driver::{Goal, Host, Output};
 
 use hd_project::{Role, SourceSet, role_of};
 
 use crate::linter::{Linter, Policy, Refused};
-use crate::report::{self, Diag, Summary};
-use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail};
+use crate::report::{self, Diag};
+use crate::{Wall, disk, executor};
 
-/// What `hd check` was asked for.
+/// What the check of each target covers.
 #[derive(Default)]
-struct Options {
-    file: Option<OsString>,
-    json: bool,
-    summary: bool,
-    max_errors: Option<usize>,
+pub(crate) struct Options {
     /// `--tests`: also the test code (`cli.check.tests`).
-    tests: bool,
+    pub(crate) tests: bool,
     /// `--all`: also the test code and the tasks (`cli.check.all`).
-    all: bool,
-    /// The members `-p NAME` selects (`cli.workspace.select.anywhere`).
-    packages: Vec<String>,
-    lint: Option<Arc<Linter>>,
-    /// Apply the safe fix-its of this command before reporting what remains.
-    fix: bool,
-}
-
-fn options(args: &[OsString], command: &str) -> Result<Options, String> {
-    let mut o = Options::default();
-    let mut flags = Flags::default();
-    let mut i = 0;
-    while i < args.len() {
-        if flags.take(
-            args,
-            &mut i,
-            &[Flag::Format, Flag::Jobs, Flag::Package, Flag::Target],
-        )? {
-            continue;
-        }
-        let a = &args[i];
-        i += 1;
-        let text = a.to_string_lossy();
-        let switch = match text.as_ref() {
-            "--fix" => Some(&mut o.fix),
-            "--summary" => Some(&mut o.summary),
-            "--tests" => Some(&mut o.tests),
-            "--all" => Some(&mut o.all),
-            _ => None,
-        };
-        if let Some(on) = switch {
-            *on = true;
-            continue;
-        }
-        let max = if text == "--max-errors" {
-            let value = args.get(i).ok_or("`--max-errors` needs a value")?;
-            i += 1;
-            Some(value.to_string_lossy().into_owned())
-        } else {
-            text.strip_prefix("--max-errors=").map(str::to_owned)
-        };
-        if let Some(value) = max {
-            match value.parse::<usize>() {
-                Ok(n) if n >= 1 => o.max_errors = Some(n),
-                _ => {
-                    return Err(format!(
-                        "`--max-errors` takes a whole number of at least 1, not `{value}`"
-                    ));
-                }
-            }
-        } else if text.starts_with('-') {
-            return Err(format!("`hd {command}` has no option `{text}`"));
-        } else if o.file.replace(a.clone()).is_some() {
-            return Err(format!("`hd {command}` takes at most one FILE"));
-        }
-    }
-    (o.json, o.packages) = (flags.json, flags.packages);
-    Ok(o)
+    pub(crate) all: bool,
+    /// `hd lint`'s, with the levels of its flags.
+    pub(crate) lint: Option<Arc<Linter>>,
 }
 
 /// A program to check.
-struct Target {
-    program: disk::Program,
+pub(crate) struct Target {
+    pub(crate) program: disk::Program,
     /// The package-relative FILE whose module is checked (`cli.package.file`).
-    only: Option<String>,
+    pub(crate) only: Option<String>,
     /// In workspace mode, the member's directory below the workspace root,
     /// which its diagnostics' files start with.
-    member: Option<String>,
-}
-
-/// What `hd check` checks: FILE's package or FILE alone, the package of the
-/// working directory, or in workspace mode every member
-/// (`cli.workspace.members`).
-fn targets(
-    file: Option<&OsString>,
-    packages: &[String],
-    command: &str,
-) -> Result<Vec<Target>, String> {
-    let Some(file) = file else {
-        let found = disk::targets(packages)?;
-        if let Some(members) = found.members {
-            let programs = disk::load_members(&members)?;
-            return (programs.into_iter().zip(members))
-                .map(|(program, member)| {
-                    Ok(Target {
-                        program: program?,
-                        only: None,
-                        member: Some(member.shown),
-                    })
-                })
-                .collect();
-        }
-        let root = found.package.ok_or_else(|| {
-            let why = crate::no_package(command);
-            format!("{why}; or pass a FILE to check it as a single-file program")
-        })?;
-        return Ok(vec![Target {
-            program: disk::load_package(&root)?,
-            only: None,
-            member: None,
-        }]);
-    };
-    let path = Path::new(file);
-    if path.extension().is_none_or(|x| x != "hd") {
-        return Err(format!(
-            "`{}` is not an .hd file; `hd {command}` takes a FILE.hd",
-            path.display()
-        ));
-    }
-    hd_run::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let found = disk::file_in(path)?;
-    let (program, only) = match &found.package {
-        Some(root) if !found.alone => (disk::load_package(root)?, Some(found.listed)),
-        _ => (disk::load_alone(path, found)?, None),
-    };
-    Ok(vec![Target {
-        program,
-        only,
-        member: None,
-    }])
+    pub(crate) member: Option<String>,
 }
 
 /// Checks one target: its manifest's diagnostics and, unless one is an
@@ -166,7 +53,7 @@ fn check_one(
     }
 }
 
-type Checked = (Vec<Diag>, usize);
+pub(crate) type Checked = (Vec<Diag>, usize);
 
 /// A stored report miss, with the discovery needed to finish it once.
 struct Work {
@@ -484,13 +371,8 @@ fn check_role(
         .collect();
     let mut command_findings = Vec::new();
     if !policy.all_allow {
-        out = hd_driver::build_packages_with_analysis(
-            &host,
-            &t.program.package,
-            &packages,
-            goal,
-            Some(linter),
-        );
+        packages.lints = true;
+        out = hd_driver::build_packages(&host, &t.program.package, &packages, goal);
     }
     if !shown(&out, t, docs).iter().any(Diag::is_error) {
         // Every lint may be allowed, and the comments are still checked.
@@ -529,36 +411,6 @@ fn relocate_docs(shown: &mut [Diag], docs: &[crate::test_cmd::Doc]) {
             doc.relocate(diagnostic);
         }
     }
-}
-
-/// Whole-package diagnostics including tests and tasks, as `hd check --all`
-/// reports them. The fixing pass uses this so every package entry is
-/// considered, as the former standalone command did.
-pub(crate) fn fix_package(program: disk::Program, lint: Option<Arc<Linter>>) -> Vec<Diag> {
-    let t = Target {
-        program,
-        only: None,
-        member: None,
-    };
-    check_one(
-        t,
-        &Options {
-            all: true,
-            lint,
-            ..Options::default()
-        },
-        &DeferredStore::new(crate::disk_store()),
-        None,
-    )
-    .0
-}
-
-pub(crate) fn command(args: &[OsString]) -> ExitCode {
-    command_with(args, None)
-}
-
-pub(crate) fn lint_command(args: &[OsString], linter: Linter) -> ExitCode {
-    command_with(args, Some(&Arc::new(linter)))
 }
 
 /// One snapshot for the command. The first miss fills it. Subsequent
@@ -702,70 +554,19 @@ fn schedule_members(
     }
 }
 
-fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
-    let command = if lint.is_some() { "lint" } else { "check" };
-    let mut o = match options(args, command) {
-        Ok(o) => o,
-        Err(e) => return fail(&e),
-    };
-    o.lint = lint.cloned();
-    if o.fix {
-        if o.file.is_some()
-            || !o.packages.is_empty()
-            || o.tests
-            || o.summary
-            || o.max_errors.is_some()
-            || o.json
-        {
-            return fail(&format!(
-                "`hd {command} --fix` works on one whole package and takes no FILE, -p, --tests, --summary, --max-errors, or --format json"
-            ));
-        }
-        return crate::fix::command(command, lint);
-    }
-    let (mut diags, mut modules_checked) = (Vec::new(), 0);
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the entries
-    // reach the disk when the store drops, after the report.
+/// Checks `targets`: the diagnostics, and how many modules had their bodies
+/// checked.
+pub(crate) fn checked(targets: Vec<Target>, o: &Options) -> Checked {
     let store = DeferredStore::new(crate::disk_store());
-    if o.file.is_some() && !o.packages.is_empty() {
-        return fail(&format!(
-            "`hd {command}` takes a FILE or `-p NAME`, not both"
-        ));
-    }
-    match targets(o.file.as_ref(), &o.packages, command) {
-        Ok(ts) => {
-            let jobs = if ts.len() >= 3 && lint.is_none() {
-                crate::default_jobs()
-            } else {
-                1
-            };
-            (diags, modules_checked) = check_targets(ts, &o, &store, jobs);
-        }
-        Err(e) => diags.push(Diag::error(None, &e)),
-    }
-    if lint.is_some() {
-        diags.sort_stable_by(|a, b| {
-            (&a.file, a.line, a.column, a.code.map(Code::as_str)).cmp(&(
-                &b.file,
-                b.line,
-                b.column,
-                b.code.map(Code::as_str),
-            ))
-        });
-    }
-    let failed = diags.iter().any(Diag::is_error);
-    let status = if failed { HD_FAILURE } else { 0 };
-    if o.json {
-        let summary = Summary {
-            status,
-            modules_checked: Some(modules_checked),
-            ..Summary::of(&diags)
-        };
-        print!("{}{}", report::lines(&diags, true), summary.line());
+    let jobs = if targets.len() >= 3 && o.lint.is_none() {
+        crate::default_jobs()
     } else {
-        eprint!("{}", report::check(&diags, o.summary, o.max_errors));
-    }
-    ExitCode::from(status)
+        1
+    };
+    let checked = check_targets(targets, o, &store, jobs);
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+    crate::publish_last(store);
+    checked
 }
 
 /// Narrows a package's sources to what this check covers, and says whether
@@ -852,6 +653,8 @@ fn reached_files(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Opt
 #[cfg(all(test, unix))]
 mod stored_report_tests {
     use super::*;
+    use hd_diag::Code;
+    use std::path::Path;
 
     #[test]
     fn adding_and_removing_an_include_invalidates_the_stored_report() {
@@ -938,19 +741,23 @@ mod stored_report_tests {
             tests: true,
             ..Options::default()
         };
+        let check = |names: &[&str], store: &hd_cache::MemoryStore, jobs| {
+            let targets = names
+                .iter()
+                .map(|name| Target {
+                    program: disk::load_package(&dir.join(name)).expect("package"),
+                    member: Some((*name).to_owned()),
+                    only: None,
+                })
+                .collect();
+            check_targets(targets, &options, store, jobs)
+        };
+        // The process keeps std's names once it has them, and only the check
+        // that finds them stores them.
+        check(&["seed"], &hd_cache::MemoryStore::default(), 1);
         let run = |jobs| {
             let store = hd_cache::MemoryStore::default();
-            let check = |names: &[&str]| {
-                let targets = names
-                    .iter()
-                    .map(|name| Target {
-                        program: disk::load_package(&dir.join(name)).expect("package"),
-                        member: Some((*name).to_owned()),
-                        only: None,
-                    })
-                    .collect();
-                check_targets(targets, &options, &store, jobs)
-            };
+            let check = |names: &[&str]| check(names, &store, jobs);
             // Leave a hit between the seed and the three scheduled checks.
             let _ = check(&["zebra"]);
             let cold = check(&members);

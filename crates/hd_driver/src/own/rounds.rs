@@ -48,6 +48,14 @@ impl Walking {
         }
     }
 
+    /// What a body calls, and what else it reaches.
+    fn reached(&mut self, facts: &Facts, w: &mut Writer) {
+        self.put(&facts.callees, w);
+        for nodes in &facts.others {
+            self.put(nodes, w);
+        }
+    }
+
     /// The bodies a question starts with.
     fn named(&self, r: &mut Reader<'_>) -> Option<Vec<Node>> {
         (0..r.count())
@@ -63,8 +71,8 @@ enum Reached {
     /// Its form is `None` where it could not be made: the passes' refusal is
     /// reported where its body is asked for.
     Made(Option<(Form, Hash128)>, Facts),
-    /// Made and owned, in a dev build, and what its inlined body calls.
-    Owned(Owned, Vec<Node>),
+    /// Made and owned, in a dev build.
+    Owned(Owned, Facts),
 }
 
 impl Env<'_> {
@@ -112,7 +120,7 @@ impl Env<'_> {
             }
             "w_probe" => {
                 let nodes = walking.named(r)?;
-                walking.put(&self.run.probe_round(self.p, &nodes), w);
+                walking.reached(&self.run.probe_round(self.p, &nodes), w);
             }
             "w_own" => {
                 for n in walking.named(r)? {
@@ -159,27 +167,25 @@ impl Env<'_> {
                         self.write_memory(n, w, &mut Reads::default());
                     }
                 }
-                Reached::Stored(mut stored) => {
+                Reached::Stored(stored) => {
                     w.u8(STORED);
-                    walking.put(&std::mem::take(&mut stored.callees), w);
+                    walking.reached(&stored.facts, w);
                     run.take_stored(p, n, *stored);
                 }
                 Reached::Made(form, facts) => {
                     w.u8(MADE);
-                    walking.put(&facts.callees, w);
+                    walking.reached(&facts, w);
                     walking.made.extend(form.map(|form| (n, form)));
-                    for nodes in &facts.others {
-                        walking.put(nodes, w);
-                    }
                     // Its order among them.
                     w.hash(self.name(n).id);
                     walking.put(&facts.calls, w);
                     w.blob(&facts.equation);
                 }
-                Reached::Owned(Owned { node, made, named }, callees) => {
+                Reached::Owned(Owned { node, made, named }, facts) => {
                     w.u8(OWNED);
-                    walking.put(&callees, w);
-                    seen.extend(callees);
+                    walking.reached(&facts, w);
+                    let [beside, ..] = facts.others;
+                    seen.extend(facts.callees.into_iter().chain(beside));
                     // What the passes refused is owned again by its readers.
                     run.keep_owned(p, node, made.ok(), named);
                 }
@@ -194,14 +200,6 @@ impl Env<'_> {
     /// members' entries, so the result is the same at any thread count.
     fn own_round(&self, components: Vec<(Vec<Node>, bool, Inlined)>) {
         let (run, p) = (self.run, self.p);
-        if let Some(all) = &run.summaries {
-            let mut cycle = lock(&all.cycle);
-            for (members, recursive, _) in &components {
-                if *recursive {
-                    cycle.extend(members.iter().map(|&m| (m, members[0])));
-                }
-            }
-        }
         let own = |env: &Env<'_>, c: &Component| {
             let Some((members, recursive, bodies)) = lock(c).take() else {
                 return;
@@ -261,13 +259,13 @@ impl Run<'_> {
         }
         // Its error is reported by the task that emits it.
         match env.own_alone(n, key) {
-            Ok(Some((owned, callees))) => Reached::Owned(owned, callees),
+            Ok(Some((owned, facts))) => Reached::Owned(owned, facts),
             Ok(None) | Err(_) => Reached::Elsewhere,
         }
     }
 
     /// Probes the store for each of `nodes` that no walk has probed or
-    /// reached, and gives what those found there call. A probe that finds
+    /// reached, and gives what those found there reach. A probe that finds
     /// the stored owned form finishes that body's walk here; another waits
     /// for the walk that reaches its body ([`super::Probes`]).
     ///
@@ -275,7 +273,7 @@ impl Run<'_> {
     /// the store ends its walk at once, so without this it walked a stored
     /// body's callees one after another (#2637): the probes are the walks'
     /// serial cost, as a level of rustc's parallel query prefetch.
-    fn probe_round(&self, p: &ProgramTables, nodes: &[Node]) -> Vec<Node> {
+    fn probe_round(&self, p: &ProgramTables, nodes: &[Node]) -> Facts {
         let fresh: Vec<Node> = {
             let seen: &mut HashSet<Node> = &mut lock(&p.probes).seen;
             (nodes.iter().copied())
@@ -283,13 +281,13 @@ impl Run<'_> {
                 .collect()
         };
         if fresh.len() < PROBE_BATCH {
-            return Vec::new();
+            return Facts::default();
         }
         self.name_all(p, &fresh);
         let found = hd_sched::par_map(&fresh, |&n| {
             self.with_env(p, |env| self.probe_owned(env, n))
         });
-        let mut next = Vec::new();
+        let mut next = Facts::default();
         for (n, probe) in fresh.into_iter().zip(found) {
             match probe {
                 Some(OwnedProbe {
@@ -298,7 +296,10 @@ impl Run<'_> {
                     ..
                 }) => {
                     self.count_lookup(hd_cache::EntryKind::Owned, hit);
-                    next.extend(stored.callees.iter().copied());
+                    next.callees.extend(&stored.facts.callees);
+                    for (all, nodes) in next.others.iter_mut().zip(&stored.facts.others) {
+                        all.extend(nodes);
+                    }
                     self.take_stored(p, n, stored);
                 }
                 Some(probe) => {

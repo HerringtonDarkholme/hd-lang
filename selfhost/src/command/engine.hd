@@ -1,0 +1,120 @@
+## Which engine runs a program (`cli.engine.select`): the one `--engine`
+## names, else `HD_ENGINE`'s, else this build's own.
+##
+## Cost: reading one word.
+use pkg.command.report.coded
+use pkg.diag.record.Report
+use pkg.host.Launcher
+use pkg.host_abi.c.Table
+use pkg.host_abi.schema.Contract
+use std.collections.Set
+use std.host.Env
+
+@derive(Eq, Debug)
+pub enum Engine:
+    ## V8, through Node.
+    Node
+    ## Wasmtime, in the process of `hd`.
+    Wasmtime
+
+## The engine that the word `name` names.
+pub fn named(name: string) -> Result[Engine, string]:
+    match name:
+        "node" => .Ok(.Node)
+        "wasmtime" => .Ok(.Wasmtime)
+        _ => .Err("`$name` is no engine; the engines are `node` and `wasmtime`")
+
+let MISSING: string = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`"
+
+## A command's engine, and whether `--engine` named it: only a named one is
+## kept for a program that needs a package host trait
+## (`cli.host.package.native-cli-choice`).
+@derive(Eq, Debug)
+pub struct Choice:
+    pub engine: Engine
+    pub named: bool
+
+## The choice of a command whose `--engine`, if it has one, is `flag`.
+pub fn chosen(flag: Engine?) -> Result[Choice, string] $ Env + Launcher:
+    match flag:
+        .Some(engine) => .Ok(Choice { engine: built_in(engine)?, named: true })
+        .None => .Ok(Choice { engine: from_environment()?, named: false })
+
+fn from_environment() -> Result[Engine, string] $ Env + Launcher:
+    match $.use(Env).get("HD_ENGINE").unwrap_or(""):
+        "" => named($.use(Launcher).default_engine())
+        name =>
+            why := match named(name):
+                .Ok(engine) =>
+                    match built_in(engine):
+                        .Ok(engine) => return .Ok(engine)
+                        .Err(why) => why
+                .Err(why) => why
+            .Err("HD_ENGINE: $why")
+
+fn built_in(engine: Engine) -> Result[Engine, string] $ Launcher:
+    # What loads C libraries is Wasmtime.
+    if engine == .Wasmtime && $.use(Launcher).target().is_none():
+        return .Err(MISSING)
+    .Ok(engine)
+
+## The engine that runs a module with the package host traits of `contract`, of
+## which those with a table in `tables` have a C provider, decided once before
+## the module loads (`cli.host.package.native-cli-startup`). A named engine is
+## final. Else a module whose every such trait has a C provider runs on
+## Wasmtime, if this build has it, and any other with one on Node
+## (`cli.host.package.native-cli-choice`).
+##
+## Cost: one pass over the traits.
+pub fn for_module(
+    choice: Choice,
+    contract: &Contract,
+    tables: &List[Table],
+) -> Result[Engine, Report] $ Launcher:
+    let bound: Set[string] = tables.iter().map(fn(t): t.module).collect()
+    let engine = choice.engine
+    for trait_ in &contract.interfaces:
+        # A handle comes from a trait that has a provider.
+        if trait_.handle:
+            continue
+        covered := bound.contains(&trait_.module)
+        if !choice.named:
+            if !covered:
+                return .Ok(.Node)
+            if $.use(Launcher).target().is_some():
+                engine = .Wasmtime
+            else:
+                engine = .Node
+        else if engine == .Wasmtime && !covered:
+            return .Err(
+                coded(
+                    "native-provider-missing",
+                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine wasmtime` cannot run this program; another native provider needs a Rust program that embeds `hd_run_wasmtime`, and without `--engine`, `hd` runs it on Node",
+                ),
+            )
+    .Ok(engine)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use std.host.ScriptedEnv
+    use std.testing.it_each
+
+    it_each("the flag wins, then HD_ENGINE, then the default", [
+        ("", "", true, "Engine.Node"),
+        ("", "wasmtime", true, "Engine.Wasmtime"),
+        ("node", "wasmtime", true, "Engine.Node, named"),
+        ("wasmtime", "v8", true, "Engine.Wasmtime, named"),
+        ("wasmtime", "", false, MISSING),
+        ("", "wasmtime", false, "HD_ENGINE: $MISSING"),
+        ("", "v8", true, "HD_ENGINE: `v8` is no engine; the engines are `node` and `wasmtime`"),
+    ], body=fn!(row: (string, string, bool, string)):
+        said := $.with(
+            Env=ScriptedEnv::new({ "HD_ENGINE": row._1 }),
+            Launcher=box(FakeLauncher { native: row._2 }),
+        ):
+            match chosen(named(row._0).ok()):
+                .Ok(choice) =>
+                    "${debug(&choice.engine)}${(if choice.named: ", named" else: "")}"
+                .Err(why) => why
+        assert_equal(said, row._3)
+    )

@@ -1,21 +1,21 @@
 //! Reads what collection gave: the program's file, which later jobs read what
 //! they need of (`selfhost/src/mono/file.hd`), then what the driver itself
-//! reads of the program (`selfhost/src/mono/told.hd` has the order), what its
-//! scans asked for, and the bodies it made.
+//! reads of the program (`selfhost/src/mono/told.hd` has the order), and the
+//! bodies it made.
 //!
 //! Cost: the output's size.
 
 use std::sync::Arc;
 
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Reader;
 use hd_base::{DefId, InstId, NodeIdx};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::{Body, NONE, SourceAt};
-use hd_types::wire::{TableWriter, Tables, Told};
+use hd_types::wire::{Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
+use crate::Collected;
 use crate::layout::Sub;
-use crate::{CallTarget, Collected, Unit};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -82,18 +82,6 @@ impl Words<'_, '_> {
         InstId::from_raw(self.r.u32())
     }
 
-    fn target(&mut self) -> Option<CallTarget> {
-        Some(CallTarget {
-            item: self.def()?,
-            args: self.list()?,
-            ret: self.ty()?,
-            self_ty: match self.r.u32() {
-                NONE => None,
-                row => Some(self.t.ty(row)?),
-            },
-        })
-    }
-
     fn body(&mut self) -> Option<At> {
         Some(match self.r.u32() {
             NONE => {
@@ -127,35 +115,12 @@ impl Words<'_, '_> {
         t.sub.push(sub);
         t.args.push(args);
         t.origin.push(origin);
-        out.units.push(Unit {
-            reached: self.all(Self::ty)?,
-            ..Unit::default()
-        });
         Some(())
     }
 
     /// The program, but the bodies it names, which come later.
     fn program(&mut self, out: &mut Collected) -> Option<Named> {
-        out.targets = self.all(Self::target)?;
         self.all(|w| w.instance(out))?;
-        let mut units = Reader::new(self.r.blob());
-        for unit in &mut out.units {
-            unit.digest = units.hash();
-            unit.targets = column(&mut units, Some)?;
-            let places = column(&mut units, Some)?;
-            unit.vtables = places
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&p| p.into())
-                .collect();
-        }
-        if !units.ok() || !units.at_end() {
-            return None;
-        }
-        out.all_slots = self.flag();
-        out.threads = self.flag();
-        out.link = self.r.hash();
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.traits = self.all(Self::def)?;
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
@@ -164,101 +129,15 @@ impl Words<'_, '_> {
     }
 }
 
-/// What collection's scan of one instance's sub-body asked for, in order,
-/// which the scan of a later build asks for in its place
-/// (`selfhost/src/mono/trace.hd`): only the stage reads the words.
-#[derive(Clone, Debug)]
-pub struct Trace {
-    closed: u32,
-    derived: bool,
-    /// The items whose own bodies the scan read.
-    pub reads: Vec<DefId>,
-    defs: Vec<DefId>,
-    types: Vec<Ty>,
-    lists: Vec<TyList>,
-    words: Vec<u32>,
-    /// The syntax nodes a report names the requests by, as the scanned
-    /// body has them.
-    nodes: Vec<u32>,
-}
-
-impl Trace {
-    /// Whether both ask for the same. A body moved in its file has other
-    /// nodes, and its stored owned form keeps the old ones too, so they do
-    /// not count.
-    #[must_use]
-    pub fn asks_as(&self, other: &Self) -> bool {
-        (self.closed, self.derived) == (other.closed, other.derived)
-            && (&self.reads, &self.defs) == (&other.reads, &other.defs)
-            && (&self.types, &self.lists) == (&other.types, &other.lists)
-            && self.words == other.words
-    }
-
-    /// The one [`Trace::write`] wrote with `t`'s rows; `None` when it does
-    /// not read.
-    pub fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        Some(Self {
-            closed: r.u32(),
-            derived: r.u8() != 0,
-            reads: column(r, |row| t.def(row))?,
-            defs: column(r, |row| t.def(row))?,
-            types: column(r, |row| t.ty(row))?,
-            lists: column(r, |row| t.list(row))?,
-            words: column(r, Some)?,
-            nodes: column(r, Some)?,
-        })
-    }
-
-    /// `None` when a type has no wire form.
-    pub fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
-        w.u32(self.closed);
-        w.u8(u8::from(self.derived));
-        for defs in [&self.reads, &self.defs] {
-            w.len_of(defs);
-            for &def in defs {
-                w.u32(t.def(def));
-            }
-        }
-        w.len_of(&self.types);
-        for &ty in &self.types {
-            w.u32(t.ty(ty).ok()?);
-        }
-        w.len_of(&self.lists);
-        for &list in &self.lists {
-            w.u32(t.list(list).ok()?);
-        }
-        for words in [&self.words, &self.nodes] {
-            w.len_of(words);
-            for &word in words {
-                w.u32(word);
-            }
-        }
-        Some(())
-    }
-}
-
-fn column<T>(r: &mut Reader<'_>, one: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> {
-    (0..r.count()).map(|_| one(r.u32())).collect()
-}
-
-/// What a collection gave.
-pub struct Given {
-    pub program: Collected,
-    /// How many bodies it made and owned itself.
-    pub made: usize,
-    /// What its scans asked for, for those a later build can ask for again.
-    pub traces: Vec<(InstId, Trace)>,
-}
-
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
-/// number; `None` when the words do not read.
+/// number, and how many bodies collection made and owned itself; `None` when the words do not read.
 #[must_use]
 pub fn read_collected(
     r: &mut Reader<'_>,
     stores: Stores<'_>,
     told: &mut Told,
     held: &[Arc<Body>],
-) -> Option<Given> {
+) -> Option<(Collected, usize)> {
     let Stores { pool, paths, syms } = stores;
     let mut out = Collected {
         file: r.blob().to_vec(),
@@ -272,11 +151,7 @@ pub fn read_collected(
         made: 0,
     };
     let named = w.program(&mut out)?;
-    let Words { t, made, .. } = w;
-    let traces = (0..r.count())
-        .map(|_| Some((InstId::from_raw(r.u32()), Trace::read(r, &t)?)))
-        .collect::<Option<_>>()?;
-    let made: Vec<Arc<Body>> = (0..made)
+    let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| Body::read_told(r, (pool, paths, syms), told).map(Arc::new))
         .collect::<Option<_>>()?;
     for (at, body) in named.supplied {
@@ -285,9 +160,5 @@ pub fn read_collected(
     for (id, body) in named.bodies {
         out.instance_bodies.insert(id, body.body(&made)?);
     }
-    Some(Given {
-        program: out,
-        made: made.len(),
-        traces,
-    })
+    Some((out, made.len()))
 }

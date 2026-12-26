@@ -7,7 +7,7 @@
 ## stack, and a slot once for each of its parameters.
 use pkg.emit.layout.Leaf
 use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts, with_parts}
-use pkg.emit.tables.table_form
+use pkg.emit.tables.Table
 use pkg.mono.naming.{printed_type_name, type_name}
 use pkg.mono.program.{CallTarget, RUNTIME_TYPE}
 use pkg.mono.rows.{declared_row_keys, drivable, has_row_params, slot_methods}
@@ -224,8 +224,8 @@ pub fn table(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64])
     let t = built(cx, trait_, slots, parents)?
     .Ok(cx.table(t))
 
-## The stored form of that table.
-pub fn built(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[List[u8]]:
+## That table, which has no number yet.
+pub fn built(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[Table]:
     let mut slots = slots
     methods := cx.out.slots(cx.env, trait_)
     if methods.len() != slots.len():
@@ -241,7 +241,10 @@ pub fn built(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64])
         for k in 0..methods.len():
             if cx.driven.only.contains(&methods[k]):
                 slots[k] = box(uncalled(cx, methods[k], .None)?)
-    .Ok(table_form(&slots, &parents, &drives))
+    .Ok(Table { slots: symbols(&slots), parents, drives: symbols(&drives) })
+
+fn symbols(helpers: &List[*Helper]) -> List[Sym]:
+    [for h in helpers => .Helper((*(*h)).clone())]
 
 # Whether tables of `trait_` have `method`'s drive slot.
 fn drives_at(cx: &Cx, trait_: u32, method: u32, blocking: bool) -> bool:
@@ -321,9 +324,7 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.emit.codec.{Coded, new_in}
     use pkg.emit.layout.VAL_I32
-    use pkg.emit.tables.Table
     use pkg.hash.xxh3.Hash128
     use pkg.mono.program.{Collected, VTable}
     use pkg.mono.stable.ZERO
@@ -356,10 +357,6 @@ tests:
         key := Hash128 { hi: 0, lo: u64(item) }
         CallTarget { key, item, args: EMPTY_LIST, ret: u32(I32), kind: .Instance }
 
-    fn read_table(cx: &Cx, k: u64) -> Table:
-        let made: Table? = Table::get(&mut new_in(cx.tables[usize(k)].clone(), []))
-        made.unwrap()
-
     it("equal tables are one, and an unequal one has its own number"):
         build := build_over(items())
         let (mut cx, trait_, methods) = with_trait(&build)
@@ -371,7 +368,7 @@ tests:
                 slots.push(box(slot(&mut cx, m, &target(m), &payload).unwrap()))
             numbers.push(table(&mut cx, trait_, slots, []).unwrap())
         assert_equal(numbers, [0, 0, 1])
-        assert_equal(cx.tables.len(), 2)
+        assert_equal(cx.made.tables.len(), 2)
 
     it("a drive slot calls its cold one, whose own place then traps when only drives name it"):
         build := build_over(items())
@@ -382,7 +379,7 @@ tests:
         for m in &methods:
             slots.push(box(slot(&mut cx, *m, &target(*m), &Payload { ty: u32(I32) }).unwrap()))
         k := table(&mut cx, trait_, slots.clone(), []).unwrap()
-        made := read_table(&cx, k)
+        made := &cx.made.tables[usize(k)]
         assert_equal((made.slots.len(), made.drives.len()), (3, 1))
         assert(made.slots[0] == .Helper((*slots[0]).clone()))
         trap := with_parts(.DynTrap([VAL_I32, VAL_I32], [VAL_I32]))
