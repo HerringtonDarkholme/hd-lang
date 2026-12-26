@@ -1,6 +1,6 @@
 ## A collected program: every instance, where each of its calls goes, the
-## dispatch tables and the boundary codecs. A port of the output types of
-## `hd_mono` (`crates/hd_mono/DESIGN.md` §11.3), with the questions about
+## dispatch tables and the boundary codecs
+## (`docs/compiler/back-half.md` §11.3), with the questions about
 ## one call target that need no collection state.
 use std.collections.Set
 use std.ops.FnMut
@@ -33,6 +33,16 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING, VOID}
+
+## What names the body that an instance runs.
+@derive(Eq, Hash, Debug)
+pub enum Runs:
+    ## Its item's own, by the item.
+    Item(def: u32)
+    ## One made here, by its number.
+    Made(id: u32)
+    ## One the driver holds, by its number there.
+    Held(at: u32)
 
 ## How a call is lowered.
 @derive(Eq, Hash, Debug)
@@ -246,6 +256,21 @@ impl Collected:
     ## The compiler-written body of an instance that has none of its own.
     pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> BodyRef?:
         self.supplied.get(&Self::written_at(pool, item, args)).copied()
+
+    ## The body that instance `k` runs, and where it is not its item's own,
+    ## what there is of it here. `.None` for an adapter that forwards its call.
+    pub fn runs(&self, pool: &Pool, k: usize) -> (Runs, BodyRef?)?:
+        t := &self.table
+        let mut own = self.bodies.get(&u32(k)).copied()
+        if own.is_none():
+            if t.sub[k] == .Adapter:
+                return .None
+            own = self.supplied_body(pool, t.item[k], t.args[k])
+        runs := match own:
+            .Some(b) =>
+                if b.held == NONE: Runs.Made(b.id) else: .Held(b.held)
+            .None => .Item(t.item[k])
+        .Some((runs, own))
 
     ## Whether instance `(item, args)` runs a body the compiler writes in
     ## place of its item's.

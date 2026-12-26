@@ -812,7 +812,6 @@ dependencies = [
  "hd_host_abi",
  "hd_iface",
  "hd_intern",
- "hd_mono",
  "hd_opt",
  "hd_project",
  "hd_run",
@@ -885,16 +884,6 @@ name = "hd_intern"
 version = "0.0.15"
 dependencies = [
  "hd_base",
-]
-
-[[package]]
-name = "hd_mono"
-version = "0.0.15"
-dependencies = [
- "hd_base",
- "hd_intern",
- "hd_tir",
- "hd_types",
 ]
 
 [[package]]

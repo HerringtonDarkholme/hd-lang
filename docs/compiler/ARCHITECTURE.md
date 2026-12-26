@@ -17,7 +17,7 @@ interface: names, signatures, impl tables and content hashes, which
 `hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `hd_tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
-initialization-order results. For a program, `hd_mono` collects the
+initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
 `hd_opt` picks by engine target and level. The driver then instantiates
 each instance's body and runs the folds, the inliner and the ownership
@@ -67,8 +67,8 @@ Front half:
 
 Back half:
 
-- `hd_mono`: reachable-instance collection and monomorphization; applies
-  body plans. Layouts are hd's (`selfhost/src/emit/layout.hd`). [DESIGN.md](../../crates/hd_mono/DESIGN.md)
+- `selfhost/src/mono`: reachable-instance collection and monomorphization.
+  [Back half](back-half.md#13-monomorphization-and-merging)
 - `hd_opt`: the pipelines keyed by (engine target, level) with the body
   passes they plan, the inliner and the whole-program analyses.
   [DESIGN.md](../../crates/hd_opt/DESIGN.md)
@@ -133,7 +133,7 @@ Tools and front ends:
 
 ## Invariants
 
-- **TIR is the contract between the halves.** The back half (`hd_mono`,
+- **TIR is the contract between the halves.** The back half (`selfhost/src/mono`,
   `hd_opt`, `hd_wasm`) depends on `hd_tir` and `hd_types`, never on
   `hd_syntax` or `hd_iface`.
 - **Deterministic output.** Diagnostics are reported in a sorted order,

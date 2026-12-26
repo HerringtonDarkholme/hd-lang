@@ -1,6 +1,6 @@
 ## Collection: every instance a program reaches from its root, each call's
 ## target, the dispatch tables and the boundary codecs. See
-## `crates/hd_mono/DESIGN.md` §13. Like rustc's
+## `docs/compiler/back-half.md` §13. Like rustc's
 ## collector it is a worklist over instances; it runs breadth-first in
 ## push order, so the first instance over a limit is the same on every
 ## run.

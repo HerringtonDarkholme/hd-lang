@@ -1,7 +1,7 @@
 //! Collection in the optimizer's stage (#3384): the instances a program
 //! reaches, found in hd (`selfhost/src/mono/collect.hd`). This is the
 //! driver's side: the job, the answers `pkg.mono.asked` reads, and the
-//! program they give (`hd_mono::told`).
+//! program they give (`collected`).
 //!
 //! An answer that names a body gives its number in the job's list with the
 //! body, so the result names it back. An answer may own a body, which runs
@@ -14,9 +14,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -24,6 +23,7 @@ use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
+use super::collected::Collected;
 use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
@@ -37,6 +37,8 @@ use super::{Env, lock};
 #[derive(Default)]
 pub(super) struct Given {
     held: Vec<Arc<Body>>,
+    /// The numbers of those, by where each one is: two answers may give one.
+    at: HashMap<usize, u32>,
     errors: Vec<NotImplemented>,
     places: Vec<Place>,
 }
@@ -44,8 +46,10 @@ pub(super) struct Given {
 impl Given {
     /// The number of `body` in the job's list.
     fn hold(&mut self, body: Arc<Body>) -> u32 {
-        self.held.push(body);
-        u32_of(self.held.len() - 1)
+        *(self.at.entry(Arc::as_ptr(&body).addr())).or_insert_with(|| {
+            self.held.push(body);
+            u32_of(self.held.len() - 1)
+        })
     }
 }
 
@@ -62,7 +66,7 @@ const LANE_COUNT: u8 = 8;
 
 /// Why there is no program to collect, for the user.
 pub(super) enum Stop {
-    /// `instantiation-too-deep` (`crates/hd_mono/DESIGN.md` §13.4), at the
+    /// `instantiation-too-deep` (`docs/compiler/back-half.md` §13.4), at the
     /// call that would exceed the limit: its syntax node, in the source of the
     /// body that holds it; `None` when the request has no instruction (a root,
     /// an adapter).
@@ -207,11 +211,9 @@ impl Env<'_> {
         told: &mut Told,
         given: &Given,
     ) -> Option<StageResult<Result<Collected, Stop>>> {
-        let (pool, paths, syms) = self.tables();
         let status = r.u8();
         if status == DONE {
-            let stores = hd_mono::told::Stores { pool, paths, syms };
-            let (program, made) = hd_mono::told::read_collected(r, stores, told, &given.held)?;
+            let (program, made) = self.read_collected(r, told, &given.held)?;
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;

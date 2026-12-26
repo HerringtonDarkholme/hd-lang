@@ -506,11 +506,11 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   vtable is a static record of the method slots in the trait's declared
   order, then each direct supertrait's vtable address. A closed program
   keeps a slot only for a method some call through a trait value names
-  (`Collected.slots`, crates/hd_mono/DESIGN.md §13.5), for host
+  (`Collected.slots`, docs/compiler/back-half.md §13.5), for host
   providers and handles too; a REPL session keeps every slot. `Inspectable`'s
   `runtime_type` slot answers the type's identity (§15.2's `TypeId`).
 - **Providers** are trait values, passed as `(data, vtable)` pairs in key
-  order (crates/hd_mono/DESIGN.md §13.18).
+  order (docs/compiler/back-half.md §13.18).
 
 ### 23.9 Globals, The Entry Wrapper And The Host
 
@@ -544,7 +544,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   `Match` is one block per arm around its decision tree, whose `ToArm`
   branches out to its arm.
 - **Integer code** follows §13.15 of
-  crates/hd_mono/DESIGN.md: the same checks, the same wrapping in a
+  docs/compiler/back-half.md: the same checks, the same wrapping in a
   release build, the same panic messages.
 
 ### 23.12 Memory Intrinsics And Runtime Tests
@@ -1207,7 +1207,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   the same pointer (the place's root local and the steps to the pointer),
   which a local per pointer sums, and 0 through any other. A difference
   panics `borrow-conflict`. Only a type some loan may hold is tested
-  (`hd_mono::Loans::types`); a place that crosses no `*T` emits nothing, and a
+  (`selfhost/src/mono/loans.hd`); a place that crosses no `*T` emits nothing, and a
   pointer argument is no access. A call's argument takes a loan from its
   evaluation until the call returns: a `Ref` that crosses a `*T`, and a
   `*T` the callee's parameter takes as a `&T` or `&mut T` (its whole
@@ -1282,7 +1282,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   them; collection then decides over the whole program from those columns
   alone (`selfhost/src/mono/loans.hd`) and tells the link which loans are
   kept, which types they hold and which bindings need an address
-  (`hd_mono::Loans`). Emission reads what an access crosses from the body.
+  (`selfhost/src/mono/loans.hd`). Emission reads what an access crosses from the body.
   Each instance's
   accesses through a `*T`, by object type, with its callees', make a
   summary; a call of a function or trait value and a suspension access
@@ -1384,7 +1384,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
 - **Completed at once**. A bang instance whose points
   are all bang calls of instances that complete at once completes at
   once itself (`selfhost/src/mono/whole.hd`, the greatest fixed point over
-  the bang-call edges; `hd_mono::Whole::ready`). A bang call of one is
+  the bang-call edges; `pkg.mono.whole.Whole.ready`). A bang call of one is
   no suspension point: the caller calls its body's fresh path with frame
   0 and drops the 0 it hands back (`Em::await_ready`), so a caller whose
   points are all such calls has no state and no frame either. Its other
@@ -1426,7 +1426,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   body runs over the resulting frame. Function-value calls pass the
   context selected from the callee type's row (`provider.hd`, `pass_to_value`). An
   open row forwards the caller's context with nearer `$.with` providers
-  in front, as crates/hd_mono/DESIGN.md §12.4 describes.
+  in front, as docs/compiler/back-half.md §12.4 describes.
 - **Cancellation.** Each point's cancellation branch cancels the child
   (`rt:cancel_child`), waits while the child unwinds, then runs the
   point's cancel block (`Body::cancel`: its releases, the cleanup suites
@@ -1843,7 +1843,7 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 
 The backend lowers requirement rows with row parameters, function values
 whose row changes and `$.Context` values on the linear backend
-(`selfhost/src/emit/provider.hd`), after crates/hd_mono/DESIGN.md §12.4.
+(`selfhost/src/emit/provider.hd`), after docs/compiler/back-half.md §12.4.
 
 - **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
@@ -1872,7 +1872,7 @@ whose row changes and `$.Context` values on the linear backend
   Copies that would construct contexts or suspend retain their ordinary
   boundaries and context ownership.
 - **Row parameters.** An instance of an item with row parameters is
-  compiled once with each row parameter the open row (`hd_mono::rowless`).
+  compiled once with each row parameter the open row (`selfhost/src/mono/rows.hd`).
   It takes one provider per key its row lists itself, then the context
   of its row parameters' keys. A key no provider in scope covers is read
   from that context. A caller builds the context from the keys of its
@@ -2054,7 +2054,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   walk does not know). A reference to a type nothing writes is followed
   into its referent's contents instead. Which types may be written is a
   whole-program fact: a closed-world release build reads it from
-  collection (`selfhost/src/mono/whole.hd`, `hd_mono::Whole::written`), and every other build treats every reference
+  collection (`selfhost/src/mono/whole.hd`), and every other build treats every reference
   as writable. A path through values alone is acyclic, even
   when it revisits its own type. Construction holds older values; a write
   first copies a shared collection buffer or value cell. That copy keeps

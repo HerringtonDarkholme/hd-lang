@@ -438,7 +438,7 @@ fn runtime_helper_names_are_short_and_readable() -> Result<(), &'static str> {
 
 const BUILT: &str = include_str!("programs/panic_frames/built.hd");
 
-/// A module `hd build` wrote stands alone (`crates/hd_mono/DESIGN.md`
+/// A module `hd build` wrote stands alone (`docs/compiler/back-half.md`
 /// \"Positions\"): run with an empty cache, its panic prints the same
 /// frames `hd run` prints.
 #[test]

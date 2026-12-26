@@ -143,7 +143,7 @@ pub fn init_key(toolchain: Hash128, unit: string, modules: &List[Named]) -> Hash
     k.finish()
 
 ## The linked program of the module `entry`, of `profile` `checked` or
-## `release` (`crates/hd_mono/DESIGN.md` §11.3).
+## `release` (`docs/compiler/back-half.md` §11.3).
 pub fn prog_key(
     toolchain: Hash128,
     pipeline: Hash128,

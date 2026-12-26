@@ -1,5 +1,5 @@
-## Instance keys: a port of the key half of `hd_mono::layout`
-## (`crates/hd_mono/DESIGN.md` §13.3).
+## Instance keys
+## (`docs/compiler/back-half.md` §13.3).
 ##
 ## `canon(T)` is a structural encoding over stable paths, as a Merkle
 ## digest: each part of a compound type enters as its own digest. Equal

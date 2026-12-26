@@ -420,7 +420,7 @@ payload out and drop only the rest.
 
 `while` is a `Loop` whose body is `If c then body else Break`. The
 checker expands a counted `for` into ordinary control flow
-(crates/hd_mono/DESIGN.md §12.5): a range keeps a cursor, end and
+(docs/compiler/back-half.md §12.5): a range keeps a cursor, end and
 inclusive flag; a list or map loop reads indexed elements or live
 entries, holding its source value (`flow.for.consume`); anything else
 calls `into_iter` and `next` and matches the optional item.
@@ -1011,7 +1011,7 @@ the callee's, so both sides must agree on types where a call lets them
 differ. A call of a function returning `impl Trait`
 has the opaque result type, while the copy, substituted by the call's
 type arguments, has the hidden one; so once a copy goes in, the caller
-opens its own opaque results too (`hd_mono::reveal`), as an instance
+opens its own opaque results too (`pkg.tir.opaque.reveal`), as an instance
 would. A `mut self` parameter of a type with no changeable copy of its
 own (a primitive, an enum, a collection) is a writable `T` in the callee, where
 the call passes a `T`; the copy's local takes the argument's type. A

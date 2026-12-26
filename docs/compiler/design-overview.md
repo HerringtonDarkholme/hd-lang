@@ -139,7 +139,7 @@ The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
 in its `Cargo.toml`. Small crates in a strict layer order mean most
 compiler edits rebuild one crate. `hd_base` and `hd_sched` are leaf
-crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
+crates, and the back half (`hd_opt`, `hd_wasm`) depends on
 `hd_tir` and `hd_types`, never on the front half.
 
 ### 2.2 Rules
