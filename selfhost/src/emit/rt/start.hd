@@ -608,7 +608,7 @@ tests:
             (.Inputs([Input { number: 4, key: key(50), before: [], after: [] }]), 1),
         ]
         for (entry, roots) in &entries:
-            assert_equal(asked(entry.clone()).roots(), *roots)
+            assert_equal(asked(entry.clone()).roots(), roots)
             bytes := bytes_of(&asked(entry.clone()))
             let read_back: Asked? = Asked::get(&mut new_in(bytes.clone(), []))
             assert_equal(bytes_of(&read_back.unwrap()), bytes.clone())

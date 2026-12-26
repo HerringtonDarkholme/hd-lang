@@ -72,9 +72,9 @@ fn is_part(p: &Proj) -> bool:
         .Variant(_) => true
         .Deref => false
 
-# The local whose reference value `i` passes on: a read of all of it, or a
-# reference to a part of its referent.
-fn forwarded_local(b: &Body, i: usize) -> u32?:
+## The local whose reference value `i` passes on: a read of all of it, or a
+## reference to a part of its referent.
+pub fn forwarded_local(b: &Body, i: usize) -> u32?:
     if b.tags[i] == READ:
         return whole_read(b, i)
     if b.tags[i] != REF:
