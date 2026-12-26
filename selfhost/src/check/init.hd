@@ -367,6 +367,9 @@ fn shown_statement(m: &Module, stmts: &List[usize]) -> usize:
 ## inputs that follow.
 pub fn shown_value(ck: &mut Ck, e: usize) -> Result[u32, Declined]:
     at := ck.place_of(e, .None)?
+    # The expression is the whole input, so nothing after it decides a literal,
+    # and whether the place copies rests on its type.
+    close_literals(ck, 0)
     held := match at:
         .Place(p) =>
             t := ck.infer.resolve(&mut ck.names.pool, p.ty)
