@@ -4,26 +4,26 @@
 ## writes [`Events`]; [`build`] turns them into the tree in one pass with
 ## an explicit stack, never recursing on the input's depth.
 use pkg.syntax.lexer.NONE
-use pkg.syntax.kind.ERROR_NODE
 
 ## An event's tag, its low 3 bits: a node start the parser has not completed
-## yet, of an error node until it does.
+## yet. Bits 16 to 31 are a start's kind, and the rest the number of tokens
+## before the event, but for [`WRAPPED`].
 pub let START_PENDING: u64 = 0
-## A completed node start: its kind from bit 16, and from bit 32 its distance
-## to the start of the node that `Parser.precede` wrapped around it, 0 for
-## none.
+## A completed node start.
 pub let START: u64 = 1
-## A token: its index from bit 32.
-pub let TOKEN_EVENT: u64 = 2
+## A completed start of a node that `Parser.precede` wrapped in another: from
+## bit 32 its distance to the start of that one, which has its tokens' place.
+pub let WRAPPED: u64 = 2
 ## A node's end.
 pub let FINISH: u64 = 3
-## An event [`build`] already used, or a start that was forwarded.
+## A start that [`build`] already used.
 pub let TOMBSTONE: u64 = 4
 
 let TAG: u64 = 7
 
-## The parser's events, as `hd_syntax::green::Event`, one word each, since
-## the parser writes several for each token.
+## The parser's events, one word each. The parser takes every token in order,
+## so a token needs no event: the counts at a node's start and end give its
+## tokens.
 pub struct Events:
     pub words: List[u64] = []
 
@@ -32,34 +32,30 @@ impl Events:
     pub fn len(&self) -> usize:
         self.words.len()
 
-    ## The tag of event `index`.
-    pub fn tag(&self, index: usize) -> u64:
-        self.words[index] & TAG
+    ## The kind of the completed node that the event `index` starts, if it does.
+    pub fn started(&self, index: usize) -> u16?:
+        word := self.words[index]
+        tag := word & TAG
+        if tag == START || tag == WRAPPED: .Some(kind_of(word)) else: .None
 
-    ## The kind of the node that the event `index`, a completed start, starts.
-    pub fn kind(&self, index: usize) -> u16:
-        kind_of(self.words[index])
-
-    ## Appends a node start that is not complete.
-    pub fn start(&mut self) -> void:
-        self.words.push(START_PENDING | u64(ERROR_NODE) << 16)
+    ## Appends a node start that is not complete, after `tokens` tokens.
+    pub fn start(&mut self, tokens: usize) -> void:
+        self.words.push(START_PENDING | u64(tokens) << 32)
 
     ## Completes the start `index`, of a node of `kind`.
     pub fn complete(&mut self, index: usize, kind: u16) -> void:
-        self.words[index] = START | u64(kind) << 16
+        self.words[index] |= START | u64(kind) << 16
 
-    ## Wraps the node that `index` starts in the one that `parent`, a later
-    ## event, starts.
-    pub fn forward(&mut self, index: usize, parent: usize) -> void:
-        self.words[index] = self.words[index] & 0xFFFF_FFFF | u64(parent - index) << 32
+    ## Wraps the completed node that `index` starts in the one that `parent`, a
+    ## later start, starts: its tokens begin where the wrapped node's do.
+    pub fn wrap(&mut self, index: usize, parent: usize) -> void:
+        word := self.words[index]
+        self.words[parent] = START_PENDING | word >> 32 << 32
+        self.words[index] = WRAPPED | u64(kind_of(word)) << 16 | u64(parent - index) << 32
 
-    ## Appends token `index`.
-    pub fn token(&mut self, index: usize) -> void:
-        self.words.push(TOKEN_EVENT | u64(index) << 32)
-
-    ## Appends a node's end.
-    pub fn finish(&mut self) -> void:
-        self.words.push(FINISH)
+    ## Appends a node's end, after `tokens` tokens.
+    pub fn finish(&mut self, tokens: usize) -> void:
+        self.words.push(FINISH | u64(tokens) << 32)
 
     ## Drops the last event.
     pub fn pop(&mut self) -> void:
@@ -89,6 +85,14 @@ pub struct Direct:
     end: usize
 
 impl GreenTree:
+    # Adds a node whose tokens begin at `first`, and gives its index.
+    fn open(&mut self, kind: u16, first: u32) -> usize:
+        self.kind.push(kind)
+        self.first_token.push(first)
+        self.last_token.push(NONE)
+        self.subtree_len.push(0)
+        self.kind.len() - 1
+
     ## The number of nodes.
     pub fn len(&self) -> usize:
         self.kind.len()
@@ -150,88 +154,77 @@ impl GreenTree:
             out.push(t)
         out
 
-## Builds the tree from `events`, as `hd_syntax::green::build`. A start
-## that `precede` wrapped forwards to its new parent's start, and the
-## chain of parents opens outermost first. Each event is read once, a
-## forwarded start once more; the open nodes are an explicit stack.
+## Builds the tree from `events`. A start that `precede` wrapped leads to its
+## new parent's start, and the chain of parents opens outermost first. Each
+## event is read once, a parent's start once more; the open nodes are an
+## explicit stack.
 pub fn build(events: &mut Events) -> GreenTree:
-    let mut tree = GreenTree {}
-    # The open nodes, the innermost last. Its tokens so far are `first` and
-    # `last`, and those of the others are in the tree.
+    # A node has two events.
+    most := events.words.len() / 2
+    let mut tree = GreenTree {
+        kind: List::with_capacity(most),
+        first_token: List::with_capacity(most),
+        last_token: List::with_capacity(most),
+        subtree_len: List::with_capacity(most),
+    }
+    # The open nodes, the innermost last. The first token of one is where it
+    # starts, whether or not it has any.
     let mut stack: List[usize] = []
-    let first = NONE
-    let last = NONE
-    let mut parents: List[u16] = []
+    let mut wrapped: List[u16] = []
     for index in 0..events.words.len():
-        word := events.words[index]
+        let mut word = events.words[index]
         tag := word & TAG
-        if tag == TOKEN_EVENT:
-            last = u32(word >> 32)
-            first = if first == NONE: last else: first
-        else if tag == START:
-            if stack.len() > 0:
-                outer := stack[stack.len() - 1]
-                tree.first_token[outer] = first
-                tree.last_token[outer] = last
-            parents.push(kind_of(word))
-            let at = index
-            let forward = word >> 32
-            while forward != 0:
-                at += usize(forward)
-                next := events.words[at]
-                if next & TAG != START && next & TAG != START_PENDING:
-                    break
-                events.words[at] = TOMBSTONE
-                parents.push(kind_of(next))
-                forward = next >> 32
-            let k = parents.len()
-            while k > 0:
-                k -= 1
-                stack.push(tree.kind.len())
-                tree.kind.push(parents[k])
-                tree.first_token.push(NONE)
-                tree.last_token.push(NONE)
-                tree.subtree_len.push(0)
-            parents.clear()
-            first = NONE
-            last = NONE
-        else if tag == FINISH:
+        if tag == FINISH:
             let .Some(node) = stack.pop() else:
                 continue
-            tree.first_token[node] = first
-            tree.last_token[node] = last
+            end := u32(word >> 32)
+            if tree.first_token[node] == end:
+                tree.first_token[node] = NONE
+            else:
+                tree.last_token[node] = end - 1
             tree.subtree_len[node] = u32(tree.kind.len() - node)
-            if stack.len() > 0:
-                outer := stack[stack.len() - 1]
-                if tree.first_token[outer] != NONE:
-                    first = tree.first_token[outer]
-                if last == NONE:
-                    last = tree.last_token[outer]
+            continue
+        if tag != START && tag != WRAPPED:
+            continue
+        let at = index
+        while word & TAG == WRAPPED:
+            wrapped.push(kind_of(word))
+            at += usize(word >> 32)
+            word = events.words[at]
+            events.words[at] = TOMBSTONE
+        first := u32(word >> 32)
+        stack.push(tree.open(kind_of(word), first))
+        while !wrapped.is_empty():
+            for kind in wrapped.pop():
+                stack.push(tree.open(kind, first))
     tree
 
 tests:
-    use pkg.syntax.kind.{BLOCK, ROOT}
+    use pkg.syntax.kind.{BLOCK, ERROR_NODE, ROOT}
 
     it("builds a preceded node around the one it wraps"):
         let mut events = Events {}
-        events.start()
-        events.start()
-        events.token(0)
-        events.finish()
+        # A root, whose first child holds token 0.
+        events.start(0)
+        events.start(0)
+        events.finish(1)
         events.complete(1, ERROR_NODE)
-        # `precede`: a new start that the first child's start forwards to.
-        events.start()
-        events.forward(1, 4)
-        events.token(1)
-        events.finish()
-        events.complete(4, BLOCK)
-        events.finish()
+        # `precede`: a new start that wraps the first child.
+        events.start(1)
+        events.wrap(1, 3)
+        events.finish(2)
+        events.complete(3, BLOCK)
+        # A node of no tokens.
+        events.start(2)
+        events.finish(2)
+        events.complete(5, ERROR_NODE)
+        events.finish(2)
         events.complete(0, ROOT)
         tree := build(&mut events)
-        assert_equal(tree.children(0), [1])
+        assert_equal(tree.children(0), [1, 3])
         assert_equal(tree.direct_tokens(1), [1u32])
         assert_equal(tree.direct_tokens(0), [])
-        assert_equal(tree.kind, [ROOT, BLOCK, ERROR_NODE])
-        assert_equal(tree.subtree_len, [3u32, 2, 1])
-        assert_equal(tree.first_token, [0u32, 0, 0])
-        assert_equal(tree.last_token, [1u32, 1, 0])
+        assert_equal(tree.kind, [ROOT, BLOCK, ERROR_NODE, ERROR_NODE])
+        assert_equal(tree.subtree_len, [4u32, 2, 1, 1])
+        assert_equal(tree.first_token, [0u32, 0, 0, NONE])
+        assert_equal(tree.last_token, [1u32, 1, 0, NONE])

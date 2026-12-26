@@ -7,6 +7,7 @@
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
 
 mod manifest;
+mod overlay;
 pub mod std_bundle;
 
 use hd_base::SliceSort as _;
@@ -20,6 +21,7 @@ pub use manifest::{
     CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
     HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
 };
+pub use overlay::Overlay;
 
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]

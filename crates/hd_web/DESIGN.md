@@ -134,10 +134,12 @@ While a compile runs, the page answers the front stage through three more:
 **Hover** (goal 8) takes the playground's files, the hovered file as the
 entry, then its 0-based line and UTF-16 character, and answers
 `{"hover":M}`: `hd lsp`'s hover Markdown, or `null` at no name
-(`src/lsp.rs`, `crates/hd_lsp/DESIGN.md` §3). **Completion** (goal 9)
-takes the same fields and answers `{"completion":[{"label","kind","detail"}]}`,
-sorted by label. **Resolve** (goal 10) takes an item's label and the
-seven numbers of its key, and answers its documentation. **Parse**
+(`src/lsp.rs`,
+[language-server.md](../../docs/compiler/language-server.md#4-the-playground)).
+**Completion** (goal 9) takes the same fields and answers
+`{"completion":[{"label","kind","detail","key"}]}`, sorted by label.
+**Resolve** (goal 10) takes the two numbers of an item's key, and answers its
+documentation. **Parse**
 (goal 11) takes one file and answers the parser's diagnostics as a
 compile does, without std or a check: the website asks it of every
 fenced block, to know which are hd.
@@ -293,8 +295,9 @@ interface while it runs. The page writes the question into the buffer that
 `hd_ask_input` gives, `hd_ask` answers it inside the call of `run_job`, and
 `hd_ask_output` is the answer's address. An answer never asks another.
 
-**Hover.** A job that begins `doc ` gives the documentation's entries of a
-file, as the `doc` stage gives `hd lsp`.
+**The editor.** A job that begins `lsp ` is the editor's
+(`selfhost/src/lsp/page.hd`): the place of a hover or a completion in the text
+to analyze, or what to show of the run's answer.
 
 The module is held packed: `scripts/pack-stage.ts` drops the sections that
 say where its code came from, which no page reads, and stores the rest in a

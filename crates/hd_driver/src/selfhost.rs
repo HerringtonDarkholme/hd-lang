@@ -555,6 +555,20 @@ impl Held<'_> {
         })
     }
 
+    /// The answer to an editor's question `job` (`selfhost/src/ide/answer.hd`).
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn editor(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("editor", Stage::Body, job, serve, |r| {
+            Some(r.rest().to_vec())
+        })
+    }
+
     /// The answer to the job `ask` about `parts`, which `read` reads.
     fn ask<T>(
         &mut self,
@@ -709,12 +723,9 @@ const NOTHING: &str = "it gave nothing";
 fn install_syntax() {
     hd_syntax::install_parser(parse);
     // `hd` installed its own before this one, which the page keeps.
-    hd_syntax::install_lexer(hd_syntax::Lexer {
-        lex: |text| {
-            let syntax = alone(text);
-            syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
-        },
-        highlight: |_| Err("this compiler has no highlighter".to_owned()),
+    hd_syntax::install_lexer(|text| {
+        let syntax = alone(text);
+        syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
     });
 }
 

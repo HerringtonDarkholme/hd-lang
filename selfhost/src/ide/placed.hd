@@ -1,0 +1,80 @@
+## Where the modules of the run declare what other modules name: the anchors of
+## each unit's items, as its interface has them (`pkg.resolve.anchor`), which
+## the driver keeps apart from the interface that a check reads.
+##
+## Cost: one read of a unit's anchors, when a declaration of it is first asked
+## for.
+use pkg.resolve.anchor.{Anchor, AnchorRow}
+use pkg.resolve.names.{ITEM, Names, VARIANT}
+use pkg.resolve.world.Questions
+use pkg.types.intern.{IMPL, MEMBER, NONE}
+use pkg.types.wire.{read_tables, reader}
+
+struct Placed:
+    modules: List[string] = []
+    # Each item's module, by its place in `modules`, and its header.
+    rows: Map[u32, (usize, Anchor)] = {}
+
+pub struct Places:
+    names: *mut Names
+    live: *mut dyn Questions
+    units: Map[string, *Placed] = {}
+
+pub fn unit_places(names: *mut Names, live: *mut dyn Questions) -> Places:
+    Places { names, live }
+
+impl Places:
+    ## The module that declares `def`, or the type that `def` is a member of,
+    ## with that item and its header. `.None` for what has no source.
+    pub fn of(&mut self, def: u32) -> (string, u32, Anchor)?:
+        unit := self.live.place(self.names.module_of(def)).unit?
+        placed := self.unit(unit)
+        paths := &self.names.paths
+        let at = def
+        while at != NONE:
+            match placed.rows.get(&at):
+                .Some((k, anchor)) => return .Some((placed.modules[k], at, anchor.clone()))
+                .None => pass
+            kind := paths.kind(at)
+            if kind != MEMBER && kind != VARIANT:
+                return .None
+            at = paths.parent(at)
+        .None
+
+    ## The headers of the module `module`.
+    pub fn rows(&mut self, module: string) -> List[AnchorRow]:
+        let .Some(unit) = self.live.place(module).unit else:
+            return []
+        placed := self.unit(unit)
+        let mut out: List[AnchorRow] = []
+        for (def, (k, at)) in &placed.rows:
+            if placed.modules[k] == module:
+                out.push(AnchorRow { def: *def, slot: 0, at: at.clone() })
+        out
+
+    fn unit(&mut self, unit: string) -> *Placed:
+        match self.units.get(&unit):
+            .Some(p) => return *p
+            .None => pass
+        placed := box(read_placed(self.live.give("anchors", unit), self.names))
+        self.units[unit] = placed
+        placed
+
+# The bytes are the driver's own: only a bug makes them malformed.
+fn read_placed(bytes: List[u8], names: *mut Names) -> Placed:
+    let mut placed = Placed {}
+    if bytes.is_empty():
+        return placed
+    let mut r = reader(bytes)
+    let .Some(tables) = read_tables(&mut r, &mut names.pool, &mut names.paths, &[]) else:
+        panic("the anchors of a unit are malformed")
+    placed.modules = [for _ in 0..r.count() => r.str()]
+    for _ in 0..r.count():
+        def := tables.def(r.u32())
+        k := usize(r.u32())
+        at := Anchor { decl: r.u32(), member: r.u32(), tok: r.u32(), count: r.u32() }
+        for d in def:
+            placed.rows[d] = (k, at)
+    if !r.ok() || !r.at_end():
+        panic("the anchors of a unit are malformed")
+    placed

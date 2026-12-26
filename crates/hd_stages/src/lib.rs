@@ -52,6 +52,9 @@ pub enum Program {
     Diag,
     /// The documentation, an instance per command. No stage of a build.
     Doc,
+    /// The language server and the REPL's rules, an instance per session. No
+    /// stage of a build.
+    Lsp,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
@@ -78,6 +81,7 @@ impl Program {
             Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Doc => "doc",
+            Program::Lsp => "lsp",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
@@ -99,6 +103,7 @@ impl Program {
             Program::Lint => Some(LINT),
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
+            Program::Lsp => Some(LSP),
             Program::HostAbi => Some(HOST_ABI),
             Program::AbiModel | Program::TirView => None,
         }

@@ -776,19 +776,9 @@ pub struct Output {
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
     pub scopes: Vec<(String, Vec<(String, hd_iface::Named)>)>,
-    /// With [`Packages::query`], what the name there refers to.
-    pub reference: Option<ide::Reference>,
-    /// With a completion [`Packages::query`], the names that may be
-    /// written there.
-    pub completion: Option<Vec<ide::Candidate>>,
-    /// With a uses [`Packages::query`], every place the root package's
-    /// checked modules name what the name there refers to, its
-    /// declaration among them, each as an output file index and a byte
-    /// span, in file and offset order.
-    pub name_uses: Option<Vec<(usize, u32, u32)>>,
-    /// With an annotate [`Packages::query`], what each identifier of the
-    /// queried modules refers to ([`ide::Ask::Annotate`]).
-    pub annotations: Option<Vec<ide::Annotated>>,
+    /// With a [`Packages::query`], the front stage's answer to it, as
+    /// `selfhost/src/ide/wire.hd` reads it.
+    pub editor: Option<Vec<u8>>,
     /// Readable TIR of the bodies a `Host::render_tir` named, by item path.
     pub tir_text: std::collections::BTreeMap<String, String>,
     /// The bodies a `Host::render_tir` named that collection read, after
@@ -2070,11 +2060,9 @@ struct Run<'a> {
     check_output: CheckOutput,
     /// [`Packages::query`].
     query: Option<ide::Query>,
-    /// Only a references query allocates per-module resolution records.
-    written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
-    /// For a query of what names refer to, per module: what the check of
-    /// a queried one told of the names in it.
-    told: Vec<OnceLock<ide::Told>>,
+    /// Per module, for a run with a query: what its check gave an editor
+    /// ([`Run::asked_of`]), which only the front stage reads.
+    told: Vec<OnceLock<Vec<u8>>>,
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
@@ -2147,10 +2135,6 @@ struct RunCaches {
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
-    /// For a completion query, the members of the probed receiver's type
-    /// and the queried module's bindings, from its fresh check.
-    probed: OnceLock<Vec<crate::check::comparison::Member>>,
-    bindings: OnceLock<Vec<crate::check::comparison::Binding>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2721,19 +2705,6 @@ impl Session {
         Session {
             linked: Some(hd_wasm::Session::default()),
             ..Session::default()
-        }
-    }
-
-    /// The session's entries without its linking ABI: what a build that
-    /// checks the next input and links nothing reads, such as the REPL's
-    /// completion ([`Packages::query`]).
-    #[must_use]
-    pub fn unlinked(&self) -> Session {
-        Session {
-            inputs: self.inputs.clone(),
-            names: self.names.clone(),
-            impls: self.impls.clone(),
-            linked: None,
         }
     }
 
@@ -3685,18 +3656,9 @@ fn run_setup<'r>(
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
-        told: if matches!(
-            &packages.query,
-            Some(q) if matches!(q.ask, ide::Ask::Refers | ide::Ask::Annotate | ide::Ask::Uses)
-        ) {
-            (0..n).map(|_| OnceLock::new()).collect()
-        } else {
-            Vec::new()
-        },
-        written: if matches!(&packages.query, Some(q) if q.ask == ide::Ask::Uses) {
-            (0..n).map(|_| OnceLock::new()).collect()
-        } else {
-            Vec::new()
+        told: match &packages.query {
+            Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
+            None => Vec::new(),
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         constants: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3828,6 +3790,7 @@ fn run_output(
     counters.iface_records -= records;
     counters.iface_other_records -= other;
     counters.sort();
+    let editor = run.editor();
     let report = std::mem::take(&mut *lock(&run.report));
     let mut diags = std::mem::take(&mut *lock(&run.diags));
     // Tasks report independently: one item's header check and body each
@@ -4035,10 +3998,7 @@ fn run_output(
             Vec::new()
         },
         scopes,
-        reference: run.reference(),
-        completion: run.completion(),
-        name_uses: run.uses(),
-        annotations: run.annotations(),
+        editor,
         tir_text: std::mem::take(&mut *lock(&run.tir_text)),
         own_text: std::mem::take(&mut *lock(&run.own_text)),
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
@@ -4190,10 +4150,7 @@ fn stored_output(
         resolve_traces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
-        reference: None,
-        completion: None,
-        name_uses: None,
-        annotations: None,
+        editor: None,
         tir_text: std::collections::BTreeMap::new(),
         own_text: std::collections::BTreeMap::new(),
         fixture_notes: Vec::new(),
@@ -5995,6 +5952,9 @@ impl Run<'_> {
                 None
             }
         };
+        if let Some(answer) = self.editor_answer(question, key) {
+            return answer;
+        }
         let answer = match question {
             // The bundle named the module's file by its key, so the text
             // is not hashed again to find it.
@@ -8039,8 +7999,7 @@ impl Run<'_> {
         let row = self
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
-            .flatten()
-            .filter(|_| !self.queried(mi));
+            .flatten();
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -8059,36 +8018,27 @@ impl Run<'_> {
             None
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
-        // Uses is independent of the check entry. Parse errors can
-        // depend on trivia that the check key omits, so never cache them.
-        if parses
-            && self.records_uses(mi)
+        // The map of a module's names is independent of the check entry.
+        // Parse errors can depend on trivia that the check key omits, so
+        // never cache them.
+        let maps = parses && self.asked_of(mi) == Some(unit_stage::Notes::Names);
+        if maps
             && let Some(parts) = self.lookup(EntryKind::Uses, key)
-            && let [bytes] = &parts[..]
-            && let Some(index) = self.read_uses(mi, bytes)
+            && let [map] = &parts[..]
         {
-            let _ = self.written[mi].set(index);
+            let _ = self.told[mi].set(map.to_vec());
         }
-        let index_uses = self.records_uses(mi);
-        let fresh_facts = self.probing(mi) || self.annotates(mi) || index_uses;
-        let (cached, _owed) =
-            if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
-                (None, None)
-            } else if let Some(sections) = row {
-                (Some((sections, CheckInput::Row)), None)
-            } else {
-                match self.lookup_owed(EntryKind::Check, key) {
-                    // An entry with errors holds no bodies, which a hover or
-                    // references query reads: checked again.
-                    Ok(sections)
-                        if self.rechecks_queried(mi) && self.entry_has_errors(mi, &sections) =>
-                    {
-                        (None, None)
-                    }
-                    Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
-                    Err(owed) => (None, Some(owed)),
-                }
-            };
+        let asked = self.asked_of(mi).is_some();
+        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) || asked {
+            (None, None)
+        } else if let Some(sections) = row {
+            (Some((sections, CheckInput::Row)), None)
+        } else {
+            match self.lookup_owed(EntryKind::Check, key) {
+                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                Err(owed) => (None, Some(owed)),
+            }
+        };
         if let Some((sections, entry)) = cached {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
@@ -8123,11 +8073,11 @@ impl Run<'_> {
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
         self.body(mi, &lowered);
-        if index_uses
-            && parses
-            && let Some(index) = self.written[mi].get()
+        if maps
+            && asked
+            && let Some(map) = self.told[mi].get()
         {
-            self.put(EntryKind::Uses, key, &[&self.write_uses(mi, index)]);
+            self.put(EntryKind::Uses, key, &[map]);
         }
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
@@ -8420,11 +8370,8 @@ impl Run<'_> {
     /// The facts of module `m` that its check stage notes.
     fn stage_notes(&self, m: usize) -> unit_stage::Notes {
         use unit_stage::Notes;
-        if self.probing(m) {
-            let receiver = self.probe_node(m);
-            Notes::Completion { receiver }
-        } else if self.records_uses(m) || self.rechecks_queried(m) {
-            Notes::Names
+        if let Some(asked) = self.asked_of(m) {
+            asked
         } else if self.collect_checked_facts(m) {
             Notes::Lints
         } else {
@@ -8673,35 +8620,7 @@ impl Run<'_> {
         } else {
             CheckInput::Full
         };
-        // A hover or references run reads the queried module's bodies,
-        // which an entry with errors leaves out: this run's copy holds
-        // them, poison and all, while the stored entry stays as it is.
-        if diags.has_errors() && self.rechecks_queried(m) {
-            let all = self.write_bodies(bodies, &cfg_bodies, None);
-            sections[3] = &all.bytes;
-            self.read_check(m, &sections, CheckInput::Full);
-            return;
-        }
         self.read_check(m, &sections, input);
-    }
-
-    /// Whether the diagnostics of module `m`'s `check` entry `sections`
-    /// hold an error. Cost: one decode of that section.
-    fn entry_has_errors(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> bool {
-        let Some(d) = sections.first() else {
-            return false;
-        };
-        let lines = self.lines(m);
-        diag_rows::read_rows(
-            &mut Reader::new(d.as_ref()),
-            &lines,
-            FileId::from_raw(u32_of(m)),
-            Code::from_name,
-            |r, _| {
-                let _ = read_labels(r);
-            },
-        )
-        .is_none_or(|buf| buf.has_errors())
     }
 
     /// The TIR section of a `check` entry: each of `bodies` under its
@@ -8884,7 +8803,6 @@ impl Run<'_> {
                 let row = self.record_row(m, key, sections);
                 !row || matches!(input, CheckInput::Fetched(_))
                     || self.check_output == CheckOutput::DiagnosticsAndPositions
-                    || self.queried(m)
             }
         };
         let _ = self.check[m].set(Some(CheckOut {

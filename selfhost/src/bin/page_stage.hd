@@ -10,12 +10,13 @@
 # to make, so the stage suspends for it: the compiler finishes the call and
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
-use pkg.doc.entry.answer_entry
 use pkg.doc.fields.{Answer, Fields}
 use pkg.emit.emitter
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
 use pkg.link.answer
+use pkg.lsp.ask.new_asker
+use pkg.lsp.page.answer_page
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
@@ -41,8 +42,8 @@ pub fn main!() -> void $ Compiler + Page:
         .Some(kind) => panic("the page asks for stage $kind")
         .None => pass
 
-# It also does the documentation's jobs of the editor's hover: `doc `, then
-# the job (`pkg.doc.fields`), whose answer is column 1.
+# It also does the editor's jobs: `lsp `, then the job (`pkg.lsp.page`), whose
+# answer is column 1.
 fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     let mut front = new_front(compiler)
     front.driver.chain_limit = PAGE_CHAIN_LINKS
@@ -50,16 +51,16 @@ fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         job := $.use(Page).next!()
         if job.is_empty():
             return
-        if job.len() > 4 && job.slice(0, 4) == "doc ".to_utf8():
-            compiler.bytes(1, &documented(job.slice(4, job.len())))
+        if job.len() > 4 && job.slice(0, 4) == "lsp ".to_utf8():
+            compiler.bytes(1, &edited(compiler, job.slice(4, job.len())))
         else:
             front.run(job)
 
-fn documented(job: List[u8]) -> List[u8]:
+fn edited(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
     let mut fields = Fields.new(job)
     let mut out = Answer {}
     kind := fields.text()
-    if !answer_entry(kind, &mut fields, &mut out):
+    if !answer_page(kind, &mut fields, box(new_asker(compiler)), &mut out):
         panic("the job asks for `$kind`")
     out.bytes
 

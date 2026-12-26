@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_syntax::columns::Syntax;
-use hd_syntax::{Lexed, Lexer, Parse};
+use hd_syntax::{Lexed, Parse};
 
 use crate::examples::{self, DocTest, Documentation, IncludeError, Source, Wants};
 use crate::host_abi::{HostAbi, answer, block, number};
@@ -187,21 +187,22 @@ fn length(rest: &mut &[u8]) -> usize {
     }
 }
 
-/// The documentation stage's answer to `job`, from an instance of its own.
+/// The editor's stage's answer to `job`, from an instance of its own, with
+/// `serve` for what it asks.
 ///
 /// # Errors
 /// The build holds no such stage, or it failed.
-pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
+pub fn editor(
+    job: Vec<u8>,
+    serve: &mut (dyn FnMut(&[u8]) -> Vec<u8> + '_),
+) -> Result<Vec<u8>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
     let stages = STAGE
-        .get_or_init(|| runner(Program::Doc, crate::DOC))
+        .get_or_init(|| runner(Program::Lsp, crate::LSP))
         .as_ref()
         .map_err(Clone::clone)?;
     let none = Given::Unit(Box::default());
-    match stages
-        .tool(Program::Doc)?
-        .run(job, none, &mut |_| Vec::new())?
-    {
+    match stages.tool(Program::Lsp)?.run(job, none, serve)? {
         Given::Unit(columns) => columns[0]
             .clone()
             .ok_or("the stage gave no answer".to_owned()),
@@ -225,13 +226,10 @@ fn written(program: Program, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> 
 
 static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
 
-/// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
-/// a test whose subject calls them.
+/// Gives `hd_syntax::parse` and `lex` the embedded stages, in a test whose
+/// subject calls them.
 pub fn install_parser() {
-    hd_syntax::install_lexer(Lexer {
-        lex: |text| TEXTS.lex(text),
-        highlight: |line| TEXTS.highlight(line),
-    });
+    hd_syntax::install_lexer(|text| TEXTS.lex(text));
     hd_syntax::install_parser(|text| {
         let syntax = texts().syntax(text)?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;

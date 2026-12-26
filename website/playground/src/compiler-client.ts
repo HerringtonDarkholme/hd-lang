@@ -275,7 +275,7 @@ export class CompilerClient {
     if (!item.key) {
       return null;
     }
-    const got = await this.ask({ kind: "resolve", id: 0, label: item.label, key: item.key });
+    const got = await this.ask({ kind: "resolve", id: 0, key: item.key });
     return got?.kind === "resolve" ? got.markdown : null;
   }
 
