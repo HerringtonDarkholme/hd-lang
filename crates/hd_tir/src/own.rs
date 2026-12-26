@@ -9,7 +9,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, NONE, Tag, u32_of};
+use crate::ir::{Body, NONE, u32_of};
 
 pub mod full_copy;
 
@@ -19,7 +19,7 @@ pub mod pointer;
 pub mod promote;
 mod reason;
 pub(crate) mod splice;
-pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
+pub use splice::{BatchInsert, insert_batch};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
@@ -204,7 +204,8 @@ impl Writes {
     }
 }
 
-pub use crate::ir::{Loc, Operand, Role, operands};
+pub use crate::ir::Loc;
+pub use crate::ir::{Operand, Role, operands};
 
 /// The uses of each value in compressed rows, into reused buffers: value
 /// `v`'s are `rows[at[v]..at[v + 1]]`, in instruction order, each its user
@@ -242,33 +243,6 @@ pub(crate) fn use_rows<T: Copy>(
         }
     }
     at.truncate(n + 1);
-}
-
-/// The block owners whose value takes their block's tail: the arms of an
-/// `If`, a `Match` and a switch (a switch outside a decision tree has a
-/// value, as a generated body's do), a cleanup scope's and a `With`'s
-/// body, a `RefDyn`'s address form, the right block of `And` and `Or`,
-/// and a `Guard`'s condition. A loop's body, a match's decision block, a
-/// `Guard`'s arms and a cleanup scope's suites end in no value anyone
-/// reads.
-pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
-    let Some(&tag) = b.tags.get(owner as usize) else {
-        return false;
-    };
-    let [a, w] = b.data[owner as usize];
-    match tag {
-        Tag::If
-        | Tag::With
-        | Tag::RefDyn
-        | Tag::And
-        | Tag::Or
-        | Tag::SwitchTag
-        | Tag::SwitchInt => true,
-        Tag::Match => b.record(w).first() != Some(&blk),
-        Tag::Scope => a == blk,
-        Tag::Guard => a == blk,
-        _ => false,
-    }
 }
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one

@@ -200,6 +200,9 @@ pub struct ItemFacts:
     ## Whose parameters its types use, and how many it has of its own.
     pub scope: Scope = Scope {}
     pub generics: usize = 0
+    ## How many arguments an instance of it has: its generics' owner's
+    ## parameters, and those of what that is a member of.
+    pub arguments: usize = 0
     ## Which of the parameters of its generics' owner are rows; empty where
     ## none is.
     pub rows: List[bool] = []
@@ -325,11 +328,12 @@ pub fn unknown_item() -> ItemFacts:
 ## then two bytes for its lowering's number and what that names;
 ## the hint's place in [`HINTS`]; how many parameters it, the owning impl or
 ## trait, and that trait's declaration have, 0 without one; the rows of the
-## generics' owner and of that impl or trait; for `ROW_PARAMS`, a count and a
-## byte for each parameter of the owner; for `READS`, its mask; the result's
-## row; the rows of the parameter types; the row of its signature's row; a count and
-## bytes for `bounded`; a count and words for `lifetimes`; the supertraits; and its
-## data: a byte and what [`Data`] holds, each a row or a count and rows.
+## generics' owner and of that impl or trait; how many arguments an instance
+## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the
+## result's row; the rows of the parameter types; the row of its signature's
+## row; a count and bytes for `bounded`; a count and words for `lifetimes`; the
+## supertraits; and its data: a byte and what [`Data`] holds, each a row or a
+## count and rows.
 pub fn read_items(
     r: &mut Reader,
     pool: &mut Pool,
@@ -368,8 +372,9 @@ fn read_item(r: &mut Reader, t: &Tables) -> ItemFacts:
         arity,
         in_impl: out.flags & IN_IMPL != 0,
     }
+    out.arguments = usize(r.u32())
     if out.flags & ROW_PARAMS != 0:
-        out.rows = [for _ in 0..r.count() => r.u8() != 0]
+        out.rows = [for _ in 0..out.arguments => r.u8() != 0]
     if out.flags & READS != 0:
         out.reads = .Some(r.u64())
     out.result = t.ty(r.u32()).unwrap_or(NONE)
@@ -502,18 +507,14 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut
     if r.ok(): .Some(known) else: .None
 
 # The fact list's type and the facts type, `NONE` for a program with none;
-# then the builder's `start` and `push`, and the count and pairs of its
-# forwards, each an item and its arguments.
+# then the builder's `start` and `push`. What the start forwards to is read
+# from the bodies (`pkg.program.made.list_starts`).
 fn read_shape(r: &mut Reader, t: &Tables) -> Shapes?:
     let mut out = Shapes {}
     out.items = t.ty(r.u32())
     out.facts = t.ty(r.u32())
     start := t.def_or_none(r.u32())?
     push := t.def_or_none(r.u32())?
-    let mut forwards: List[(u32, u32)] = []
-    for _ in 0..r.count():
-        def := t.def(r.u32())?
-        forwards.push((def, t.list(r.u32())?))
     if start != NONE:
-        out.builder = .Some(Builder { start, push, forwards })
+        out.builder = .Some(Builder { start, push })
     .Some(out)

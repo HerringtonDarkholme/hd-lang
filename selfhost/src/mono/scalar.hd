@@ -1,5 +1,4 @@
-## Constant numeric conversions, comparisons and arithmetic: a port of
-## `hd_mono::scalar` (`crates/hd_mono/src/scalar.rs`). LLVM's
+## Constant numeric conversions, comparisons and arithmetic. LLVM's
 ## `ConstantFoldCastOperand` likewise folds once the source and result
 ## types are known. hd has fixed integer widths and two IEEE widths, so
 ## every operation here costs O(1).

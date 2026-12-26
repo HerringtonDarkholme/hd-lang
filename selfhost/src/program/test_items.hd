@@ -59,7 +59,7 @@ pub fn items() -> *mut Items:
 
 ## A release build over `program`.
 pub fn build_over(program: *mut Items) -> Build:
-    let mut build = new_build(program, true, false)
+    let mut build = new_build(program, true, false, true)
     let mut program = program
     program.pool = build.pool
     program.paths = build.paths
@@ -114,6 +114,8 @@ impl Items:
                 w.u32(n)
             w.u32(tables.def(&*self.paths, def))
             w.u32(NONE)
+            # An instance's arguments are those parameters.
+            w.u32(generics)
             w.u32(self.row(&mut tables, decl.result))
             w.len(decl.params.len())
             for p in &decl.params:

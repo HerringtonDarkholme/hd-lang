@@ -1230,7 +1230,7 @@ The verifier checks each of these:
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
     is not a trait value (instance TIR's verifier):
-    `hd_mono::instantiate` chooses each one at a concrete receiver as an
+    `pkg.mono.instance.instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
     instance before the ownership passes, and `pkg.tir.owned.verify` checks the
     passes' output.

@@ -989,10 +989,6 @@ struct BodyOut {
     reach: hd_check::crossing::Reach,
 }
 
-/// A module's init body at its instance, its hash, and the value each
-/// binding it stores once is given (`hd_opt::static_data::stored_globals`).
-type InitSource = (Arc<Body>, Hash128, HashMap<DefId, u32>);
-
 /// One cached body's diagnostic-only closure location query.
 struct ClosureLocations {
     at: std::ops::Range<usize>,
@@ -1963,9 +1959,6 @@ impl Drop for Owed<'_> {
     }
 }
 
-/// A lifted generic local function's template, or `None` where its copy
-/// failed (`hd_tir::ir::function_template`).
-type LiftedTemplate = Option<Arc<Body>>;
 /// How each type counts and its shape ([`hd_wasm::Input::shim`]), by the
 /// portion counted.
 type ShimAnswers = HashMap<(Ty, hd_layout::shims::Portion), (hd_layout::shims::Count, Hash128)>;
@@ -2138,11 +2131,8 @@ struct Run<'a> {
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
     /// Per module: the bindings only their statement stores, read from
     /// its init summary once ([`Run::module_constants`]), with a digest
-    /// of the set that a fold's recorded reads compare across builds;
-    /// and its init body at its instance, made once for the optimizer to
-    /// read their values from (`hd_opt::static_data`).
+    /// of the set that a fold's recorded reads compare across builds.
     constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
-    init_sources: Vec<OnceLock<Option<InitSource>>>,
     report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
@@ -2189,19 +2179,14 @@ struct RunCaches {
     /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
     instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
-    /// Each lifted generic local function's own template
-    /// (`hd_tir::ir::function_template`), once per item and function.
-    lifted: Mutex<HashMap<(DefId, usize), LiftedTemplate>>,
-    /// Each template's generic local functions (`hd_tir::ir::Lifting`),
-    /// once per item.
-    liftings: Mutex<HashMap<DefId, Arc<hd_tir::ir::Lifting>>>,
+    /// For the `own` view, the sub-bodies of the generic local functions an
+    /// instance is the code of.
+    lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
     /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
-    /// The calls a fact list's start forwards to (`own/facts.rs`), once per run.
-    fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     context_universes: Mutex<ContextUniverses>,
     iface_index: IfaceIndex,
@@ -3872,7 +3857,6 @@ fn run_setup<'r>(
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         constants: (0..n).map(|_| OnceLock::new()).collect(),
-        init_sources: (0..n).map(|_| OnceLock::new()).collect(),
         report: Mutex::new(PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -11845,7 +11829,7 @@ impl Run<'_> {
         let owned = b
             .owned
             .get_or_init(|| {
-                let (owned, reads) = own::reading(|| self.own_body(p, raw.clone(), *hash));
+                let (owned, reads) = own::reading(|| self.own_body(p, raw, *hash));
                 let (owned, callees) = owned?;
                 if let Some(key) = key {
                     let store = own::Store {
@@ -11868,7 +11852,7 @@ impl Run<'_> {
     /// names it ([`Output::own_text`]), once: the body as collection reads
     /// it, after the ownership passes.
     /// A lifted generic local function's own body, sub-body `sub`
-    /// (`hd_tir::ir::lift`), renders as `path#sub`.
+    /// (`pkg.tir.lift`), renders as `path#sub`.
     fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body, settled: bool) {
         let item = self.names().path(def);
         if !self.renders_tir(&item) {
@@ -12850,7 +12834,7 @@ impl Run<'_> {
                     ));
                 }
                 // A generic local function nothing instantiates has no
-                // instance (`hd_tir::ir::lift`): its checker's body names it.
+                // instance (`pkg.tir.lift`): its checker's body names it.
                 // Cost: one pass over each definition's checker's body.
                 if let Some((body, _)) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
                     let mut instantiated = vec![false; body.sub_root.len()];
@@ -16430,19 +16414,6 @@ impl Env<'_> {
 
     pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
         self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-
-    /// Per sub-body of `def`'s checked body, the type-parameter ranges of
-    /// the generic local functions it stands in
-    /// (`hd_tir::ir::local_function_scopes`); empty with no body.
-    pub(crate) fn local_scopes(&self, def: DefId) -> Vec<Vec<(u32, u32)>> {
-        let body = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b));
-        body.map_or_else(Vec::new, |(b, _)| {
-            hd_tir::ir::local_function_scopes(b, &self.run.pool)
-        })
     }
 
     /// Release (#1118): the exclusive copy of `def`'s instance at `args`,

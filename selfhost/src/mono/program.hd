@@ -483,7 +483,27 @@ pub fn lifted_args(
     skip := match env.parent(owner):
         .Some((_, n)) => n
         .None => 0
-    fixed := env.generic_rows(owner).len()
+    slots := Slots { owner, skip, fixed: env.generic_rows(owner).len() }
+    lifted_at(pool, &slots, args, around, first, own, context)
+
+## The arguments an instance of an item has: those of the item `owner` that
+## has its parameters, from `skip` on, and `fixed` of them in all.
+pub struct Slots:
+    pub owner: u32
+    pub skip: usize
+    pub fixed: usize
+
+## [`lifted_args`] of an item whose instances have `slots`.
+pub fn lifted_at(
+    pool: *mut Pool,
+    slots: &Slots,
+    args: u32,
+    around: &List[(u32, u32)],
+    first: u32,
+    own: &List[u32],
+    context: u32,
+) -> u32?:
+    let (owner, skip, fixed) = (slots.owner, slots.skip, slots.fixed)
     current := pool.list_items(args)
     start := skip + usize(first)
     let len = start + own.len()

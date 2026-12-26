@@ -2,8 +2,8 @@
 //! names, read from the tag table ([`Tag::operands`]) and the layout of
 //! each record. The passes' uses ([`crate::own::operands`]), the splice's
 //! renumbering, the blocks an instruction runs (`topo::for_blocks`),
-//! [`Body::value_operands`], the verifier's constant rows and the
-//! emitter's alias check all read operands through [`slots`].
+//! the verifier's constant rows and the emitter's alias check all read
+//! operands through [`slots`].
 
 use super::{Body, NONE, Op, Ref, Tag, place};
 use Layout as L;
@@ -249,32 +249,6 @@ pub(super) fn place_words(b: &Body, at: u32, mut f: impl FnMut(u32, Loc)) {
     }
 }
 
-/// How many slots of instructions `rows` name each instruction's value,
-/// counting the slots `counts` keeps ([`Word::uses_value`] for every
-/// use). Constants and `NONE` are not counted. `visit` sees each slot
-/// walked, so a pass charges its work per slot.
-/// cost: one walk of the rows' slots.
-pub fn use_counts(
-    b: &Body,
-    rows: impl IntoIterator<Item = usize>,
-    counts: impl Fn(Word) -> bool,
-    mut visit: impl FnMut(Word),
-) -> Vec<u32> {
-    let mut uses = vec![0u32; b.len()];
-    for i in rows {
-        slots(b, i, |_, value, word| {
-            visit(word);
-            if counts(word)
-                && let Some(v) = Ref(value).as_inst()
-                && let Some(u) = uses.get_mut(v.0 as usize)
-            {
-                *u += 1;
-            }
-        });
-    }
-    uses
-}
-
 /// One value operand of an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Operand {
@@ -285,7 +259,7 @@ pub struct Operand {
 
 /// The value operands instruction `i` reads, in emission order, each with
 /// its role and position: its value and provider [`slots`], which are the
-/// operands of `Body::value_operands`, a call's providers, `With`'s and
+/// operands of a plain computation, a call's providers, `With`'s and
 /// `ContextNew`'s provider values, a block's tail, and the value operands
 /// of control flow (a condition, a scrutinee, a `Return` or `Break`
 /// value). Constants and `NONE` are left out. One definition serves the
