@@ -222,15 +222,17 @@ what the spec names as intrinsic or what only it can build.
 | Piece | Where |
 | --- | --- |
 | this design | `crates/hd_wasm/DESIGN.md` §23 |
-| the backend up to units: layouts and emission from TIR | the crate `crates/hd_wasm`, and its port `selfhost/src/emit` (§23.44) |
+| the backend up to units: layouts and emission from TIR | `selfhost/src/emit` (§23.44) |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
-| `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
+| `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
+| `selfhost/src/program/program.hd` with `selfhost/src/link/{units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
-| `lib.rs` | `build`: the whole program's module from collection's output |
+| `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
+| the crate `crates/hd_wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
 | code generation | `hd_wasm` is the sole code generator; commands have no backend-selection flag |
 | conformance | both tiers build every case with the linear backend; `HD_CONFORMANCE_CHECKED=1` builds them in checked mode |
 | memory intrinsics: load, store, grow, copy, fill | the privileged std module `std.rt.memory`: plain hd declarations whose bodies are `@intrinsic` |
@@ -616,7 +618,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 - **The hd tests.** `crates/hd_driver/tests/std_rt/` holds std's own hd
   tests of its runtime modules. The conformance runner adds each file to
   std's sources and runs its cases on the linear backend, on the engines
-  of its mode (`STD_RT_TESTS`).
+  of its mode (`selfhost/src/conformance/std_tests.hd`). It runs the
+  `tests:` block of each other module of std the same way.
 
 ### 23.13 Allocator Integration
 
@@ -2761,11 +2764,11 @@ object files.
   stored unit and a fresh one leave the module the same. Cost: one intern
   per table entry, one step per static request and per instruction.
 - Stored form (`selfhost/src/emit/unit.hd`): first the few facts that the
-  link's request needs (the count shims and vtables it asks for,
-  `module/wire.rs`), then the tables and what each function is, and last
-  each function's code with its length before it. Rust copies all but the
-  first part as bytes, and the linker reads the tables without the code,
-  as ThinLTO reads a module's summary without its bodies. A type's form is
+  link needs before its merge (the count shims and vtables it asks for),
+  then the tables and what each function is, and last
+  each function's code with its length before it. The linker reads the
+  tables without the code, as ThinLTO reads a module's summary without its
+  bodies, and the driver only copies bytes. A type's form is
   a listing of its variants and fields, exhaustive in both directions, so
   a variant the listing lacks is a compile error. Types are rows of the program's type tables
   (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
@@ -2773,14 +2776,14 @@ object files.
   not stored; nor is one the merge emits again in order.
 - Vtables: a unit holds none. It names the coercion that needs one, the
   payload's type, and how many symbols and count shims it had named by then
-  (`module::TraitTable`). The link's request builds the table between those and the
+  (`TraitTable`). The link builds the table between those and the
   later ones, once per payload representation (`selfhost/src/tables`), so
   the module is byte for byte the one a single emission in order makes, and
   no unit is emitted twice for its vtables. rustc's codegen units and
   wasm-ld's comdats instead emit a copy each and let the linker keep one.
   The collected table's number is the link's, so no unit or key holds it.
   Cost: O(1) in the unit, and one table per representation in the link.
-- Key (`units.rs`): the run's fingerprint (toolchain, pipeline, profile,
+- Key (`selfhost/src/link/keys.hd`): the run's fingerprint (toolchain, pipeline, profile,
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
   loan types, coinductive flags), the instance's key and its content: its
@@ -2793,7 +2796,7 @@ object files.
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
-- Declarations (`UnitStore::decls`, `selfhost/src/program/declared.hd`): the
+- Declarations (`selfhost/src/program/declared.hd`): the
   content holds the declarations its emission can read, not one hash of
   every declaration, as rustc keys a query on its inputs' fingerprints.
   They are the non-std declarations its body names (the body wire
@@ -2812,8 +2815,8 @@ object files.
   joins them. Cost: one record read and written per non-std item and one
   visit per node and edge per link, and one probe per declaration a unit
   names.
-- Reads: emission reaches another instance only by key, through
-  `Module::inst`, which records it. A stored unit keeps each read
+- Reads: emission reaches another instance only by key, and the emitter
+  lists each with the unit. A stored unit keeps each read
   instance's content and is reused only while each is unchanged, as
   `try_mark_green` checks a work product's dependencies.
 - Summary reads: a release unit's emission reads its callees'
@@ -2821,12 +2824,12 @@ object files.
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
   `hd_driver/src/own/reuse.rs` records an owned component's
-  (`UnitStore::record`), and reuses a unit only while each answer is the
-  same. What the emitter asks about a body's calls
+  (`hd_driver/src/link.rs`, `selfhost/src/program/reads.hd`), and reuses a
+  unit only while each answer is the same. What the emitter asks about a body's calls
   (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit
   that is written from the body. A callee's row, which the units of many
   bodies share, records its own reads, which each unit that uses it takes
-  in (`UnitStore::absorb`). Each unit emits
+  in. Each unit emits
   under the link's closed-world mutation targets on whichever thread
   runs it, and the link's key holds them, so an edit that changes which
   types the program writes emits every unit again. Under the TIR
@@ -2838,7 +2841,9 @@ object files.
 - Count shims are stored units too. A shim's key is the link's
   program-wide part, the shim's shape, and the asking type's `canon`
   digest with the declarations it names. Types of one shape share a
-  shim, but its code belongs to the type that asked first.
+  shim, but its code belongs to the type that asked first, so the key is
+  of that type: an edit that makes another type the first emits the shim
+  again.
 - A stored entry names the types its key already pins by position
   (`hd_types::wire::TableWriter::knowing`), not by writing their rows
   again. rustc's on-disk cache does the same with a back reference
@@ -2975,20 +2980,21 @@ whose module `hd_stages` embeds in `hd` and in the web compiler. That
 program holds the linker too: the two share the stored form of a unit, the
 optimizer and the standard library, so one module is a sixth smaller than
 two. A request's last byte says what it asks.
-`emission.rs` first takes each unit the store holds, with the checks of
-§23.41, then asks the stage for the others, each request and answer through
-the stage frame of `crates/hd_syntax/DESIGN.md` §4.7. A small link or one
-thread makes one request. A larger one makes two a thread, each to an
+A link is one call of the stage (`pkg.program.program`), whose questions go
+through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7
+(`pkg.link.host`). It takes each unit the store holds, with the checks of
+§23.41, then has the others emitted. A small link or one
+thread emits them itself. A larger one makes two a thread, each to an
 instance of its own, for runs of neighbours of about equal length: a unit
 does not depend on what is asked with it. The count shims that the units ask
 for go the same way. The threads make those alone, and what they ask for in
 turn that the link lacks is one last request, so a nest of types is not one
 request for each level. So a link makes no host call per
 function, a rebuild sends what the edit reaches, and one whose units are all
-stored makes no call.
+stored emits nothing and starts no other instance.
 
-- **The request** (`ported::Link`) holds, of the asked instances, what the
-  driver alone has: the build's settings, the bodies with their IDs as rows of the
+- **The request** (`pkg.emit.request`) holds, of the asked instances, what the
+  program's file has not: the build's settings, the bodies with their IDs as rows of the
   request's tables (`hd_tir::body::Body::put`),
   what their calls do, and which constants an initializer writes. Beside them
   is the program's file (`pkg.mono.file`), as collection wrote it: its call
@@ -3029,8 +3035,8 @@ stored makes no call.
   stage lists for each unit the callees that its instance's calls name, whether
   its code reads them or not, and the `Drop` hooks that a shim calls.
   The driver records what it read of other bodies itself: one recording
-  (`UnitStore::record`) for each callee whose body it told of and for what each
-  body's calls do, which the unit takes in. A read set of what the emitter
+  (`hd_driver/src/link.rs`) for each callee whose body it told of and for what
+  each body's calls do, which the unit takes in. A read set of what the emitter
   used would be as sound only while no use of a callee forgets to say so, and
   a missing read leaves a stale unit. rustc derives a
   query's dependencies the same way, from what the query asked of its
@@ -3056,8 +3062,7 @@ stored makes no call.
   the body does with the parameters whose types may live by address
   (`Body.taken`). Whoever emits the function, or a call of it, asks its own
   layouts which of them do.
-- **What stays in Rust**: which coercions the program's tables answer
-  (`hd_driver/src/table_stage.rs`), the units' keys (§23.41), and what an
+- **What stays in Rust**: what an
   instance reads of other bodies, such as whose loan its result carries, which
   its unit's key records.
 
@@ -3089,9 +3094,9 @@ renumbers them.
 
 `selfhost/src/link` makes a program's module from its units, as wasm-ld
 makes one from object files. It is a stage that every build embeds
-(`selfhost/STAGES`), and the only linker: `ported::Emitter::link` sends it
-one request, the encoded `Input` of `input.hd`, and takes one answer, the
-module's bytes or an error (`answer.hd`). A tool that reads origins and a
+(`selfhost/STAGES`), and the only linker. The call that chose the units
+(§23.44) gives it the `Input` of `input.hd` in place, and answers with the
+module's bytes or an error. A tool that reads origins and a
 REPL input also get each function's map and the session's new tables.
 
 1. **Merge** (`linker.hd`). Every unit's table entries get the module's

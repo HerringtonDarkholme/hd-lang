@@ -1,9 +1,7 @@
 //! What the driver reads of hd's checker, which is hd code
-//! (`selfhost/src/check`) that the front stage runs: the facts that tools ask
-//! of it ([`comparison`]), and the few questions about types and declarations
-//! that later passes ask in Rust.
+//! (`selfhost/src/check`) that the front stage runs: the few questions about
+//! types and declarations that later passes ask in Rust.
 
-pub mod comparison;
 pub mod init;
 pub mod tests;
 

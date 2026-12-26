@@ -1,0 +1,247 @@
+## What the compiler gives the loop of a run ([`pkg.graph.run`]) when it
+## starts: the packages, the modules and the units of the module graph
+## (`pkg.modules`), what the skim of each file says of it, and the settings
+## of the run that a key reads. Everything is by its place in the run's
+## tables, and each hash is of the text it names.
+##
+## Cost: one read of the bytes, linear in the modules and the edges.
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.{Reader, reader}
+
+## No module, unit or package.
+pub let NONE: usize = 0xFFFF_FFFF
+
+## The settings, in the bits of [`Given.flags`].
+##
+## `hd check`, with or without tests: only findings are asked for.
+pub let ANALYZE: u32 = 1
+## Only the interfaces are asked for.
+pub let INTERFACES: u32 = 2
+## Checked bodies are verified.
+pub let VERIFY: u32 = 4
+## The run is a fixture's.
+pub let FIXTURE: u32 = 8
+## The root package's modules are checked with their tests.
+pub let TESTS: u32 = 16
+## The run is of one entry, whose reach is all it checks.
+pub let PROGRAM: u32 = 32
+## A check of some files, and of what they reach.
+pub let NARROWED: u32 = 64
+## The std in the last package is the toolchain's, which always parses.
+pub let SUPPLIED_STD: u32 = 128
+## The run leaves its interfaces for later builds of the process, which take
+## the notes of their rows too.
+pub let LEAVES: u32 = 256
+
+## What is true of a module, in the bits of [`Module.flags`].
+##
+## The rules of an entry point hold for it.
+pub let ENTRY: u32 = 1
+## Its top level runs as the entry of this run.
+pub let ENTERED: u32 = 2
+## It has a `tests:` block.
+pub let HAS_TESTS: u32 = 4
+## It names `derive` or `Structure`.
+pub let DERIVES: u32 = 8
+## A path of one of its `use`s names no module.
+pub let BROKEN_USE: u32 = 16
+## The run read it: a REPL input's build reads what the input reaches.
+pub let READ: u32 = 32
+## The check is narrowed to it.
+pub let ROOT: u32 = 64
+## A `use` may name it.
+pub let USABLE: u32 = 128
+## It is a test module.
+pub let TEST: u32 = 256
+## Its parent exports it.
+pub let PUBLISHED: u32 = 512
+
+pub struct Package:
+    ## What its units' keys hold of it.
+    pub key: Hash128
+    ## Its sources are a dependency that was fetched.
+    pub fetched: bool
+    ## Its file set lists only some of its files.
+    pub partial: bool
+    ## The key of the record of its units' rows.
+    pub record: Hash128
+    ## The packages it requires.
+    pub requires: List[usize]
+    ## The hash of what the first word of a `use` names in it.
+    pub roots: Hash128
+
+pub struct Module:
+    pub path: string
+    ## Its file.
+    pub file: string
+    pub package: usize
+    pub unit: usize
+    pub flags: u32
+    pub len: usize
+    pub source: Hash128
+    pub tokens: Hash128
+    pub api: Hash128
+    pub docs: Hash128
+    ## The hash of the templates it declares, with what their bodies read.
+    pub templates: Hash128
+    ## The hash of the modules its text publishes.
+    pub publication: Hash128
+    ## The hash of what `self`, `super` and `pkg` name in it.
+    pub roots: Hash128
+    ## The hash of the host table's rows for its traits, if any.
+    pub boundary: Hash128?
+    ## The modules that its `use`s name, and those of its `tests:` block.
+    pub uses: List[usize]
+    pub test_uses: List[usize]
+
+pub struct Unit:
+    pub path: string
+    pub package: usize
+    pub modules: List[usize]
+    pub uses: List[usize]
+    ## Whether it holds a package root that a `use` names as a namespace.
+    pub namespace: bool
+
+## An input of a REPL session, in the order of their numbers.
+pub struct Input:
+    pub number: u32
+    pub module: usize
+    ## Whether a later input sees it: it did not fail.
+    pub visible: bool
+    ## Whether its session holds `src/lib.hd`.
+    pub library: bool
+
+## A unit that the session keeps built, with its interface.
+pub struct Kept:
+    pub unit: usize
+    pub deep: Hash128
+    pub digest: List[u8]
+
+## An interface that an earlier build of the same process left.
+pub struct Reused:
+    ## The key of the unit's own source, and that of what its build read.
+    pub own: Hash128
+    pub read: Hash128
+    ## How many bytes its row has.
+    pub len: usize
+    ## The key of what its uses reported, when it was kept too, and how many
+    ## bytes that has.
+    pub header: Hash128?
+    pub header_len: usize
+    ## The note of its row.
+    pub note: List[u8]
+
+pub struct Given:
+    pub flags: u32
+    pub toolchain: Hash128
+    ## What the keys of the root package's modules hold of it, and what those
+    ## of a dependency's hold of the root.
+    pub root: Hash128
+    pub settings: Hash128
+    ## The steps that a body's check may take, when a test sets them.
+    pub fuel: u64?
+    ## The hash of the host traits that an entry module's check reads.
+    pub hosts: Hash128?
+    pub packages: List[Package]
+    pub modules: List[Module]
+    pub units: List[Unit]
+    ## The units, each after those it uses.
+    pub order: List[usize]
+    ## The modules of std that every module reads, and those that the compiler
+    ## calls into whatever the program uses.
+    pub language: List[usize]
+    pub runtime: List[usize]
+    ## The entry of a run of one, or [`NONE`].
+    pub entry: usize
+    ## The input that the run builds, and `src/lib.hd`, or [`NONE`].
+    pub input: usize
+    pub library: usize
+    pub inputs: List[Input]
+    pub kept: List[Kept]
+    pub reused: List[Reused]
+
+impl Given:
+    pub fn has(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+impl Module:
+    pub fn has(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+fn places(r: &mut Reader) -> List[usize]:
+    [for _ in 0..r.count() => usize(r.u32())]
+
+fn perhaps(r: &mut Reader) -> Hash128?:
+    if r.u8() == 0: .None else: .Some(r.hash())
+
+## Reads the start of a run, `.None` when it is not one.
+pub fn read_given(bytes: List[u8], at: usize) -> Given?:
+    let mut r = reader(bytes)
+    r.seek(at)
+    given := Given {
+        flags: r.u32(),
+        toolchain: r.hash(),
+        root: r.hash(),
+        settings: r.hash(),
+        fuel: if r.u8() == 0: .None else: .Some(r.u64()),
+        hosts: perhaps(&mut r),
+        packages: [for _ in 0..r.count() => Package {
+            key: r.hash(),
+            fetched: r.u8() != 0,
+            partial: r.u8() != 0,
+            record: r.hash(),
+            requires: places(&mut r),
+            roots: r.hash(),
+        }],
+        modules: [for _ in 0..r.count() => Module {
+            path: r.str(),
+            file: r.str(),
+            package: usize(r.u32()),
+            unit: usize(r.u32()),
+            flags: r.u32(),
+            len: usize(r.u32()),
+            source: r.hash(),
+            tokens: r.hash(),
+            api: r.hash(),
+            docs: r.hash(),
+            templates: r.hash(),
+            publication: r.hash(),
+            roots: r.hash(),
+            boundary: perhaps(&mut r),
+            uses: places(&mut r),
+            test_uses: places(&mut r),
+        }],
+        units: [for _ in 0..r.count() => Unit {
+            path: r.str(),
+            package: usize(r.u32()),
+            modules: places(&mut r),
+            uses: places(&mut r),
+            namespace: r.u8() != 0,
+        }],
+        order: places(&mut r),
+        language: places(&mut r),
+        runtime: places(&mut r),
+        entry: usize(r.u32()),
+        input: usize(r.u32()),
+        library: usize(r.u32()),
+        inputs: [for _ in 0..r.count() => Input {
+            number: r.u32(),
+            module: usize(r.u32()),
+            visible: r.u8() != 0,
+            library: r.u8() != 0,
+        }],
+        kept: [for _ in 0..r.count() => Kept {
+            unit: usize(r.u32()),
+            deep: r.hash(),
+            digest: r.blob(),
+        }],
+        reused: [for _ in 0..r.count() => Reused {
+            own: r.hash(),
+            read: r.hash(),
+            len: usize(r.u32()),
+            header: perhaps(&mut r),
+            header_len: usize(r.u32()),
+            note: r.blob(),
+        }],
+    }
+    if r.ok() && r.at_end(): .Some(given) else: .None

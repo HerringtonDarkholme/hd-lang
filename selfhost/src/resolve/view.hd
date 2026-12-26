@@ -2,11 +2,12 @@
 ## driver of it, as `crates/hd_driver/src/resolve_trace.rs` prints the
 ## columns of the stage that the last release built.
 ##
-## - `iface`: each section of the unit's interface entry, and its hashes.
+## - `iface`: each section of the unit's interface entry.
 ## - `held` and `module`: the columns of each module, from the unit's build
 ##   and lowered over its interface.
 use pkg.resolve.iface.IfaceOut
 use pkg.resolve.module.ModuleOut
+use pkg.types.wire.writer
 use std.text.StringBuilder
 
 let HEX: List[string] = [
@@ -19,14 +20,16 @@ fn hex(bytes: &List[u8], out: *mut StringBuilder) -> void:
         out.push(HEX[usize(*b & 15)])
 
 ## The `iface` view of one unit: each section of its interface entry in
-## hexadecimal, then its hashes. A world question that the unit's bundle
-## does not answer prints as an `asked` line, which the reference never has.
+## hexadecimal. A world question that the unit's bundle does not answer prints
+## as an `asked` line, which the reference never has.
 pub fn iface_view(
     unit: string,
     i: &IfaceOut,
     missing: &List[string],
     out: *mut StringBuilder,
 ) -> void:
+    let mut digest = writer()
+    i.digest.write(&mut digest)
     out.push("unit $unit\n")
     for (name, bytes) in &[
         ("reads", &i.reads),
@@ -34,18 +37,14 @@ pub fn iface_view(
         ("private", &i.private_names),
         ("loops", &i.loop_names),
         ("uses", &i.module_uses),
-        ("mentions", &i.mentions),
         ("items", &i.blob),
-        ("hidden", &i.hidden),
-        ("transitive", &i.transitive),
         ("anchors", &i.anchors),
         ("documentation", &i.docs),
+        ("digest", &digest.bytes),
     ]:
         out.push("section $name ")
         hex(bytes, out)
         out.push("\n")
-    out.push("api ${i.api.hex()}\nheads ${i.heads.hex()}\ndeep ${i.deep.hex()}\n")
-    out.push("visible ${i.visible.hex()}\nnames ${i.names.hex()}\n")
     for q in missing:
         out.push("asked $q\n")
 

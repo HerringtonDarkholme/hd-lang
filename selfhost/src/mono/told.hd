@@ -44,8 +44,7 @@ struct Teller:
     at: Map[Hash128, u32] = {}
     # The words after them.
     out: Writer = writer()
-    # Of each instance, the words the driver reads that name no type and no
-    # declaration.
+    # Of each instance, what its unit's key holds (`pkg.link.keys`).
     units: Writer = writer()
     # The bodies made here, in the order their numbers were written.
     made: List[BodyRef] = []
@@ -242,6 +241,16 @@ impl Teller:
         # the final digest of each table it builds: a table keeps only the slots
         # some trait-value call names, so these depend on the whole program's.
         h.hash(out.slot_facts.get(k).unwrap_or(ZERO))
+        reached := &f.lent[k]
+        self.out.len(reached.len())
+        for l in reached:
+            self.ty_of(l.ty)
+            self.flag(l.exclusive)
+            self.flag(l.dynamic)
+        self.out.len(kept.len())
+        for (site, step) in kept:
+            self.out.u32(site)
+            self.out.u32(step)
         let mut rows = [for at in out.calls[k].keys() => *at]
         rows.sort()
         self.out.len(rows.len())
@@ -261,16 +270,6 @@ impl Teller:
             match target:
                 .VTable(id) => tables.extend([*at, id])
                 _ => pass
-        self.out.len(kept.len())
-        for (site, step) in kept:
-            self.out.u32(site)
-            self.out.u32(step)
-        reached := &f.lent[k]
-        self.out.len(reached.len())
-        for l in reached:
-            self.ty_of(l.ty)
-            self.flag(l.exclusive)
-            self.flag(l.dynamic)
         self.facts.loans(&mut h, kept, reached)
         self.units.hash(h.finish())
         for list in [&named, &tables]:
@@ -424,30 +423,8 @@ impl Teller:
                     self.out.words(&c.words)
         self.out.take_blob(rest.bytes)
 
-    # What the driver reads: the targets in the order of their rows, the
-    # instances, then the whole program's.
-    fn driver(
-        &mut self,
-        out: &Collected,
-        found: &Whole,
-        f: &Linked,
-        slots: &List[Slot],
-        merging: &Merging,
-        starts: &Starts,
-    ) -> void:
-        # In the order of their rows, as a map keeps its keys.
-        targets := replace(&mut self.targets, {})
-        self.out.len(targets.len())
-        for (c, _) in &targets:
-            self.def_of(c.item)
-            args := self.list(c.args)
-            self.out.u32(args)
-            self.ty_of(c.ret)
-            self.ty_of(
-                match c.kind:
-                    .Builtin(self_ty, _) => self_ty
-                    _ => NONE
-            )
+    # What the driver reads: the instances, then the whole program's.
+    fn driver(&mut self, out: &Collected, starts: &Starts) -> void:
         t := &out.table
         self.out.len(t.len())
         for k in 0..t.len():
@@ -461,27 +438,6 @@ impl Teller:
             self.flag(origin.derived)
             self.out.u32(origin.node)
             self.flag(t.known[k].is_empty() && t.defaults[k].is_empty())
-            self.out.len(f.lent[k].len())
-            for l in &f.lent[k]:
-                self.ty_of(l.ty)
-        self.out.take_blob(replace(&mut self.units, writer()).bytes)
-        self.flag(out.all_slots)
-        self.flag(out.threads)
-        let mut h = stable("emit-program-v1")
-        h.hash(self.facts.link(found, f, &t.key))
-        h.hash(self.facts.bindings(slots, &out.constants, &f.written))
-        h.hash(xxh3_128(&called(merging)))
-        h.hash(self.first(out, &merging.marks).unwrap_or(ZERO))
-        # A test program's units say which init gives a binding its constant.
-        match &starts.entry:
-            .Tests(suite) =>
-                h.len(suite.units.len())
-                for unit in &suite.units:
-                    h.len(unit.len())
-                    for key in unit:
-                        h.hash(*key)
-            _ => pass
-        self.out.hash(h.finish())
         self.keys(&out.inits)
         self.out.len(starts.traits.len())
         for t in &starts.traits:
@@ -495,6 +451,35 @@ impl Teller:
         for (id, b) in &out.bodies:
             self.out.u32(*id)
             self.body(*b)
+
+    # What the keys of the instances' units hold: a hash of what each one's
+    # emission reads of the whole program, then each instance's part.
+    fn keyed(
+        &mut self,
+        out: &Collected,
+        found: &Whole,
+        f: &Linked,
+        slots: &List[Slot],
+        merging: &Merging,
+        starts: &Starts,
+    ) -> void:
+        let mut h = stable("emit-program-v1")
+        h.hash(self.facts.link(found, f, &out.table.key))
+        h.u8(if out.threads: 1 else: 0)
+        h.hash(self.facts.bindings(slots, &out.constants, &f.written))
+        h.hash(xxh3_128(&called(merging)))
+        h.hash(self.first(out, &merging.marks).unwrap_or(ZERO))
+        # A test program's units say which init gives a binding its constant.
+        match &starts.entry:
+            .Tests(suite) =>
+                h.len(suite.units.len())
+                for unit in &suite.units:
+                    h.len(unit.len())
+                    for key in unit:
+                        h.hash(*key)
+            _ => pass
+        self.out.hash(h.finish())
+        self.out.append(replace(&mut self.units, writer()).bytes)
 
     fn column(&mut self, rows: &List[u32]) -> void:
         self.out.len(rows.len())
@@ -552,6 +537,8 @@ impl Teller:
         parts.push(self.part())
         self.starts(starts)
         parts.push(self.part())
+        self.keyed(out, found, f, slots, merging, starts)
+        parts.push(self.part())
         let mut w = writer()
         self.tables.write(self.paths, &mut w)
         w.len(self.calls_at.len())
@@ -602,7 +589,7 @@ pub fn tell(
     t.held = starts.held
     w.take_blob(t.file(out, found, loans, slots, merging, starts))
     t.tables = tables
-    t.driver(out, found, loans, slots, merging, starts)
+    t.driver(out, starts)
     t.out.len(out.traces.len())
     for (id, trace) in &out.traces:
         t.out.u32(id)

@@ -15,7 +15,7 @@ use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 #[cfg(unix)]
 use super::fault::bounds;
 use super::fault::{Watched, watch};
-use super::{Column, Host};
+use super::{Column, Host, Made};
 
 /// What a resumed instance is told: to go on, or to end now.
 enum Turn {
@@ -119,24 +119,14 @@ impl rt::Host for Calls {
     }
 }
 
-/// The machine code of `program`, which those that a build runs have.
-fn stage(program: Program) -> Option<&'static Stage> {
-    match program {
-        Program::Front => Some(&front::STAGE),
-        Program::Opt => Some(&opt::STAGE),
-        Program::Code => Some(&code::STAGE),
-        Program::Packages => Some(&packages::STAGE),
-        Program::HostAbi => Some(&host_abi::STAGE),
-        // Each runs for a command of its own, and is small.
-        Program::Syntax
-        | Program::Lex
-        | Program::Lint
-        | Program::Diag
-        | Program::Doc
-        | Program::AbiModel
-        | Program::TirView
-        | Program::Lsp
-        | Program::Hd => None,
+/// The machine code of a stage.
+fn stage(made: Made) -> &'static Stage {
+    match made {
+        Made::Front => &front::STAGE,
+        Made::Opt => &opt::STAGE,
+        Made::Code => &code::STAGE,
+        Made::Packages => &packages::STAGE,
+        Made::HostAbi => &host_abi::STAGE,
     }
 }
 
@@ -158,7 +148,7 @@ impl Instance {
     /// When the system has no memory for its stack.
     #[must_use]
     pub fn new(program: Program, host: Box<dyn Host>) -> Option<Result<Instance, String>> {
-        stage(program).map(|stage| Instance::of(stage, host))
+        Made::of(program).map(|made| Instance::of(stage(made), host))
     }
 
     fn of(stage: &'static Stage, host: Box<dyn Host>) -> Result<Instance, String> {

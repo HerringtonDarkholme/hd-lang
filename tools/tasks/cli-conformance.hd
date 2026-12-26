@@ -1,0 +1,38 @@
+## `hd-tools.sh cli-conformance [--hd PATH]` runs the command-line cases of
+## `spec/conformance/cli` against an `hd`: the one that runs this task, or the
+## one at PATH. `pkg.conformance.cli_suite` says what the environment chooses.
+use pkg.conformance.cli_suite.run
+use std.cli.{Args, args}
+use std.console.{Console, eprintln}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.net.Net
+use std.path.{Path, absolute}
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+fn tested(words: List[string]) -> Result[Path, string] $ Env:
+    if words.is_empty():
+        return .Ok(Path(env("HD_TOOLS_HD").unwrap_or("hd")))
+    if words.len() != 2 || words[0] != "--hd":
+        return .Err("usage: hd-tools.sh cli-conformance [--hd PATH]")
+    # `join` keeps an absolute path as it is.
+    .Ok(Path(env("HD_TOOLS_CWD").unwrap_or(".")).join(words[1]).normalize())
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process + Clock + Net:
+    hd := match tested(args()):
+        .Ok(path) => path
+        .Err(error) =>
+            eprintln(error)
+            return ExitCode(2)
+    root := match absolute(Path(env("HD_TOOLS_ROOT").unwrap_or(".."))):
+        .Ok(path) => path
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(1)
+    match run!(root, hd):
+        .Ok(passed) =>
+            ExitCode(if passed: 0 else: 1)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

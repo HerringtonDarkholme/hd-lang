@@ -58,8 +58,8 @@ fn counter(report: &str, name: &str) -> u64 {
         .unwrap()
 }
 
-/// The calls of `report` that asked for a link's units or its module, not for
-/// a body's job of the optimizer stage.
+/// The calls of `report` that asked for a link or for some of its units, not
+/// for a body's job of the optimizer stage.
 fn code_calls(report: &str) -> u64 {
     counter(report, "stage_calls") - counter(report, "stage_opt_jobs")
 }
@@ -86,8 +86,8 @@ fn a_file_with_errors_is_reported_by_the_embedded_stage() {
     assert!(counter(&report, "stage_parses") > 1, "{report}");
 }
 
-/// The code stage makes a link's units in one call and its module in
-/// another, in a dev and a release build, and makes them alike when
+/// The code stage makes a link's units and its module in one call, in a dev
+/// and a release build, and makes them alike when
 /// `HD_SELFHOST` builds it from its package.
 #[test]
 fn a_program_runs_on_the_module_the_code_stage_makes() {
@@ -118,8 +118,7 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
     for profile in [&["run"][..], &["run", "--release"]] {
         printed(run("cache", ("HD_WORK", &work), profile));
         let report = std::fs::read_to_string(&work).unwrap();
-        // One for the units and one for the module.
-        assert_eq!(code_calls(&report), 2, "{report}");
+        assert_eq!(code_calls(&report), 1, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
     // `hd` builds the stage before the run whose calls the trace shows, on
@@ -142,11 +141,7 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
     from_package(&mut command);
     printed(command);
     let trace = std::fs::read_to_string(&trace).unwrap();
-    for call in [
-        "selfhost code image key",
-        "link: emit batch",
-        "link: finish",
-    ] {
+    for call in ["selfhost code image key", "\"link: program\""] {
         assert_eq!(trace.matches(call).count(), 1, "{call}");
     }
 }
@@ -188,11 +183,12 @@ fn a_link_gives_the_same_module_on_any_number_of_threads() {
         let spans = |name: &str| trace.matches(name).count();
         (
             std::fs::read(dir.join("build/release/long.wasm")).unwrap(),
-            spans("link: emit batch"),
+            spans("link: emit units"),
             spans("link: a part"),
         )
     });
-    assert_eq!((alone.1, alone.2), (1, 0));
+    // Alone, the instance that links emits the units itself.
+    assert_eq!((alone.1, alone.2), (0, 0));
     assert!(shared.1 > 1 && shared.2 > 1, "{} {}", shared.1, shared.2);
     assert!(alone.0 == shared.0, "the module depends on the threads");
 }
@@ -200,7 +196,7 @@ fn a_link_gives_the_same_module_on_any_number_of_threads() {
 /// A rebuild asks the code stage for the units an edit reaches, not for the
 /// program's: the store keeps the ones it made, with what they read. A
 /// rebuild with no change makes no stage call, and one that adds a function
-/// no unit reaches asks for no unit. Each module is the one a clean build of
+/// no unit reaches emits no unit. Each module is the one a clean build of
 /// the same source makes.
 #[test]
 fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
@@ -256,19 +252,17 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         };
         // The build made `units` anew, and asked the stage for no other. A
         // debug `hd` asks for the units its store holds too, to compare them
-        // (`hd_wasm::UnitStore::verify`), so there only the first is known.
+        // (`selfhost/src/link/units.hd`), so there only the first is known.
         let made = |report: &str, units: u64| {
             assert_eq!(counter(report, "units_emitted"), units, "{report}");
             if !cfg!(debug_assertions) {
                 assert_eq!(counter(report, "stage_units"), units, "{report}");
-                let calls = 1 + u64::from(units > 0);
-                assert_eq!(code_calls(report), calls, "{report}");
+                assert_eq!(code_calls(report), 1, "{report}");
             }
         };
         write(main, util);
         let (cold, report) = build(true);
-        // Its units, and its module.
-        assert_eq!(code_calls(&report), 2, "{report}");
+        assert_eq!(code_calls(&report), 1, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
@@ -399,11 +393,11 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
 /// The work of an import cycle grows with its modules, not with their
 /// square. A unit resolved from cached syntax parses its files then, and
 /// each is asked for by its module, so its text is hashed once more. The
-/// unit is built once, and each of its modules, which has one function, is
-/// checked once, by a job that needs no other for its names. An edit that
-/// leaves its interface builds no unit: only the module edited is checked.
+/// unit is built once, for the checks of all its modules, and each module,
+/// which has one function, is checked once. An edit that leaves its
+/// interface builds no unit: only the module edited is checked.
 #[test]
-fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
+fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
     // The cycle's bytes, and what the check after an edit of one module's
     // interface hashes and copies.
     let edited = |modules: usize| {
@@ -426,7 +420,7 @@ fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
             assert!(out.status.success(), "{out:?}");
             let report = std::fs::read_to_string(&work).unwrap();
             let of = |name| counter(&report, name);
-            let built = ["stage_ifaces", "stage_modules", "stage_bodies"].map(of);
+            let built = ["stage_ifaces", "stage_bodies"].map(of);
             (built, [of("stage_key_bytes"), of("stage_copied_bytes")])
         };
         check();
@@ -434,13 +428,13 @@ fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
         module(0, interface);
         let (built, bytes) = check();
         // The parameter's default is a body of its own.
-        assert_eq!(built, [1, 0, modules as u64 + 1]);
+        assert_eq!(built, [1, modules as u64 + 1]);
         module(0, ("== 0: 0", "== 0: 1"));
         // Back to the first interface, so the unit is built again, and
         // then only its body differs.
         check();
         module(0, ("== 0: 0", "== 0: 2"));
-        assert_eq!(check().0, [0, 0, 1]);
+        assert_eq!(check().0, [0, 1]);
         (text, bytes)
     };
     let (small, few) = edited(8);

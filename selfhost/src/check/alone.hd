@@ -11,12 +11,14 @@ use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.{Asks, no_asks}
+use pkg.check.linted.{Linter, findings}
 use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.told.{Told, nothing_told}
 use pkg.host_abi.c.Table
 use pkg.lint.facts.SourceFacts
+use pkg.lint.finding.Finding
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.module.parts_of
 use pkg.resolve.names.Names
@@ -487,6 +489,15 @@ pub fn noted_after(
         out.extend(&c.taken.facts)
     u := built.unit
     (out, unit.mods[k].src, u.work)
+
+## What `lint` finds in the module `source`, in a unit with the modules `others`.
+pub fn found_after(others: List[(string, string)], source: string, lint: Linter) -> List[Finding]:
+    let (unit, built) = unit_after(others, source, false, .Some(false))
+    k := unit.mods.len() - 1
+    let mut out = header_facts(&unit, &built, &parts_of(&built))[k].clone()
+    for c in checked_in(&unit, &built, k)._1:
+        out.extend(&c.taken.facts)
+    findings(lint, &unit.mods[k], built.unit, built.scopes[k].scope, &built.blocks[k], &out)
 
 ## The facts of the module `source`, which may have errors, that an editor asks
 ## for: each name that it writes, and the members of the value before its last

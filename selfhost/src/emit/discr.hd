@@ -1,7 +1,6 @@
 ## An enum's discriminant in code, over the code writer alone, so that a
 ## body's instructions and the runtime's codecs share it: the tests and reads
-## of a cell, and how the values of one variant are made
-## (`hd_wasm::layout`: `Is::ops`, `read_discr`, `variant_steps`).
+## of a cell, and how the values of one variant are made.
 ##
 ## Cost: O(1) a test or a read; a variant's values are one pass over its
 ## leaves a value they overlap.

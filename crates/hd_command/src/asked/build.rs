@@ -51,12 +51,12 @@ impl Module {
 }
 
 /// What this command has loaded and compiled.
-pub(super) struct Kept {
+pub(crate) struct Kept {
     programs: Vec<Arc<Program>>,
     modules: Vec<Option<Module>>,
 }
 
-pub(super) fn kept() -> MutexGuard<'static, Kept> {
+pub(crate) fn kept() -> MutexGuard<'static, Kept> {
     static KEPT: Mutex<Kept> = Mutex::new(Kept {
         programs: Vec::new(),
         modules: Vec::new(),
@@ -64,17 +64,17 @@ pub(super) fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn number(r: &mut Reader<'_>) -> usize {
+pub(crate) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
 }
 
 impl Kept {
-    pub(super) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
+    pub(crate) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
         let program = self.programs.get(at).map(Arc::clone);
         program.ok_or_else(|| format!("there is no program {at}"))
     }
 
-    fn keep(&mut self, program: Program) -> u64 {
+    pub(crate) fn keep(&mut self, program: Program) -> u64 {
         self.programs.push(Arc::new(program));
         self.programs.len() as u64 - 1
     }
@@ -91,28 +91,20 @@ impl Kept {
     }
 }
 
-/// What the command line says of every build of the command.
-fn command(r: &mut Reader<'_>) -> Result<(), String> {
-    let target = text(r);
-    let jobs = r.u64();
-    if let Some(target) = target {
-        crate::set_target(crate::parse_target(target)?);
-    }
-    if jobs > 0 {
-        crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
-    }
-    Ok(())
-}
-
 /// The packages that the program has loaded.
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    command(r)?;
+    super::settings(r).set()?;
     let now = UNIX_EPOCH + Duration::from_millis(r.u64());
     let directories: Vec<&Path> = (0..r.count()).map(|_| Path::new(r.str())).collect();
+    // The manifest that was read in place of the one in its directory.
+    let edited = (r.u8() == 1).then(|| hd_deps::Edits {
+        directory: r.str(),
+        text: r.str(),
+    });
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::with_missing_libraries(&directories, loaded, now)?;
+    let programs = disk::with_missing_libraries(&directories, edited, loaded, now)?;
     out.len_of(&programs);
     for program in programs {
         match program {
@@ -131,7 +123,7 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    command(r)?;
+    super::settings(r).set()?;
     let path = r.str();
     let written = text(r);
     let found = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;

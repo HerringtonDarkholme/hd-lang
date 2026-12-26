@@ -11,7 +11,7 @@
 //!
 //! Prior art: a constructive trace (Mokhov, Mitchell and Peyton Jones,
 //! "Build Systems à la Carte", 2018, §4.2.2), as Shake and Bazel keep one
-//! per rule; `hd_cache::reads_key` is the driver's.
+//! per rule; `selfhost/src/graph/keys.hd` is the driver's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

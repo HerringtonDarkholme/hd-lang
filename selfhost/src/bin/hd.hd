@@ -19,6 +19,7 @@ use pkg.command.release
 use pkg.command.remove
 use pkg.command.resume
 use pkg.command.run
+use pkg.command.test
 use pkg.command.update
 use pkg.command.words.format_after_command
 use pkg.deps.machine.Machine
@@ -72,6 +73,7 @@ fn named!(
         .Some("remove") => remove.run!(rest)
         .Some("resume") => resume.run!(rest)
         .Some("run") => run.run!(rest)
+        .Some("test") => test.run!(rest)
         .Some("uninstall") => install.uninstall!(rest)
         .Some("update") => update.run!(rest)
         # The launcher starts a worker so; a user's `--worker` is no command.
@@ -125,6 +127,7 @@ tests:
         (["fetch", "x"], "101 error: `hd fetch` "),
         (["new"], "101 error: `hd new` "),
         (["remove"], "101 hd remove: "),
+        (["test", "a.txt"], "101 error: `a.txt` is not an .hd file"),
         (["resume", "--list", "x"], "101 error: `hd resume --list` takes no run ID"),
         (["update", "x"], "101 hd update: "),
         (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),

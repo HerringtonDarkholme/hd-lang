@@ -1,6 +1,5 @@
 ## The names an emitted unit defines and calls: instances, count shims,
-## runtime helpers, imports and globals (`Sym`, `Helper` and `Global` of
-## `crates/hd_wasm`), with their stored forms (`module/wire.rs`). A
+## runtime helpers, imports and globals, with their stored forms. A
 ## variant's tag is its number there; a retired number is not reused.
 ##
 ## A helper names what the linker writes for it, so an equal helper is one
@@ -1458,7 +1457,7 @@ pub enum Sym:
     Import(Import)
 
 ## Stores the symbol of helper `h`.
-pub fn put_helper(h: &Helper, o: &mut Out) -> void:
+fn put_helper(h: &Helper, o: &mut Out) -> void:
     o.w.u8(4)
     h.put(o)
 

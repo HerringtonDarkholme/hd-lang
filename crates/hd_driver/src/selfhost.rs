@@ -60,10 +60,8 @@ pub enum Ported {
     /// The optimizer and the ownership passes, which have no Rust
     /// implementation: an instance's body in; the body its passes make out.
     Opt,
-    /// `hd_wasm`'s emission and link, which have no Rust implementation:
-    /// a link's instances in (`hd_wasm::ported`), their stored units out;
-    /// then every unit and what the link knows of the program in
-    /// (`hd_wasm::module::request`), the module out.
+    /// The emission and the link, which have no Rust implementation: a
+    /// collected program in (`crate::link`), its module out.
     Code,
 }
 
@@ -379,13 +377,12 @@ impl Held<'_> {
     /// As [`Self::syntax`]'s.
     pub(crate) fn check(
         &mut self,
-        names: &Names<'_>,
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::bodies(names, bytes, modules)
+            crate::unit_stage::bodies(bytes, modules)
         })
     }
 
@@ -551,6 +548,40 @@ impl Held<'_> {
                 message: r.str().to_owned(),
             };
             Some((0..count).map(one).collect())
+        })
+    }
+
+    /// The finding that a `dbg` of the fetched package `package` makes.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn fetched(
+        &mut self,
+        package: &str,
+    ) -> Result<(hd_diag::Code, String), NotImplemented> {
+        let job = format!("fetched {package}").into_bytes();
+        let none = &mut |_: &[u8]| Vec::new();
+        self.answer(
+            "fetched",
+            Stage::Body,
+            job,
+            none,
+            crate::lints::read_fetched,
+        )
+    }
+
+    /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose
+    /// job is `job`.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn graph(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("graph", Stage::UnitGraph, job, serve, |r| {
+            Some(r.rest().to_vec())
         })
     }
 
@@ -789,16 +820,26 @@ pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
 /// What a job asks of the code stage, its last byte
 /// (`selfhost/src/bin/code_stage.hd`).
 #[derive(Clone, Copy)]
-enum Asked {
-    Units = 1,
-    /// The byte before it is how many instances may take part.
-    Module = 2,
+pub(crate) enum Asked {
+    /// The module of a program.
+    Link = 1,
+    /// Some of a link's units.
+    Units = 2,
+    /// A part of a link's functions.
     Part = 3,
+}
+
+/// What runs the code stage.
+///
+/// # Errors
+/// A client installed no stage.
+pub(crate) fn code() -> Result<&'static dyn StageRunner, String> {
+    Ok(&*installed().ok_or(NOT_INSTALLED)?.runner)
 }
 
 /// The answer of `stage`, an instance of the code stage, to `job`; `serve`
 /// answers what it asks meanwhile.
-fn answer(
+pub(crate) fn answer(
     stage: &mut dyn Front,
     asked: Asked,
     mut job: Vec<u8>,
@@ -810,6 +851,7 @@ fn answer(
     let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
         return Err("a unit's job gave a file".to_owned());
     };
+    hd_base::work::add(Counter::StageCalls, 1);
     let [answer, rest @ ..] = *columns;
     if rest.iter().any(Option::is_some) {
         return Err("it gave a column that is not its answer".to_owned());
@@ -817,77 +859,31 @@ fn answer(
     answer.ok_or_else(|| "it gave no answer".to_owned())
 }
 
-/// The units that `request` asks for, from an instance of the code stage,
-/// whose questions `serve` answers.
-///
-/// cost: one copy of the request and one of the answer.
-fn units(request: Vec<u8>, serve: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<Vec<u8>, String> {
-    let installed = installed().ok_or(NOT_INSTALLED)?;
-    let mut stage = installed.runner.code()?;
-    let units = answer(&mut *stage, Asked::Units, request, serve)?;
-    hd_base::work::add(Counter::StageCalls, 1);
-    Ok(units)
-}
-
-/// The module that `request` asks for. The instance that links gives parts of
-/// its functions to a [`Crew`] of others.
-///
-/// cost: two copies of the request, one for its instance and one that the
-/// crew's jobs are cut from, and one of the answer, besides the crew's.
-fn module(mut request: Vec<u8>) -> Result<Vec<u8>, String> {
-    let installed = installed().ok_or(NOT_INSTALLED)?;
-    let mut stage = installed.runner.code()?;
-    let threads = hd_sched::map_width();
-    // Two members a thread, so that a slow core leaves no thread idle for
-    // long. Alone, the instance that links does the work itself.
-    let members = if threads == 1 { 1 } else { 2 * threads };
-    let kept = if members == 1 {
-        Vec::new()
-    } else {
-        request.clone()
-    };
-    let mut crew = Crew::new(&*installed.runner, members, kept);
-    request.push(u8::try_from(crew.members.len()).unwrap_or(u8::MAX));
-    let module = answer(&mut *stage, Asked::Module, request, &mut |jobs| {
-        crew.run(jobs).unwrap_or_else(|why| {
-            crew.failed.get_or_insert(why);
-            Vec::new()
-        })
-    });
-    hd_base::work::add(Counter::StageCalls, 1);
-    // A member's failure is why the instance that links has none.
-    crew.failed.map_or(module, Err)
-}
-
 /// The instances of the code stage that take parts of one link's work, each on
 /// a thread of the task's (`selfhost/src/wasm_opt/parts.hd`): rustc's
 /// `CodegenContext` hands modules to its threads the same way, but an
 /// instance's heap is its own, so what crosses is written out.
-struct Crew<'a> {
+pub(crate) struct Crew<'a> {
     runner: &'a dyn StageRunner,
-    /// The link's request, whose stored code its jobs leave out.
-    request: Vec<u8>,
     /// Each starts at its first job.
     members: Vec<Mutex<Option<Box<dyn Front>>>>,
-    failed: Option<String>,
 }
 
 impl<'a> Crew<'a> {
-    fn new(runner: &'a dyn StageRunner, members: usize, request: Vec<u8>) -> Self {
+    pub(crate) fn new(runner: &'a dyn StageRunner, members: usize) -> Self {
         Crew {
             runner,
-            request,
             members: (0..members).map(|_| Mutex::default()).collect(),
-            failed: None,
         }
     }
 
     /// The members' answers, one after another, to `jobs`, a list of one job
-    /// for each of the first ones: its bytes, and its holes.
+    /// for each of the first ones: its bytes, and its holes, which the units'
+    /// bytes `kept` fill.
     ///
-    /// cost: two copies of each job and each answer. The request's part of a
-    /// job is copied on its member's thread, as the jobs hold most of it.
-    fn run(&self, jobs: &[u8]) -> Result<Vec<u8>, String> {
+    /// cost: two copies of each job and each answer. What a job takes of the
+    /// units is copied on its member's thread, as the jobs hold most of them.
+    pub(crate) fn run(&self, jobs: &[u8], kept: &[u8]) -> Result<Vec<u8>, String> {
         let mut r = hd_base::wire::Reader::new(jobs);
         let n = r.count();
         let jobs: Vec<_> = (self.members.iter().take(n))
@@ -904,7 +900,7 @@ impl<'a> Crew<'a> {
             return Err(form());
         }
         let answers = hd_sched::par_map(&jobs, |(member, job, holes)| {
-            let job = filled(job, holes, &self.request).ok_or_else(form)?;
+            let job = filled(job, holes, kept).ok_or_else(form)?;
             let _span =
                 hd_base::trace::span("phase", || format!("link: a part, {} bytes", job.len()));
             let mut member = member.lock().unwrap_or_else(PoisonError::into_inner);
@@ -919,15 +915,15 @@ impl<'a> Crew<'a> {
 }
 
 /// `job` with its holes filled: at each place, so many bytes from so far on in
-/// `request` (`Hole` of `selfhost/src/wasm_opt/stored.hd`).
-fn filled(job: &[u8], holes: &[[u32; 3]], request: &[u8]) -> Option<Vec<u8>> {
+/// `kept` (`Hole` of `selfhost/src/wasm_opt/stored.hd`).
+fn filled(job: &[u8], holes: &[[u32; 3]], kept: &[u8]) -> Option<Vec<u8>> {
     let whole = holes.iter().map(|&[_, _, len]| len as usize).sum::<usize>();
     let mut out = Vec::with_capacity(job.len() + whole + 1);
     let mut done = 0;
     for &[at, from, len] in holes {
         let (at, from) = (at as usize, from as usize);
         out.extend_from_slice(job.get(done..at)?);
-        out.extend_from_slice(request.get(from..from.checked_add(len as usize)?)?);
+        out.extend_from_slice(kept.get(from..from.checked_add(len as usize)?)?);
         done = at;
     }
     out.extend_from_slice(job.get(done..)?);
@@ -935,137 +931,81 @@ fn filled(job: &[u8], holes: &[[u32; 3]], request: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The answers of one crew of `members` instances of `runner`'s code stage to
-/// each of `lists`, one list of jobs after another, whose holes `request`
-/// fills.
+/// each of `lists`, one list of jobs after another, whose holes `kept` fills.
 #[cfg(feature = "testing")]
 #[must_use]
 pub fn crew_answers(
     runner: &dyn StageRunner,
     members: usize,
-    request: &[u8],
+    kept: &[u8],
     lists: &[Vec<u8>],
 ) -> Vec<Result<Vec<u8>, String>> {
-    let crew = Crew::new(runner, members, request.to_vec());
-    lists.iter().map(|jobs| crew.run(jobs)).collect()
+    let crew = Crew::new(runner, members);
+    lists.iter().map(|jobs| crew.run(jobs, kept)).collect()
 }
 
 /// What the emitter was asked and what the compiler answered it, for the
 /// runner of the Wasm optimizer's passes (`selfhost/tests/wasm_opt/run.ts`):
 /// the request, then each answer, a blob apiece.
-#[cfg(feature = "testing")]
 pub mod recording {
+    #[cfg(feature = "testing")]
     use std::sync::atomic::{AtomicBool, Ordering};
+    #[cfg(feature = "testing")]
     use std::sync::{Mutex, PoisonError};
 
+    #[cfg(feature = "testing")]
     use hd_base::wire::Writer;
 
+    #[cfg(feature = "testing")]
     static ON: AtomicBool = AtomicBool::new(false);
+    #[cfg(feature = "testing")]
     static TAKEN: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
     /// Whether requests are recorded from now on.
+    #[cfg(feature = "testing")]
     pub fn record(on: bool) {
         ON.store(on, Ordering::Relaxed);
     }
 
     /// The recordings of the requests that ended since the last call.
+    #[cfg(feature = "testing")]
     #[must_use]
     pub fn take() -> Vec<Vec<u8>> {
         std::mem::take(&mut *TAKEN.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    pub(super) struct Recording(Option<Writer>);
+    /// One request's; nothing in a normal build.
+    pub(crate) struct Recording(#[cfg(feature = "testing")] Option<Writer>);
 
-    pub(super) fn start(request: &[u8]) -> Recording {
-        Recording(ON.load(Ordering::Relaxed).then(|| {
-            let mut w = Writer::default();
-            w.blob(request);
-            w
-        }))
-    }
-
+    #[cfg(feature = "testing")]
     impl Recording {
-        pub(super) fn answered(&mut self, answer: &[u8]) {
+        pub(crate) fn start(request: &[u8]) -> Recording {
+            Recording(ON.load(Ordering::Relaxed).then(|| {
+                let mut w = Writer::default();
+                w.blob(request);
+                w
+            }))
+        }
+
+        pub(crate) fn answered(&mut self, answer: &[u8]) {
             if let Some(w) = &mut self.0 {
                 w.blob(answer);
             }
         }
 
-        pub(super) fn done(self) {
+        pub(crate) fn done(self) {
             let mut taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
             taken.extend(self.0.map(|w| w.bytes));
         }
     }
-}
 
-/// What a link of this run asks the code stage for its units and its module
-/// ([`hd_wasm::ported`]). It holds the
-/// run's tables, which write a request and read an answer.
-pub(crate) struct Emit<'a> {
-    pub(super) env: &'a super::Env<'a>,
-    /// The table of each host trait whose provider is a C library's.
-    pub(crate) c_tables: &'a hd_base::HashMap<hd_base::DefId, hd_host_abi::c::Table>,
-    pub(crate) pool: &'a hd_types::InternPool,
-    pub(crate) paths: &'a hd_intern::PathTable,
-    pub(crate) syms: &'a hd_intern::ShardedInterner,
-}
-
-impl hd_wasm::ported::Emitter for Emit<'_> {
-    /// cost: one encoding of the request and one read of the answer;
-    /// `HD_WORK`'s `stage_units` counts the units.
-    fn emit(
-        &self,
-        link: &hd_wasm::ported::Link<'_, '_>,
-    ) -> hd_base::StageResult<Vec<hd_wasm::ported::Answer>> {
-        let bug = |why: String| {
-            NotImplemented::bug(
-                Stage::Emit,
-                format!("the ported `code` stage failed: {why}"),
-            )
-        };
-        let mut told = hd_types::wire::Told::default();
-        let bytes = link.encode(&self.env.opt_settings(), self.pool, self.paths, self.syms)?;
-        #[cfg(feature = "testing")]
-        let mut recording = recording::start(&bytes);
-        let of_link = super::table_stage::OfLink {
-            callee: Some(&|row| link.callee_body(row)),
-            c: self.c_tables,
-            given: std::cell::RefCell::default(),
-        };
-        let answer = self::units(bytes, &mut |request| {
-            let request = String::from_utf8_lossy(request);
-            let given = (self.env).link_answer(&request, &mut told, &of_link);
-            #[cfg(feature = "testing")]
-            recording.answered(&given);
-            given
-        })
-        .map_err(bug)?;
-        #[cfg(feature = "testing")]
-        recording.done();
-        let units = hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
-        hd_base::work::add(Counter::StageUnits, units.len() as u64);
-        Ok(units)
-    }
-
-    fn tables(
-        &self,
-        asks: &hd_wasm::ported::TableAsks<'_>,
-    ) -> hd_base::StageResult<hd_wasm::ported::Program> {
-        self.env.program_tables(asks, self.c_tables)
-    }
-
-    fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
-        let bug = |why: &str| {
-            NotImplemented::bug(
-                Stage::Link,
-                format!("the ported `code` stage failed: {why}"),
-            )
-        };
-        let mut answer = module(request).map_err(|e| bug(&e))?;
-        // The answer after a 1, or why there is none after a 0.
-        match answer.first() {
-            Some(1) => Ok(answer.split_off(1)),
-            Some(_) => Err(bug(&String::from_utf8_lossy(&answer[1..]))),
-            None => Err(bug("its answer is empty")),
+    #[cfg(not(feature = "testing"))]
+    #[allow(clippy::unused_self, clippy::needless_pass_by_ref_mut)]
+    impl Recording {
+        pub(crate) fn start(_request: &[u8]) -> Recording {
+            Recording()
         }
+        pub(crate) fn answered(&mut self, _answer: &[u8]) {}
+        pub(crate) fn done(self) {}
     }
 }

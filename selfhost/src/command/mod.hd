@@ -25,6 +25,11 @@ pub use self.{
     resume,
     run,
     size,
+    test,
+    test_jobs,
+    test_records,
+    test_report,
+    test_update,
     update,
     words,
 }

@@ -1,0 +1,61 @@
+## The parts of a link's emission. A unit does not depend on what is asked with
+## it, so the parts change no byte of the link: LLVM's `ParallelCodeGen` and
+## rustc's codegen units split a module the same way, and here nothing is lost
+## by it, since inlining is done.
+##
+## Cost: one walk of the weights.
+use std.cmp.max
+
+## The fewest instructions of the bodies of one part, when there are more than
+## one: an instance of the stage and the tables that two parts both name cost
+## about what emitting a few thousand instructions does.
+pub let BATCH: usize = 1 << 14
+
+## What a count shim adds to the weight of its part, in instructions: its
+## emission makes its body too.
+pub let SHIM: usize = 1 << 7
+
+## At most `most` parts of a list whose items weigh `weights`:
+## runs of neighbours of about equal weight, each with where it starts and
+## where the next one does.
+pub fn batches(weights: &List[usize], most: usize) -> List[(usize, usize)]:
+    let total: usize = 0
+    for w in weights:
+        total += *w
+    size := max((total + most - 1) / most, BATCH)
+    let mut out: List[(usize, usize)] = []
+    let (from, held): (usize, usize) = (0, 0)
+    for at in 0..weights.len():
+        held += weights[at]
+        if held >= size:
+            out.push((from, at + 1))
+            from = at + 1
+            held = 0
+    if from < weights.len():
+        out.push((from, weights.len()))
+    out
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("every item is in one part, in order, and no part is far above an equal share"):
+        weights := [for k in 0usize..10_000 => 1 + k * 7919 % 400]
+        let total: usize = 0
+        for w in &weights:
+            total += *w
+        for most in [1usize, 4, 8, 32]:
+            parts := batches(&weights, most)
+            assert(parts.len() <= most)
+            let next: usize = 0
+            for (from, to) in &parts:
+                assert_equal(from, next)
+                next = to
+                let held: usize = 0
+                for k in from..to:
+                    held += weights[k]
+                assert(most == 1 || held <= 2 * total / most)
+            assert_equal(next, weights.len())
+
+    it("little work is one part, and none is no part"):
+        assert_equal(batches(&[BATCH / 2, BATCH / 4], 16), [(0, 2)])
+        assert_equal(batches(&[], 16), [])

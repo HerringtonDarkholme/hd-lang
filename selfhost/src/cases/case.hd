@@ -1,0 +1,572 @@
+## A stage case's header, and the program that it makes.
+##
+## The directives are comments, `# @NAME: VALUE`. All but `@file`, `@input`,
+## `@dependency` and `@target` belong before the first line of code.
+##
+## | Directive | What it says |
+## | --- | --- |
+## | `@dump: VIEW...` | the views to show, each in a baseline of its own |
+## | `@build: BUILD \| BUILD` | the builds each view shows ([`Build`]); `dev` by default |
+## | `@file: PATH` | begins another module, up to the next `@file`; the case's own is `main.hd` |
+## | `@main: PATH` | the file of the case's own text, for a case about package layout |
+## | `@entry: NAME...` | executable entry modules, as a manifest names them |
+## | `@package: NAME` | the root package's name, `app` by default |
+## | `@single-file: true` | builds the root package as a single-file program |
+## | `@dependency: [KEY=]NAME [fetched]` | begins a package that the root requires as `dep.KEY`, whose files are the `@file`s after it; `fetched` for one with a version requirement |
+## | `@target: wasm64` | the Wasm target, `wasm32` by default |
+## | `@profile: NAME` | a conformance runtime profile, whose traits the main module declares |
+## | `@host: TRAIT...` | the `@host` traits that the package's manifest declares |
+## | `@c-host: TRAIT[=LIBRARY]...` | those that it binds to a C provider |
+## | `@helpers: NAME...` | functions that the `wat` view prints whole: a runtime name without `rt:` and `#k`, or an item's path |
+## | `@helper: PATH` | one of them, whose path holds spaces |
+## | `@repl: N` | the case is input `N` of a REPL session |
+## | `@input: K` | begins an earlier input, numbered 1 up |
+## | `@fuel: N` | the steps of fuel for each body, for a case that runs out |
+## | `@filter: TEXT` | the test cases that the `tests` view keeps, as `hd test --filter` does |
+## | `@std-module: PATH` | checks the case inside that module of std |
+##
+## A comment below the code may name the subject, the part of the case that
+## its views show: `#   ^^^^` under it, or `# subject` above it. Without one
+## it is the whole file, and each view's rows go below their source lines.
+use std.encoding.Serialize
+use std.text.StringBuilder
+
+## What a view shows a program as: `@build`'s words, in any order.
+@derive(Eq, Debug, Serialize)
+pub struct Build:
+    ## The engine, `v8`, `wasmtime` or `browser`.
+    pub target: string = "v8"
+    ## `release`: the optimized pipeline and the release profile. `dev` is
+    ## neither.
+    pub release: bool = false
+    ## `std`: the case is module `std.rt_tests.stage_case` of the standard
+    ## library, which may use the runtime's modules (`module.rt.std-only`).
+    pub std: bool = false
+    ## `checked`: the checked runtime.
+    pub checked: bool = false
+    ## `program`: a whole program from `main`, its runtime helpers too.
+    pub program: bool = false
+    ## `tests`: the `tests:` blocks too, built as `hd test` builds them.
+    pub `tests`: bool = false
+
+impl Build:
+    ## The build that `words` name, or none for a word that is no option.
+    pub fn parse(words: string) -> Build?:
+        let mut build = Build {}
+        for word in words.replace(",", " ").split_whitespace():
+            match word:
+                "v8" => build.target = word
+                "wasmtime" => build.target = word
+                "browser" => build.target = word
+                "dev" => build.release = false
+                "release" => build.release = true
+                "std" => build.std = true
+                "checked" => build.checked = true
+                "program" => build.program = true
+                "tests" => build.`tests` = true
+                _ => return .None
+        .Some(build)
+
+## A package that the case's root requires as `dep.KEY`.
+@derive(Debug, Serialize)
+pub struct Dependency:
+    pub key: string
+    ## Its manifest's name.
+    pub name: string
+    ## Whether it was fetched for a version requirement
+    ## (`module.dbg.own-code`), not found by its path.
+    pub fetched: bool
+    ## Each file's path in the package and its text.
+    pub files: List[(string, string)] = []
+
+## A case's main module and what its header adds. `hd_testkit::stages`
+## has the same fields.
+@derive(Debug, Serialize)
+pub struct Program:
+    pub text: string = ""
+    ## The bytes of `text` that the views show.
+    pub subject: (usize, usize) = (0, 0)
+    ## Whether a comment names the subject. A view then shows its rows alone.
+    pub marked: bool = false
+    ## The other modules, by path.
+    pub files: List[(string, string)] = []
+    pub profile: string? = .None
+    pub helpers: List[string] = []
+    pub hosts: List[string] = []
+    pub c_hosts: List[string] = []
+    pub repl: u32? = .None
+    pub fuel: u64? = .None
+    pub main: string? = .None
+    pub entries: List[string] = []
+    pub filter: string? = .None
+    pub package: string? = .None
+    pub single_file: bool = false
+    pub wasm_target: string = "wasm32"
+    pub std_module: string? = .None
+    pub deps: List[Dependency] = []
+
+impl Program:
+    ## The program of the one module `text`, whose comments may name a subject.
+    pub fn new(text: string) -> Result[Program, string]:
+        found := subject(text)?
+        .Ok(Program { text, subject: found.unwrap_or((0, text.len())), marked: found.is_some() })
+
+    ## Whether the bytes `lo..hi` are some of the subject.
+    pub fn inside(&self, lo: usize, hi: usize) -> bool:
+        lo >= self.subject._0 && hi <= self.subject._1 && lo < hi
+
+## A case: its program, the views to show and the builds to show them of,
+## each as the header writes it and as it reads.
+@derive(Debug, Serialize)
+pub struct Case:
+    pub program: Program
+    pub dumps: List[string]
+    pub builds: List[(string, Build)]
+
+let VIEWS: List[string] = [
+    "tokens",
+    "tree",
+    "tir",
+    "own",
+    "wat",
+    "counts",
+    "layout",
+    "diagnostics",
+    "fixed",
+    "spans",
+    "stdout",
+    "functions",
+    "tests",
+]
+
+# The views that build the packages of a case as `hd` would.
+let PACKAGE_VIEWS: List[string] = ["diagnostics", "fixed", "spans", "stdout", "functions", "tests"]
+
+# What the lines so far say.
+struct Reading:
+    program: Program = Program {}
+    dumps: List[string] = []
+    builds: List[(string, Build)] = []
+    # Whether no line of code came yet.
+    header: bool = true
+    # The case's own text, and whether it holds code.
+    main: *mut StringBuilder = StringBuilder::new()
+    main_code: bool = false
+    # Where a line goes: none in a dependency before its first file.
+    current: (*mut StringBuilder)?
+    # The files that `@file` and `@input` began: whose they are, 0 for the
+    # root's and `k` for the `k`th dependency's, their names and their texts.
+    files: List[(usize, string, *mut StringBuilder)] = []
+    names: Map[(usize, string), bool] = {}
+    keys: Map[string, bool] = {}
+    inputs: u32 = 0
+
+## The case that `text` writes, or why it is none.
+##
+## Cost: O(the text), one look at each line, and a second one at the case's own.
+pub fn parse(text: string) -> Result[Case, string]:
+    main := StringBuilder::new()
+    let mut reading = Reading { main, current: .Some(main) }
+    for line in text.split_inclusive("\n"):
+        reading.line(line)?
+    reading.done()
+
+fn words(text: string) -> List[string]:
+    text.split_whitespace().collect()
+
+fn is_code(line: string) -> bool:
+    start := line.trim_start()
+    !start.is_empty() && !start.starts_with("#")
+
+impl Reading:
+    fn line(&mut self, line: string) -> Result[void, string]:
+        code := is_code(line)
+        if code:
+            self.header = false
+        if (directive := line.trim_start().strip_prefix("# @")).is_some():
+            let .Some((name, value)) = directive.unwrap_or("").trim().split_once(":") else:
+                return .Err("a directive needs `:`")
+            self.directive(name, value.trim())?
+            # It stays a comment of the case's own text, whose lines keep their
+            # numbers.
+            if self.in_main():
+                self.main.push(line)
+            return .Ok(())
+        match self.current:
+            .Some(text) => text.push(line)
+            .None if code =>
+                name := self.program.deps.last().map(fn(d): d.name).unwrap_or("")
+                return .Err("code in dependency `$name` before its first `@file`")
+            .None => pass
+        if code && self.in_main():
+            self.main_code = true
+        .Ok(())
+
+    # Whether a line goes to the case's own text.
+    fn in_main(&self) -> bool:
+        match self.current:
+            .Some(text) => text is self.main
+            .None => false
+
+    fn directive(&mut self, name: string, value: string) -> Result[void, string]:
+        anywhere := name == "file" || name == "input" || name == "dependency" || name == "target"
+        if !self.header && !anywhere:
+            return .Err("`@$name` after the header comments")
+        match name:
+            "dump" =>
+                for view in value.split_whitespace():
+                    if !VIEWS.contains(&view):
+                        return .Err("unknown dump `$view`")
+                    if self.dumps.contains(&view):
+                        return .Err("duplicate dump `$view`")
+                    self.dumps.push(view)
+            "build" =>
+                if !self.builds.is_empty():
+                    return .Err("a second `@build` line; write `|` between builds")
+                for part in value.split("|"):
+                    spec := part.trim()
+                    build := Build::parse(spec).ok_or("unknown build `$spec`")?
+                    if self.builds.any(fn(b): b._1 == build):
+                        return .Err("duplicate build `$spec`")
+                    self.builds.push((spec, build))
+            "profile" => self.program.profile = .Some(value)
+            "helpers" => self.program.helpers.extend(words(value))
+            "helper" => self.program.helpers.push(value)
+            "host" => self.program.hosts.extend(words(value))
+            "c-host" => self.program.c_hosts.extend(words(value))
+            "entry" => self.program.entries.extend(words(value))
+            "filter" => self.program.filter = .Some(value)
+            "repl" =>
+                match value.parse::[u32]():
+                    .Ok(n) if n > 1 => self.program.repl = .Some(n)
+                    _ => return .Err("invalid REPL input `$value`")
+            "fuel" =>
+                match value.parse::[u64]():
+                    .Ok(n) => self.program.fuel = .Some(n)
+                    .Err(_) => return .Err("invalid fuel `$value`")
+            "input" =>
+                next := self.inputs + 1
+                if self.program.repl.is_none_or(fn(n): next >= n) || value != "$next":
+                    return .Err("`@input: $value` needs `@repl` before it and inputs numbered 1 up")
+                self.inputs = next
+                # `hd_project::repl_file`.
+                self.begin(0, "repl#$next")?
+            "main" =>
+                module_path(value)?
+                self.program.main = .Some(value)
+            "std-module" =>
+                module_path(value)?
+                self.program.std_module = .Some(value)
+            "package" =>
+                if words(value).len() != 1:
+                    return .Err("invalid package name `$value`")
+                self.program.package = .Some(value)
+            "target" =>
+                if value != "wasm32" && value != "wasm64":
+                    return .Err("`@target: $value`; write `wasm32` or `wasm64`")
+                self.program.wasm_target = value
+            "single-file" =>
+                if value != "true":
+                    return .Err("`@single-file: $value`; write `true`")
+                self.program.single_file = true
+            "dependency" => self.dependency(value)?
+            "file" =>
+                module_path(value)?
+                package := self.program.deps.len()
+                if package == 0 && value == "main.hd":
+                    if self.main_code || self.names.insert((0, value), true).is_some():
+                        return .Err("duplicate module `main.hd`")
+                    self.current = .Some(self.main)
+                else:
+                    self.begin(package, value)?
+            _ => return .Err("unknown directive `@$name`")
+        .Ok(())
+
+    # Begins the file `name` of the package numbered `package`.
+    fn begin(&mut self, package: usize, name: string) -> Result[void, string]:
+        if self.names.insert((package, name), true).is_some():
+            return .Err("duplicate module `$name`")
+        text := StringBuilder::new()
+        self.files.push((package, name, text))
+        self.current = .Some(text)
+        .Ok(())
+
+    # Whether the last dependency has no file.
+    fn unfinished(&self) -> bool:
+        count := self.program.deps.len()
+        count > 0 && self.files.last_ref().is_none_or(fn(f): f._0 != count)
+
+    fn dependency(&mut self, value: string) -> Result[void, string]:
+        given := words(value)
+        named := given.first().unwrap_or("")
+        let (key, name) = named.split_once("=").unwrap_or((named, named))
+        fetched := given.len() == 2 && given[1] == "fetched"
+        if key.is_empty() || name.is_empty() || given.len() != (if fetched: 2 else: 1):
+            return .Err(
+                "`@dependency: $value`; write `[KEY=]NAME`, then `fetched` for a fetched package",
+            )
+        if self.unfinished():
+            return .Err("a `@dependency` with no `@file`")
+        if self.keys.insert(key, true).is_some():
+            return .Err("duplicate dependency `$key`")
+        # A build numbers its packages in a `u16`, and the root is 0.
+        if self.program.deps.len() == 65535:
+            return .Err("more dependencies than a build holds")
+        self.program.deps.push(Dependency { key, name, fetched })
+        self.current = .None
+        .Ok(())
+
+    # Whether the case shows only views of `names`.
+    fn shows_only(&self, names: &List[string]) -> bool:
+        self.dumps.all(fn(d): names.contains(d))
+
+    fn done(&mut self) -> Result[Case, string]:
+        if self.unfinished():
+            return .Err("a `@dependency` with no `@file`")
+        if self.dumps.is_empty():
+            return .Err("no `# @dump:` directive")
+        if self.main.is_empty():
+            return .Err("no main.hd module")
+        self.combined()?
+        own := Program::new(self.main.build())?
+        let mut program = self.program.clone()
+        program.text = own.text
+        program.subject = own.subject
+        program.marked = own.marked
+        for (package, name, text) in &self.files:
+            file := (name.clone(), text.build())
+            if package == 0:
+                program.files.push(file)
+            else:
+                program.deps[package - 1].files.push(file)
+        program.files.sort_by_key(fn(f): f._0)
+        if self.builds.is_empty():
+            self.builds.push(("dev", Build {}))
+        .Ok(Case { program, dumps: self.dumps.clone(), builds: self.builds.clone() })
+
+    # What the directives may not say together.
+    fn combined(&self) -> Result[void, string]:
+        program := &self.program
+        session := program.repl.is_some()
+        if session && !self.shows_only(&["tir", "wat"]):
+            return .Err("a REPL session case shows only `tir` and `wat` views")
+        packaged := (
+            program.main.is_some()
+            || !program.entries.is_empty()
+            || program.package.is_some()
+            || program.single_file
+            || !program.deps.is_empty()
+        )
+        if packaged && (session || program.profile.is_some() || !self.shows_only(&PACKAGE_VIEWS)):
+            return .Err(
+                "an `@main`, `@entry`, `@package`, `@single-file` or `@dependency` case shows only the `diagnostics`, `fixed`, `spans`, `stdout`, `functions` and `tests` views, with no profile or REPL",
+            )
+        if program.main.is_some_and(fn(main): self.names.contains_key(&(0, main))):
+            return .Err("`@main` names a module the case also declares with `@file`")
+        if program.filter.is_some() && !self.shows_only(&["tests"]):
+            return .Err("a `@filter` case shows only the `tests` view")
+        fueled := self.dumps.all(fn(d): d == "tir" || PACKAGE_VIEWS.contains(d))
+        if program.fuel.is_some() && (session || !fueled):
+            return .Err(
+                "a `@fuel` case shows only the `tir`, `diagnostics`, `fixed`, `spans`, `stdout`, `functions` and `tests` views of a package",
+            )
+        in_std := !self.builds.is_empty() && self.builds.all(fn(b): b._1.std)
+        if program.std_module.is_some() && !(in_std && self.shows_only(&["diagnostics"])):
+            return .Err("`@std-module` requires only std diagnostic builds")
+        # The `fixed` view applies its edits to the case's own file names, and
+        # a `std` build checks the case as a file of std.
+        if self.builds.any(fn(b): b._1.std) && self.dumps.contains(&"fixed"):
+            return .Err("a `std` build shows no `fixed` view")
+        .Ok(())
+
+# Whether `value` is the path of an `.hd` file inside the case's package.
+fn module_path(value: string) -> Result[void, string]:
+    parts := value.split("/").collect::[List[string]]()
+    named := parts.all(fn(p): !p.is_empty() && p != "." && p != "..")
+    stem := parts.last().and_then(fn(p): p.strip_suffix(".hd")).unwrap_or("")
+    if !named || stem.is_empty() || value.contains("\\"):
+        return .Err("invalid module path `$value`")
+    .Ok(())
+
+# The subject's bytes in a case's own text, none when no comment names it.
+fn subject(text: string) -> Result[(usize, usize)?, string]:
+    let mut lines: List[(usize, string)] = []
+    let at = 0
+    for line in text.split_inclusive("\n"):
+        ended := line.strip_suffix("\n").unwrap_or(line)
+        lines.push((at, ended.strip_suffix("\r").unwrap_or(ended)))
+        at += line.len()
+    for k in 0..lines.len():
+        line := lines[k]._1
+        start := line.trim_start()
+        if start == "# subject":
+            return .Ok(.Some(below(&lines, k + 1)?))
+        carets := start.strip_prefix("#").unwrap_or("")
+        marks := carets.trim()
+        if marks.is_empty() || !marks.bytes().all(fn(b): b == 0x5E):
+            continue
+        hash := line.len() - start.len()
+        # Under a subject at the line's first byte the first caret is the `#`.
+        blank := carets.len() - carets.trim_start().len()
+        first := if blank == 0: hash else: hash + 1 + blank
+        last := hash + 1 + carets.trim_end().len()
+        let above = k
+        while above > 0 && !is_code(lines[above - 1]._1):
+            above -= 1
+        if above == 0:
+            return .Err("a caret line with no code above it")
+        let (from, code) = lines[above - 1]
+        # Carets past the end of the line stop at it.
+        end := code.len()
+        return .Ok(
+            .Some(
+                (from + (if first < end: first else: end), from + (if last < end: last else: end))
+            )
+        )
+    .Ok(.None)
+
+# The bytes of the first statement from line `from` on, with its body and its
+# `else`s.
+fn below(lines: &List[(usize, string)], from: usize) -> Result[(usize, usize), string]:
+    let found: (usize, usize, usize)? = .None
+    for k in from..lines.len():
+        let (at, line) = lines[k]
+        if !is_code(line):
+            continue
+        start := line.trim_start()
+        indent := line.len() - start.len()
+        match found:
+            .None => found = .Some((at + indent, at + line.len(), indent))
+            .Some((lo, _, depth)) =>
+                if indent < depth || (indent == depth && !start.starts_with("else")):
+                    break
+                found = .Some((lo, at + line.len(), depth))
+    match found:
+        .Some((lo, hi, _)) => .Ok((lo, hi))
+        .None => .Err("`# subject` with no code after it")
+
+tests:
+    use std.testing.it_each
+
+    fn case(text: string) -> Case:
+        parse(text).expect("a case")
+
+    fn specs(case: &Case) -> List[(string, Build)]:
+        case.builds.clone()
+
+    it("a header selects dumps, builds and modules"):
+        found := case(
+            "# @dump: tir wat\n# @build: wasmtime release\n# @file: main.hd\nfn one() -> i32: +1\n# @file: other.hd\npub fn two() -> i32: +2\n",
+        )
+        assert_equal(found.dumps.clone(), ["tir", "wat"])
+        build := Build { target: "wasmtime", release: true }
+        assert_equal(specs(&found), [("wasmtime release", build)])
+        assert(found.program.text.contains("fn one"))
+        assert(!found.program.text.contains("fn two"))
+        assert_equal(found.program.files.clone(), [("other.hd", "pub fn two() -> i32: +2\n")])
+
+    it("builds are read in any order, dev alone by default"):
+        assert_equal(specs(&case("# @dump: tir\n")), [("dev", Build {})])
+        assert_equal(
+            specs(&case("# @dump: stdout\n# @build: dev | release checked\n")),
+            [("dev", Build {}), ("release checked", Build { release: true, checked: true })],
+        )
+        assert_equal(Build::parse("checked,release"), Build::parse("release checked"))
+
+    it("a package has a name, and dependencies with files of their own"):
+        found := case("# @dump: stdout\n# @package: acme-shop\n# @single-file: true\n")
+        assert_equal(found.program.package, .Some("acme-shop"))
+        assert(found.program.single_file)
+        apart := case(
+            "# @dump: stdout\nuse dep.money\n# @dependency: money fetched\n# lib\n# @file: src/lib.hd\npub fn one() -> i32: 1\n# @file: src/two.hd\npub fn two() -> i32: 2\n# @dependency: cash=money\n# @file: src/lib.hd\npub fn three() -> i32: 3\n",
+        )
+        assert_equal(apart.program.text, "# @dump: stdout\nuse dep.money\n")
+        assert(apart.program.files.is_empty())
+        deps := &apart.program.deps
+        assert_equal(
+            deps.map(fn(d): (d.key, d.name, d.fetched, d.files.len())),
+            [("money", "money", true, 2), ("cash", "money", false, 1)],
+        )
+        assert_equal(deps[0].files[1], ("src/two.hd", "pub fn two() -> i32: 2\n"))
+        assert_equal(deps[1].files[0]._1, "pub fn three() -> i32: 3\n")
+
+    it("a build holds as many dependencies as its numbers do"):
+        many := fn(n: usize) -> string:
+            lines := [for i in 0..n => "# @dependency: d$i\n# @file: a.hd\n"]
+            "# @dump: stdout\n${lines.join("")}"
+        assert_equal(case(many(65535)).program.deps.len(), 65535)
+        assert_equal(parse(many(65536)).err(), .Some("more dependencies than a build holds"))
+
+    it("a session's inputs are numbered up to the case's own"):
+        found := case(
+            "# @dump: tir\n# @repl: 3\n# @input: 1\nx := 1\n# @input: 2\n# @file: main.hd\nx\n",
+        )
+        assert_equal(found.program.files.clone(), [("repl#1", "x := 1\n"), ("repl#2", "")])
+        assert_equal(
+            parse("# @dump: tir\n# @repl: 2\n# @input: 2\n").err(),
+            .Some("`@input: 2` needs `@repl` before it and inputs numbered 1 up"),
+        )
+
+    it_each(
+        "a header that says no case is an error",
+        [
+            "# @dump: typo\n",
+            "# @dump: tir tir\n",
+            "# @dump: tir\n# @build: fast\n",
+            "# @dump: tir\n# @file: ../escape.hd\n",
+            "# @dump: tir\n# @file: /absolute.hd\n",
+            "# @dump: tir\n# @file: other.hd\nx := 1\n# @file: other.hd\n",
+            "# @dump: tir\nx := 1\n# @file: main.hd\n",
+            "# @dunp: tir\n",
+            "# @dump\n",
+            "# @build: dev\n",
+            "# @dump: tir\nx := 1\n# @dump: wat\n",
+            "# @dump: tir\nx := 1\n# @build: release\n",
+            "# @dump: tir\n# @build: dev | fast\n",
+            "# @dump: tir\n# @build: dev | v8 dev\n",
+            "# @dump: tir\n# @build: dev\n# @build: release\n",
+            "# @dump: tir\n# @target: wasm16\n",
+            "# @dump: tests\nx := 1\n# @filter: name\n",
+            "# @dump: tests diagnostics\n# @filter: name\n",
+            "# @dump: diagnostics fixed\n# @build: std\n",
+            "# @dump: diagnostics\n# @std-module: num.hd\n",
+            "# @dump: own\n# @fuel: 9\n",
+            "# @dump: stdout\n# @repl: 2\n",
+            "# @dump: stdout\n# @package:\n",
+            "# @dump: stdout\n# @package: two words\n",
+            "# @dump: stdout\n# @single-file: yes\n",
+            "# @dump: stdout\n# @main: a.hd\n# @file: a.hd\n",
+            "# @dump: tir\n# @package: acme-shop\n",
+            "# @dump: wat\n# @single-file: true\n",
+            "# @dump: stdout\n# @profile: tick\n# @package: acme-shop\n",
+            "# @dump: stdout\nx := 1\n# @package: acme-shop\n",
+            "# @dump: stdout\n# @dependency: money cached\n# @file: src/lib.hd\n",
+            "# @dump: stdout\n# @dependency: money\n",
+            "# @dump: stdout\n# @dependency: =money\n# @file: a.hd\n",
+            "# @dump: stdout\n# @dependency: euro=\n# @file: a.hd\n",
+            "# @dump: stdout\n# @dependency: money\n# @dependency: cash\n# @file: a.hd\n",
+            "# @dump: stdout\n# @dependency: money\n# @file: a.hd\n# @dependency: money\n# @file: b.hd\n",
+            "# @dump: stdout\n# @dependency: money\nx := 1\n# @file: a.hd\n",
+            "# @dump: stdout\n# @dependency: money\n# @file: a.hd\n# @file: a.hd\n",
+            "# @dump: stdout\n# @dependency: money\n# @file: ../a.hd\n",
+            "# @dump: tir\n# @dependency: money\n# @file: a.hd\n",
+        ],
+        body=fn!(text: string): assert(parse(text).is_err())
+    )
+
+    fn shown(text: string) -> string:
+        p := Program::new(text).expect("a program")
+        text.slice(p.subject._0, p.subject._1)
+
+    it("a comment names the subject, else it is the whole file"):
+        assert_equal(shown("fn f(p: P) -> i32:\n    p.x + 1\n    #^^\n"), "p.x")
+        assert_equal(
+            shown("fn f() -> i32:\n    # subject\n    if true:\n        1\n    else:\n        2\n"),
+            "if true:\n        1\n    else:\n        2",
+        )
+        assert_equal(shown("x := 1\ny := x + 2\n"), "x := 1\ny := x + 2\n")
+        assert_equal(shown("y := x + 2\n#    ^^^^^\n"), "x + 2")
+        assert_equal(shown("x\n#^^^^\n"), "x")
+        assert(!Program::new("x := 1\n").expect("a program").marked)
+        assert(Program::new("# ^^\nx := 1\n").is_err())
+        assert(Program::new("x := 1\n# subject\n").is_err())

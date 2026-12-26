@@ -65,6 +65,7 @@ use pkg.check.report.in_order
 use pkg.check.summary.{Summary, summary_of}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.c.encode
+use pkg.lint.finding.Finding
 use pkg.resolve.decorators.cfg_profile
 use pkg.resolve.diag.{Diag, Severity}
 use pkg.resolve.iface.{finish, tagged}
@@ -262,6 +263,8 @@ impl Entry:
 ## - how many bodies the check finished;
 ## - with [`ModIn.whole`] for a module with an error, a 1 and the sections 3 and
 ##   7 as they are with its bodies, one that has an error empty; else a 0.
+##
+## Gives whether the module has an error.
 pub fn write_module(
     asked: &ModIn,
     built: &UnitOut,
@@ -271,7 +274,7 @@ pub fn write_module(
     checked: &mut List[Checked],
     found: &Found,
     out: &mut Writer,
-) -> void:
+) -> bool:
     let mut names = m.u.names
     src := asked.src
     lines := box(CodeLines::of(src))
@@ -348,6 +351,23 @@ pub fn write_module(
     if errors && writes:
         out.take_blob(body_section(&mut e.bodies))
         out.take_blob(frame_section(&e, &items))
+    errors
+
+## What the linter found in the module of `src`, as section 0 of an entry has
+## the diagnostics.
+pub fn write_findings(names: *mut Names, src: *Src, found: &List[Finding]) -> List[u8]:
+    let mut rows = Rows { names, lines: box(CodeLines::of(src)), w: writer() }
+    for f in found:
+        rows.row(
+            &Diag {
+                code: f.code,
+                severity: .Warning,
+                span: Span { file: src.file, lo: f.lo, hi: f.hi },
+                message: f.message,
+                fixes: f.fixes.clone(),
+            },
+        )
+    rows_bytes(rows)
 
 fn rows_bytes(rows: Rows) -> List[u8]:
     let mut w = writer()

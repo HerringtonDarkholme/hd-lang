@@ -1,19 +1,18 @@
 ## The checked bodies of some of a unit's modules as the driver takes them
 ## (`goal bodies`, `crates/hd_tir/DESIGN.md` §4.13.1): for each module what
-## [`write_module`] gives, and after it, only when the job asks for its facts
-## ([`ModIn.facts`]), a blob: the tables (`pkg.types.wire`) and the facts
-## (`check.facts_wire`) of its headers and of its bodies that ended without an
-## error, or of each when it asks for these too. Last, for a module that an
-## editor asks about ([`ModIn.names`], [`ModIn.complete`]), a blob that only this
-## stage reads: the answer (`pkg.ide.names`, `pkg.ide.complete`).
+## [`write_module`] gives, and after it, only when the job asks for it, a blob:
+## what the linter finds in it ([`ModIn.lints`]), nothing in one with an error;
+## or for a module that an editor asks about ([`ModIn.names`],
+## [`ModIn.complete`]) the answer, which only this stage reads (`pkg.ide.names`,
+## `pkg.ide.complete`).
 use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.entry.entries_of
-use pkg.check.facts_wire.write_facts
 use pkg.check.header.{Declared, unit_errors}
 use pkg.check.held.fact_errors
 use pkg.check.instance.{Derived, derived_bodies}
 use pkg.check.joint.{Joint, joints_of, judged, no_joint}
-use pkg.check.kept.{Found, write_module}
+use pkg.check.kept.{Found, write_findings, write_module}
+use pkg.check.linted.{Linter, findings}
 use pkg.check.members.Asks
 use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
@@ -27,7 +26,7 @@ use pkg.resolve.module.Parts
 use pkg.resolve.src.Span
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
-use pkg.types.wire.{table_writer, writer}
+use pkg.types.wire.writer
 
 # Why a module that two files give is not checked.
 let TWICE: string = "ruled out: two files of one module (the package reader reports them)"
@@ -38,7 +37,8 @@ let TWICE: string = "ruled out: two files of one module (the package reader repo
 ## while one of these does (`check.always`).
 ##
 ## `asks` keeps what the templates of the run's units ask, across its units,
-## and `told` what the run's declarations say.
+## and `told` what the run's declarations say. `lint` is the linter, where the
+## program has one.
 ##
 ## Cost: one check of each body and one write of what it gave; and one run of
 ## the verifier over each body of a module whose bodies are verified.
@@ -49,6 +49,7 @@ pub fn checked_bodies(
     store: *mut Store,
     asks: *mut Asks,
     told: *mut Told = box(nothing_told()),
+    lint: Linter? = .None,
 ) -> List[u8]:
     names := store.names
     let mut facts = header_facts(unit, built, parts)
@@ -92,14 +93,15 @@ pub fn checked_bodies(
             editor_blob(unit, built, k, (m, &*checked), &facts[k], parts, broken)
         else:
             []
-        write_module(&unit.mods[k], built, k, parts, m, checked, &found, &mut out)
-        if unit.mods[k].facts.is_some():
-            let mut tables = table_writer()
-            rows := write_facts(&facts[k], &mut tables, &names.paths)
-            let mut head = writer()
-            tables.write(&names.paths, &mut head)
-            head.append(rows)
-            out.take_blob(head.bytes)
+        m_in := &unit.mods[k]
+        errors := write_module(m_in, built, k, parts, m, checked, &found, &mut out)
+        if m_in.lints:
+            scope := built.scopes[k].scope
+            rows := match lint:
+                .Some(lint) if !errors =>
+                    findings(lint, m_in, built.unit, scope, &built.blocks[k], &facts[k])
+                _ => []
+            out.take_blob(write_findings(names, m_in.src, &rows))
         if asked:
             out.take_blob(editor)
     out.bytes
@@ -345,17 +347,15 @@ tests:
         # The interface of the unit has the error.
         assert_equal((g.errors, g.open, g.poison), (false, [], "app/read"))
 
-    it("gives a module's facts only to a job that asks for them"):
+    it("gives an editor the names of a module, one with an error too, when its job asks"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         size := fn(source: string, asked: string) -> usize:
             let mut g = of(source, asked)
             g.rest.left()
         assert_equal(size(source, ""), 0)
-        # The bindings' facts of a body without an error, and of one with an
-        # error only when asked for too.
-        broken := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"
-        assert(size(broken, "facts 0\n") < size(broken, "facts 1\n"))
-        assert(size(source, "facts 0\n") > size(broken, "facts 0\n"))
+        asks := "facts 1\nnames\n"
+        for text in [source, "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"]:
+            assert(size(text, asks) > size("", asks), reason=text)
 
     it("has the bindings of a module that a session's later inputs see"):
         source := "a := 1\nlet b = 2\n"

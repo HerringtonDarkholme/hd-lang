@@ -1,0 +1,395 @@
+## The examples of the specification's chapters and of the docs, checked as the
+## fixtures are (`spec/STYLE.md` "Examples").
+##
+## - A chapter classifies each `hd` or `text` example in its opening fence.
+##   README.md, `website/guide/`, `website/tour/`, `docs/compiler/` and the
+##   `hd-lang` skill have `docs/examples.tsv`, by the position of each `hd`
+##   fence.
+## - A `complete` example checks as printed. A tour page's program also runs and
+##   prints its output block.
+## - A `mixed` example reports errors on exactly its marked lines: a line with
+##   `# error: CODE` reports `CODE`, and one with `# error` any code. A marked
+##   line may report further codes, such as a cascade. One that marks no line is
+##   left to the fixtures.
+## - A `known-failure` example must still fail, so a fixed one is reclassified.
+##   Other examples are not checked.
+use pkg.conformance.case.Fixture
+use pkg.conformance.headers.line_of
+use pkg.conformance.judge.{Judge, Ran, located}
+use pkg.conformance.suite.{Built, SPEC, Suite, below, names, text}
+use pkg.syntax.parser.parse
+use std.encoding.{Deserialize, Serialize}
+use std.text.StringBuilder
+
+## A marked line of an error example, and its code, `any` for each code.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub struct Mark:
+    pub line: usize
+    pub code: string
+
+## What an example must do.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub enum Expect:
+    ## `complete`: checks as printed, and a tour page's program runs.
+    Passes
+    ## `known-failure` that marks no line: does not check as printed.
+    StillFails
+    ## `mixed`: reports errors on exactly its marked lines.
+    Rejects(marks: List[Mark])
+    ## `known-failure` that marks lines: does not report exactly them.
+    StillMisses(marks: List[Mark])
+
+@derive(Eq, Debug, Serialize, Deserialize)
+pub struct Example:
+    ## `DOCUMENT:LINE (block N, CLASSIFICATION)`.
+    pub place: string
+    pub text: string
+    ## Whether it runs, too.
+    pub runs: bool
+    pub expect: Expect
+
+# A fenced block: the words of its info string that `opened` keeps, its body,
+# and the line that its body starts on.
+struct Block:
+    word: string
+    body: string
+    line: usize
+
+# The blocks whose info string `opened` takes. A fence that it does not take
+# keeps what is in it, so an example in a listing of Markdown is no example. A
+# closing fence is at least as wide as the opening one.
+#
+# Cost: one pass over the lines, and a copy of the bodies that it gives.
+fn blocks(text: string, opened: fn(string) -> string?) -> List[Block]:
+    let mut out: List[Block] = []
+    # Of the open fence.
+    let width: usize = 0
+    let word: string? = .None
+    let start: usize = 0
+    let mut body = StringBuilder::new()
+    let number: usize = 0
+    for line in text.lines():
+        number += 1
+        ticks := line.len() - line.trim_start_matches("`").len()
+        rest := line.slice(ticks, line.len())
+        if width == 0:
+            if ticks >= 3:
+                width = ticks
+                word = opened(rest)
+                start = number + 1
+                body = StringBuilder::new()
+        else if ticks >= width && rest.trim().is_empty():
+            match word:
+                .Some(word) =>
+                    out.push(Block { word: word.trim(), body: body.build(), line: start })
+                .None => pass
+            width = 0
+        else if word.is_some():
+            body.push(line)
+            body.push("\n")
+    out
+
+# The word of an `hd` or `text` fence of a chapter, empty for none.
+fn chapter_fence(info: string) -> string?:
+    words := info.split_whitespace().collect::[List[string]]()
+    match words.get(0).unwrap_or(""):
+        "hd" => .Some(words.get(1).unwrap_or(""))
+        "text" => .Some(words.get(1).unwrap_or(""))
+        _ => .None
+
+# What follows the `hd` of a document's fence, such as a file's name.
+fn doc_fence(info: string) -> string?:
+    rest := info.strip_prefix("hd")?
+    if rest.is_empty() || rest.starts_with(" ") || rest.starts_with("\t"): .Some(rest) else: .None
+
+fn output_fence(info: string) -> string?:
+    if info == "output": .Some("") else: .None
+
+# The code of a line that ends with `# error: CODE`, or `any` for one that ends
+# with `# error`.
+fn error_marker(line: string) -> string?:
+    let rest = line
+    while (cut := rest.split_once("# error")).is_some():
+        let (_, after) = cut.unwrap_or(("", ""))
+        code := match after.strip_prefix(": "):
+            .Some(coded) => coded.trim_end()
+            .None =>
+                if after.trim().is_empty(): "any" else: ""
+        if (
+            !code.is_empty()
+            && code.bytes().all(fn(b): (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45)
+        ):
+            return .Some(code)
+        rest = after
+    .None
+
+fn marks(body: string) -> List[Mark]:
+    let mut out: List[Mark] = []
+    let line: usize = 0
+    for text in body.lines():
+        line += 1
+        match error_marker(text):
+            .Some(code) => out.push(Mark { line, code })
+            .None => pass
+    out
+
+## The examples that a run checks, and what is wrong with the inventories.
+pub struct Found:
+    pub examples: List[Example] = []
+    pub failures: List[string] = []
+
+# The chapters whose examples are classified, under `spec/`: the numbered ones,
+# the stdlib's and the command line's.
+fn chapters!() -> Result[List[string], string] $ Suite:
+    let mut found: List[string] = []
+    for folder in ["lang", "std", "cli"]:
+        numbered := fn(name: string) -> bool:
+            digits := name.chars().take(2).filter(fn(c): c.is_ascii_digit()).count()
+            folder != "lang" || (digits == 2 && name.chars().nth(2) == .Some('-'))
+        keep := fn(name: string, _inner: bool) -> bool:
+            name.ends_with(".md") && name != "README.md" && numbered(name)
+        for name in names!("spec/$folder", keep)?:
+            found.push("$folder/$name")
+    .Ok(found)
+
+fn spec_examples!(found: &mut Found) -> Result[void, string] $ Suite:
+    for chapter in chapters!()?:
+        let at: usize = 0
+        for block in blocks(text!("spec/$chapter")?, chapter_fence):
+            at += 1
+            if block.word.is_empty():
+                found.failures.push(
+                    "spec/$chapter:${block.line - 1} missing example classification",
+                )
+                continue
+            marked := marks(block.body)
+            expect := match block.word:
+                "mixed" if !marked.is_empty() => Expect.Rejects(marked)
+                "known-failure" if !marked.is_empty() => Expect.StillMisses(marked)
+                "known-failure" => Expect.StillFails
+                "complete" => Expect.Passes
+                _ => continue
+            place := "spec/$chapter:${block.line} (block $at, ${block.word})"
+            found.examples.push(Example { place, text: block.body, runs: false, expect })
+    .Ok(())
+
+# The documents that `docs/examples.tsv` has, in order.
+fn documents!() -> Result[List[string], string] $ Suite:
+    let mut found = ["README.md"]
+    for folder in ["website/guide", "website/tour", "docs/compiler"]:
+        for name in names!(folder, fn(name, _inner): name.ends_with(".md"))?:
+            found.push("$folder/$name")
+    skill := ".agents/skills/hd-lang"
+    for path in below!(skill, ".md")?:
+        found.push("$skill/$path")
+    .Ok(found)
+
+# A tour page's program as a runtime case: a `# expect-stdout:` line for each
+# line of the page's output block, unless the program has tests.
+fn tour_program(code: string, page: string) -> string:
+    out := StringBuilder::new()
+    if !code.lines().any(fn(l): l.starts_with("tests:")):
+        for block in blocks(page, output_fence).iter().take(1):
+            for line in block.body.strip_suffix("\n").unwrap_or(block.body).split("\n"):
+                out.push("# expect-stdout: ${line.replace("\\", "\\\\")}\n")
+    out.push(code)
+    out.build()
+
+# Whether `document` is a numbered page of the tour.
+fn tour_page(document: string) -> bool:
+    match document.strip_prefix("website/tour/"):
+        .Some(name) =>
+            digits := name.split("-").next().unwrap_or("")
+            (
+                name.contains("-")
+                && !digits.is_empty()
+                && digits.chars().all(fn(c): c.is_ascii_digit())
+            )
+        .None => false
+
+fn doc_examples!(found: &mut Found) -> Result[void, string] $ Suite:
+    let mut inventory: Map[string, Map[usize, string]] = {}
+    for row in text!("docs/examples.tsv")?.lines().skip(1):
+        fields := row.split("\t").collect::[List[string]]()
+        if fields.len() < 3:
+            continue
+        number := fields[1].parse::[usize]().unwrap_or(0)
+        _ := inventory.get_or_insert(fields[0], {}).insert(number, fields[2])
+    documents := documents!()?
+    for document in inventory.keys():
+        if !documents.contains(document):
+            found.failures.push("$document is inventoried but is not a checked document")
+    let none: Map[usize, string] = {}
+    for document in documents:
+        page := text!(document)?
+        blocks := blocks(page, doc_fence)
+        indexed := inventory.get(&document).unwrap_or(&none)
+        if indexed.len() != blocks.len():
+            found.failures.push(
+                "$document has ${blocks.len()} hd blocks but ${indexed.len()} inventory entries",
+            )
+        tour := tour_page(document)
+        let at: usize = 0
+        for block in blocks:
+            at += 1
+            word := indexed.get(&at).copied().unwrap_or("")
+            place := "$document:${block.line} (block $at, $word)"
+            expect := match word:
+                "complete" => Expect.Passes
+                "known-failure" => Expect.StillFails
+                "fragment" => continue
+                _ =>
+                    found.failures.push("$place: unknown classification")
+                    continue
+            # A tour page's program is the block with no word.
+            runs := tour && block.word.is_empty() && expect == .Passes
+            text := if runs: tour_program(block.body, page) else: block.body
+            found.examples.push(Example { place, text, runs, expect })
+    .Ok(())
+
+# The package sources under the suite's `packages/` and `trees/` are inputs of
+# fixtures and no cases, so nothing else says that they parse.
+fn package_sources!(found: &mut Found) -> Result[void, string] $ Suite:
+    for folder in ["lang/packages", "lang/trees", "std/trees"]:
+        for path in below!("$SPEC/$folder", ".hd")?:
+            source := text!("$SPEC/$folder/$path")?
+            match parse(source.to_utf8()).diagnostics.first():
+                .Some(d) =>
+                    line := line_of(source, usize(d.lo))
+                    found.failures.push("$SPEC/$folder/$path:$line does not parse: ${d.code}")
+                .None => pass
+    .Ok(())
+
+## The examples whose place contains one of the parts of `only`, or each. The
+## inventories and the package sources are checked in any case.
+pub fn examples!(only: (&List[string])?) -> Result[Found, string] $ Suite:
+    let mut found = Found {}
+    spec_examples!(&mut found)?
+    doc_examples!(&mut found)?
+    package_sources!(&mut found)?
+    match only:
+        .Some(parts) =>
+            chosen := found.examples.filter(fn(e):
+                parts.any(fn(p): e.place.contains(*p))
+            )
+            found.examples = chosen
+        .None => pass
+    .Ok(found)
+
+## Checks an example. Its bucket is what is wrong with it, none when it holds to
+## its classification.
+pub fn run_example!(mut judge: Judge, example: Example) -> Ran $ Suite:
+    f := Fixture::single(example.text, judge.checked_builds())
+    let wrong: string? = match &example.expect:
+        .Rejects(marks) =>
+            match judge.check!(&f):
+                .Ok(built) =>
+                    problems := problems(&f, &built, marks)
+                    if problems.is_empty():
+                        .None
+                    else:
+                        .Some("does not reject exactly its marked lines: ${problems.join("; ")}")
+                .Err(bucket) => .Some(crashed(bucket))
+        .StillMisses(marks) =>
+            match judge.check!(&f):
+                .Ok(built) if problems(&f, &built, marks).is_empty() =>
+                    .Some("now rejects exactly its marked lines; classify it mixed")
+                .Ok(_) => .None
+                .Err(bucket) => .Some(crashed(bucket))
+        expect =>
+            verdict := if example.runs:
+                judge.runtime!(&f, "accept")
+            else:
+                judge.typed!(&f, "accept")
+            match (verdict, *expect == Expect.Passes):
+                (.Ok(_), true) => .None
+                (.Ok(_), false) => .Some("now checks as printed; classify it complete")
+                (.Err(bucket), _) if bucket.starts_with("crash:") => .Some(crashed(bucket))
+                (.Err(_), false) => .None
+                (.Err(bucket), true) =>
+                    errors := match judge.check!(&f):
+                        .Ok(built) => errors_of(&f, &built)
+                        .Err(why) => "; $why"
+                    .Some("does not check as printed: $bucket$errors")
+    let verdict: Result[void, string] = match wrong:
+        .Some(why) => .Err(why)
+        .None => .Ok(())
+    judge.done!(verdict)
+
+fn crashed(bucket: string) -> string:
+    "crashes the compiler: ${bucket.strip_prefix("crash:").unwrap_or(bucket)}"
+
+# The errors of a check, each as `; CODE at line N`, or `; CODE in FILE` for one
+# outside the example.
+fn errors_of(f: &Fixture, built: &Built) -> string:
+    let out = ""
+    for e in built.errors():
+        out += match located(f, &e):
+            .Some(line) => "; ${e.code} at line $line"
+            .None => "; ${e.code} in ${e.file.unwrap_or("?")}"
+    out
+
+fn shown(errors: List[Mark]) -> string:
+    errors.map(fn(e): "${e.code} at line ${e.line}").join(", ")
+
+# What a check gets wrong about the marks of an error example: no error, a
+# marked line without its code, or an error on a line with no mark.
+fn problems(f: &Fixture, built: &Built, marks: &List[Mark]) -> List[string]:
+    errors := built.errors()
+    if errors.is_empty():
+        return ["expected rejection, got no error"]
+    let mut placed: List[Mark] = []
+    for e in errors:
+        match located(f, &e):
+            .Some(line) => placed.push(Mark { line, code: e.code })
+            .None => pass
+    let mut problems: List[string] = []
+    for mark in marks:
+        reported := placed.filter(fn(e): e.line == mark.line)
+        if !reported.any(fn(e): mark.code == "any" || mark.code == e.code):
+            found := if reported.is_empty(): "" else: " (found ${shown(reported)})"
+            problems.push("no error ${mark.code} on line ${mark.line}$found")
+    unmarked := placed.filter(fn(e):
+        !marks.any(fn(m): m.line == e.line)
+    )
+    if !unmarked.is_empty():
+        problems.push("unmarked errors reported: ${shown(unmarked)}")
+    problems
+
+tests:
+    use std.testing.it_each
+
+    it("a listing of Markdown keeps its fences"):
+        text := "````md\n```hd complete\na\n```\n````\n```hd complete\nb\n```\n```text mixed x\nc\n````\n```sh\nd\n```\n"
+        found := blocks(text, chapter_fence)
+        assert_equal(
+            found.map(fn(b): "${b.word} ${b.line} ${b.body}"),
+            ["complete 7 b\n", "mixed 10 c\n"],
+        )
+        words := blocks("```hd\n```\n```hd src/a.hd\n```\n```hdx\n```\n", doc_fence)
+            .map(fn(b): b.word)
+        assert_equal(words, ["", "src/a.hd"])
+
+    it_each(
+        "a line's error marker",
+        [
+            ("x # error: type-mismatch", "type-mismatch"),
+            ("x # error: a-1 \t", "a-1"),
+            ("x # error", "any"),
+            ("x # error \t", "any"),
+            ("x # error: two words", ""),
+            ("x # error: ", ""),
+            ("x # errors", ""),
+            ("x # error in y # error: b", "b"),
+            ("x", ""),
+        ],
+        body=fn!(row: (string, string)): assert_equal(error_marker(row._0).unwrap_or(""), row._1)
+    )
+
+    it("only a numbered page of the tour runs, against its output"):
+        assert(tour_page("website/tour/01-hello.md"))
+        for other in ["website/tour/README.md", "website/tour/a-1.md", "website/guide/01-a.md"]:
+            assert(!tour_page(other), reason=other)
+        page := "```output\na\\b\n\n```\n"
+        assert_equal(tour_program("x\n", page), "# expect-stdout: a\\\\b\n# expect-stdout: \nx\n")
+        assert_equal(tour_program("tests:\n", page), "tests:\n")

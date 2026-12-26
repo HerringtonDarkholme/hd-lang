@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use hd_base::SliceSort as _;
 use hd_base::wire::Writer;
-use hd_iface::{MarkKind, Named};
+use hd_iface::MarkKind;
 use hd_project::{Overlay, repl_input};
 use hd_types::wire::TableWriter;
 
@@ -244,8 +244,8 @@ impl Run<'_> {
     /// the interfaces the run has.
     fn module_lines(&self) -> String {
         let names = self.names();
-        let marked: hd_base::HashSet<_> = (self.iface.iter())
-            .filter_map(|slot| slot.get()?.as_ref())
+        let marked: hd_base::HashSet<_> = (self.table.units.iter())
+            .filter_map(|unit| self.iface_of(unit.id))
             .flat_map(|iface| iface.items.module_marks())
             .filter(|(_, mark)| mark.kind == MarkKind::Deprecated)
             .map(|(module, _)| names.path(*module).replace('/', "."))
@@ -280,35 +280,21 @@ impl Run<'_> {
     }
 
     /// The names that the REPL input at `module` may name beyond its own
-    /// scope, each on a line after `item` or `module`: those each earlier
-    /// input that did not fail binds in the session, and `src/lib.hd`'s scope
-    /// (`cli.repl.package.lib`). Its build sees only those its text names yet
+    /// scope, one a line: those each earlier input that did not fail binds in
+    /// the session. Its build sees only those its text names yet
     /// ([`crate::Session::reach`]); a completion offers them all.
     fn session_lines(&self, module: &str) -> Option<String> {
         let number = self.repl_number(self.table.module(module)?.idx())?;
         let failed = &self.repl_inputs.failed;
         let mut out = String::new();
-        let mut line = |kind: &str, name: &str| {
-            for part in [kind, " ", name, "\n"] {
-                out.push_str(part);
-            }
-        };
         let inputs = self
             .session
             .into_iter()
             .flat_map(|s| s.inputs.range(..number));
         for (_, entries) in inputs.filter(|(n, _)| !failed.contains(*n)) {
             for name in &entries.scope {
-                line("item", name);
-            }
-        }
-        if let Some(lib) = self.lib_scope() {
-            for (name, bound) in lib.scope.named(&self.names()) {
-                let kind = match bound {
-                    Named::Item { .. } => "item",
-                    Named::Module(_) => "module",
-                };
-                line(kind, &name);
+                out.push_str(name);
+                out.push('\n');
             }
         }
         Some(out)

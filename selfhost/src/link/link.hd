@@ -352,10 +352,10 @@ tests:
     use pkg.emit.op
     use pkg.emit.rt.probe.{key, runtime}
     use pkg.emit.unit.Unit
-    use pkg.link.input.{Inst, decode_input}
+    use pkg.link.input.Inst
     use pkg.wasm_opt.ins.i32c
     use pkg.wasm_opt.case.{case, crew}
-    use pkg.link.probe.{body, function_names, host, request, sections, unit}
+    use pkg.link.probe.{body, function_names, host, request, sections, stored, unit}
     use std.testing.{assert, assert_equal}
 
     fn leaf(offset: u32) -> Leaf:
@@ -417,9 +417,8 @@ tests:
             first := link(request(units(), 1, optimized)).unwrap().wasm
             for _ in 0..3:
                 assert(link(request(units(), 1, optimized)).unwrap().wasm == first)
-            # And a stored one gives the bytes that the input itself does.
-            let (bytes, tys) = request(units(), 1, optimized).encode()
-            assert(link(decode_input(bytes, tys).unwrap()).unwrap().wasm == first)
+            # And stored code gives the bytes that read code does.
+            assert(link(stored(request(units(), 1, optimized))).unwrap().wasm == first)
 
     it("a program whose code stays stored links as one read whole"):
         flag := Global.Storage(key(50), 0, 0)
@@ -452,8 +451,7 @@ tests:
             input.inits = [key(1)]
             input
         whole := link(made()).unwrap().wasm
-        let (bytes, tys) = made().encode()
-        let mut input = decode_input(bytes, tys).unwrap()
+        let mut input = stored(made())
         assert(input.insts.all(fn(i): !i.unit.codes.is_empty()))
         input.verify = true
         assert(link(input).unwrap().wasm == whole)
@@ -479,14 +477,14 @@ tests:
                         "i32 $k; i32 1; I32Add; call #0; ".repeat(times),
                     ),
                 )
-            let (bytes, tys) = request(units, 8, optimized).encode()
-            alone := link(decode_input(bytes.clone(), tys.clone()).unwrap()).unwrap().wasm
-            let mut whole = decode_input(bytes.clone(), tys.clone()).unwrap()
+            made := fn() -> Input: request(units.clone(), 8, optimized)
+            alone := link(stored(made())).unwrap().wasm
+            let mut whole = made()
             whole.tools = true
             assert(link(whole).unwrap().wasm == alone)
             for size in [2usize, 3]:
-                let mut input = decode_input(bytes.clone(), tys.clone()).unwrap()
-                input.crew = .Some(crew(size, bytes.clone()))
+                let mut input = stored(made())
+                input.crew = .Some(crew(size, input.source.clone()))
                 input.workers = size
                 assert(link(input).unwrap().wasm == alone)
 
@@ -558,9 +556,8 @@ tests:
                 .Err(why) =>
                     assert_equal(why, "after emission, function bad: at 2: it pops 1 of 0 operands")
         # A stored body is checked where it is read.
-        let mut input = request([unit("bad", [], [], "i32 1; Drop; Drop")], 1, true)
+        let mut input = stored(request([unit("bad", [], [], "i32 1; Drop; Drop")], 1, true))
         input.verify = true
-        let (bytes, tys) = input.encode()
-        let .Err(why) = link(decode_input(bytes, tys).unwrap()) else:
+        let .Err(why) = link(input) else:
             panic("a body that pops nothing links")
         assert(why.contains("the link's choices, function bad: at 2: it pops 1"), why)

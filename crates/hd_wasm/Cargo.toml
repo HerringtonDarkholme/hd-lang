@@ -8,32 +8,22 @@ repository.workspace = true
 include.workspace = true
 description = "The linear-memory backend: reference-counted values in Wasm linear memory, emitted from TIR and collection output (hd compiler internals, no stable API; install `hd-lang`)"
 
-# The unit tests are `tests/unit`, over the `testing` facade (src/testing.rs):
-# a test build then compiles this library once, not again in test mode.
+# The unit tests are `tests/unit`: a test build then compiles this library
+# once, not again in test mode.
 [lib]
 test = false
 
 [features]
 checked-report = ["dep:wasm-encoder"]
-# What `tests/unit` reaches inside the backend, and the work counters its
-# cost tests read; the dev-dependency on itself below turns it on.
-testing = []
 
 [dependencies]
 hd_base = { workspace = true }
-hd_intern = { workspace = true }
-hd_types = { workspace = true }
 hd_tir = { workspace = true }
-hd_opt = { workspace = true }
-hd_mono = { workspace = true }
-hd_sched = { workspace = true }
 # The audited functions' operators, in a checked report alone.
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
-hd_wasm = { path = ".", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
-wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "features"] }
 
 [lints]
 workspace = true

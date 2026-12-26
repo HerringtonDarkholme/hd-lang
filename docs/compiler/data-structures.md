@@ -28,7 +28,7 @@ contract. §3.11 to §3.23 describe each structure.
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
 | instance table | §3.22 | `hd_mono::layout::InstanceTable` |
-| Wasm emission state | §3.23 | `hd_wasm::emit` |
+| Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
 
 ### 3.1 IDs And Their Scopes
 
@@ -873,8 +873,9 @@ key). An index maps `(item, sub, args, known)` to the instance.
 
 ### 3.23 Wasm Emission Buffers
 
-`Link` emits every instance of the program and writes the module, in
-one task. Emission state (`hd_wasm::emit::Em`) is made per
+A link emits each instance whose unit the store lacks, on several instances
+of the stage at once, and one writes the module. Emission state
+(`selfhost/src/emit/emitter.hd`) is made per
 instance: the assembler buffer, value and local maps, the control stack,
 cleanup scopes and suspension state.
 

@@ -1,0 +1,153 @@
+## The Node that a conformance runner's programs run on: the version that the
+## repository pins in `.node-version`.
+##
+## It is PATH's `node` when that is the pinned version, else fnm's install of
+## the pinned version, else PATH's `node` when it is newer. An older Node, such
+## as one without WebAssembly JSPI, is no choice: a run fails once, with a
+## message that names `.node-version`, and not in each case that needs more.
+use pkg.doc_files.ToolError
+use std.fs.{FsRead, read_text}
+use std.host.{Env, env, join_paths, split_paths}
+use std.path.Path
+use std.process.{Command, Process, ProcessError}
+
+@derive(Eq, PartialOrd, Ord, Debug)
+struct Version:
+    major: u32
+    minor: u32
+    patch: u32
+
+impl Display for Version:
+    fn to_string(&self) -> string:
+        "${self.major}.${self.minor}.${self.patch}"
+
+fn version(text: string) -> Version?:
+    trimmed := text.trim()
+    parts := (trimmed.strip_prefix("v").unwrap_or(trimmed)).split(".").collect::[List[string]]()
+    if parts.len() != 3:
+        return .None
+    .Some(
+        Version {
+            major: parts[0].parse::[u32]().ok()?,
+            minor: parts[1].parse::[u32]().ok()?,
+            patch: parts[2].parse::[u32]().ok()?,
+        },
+    )
+
+# One Node: its version and its executable, or why `command` starts none.
+enum Found:
+    Node(version: Version, path: Path)
+    Absent
+    Broken(why: string)
+
+fn probe!(program: string, args: List[string]) -> Found $ Process:
+    print := "process.version + '\\n' + process.execPath"
+    # cost: one version probe.
+    output := match Command::new(program).args(args).args(["-p", print]).run!():
+        .Ok(output) => output
+        .Err(ProcessError.NotFound(_)) => return .Absent
+        .Err(error) => return .Broken("$error")
+    lines := output.stdout.lines().collect::[List[string]]()
+    if output.status == 0 && lines.len() == 2:
+        if (own := version(lines[0])).is_some():
+            return .Node(own.expect("a version"), Path(lines[1]))
+    .Broken("it printed no version: ${output.stderr.trim()}")
+
+# cost: at most two processes a run: `node`, then `fnm exec` when PATH has no
+# pinned Node.
+## The Node to run, or why no installed one serves.
+pub fn pinned_node!(root: Path) -> Result[Path, ToolError] $ Process + FsRead:
+    file := read_text!(root.join(".node-version")).map_err(fn(error): ToolError.Host("$error"))?
+    let .Some(want) = version(file) else:
+        return .Err(.Host(".node-version holds no version: $file"))
+    on_path := probe!("node", [])
+    match on_path:
+        .Node(own, path) if own == want => return .Ok(path)
+        _ => pass
+    fnm := match probe!("fnm", ["exec", "--using=$want", "--", "node"]):
+        .Node(own, path) if own == want => return .Ok(path)
+        .Absent => "fnm is not installed"
+        _ => "fnm has no Node $want (run `fnm install`)"
+    found := match on_path:
+        .Node(own, path) if own > want => return .Ok(path)
+        .Node(own, _) => "`node` on PATH is $own"
+        .Absent => "PATH has no `node`"
+        .Broken(why) => "`node` on PATH does not run: $why"
+    .Err(
+        .Host(
+            "the tests run on Node $want, as `.node-version` pins it, or newer; $found, and $fnm",
+        ),
+    )
+
+## PATH with the directory of `node` first, for a child that starts `node`.
+pub fn path_with(node: Path) -> Result[string, ToolError] $ Env:
+    let mut directories = [node.parent().unwrap_or(Path("."))]
+    for directory in split_paths(env("PATH").unwrap_or("")):
+        directories.push(directory)
+    join_paths(directories).map_err(fn(error): ToolError.Host("$error"))
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, write_text}
+    use std.host.ScriptedEnv
+    use std.process.{ProcessOutput, ScriptedProcess}
+    use std.testing.it_each
+
+    fn node(text: string) -> Result[ProcessOutput, ProcessError]:
+        .Ok(ProcessOutput { stdout: "v$text\n/of/$text/node\n" })
+
+    fn chosen!(
+        on_path: Result[ProcessOutput, ProcessError],
+        fnm: Result[ProcessOutput, ProcessError]?,
+    ) -> Result[Path, string]:
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply("node", on_path)
+        if fnm.is_some():
+            process.reply("fnm", fnm.expect("a reply"))
+        $.with(FsRead=fs, FsWrite=fs, Process=process):
+            write_text!(Path(".node-version"), "26.13.1\n").expect("written")
+            pinned_node!(Path(".")).map_err(fn(error): "$error")
+
+    it("a version has three numbers"):
+        assert_equal(version("v24.19.0\n"), .Some(Version { major: 24, minor: 19, patch: 0 }))
+        for bad in ["", "v26", "26.13", "26.13.1.0", "26.x.1", "lts"]:
+            assert_equal(version(bad), .None)
+
+    it("PATH's Node of the pinned version wins without fnm"):
+        assert_equal(chosen!(node("26.13.1"), .None), .Ok(Path("/of/26.13.1/node")))
+
+    it_each(
+        "fnm's pinned Node beats another one on PATH",
+        ["24.19.0", "27.0.0"],
+        body=fn!(own: string):
+            assert_equal(chosen!(node(own), .Some(node("26.13.1"))), .Ok(Path("/of/26.13.1/node")))
+    )
+
+    it("a newer Node on PATH serves when fnm has no pinned one"):
+        let absent: Result[ProcessOutput, ProcessError]? = .Some(.Err(.NotFound("fnm")))
+        assert_equal(chosen!(node("27.0.0"), absent), .Ok(Path("/of/27.0.0/node")))
+        assert_equal(chosen!(node("27.0.0"), .Some(node("26.13.0"))), .Ok(Path("/of/27.0.0/node")))
+
+    it("an older Node is refused, naming .node-version"):
+        let failed: Result[ProcessOutput, ProcessError]? = .Some(
+            .Ok(ProcessOutput { status: 1, stderr: "not installed" }),
+        )
+        assert_equal(
+            chosen!(node("26.13.0"), failed),
+            .Err(
+                "the tests run on Node 26.13.1, as `.node-version` pins it, or newer; `node` on PATH is 26.13.0, and fnm has no Node 26.13.1 (run `fnm install`)",
+            ),
+        )
+        assert_equal(
+            chosen!(.Err(.NotFound("node")), .Some(.Err(.NotFound("fnm")))),
+            .Err(
+                "the tests run on Node 26.13.1, as `.node-version` pins it, or newer; PATH has no `node`, and fnm is not installed",
+            ),
+        )
+
+    it("the Node's directory comes first on PATH"):
+        $.with(Env=box(ScriptedEnv::new({ "PATH": "/bin:/usr/bin" }))):
+            assert_equal(
+                path_with(Path("/pinned/bin/node")).map_err(fn(error): "$error"),
+                .Ok("/pinned/bin:/bin:/usr/bin"),
+            )

@@ -1,0 +1,198 @@
+## Which units a unit reaches ([`Reaches`]), and which modules and units a run
+## is about ([`scope`]).
+##
+## Precedent: the sets are the shared bitmaps of rustc's transitive relations,
+## in chunks as its `ChunkedBitSet`: a unit's set shares each chunk that a
+## unit it uses holds whole.
+use pkg.graph.given.{ANALYZE, BROKEN_USE, Given, NARROWED, NONE, PROGRAM, READ, ROOT, TESTS}
+
+# The units of a chunk.
+let SIDE: usize = 1024
+
+## The units that each unit reaches, itself among them. A set is one word per
+## chunk, the place of its bits in `chunks`, or 0 for none.
+pub struct Reaches:
+    chunks: List[List[u32]]
+    sets: List[List[usize]]
+    ## How many chunks and words a run looked at.
+    pub steps: usize = 0
+
+pub fn no_reaches(units: usize) -> Reaches:
+    Reaches { chunks: [[]], sets: [for _ in 0..units => []] }
+
+impl Reaches:
+    ## Whether unit `u`, whose set is made, reaches `v`.
+    pub fn leads(&self, u: usize, v: usize) -> bool:
+        chunk := self.sets[u].get(v / SIDE).unwrap_or(0)
+        chunk != 0 && self.chunks[chunk][v % SIDE / 32] >> u32(v % 32) & 1 != 0
+
+    ## Makes the set of unit `u` from those of the units it uses. Cost: one
+    ## step per edge and chunk, and the words of a chunk that two of the units
+    ## hold different parts of.
+    pub fn make(&mut self, u: usize, uses: &List[usize]) -> void:
+        let mut set: List[usize] = []
+        for v in uses:
+            if *v == u:
+                continue
+            theirs := self.sets[*v].clone()
+            self.steps += 1 + theirs.len()
+            while set.len() < theirs.len():
+                set.push(0)
+            for (k, chunk) in theirs.iter().enumerate():
+                set[k] = self.join(set[k], *chunk)
+        while set.len() <= u / SIDE:
+            set.push(0)
+        let mut own = List::filled(SIDE / 32, 0u32)
+        own[u % SIDE / 32] = 1u32 << u32(u % 32)
+        self.chunks.push(own)
+        set[u / SIDE] = self.join(set[u / SIDE], self.chunks.len() - 1)
+        self.sets[u] = set
+
+    # The place of what the chunks at `a` and `b` hold.
+    fn join(&mut self, a: usize, b: usize) -> usize:
+        if a == b || b == 0:
+            return a
+        if a == 0:
+            return b
+        self.steps += SIDE / 32
+        let (ours, theirs) = (&self.chunks[a], &self.chunks[b])
+        both := [for w in 0..SIDE / 32 => ours[w] | theirs[w]]
+        if &both == ours:
+            return a
+        if &both == theirs:
+            return b
+        self.chunks.push(both)
+        self.chunks.len() - 1
+
+    ## The units that `u` reaches, in order.
+    pub fn units(&self, u: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        for (k, chunk) in self.sets[u].iter().enumerate():
+            for (w, bits) in self.chunks[*chunk].iter().enumerate():
+                if *bits != 0:
+                    for b in 0..32:
+                        if *bits >> u32(b) & 1 != 0:
+                            out.push(k * SIDE + w * 32 + b)
+        out
+
+## What a run builds and checks.
+pub struct Scope:
+    ## Per unit, whether its interface is read or built.
+    pub units: List[bool]
+    ## Per module, whether the run is about it: a module of such a unit which
+    ## the run does not reach is empty for it.
+    pub modules: List[bool]
+    ## Per module, whether its bodies are checked.
+    pub checked: List[bool]
+    ## The units that every module reads, in order.
+    pub language: List[usize]
+    ## The units with a `use` of no module that nothing builds, whose paths
+    ## are checked alone.
+    pub paths: List[usize]
+
+## The units that the check of module `m` reads itself: its own, and those of
+## the modules that its `tests:` block uses when it is checked with it. Such a
+## use makes no edge of the graph (`module.cycle.test-code`).
+pub fn units_read(g: &Given, m: usize) -> List[usize]:
+    let mut units = [g.modules[m].unit]
+    if g.has(TESTS) && g.modules[m].package == 0:
+        units.extend([for t in &g.modules[m].test_uses => g.modules[*t].unit])
+    units.sort()
+    units.dedup()
+    units
+
+# The units that `starts` reach. Cost: the units and edges reached.
+fn reached(g: &Given, starts: List[usize]) -> List[bool]:
+    let mut mask = [for _ in &g.units => false]
+    let mut stack = starts
+    while true:
+        let .Some(u) = stack.pop() else:
+            break
+        if !mask[u]:
+            mask[u] = true
+            stack.extend([for v in &g.units[u].uses if !mask[*v] => *v])
+    mask
+
+fn units_of(g: &Given, modules: &List[usize]) -> List[usize]:
+    [for m in modules => g.modules[*m].unit]
+
+## The scope of the run `g`.
+##
+## A check of some files reaches through `use`s from their modules, `tests:`
+## blocks included. A run of one entry reaches from it, through the root
+## package alone, since the interfaces of the others are what a check of it
+## reads (`cli.exe.reach`). Any other starts from every module of the root
+## package. A REPL input's build is of what the input's unit reaches
+## (`cli.repl.uses.other`).
+##
+## Cost: one walk of the modules' uses, and four of the units'.
+pub fn scope(g: &Given, kept: &List[bool]) -> Scope:
+    n := g.modules.len()
+    language := reached(g, units_of(g, &g.language))
+    let mut fixed = [for (u, on) in language.iter().enumerate() if *on => u]
+    named := fixed.clone()
+    fixed.extend(units_of(g, &g.runtime))
+    program := g.has(PROGRAM)
+    let mut modules = [for _ in 0..n => true]
+    let mut units = [for _ in &g.units => true]
+    if !program || g.entry != NONE:
+        let mut stack: List[usize] = if program:
+            [g.entry]
+        else if g.has(NARROWED):
+            [for m in 0..n if g.modules[m].has(ROOT) => m]
+        else:
+            [for m in 0..n if g.modules[m].package == 0 => m]
+        if program:
+            stack.extend(g.language.clone())
+            stack.extend(g.runtime.clone())
+        modules = [for _ in 0..n => false]
+        while true:
+            let .Some(m) = stack.pop() else:
+                break
+            if modules[m]:
+                continue
+            modules[m] = true
+            if program && g.modules[m].package != 0:
+                continue
+            stack.extend(g.modules[m].uses.clone())
+            if !program:
+                stack.extend(g.modules[m].test_uses.clone())
+        let mut starts = fixed.clone()
+        for m in 0..n:
+            if modules[m]:
+                starts.extend(units_read(g, m))
+        units = reached(g, starts)
+        for m in 0..n:
+            modules[m] = modules[m] || g.modules[m].package != 0
+    if g.input != NONE:
+        let mut starts = fixed.clone()
+        starts.push(g.modules[g.input].unit)
+        for (u, on) in reached(g, starts).iter().enumerate():
+            units[u] = units[u] && *on
+    for m in 0..n:
+        module := &g.modules[m]
+        modules[m] = modules[m] && units[module.unit] && module.has(READ)
+    # The bodies of a dependency are checked when a unit of the root reaches
+    # them. `hd check` needs those of a fetched one, whose `dbg` it reports.
+    let mut starts = fixed
+    if program && g.entry != NONE:
+        starts.push(g.modules[g.entry].unit)
+    for m in 0..n:
+        if g.modules[m].package == 0 && modules[m]:
+            starts.extend(units_read(g, m))
+    bodies := reached(g, starts)
+    let mut checked: List[bool] = []
+    for m in 0..n:
+        module := &g.modules[m]
+        read := !g.has(ANALYZE) || g.packages[module.package].fetched
+        needed := module.package == 0 || bodies[module.unit] && read
+        checked.push(needed && modules[m] && !kept[module.unit])
+    let mut paths: List[usize] = []
+    if program:
+        for m in 0..n:
+            module := &g.modules[m]
+            if module.package == 0 && !units[module.unit] && module.has(BROKEN_USE):
+                paths.push(module.unit)
+        paths.sort()
+        paths.dedup()
+    Scope { units, modules, checked, language: named, paths }

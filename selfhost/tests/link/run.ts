@@ -5,8 +5,7 @@
 //
 // It asks of each link that a second one of the same input gives the same
 // bytes, that the engine accepts the module, and that the four builds of a
-// program print the same and exit alike. The recorded requests of `FILE.req`
-// are linked too, twice each, and only validated.
+// program print the same and exit alike.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
@@ -118,20 +117,6 @@ async function program(file: string, root: string): Promise<string> {
   return sizes;
 }
 
-async function request(file: string, root: string): Promise<string> {
-  const links: Buffer[] = [];
-  for (const copy of ["a", "b"]) {
-    const out = join(root, `${copy}.wasm`);
-    const linked = await hd(["run", "link", "--", resolve(file), out], PACKAGE);
-    assert.equal(linked.status, 0, linked.err);
-    links.push(readFileSync(out));
-  }
-  const [wasm, again] = links as [Buffer, Buffer];
-  assert(wasm.equals(again), "two links of one input differ");
-  assert(WebAssembly.validate(new Uint8Array(wasm)), "not valid");
-  return ` ${wasm.length}`;
-}
-
 let failed = 0;
 let next = 0;
 async function worker(): Promise<void> {
@@ -139,7 +124,7 @@ async function worker(): Promise<void> {
     const file = positionals[next++] as string;
     const root = mkdtempSync(join(tmpdir(), "hd-link-"));
     try {
-      const sizes = await (file.endsWith(".req") ? request : program)(resolve(file), root);
+      const sizes = await program(resolve(file), root);
       console.log(`ok ${file}:${sizes}`);
     } catch (error) {
       failed += 1;

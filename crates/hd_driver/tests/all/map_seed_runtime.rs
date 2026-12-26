@@ -107,7 +107,7 @@ fn expose(wasm: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     leb(&mut extra, 4);
     extra.extend_from_slice(b"heap");
     extra.push(2); // memory
-    leb(&mut extra, 0); // hd_wasm::module::HEAP
+    leb(&mut extra, 0); // the heap, the first memory
     let mut bytes = wasm[..8].to_vec();
     for (id, range) in sections {
         bytes.push(id);

@@ -13,7 +13,7 @@
 //! stage B checks them (parameters then result, or fields in order); a
 //! newtype's slot 1 is its base type and an alias's its target.
 
-use hd_base::{DefId, Span};
+use hd_base::Span;
 use hd_syntax::{NodeRef, SyntaxKind};
 
 use crate::view::Src;
@@ -30,9 +30,6 @@ pub struct Anchor {
     /// Number of tokens.
     pub count: u32,
 }
-
-/// `(item, slot, anchor)` rows of one module.
-pub(crate) type Anchors = Vec<(DefId, u32, Anchor)>;
 
 /// `Anchor::decl` of a raw byte range: `tok` is its start and `count` its end.
 /// For spans outside every declaration, such as a whole-file span.

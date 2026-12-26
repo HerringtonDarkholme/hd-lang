@@ -28,7 +28,6 @@ pub mod runs;
 #[cfg(any(unix, windows))]
 pub mod signals;
 pub mod stdio;
-pub mod tests_model;
 
 pub use grant::{
     Consent, GrantValue, Grants, Limit, ListenRefusal, PackageRefusal, SERVER_HOST, SERVER_PORT,

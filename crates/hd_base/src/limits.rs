@@ -64,7 +64,7 @@ pub const FILE_SIZE: u32 = 16 << 20;
 /// named constant it reads. A named constant is read wherever it is
 /// used, so `A1 := A0 + A0`, `A2 := A1 + A1`, ... doubles the value per
 /// line, and 26 lines made a 512 MiB string. Const evaluation
-/// (`hd_iface::const_eval`) checks the length before it builds a
+/// (`selfhost/src/resolve/const_eval.hd`) checks the length before it builds a
 /// concatenation and reports a longer value as `const-evaluation-failed`
 /// (`types.limit.const-string.error`), so no const string it builds is
 /// longer than this. Owner decision 2026-12-04 (#2681).
