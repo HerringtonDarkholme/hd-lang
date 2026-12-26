@@ -188,6 +188,9 @@ pub struct FakeLauncher:
     pub sent: *mut List[u32] = box([])
     ## What `granted!` answers.
     pub libraries: List[u8] = []
+    ## What another `hd` does before it lets go of each lock file that is
+    ## there; no lock file is there without it.
+    pub holder: (fn!(string) -> void)? = .None
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None
@@ -230,14 +233,21 @@ impl Launcher for FakeLauncher:
         .Ok(box(FakeLock { path, said: self.locks }))
 
     fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]:
-        .Ok(.None)
+        match self.holder:
+            .Some(holder) => .Ok(.Some(box(FakeLock { path, said: self.locks, holder })))
+            .None => .Ok(.None)
+
+fn nobody!(_path: string) -> void:
+    pass
 
 struct FakeLock:
     path: string
     said: *mut List[string]
+    holder: fn!(string) -> void = nobody
 
 impl LockFile for FakeLock:
     fn lock!(&mut self, shared: bool) -> Result[void, string]:
+        (self.holder)!(self.path)
         self.said.push("lock ${self.path}")
         .Ok(())
 

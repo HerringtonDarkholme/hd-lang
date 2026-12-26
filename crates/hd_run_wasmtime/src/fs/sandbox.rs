@@ -833,10 +833,25 @@ impl Place {
         }
     }
 
+    /// Removes a file or a link, which Windows removes as what it links to:
+    /// a file, or a directory.
     pub(crate) fn remove_file(&self) -> io::Result<()> {
         match self {
+            #[cfg(windows)]
+            Place::Ambient(path) => {
+                use std::os::windows::fs::FileTypeExt as _;
+                if std::fs::symlink_metadata(path)?
+                    .file_type()
+                    .is_symlink_dir()
+                {
+                    std::fs::remove_dir(path)
+                } else {
+                    std::fs::remove_file(path)
+                }
+            }
+            #[cfg(not(windows))]
             Place::Ambient(path) => std::fs::remove_file(path),
-            Place::Under { dir, rel, .. } => dir.remove_file(rel),
+            Place::Under { dir, rel, .. } => dir.remove_file_or_symlink(rel),
             Place::Unreachable(error) => Err(again(error)),
         }
     }

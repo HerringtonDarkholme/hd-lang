@@ -52,10 +52,10 @@ pub(crate) struct Scans {
 
 impl Run<'_> {
     /// Where the scans of the instance whose owned form has the store key
-    /// `owned` and the sections `form` are kept: its hash, and the rows of
-    /// what it was made from.
-    pub(super) fn scans_at(owned: Hash128, form: [&[u8]; 4]) -> Scans {
-        let mut key = StableHasher::new("scans-v3");
+    /// `owned` and the sections `form` are kept: itself or its hash, and what
+    /// it was made from.
+    pub(super) fn scans_at(owned: Hash128, form: [&[u8]; 2]) -> Scans {
+        let mut key = StableHasher::new("scans-v4");
         key.hash(owned);
         let mut of = StableHasher::new("scans-of-v1");
         for section in form {
@@ -71,7 +71,7 @@ impl Run<'_> {
     }
 
     /// [`Run::scans_at`] with what the store holds there.
-    pub(super) fn stored_scans(&self, owned: Hash128, form: [&[u8]; 4]) -> Scans {
+    pub(super) fn stored_scans(&self, owned: Hash128, form: [&[u8]; 2]) -> Scans {
         let mut scans = Self::scans_at(owned, form);
         let sections = self.fetch(EntryKind::Scans, scans.key);
         scans.kept = sections.and_then(|sections| self.read_scans(&sections, scans.of));
@@ -88,7 +88,7 @@ impl Run<'_> {
         p: &ProgramTables,
         n: Node,
         owned: Hash128,
-        form: [&[u8]; 4],
+        form: [&[u8]; 2],
         body: &Body,
     ) {
         if n.1 != TyList::EMPTY && !self.hides(body) {

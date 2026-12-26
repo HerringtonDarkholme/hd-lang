@@ -48,8 +48,8 @@ struct Body:
 
 fn asked(asker: &mut dyn Asker, kind: string, words: Writer) -> Reader:
     let mut r = reader(asker.ask(kind, &words.bytes))
-    # Its note, which none of these has.
-    _ := r.u32()
+    # What it read, which these do not say.
+    _ := r.blob()
     r
 
 fn numbered(ns: &List[u32]) -> Writer:
@@ -248,7 +248,7 @@ tests:
         fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
             let mut r = reader(request.clone())
             let mut w = writer()
-            w.u32(0xFFFF_FFFF)
+            w.len(0)
             let mut line: List[string] = []
             if kind == "w_own":
                 written := numbers(&mut r)

@@ -17,7 +17,7 @@ use pkg.mono.program.{Slots, lifted_at}
 use pkg.mono.stable.stable
 use pkg.mono.templates.function_template
 use pkg.opt.static_data.source.stored_globals
-use pkg.program.build.{Build, Kept}
+use pkg.program.build.{Build, Kept, gives_handle}
 use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_FACT, KIND_HANDLE, word}
 use pkg.tir.facts.{shares, sub_is_generic}
 use pkg.tir.lift.{Lifting, lifting}
@@ -124,22 +124,11 @@ fn instance(build: &Build, def: u32, args: u32) -> Hashed?:
     instantiate(build, def, args, &mut body)
     .Some(Hashed { body, hash: checked.hash })
 
-# Whether the generator made `def` to give an immutable handle. It names a
-# hidden member by what it makes, with a space that no name in a program has
-# (`pkg.structure.methods`).
-fn gives_handle(build: &Build, def: u32) -> bool:
-    name := build.paths.segment(def)
-    (
-        name == "structure choices"
-        || name.starts_with("structure members ")
-        || name.starts_with("structure handle ")
-    )
-
 ## The body of handle factory `def` at `args`, which a program evaluates
 ## once; `.None` for any other item. A tuple's or a union's is a member of
 ## its generated family, built at its closed target.
 pub fn handle(build: &Build, def: u32, args: u32) -> (*Body, Hash128)?:
-    if !gives_handle(build, def):
+    if !gives_handle(&*build.paths, def):
         return .None
     once(build, build.made.factories, (def, args), fn(): handle_body(build, def, args))
 
@@ -161,7 +150,7 @@ pub fn factory(build: &Build, def: u32, args: u32) -> Body?:
     if !build.proves:
         return .None
     item := build.item(def)
-    known := item.factory() || gives_handle(build, def)
+    known := item.factory() || gives_handle(&*build.paths, def)
     # A declared item's body is never a facts body, whose owner is the item
     # it belongs to.
     if !known && item.scope.own == def:
@@ -254,6 +243,9 @@ fn template(build: &Build, def: u32, b: &Body, subs: &List[usize]) -> (*Body)?:
 ## or, for a generic local function's, of that function's own part, so it
 ## costs the function, not its item. Then the functions it is the code of.
 pub fn source(build: &Build, def: u32, args: u32) -> (Hashed, List[usize])?:
+    # An item with no arguments has one instance.
+    if args == EMPTY_LIST:
+        return .Some((build.body_once(def)?, []))
     checked := build.body(def)?
     subs := lifted_subs(build, def, args, &checked.body)
     body := match template(build, def, &checked.body, &subs):

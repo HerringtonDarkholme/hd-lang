@@ -107,6 +107,25 @@ struct Inventory:
     records: List[Stale] = []
     total: u64 = 0
 
+# The packs that a run still writes. They stay as they are: the run commits
+# more rows to them, and they have no footer yet. This is asked before the
+# rows are read, so that they are every row that any other pack will have. It
+# is asked of each pack by name, since a listing may show a pack and lack the
+# marker that was made beside it. The length of each other pack is final now,
+# and may be more than the listing had. Cost: for each pack, two lookups, and
+# a lock when it has a marker.
+fn settle!(store: *mut Store, found: &mut Inventory) -> Result[Set[Hash128], CacheError] $ Disk:
+    let mut busy: Set[Hash128] = Set::new()
+    for pack in found.packs.keys().copied().collect::[List[Hash128]]():
+        if leased!(store.places, pack):
+            busy.insert(pack)
+            continue
+        match lstat!(Path(store.places.pack(pack)))?:
+            .Some(entry) if entry.kind == .File => found.packs[pack] = entry.size
+            # A merge took it meanwhile.
+            _ => pass
+    .Ok(busy)
+
 # The entries of `path`; none when it is no directory.
 fn listed!(path: string) -> Result[List[Entry], CacheError] $ FsRead:
     match lstat!(Path(path))?:
@@ -206,19 +225,24 @@ fn walk!(store: *mut Store) -> Result[Inventory, CacheError] $ FsRead + Clock:
     .Ok(found)
 
 # The rows of shard `id`, read with no lock, and whether they are all: no
-# fold came between, which could move a row past the read. Cost: the log,
+# fold came between, which could move a row past the read, and no file has a
+# row that this `hd` does not know, as a newer one may write. Cost: the log,
 # every segment and every page.
 fn read_shard!(store: *mut Store, id: usize) -> Result[(Entries, bool), CacheError] $ FsRead:
     view := store.reader.read_view!(id)
     directory := store.places.shard(id)
     let mut rows: Entries = {}
     let mut newer: Set[Key] = Set::new()
+    let whole = true
     match view.head:
         .Some(head) =>
             for bucket in 0..head.buckets():
                 match read_page!(directory, bucket):
                     .Ok(.Some(page)) =>
-                        for (key, place) in page.entries().unwrap_or({}):
+                        let .Some(there) = page.entries() else:
+                            whole = false
+                            continue
+                        for (key, place) in there:
                             if page.epoch > view.epoch:
                                 newer.insert(key)
                             if head.bucket(key.hash) == bucket:
@@ -230,7 +254,6 @@ fn read_shard!(store: *mut Store, id: usize) -> Result[(Entries, bool), CacheErr
                     .Err(e) => return .Err(e)
         .None => pass
     let mut changes: Changes = {}
-    let whole = true
     for segment in &view.overlay.segments:
         match read_whole_segment!(directory, *segment)?:
             .Some(more) => changes.extend(more)
@@ -245,13 +268,13 @@ fn read_shard!(store: *mut Store, id: usize) -> Result[(Entries, bool), CacheErr
             .Removed => _ := rows.remove(&key)
     .Ok((rows, whole && store.reader.read_view!(id).epoch == view.epoch))
 
-# `.None` when a spill or a fold took it away; no change when it is damaged.
+# `.None` when a spill or a fold took it away, or when it does not decode.
 fn read_whole_segment!(
     directory: string,
     segment: Segment,
 ) -> Result[Changes?, CacheError] $ FsRead:
     match read_small!("$directory/${segment_name(segment.id)}"):
-        .Ok(.Some(bytes)) => .Ok(.Some(segment_decode(segment, &bytes).unwrap_or({})))
+        .Ok(.Some(bytes)) => .Ok(segment_decode(segment, &bytes))
         .Ok(.None) => .Ok(.None)
         .Err(e) if e.invalid() => .Ok(.Some({}))
         .Err(e) if e.gone() => .Ok(.None)
@@ -398,11 +421,6 @@ fn evict!(
     let mut named: Set[Hash128] = Set::new()
     let mut keys: List[(Hash128, Key)] = []
     for dead in &doomed.packs:
-        # A run that still holds the pack commits rows to it. Of any other
-        # pack every row is committed, so the look below sees them all.
-        if leased!(store.places, dead.pack):
-            named.insert(dead.pack)
-            continue
         match &dead.keys:
             .Some(list) =>
                 for key in list:
@@ -465,8 +483,9 @@ fn remove_claim!(path: string) -> void $ FsWrite + Locks:
     claim.dispose!()
 
 ## Collects the packs of `store`, so that they and their index take at most
-## `cap` bytes. Cost: a listing of the cache, a read of its whole index, and
-## the bytes of each pack that it makes smaller.
+## `cap` bytes. Cost: a listing of the cache, two lookups for each pack, a
+## lock for each marker of a writer, a read of its whole index, and the bytes
+## of each pack that it makes smaller.
 pub fn collect_packs!(store: *mut Store, cap: u64) -> Result[Collected, CacheError] $ Disk:
     if !store.there!():
         return .Ok(Collected { before: 0, after: 0 })
@@ -476,6 +495,7 @@ pub fn collect_packs!(store: *mut Store, cap: u64) -> Result[Collected, CacheErr
     for record in &found.records:
         if remove!(record.path).is_ok():
             found.shards[record.shard].records -= record.len
+    busy := settle!(store, &mut found)?
     let (all, whole) = read_all!(store)?
     let mut entries: Entries = Map::with_capacity(all.len())
     let mut suspects: List[(Key, Location)] = []
@@ -503,12 +523,15 @@ pub fn collect_packs!(store: *mut Store, cap: u64) -> Result[Collected, CacheErr
         live.get_or_insert(place.pack, []).push(Frame { key, offset: place.offset, len: place.len })
     let mut packs: List[Dead] = []
     for pack in found.packs.keys():
-        if !live.contains_key(pack):
+        if !live.contains_key(pack) && !busy.contains(pack):
             packs.push(Dead { pack: *pack, keys: footer_keys!(store, *pack, [], whole) })
     for pack in evict!(store, &found, Doomed { suspects, victims, packs })?:
         store.window.close!(store.places.pack(pack))
         _ := remove!(store.places.pack(pack))
     for (pack, copy) in live:
+        # The copy would lack the rows that the read missed.
+        if !whole || busy.contains(&pack):
+            continue
         physical := found.packs[&pack]
         used := copy.iter().map(fn(f): f.len + u64(FOOT_ROW)).sum::[u64]() + u64(HEADER)
         if used >= physical || before <= cap && used * 4 >= physical * 3:

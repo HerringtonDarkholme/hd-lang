@@ -4,12 +4,12 @@
 //! (`selfhost/src/program/items.hd` and `build.hd` read them).
 //!
 //! Every answer is a function of the program alone, never of a summary the
-//! walk is still making, so an instance may keep it. One that reads a
-//! checked body notes that body, by which a later build knows when to build
+//! walk is still making, so an instance may keep it. It states what it read
+//! ([`super::own::reads`]), by which a later build knows when to build
 //! what used it again.
 
-use super::own::{note_reads, room_bytes};
-use std::sync::Arc;
+use super::own::reads::Reads;
+use super::own::room_bytes;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
@@ -21,7 +21,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_stage::{Message, Note};
+use super::opt_stage::Message;
+use super::own::Node;
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -206,12 +207,11 @@ impl Env<'_> {
             "impl[T < Lane, N < const usize] Simd[T, N]",
         );
         let made = |name| names.member(owner, PathKind::Member, name);
-        let list = &names.known.boundary;
         [
             made("from_fn"),
             made("from_list"),
-            list.push,
-            list.list_with_capacity,
+            names.known.list_push,
+            names.known.list_with_capacity,
         ]
     }
 
@@ -233,7 +233,7 @@ impl Env<'_> {
             told.forget(had);
             return None;
         }
-        Some(w.finish())
+        Some(w.stated())
     }
 
     /// Writes [`Self::opt_answer`]'s words.
@@ -246,33 +246,33 @@ impl Env<'_> {
     ) -> Option<()> {
         match kind {
             "docs" => self.item_docs(t.def(r.u32())?, w),
-            "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
+            "guards" => {
+                let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
+                w.u8(u8::from(guards));
+            }
             // The parameter that every result of the item's checked body is.
-            "loan" => w.u32(self.returned_param(t.def(r.u32())?).unwrap_or(NONE)),
+            "loan" => {
+                let param = self.returned_param(t.def(r.u32())?, &mut w.reads);
+                w.u32(param.unwrap_or(NONE));
+            }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" | "supplied" => {
-                self.structure_answer(kind, r, t, w)?;
-            }
+            "member" => self.family_answer((t.def(r.u32())?, t.list(r.u32())?), w)?,
+            "source" => self.write_source(t.def(r.u32())?, w),
             _ => return None,
         }
         Some(())
     }
 
     /// The items that a question names, over one set of tables
-    /// (`pkg.program.items.read_raws`), each after the number of a note of its
-    /// own, as [`Self::summaries_answer`] gives them: a stage asks for the
+    /// (`pkg.program.items.read_raws`), each after what it read,
+    /// as [`Self::summaries_answer`] gives them: a stage asks for the
     /// items of many bodies at once, and each body reads its own alone.
     /// `None`, before the answer names a type, for a question that does not
     /// read.
-    pub(super) fn items_answer(
-        &self,
-        words: &str,
-        notes: &mut Vec<Arc<Note>>,
-        told: &mut Told,
-    ) -> Option<Vec<u8>> {
+    pub(super) fn items_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         let t = self.read_told(r, told)?;
@@ -285,34 +285,32 @@ impl Env<'_> {
         let mut tables = self.blank(&w);
         let mut out = Writer::default();
         for def in defs {
-            let mut has_form = true;
-            let answer = self.noted(notes, || {
-                let mut item = Writer::default();
-                has_form = self.raw_item(def, &mut tables, &mut item).is_some();
-                (item.bytes, true)
-            });
-            if !has_form {
-                return None;
-            }
-            out.bytes.extend(answer);
+            let mut reads = Reads::default();
+            let mut item = Writer::default();
+            self.raw_item(def, &mut tables, &mut item, &mut reads)?;
+            out.blob(reads.rows());
+            out.bytes.extend(item.bytes);
         }
         w.tell(tables.finish());
         w.bytes.extend(out.bytes);
-        Some(w.finish())
+        Some(w.stated())
     }
 
     /// One item: a byte of what no declaration says, then its declaration's
     /// record, or for a body with none the item whose parameters its types
     /// use and what it gives where the compiler supplied it; and for want of a
     /// signature, its body's result and parameters.
-    fn raw_item(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+    fn raw_item(
+        &self,
+        def: DefId,
+        tables: &mut TableWriter<'_>,
+        w: &mut Writer,
+        reads: &mut Reads,
+    ) -> Option<()> {
         use hd_tir::BodyKind;
         let item = self.p.items.get(def);
         let unsigned = item.is_none_or(|i| i.sig().is_none());
-        let body = (unsigned.then(|| self.checked_body(def)).flatten()).map(|(body, _)| body);
-        if item.is_none() || body.is_some() {
-            note_reads(&[def]);
-        }
+        let body = (unsigned.then(|| self.checked_body(def, reads)).flatten()).map(|(b, _)| b);
         // A declared item's own body is an init, whatever its kind says of
         // the default it may be.
         let typed = body.filter(|body| match body.kind {
@@ -481,44 +479,58 @@ impl Env<'_> {
     ) -> Option<()> {
         let def = t.def(r.u32())?;
         if kind == "sole_caller" {
-            self.write_def(self.sole_caller(def).unwrap_or(DefId::NONE), w);
+            let caller = self.sole_caller(def, &mut w.reads);
+            self.write_def(caller.unwrap_or(DefId::NONE), w);
             return Some(());
         }
-        note_reads(&[def]);
         if kind == "body" {
-            let code = Env::checked_body(self, def);
+            let code = self.checked_body(def, &mut w.reads);
             return self.write_code(code.map(|(b, h)| (b, *h)), w);
         }
-        self.write_def(self.constant_init(def).unwrap_or(DefId::NONE), w);
+        let init = self.constant_init(def, &mut w.reads);
+        self.write_def(init.unwrap_or(DefId::NONE), w);
         Some(())
     }
 
-    /// The answers the structure generator gives.
-    fn structure_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "member" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_walk_family(node).map(|family| (family, 0));
-                let family = family.or_else(|| self.generated_handle(node));
-                note_reads(&[node.0]);
-                let code = (family.as_ref()).and_then(|(f, at)| Some((f.bodies.get(*at)?, f.hash)));
-                self.write_code(code, w)?;
-            }
-            "supplied" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_traversal(node);
-                let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
-                self.write_code(code, w)?;
-            }
-            _ => return None,
+    /// The body that the compiler wrote for an instance, and whether a caller
+    /// may copy it (`pkg.program.build.Build.family_body`).
+    fn family_answer(&self, node: Node, w: &mut Message<'_>) -> Option<()> {
+        let family = self.supplied_member(node);
+        let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
+        self.write_code(code, w)?;
+        if let Some((family, at)) = &family {
+            w.u8(u8::from(*at < family.copied));
         }
         Some(())
+    }
+
+    /// Where item `def`'s checked body is from, for what the store calls the
+    /// instances made of it (`pkg.program.stored.Naming.source`). A name is a
+    /// part of a key, so it says no reads.
+    fn write_source(&self, def: DefId, w: &mut Message<'_>) {
+        let run = self.run;
+        let body = run.lazy_body(self.p, def);
+        let body = body.filter(|_| !self.collection_writes(def));
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry, at), hash)) = source else {
+            w.u8(0);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        // The views show the owned form's node indices, which the body's own
+        // hash leaves out. Emission reads only whether one is present, so in
+        // any other build a body moved in its file keeps its entry.
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, self.entry_root(def), run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let bytes = entry.get(at.clone()).unwrap_or_default();
+            let mut shown = hd_base::StableHasher::new("shown-body");
+            shown.bytes(bytes);
+            w.hash(shown.finish());
+        }
     }
 }
 

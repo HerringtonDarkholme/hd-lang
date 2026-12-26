@@ -970,6 +970,8 @@ mod stored_report_tests {
             assert!(!entries.is_empty());
             (cold, entries)
         };
+        // The process keeps std's import index, so only its first run stores it.
+        let _ = run(1);
         let (reference, entries) = run(1);
         for jobs in [2, 8] {
             let (output, actual) = run(jobs);
