@@ -53,6 +53,7 @@ impl<'a> Texts<'a> {
     }
 
     /// Texts given up front, one per module.
+    #[cfg(feature = "testing")]
     pub(crate) fn ready(texts: Vec<Arc<str>>) -> Self {
         let sources: Arc<[(u16, String)]> = texts.iter().map(|_| (0, String::new())).collect();
         Texts {

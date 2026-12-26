@@ -340,22 +340,20 @@ fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> Moves?:
     let mut uses = pinned._0
     t.pinned = pinned._1
     find_touches(b, &mut t)
+    # A root local is read by each use of what points into its object or
+    # buffer.
+    let mut at = unfound()
+    root_uses(b, cx, &mut at, &t, &mut uses)
     t.solve(b, &uses)
     # A frame local's references are no reads of it so far. Where its last
-    # whole read has no drop right after it, their uses are. A root local
-    # is read by each use of what points into its object or buffer.
-    let apart = false
+    # whole read has no drop right after it, their uses are, and the walk
+    # runs again. More uses only keep a read from being the last, and no
+    # other read asks what the walk read of a frame slot (`moves`).
     for i in 0..b.len():
         if moves_apart(b, topo, &t, i):
-            apart = true
+            frame_uses(b, topo, cx, &mut at, &mut t, &mut uses)
+            t.solve(b, &uses)
             break
-    known := uses.len()
-    let mut at = unfound()
-    if apart:
-        frame_uses(b, topo, cx, &mut at, &mut t, &mut uses)
-    root_uses(b, cx, &mut at, &t, &mut uses)
-    if apart || uses.len() > known:
-        t.solve(b, &uses)
     .Some(t)
 
 impl Moves:
