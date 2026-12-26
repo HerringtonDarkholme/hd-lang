@@ -344,7 +344,7 @@ impl Making<'_, '_> {
     }
 
     /// What `inst`'s calls, instructions of `b`, reach through vtables, and
-    /// the host leaves they make.
+    /// which of them make a host leaf ([`Link::leaves`]).
     fn reaches(&mut self, b: &Body, inst: &mut Inst) {
         let pool = self.input.pool;
         for (i, target) in &inst.calls {
@@ -366,8 +366,7 @@ impl Making<'_, '_> {
                     })
                 }
                 TargetKind::Intrinsic(key) if key == "task_step_frame" => {
-                    let leaf = self.step_leaf(b, *i);
-                    inst.leaves.push((*i, leaf));
+                    inst.leaves.push((*i, None));
                     None
                 }
                 _ => None,
@@ -606,8 +605,13 @@ impl<'a> Link<'a> {
                 insts.clear();
                 link.inst(&mut making, id, &mut insts)
             });
-            link.insts.push(inst?);
-            link.reads_of.push(Reads { insts, summaries });
+            let mut inst = inst?;
+            let leaves = link.leaves(&making, &mut inst);
+            link.insts.push(inst);
+            link.reads_of.push(Reads {
+                insts,
+                summaries: summaries.filter(|_| !leaves),
+            });
         }
         link.lent = lent(input, m, &link.bodies, &link.insts);
         link.fn_rows = fn_rows(input, &link.bodies);
@@ -616,6 +620,20 @@ impl<'a> Link<'a> {
         link.rows = link.layouts(input);
         link.shown = link.shown(input);
         Ok(link)
+    }
+
+    /// Makes the host leaves of `inst`; whether it has one. Its codecs read
+    /// what the whole program decided to lend, which no record of a unit
+    /// holds, so that unit is emitted in every build.
+    fn leaves(&self, making: &Making<'_, 'a>, inst: &mut Inst) -> bool {
+        let call = inst.adapts.as_mut().and_then(|a| a.call.as_mut());
+        let made = call.is_some_and(|call| self.leaves(making, call));
+        if let Some(b) = inst.body {
+            for (at, leaf) in &mut inst.leaves {
+                *leaf = making.step_leaf(self.bodies[b as usize], *at);
+            }
+        }
+        made || !inst.leaves.is_empty()
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
