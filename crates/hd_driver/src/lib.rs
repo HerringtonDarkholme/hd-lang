@@ -970,7 +970,6 @@ struct BodyOut {
     flow: Flow,
 }
 
-
 /// Only a fetched or freshly stored entry can populate a check row.
 #[derive(Clone, Copy)]
 enum CheckInput {

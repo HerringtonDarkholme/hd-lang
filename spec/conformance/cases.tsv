@@ -1388,6 +1388,8 @@ lang/requirements/requirement-rows/requirement-row-plus-list.hd	type	accept	lang
 lang/requirements/requirement-rows/requirement-row-duplicate-keys.hd	type	accept	lang/11-requirements-and-suspension.md#requirement-rows
 lang/requirements/provider-access/use-without-provider.hd	type	reject	lang/11-requirements-and-suspension.md#provider-access
 lang/requirements/provider-access/use-result-escapes-through-a-free-lifetime.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
+lang/requirements/provider-access/use-result-chosen-in-a-block-is-used-after-it.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.use.value.local
+lang/requirements/provider-access/use-result-used-after-its-provider-scope.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
 lang/requirements/provider-access/use-result-stored-in-a-caller-place.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
 lang/requirements/provider-access/provider-value-type-mismatch.hd	type	reject	lang/04-type-system.md#r-types.assign.mismatch
 lang/requirements/provider-scopes/nested-provider-scope.hd	runtime	accept	lang/11-requirements-and-suspension.md#provider-scopes
