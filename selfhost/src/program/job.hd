@@ -61,7 +61,7 @@ use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
-use pkg.emit.runtime.{REPORT, runtime_items}
+use pkg.emit.runtime.runtime_items
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -216,7 +216,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
 
 # The runtime's functions that each program holds (`pkg.emit.runtime`): the job
 # is two bytes, whether the build is checked and whether it reports. The result
-# is the module whose init runs first, then each function's module and name.
+# is each function's module and name.
 fn runtime(r: &mut Reader) -> List[u8]:
     checked := r.u8() != 0
     report := r.u8() != 0
@@ -225,8 +225,6 @@ fn runtime(r: &mut Reader) -> List[u8]:
     all := runtime_items(checked, report)
     let mut out = writer()
     out.u8(MADE)
-    # The report's init starts its observer.
-    out.str(if checked && report: REPORT else: all[0]._0)
     out.len(all.len())
     for (module, name) in all:
         out.str(module)
@@ -585,13 +583,16 @@ impl Stage:
     # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some((plan, held, closed)) = self.plan(r) else:
+        let .Some((given, held, closed)) = self.plan(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
+        let mut plan = given
+        let (first, calls) = env.runtime()
+        plan.link_runtime(build.paths, env, first, &calls)
         started := match plan.start(build.pool, env):
             .Ok(started) => started
             .Err(stop) =>
@@ -754,7 +755,8 @@ impl Stage:
     # later input of a session extends an optimized program.
     fn plan(&self, r: &mut Reader) -> (Plan, u32, bool)?:
         t := self.build.read(r)?
-        plan := read_plan(r, &t)?
+        let mut paths = self.build.paths
+        plan := read_plan(r, &t, &mut *paths)?
         held := t.def_or_none(r.u32())?
         closed := r.u8() != 0
         if r.ok(): .Some((plan, held, closed)) else: .None

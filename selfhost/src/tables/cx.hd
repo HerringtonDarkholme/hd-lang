@@ -32,12 +32,14 @@ use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.shown_type
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
 use pkg.mono.rows.{at_trait_value, slot_context}
+use pkg.mono.std_items.dotted
 use pkg.mono.subst.{strip_newtype, subst}
 use pkg.mono.whole.Driven
 use pkg.opt.simd_legalize.Vectors
 use pkg.own.cx.ParameterMode
 use pkg.program.build.Build
-use pkg.types.intern.NONE
+use pkg.resolve.item.Item
+use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, TyData, U64, U8, USIZE, VOID}
 use pkg.types.wire.Reader
 
@@ -289,7 +291,7 @@ impl Cx:
 
     ## The path of `def` as the host's table writes it.
     pub fn path(&self, def: u32) -> string:
-        self.build.paths.display(def).replace("/", ".")
+        dotted(self.build.paths, def)
 
     ## The last name of `def`'s path.
     pub fn member(&self, def: u32) -> string:
@@ -355,19 +357,7 @@ impl Cx:
         match self.names.get(&def):
             .Some(known) => return *known
             .None => pass
-        let mut tables = self.build.tables()
-        row := tables.def(&*self.build.paths, def)
-        let (mut r, _) = self.build.ask("t_names", &tables, &[row])
-        kept := box(
-            Names {
-                shown: r.str(),
-                params: texts(&mut r),
-                fields: texts(&mut r),
-                variants: [for _ in 0..r.count() => (r.str(), texts(&mut r))],
-            },
-        )
-        if !r.ok():
-            self.build.decline("names the driver does not know")
+        kept := box(declared_names(self.build.paths, def, self.build.raw(def).item))
         self.names[def] = kept
         kept
 
@@ -387,8 +377,29 @@ impl Cx:
                 return true
         false
 
-fn texts(r: &mut Reader) -> List[string]:
-    [for _ in 0..r.count() => r.str()]
+# The names that declaration `item` of path `def` and its parts have: a
+# function's parameters, a struct's fields, or an enum's variants with their
+# fields.
+fn declared_names(paths: &Paths, def: u32, item: (*Item)?) -> Names:
+    let mut out = Names { shown: paths.segment(def) }
+    let .Some(item) = item else:
+        return out
+    symbols := &paths.symbols
+    match item.sig():
+        .Some(sig) =>
+            for (name, _) in &sig.params:
+                shown := symbols.resolve(name)
+                out.params.push(if shown.is_empty(): "_" else: shown)
+        .None => pass
+    match &item.data:
+        .Struct(fields, _) => out.fields = [for f in fields => symbols.resolve(f.name)]
+        .Enum(_, variants, _) =>
+            out.variants = [for v in variants => (
+                symbols.resolve(v.name),
+                [for f in &v.fields => symbols.resolve(f.name)],
+            )]
+        _ => pass
+    out
 
 fn read_identity(r: &mut Reader) -> Identity?:
     if r.u8() == 0:

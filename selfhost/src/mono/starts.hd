@@ -20,7 +20,7 @@ use pkg.mono.program.Collected
 use pkg.mono.stable.ZERO
 use pkg.resolve.scc.components
 use pkg.tir.body.word
-use pkg.types.intern.{NONE, Paths}
+use pkg.types.intern.{ITEM, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, NEVER, Pool, VOID}
 use pkg.types.wire.{Reader, Tables}
 
@@ -94,7 +94,7 @@ fn column(r: &mut Reader) -> List[u32]:
     [for _ in 0..r.count() => r.u32()]
 
 ## The plan `r` holds, whose rows are `t`'s; `.None` when it does not read.
-pub fn read_plan(r: &mut Reader, t: &Tables) -> Plan?:
+pub fn read_plan(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Plan?:
     let mut out = Plan {
         goal: match r.u8():
             0 => .Fixture
@@ -116,22 +116,18 @@ pub fn read_plan(r: &mut Reader, t: &Tables) -> Plan?:
         )
     for _ in 0..r.count():
         out.runs.push(pairs(r, t)?)
-    out.runtime = column(r)
-    out.functions = [for _ in 0..r.count() => t.def(r.u32())?]
-    out.rt = t.def_or_none(r.u32())?
     out.cases = pairs(r, t)?.iter().map(fn(p): (p._1, p._0)).collect()
     out.inputs = [for _ in 0..r.count() => (r.u32(), r.u32())]
     for _ in 0..r.count():
         _ := out.done.insert(r.hash())
-    out.cleanup = t.def_or_none(r.u32())?
     if r.u8() != 0:
         out.status = .Some(
             Status {
-                result: t.def_or_none(r.u32())?,
-                error: t.def_or_none(r.u32())?,
-                plain: t.def(r.u32())?,
-                of_result: t.def(r.u32())?,
-                of_dyn: t.def(r.u32())?,
+                result: paths.item("std", "core", "Result"),
+                error: paths.item("std", "error", "Error"),
+                plain: paths.item("std", "rt.entry", "entry_status"),
+                of_result: paths.item("std", "rt.entry", "entry_status_error"),
+                of_dyn: paths.item("std", "rt.entry", "entry_status_dyn_ref"),
             },
         )
     out.open = r.u8() != 0
@@ -160,10 +156,52 @@ impl Plan:
                 .all(fn(runs):
                     !runs.is_empty() && runs.iter().all(fn(r): r._0 < n)
                 )
-            && known(&self.runtime)
             && self.cases.iter().all(fn(c): c._1 < n)
             && self.inputs.iter().all(fn(i): i._1 < n)
         )
+
+impl Plan:
+    ## Adds what every program of the build holds of std's runtime, whose
+    ## functions are `calls`, each by its module and name: those that the
+    ## program has, and the modules whose initializers then run first, `first`
+    ## before the others; and what a scenario calls at its end. The runtime's
+    ## initializers are of every module whose functions emitted code calls,
+    ## as `std.rt.loan`, which no hd code uses.
+    ##
+    ## Cost: one question for all of them.
+    pub fn link_runtime(
+        &mut self,
+        paths: *mut Paths,
+        env: *dyn ProgramEnv,
+        first: string,
+        calls: &List[(string, string)],
+    ) -> void:
+        let mut paths = paths
+        let mut numbers: Map[u32, u32] = {}
+        for k in 0..self.modules.len():
+            numbers[self.modules[k].path] = word(k)
+        let mut asked = [for (module, name) in calls => paths.item(
+            "std",
+            module.slice("std.".len(), module.len()),
+            name,
+        )]
+        let mut homes = [for k in 0..calls.len() if calls[k]._0 == first => asked[k]]
+        homes.extend(asked.clone())
+        for item in &homes:
+            match numbers.get(&paths.def_module(*item)).copied():
+                .Some(m) if !self.runtime.contains(&m) => self.runtime.push(m)
+                _ => pass
+        hook := paths.item("std", "rt", "Drop")
+        self.rt = paths.def_module(hook)
+        functions := asked.clone()
+        if self.goal == .Scenario:
+            entry := self.modules[usize(self.cases[0]._1)].path
+            asked.push(paths.intern(entry, ITEM, "cleanup_ran"))
+        env.declare(&asked)
+        self.functions = [for f in &functions if env.has_body(*f) => *f]
+        match asked.get(functions.len()):
+            .Some(ends) if env.has_body(ends) => self.cleanup = ends
+            _ => pass
 
 # The module cycles (`module.init.cycle`) in one initialization order: each
 # after those it uses (`module.init.cycle.once`), and of those that are ready

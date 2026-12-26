@@ -38,6 +38,7 @@ pub use self.{
     sccp,
     stable,
     starts,
+    std_items,
     subst,
     table_env,
     templates,
