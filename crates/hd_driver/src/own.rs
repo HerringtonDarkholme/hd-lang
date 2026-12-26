@@ -30,7 +30,7 @@ use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::ir::Body;
-use hd_tir::own::{OwnCx, Pass, Summary, Tri, Uncopied, Writes};
+use hd_tir::own::{Pass, Summary, Tri, Uncopied, Writes};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use super::opt_stage::{Shared, Start};
@@ -267,22 +267,11 @@ impl Env<'_> {
     }
 }
 
-impl OwnCx for Env<'_> {
-    fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {
-        self.parameter_mode(ty, function)
-    }
-
-    fn holds_drop(&self, ty: Ty) -> Tri {
-        if self.is_open(ty) {
-            Tri::Maybe
-        } else if self.holds_drop_value(ty) {
-            Tri::Yes
-        } else {
-            Tri::No
-        }
-    }
-
-    fn has_requirement_row(&self, item: DefId) -> bool {
+impl Env<'_> {
+    /// Whether the body's ABI has requirement keys or its own row
+    /// parameters. An input without a signature infers these keys from its
+    /// checked declaration.
+    pub(super) fn has_requirement_row(&self, item: DefId) -> bool {
         self.sig(item).map_or_else(
             || !self.init_keys(item).is_empty(),
             |sig| {
@@ -292,54 +281,22 @@ impl OwnCx for Env<'_> {
         )
     }
 
-    fn counted(&self, ty: Ty) -> bool {
-        // A generic body's open type may count in an instance.
-        self.is_open(ty) || self.layout_facts(ty).0
-    }
-
-    fn reference_target(&self, ty: Ty) -> Option<Ty> {
-        (!self.is_open(ty))
-            .then(|| hd_layout::facts::reference_target_type(&self.run.pool, self, ty))
-            .flatten()
-    }
-
-    fn received(&self, item: DefId, k: usize, n: usize) -> Pass {
-        let Some(sig) = self.sig(item) else {
-            return Pass::Owned;
-        };
-        if sig.suspends || self.arity(item, sig) != n {
-            return Pass::Owned;
-        }
-        self.value_parameter(self.param_ty(sig, k))
-    }
-
-    fn entry_root(&self, item: DefId) -> bool {
+    /// Whether `item` is a root of the entry that only the entry calls:
+    /// `main`, or a test case. Such a root with no suspension point runs
+    /// as a plain function, on its first poll.
+    pub(super) fn entry_root(&self, item: DefId) -> bool {
         self.run
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&item))
     }
 
-    fn local_ref_param(&self, item: DefId, k: usize, n: usize) -> bool {
-        let Some(sig) = self.sig(item).filter(|s| self.arity(item, s) == n) else {
-            return false;
-        };
-        let pool = &self.run.pool;
-        let t = self.param_ty(sig, k);
-        matches!(pool.get(t), TyData::Ref { counted: false, .. })
-    }
-
-    fn trait_value(&self, ty: Ty) -> bool {
-        let pool = &self.run.pool;
-        let t = ty;
-        matches!(pool.get(t), TyData::TraitValue { .. })
-    }
-
-    fn summarizes(&self) -> bool {
-        self.run.summarizes()
-    }
-
-    fn copies(&self, ty: Ty) -> Tri {
+    /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
+    /// when it holds a type declared `!Copy` by value, `Maybe` when it
+    /// holds a type parameter without a `Copy` bound, which an instance
+    /// decides. A `&mut` counts as copied here: a copy of one is a reborrow,
+    /// which takes no count.
+    pub(super) fn copies(&self, ty: Ty) -> Tri {
         let run = self.run.layout_key;
         if let Some(known) = thread_facts(run, |f| f.copies.get(&ty).copied()) {
             return known;
@@ -385,7 +342,7 @@ impl Env<'_> {
         answer
     }
 
-    /// [`OwnCx::copies`] from the run's memo, under its lock.
+    /// [`Env::copies`] from the run's memo, under its lock.
     fn copies_in_run(&self, ty: Ty) -> Tri {
         let mut query = lock(&self.run.copy_types);
         let CopyFacts { memo, normal } = &mut *query;
@@ -490,20 +447,6 @@ pub struct TypeFacts {
 }
 
 impl Env<'_> {
-    /// How many value parameters a body of `def` has: its signature's, and
-    /// the hidden call-site record of a `@track_caller` function that reads
-    /// it (`fn.caller.site-argument`), which each call passes after the written
-    /// arguments. Cost: one item lookup.
-    pub(super) fn arity(&self, def: DefId, sig: &hd_iface::FnSig) -> usize {
-        let hidden = self
-            .p
-            .items
-            .get(def)
-            .and_then(hd_iface::Item::fn_attrs)
-            .is_some_and(hd_iface::FnAttrs::takes_site);
-        sig.params.len() + usize::from(hidden)
-    }
-
     /// The declared type of value parameter `k` of a body with signature
     /// `sig`, as the backend reads it: past the written ones, the hidden
     /// call-site record, a `string`.
@@ -1432,16 +1375,23 @@ impl Env<'_> {
             let declared = self.param_ty(signature, usize::from(parameter));
             let ty = hd_mono::subst(&self.run.pool, self, item, args, declared);
             let ret = hd_mono::subst(&self.run.pool, self, item, args, self.low(signature.ret));
-            (self.counted(ret)
-                && self.copies(ret) == Tri::Yes
-                && self.holds_drop(ret) == Tri::No
-                && self.counted(ty)
-                && self.copies(ty) == Tri::Yes
-                && self.holds_drop(ty) == Tri::No)
+            [ret, ty]
+                .into_iter()
+                .all(|t| self.shared_value(t))
                 .then_some(parameter)
         });
         thread_facts(run, |f| f.return_layouts.insert(node, answer));
         answer
+    }
+
+    /// Whether a value of `t` holds a count, copies, and drops nothing of
+    /// its own: a return can lend one.
+    fn shared_value(&self, t: Ty) -> bool {
+        // A generic body's open type may count, or drop, in an instance.
+        !self.is_open(t)
+            && self.layout_facts(t).0
+            && self.copies(t) == Tri::Yes
+            && !self.holds_drop_value(t)
     }
 
     pub(super) fn lent_mask(&self, node: Node) -> u64 {
@@ -1570,7 +1520,7 @@ struct ThreadFacts {
     types: HashMap<Ty, TypeFacts>,
     /// `Run::drop_types` ([`Env::holds_drop_value`]).
     drops: HashMap<Ty, bool>,
-    /// `Run::copy_types` (`OwnCx::copies`).
+    /// `Run::copy_types` (`Env::copies`).
     copies: HashMap<Ty, Tri>,
     /// `Run::own_return_layouts` ([`Env::return_loan_layout`]).
     return_layouts: HashMap<Node, Option<u8>>,
@@ -1860,7 +1810,7 @@ impl Run<'_> {
     /// - **Left out**: a release build, whose passes read the callees'
     ///   summaries; a build whose root package is std, whose std is not
     ///   the toolchain's and may hold test impls; an entry root
-    ///   (`OwnCx::entry_root`, the program's `main` or test cases). std is
+    ///   (`Env::entry_root`, the program's `main` or test cases). std is
     ///   never a fetched package (`Run::fetched`) or a host package.
     pub(super) fn owned_std_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
         if self.summarizes() {
@@ -1900,7 +1850,7 @@ impl Run<'_> {
     /// query's recorded reads). Keyed:
     /// - the settings in [`Run::owned_std_key`]'s key, and the root
     ///   package's key and settings ([`Run::hash_run_settings`]);
-    /// - whether the body is an entry root (`OwnCx::entry_root`) and its
+    /// - whether the body is an entry root (`Env::entry_root`) and its
     ///   package fetched (`module.dbg.own-code`), and its TIR hash.
     ///
     /// Left out, as for std: a release build, whose passes read the

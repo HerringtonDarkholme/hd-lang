@@ -7,19 +7,10 @@ use hd_types::{InternPool, Ty};
 use crate::{Kind, kind};
 
 /// Whether `ty` needs ownership tracking: a counted leaf or a Drop hook.
-/// This answers the ownership passes' `OwnCx::counted` query for a concrete type.
+/// Whether a value of a concrete type holds a count.
 #[must_use]
 pub fn counted_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
     crate::holds_drop(pool, env, ty) || crate::tracked(pool, env, ty)
-}
-
-/// A reference's concrete target type, including counted and trait references.
-#[must_use]
-pub fn reference_target_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> Option<Ty> {
-    match kind(pool, env, ty) {
-        Kind::Ref { target, .. } => Some(target),
-        Kind::Value => None,
-    }
 }
 
 /// A reference's ownership from one normalized layout query: None for a

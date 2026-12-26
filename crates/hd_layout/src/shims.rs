@@ -37,7 +37,7 @@ pub enum Shim {
 }
 
 /// Which of a value's counted parts a shim counts. A function value's
-/// input whose `Drop` ownership the callee takes (`OwnCx::function_input`,
+/// input whose `Drop` ownership the callee takes (`Env::function_input`,
 /// `transfer`) splits them: the thin counted references, lent (`Thin`),
 /// and every other part, hooks included, transferred (`Rest`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

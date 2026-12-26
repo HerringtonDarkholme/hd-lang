@@ -18,7 +18,6 @@ use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
 use hd_structure::GeneratedBody;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
-use hd_tir::own::OwnCx;
 use hd_types::solver::{Declarations as _, OWN_TABLE, TuplePlans as _};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
@@ -299,7 +298,7 @@ impl Env<'_> {
             "item" => self.item_facts(r, t, w)?,
             // Whether a type parameter, a projection or an opaque result
             // copies, by the bounds written for it.
-            "copies" => w.u8(tri(OwnCx::copies(self, t.ty(r.u32())?))),
+            "copies" => w.u8(tri(self.copies(t.ty(r.u32())?))),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             "lends" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
@@ -377,7 +376,7 @@ impl Env<'_> {
             in_impl,
             self.sig(def).is_some(),
             attrs.is_some_and(hd_iface::FnAttrs::takes_site),
-            OwnCx::has_requirement_row(self, def),
+            self.has_requirement_row(def),
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
             hd_mono::layout::LayoutEnv::has_drop(self, def),

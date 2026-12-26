@@ -2161,7 +2161,7 @@ struct RunCaches {
     /// references it may hold.
     own_types: Mutex<own::TypeTable>,
     /// Whether a value of a type may be copied, per run (`own.rs`,
-    /// `OwnCx::copies`).
+    /// `Env::copies`).
     copy_types: Mutex<own::CopyFacts>,
     /// Whether a value of a type holds a `std.rt.Drop` value, per run
     /// (`Env::holds_drop_value`): each type and its parts answered once,
@@ -2178,7 +2178,7 @@ struct RunCaches {
     /// For the `own` view, the sub-bodies of the generic local functions an
     /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
-    /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
+    /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
