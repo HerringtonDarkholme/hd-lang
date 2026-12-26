@@ -8031,9 +8031,12 @@ impl Ck:
         *uses = taken_uses(self)?
         open := self.b.body.ty.clone()
         let mut copied: List[bool] = List::with_capacity(self.b.body.len())
+        late := !self.late_captures.is_empty()
         for i in 0..self.b.body.len():
             t := self.b.body.ty[i]
-            z := self.zonk(t)?
+            # A type that is settled is solved, and stands for no projection.
+            plain := !late && self.m.carried.settled(t).is_some()
+            z := if plain: t else: self.zonk(t)?
             self.b.body.ty[i] = z
             tag := self.b.body.tags[i]
             if self.b.body.syn[i] != NONE:

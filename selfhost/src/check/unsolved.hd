@@ -434,6 +434,9 @@ pub fn untyped(ck: &mut Ck) -> void:
     let mut at: List[usize] = []
     let other = false
     for i in 0..ck.b.body.len():
+        # A type that holds no variable is decided.
+        if !ck.names.pool.has_infer(ck.b.body.ty[i]):
+            continue
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.ty[i])
         syn := ck.b.body.syn[i]
         if ck.b.body.tags[i] == POISON_TAG || syn == NONE || ck.names.pool.has_poison(t):
