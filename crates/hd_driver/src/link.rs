@@ -337,12 +337,6 @@ impl<'r, 'a> Link<'r, 'a> {
         self.read(answer.map_err(|why| failed(&why))?)
     }
 
-    /// The build's settings, as an instance of the stage starts with them, and
-    /// the types that they tell.
-    fn settings(&self) -> StageResult<(Vec<u8>, Told)> {
-        (self.env.opt_settings()).ok_or_else(|| failed("its settings have no wire form"))
-    }
-
     /// The job for `workers` instances (`read_job` of `pkg.link.program`), and
     /// the types that it tells.
     ///
@@ -350,7 +344,8 @@ impl<'r, 'a> Link<'r, 'a> {
     /// one copy of the program's file.
     fn job(&self, workers: usize) -> StageResult<(Vec<u8>, Told)> {
         let (run, c) = (self.run, &self.c.collected);
-        let (settings, mut told) = self.settings()?;
+        let settings = self.env.opt_settings();
+        let mut told = Told::default();
         let mut w = Message::new(&mut told);
         w.u32(JOB);
         w.blob(&settings);
@@ -484,14 +479,13 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// The request to the emitter whose bodies are `bodies`, by number, and
-    /// whose part after them is `rest` (`pkg.emit.request`), and the types
-    /// that it tells.
+    /// whose part after them is `rest` (`pkg.emit.request`).
     ///
     /// # Errors
     /// A body with a type that no message can hold.
-    fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<(Vec<u8>, Told)> {
+    fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
-        let (settings, told) = self.settings()?;
+        let settings = self.env.opt_settings();
         let mut tables = TableWriter::new(&run.pool, &run.paths, &run.syms);
         let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
@@ -517,7 +511,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.bytes.extend(held.bytes);
         w.bytes.extend_from_slice(rest);
         w.blob(&self.c.collected.file);
-        Ok((w.bytes, told))
+        Ok(w.bytes)
     }
 
     /// The entries of the units keyed `keys` ([`GET`]), but one whose reads of
@@ -777,9 +771,9 @@ impl Serves<'_, '_, '_> {
             let _span = hd_base::trace::span("phase", || {
                 format!("link: emit units of {} bodies", bodies.len() / 4)
             });
-            let (request, told) = link.request(bodies, rest)?;
+            let request = link.request(bodies, rest)?;
             let callee = |row| link.callee(row);
-            let mut talk = Talk::new(link, &callee, told);
+            let mut talk = Talk::new(link, &callee, Told::default());
             let mut recording = Recording::start(&request);
             let mut stage = runner.code().map_err(|why| failed(&why))?;
             let units = selfhost::answer(&mut *stage, Asked::Units, request, &mut |question| {
@@ -805,8 +799,8 @@ impl Serves<'_, '_, '_> {
         if !r.ok() || !r.at_end() {
             return Err(another_form());
         }
-        let (request, told) = self.link.request(bodies, rest)?;
-        let talk = Talk::new(self.link, self.callee, told);
+        let request = self.link.request(bodies, rest)?;
+        let talk = Talk::new(self.link, self.callee, Told::default());
         self.inner = Some((talk, Recording::start(&request)));
         Ok(request)
     }

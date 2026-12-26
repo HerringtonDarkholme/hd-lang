@@ -15,6 +15,7 @@
 ## O(declarations x markers) per memo.
 use std.collections.Set
 
+use pkg.resolve.names.Known
 use pkg.types.answer.{Builtin, FailReason}
 use pkg.types.impls.ImplView
 use pkg.types.intern.NONE
@@ -57,6 +58,32 @@ pub struct SealedTraits:
     pub ptr: u32 = NONE
 
 impl SealedTraits:
+    ## Those of std.
+    pub fn of(known: &Known) -> SealedTraits:
+        SealedTraits {
+            any: known.any,
+            any_val: known.any_val,
+            any_ref: known.any_ref,
+            inspectable: known.inspectable,
+            tuple: known.tuple,
+            fn_trait: known.fn_trait,
+            fn_mut_trait: known.fn_mut_trait,
+            structure: known.structure,
+            union_type: known.union_type,
+            static_bound: known.static_bound,
+            copy: known.copy,
+            clone: known.clone,
+            list: known.list,
+            map: known.map,
+            suspend: known.suspend,
+            marker: known.marker,
+            send: known.send,
+            sync: known.sync,
+            wire: known.wire,
+            remote: known.remote,
+            ptr: known.ptr,
+        }
+
     ## The traits a row of this module answers goals on.
     pub fn supplied(&self) -> List[u32]:
         [

@@ -158,7 +158,7 @@ fn declaration_views_report_names_blocks_and_only_derived_nominal_impls() -> Res
         AdtId::Declared(record.def),
         run.pool.list(&[]),
     ));
-    let trait_ = names.known.eq;
+    let trait_ = names.known.hash;
     let implementation = |label, kind| {
         run.item(
             label,

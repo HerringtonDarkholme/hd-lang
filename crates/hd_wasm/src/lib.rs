@@ -46,11 +46,6 @@ impl WasmFeatures {
     }
 }
 
-/// The most bytes `std.rt.memory`'s `room` gives one room, its
-/// `ROOM_BYTES`: the block's pages, with the 128 KiB the allocator keeps,
-/// fit a 4 GiB heap. A test in `hd_driver` compares the two.
-pub const ROOM_BYTES: u64 = 0xfffe_0000;
-
 /// The most pages a shared heap declares (`rt:heap_init`). The owner table
 /// of std's allocator has an entry for each (`shared_pages` in
 /// `std.rt.alloc`); a test in `hd_driver` compares the two.

@@ -4,6 +4,7 @@ use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.items.{BODY, HAS_ITEM}
+use pkg.program.settings.Settings
 use pkg.resolve.item.{
     CallAttrs,
     FnAttrs,
@@ -125,7 +126,11 @@ pub fn items() -> *mut Items:
 
 ## A release build over `program`.
 pub fn build_over(program: *mut Items) -> Build:
-    let mut build = new_build(program, true, false, true)
+    built(program, &Settings { whole: true })
+
+## The build over `program` that `given` describes.
+pub fn built(program: *mut Items, given: &Settings) -> Build:
+    let mut build = new_build(program, given, true)
     let mut program = program
     program.pool = build.pool
     program.paths = build.paths
@@ -138,7 +143,10 @@ impl Items:
         self.declare_in("main", name, decl)
 
     pub fn declare_in(&mut self, module: string, name: string, decl: Decl) -> u32:
-        def := self.paths.item("app", module, name)
+        self.declare_of("app", module, name, decl)
+
+    pub fn declare_of(&mut self, package: string, module: string, name: string, decl: Decl) -> u32:
+        def := self.paths.item(package, module, name)
         self.decls[def] = decl
         def
 

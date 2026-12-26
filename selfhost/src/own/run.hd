@@ -41,6 +41,7 @@ use pkg.own.return_loan.forward_places
 use pkg.own.scopes.lower
 use pkg.own.self_store
 use pkg.own.share_counters.share_counters
+use pkg.own.shared.unfound
 use pkg.own.temporaries
 use pkg.own.uncopied.{Uncopied, uncopied}
 use pkg.own.values.{aliases, forward}
@@ -72,10 +73,14 @@ pub fn derive_modes(
 ) -> Result[Derived, string]:
     topo := topology(b)
     let mut ed = edits()
-    derived := derive.run(b, &topo, cx, pool)
-    derived.apply(b, &topo, &mut ed)
-    moves.run(b, &topo, cx, &mut ed)
-    found := known.run(b, &topo, cx, &mut ed)
+    # What the body names is the same for the moves, whatever its reads'
+    # modes, but where the derivation wrote a place anew.
+    let mut at = unfound()
+    derived := derive.run(b, &topo, cx, pool, &mut at)
+    if derived.apply(b, &topo, &mut ed):
+        at.forget()
+    moves.run(b, &topo, cx, &mut at, &mut ed)
+    found := known.run(b, &topo, cx, &mut at, &mut ed)
     known.place_arm_drops(b, &found, &mut ed)
     numbers := ed.apply(b, &topo)?
     let mut out: List[u32] = []

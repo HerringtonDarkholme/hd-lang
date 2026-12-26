@@ -447,6 +447,10 @@ impl OperandTable:
     pub fn at(&self, i: usize) -> Range[usize]:
         usize(self.from[i])..usize(self.from[i + 1])
 
+## Those of no instruction.
+pub fn no_operands() -> OperandTable:
+    OperandTable { uses: [], from: [] }
+
 ## The operands of each instruction of `b`. Cost: one pass over them.
 pub fn operand_table(b: &Body) -> OperandTable:
     let mut scratch: List[Operand] = []
