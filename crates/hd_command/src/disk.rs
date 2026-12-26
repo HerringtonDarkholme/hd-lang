@@ -211,6 +211,20 @@ impl SourceSet for DiskSources {
         }
         Some(bytes)
     }
+    /// The bytes kept of a file that is UTF-8 are its text's from here on, so
+    /// the process holds each file once.
+    fn text(&self, path: &str) -> Option<Arc<str>> {
+        let bytes = self.read(path)?;
+        let text: Arc<str> = Arc::from(String::from_utf8_lossy(&bytes));
+        if let Ok(mut read) = self.read.lock()
+            && let Some(kept) = read.get_mut(path)
+            && Arc::ptr_eq(kept, &bytes)
+            && **kept == *text.as_bytes()
+        {
+            *kept = Arc::from(Arc::clone(&text));
+        }
+        Some(text)
+    }
     fn identity(&self) -> Option<Hash128> {
         self.identity
     }

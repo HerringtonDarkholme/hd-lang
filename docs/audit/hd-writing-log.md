@@ -2701,3 +2701,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | passes where a unit is emitted (#3384) | logic | `global_write[arg]` with a unit's own number of a global, whose high bit is set: the list grew to 2^31 entries. | None: the link ran out of memory | No | `index_of(arg)`, and a test with such a number. | Opus 5.6 |
 | 2026-12-26 | passes where a unit is emitted (#3384) | reference | `o.and_then(fn(at): self.source_origin(at))` in a `&mut self` method. | `local-reference-escapes` | Yes | A loop with a `match`. | Opus 5.6 |
 | 2026-12-26 | passes where a unit is emitted (#3384) | type | `*at` for the value of a `u32?` that a loop over a list gives. | `type-mismatch`: `*` reads through a reference, found u32 | Yes | `at`. | Opus 5.6 |
+| 2026-12-26 | settled units (#3384) | syntax | `job: usize? = match &next:`. | `missing-let` | Yes | `let job: usize? = ...`. | Opus 5.6 |
+| 2026-12-26 | settled units (#3384) | syntax | `.Build(u, _) \| .Uses(u, _, _, _) => ..` in a `match`. | `syntax-error`: match patterns do not use '\|' | Yes | An arm for each pattern. | Opus 5.6 |
+| 2026-12-26 | settled units (#3384) | type | `.Some(*u)` for a `usize` that a pattern over `&next` binds. | `type-mismatch`: `*` reads through a reference, found usize | Yes | `.Some(u)`. | Opus 5.6 |
+| 2026-12-26 | settled units (#3384) | reference | A loop over `&self.scope.paths` whose body calls a `&mut self` method. | `conflicting-access` | Yes | A loop over a clone. | Opus 5.6 |
