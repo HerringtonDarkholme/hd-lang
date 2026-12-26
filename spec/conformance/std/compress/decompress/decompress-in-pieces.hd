@@ -1,5 +1,4 @@
 # test: Decompressor fed in pieces of any size, with any output bound, gives what decompress gives, and both give Go's input back
-# fixture-target: wasm32
 # Spec std Compress, Decompress: std-compress.decompress, std-compress.decompress.bound,
 # std-compress.decompress.end, std-compress.decompressor.decompress,
 # std-compress.decompressor.pieces, std-compress.decompressor.needs-input,
