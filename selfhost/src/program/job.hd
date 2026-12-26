@@ -8,7 +8,7 @@ use std.mem.replace
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.builds.{optimizes, verifies}
-use pkg.mono.asked.asked
+use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
@@ -48,6 +48,7 @@ use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
+use pkg.tables.program.{read_asks, run as tables}
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
@@ -101,6 +102,7 @@ let EFFECTS: u8 = 6
 let MEMORY: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
+let TABLES: u8 = 10
 
 # Whether a body becomes an instance body before it is owned: never, as a
 # generic item's own; always; or if it is a facts body whose types name no
@@ -268,6 +270,8 @@ impl Stage:
             self.kept(&mut r)
         else if kind == COLLECT:
             self.collected(&mut r)
+        else if kind == TABLES:
+            self.tables(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == MEMORY:
@@ -506,11 +510,7 @@ impl Stage:
         let .Some(roots) = self.roots(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
-        let .Some(program) = asked(
-            &self.build,
-            self.pipeline,
-            box(folding(&self.build, box(self.clone()))),
-        ) else:
+        let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
@@ -526,6 +526,27 @@ impl Stage:
                 if !tell(&program, build.pool, build.paths, build.told, build.tables(), &mut out):
                     return flagged(DECLINED, "a program with no wire form")
             .Err(why) => self.stopped(&why, &mut out)
+        out.bytes
+
+    # The program as collection reads it.
+    fn program(&self) -> Asked?:
+        asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
+
+    # The tables of the program's link, or one step's frame
+    # (`pkg.tables.program`).
+    fn tables(&self, r: &mut Reader) -> List[u8]:
+        let .Some(asks) = read_asks(&self.build, r) else:
+            return flagged(FAILED, "the job does not read")
+        self.prepare()
+        let .Some(program) = self.program() else:
+            return self.refused("the build says nothing of itself")
+        made := tables(&self.build, box(program), asks)
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        out.append(made)
         out.bytes
 
     fn roots(&self, r: &mut Reader) -> Roots?:

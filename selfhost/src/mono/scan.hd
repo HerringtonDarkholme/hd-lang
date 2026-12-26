@@ -29,6 +29,7 @@ use pkg.mono.program.{
     trait_value_widens,
 }
 use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.subst.strip_newtype
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, is_const}
@@ -108,6 +109,8 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             direct_calls(plan, scan.sub, fn(i): rows.sub(i), &scan.known, &mut scan.calls)
         .None => pass
     dispatcher_arms(cx, &mut scan)
+    if cx.steps.is_some():
+        note_contexts(cx, &scan)
     if scan.sub == 0:
         cx.hash_signature(scan.item, scan.args, &mut scan.reps)
     scan.kind.hash_into(&mut scan.reps)
@@ -122,6 +125,27 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
         else:
             cx.unthreaded.push(id)
     .Ok(())
+
+# Records the keys of each function or context type that the instance's body
+# has, whose code looks its row's keys up.
+fn note_contexts(cx: &mut Cx, scan: &Scan) -> void:
+    let mut found: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
+    for t in &scan.body.body.ty:
+        if !seen.insert(*t):
+            continue
+        at := cx.subst(scan.item, scan.args, *t)
+        view := cx.pool.fn_view(at)
+        stripped := strip_newtype(cx.pool, cx.env, view)
+        row := match cx.pool.get(stripped):
+            .Fn(_, _, row, _, _, _) => row
+            .Context(row) => row
+            _ => continue
+        found.extend(cx.pool.row_data(row).keys)
+    for key in &found:
+        match cx.pool.get(*key):
+            .Canon(_) => pass
+            _ => _ := cx.out.context_keys.insert(*key)
 
 fn record(cx: &mut Cx, id: u32, calls: Map[u32, Target], reps: Hash128) -> void:
     k := usize(id)

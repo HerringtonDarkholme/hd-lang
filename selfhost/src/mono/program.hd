@@ -222,6 +222,8 @@ pub struct Collected:
     pub step: (u32, Hash128)? = .None
     ## Whether the program starts threads, so its heap is shared.
     pub threads: bool = false
+    ## In a program that runs steps, each key a context can hold.
+    pub context_keys: Set[u32] = Set::new()
 
 impl Collected:
     ## The compiler-supplied body of an instance; `build_id`'s, which has
