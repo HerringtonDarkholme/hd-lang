@@ -63,7 +63,8 @@ gets, entry by entry.
 
 A stage case is a plain hd file at `tests/cases/<topic>/<name>.hd` in
 its stage crate. Generated output lives separately at
-`tests/baselines/<topic>/<name>.<view>`. `hd_testkit::stages` discovers
+`tests/baselines/<topic>/<name>.<view>`. The runner
+(`selfhost/src/cases`, which `hd_testkit::stages` starts) discovers
 cases recursively; adding a file needs no registration. Syntax cases live
 in `hd_syntax`, WAT cases in `hd_wasm`, and checker, layout and count
 cases in `hd_driver`.

@@ -1867,7 +1867,10 @@ fn a_deep_chain_of_modules_initializes_in_one_flat_call() {
         }
         let out = hd_testkit::stages::tests(
             &p,
-            hd_testkit::stages::Build::parse("tests").expect("a build"),
+            hd_testkit::stages::Build {
+                tests: true,
+                ..Default::default()
+            },
         );
         assert!(
             out.contains("deep: {\"status\":0,\"trapped\":false"),

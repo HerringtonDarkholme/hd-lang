@@ -33,7 +33,8 @@ Design record:
 
 The crate is the stage whose view the case uses: `hd_syntax` (tokens,
 tree), `hd_wasm` (wat), `hd_driver` (tir, diagnostics, spans, fixed, own,
-counts, layout, stdout, tests). The harness is `crates/hd_testkit/src/stages.rs`; every crate
+counts, layout, stdout, tests). The runner is `selfhost/src/cases`, which
+`crates/hd_testkit/src/stages.rs` starts and gives the views; every crate
 runs its cases with `cargo test -p <crate> --test stages` (`hd_syntax`:
 `cargo test -p hd_syntax --test all stages::`). Cases are discovered
 recursively; no generated output belongs in a source case. A baseline
