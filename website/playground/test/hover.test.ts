@@ -126,7 +126,10 @@ test("`.` inside a delimiter left open at the end completes its receiver's membe
         kind,
         detail,
       })),
-      [{ label: "x", kind: "field", detail: "i64" }],
+      [
+        { label: "clone", kind: "method", detail: null },
+        { label: "x", kind: "field", detail: "i64" },
+      ],
       last,
     );
   }
