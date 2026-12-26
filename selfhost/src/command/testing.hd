@@ -4,6 +4,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
+use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, encode}
 use pkg.host_abi.schema.{Contract, Identity, Interface}
@@ -191,6 +192,8 @@ pub struct Compiler:
     pub missing: List[Report] = []
     ## The files whose hash is another one, by their ends.
     pub changed: List[string] = []
+    ## What the cache has.
+    pub kept: Map[Hash128, List[u8]] = {}
     ## The program that has a run's host providers.
     pub providers: (string?, string)? = .None
 
@@ -246,6 +249,19 @@ fn programs(loaded: string) -> List[(string, string)]:
         found.push((text("directory"), text("name")))
     found
 
+# The answer to `kept` when the cache has `held`.
+fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
+    keys := [for _ in 0..r.count() => r.hash()]
+    let mut w = writer()
+    w.len(keys.len())
+    for key in keys:
+        match held.get(&key):
+            .Some(bytes) =>
+                w.u8(1)
+                w.blob(bytes)
+            .None => w.u8(0)
+    w.bytes
+
 # The answer to `programs` that numbers `n` of them from 0.
 fn numbered(n: usize) -> List[u8]:
     let mut w = writer()
@@ -263,8 +279,8 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
             for _ in text(r):
                 pass
             _ := r.u64()
-            _ := r.u64()
             .Some(numbered(programs(r.str()).len()))
+        "kept" => .Some(found(r, &{}))
         "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
         _ => .None
 
@@ -287,13 +303,15 @@ impl Compiler:
         self.said = []
         said
 
-    fn answer(*mut self, job: List[u8]) -> Result[List[u8], string]:
+    pub fn answer(*mut self, job: List[u8]) -> Result[List[u8], string]:
         let mut r = reader(job)
         let mut w = writer()
         kind := r.str()
+        if kind == "kept":
+            return .Ok(found(&mut r, &self.kept))
         said := match kind:
             "programs" =>
-                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()} now=${r.u64()}"
+                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
                 found := programs(r.str())
                 w.bytes = numbered(found.len())
                 self.names = found.map(fn(p): p._1)
@@ -301,7 +319,8 @@ impl Compiler:
             "single" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
                 w.u64(0)
-                "$builds ${r.str()}${shown(text(&mut r), "text")}"
+                path := shown(text(&mut r), "file")
+                "$builds$path holds=${string::from_utf8_lossy(r.blob()).trim_end()}"
             "module" => self.module(&mut r, &mut w)
             "package" =>
                 w.u8(0)

@@ -15,17 +15,18 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::{Executor, Goal, Host, TestCase};
+use hd_driver::{Executor, Goal, Host, ResultKey, TestCase};
 use hd_project::{Grant, SourceSet as _};
 use hd_stages::examples::{DocTest, Line, Wants};
 
 use crate::affected;
 use crate::asked::put_text;
+use crate::doc_include::Trace;
 use crate::engine::{
     CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
 };
 use crate::report::{self, Diag, Reporter};
-use crate::{Wall, disk};
+use crate::{Wall, disk, kept};
 
 /// How the test programs of a command are built and run.
 struct Options {
@@ -154,7 +155,7 @@ impl Package {
 
     fn rebuilt(&self) -> Vec<Option<Frames>> {
         let unit = &self.unit;
-        let mut program = self.loaded.listed_again();
+        let mut program = self.loaded.clone();
         let store = hd_cache::DeferredStore::new(crate::disk_store());
         prepare(&mut program, unit, &self.shared, &store)
             .built
@@ -198,14 +199,19 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // build half a run of the same inputs stored (#1510): one lookup, no
     // doc-test skim, no per-module entry. The outcomes are never stored:
     // they depend on capabilities, not only on the sources.
-    let stored = stored_build(&program, &unit, &shared.options, &store);
-    let hit = stored.and_then(|(key, client)| decode_prepared(&key.read(&store, client)?));
+    let key = build_key(&program, &unit, &shared.options);
+    let hit = kept::read(&program, key, &store).and_then(|kept| decode_prepared(&kept));
     let prep = hit.unwrap_or_else(|| {
         let prep = prepare(&mut program, &unit, &shared, &store);
-        if let Some((key, client)) = stored
-            && !prep.diags.iter().any(Diag::is_error)
-        {
-            key.write(&store, client, &encode_prepared(&prep));
+        if key.is_some() && !prep.diags.iter().any(Diag::is_error) {
+            let trace = Trace::of(&loaded, &store, unit.file.as_deref());
+            kept::write(
+                &loaded,
+                key,
+                &store,
+                trace.as_ref(),
+                &encode_prepared(&prep),
+            );
         }
         prep
     });
@@ -431,59 +437,18 @@ impl Plan {
     }
 }
 
-/// The key of a package's stored test build (#1510): the inputs of a test
-/// role check over its sources, and what the build reads besides them,
-/// the FILE, member and filter, the engine and pipeline, and the
-/// manifest's text (executables, `caps::required`), which a single-file
-/// program has none of.
-fn stored_build(
-    program: &disk::Program,
-    unit: &Unit,
-    o: &Options,
-    store: &dyn hd_cache::CacheStore,
-) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: crate::executor(),
-    };
+/// The key of a package's test build: what the build reads besides the package,
+/// the FILE, member and filter, the engine and the pipeline.
+fn build_key(program: &disk::Program, unit: &Unit, o: &Options) -> Option<ResultKey> {
+    let mut job = hd_base::StableHasher::new("test-build");
+    for part in [&unit.file, &unit.member, &o.filter] {
+        job.u8(u8::from(part.is_some()));
+        job.str(part.as_deref().unwrap_or(""));
+    }
+    job.u8(u8::from(unit.alone));
     let pipeline = crate::Pipeline::of(o.engine, o.release);
-    let packages = hd_driver::Packages {
-        target: pipeline.target,
-        level: pipeline.level,
-        features: pipeline.features,
-        ..program.packages()
-    };
-    let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
-    let mut client = hd_base::StableHasher::new("cli-test-build-v6");
-    let file = unit.file.as_deref();
-    client.hash(crate::doc_include::fingerprint(program, store, &key, file)?);
-    // The stored diagnostics name a single file as written.
-    for part in [
-        file,
-        unit.member.as_deref(),
-        o.filter.as_deref(),
-        program.as_written.as_deref(),
-    ] {
-        match part {
-            Some(text) => {
-                client.u8(1);
-                client.str(text);
-            }
-            None => client.u8(0),
-        }
-    }
-    client.u8(u8::from(unit.alone));
-    client.str(&format!("{:?} {:?}", o.engine, pipeline));
-    match crate::manifest_text(program) {
-        Some(text) => client.hash(hd_base::hash128(&text)),
-        None => client.u8(0),
-    }
-    Some((key, client.finish()))
+    job.str(&format!("{:?} {pipeline:?}", o.engine));
+    program.key(&program.sources, job)
 }
 
 /// `prep` as stored bytes, without its frames.
@@ -1352,7 +1317,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         command.events = Some(events);
         Ok(())
     })?;
-    // cost: one thread for each package that `hd test` builds.
+    // cost: one thread for each run of test cases.
     std::thread::Builder::new()
         .stack_size(hd_sched::pool::WORKER_STACK)
         .spawn(move || {
@@ -1471,7 +1436,7 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
     let programs = if starts {
         let mut rep = Reporter::keeping();
         let programs = build_programs(
-            &package.loaded.listed_again(),
+            &package.loaded,
             root,
             (options.engine, options.release),
             &mut rep,
@@ -1843,7 +1808,6 @@ mod stored_build_tests {
             )
             .expect("module");
         }
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
         dir
     }
 
@@ -1869,18 +1833,14 @@ mod stored_build_tests {
     }
 
     /// Cost Model (#1510): a warm `hd test` with nothing changed takes its
-    /// build half with one lookup beside the set's stamp table, at 1
-    /// module as at 40: the programs, the
-    /// cases and the fingerprints' source parts, as the build made them.
+    /// build half with one lookup, at 1 module as at 40, and reads
+    /// no source or included file: the programs, the cases and the fingerprints' source parts, as the build made them.
     #[test]
     fn a_warm_test_build_has_constant_lookups_at_any_size() {
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
-            // Stamp table, include-source list, stored test build: fixed at
-            // either width, with no source/Markdown reads when no includes
-            // exist.
             let load = || disk::load_package(&dir).expect("package");
-            let (cold, prep) = stored_and_read_back(&load, &unit(&dir, None), 3);
+            let (cold, prep) = stored_and_read_back(&load, &unit(&dir, None));
             assert!(cold > n, "{n}: the build looks up");
             // The programs come first, then the count of the cases: each
             // module's and the doc test.
@@ -1890,9 +1850,8 @@ mod stored_build_tests {
     }
 
     /// Cost Model (#1510): a warm `hd test FILE` of a single-file program
-    /// takes its build half with one lookup beside its stamp table too,
-    /// though the file reaches
-    /// std modules.
+    /// takes its build half with one lookup too, though the file reaches std
+    /// modules.
     #[test]
     fn a_warm_single_file_test_build_is_one_lookup() {
         let dir = Scratch::new(
@@ -1904,33 +1863,35 @@ mod stored_build_tests {
             include_str!("tests/programs/test_cmd/a_warm_single_file_test_build_is_one_lookup.hd"),
         )
         .expect("file");
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
         let load = || disk::load_file(&dir.join("alone.hd")).expect("file");
-        let (cold, _) = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")), 2);
+        let (cold, _) = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")));
         assert!(cold > 3, "the build looks up");
     }
 
-    /// Builds the tests of `unit`, stores them, and reads them back with
-    /// `warm` lookups: the lookups of the build, and what it made.
-    fn stored_and_read_back(
-        load: &dyn Fn() -> disk::Program,
-        unit: &Unit,
-        warm: usize,
-    ) -> (usize, Prepared) {
+    /// Builds the tests of `unit`, keeps them, and reads them back with one
+    /// lookup: the lookups of the build, and what it made.
+    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> (usize, Prepared) {
         let shared = shared();
         let store = CountingStore::default();
-        let find = || stored_build(&load(), unit, &shared.options, &store).expect("a key");
-        let (key, client) = find();
-        assert!(key.read(&store, client).is_none(), "cold");
-        let prep = prepare(&mut load(), unit, &shared, &store);
+        let find = |program: &disk::Program| {
+            let key = build_key(program, unit, &shared.options);
+            assert!(key.is_some(), "a key");
+            (key, kept::read(program, key, &store))
+        };
+        let (key, none) = find(&load());
+        assert!(none.is_none(), "cold");
+        let mut program = load();
+        let prep = prepare(&mut program, unit, &shared, &store);
         let cold = store.gets();
         assert!(prep.built.iter().all(|b| b.frames.is_some()));
         let bytes = encode_prepared(&prep);
-        key.write(&store, client, &bytes);
+        let trace = Trace::of(&load(), &store, unit.file.as_deref());
+        kept::write(&program, key, &store, trace.as_ref(), &bytes);
+        let program = load();
         store.reset();
-        let (key, client) = find();
-        let read = decode_prepared(&key.read(&store, client).expect("stored")).expect("decodes");
-        assert_eq!(store.gets(), warm, "warm");
+        let read = find(&program).1.and_then(|kept| decode_prepared(&kept));
+        let read = read.expect("kept");
+        assert_eq!(store.gets(), 1, "warm");
         assert_eq!(encode_prepared(&read), bytes);
         assert!(read.built.iter().all(|b| b.frames.is_none()));
         (cold, prep)

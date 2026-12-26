@@ -98,6 +98,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         }
         "repl" => in_session(r.rest(), desk),
         "reply" => reply(r.blob().to_vec()),
+        "kept" => build::tables(&mut r),
         "programs" => build::programs(&mut r),
         "single" => build::single(&mut r),
         "granted" => granted::granted(&mut r),

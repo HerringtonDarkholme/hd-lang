@@ -13,17 +13,6 @@ use hd_project::SourceSet as _;
 use crate::disk;
 use crate::engine::EngineKind;
 
-/// A settled metadata match reuses its recorded content hash. Racy files
-/// have no stamp and must be read, for data files and documentation alike.
-pub(crate) fn held_hash(
-    old: Option<(Hash128, Hash128)>,
-    stamp: Option<Hash128>,
-) -> Option<Hash128> {
-    let stamp = stamp?;
-    let (was, hash) = old?;
-    (was == stamp).then_some(hash)
-}
-
 /// What builds and runs the tests of `program` on `engine`, besides its own
 /// files: the `hd` binary, the engine, and the dependency set.
 pub(crate) fn toolchain(program: &disk::Program, engine: EngineKind) -> Hash128 {

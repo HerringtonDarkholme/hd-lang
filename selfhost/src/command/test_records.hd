@@ -18,6 +18,7 @@
 use pkg.command.test_jobs.{Plan, Record, Source}
 use pkg.command.words.Cap
 use pkg.deps.workspace.Manifests
+use pkg.disk.stamp.change_stamp
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.mono.stable.{Stable, stable}
 use std.collections.Set
@@ -26,7 +27,7 @@ use std.fs.{remove_file, rename, stat, write_text}
 use std.host.Env
 use std.path.Path
 use std.text.StringBuilder
-use std.time.{Clock, Timestamp, now, s}
+use std.time.{Clock, Timestamp, now}
 
 ## The options of a run that every fingerprint holds.
 pub struct Settings:
@@ -89,7 +90,7 @@ impl Records:
         plan: &Plan,
         settings: &Settings,
     ) -> List[Hash128] $ Clock + Env + FsRead + FsWrite:
-        # Taken before any file is listed ([`stamp`]).
+        # Taken before any file is listed ([`change_stamp`]).
         started := now()
         common := common!(plan, settings)
         let mut stamps = Stamps::read!(self.at.join("stamps"))
@@ -249,7 +250,7 @@ impl Stamps:
     ## The hash of the content of the file that is listed as `below`, which
     ## is read unless its stamp is the recorded one.
     fn hash!(&mut self, below: string, entry: &Entry, started: Timestamp) -> Hash128 $ FsRead:
-        stamp := stamp(entry, started)
+        stamp := change_stamp(entry, started).map(fn(stamp): stamp.hex())
         for (was, hash) in self.old.get(&below).copied():
             if stamp == .Some(was):
                 for held in parsed(hash):
@@ -276,21 +277,6 @@ impl Stamps:
         for (below, held) in &self.new:
             out.push("$below\t${held._0}\t${held._1}\n")
         out.build()
-
-## The change stamp of a file (`crates/hd_cache/DESIGN.md` §5.5): its size,
-## its times and which file it is. Any write moves the change time, which no
-## tool can set back, and a file put in its place is another file. `.None`,
-## so the file is read, for one that changed less than two seconds before
-## `started`: a write in the same tick would keep every field (git's "racily
-## clean" entries), and a file system may count in ticks of two seconds. So
-## too where the host does not say when a file changed.
-fn stamp(entry: &Entry, started: Timestamp) -> string?:
-    modified := entry.modified?
-    changed := entry.changed?
-    file := entry.file_id?
-    if modified + 2s >= started || changed + 2s >= started:
-        return .None
-    .Some("${entry.size} $modified $changed ${debug(&file)}")
 
 fn parsed(hex: string) -> Hash128?:
     if hex.len() != 32:

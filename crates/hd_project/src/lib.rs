@@ -27,14 +27,10 @@ pub use overlay::Overlay;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceEntry {
     pub path: String,
-    pub size: u64,
-    /// The file's change stamp (`crates/hd_cache/DESIGN.md` §5.5): two
-    /// listings of one set that give a file the same stamp give it the
-    /// same bytes, so the driver reuses what it recorded of the file
-    /// without reading it. `None` when the set cannot promise that, as for
-    /// a file written too recently to tell an edit within the same clock
-    /// tick (the racy-clean rule).
-    pub stamp: Option<Hash128>,
+    /// The hash of its bytes ([`content_stamp`],
+    /// `crates/hd_cache/DESIGN.md` §5.5): what the driver recorded of a file
+    /// with this stamp holds, so it does not read the file.
+    pub stamp: Hash128,
 }
 
 /// Where sources come from (§2.2 rule 3).
@@ -72,12 +68,6 @@ pub trait SourceSet: Sync {
     /// program's: the record then keeps the files it does not list,
     /// instead of taking them for deleted.
     fn partial(&self) -> bool {
-        false
-    }
-    /// Whether the stamps are the files' metadata, not their contents: the
-    /// driver then keys the files by their texts' hashes, read once per
-    /// metadata change (`crates/hd_cache/DESIGN.md` §5.5).
-    fn metadata_stamps(&self) -> bool {
         false
     }
     /// A handle that reads this set after the run, for the texts a run's
@@ -140,10 +130,9 @@ impl SourceSet for MemorySources {
     fn list(&self) -> Vec<SourceEntry> {
         self.files
             .iter()
-            .map(|(p, (b, stamp))| SourceEntry {
+            .map(|(p, (_, stamp))| SourceEntry {
                 path: p.clone(),
-                size: b.len() as u64,
-                stamp: Some(*stamp),
+                stamp: *stamp,
             })
             .collect()
     }
@@ -540,7 +529,7 @@ pub struct ModuleTable {
     pub sources: Vec<(u16, String)>,
     /// Per file, its stamp as its source set listed it
     /// (`SourceEntry::stamp`).
-    pub stamps: Vec<Option<Hash128>>,
+    pub stamps: Vec<Hash128>,
     pub modules: Vec<Module>,
     /// The units, once the table's [`ModuleGraph`] is made.
     pub units: Vec<Unit>,
@@ -651,6 +640,16 @@ pub struct ModuleGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The program `hd` hashes the files on a disk, and what is read here is
+    /// compared with it: `selfhost/src/command/contents.hd` has the same pair.
+    #[test]
+    fn the_hash_of_a_file_is_the_one_that_hd_finds() {
+        assert_eq!(
+            content_stamp(b"contents"),
+            Hash128(0x7871_e9eb_9c8a_0df7_24a3_4f6b_82b4_fa53)
+        );
+    }
 
     #[test]
     fn user_text_names_test_and_task_code_by_file() {
