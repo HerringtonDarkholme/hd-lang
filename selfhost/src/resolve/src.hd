@@ -68,7 +68,11 @@ impl Src:
         while at != node:
             path.push(at)
             # A child holds the nodes up to its end, in preorder.
-            let .Some(next) = self.children(at).find(fn(c): node < self.end(*c)) else:
+            let next = at + 1
+            end := self.end(at)
+            while next < end && node >= self.end(next):
+                next = self.end(next)
+            if next >= end:
                 break
             at = next
         path
@@ -85,10 +89,13 @@ impl Src:
 
     ## The first child that is a type (`Src::type_child`).
     pub fn type_child(&self, node: usize) -> usize?:
-        for c in self.children(node):
+        let c = node + 1
+        end := self.end(node)
+        while c < end:
             k := self.kind(c)
             if is_type(k) && k != REQUIREMENT_ROW:
                 return .Some(c)
+            c += usize(self.parse.tree.subtree_len[c])
         .None
 
     ## Whether `node` is a top-level child that holds a parse error.
@@ -117,17 +124,25 @@ impl Src:
 
     ## The first direct token of `kind`.
     pub fn direct_token(&self, node: usize, kind: u8) -> u32?:
-        for t in self.direct_tokens(node):
+        tree := &self.parse.tree
+        let mut walk = tree.direct(node)
+        while true:
+            t := tree.next_direct(&mut walk)
+            if t == NONE:
+                return .None
             if self.parse.tokens.kind[usize(t)] == kind:
                 return .Some(t)
-        .None
 
     ## The first direct identifier token (`NodeRef::name`).
     pub fn name(&self, node: usize) -> u32?:
-        for t in self.direct_tokens(node):
+        tree := &self.parse.tree
+        let mut walk = tree.direct(node)
+        while true:
+            t := tree.next_direct(&mut walk)
+            if t == NONE:
+                return .None
             if self.is_ident(t):
                 return .Some(t)
-        .None
 
     ## The direct identifier tokens.
     pub fn idents(&self, node: usize) -> List[u32]:
@@ -156,7 +171,10 @@ impl Src:
     ## declaration's name after its keyword.
     pub fn name_after(&self, node: usize, kind: u8) -> u32?:
         let seen = false
-        for t in self.tokens(node):
+        let (lo, hi) = self.span_tokens(node)
+        if lo == NONE || hi == NONE:
+            return .None
+        for t in lo..hi + 1:
             k := self.parse.tokens.kind[usize(t)]
             if k == kind:
                 seen = true
@@ -167,17 +185,23 @@ impl Src:
     ## The children of `kind`, in order.
     pub fn children_of(&self, node: usize, kind: u16) -> List[usize]:
         let mut out: List[usize] = []
-        for c in self.children(node):
+        let c = node + 1
+        end := self.end(node)
+        while c < end:
             if self.kind(c) == kind:
                 out.push(c)
+            c += usize(self.parse.tree.subtree_len[c])
         out
 
     ## The children that are types, in order, a requirement row included.
     pub fn type_children(&self, node: usize) -> List[usize]:
         let mut out: List[usize] = []
-        for c in self.children(node):
+        let c = node + 1
+        end := self.end(node)
+        while c < end:
             if is_type(self.kind(c)):
                 out.push(c)
+            c += usize(self.parse.tree.subtree_len[c])
         out
 
     ## The node's first child, if any.
