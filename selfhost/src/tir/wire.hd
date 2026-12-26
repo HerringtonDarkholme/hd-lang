@@ -841,6 +841,7 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
     if usize(r.u32()) != told.len():
         return .None
     t := read_tables(r, pool, paths, told.types())?
+    # Its bytes go on after it, but it leaves no column out.
     let mut b = read_rest(r, 0, &t, .Plain)?
     n := usize(r.u32())
     for id in &r.words(n):
@@ -890,8 +891,8 @@ fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
         return .None
     .Some(b)
 
-# What a column reader has: the bytes, the tables their rows name, and the
-# form.
+# What a column reader has: the bytes and where a stored body's end, the
+# tables their rows name, and the form.
 struct Dec['a]:
     r: &'a mut Reader
     # Where a stored body ends.
@@ -951,7 +952,7 @@ impl['a] Dec['a]:
 
     # Whether no column is left, which a told body never leaves out.
     fn done(&self) -> bool:
-        self.form == .Packed && self.r.pos() == self.end
+        self.form == .Packed && self.r.pos() >= self.end
 
 fn loan_slot(r: &mut Reader) -> LoanSlot?:
     call := r.u32()
