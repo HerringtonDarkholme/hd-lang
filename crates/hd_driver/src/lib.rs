@@ -956,6 +956,8 @@ struct IfaceFix {
 /// results and rows inferred for its private callables (§4.13.1).
 struct BodyOut {
     bodies: Vec<Body>,
+    /// The wire form of each, where the stage wrote it.
+    wire: Vec<hd_check::ported::Wire>,
     /// Those of `@cfg` functions, by index.
     configured: Vec<(usize, BuildProfile)>,
     diags: DiagBuf,
@@ -8809,6 +8811,7 @@ impl Run<'_> {
     fn module_finish(&self, m: usize, key: Hash128, mut all_items: Vec<Item>, use_errors: bool) {
         let Some(Some(BodyOut {
             bodies,
+            wire,
             configured: cfg_bodies,
             diags,
             derived,
@@ -8849,7 +8852,7 @@ impl Run<'_> {
         let mut content = hd_base::StableHasher::new("tir-content");
         let keep: &[Body] = if diags.has_errors() { &[] } else { bodies };
         let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
-        let tw = match self.write_bodies(keep, &cfg_bodies, Some(&mut content)) {
+        let tw = match self.write_bodies((keep, wire), &cfg_bodies, Some(&mut content)) {
             Ok(tw) => tw,
             Err(e) => {
                 self.stage::<()>(Stage::ModuleFinish, Err(e));
@@ -9031,7 +9034,7 @@ impl Run<'_> {
         // which an entry with errors leaves out: this run's copy holds
         // them, poison and all, while the stored entry stays as it is.
         if diags.has_errors() && self.rechecks_queried(m) {
-            match self.write_bodies(bodies, &cfg_bodies, None) {
+            match self.write_bodies((bodies, wire), &cfg_bodies, None) {
                 Ok(all) => {
                     sections[3] = &all.bytes;
                     self.read_check(m, &sections, CheckInput::Full);
@@ -9068,10 +9071,11 @@ impl Run<'_> {
     /// The TIR section of a `check` entry: each of `bodies` under its
     /// item's path hash, which `Collect` indexes and decodes only the
     /// ones it reaches (#49), a configured body's under its profile's.
-    /// `content` hashes each key and body. Cost: one write per body.
+    /// `content` hashes each key and body. Cost: one copy per body, and one
+    /// write of each with no bytes of the stage in `wire`.
     fn write_bodies(
         &self,
-        bodies: &[Body],
+        (bodies, wire): (&[Body], &[hd_check::ported::Wire]),
         cfg_bodies: &HashMap<usize, BuildProfile>,
         mut content: Option<&mut hd_base::StableHasher>,
     ) -> Result<Writer, NotImplemented> {
@@ -9079,7 +9083,17 @@ impl Run<'_> {
         let mut tw = Writer::default();
         tw.len_of(bodies);
         for (body_index, b) in bodies.iter().enumerate() {
-            let bytes = hd_tir::wire::write_body(b, &self.pool, &self.paths, &self.syms)?;
+            let written = || hd_tir::wire::write_body(b, &self.pool, &self.paths, &self.syms);
+            let bytes = match &wire[body_index] {
+                Some(bytes) => {
+                    if self.verify_tir && written()? != **bytes {
+                        let what = format!("the stage's bytes of `{}`", names.path(b.item));
+                        return Err(NotImplemented::bug(Stage::ModuleFinish, what));
+                    }
+                    Arc::clone(bytes)
+                }
+                None => Arc::new(written()?),
+            };
             let canonical = names.path_hash(b.item);
             let item = cfg_bodies
                 .get(&body_index)

@@ -53,6 +53,8 @@ impl Run<'_> {
         };
         let mut bodies = whole.bodies;
         bodies.extend(whole.derived.bodies);
+        let mut wire = whole.wire;
+        wire.extend(whole.derived.wire);
         self.report_lock().body_ok += bodies.len();
         if !whole.regs.is_empty() {
             let _ = self.tests[m].set((whole.cases, whole.regs));
@@ -89,6 +91,7 @@ impl Run<'_> {
         };
         Ok(BodyOut {
             bodies,
+            wire,
             configured: whole.configured,
             diags,
             derived: whole.derived.items,

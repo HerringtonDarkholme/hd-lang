@@ -3,6 +3,8 @@
 //! bodies as TIR in the wire form, its errors, and what the driver keeps of
 //! it besides.
 
+use std::sync::Arc;
+
 use hd_base::BuildProfile;
 use hd_base::SliceSort as _;
 use hd_base::wire::Reader;
@@ -321,6 +323,8 @@ pub struct Whole {
     /// Its initialization, its functions, the methods that `@error` and
     /// delegation write, its test cases, its defaults and its facts.
     pub bodies: Vec<Body>,
+    /// The wire form of each, as [`Methods::wire`].
+    pub wire: Vec<Wire>,
     /// Those of `@cfg` functions, by index.
     pub configured: Vec<(usize, BuildProfile)>,
     pub derived: Methods,
@@ -329,11 +333,18 @@ pub struct Whole {
     pub regs: Vec<TestReg>,
 }
 
+/// The bytes that the stage wrote a body as, which are
+/// [`hd_tir::wire::write_body`]'s; `None` for a body that is not as it wrote
+/// it.
+pub type Wire = Option<Arc<Vec<u8>>>;
+
 /// The methods that a module's derivations add, and the body of each.
 #[derive(Default)]
 pub struct Methods {
     pub items: Vec<Item>,
     pub bodies: Vec<Body>,
+    /// The wire form of each body.
+    pub wire: Vec<Wire>,
 }
 
 /// What a module's derivations add to it (`selfhost/src/check/give.hd`,
@@ -347,7 +358,7 @@ pub enum Derivations {
     /// the module's of [`Part::Derived`].
     Made {
         items: Vec<u8>,
-        bodies: Vec<Vec<u8>>,
+        bodies: Vec<Arc<Vec<u8>>>,
     },
 }
 
@@ -404,7 +415,7 @@ impl Cases {
 pub enum Given {
     /// Its TIR's wire form, and that of what it has beside it
     /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
-    Checked { tir: Vec<u8>, beside: Vec<u8> },
+    Checked { tir: Arc<Vec<u8>>, beside: Vec<u8> },
     /// The body has an error.
     Refused(Refusal),
     /// The form of the body that the checker does not support.
@@ -642,9 +653,9 @@ impl Ported {
             .collect();
         let mut out = Whole::default();
         for (_, key) in &keys {
-            let body = match &self.bodies[key] {
+            let (body, wire) = match &self.bodies[key] {
                 Given::Checked { tir, .. } => decode(names, *key, tir, verify)?,
-                Given::Refused(_) | Given::Declined(_) => refused(*key, verify)?,
+                Given::Refused(_) | Given::Declined(_) => (refused(*key, verify)?, None),
             };
             let of = match key.part {
                 Part::Function | Part::Facts if !configured.is_empty() => {
@@ -662,6 +673,7 @@ impl Ported {
                 out.configured.push((out.bodies.len(), *profile));
             }
             out.bodies.push(body);
+            out.wire.push(wire);
         }
         if let Derivations::Made { items, bodies } = &self.head.derived {
             out.derived = made(names, path, items, bodies)?;
@@ -702,7 +714,12 @@ fn bug(names: &Names<'_>, def: DefId, why: &str) -> NotImplemented {
 
 /// The methods `items` that a module's derivations add, with their bodies.
 /// Cost: one decode of each.
-fn made(names: &Names<'_>, of: &str, items: &[u8], bodies: &[Vec<u8>]) -> StageResult<Methods> {
+fn made(
+    names: &Names<'_>,
+    of: &str,
+    items: &[u8],
+    bodies: &[Arc<Vec<u8>>],
+) -> StageResult<Methods> {
     let (items, _) = hd_iface::decode_items(names, items)
         .ok_or_else(|| torn(of, "the methods of its derivations do not read"))?;
     if items.len() != bodies.len() {
@@ -716,7 +733,12 @@ fn made(names: &Names<'_>, of: &str, items: &[u8], bodies: &[Vec<u8>]) -> StageR
         out.push(body);
     }
     hd_base::work::add(Counter::StageBodies, bodies.len() as u64);
-    Ok(Methods { items, bodies: out })
+    let wire = bodies.iter().cloned().map(Some).collect();
+    Ok(Methods {
+        items,
+        bodies: out,
+        wire,
+    })
 }
 
 /// What is wrong with what the stage gave of the module `of`.
@@ -726,7 +748,12 @@ fn torn(of: &str, what: &str) -> NotImplemented {
 }
 
 /// The body of `key` that the stage wrote as `tir`.
-fn decode(names: &Names<'_>, key: Key, tir: &[u8], verify: bool) -> StageResult<Body> {
+fn decode(
+    names: &Names<'_>,
+    key: Key,
+    tir: &Arc<Vec<u8>>,
+    verify: bool,
+) -> StageResult<(Body, Wire)> {
     let mut body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
         .filter(|b| b.item == key.def)
         .ok_or_else(|| bug(names, key.def, "its body does not read"))?;
@@ -737,12 +764,13 @@ fn decode(names: &Names<'_>, key: Key, tir: &[u8], verify: bool) -> StageResult<
         }
     }
     // Its bytes say a default's kind.
-    if matches!(key.part, Part::Facts | Part::Derived) {
+    let fact = matches!(key.part, Part::Facts | Part::Derived);
+    if fact {
         body.kind = BodyKind::Fact;
     }
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
-    Ok(body)
+    Ok((body, (!fact).then(|| Arc::clone(tir))))
 }
 
 /// What stands for the body of `key`, whose errors are reported: one poison

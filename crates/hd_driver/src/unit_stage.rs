@@ -421,7 +421,9 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         let derived = match r.str() {
             "" => Derivations::Made {
                 items: r.blob().to_vec(),
-                bodies: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
+                bodies: (0..r.count())
+                    .map(|_| Arc::new(r.blob().to_vec()))
+                    .collect(),
             },
             why => Derivations::Left(why.to_owned()),
         };
@@ -453,7 +455,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
         let given = match r.u8() {
             0 => Given::Checked {
-                tir: r.blob().to_vec(),
+                tir: Arc::new(r.blob().to_vec()),
                 beside: r.blob().to_vec(),
             },
             1 => {
