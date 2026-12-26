@@ -92,6 +92,7 @@ pub mod selfhost;
 mod skims;
 mod stamps;
 mod stdlib;
+mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -1074,6 +1075,9 @@ struct ProgramTables {
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
     /// each node probed or walked, and the probes no walk has taken yet.
     probes: Mutex<own::Probes>,
+    /// Where the scans of each instance owned in dev are kept
+    /// ([`own::scans`]).
+    scans: Mutex<HashMap<own::Node, Arc<own::scans::Scans>>>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     /// In shards by address, so the link's threads read it without
@@ -11700,6 +11704,7 @@ impl Run<'_> {
             drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
             probes: Mutex::default(),
+            scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
@@ -13532,7 +13537,7 @@ impl Run<'_> {
                         identity.trait_path.clone(),
                         library.to_owned(),
                         hd_host_abi::c::Table {
-                            module: hd_wasm::package_module(&identity, handle),
+                            module: identity.module(handle),
                             ..table
                         },
                     ));
@@ -13863,7 +13868,7 @@ impl Run<'_> {
             out.insert(
                 d,
                 hd_host_abi::c::Table {
-                    module: hd_wasm::package_module(&identity, handle),
+                    module: identity.module(handle),
                     trait_name: name(d),
                     handle,
                     methods,
@@ -14296,8 +14301,6 @@ impl Run<'_> {
                 rem: float_key(hd_wasm::FLOAT_REM_F64),
                 pow_f32: float_key(hd_wasm::FLOAT_POW_F32),
             };
-            let package_trait = |d| self.package_trait_identity(d);
-            let package_host = |d| self.package_host_identity(d);
             // The root package is 0 and std the last (`HostPackage::package`).
             let packages = self.table.packages.len();
             let data_rank = |d| {
@@ -14311,13 +14314,10 @@ impl Run<'_> {
                     _ => DataRank::Toolchain,
                 }
             };
-            let package_trait = |d| package_trait(d).map(|(_, identity)| identity);
-            let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
-            let package_c = |d| c_tables.get(&d).cloned();
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
-            // Resolve bridges exactly as rt::root_provider does. One probe
+            // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
             // per row key, no work for fixed targets or host-free packages.
             let features = if self.host_contract_key.is_some()
                 && self.features != HostTargets::fixed(self.features.default)
@@ -14392,6 +14392,8 @@ impl Run<'_> {
             };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
+                env,
+                c_tables: &c_tables,
                 pool: &self.pool,
                 paths: &self.paths,
                 syms: &link_syms,
@@ -14403,10 +14405,6 @@ impl Run<'_> {
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
-                package_host: &package_host,
-                package_trait: &package_trait,
-                package_selectors: &package_selectors,
-                package_c: &package_c,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
@@ -15957,8 +15955,6 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
-    /// What the owner of a component keeps while its passes run.
-    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -16494,34 +16490,23 @@ impl Env<'_> {
         self.p.impl_rows.get(&impl_).copied()
     }
 
-    /// The body of a compiler-supplied impl's method at a concrete self
-    /// type, when the compiler generates one in TIR (a tuple's
-    /// `Structure`, `crates/hd_mono/DESIGN.md` §13.6): its signature is the trait
-    /// method's with `Self` replaced, so its instance's arguments are the
-    /// self type, then the trait's and the method's own. `None` when
-    /// emission lowers the method itself (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
-    /// The requested body first, followed by the cached helper bodies it calls.
-    pub(crate) fn supplied_body(
+    /// The methods and factories whose instances at `self_ty` run a body the
+    /// compiler writes, `method`'s first, then the cached helpers it calls
+    /// (a tuple's `Structure`, `crates/hd_mono/DESIGN.md` §13.6). Each
+    /// signature is the trait method's with `Self` replaced, so an
+    /// instance's arguments are the self type, then the trait's and the
+    /// method's own; its body is an instance's ([`Env::instance_body`]).
+    /// `None` when emission lowers the method itself
+    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    pub(crate) fn supplied_family(
         &self,
         method: DefId,
         self_ty: Ty,
-    ) -> StageResult<Option<Vec<Body>>> {
-        let Some(family) = self.raw_supplied_family(method, self_ty)? else {
-            return Ok(None);
-        };
-        if !family.index.contains_key(&method) {
-            return Ok(None);
-        }
-        // The bodies are independent: each is owned as it was generated.
-        let bodies = hd_sched::par_map(&family.bodies, |body| {
-            self.run.with_env(self.p, |env| {
-                env.owned_generated(body.clone(), own::Marking::Template)
-            })
-        });
-        bodies
-            .into_iter()
-            .collect::<StageResult<Vec<_>>>()
-            .map(Some)
+    ) -> StageResult<Option<Vec<DefId>>> {
+        let family = self.raw_supplied_family(method, self_ty)?;
+        Ok(family
+            .filter(|family| family.index.contains_key(&method))
+            .map(|family| family.bodies.iter().map(|body| body.item).collect()))
     }
 
     /// The body of one of the selection functions the compiler supplies per
@@ -16594,14 +16579,14 @@ impl Env<'_> {
         } else {
             own::Marking::Instance
         };
-        self.owned_generated(body, marking)
+        self.owned_generated(body, self.run.pool.list(&[ty]), marking)
     }
 
     /// `body`, which collection built (a function reference's call body,
     /// [`adapter_call_body`]), after the ownership passes, as the driver
     /// runs them over every body it supplies.
     pub(crate) fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
@@ -16629,7 +16614,7 @@ impl Env<'_> {
             stage: Stage::Collect,
         };
         let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
@@ -16651,7 +16636,7 @@ impl Env<'_> {
             stage: Stage::Collect,
         };
         let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
+        self.owned_generated(body, TyList::EMPTY, own::Marking::Template)
     }
 
     /// The private `by Structure` templates (`DbgStructural`,

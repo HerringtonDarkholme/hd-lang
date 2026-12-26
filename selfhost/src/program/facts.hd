@@ -331,9 +331,9 @@ pub fn unknown_item() -> ItemFacts:
 ## generics' owner and of that impl or trait; how many arguments an instance
 ## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the
 ## result's row; the rows of the parameter types; the row of its signature's
-## row; a count and bytes for `bounded`; a count and words for `lifetimes`;
-## the supertraits; and its data: a byte and what [`Data`] holds, each a row
-## or a count and rows.
+## row; a count and bytes for `bounded`; a count and words for `lifetimes`; the
+## supertraits; and its data: a byte and what [`Data`] holds, each a row or a
+## count and rows.
 pub fn read_items(
     r: &mut Reader,
     pool: &mut Pool,

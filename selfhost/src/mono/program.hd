@@ -12,6 +12,7 @@ use pkg.mono.keys.is_trait_value
 use pkg.mono.rows.slot_methods
 use pkg.mono.stable.ZERO
 use pkg.mono.subst.subst
+use pkg.mono.trace.Trace
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, Callee, KIND_FN, L_PARAM, READ_MOVE, is_const}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{
@@ -42,6 +43,10 @@ pub enum TargetKind:
     ## A body-less method of a built-in family, or a method of a sealed
     ## trait's compiler-supplied impl, at a concrete self type.
     Builtin(self_ty: u32, op: u32?)
+
+## The operation of a compiler-supplied `runtime_type`
+## (`hd_base::BuiltinOp`).
+pub let RUNTIME_TYPE: u32 = 22
 
 ## Where one call goes: the callee instance's key, its item, arguments and
 ## result type under its own arguments (an erased result is cast back at
@@ -190,6 +195,9 @@ pub struct Collected:
     ## The called default bodies a host handle's table may link, by method
     ## and the handle's trait value.
     pub host_defaults: Map[(u32, u32), CallTarget] = {}
+    ## What the scans of this build asked for, by instance, for those whose
+    ## requests a later build can make again.
+    pub traces: List[(u32, Trace)] = []
     ## Per instance: the hash of what its code reads besides its own TIR.
     pub callee_reps: List[Hash128] = []
     ## The data types the program builds or reads.
@@ -198,8 +206,12 @@ pub struct Collected:
     pub inits: List[Hash128] = []
     ## The extra roots' instances, in the caller's order.
     pub extra: List[Hash128] = []
-    ## The compiler-supplied bodies reached, by method and self type.
+    ## The bodies the compiler writes for one type that instances share, by
+    ## item and that type.
     pub supplied: Map[(u32, u32), BodyRef] = {}
+    ## The methods and factories of the compiler's implementations reached,
+    ## each with its self type. The driver owns a body for each instance.
+    pub families: Set[(u32, u32)] = Set::new()
     ## The body each instance runs, where it is not its item's.
     pub bodies: Map[u32, BodyRef] = {}
     pub boundary: Map[u32, BoundaryCodecs] = {}
@@ -218,13 +230,24 @@ pub struct Collected:
     pub step: (u32, Hash128)? = .None
     ## Whether the program starts threads, so its heap is shared.
     pub threads: bool = false
+    ## In a program that runs steps, each key a context can hold.
+    pub context_keys: Set[u32] = Set::new()
 
 impl Collected:
-    ## The compiler-supplied body of an instance; `build_id`'s, which has
-    ## no type argument, is keyed at `void`.
+    # What an instance's compiler-written body is keyed by: `build_id`'s,
+    # which has no type argument, is at `void`.
+    fn written_at(pool: &Pool, item: u32, args: u32) -> (u32, u32):
+        (item, if pool.list_len(args) > 0: pool.list_at(args, 0) else: VOID)
+
+    ## The compiler-written body of an instance that has none of its own.
     pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> BodyRef?:
-        t := if pool.list_len(args) > 0: pool.list_at(args, 0) else: VOID
-        self.supplied.get(&(item, t)).copied()
+        self.supplied.get(&Self::written_at(pool, item, args)).copied()
+
+    ## Whether instance `(item, args)` runs a body the compiler writes in
+    ## place of its item's.
+    pub fn writes(&self, pool: &Pool, item: u32, args: u32) -> bool:
+        at := Self::written_at(pool, item, args)
+        self.families.contains(&at) || self.supplied.contains_key(&at)
 
     ## The methods of `trait_` that keep a slot in this program's tables, in
     ## slot order. Every table of the trait and every call through one

@@ -5,19 +5,16 @@
 
 use std::sync::Arc;
 
-use hd_base::wire::Reader;
+use hd_base::wire::{Reader, Writer};
 use hd_base::{BuiltinOp, DefId, Hash128, HashMap, InstId, NodeIdx, PathId};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::ir::{Body, NONE, SourceAt};
-use hd_types::wire::{Tables, Told};
+use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::layout::Sub;
 use crate::marks::Value;
-use crate::{
-    BoundaryCodecs, CallTarget, Collected, DefIdOrd, SeqCodec, SlotRecv, TableCodec, Target,
-    TargetKind, VTable, VTableId,
-};
+use crate::{CallTarget, Collected, DefIdOrd, Target, TargetKind, VTable, VTableId};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -72,10 +69,6 @@ impl Words<'_, '_> {
     fn all<T>(&mut self, mut one: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
         let n = self.r.count();
         (0..n).map(|_| one(self)).collect()
-    }
-
-    fn key(&mut self) -> Option<Hash128> {
-        self.flag().then(|| self.r.hash())
     }
 
     fn target_row(&mut self) -> Option<CallTarget> {
@@ -143,47 +136,6 @@ impl Words<'_, '_> {
         Some(())
     }
 
-    fn group<const N: usize>(&mut self) -> Option<[CallTarget; N]> {
-        let all: Vec<_> = (0..N).map(|_| self.call()).collect::<Option<_>>()?;
-        all.try_into().ok()
-    }
-
-    fn codecs(&mut self) -> Option<BoundaryCodecs> {
-        let mut out = BoundaryCodecs {
-            package_encode: self.key(),
-            package_decode: self.key(),
-            encode: self.key(),
-            decode: self.key(),
-            handle_ref: self.key(),
-            ..BoundaryCodecs::default()
-        };
-        self.maybe(&mut out.seq, |w| {
-            let mut codec = SeqCodec {
-                elem: w.ty()?,
-                span: None,
-                build: None,
-            };
-            w.maybe(&mut codec.span, Self::group)?;
-            w.maybe(&mut codec.build, Self::group)?;
-            Some(codec)
-        })?;
-        self.maybe(&mut out.table, |w| {
-            let mut codec = TableCodec {
-                key: w.ty()?,
-                value: w.ty()?,
-                walk: None,
-                build: None,
-            };
-            w.maybe(&mut codec.walk, |w| {
-                let calls = w.group()?;
-                Some((w.ty()?, w.ty()?, calls))
-            })?;
-            w.maybe(&mut codec.build, Self::group)?;
-            Some(codec)
-        })?;
-        Some(out)
-    }
-
     fn body(&mut self) -> Option<At> {
         Some(match self.r.u32() {
             NONE => {
@@ -244,17 +196,9 @@ impl Words<'_, '_> {
             NONE => Some(None),
             row => Some(Some(w.targets.get(row as usize)?.clone())),
         })?;
-        let recv = self.all(|w| {
-            Some(if w.flag() {
-                SlotRecv::ReadThrough
-            } else {
-                SlotRecv::Payload
-            })
-        })?;
         Some(VTable {
             trait_,
             slots,
-            recv,
             parents,
             digest,
         })
@@ -265,9 +209,98 @@ impl Words<'_, '_> {
     }
 }
 
+/// What collection's scan of one instance's sub-body asked for, in order,
+/// which the scan of a later build asks for in its place
+/// (`selfhost/src/mono/trace.hd`): only the stage reads the words.
+#[derive(Clone, Debug)]
+pub struct Trace {
+    reps: Hash128,
+    closed: u32,
+    derived: bool,
+    /// The items whose own bodies the scan read.
+    pub reads: Vec<DefId>,
+    defs: Vec<DefId>,
+    types: Vec<Ty>,
+    lists: Vec<TyList>,
+    words: Vec<u32>,
+    /// The syntax nodes a report names the requests by, as the scanned
+    /// body has them.
+    nodes: Vec<u32>,
+}
+
+impl Trace {
+    /// Whether both ask for the same. A body moved in its file has other
+    /// nodes, and its stored owned form keeps the old ones too, so they do
+    /// not count.
+    #[must_use]
+    pub fn asks_as(&self, other: &Self) -> bool {
+        self.reps == other.reps
+            && (self.closed, self.derived) == (other.closed, other.derived)
+            && (&self.reads, &self.defs) == (&other.reads, &other.defs)
+            && (&self.types, &self.lists) == (&other.types, &other.lists)
+            && self.words == other.words
+    }
+
+    /// The one [`Trace::write`] wrote with `t`'s rows; `None` when it does
+    /// not read.
+    pub fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        Some(Self {
+            reps: r.hash(),
+            closed: r.u32(),
+            derived: r.u8() != 0,
+            reads: column(r, |row| t.def(row))?,
+            defs: column(r, |row| t.def(row))?,
+            types: column(r, |row| t.ty(row))?,
+            lists: column(r, |row| t.list(row))?,
+            words: column(r, Some)?,
+            nodes: column(r, Some)?,
+        })
+    }
+
+    /// `None` when a type has no wire form.
+    pub fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+        w.hash(self.reps);
+        w.u32(self.closed);
+        w.u8(u8::from(self.derived));
+        for defs in [&self.reads, &self.defs] {
+            w.len_of(defs);
+            for &def in defs {
+                w.u32(t.def(def));
+            }
+        }
+        w.len_of(&self.types);
+        for &ty in &self.types {
+            w.u32(t.ty(ty).ok()?);
+        }
+        w.len_of(&self.lists);
+        for &list in &self.lists {
+            w.u32(t.list(list).ok()?);
+        }
+        for words in [&self.words, &self.nodes] {
+            w.len_of(words);
+            for &word in words {
+                w.u32(word);
+            }
+        }
+        Some(())
+    }
+}
+
+fn column<T>(r: &mut Reader<'_>, one: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> {
+    (0..r.count()).map(|_| one(r.u32())).collect()
+}
+
+/// What a collection gave.
+pub struct Given {
+    pub program: Collected,
+    /// How many bodies it made and owned itself.
+    pub made: usize,
+    /// What its scans asked for, for those a later build can ask for again.
+    pub traces: Vec<(InstId, Trace)>,
+}
+
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
-/// number, and how many bodies collection made and owned itself; `None`
-/// when the words do not read.
+/// number; `None` when the words do not read.
 #[must_use]
 pub fn read_collected(
     r: &mut Reader<'_>,
@@ -275,7 +308,7 @@ pub fn read_collected(
     told: &mut Told,
     held: &[Arc<Body>],
     all_slots: bool,
-) -> Option<(Collected, usize)> {
+) -> Option<Given> {
     let Stores { pool, paths, syms } = stores;
     let t = Tables::read_told(r, pool, paths, syms, told)?;
     let mut w = Words {
@@ -298,20 +331,17 @@ pub fn read_collected(
     let order = |d: DefId| DefIdOrd(paths.hash(PathId::from_raw(d.raw())), d.raw());
     out.data = w.all(Words::def)?.into_iter().map(order).collect();
     out.dyn_methods = w.all(Words::def)?.into_iter().collect();
-    out.host_defaults = (w
-        .all(|w| Some(((w.def()?, w.ty()?), w.call()?)))?
-        .into_iter())
-    .collect();
     out.inits = w.all(|w| Some(w.r.hash()))?;
     out.extra = w.all(|w| Some(w.r.hash()))?;
     out.slot_facts = w.all(|w| Some(w.r.hash()))?;
     let supplied = w.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
     let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
-    out.boundary = (w.all(|w| Some((w.ty()?, w.codecs()?)))?.into_iter()).collect();
     out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
     w.maybe(&mut out.worker, Words::root)?;
     w.maybe(&mut out.step, Words::root)?;
     out.threads = w.flag();
+    let traces = w.all(|w| Some((InstId::from_raw(w.r.u32()), Trace::read(w.r, &w.t)?)))?;
+    out.for_tables = w.r.blob().to_vec();
     let made: Vec<Arc<Body>> = (0..w.made)
         .map(|_| hd_tir::wire::read_told_body(w.r, pool, paths, syms, told).map(Arc::new))
         .collect::<Option<_>>()?;
@@ -323,5 +353,9 @@ pub fn read_collected(
     for (id, body) in bodies {
         out.instance_bodies.insert(id, body.body(&made)?);
     }
-    Some((out, made.len()))
+    Some(Given {
+        program: out,
+        made: made.len(),
+        traces,
+    })
 }

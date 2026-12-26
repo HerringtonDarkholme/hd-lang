@@ -9,7 +9,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, NONE, Root, Tag, u32_of};
+use crate::ir::{Body, NONE, u32_of};
 
 pub mod full_copy;
 
@@ -311,39 +311,4 @@ pub fn params(b: &Body) -> Vec<u32> {
             b.local_flags[l as usize] & crate::ir::local_flags::PARAM != 0 && !inner[l as usize]
         })
         .collect()
-}
-
-/// The local whose referent argument `i` of a call lends on, as
-/// `pkg.mono.exclusive.exclusive_call` accepts it from a parameter: a whole read of the
-/// local, or a `Ref` of a part of its referent, reached by a dereference
-/// of the local or of a whole read of it, then fields and variant
-/// payloads only. A parameter's exclusive copy hands its exclusivity on
-/// through such an argument, so a caller that passes one needs an
-/// exclusive copy of its own (`forwarded_relies` in `hd_driver`).
-#[must_use]
-pub fn forwarded_local(b: &Body, i: usize) -> Option<u32> {
-    // The local a value reads whole.
-    let whole = |i: usize| {
-        let p = (b.tags[i] == Tag::Read).then(|| b.view(b.data[i][0]))?;
-        if p.whole() { p.local() } else { None }
-    };
-    match b.tags[i] {
-        Tag::Read => whole(i),
-        Tag::Ref => {
-            let p = b.view(b.data[i][0]);
-            let mut steps = p.steps(b);
-            if steps.next() != Some(crate::ir::Proj::Deref)
-                || !steps
-                    .all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
-            {
-                return None;
-            }
-            match p.root {
-                Root::Local(l) => Some(l),
-                Root::Value(u) => whole(u as usize),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
 }

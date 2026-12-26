@@ -1,9 +1,4 @@
 #[test]
-fn every_unit_wire_record_round_trips_and_rejects_truncation() {
-    hd_wasm::testing::unit_wire_records();
-}
-
-#[test]
 fn emitted_unit_place_roots_hash_their_kind_and_all_identity_fields() {
     use hd_base::{DefId, Hash128, LocalId, StableHasher};
     use hd_tir::ir::{PlaceRoot, Ref};

@@ -858,7 +858,8 @@ fn name_word(b: &mut Body, kind: &IdKind, at: usize, t: &Tables) -> void?:
         .List => t.list(row)?
     .Some(())
 
-# The body after its tables, its id words still rows of `t`.
+# The body after its tables, its id words still rows of `t`. A stored one ends
+# at byte `end`.
 fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
@@ -876,6 +877,7 @@ fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
 # tables their rows name, and the form.
 struct Dec['a]:
     r: &'a mut Reader
+    # Where a stored body ends.
     end: usize
     t: &'a Tables
     form: Form

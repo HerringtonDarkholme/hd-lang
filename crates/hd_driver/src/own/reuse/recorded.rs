@@ -16,7 +16,7 @@ use hd_base::{Hash128, HashMap, StableHasher};
 use hd_tir::own::ParamFields;
 use hd_tir::own::Writes;
 
-use super::{Kind, lends, memory_answer, optional, record};
+use super::{Kind, memory_answer, optional, record};
 use crate::own::{Exclusive, Node};
 use crate::{Run, lock};
 
@@ -44,28 +44,18 @@ pub(in crate::own) struct Recorded {
     /// After collection, what each instance of `lent` receives lent as
     /// the whole-program pass leaves it (`Env::own_program`).
     program: Mutex<HashMap<Node, u64>>,
-    /// Per instance, by its [`Run::stable_id`], and parameter, the answer
-    /// the passes first read (`Env::summary_lends`), which stays: a body
-    /// and its emission read the same one, and a bit read as kept before
-    /// the record stays kept. Keyed by identity across runs, so a stored
-    /// component replays its readers' inserts.
-    read: Mutex<HashMap<(Hash128, u32), bool>>,
 }
 
-/// A parameter row of [`Recorded::fields`]: absent, unknown, or the fields.
-type FieldsRow = Option<Option<Vec<u32>>>;
-
-fn fields_answer(row: &FieldsRow) -> Hash128 {
-    let mut h = StableHasher::new("summary-fields");
-    match row {
-        None => h.u8(0),
-        Some(None) => h.u8(1),
-        Some(Some(fields)) => {
-            h.u8(2);
-            h.len(fields.len());
-            for &f in fields {
-                h.u32(f);
-            }
+fn fields_answer(rows: Option<&ParamFields>) -> Hash128 {
+    let mut h = StableHasher::new("summary-fields-v2");
+    h.u8(u8::from(rows.is_some()));
+    for (k, fields) in rows.into_iter().flatten() {
+        h.u32(*k);
+        h.u8(u8::from(fields.is_some()));
+        let fields = fields.as_deref().unwrap_or_default();
+        h.len(fields.len());
+        for &f in fields {
+            h.u32(f);
         }
     }
     h.finish()
@@ -75,20 +65,18 @@ impl Recorded {
     /// `node`'s memory effects ([`Kind::Memory`]).
     pub(in crate::own) fn memory(&self, run: &Run<'_>, node: Node) -> Option<Writes> {
         let w = lock(&self.memory).get(&node).copied();
-        record(Kind::Memory, node, run.stable_id(node), 0, || {
-            memory_answer(w)
-        });
+        record(Kind::Memory, node, run.stable_id(node), || memory_answer(w));
         w
     }
 
-    /// The fields of `node`'s reference parameter `k`'s referent it may
-    /// touch, when known ([`Kind::Fields`]).
-    pub(in crate::own) fn fields(&self, run: &Run<'_>, node: Node, k: u32) -> Option<Vec<u32>> {
-        let row = self.fields_row(node, k);
-        record(Kind::Fields, node, run.stable_id(node), k, || {
-            fields_answer(&row)
+    /// The fields of each reference parameter's referent that `node` may
+    /// touch ([`Kind::Fields`]).
+    pub(in crate::own) fn fields(&self, run: &Run<'_>, node: Node) -> ParamFields {
+        let rows = lock(&self.fields).get(&node).cloned();
+        record(Kind::Fields, node, run.stable_id(node), || {
+            fields_answer(rows.as_ref())
         });
-        row.flatten()
+        rows.unwrap_or_default()
     }
 
     /// `node`'s exclusive copy and the parameters it relies on
@@ -96,7 +84,7 @@ impl Recorded {
     pub(in crate::own) fn exclusive(&self, run: &Run<'_>, node: Node) -> Option<Exclusive> {
         let e = lock(&self.exclusive).get(&node).cloned();
         let relies = e.as_ref().map(|e| e.0);
-        record(Kind::Exclusive, node, run.stable_id(node), 0, || {
+        record(Kind::Exclusive, node, run.stable_id(node), || {
             optional(relies)
         });
         e
@@ -105,31 +93,8 @@ impl Recorded {
     /// The value parameters `node`'s summary lends ([`Kind::Lent`]).
     pub(in crate::own) fn lent(&self, run: &Run<'_>, node: Node) -> Option<u64> {
         let m = lock(&self.lent).get(&node).copied();
-        record(Kind::Lent, node, run.stable_id(node), 0, || optional(m));
+        record(Kind::Lent, node, run.stable_id(node), || optional(m));
         m
-    }
-
-    /// Whether a reader first read `node`'s parameter `k` as lent
-    /// ([`Kind::Read`]).
-    pub(in crate::own) fn read(&self, run: &Run<'_>, node: Node, k: u32) -> Option<bool> {
-        let id = run.stable_id(node);
-        let b = lock(&self.read).get(&(id, k)).copied();
-        record(Kind::Read, node, id, k, || optional(b.map(u64::from)));
-        b
-    }
-
-    /// Whether every caller passes `node`'s parameter `k` with no count:
-    /// the first reader's answer, else its `lent` bit, which then stays
-    /// ([`Kind::Lends`]).
-    pub(in crate::own) fn lends(&self, run: &Run<'_>, node: Node, k: u32) -> bool {
-        let id = run.stable_id(node);
-        let answer = *lock(&self.read)
-            .entry((id, k))
-            .or_insert_with(|| lock(&self.lent).get(&node).is_some_and(|&m| lends(m, k)));
-        record(Kind::Lends, node, id, k, || {
-            optional(Some(u64::from(answer)))
-        });
-        answer
     }
 
     /// Records `node`'s memory effects.
@@ -191,28 +156,11 @@ impl Recorded {
         lock(&self.lent).get(&node).copied()
     }
 
-    /// Of the parameters in `of`, those a first reader read as owned
-    /// ([`Recorded::lends`]), read after collection with no record.
-    pub(in crate::own) fn read_owned(&self, run: &Run<'_>, node: Node, of: u64) -> u64 {
-        debug_assert!(!super::recording_now(), "a recording reads first answers");
-        let id = run.stable_id(node);
-        let read = lock(&self.read);
-        (0..64)
-            .filter(|&k| of & (1 << k) != 0 && read.get(&(id, k)) == Some(&false))
-            .fold(0, |m, k| m | 1 << k)
-    }
-
     /// The parameters `node`'s exclusive copy relies on, for the `own`
     /// view, which no recording reads.
     pub(in crate::own) fn view_relies(&self, node: Node) -> Option<u64> {
         debug_assert!(!super::recording_now(), "a recording reads the own view");
         lock(&self.exclusive).get(&node).map(|e| e.0)
-    }
-
-    fn fields_row(&self, node: Node, k: u32) -> FieldsRow {
-        let rows = lock(&self.fields);
-        let row = rows.get(&node)?.iter().find(|r| r.0 == k)?;
-        Some(row.1.clone())
     }
 
     /// What member `m`'s passes wrote: its fields, exclusive copy and
@@ -226,30 +174,19 @@ impl Recorded {
         )
     }
 
-    /// Inserts the first answers a stored component's readers read.
-    pub(super) fn replay_read(&self, id: Hash128, k: u32, lent: bool) {
-        lock(&self.read).entry((id, k)).or_insert(lent);
-    }
-
-    /// The answer of query `kind` of `node` (`id`) and parameter `k`, as
-    /// the maps hold it now, inserting nothing: what a stored ask is
-    /// compared with.
-    pub(super) fn answer(&self, kind: Kind, node: Option<Node>, id: Hash128, k: u32) -> Hash128 {
+    /// The answer of query `kind` of `node`, as the maps hold it now,
+    /// inserting nothing: what a stored ask is compared with.
+    pub(super) fn answer(&self, kind: Kind, node: Option<Node>) -> Hash128 {
         match kind {
             Kind::Memory => memory_answer(node.and_then(|n| lock(&self.memory).get(&n).copied())),
-            Kind::Fields => fields_answer(&node.and_then(|n| self.fields_row(n, k))),
+            Kind::Fields => fields_answer(
+                node.and_then(|n| lock(&self.fields).get(&n).cloned())
+                    .as_ref(),
+            ),
             Kind::Exclusive => {
                 optional(node.and_then(|n| lock(&self.exclusive).get(&n).map(|e| e.0)))
             }
             Kind::Lent => optional(node.and_then(|n| lock(&self.lent).get(&n).copied())),
-            Kind::Read => optional(lock(&self.read).get(&(id, k)).map(|&b| u64::from(b))),
-            Kind::Lends => {
-                let read = lock(&self.read).get(&(id, k)).copied();
-                let lent = || node.and_then(|n| lock(&self.lent).get(&n).copied());
-                optional(Some(u64::from(
-                    read.unwrap_or_else(|| lent().is_some_and(|m| lends(m, k))),
-                )))
-            }
             // Asked of the environment and the program (`unchanged`).
             Kind::ReturnLoan
             | Kind::Body

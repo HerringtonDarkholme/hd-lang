@@ -80,6 +80,7 @@ mod row_aliases;
 mod rows_determinism;
 mod runtime;
 mod same_name_packages;
+mod scan_reuse;
 mod scenario_cancel;
 mod scenario_cleanup;
 mod sealed_blankets;

@@ -29,10 +29,13 @@ pub enum EntryKind {
     /// A module's uses index, beside its `check` entry under the same key:
     /// what each name it spells refers to, which references read.
     Uses,
+    /// What collection's scans of an instance asked for, beside its owned
+    /// form (#3384).
+    Scans,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 12] = [
+    pub const ALL: [EntryKind; 13] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -45,6 +48,7 @@ impl EntryKind {
         EntryKind::Unit,
         EntryKind::Loans,
         EntryKind::Uses,
+        EntryKind::Scans,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -61,6 +65,7 @@ impl EntryKind {
             EntryKind::Unit => "unit",
             EntryKind::Loans => "loans",
             EntryKind::Uses => "uses",
+            EntryKind::Scans => "scans",
         }
     }
 }

@@ -1,0 +1,497 @@
+## The vtables of what a program's host provides: the capabilities of its
+## entry's row, and the handles that a host method returns. A slot is one host
+## call for a method that returns at once, and a cold leaf frame for one that
+## may wait; a method that no reachable code calls links no host method, and
+## its slot traps (`crates/hd_wasm/DESIGN.md` §23.23,
+## `crates/hd_run_wasmtime/DESIGN.md` §17.2).
+##
+## A trait's methods come from the host ABI's table for std's own, from a C
+## provider's table (`docs/compiler/native-ffi.md`, "Wasm"), or, for a runtime
+## profile's or a package's trait, from its own signatures.
+##
+## Cost: one visit per distinct supertrait instance of a trait, on an explicit
+## stack, and one step per parameter of each called method.
+use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy}
+use pkg.emit.layout.{VAL_F64, VAL_I32, VAL_I64}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.c.{Method as CMethod, Table as CTable}
+use pkg.host_abi.schema.Identity
+use pkg.host_abi.table.{Codec, HostMethod, HostTrait, Scalar, TABLE}
+use pkg.mono.rows.has_row_params
+use pkg.tables.boundary.{Way, crossing, handle_of, is_tags, span}
+use pkg.tables.contract.{Methods, is_never, lent, module_of, new_methods, wire_name}
+use pkg.tables.cx.{Cx, Made}
+use pkg.tables.slots.{Payload, built, slot, table}
+use pkg.types.pool.{EMPTY_LIST, I32, STRING, TyData, USIZE}
+
+## The slot of `method`, whose trait is at `args`, when no reachable code calls
+## it: a trap.
+pub fn uncalled(cx: &mut Cx, method: u32, args: u32?) -> Made[Helper]:
+    let (tys, ret) = cx.signature(method, args)
+    let mut params = [cx.ptr]
+    params.extend(cx.all_vals(&tys)?)
+    results := if cx.env.suspends(method): [cx.ptr] else: cx.vals(ret)?
+    .Ok(.DynTrap(params, results))
+
+# Where the methods of a trait come from.
+enum Source:
+    ## Std's rows, each named by `prefix` and the method's own name.
+    Abi(rows: Map[string, HostMethod], prefix: string)
+    ## A C provider's.
+    C(rows: Map[string, CMethod])
+    ## The trait's own signatures: every value in the exchange buffer.
+    Own
+
+# A trait whose methods the host provides, with its supertraits, whose
+# methods it provides too.
+struct Tree:
+    target: u32
+    # The import module, after `hd:`.
+    key: string
+    source: Source
+    # `.None` at std's own boundary.
+    way: Way? = .None
+    # The type of a returned handle, and the number of its table.
+    handle: (u32, u64)? = .None
+    # Whether a called method links its host method.
+    enabled: bool = true
+
+fn std_trait(among: &List[HostTrait], path: string) -> HostTrait?:
+    for t in among:
+        if t.std_path == path:
+            return .Some(t.clone())
+    .None
+
+fn rows_of(t: &HostTrait, prefix: string) -> Source:
+    let mut rows: Map[string, HostMethod] = {}
+    for m in &t.methods:
+        if m.name.starts_with(prefix):
+            rows[m.name.slice(prefix.len(), m.name.len())] = m.clone()
+    .Abi(rows, prefix)
+
+fn c_rows(t: &CTable) -> Source:
+    let mut rows: Map[string, CMethod] = {}
+    for m in &t.methods:
+        rows[m.name] = m.clone()
+    .C(rows)
+
+fn after_hd(module: string) -> string:
+    module.slice("hd:".len(), module.len())
+
+fn own_key(path: string) -> string:
+    match path.rfind("."):
+        .Some(at) => path.slice(at + 1, path.len())
+        .None => path
+
+## The table of the host's provider of trait `def`.
+pub fn provider(cx: &mut Cx, def: u32) -> Made[u64]:
+    path := cx.path(def)
+    found := std_trait(&TABLE.traits, path).or_else(fn(): std_trait(&TABLE.runners, path))
+    match found:
+        .Some(t) =>
+            tree := Tree { target: def, key: t.key, source: rows_of(&t, "") }
+            let (slots, parents) = walk(cx, &tree, &mut new_methods())?
+            return table(cx, def, slots, parents)
+        .None => pass
+    package := cx.package(def)
+    let .Some(identity) = package.host.clone() else:
+        tree := Tree { target: def, key: own_key(path), source: .Own, way: .Some(Way {}) }
+        let (slots, parents) = walk(cx, &tree, &mut new_methods())?
+        return table(cx, def, slots, parents)
+    tree := Tree {
+        target: def,
+        key: after_hd(module_of(&identity, false)),
+        source: source_of(cx, def),
+        way: .Some(Way { package: true }),
+    }
+    let mut methods = new_methods()
+    let (slots, parents) = walk(cx, &tree, &mut methods)?
+    if cx.interfaces.insert(tree.key):
+        methods.record(cx, identity, package.selectors.clone(), false)
+    table(cx, def, slots, parents)
+
+# Where the methods of package trait `def` come from, whose C table the
+# program then has.
+fn source_of(cx: &mut Cx, def: u32) -> Source:
+    match cx.package(def).c:
+        .Some(t) =>
+            _ := cx.c_tables.get_or_insert(t.module, t)
+            c_rows(&*t)
+        .None => .Own
+
+## The table of a returned handle of trait `def`, and the import module that
+## releases it, for a package's. One table serves each trait at each kind of
+## boundary, numbered before its slots are made: a slot whose result is a
+## handle of a trait being built names its table.
+pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> Made[(u64, string?)]:
+    path := cx.path(def)
+    package := way.is_some_and(fn(w): w.package)
+    # A trait that std's table does not have is the profile's own.
+    let found: HostTrait? = if package: .None else: std_trait(&TABLE.handles, path)
+    let identity: Identity? = if package: cx.package(def).trait_.clone() else: .None
+    release := identity.as_ref().map(fn(i): module_of(i, true))
+    match cx.handles.get(&(def, package)).copied():
+        .Some(k) => return .Ok((k, release))
+        .None => pass
+    k := cx.reserve()
+    cx.handles[(def, package)] = k
+    # A returned public capability keeps its package handle's identity, but
+    # only its wire's methods cross. The library's factory wraps the value once
+    # it is decoded. The wrapper's own table reaches the wire's methods, which
+    # must not link one when no public method is called.
+    let mut pool = cx.pool
+    key := pool.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
+    bridge := cx.env.host_bridge(key)
+    enabled := (
+        !package
+        || bridge.is_none()
+        || cx.env.trait_methods(def).any(fn(m): cx.out.dyn_methods.contains(m))
+    )
+    handle := bridge.map(fn(b): b.wire).unwrap_or(key)
+    let .TraitValue(target, _, _) = cx.pool.get(handle) else:
+        return .Err(.Bug("a host handle's wire is no trait value"))
+    tree := match &found:
+        .Some(t) =>
+            prefix := "${own_key(path)}."
+            Tree { target, key: t.key, source: rows_of(t, prefix), handle: .Some((handle, k)) }
+        .None =>
+            module := release.map(after_hd)
+            Tree {
+                target,
+                key: module.unwrap_or(own_key(path)),
+                source: if package: source_of(cx, target) else: .Own,
+                way: .Some(Way { out: false, package }),
+                handle: .Some((handle, k)),
+                enabled,
+            }
+    let mut methods = new_methods()
+    let (slots, parents) = walk(cx, &tree, &mut methods)?
+    match identity:
+        .Some(identity) => methods.record(cx, identity, [], true)
+        .None => pass
+    t := built(cx, target, slots, parents)?
+    cx.fill(k, t)
+    .Ok((k, release))
+
+# A trait whose table waits for its supertraits'.
+struct Frame:
+    owner: u32
+    # Its arguments, `Self` first.
+    args: u32
+    slots: List[*Helper]
+    supers: List[(u32, u32)]
+    parents: List[u64] = []
+
+# The slots of `tree`'s own table and the numbers of its supertraits', and in
+# `methods` what a package's contract says of the called ones.
+fn walk(cx: &mut Cx, tree: &Tree, methods: &mut Methods) -> Made[(List[*Helper], List[u64])]:
+    let mut made: Map[(u32, u32), u64] = {}
+    let mut stack: List[Frame] = []
+    this := cx.receiver(EMPTY_LIST)
+    let mut at = frame(cx, tree, tree.target, this, methods)?
+    while true:
+        if at.parents.len() < at.supers.len():
+            above := at.supers[at.parents.len()]
+            match made.get(&above).copied():
+                .Some(k) => at.parents.push(k)
+                .None =>
+                    next := frame(cx, tree, above._0, above._1, methods)?
+                    stack.push(at)
+                    at = next
+            continue
+        let .Some(under) = stack.pop() else:
+            break
+        k := table(cx, at.owner, at.slots, at.parents)?
+        made[(at.owner, at.args)] = k
+        at = under
+        at.parents.push(k)
+    .Ok((at.slots, at.parents))
+
+fn frame(cx: &mut Cx, tree: &Tree, owner: u32, args: u32, methods: &mut Methods) -> Made[Frame]:
+    let mut slots: List[*Helper] = []
+    for m in cx.out.slots(cx.env, owner):
+        slots.push(box(member(cx, tree, m, owner, args)?))
+    if tree.way.is_some_and(fn(w): w.package) && tree.enabled:
+        for m in cx.env.trait_methods(owner):
+            if cx.out.dyn_methods.contains(&m) && !links_body(cx, tree, m):
+                methods.add(cx, m, tree.target, owner, args)?
+    let mut supers: List[(u32, u32)] = []
+    for sup in cx.env.supertraits(owner):
+        let .TraitValue(def, of, _) = cx.super_at(owner, args, sup) else:
+            return .Err(.Bug("a supertrait that is no trait"))
+        own := cx.receiver(of)
+        supers.push((def, own))
+    .Ok(Frame { owner, args, slots, supers })
+
+# Whether a handle's slot of `m` is its trait's default body at the handle
+# (`trait.decl.default`), as `Read.read_exact!` of a `File`: one that the host
+# has no member for.
+fn links_body(cx: &Cx, tree: &Tree, m: u32) -> bool:
+    if tree.handle.is_none() || !cx.env.has_body(m):
+        return false
+    match &tree.source:
+        .Abi(rows, _) => !rows.contains_key(&cx.member(m))
+        .C(rows) => !rows.contains_key(&cx.member(m))
+        .Own => true
+
+fn member(cx: &mut Cx, tree: &Tree, m: u32, owner: u32, args: u32) -> Made[Helper]:
+    if !tree.enabled || !cx.out.dyn_methods.contains(&m):
+        return uncalled(cx, m, .Some(args))
+    name := cx.member(m)
+    match tree.handle:
+        .Some((handle, k)) if links_body(cx, tree, m) =>
+            let .Some(target) = cx.out.host_defaults.get(&(m, handle)).map(fn(t): t.clone()) else:
+                return .Err(.Bug("a host handle's default method was not collected"))
+            return slot(cx, m, &target, &Payload { ty: handle, table: .Some(k) })
+        _ => pass
+    handle := tree.handle.is_some()
+    inner := match &tree.source:
+        .Abi(rows, prefix) =>
+            let .Some(row) = rows.get(&name) else:
+                return .Err(.Bug("a std host method with no ABI row"))
+            params := if handle: row.params.slice(1, row.params.len()) else: row.params.clone()
+            to := Import {
+                module: "hd:${tree.key}",
+                name: "${prefix}${name}",
+                handle,
+                way: .None,
+                waits: row.waits,
+            }
+            host_slot(cx, &to, &params, &row.result, m, args)?
+        .C(rows) =>
+            let .Some(row) = rows.get(&name) else:
+                return .Err(.Bug("a C method with no row"))
+            to := Import {
+                module: "hd:${tree.key}",
+                name,
+                handle,
+                way: tree.way,
+                waits: row.suspends,
+            }
+            c_slot(cx, &to, row, m, args)?
+        .Own =>
+            package := tree.way.is_some_and(fn(w): w.package)
+            to := Import {
+                module: "hd:${tree.key}",
+                name: if package: wire_name(cx, tree.target, owner, m)? else: name,
+                handle,
+                way: tree.way,
+                waits: cx.env.suspends(m),
+            }
+            let (tys, ret) = cx.signature(m, .Some(args))
+            params := [for _ in &tys => Codec.Buffer("")]
+            # A result with no values crosses as nothing, but `never`, whose
+            # call a host that answers anyway breaks.
+            nothing := cx.vals(ret)?.is_empty() && !is_never(cx, ret)
+            host_slot(cx, &to, &params, &(if nothing: .Void else: .Buffer("")), m, args)?
+    if !handle:
+        return .Ok(inner)
+    let (tys, ret) = cx.signature(m, .Some(args))
+    params := cx.all_vals(&tys)?
+    ctx := cx.slot_context(m)
+    results := if cx.env.suspends(m): [cx.ptr] else: cx.vals(ret)?
+    .Ok(.HandleSlot(box(inner), params, ctx, results))
+
+# The host method that a slot calls.
+struct Import:
+    module: string
+    name: string
+    # Whether a handle's number is its first argument.
+    handle: bool
+    way: Way?
+    waits: bool
+
+fn value_of(s: Scalar) -> u8:
+    match s:
+        .I32 => VAL_I32
+        .I64 => VAL_I64
+        .F64 => VAL_F64
+
+# Whether a value of `t` is a Wasm64 `usize` that crosses as an `i32`: the
+# host ABI's scalars stay 32 bits.
+fn narrows(cx: &mut Cx, t: u32, s: Scalar) -> Made[bool]:
+    vals := cx.vals(t)?
+    if s == .I32 && vals == [VAL_I64] && t == u32(USIZE):
+        return .Ok(true)
+    if vals != [value_of(s)]:
+        return .Err(.Bug("a host method's scalar has other values"))
+    .Ok(false)
+
+# The slot of method `m` of a trait at `args` whose arguments cross by
+# `params`, and its result by `result`.
+fn host_slot(
+    cx: &mut Cx,
+    to: &Import,
+    params: &List[Codec],
+    result: &Codec,
+    m: u32,
+    args: u32,
+) -> Made[Helper]:
+    let (tys, ret) = cx.signature(m, .Some(args))
+    if tys.len() != params.len() || cx.env.suspends(m) != to.waits:
+        return .Err(.Bug("a host method's row is not its declaration's"))
+    let mut passed: List[HostArg] = if to.handle: [.Scalar(VAL_I32)] else: []
+    let mut types: List[u32] = if to.handle: [u32(I32)] else: []
+    for k in 0..tys.len():
+        t := tys[k]
+        # A reference that the call lends its provider is its address, and a
+        # sequence's length with it, as a C reference is.
+        arg := match (lent(cx, t), &params[k]):
+            (.Some(.List(_, _)), _) => HostArg.Span(span_of(cx, t)?)
+            (.Some(_), _) => .Scalar(cx.ptr)
+            (_, .Void) => continue
+            # A lone string crosses as its bytes alone.
+            (_, .Buffer(_)) if tys.len() == 1 && !to.handle && t == u32(STRING) => .Str
+            (_, .Buffer(_)) =>
+                way := to.way.map(fn(w): Way { out: true, package: w.package })
+                .Buf(crossing(cx, t, way)?)
+            (_, .Scalar(s)) =>
+                if narrows(cx, t, s)?: .Usize else: .Scalar(value_of(s))
+        passed.push(arg)
+        types.push(t)
+    if to.waits:
+        res := match result:
+            .Void => HostRes.Void
+            _ => cold_result(cx, to, m, ret)?
+        return cold(cx, to, passed, &types, m, res)
+    res := match result:
+        .Void => CallRes.Void
+        .Scalar(s) =>
+            if narrows(cx, ret, s)?: .Usize else: .Scalar(value_of(s))
+        .Buffer(_) => .Buf(answer(cx, to, m, ret)?)
+    .Ok(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?))
+
+# The slot of method `m` of a C provider's trait, of row `row`: each argument
+# an import's parameter, with no exchange buffer. A method that waits is the
+# pair of any other, whose completion crosses in the buffer.
+fn c_slot(cx: &mut Cx, to: &Import, row: &CMethod, m: u32, args: u32) -> Made[Helper]:
+    let (tys, ret) = cx.signature(m, .Some(args))
+    if tys.len() != row.params.len():
+        return .Err(.Bug("a C method's row is not its declaration's"))
+    let mut passed: List[HostArg] = if to.handle: [.Scalar(VAL_I32)] else: []
+    let mut types: List[u32] = if to.handle: [u32(I32)] else: []
+    for k in 0..tys.len():
+        match row.params[k]._1:
+            .Str =>
+                passed.push(.Scalar(cx.ptr))
+                passed.push(.Scalar(cx.ptr))
+            .List(_, _) => passed.push(.Span(span_of(cx, tys[k])?))
+            _ => passed.push(.Scalar(one(cx, tys[k])?))
+        types.push(tys[k])
+    if to.waits:
+        res := HostRes.Buf(answer(cx, to, m, ret)?)
+        return cold(cx, to, passed, &types, m, res)
+    res := match &row.result.ret:
+        _ if row.result.fallible => return .Err(.Bug("a C method that returns at once can fail"))
+        .Void => CallRes.Void
+        .Bool => .Scalar(one(cx, ret)?)
+        .Num(_) => .Scalar(one(cx, ret)?)
+        .Handle(_) =>
+            let .Handle(h) = crossing(cx, ret, to.way)? else:
+                return .Err(.Bug("a C handle row of another boundary type"))
+            .Handle((*h).clone())
+        .Bytes => return .Err(.Bug("a C method that returns bytes at once"))
+    .Ok(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?))
+
+fn one(cx: &mut Cx, t: u32) -> Made[u8]:
+    vals := cx.vals(t)?
+    if vals.len() == 1: .Ok(vals[0]) else: .Err(.Bug("a C scalar of other values"))
+
+# What gives the host the elements of a sequence that reference `t` lends.
+fn span_of(cx: &Cx, t: u32) -> Made[(Hash128, Hash128)]:
+    let mut found: (Hash128, Hash128)? = .None
+    match cx.pool.get(t):
+        .Ref(inner, _, _) =>
+            match cx.codecs(inner).and_then(fn(got): got.seq.as_ref()):
+                .Some(seq) => found = span(seq)
+                .None => pass
+        _ => pass
+    match found:
+        .Some(got) => .Ok(got)
+        .None => .Err(.Bug("a lent list parameter without its `AsSpan` instances"))
+
+# How result `ret` of `m` crosses: `never` names its method, whose host broke
+# its contract when it answers.
+fn answer(cx: &mut Cx, to: &Import, m: u32, ret: u32) -> Made[LTy]:
+    if is_never(cx, ret):
+        return .Ok(.Never(cx.path(m)))
+    crossing(cx, ret, to.way)
+
+fn cold_result(cx: &mut Cx, to: &Import, m: u32, ret: u32) -> Made[HostRes]:
+    ty := answer(cx, to, m, ret)?
+    .Ok(if is_tags(&ty) && cx.vals(ret)? == [VAL_I32, VAL_I32]: .Tags else: .Buf(ty))
+
+# The cold leaf frame of a call that may wait. The frame takes the arguments
+# that a cold call's does and those with a `Drop` hook, and keeps a count of
+# each other's own.
+fn cold(
+    cx: &mut Cx,
+    to: &Import,
+    args: List[HostArg],
+    types: &List[u32],
+    m: u32,
+    res: HostRes,
+) -> Made[Helper]:
+    let mut moved: List[bool] = []
+    for t in types:
+        moved.push(cx.cold_transfers(m, *t) || cx.holds_drop(*t))
+    let (area, counts) = area_of(cx, types, &moved)?
+    .Ok(.HostCold(to.module, to.name, args, area, box(counts), res))
+
+fn area_of(cx: &mut Cx, types: &List[u32], moved: &List[bool]) -> Made[(Elem, HostCounts)]:
+    let (mem, places) = cx.record(types)?
+    let mut parts: List[(u32, Counted)] = []
+    let mut counts = HostCounts { borrowed: [], owned: [] }
+    for k in 0..types.len():
+        way := cx.counted(types[k])?
+        if way == .None:
+            continue
+        part := (u32(places[k].first), way)
+        if moved[k]:
+            counts.owned.push(part.clone())
+        else:
+            counts.borrowed.push(part.clone())
+        parts.push(part)
+    area := Elem {
+        size: mem.size,
+        leaves: mem.leaves,
+        counted: .None,
+        parts,
+        # Only an open value holds the frame of a host call.
+        cyclic: cx.holding(types),
+        leaf: false,
+    }
+    .Ok((area, counts))
+
+# What a call that returns at once gives back: it borrows its arguments, but
+# takes those with a `Drop` hook.
+fn dropped(cx: &mut Cx, types: &List[u32]) -> Made[Elem?]:
+    let mut parts: List[(u32, Counted)] = []
+    let (mem, places) = cx.record(types)?
+    for k in 0..types.len():
+        if cx.holds_drop(types[k]):
+            parts.push((u32(places[k].first), cx.counted(types[k])?))
+    if parts.is_empty():
+        return .Ok(.None)
+    .Ok(
+        .Some(
+            Elem {
+                size: mem.size,
+                leaves: mem.leaves,
+                counted: .None,
+                parts,
+                cyclic: false,
+                leaf: false,
+            },
+        ),
+    )
+
+## The cold frame of `std.remote.step_send(frame)`
+## (`std-remote.steps.run.named`): a leaf of `hd:rt`'s `step`, whose host runs
+## the `bytes` in a new instance and completes with its `reply`.
+pub fn step_leaf(cx: &mut Cx, bytes: u32, reply: u32) -> Made[Helper]:
+    arg := HostArg.Buf(crossing(cx, bytes, .None)?)
+    res := HostRes.Buf(crossing(cx, reply, .None)?)
+    moved := cx.holds_drop(bytes)
+    let (area, counts) = area_of(cx, &[bytes], &[moved])?
+    .Ok(.HostCold("hd:rt", "step", [arg], area, box(counts), res))

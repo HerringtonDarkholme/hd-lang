@@ -29,9 +29,10 @@ use pkg.mono.program.{
     trait_value_widens,
 }
 use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.trace.{Tracer, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
-use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, is_const}
+use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, is_const}
 use pkg.tir.tag.{CALL_VALUE, READ, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
@@ -54,14 +55,15 @@ struct Scan:
     body: BodyRef
     ## Whether the instance runs a body of its own, not its item's.
     own_body: bool
-    ## Whether the compiler supplied the body.
-    supplied: bool
+    ## Whether the compiler wrote the body, which then has no source.
+    written: bool
     plan: *BodyPlan?
     known: Known
     ## Each value's proven facts.
     facts: *List[Origin]
     calls: Map[u32, Target] = {}
     reps: Stable
+    trace: Tracer
 
 ## Scans instance `id`.
 pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
@@ -69,27 +71,37 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     cx.at = .None
     if cx.out.table.sub[usize(id)] == .Adapter:
         return scan_adapter(cx, id)
+    match cx.trace(id):
+        .Some(trace) =>
+            calls := play(cx, id, trace)?
+            record(cx, id, calls, trace.reps)
+            return .Ok(())
+        .None => pass
     let mut scan = start(cx, id)?
     b := scan.body.body
     rows := cx.scanner(scan.body)
+    if rows.asked.any(fn(call): call._1):
+        scan.trace.stop()
     let own: u32? = if scan.sub == 0: .None else: .Some(scan.sub)
     effects := rows.scan(b, own)
     let mut seen: Set[u32] = Set::new()
     for e in &effects:
         if e.action == .Dead:
             scan.calls[e.at] = .Dead
+            scan.trace.dead(e.at)
             continue
         i := usize(e.at)
         # A generated body's nodes are in no source file.
         cx.at = .None
-        if !scan.supplied && b.syn[i] != NONE:
-            cx.at = .Some(source_of(scan.item, b, i))
+        if !scan.written:
+            if b.syn[i] != NONE:
+                cx.at = .Some(source_of(scan.item, b, i))
+            scan.trace.at(b.syn[i])
         ty := cx.subst(scan.item, scan.args, b.ty[i])
         if e.first && seen.insert(ty):
             scan.reps.hash(cx.layout(ty))
-            note_slot_user(cx, id, ty)
-            note_data(cx.pool, cx.env, ty, &mut cx.out.data)
-            cx.note_drop(ty, id)?
+            scan.trace.value(ty)
+            note_value(cx, id, ty)?
         sub := rows.sub(i)
         let found: Target? = match e.action:
             .Call => call(cx, &mut scan, i, sub, ty)?
@@ -112,6 +124,10 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
         cx.hash_signature(scan.item, scan.args, &mut scan.reps)
     scan.kind.hash_into(&mut scan.reps)
     reps := scan.reps.finish()
+    derived := b.kind == KIND_DERIVE_INSTANCE
+    match scan.trace.finish(reps, cx.out.table.closed_depth[usize(id)], derived):
+        .Some(trace) => cx.out.traces.push((id, trace))
+        .None => pass
     record(cx, id, scan.calls, reps)
     # A thread may start while this instance is scanned: the instance is
     # then scanned again at once, else when one does
@@ -141,14 +157,18 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     sub := match kind:
         .Body(n) => u32(n)
         .Adapter => 0
-    # A compiler-supplied method's instance has no item body: its TIR was
-    # generated at its self type.
-    generated := cx.out.supplied_body(cx.pool, item, args)
+    # One the compiler writes for each type, which its instances share.
+    let generated = cx.out.supplied_body(cx.pool, item, args)
+    match generated:
+        .Some(b) if b.body.item == NONE =>
+            sent := cx.adopt(cx.env.sent(b.held)?)
+            generated = .Some(sent)
+        _ => pass
     # An item's root instance asks for its body; a closure's code instance
     # shares its parent's, which made its environment. A direct call of a
     # known closure can request another specialization without a `Closure`
     # that creates the key: it gets the item's body for it.
-    if (!cx.lowered(item) || generated.is_some()) && !cx.out.bodies.contains_key(&id):
+    if !cx.lowered(item) && !cx.out.bodies.contains_key(&id):
         match cx.item_body(item, args)?:
             .Some(body) => cx.out.bodies[id] = body
             .None => pass
@@ -163,15 +183,22 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
         return bug("an instance whose item has no TIR")
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     facts := fact_proof(cx, body, context, &[])
+    let mut trace = tracer(cx.traces())
     for t in cx.signature(item):
         at := cx.subst(item, args, t)
+        trace.drop(at)
         cx.note_drop(at, id)?
     # The keys of its provider context, which a projection to a supertrait
     # key starts at.
     for key in cx.env.row_keys(cx.pool, item, args):
+        trace.key(key)
         note_slot_user(cx, id, key)
     plan := cx.plan(item, body)
     known := cx.out.table.known[k].clone()
+    # A copy is no item's own code, and a dispatcher's arms are the
+    # program's literals.
+    if plan.is_some() || cx.dispatches(item) || !cx.own_code(id):
+        trace.stop()
     .Ok(
         Scan {
             id,
@@ -181,11 +208,12 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
             sub,
             body,
             own_body: own.is_some(),
-            supplied: generated.is_some(),
+            written: cx.out.writes(cx.pool, item, args),
             plan,
             known,
             facts,
             reps: stable("callee-reps"),
+            trace,
         },
     )
 
@@ -228,6 +256,7 @@ fn call_value(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
             .Some(found) => at = found
             .None => return bug("a closure type's argument outside its owner's")
     key := cx.push(owner, .Body(u16(sub)), at, s.id)?
+    s.trace.known(u32(i), owner, sub, at)
     s.reps.hash(key)
     .Ok(.Some(.KnownClosure(key)))
 
@@ -237,6 +266,7 @@ fn primitive(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32) -> Requested:
     match cx.env.float_operator(s.body.body.a[i], ty):
         .Some(def) =>
             target := cx.target(def, EMPTY_LIST, s.id)?
+            s.trace.call(cx, NONE, &target)
             cx.hash_target(&target, &mut s.reps)
         .None => pass
     .Ok(.None)
@@ -252,10 +282,13 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
             types := at_instance(cx, s, targs)
             args := cx.pool.list(&types)
             match cx.crossing:
-                .Some(items) if items.number == def => return crossing(cx, s, i, def, args)
+                .Some(items) if items.number == def =>
+                    s.trace.stop()
+                    return crossing(cx, s, i, def, args)
                 _ => pass
             match cx.default_target(s.body, at, def, args, s.id)?:
                 .Some(found) =>
+                    s.trace.stop()
                     cx.hash_target(&found, &mut s.reps)
                     return .Ok(.Some(.Call(found)))
                 .None => pass
@@ -290,6 +323,7 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
         # factory can change the proof without changing this body.
         out.kind = .Intrinsic("downcast_ref_proven")
         s.reps.str("proven-dynamic-downcast-v1")
+    s.trace.call(cx, at, &out)
     cx.hash_target(&out, &mut s.reps)
     .Ok(.Some(.Call(out)))
 
@@ -335,6 +369,7 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
                 ret: ty,
                 kind: .Intrinsic(key),
             }
+            s.trace.call(cx, u32(i), &target)
             cx.hash_target(&target, &mut s.reps)
             return .Ok(.Done(.Call(target)))
         .None => pass
@@ -345,10 +380,13 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
         if runs_at_reference(cx.pool, cx.env, to.self_ty, to.trait_, to.method):
             all := cx.with_self(to.self_ty, &to.targs)
             target := cx.target(to.method, all, s.id)?
+            s.trace.call(cx, u32(i), &target)
             cx.hash_target(&target, &mut s.reps)
             return .Ok(.Done(.Call(target)))
         s.reps.hash(cx.env.path_hash(to.method))
         note_dyn(cx, to.method)?
+        s.trace.dyn_call(u32(i), to.method)
+        # Only a build with copies reads it, which keeps no trace.
         if !holds_receiver(cx, s, i):
             cx.dyn_shared.insert(to.method)
         return .Ok(.Done(.Dyn))
@@ -389,6 +427,7 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
         ret: ty,
         kind: .Builtin(to.self_ty, op),
     }
+    s.trace.call(cx, u32(i), &target)
     .Ok(.Done(.Call(target)))
 
 fn chosen(cx: &mut Cx, s: &Scan, to: &Method, choice: u32) -> Outcome[CallTarget]:
@@ -413,8 +452,10 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     let owned = false
     match cx.env.body(rec[0]):
         .Some(body) =>
+            s.trace.read(rec[0])
             match scalar_constant(body):
                 .Some(bits) =>
+                    s.trace.constant(u32(i), bits)
                     s.reps.u8(2)
                     s.reps.u64(bits)
                     return .Ok(.Some(.ConstDefault(bits)))
@@ -425,6 +466,7 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     types := at_instance(cx, s, rec[1])
     args := cx.pool.list(&types)
     target := cx.target(rec[0], args, s.id)?
+    s.trace.default(u32(i), rec[0], args, bracket, owned)
     s.reps.u8(if bracket: 1 else: 0)
     s.reps.u8(if owned: 1 else: 0)
     cx.hash_target(&target, &mut s.reps)
@@ -461,6 +503,7 @@ fn closure(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32) -> Requested:
             .None => return bug("a local function's parameter outside its owner's")
     defaults := cx.out.table.defaults[usize(s.id)].clone()
     key := cx.push_specialized(s.item, .Body(u16(b.a[i])), at, &carried, &defaults, s.id)?
+    s.trace.closure(u32(i), s.item, b.a[i], at)
     child := cx.ids[&key]
     let shared: BodyRef? = .None
     if at != s.args:
@@ -489,6 +532,7 @@ fn adapter(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     types := at_instance(cx, s, targs[0])
     args := cx.pool.list(&types)
     key := cx.push(def[0], .Adapter, args, s.id)?
+    s.trace.adapter(u32(i), def[0], args)
     .Ok(.Some(.Closure(key)))
 
 fn table(cx: &mut Cx, s: &mut Scan, i: usize, to: u32) -> Requested:
@@ -509,6 +553,7 @@ fn table(cx: &mut Cx, s: &mut Scan, i: usize, to: u32) -> Requested:
         trait_ = inspectable
         args = EMPTY_LIST
     id := vtable(cx, trait_, args, from, s.id)?
+    s.trace.table(u32(i), trait_, args, from)
     .Ok(.Some(.VTable(id)))
 
 # A call of `crossing_number[F](literal, code)` (`fn.crossing.lift`):
