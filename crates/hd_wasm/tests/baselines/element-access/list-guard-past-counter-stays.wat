@@ -2,12 +2,12 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $pairs (param $items i32) (result i32) (local $total i32) (local $t0 i32) (local $self.end i32) (local $t1 i32) (local $value i32) (local $t2 i32)
+  (func $pairs (param $items i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32) (local $t3 i32)
     ;; 9 |     for i in 0..items.len():
     local.get $items
     i32.load $heap offset=8
     local.tee $t0
-    local.tee $self.end
+    local.tee $t1
     local.get $items
     i32.load $heap
     local.set $items
@@ -16,15 +16,15 @@
     if
       block
         loop
+          local.get $t2
           local.get $t1
-          local.get $self.end
           i32.ge_u
           br_if 1
-          local.get $t1
+          local.get $t2
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t2
     ;; 10 |         total += items[i] + items[i + 1]
           local.get $items
           local.get $value
@@ -32,13 +32,13 @@
           i32.mul
           i32.add
           i32.load $heap
-          local.set $t2
+          local.set $t3
           local.get $value
           i32.const 1
           i32.add
           local.set $value
           local.get $total
-          local.get $t2
+          local.get $t3
           local.get $items
           local.get $value
           i32.const 4
@@ -55,15 +55,15 @@
     else
       block
         loop
+          local.get $t2
           local.get $t1
-          local.get $self.end
           i32.ge_u
           br_if 1
-          local.get $t1
+          local.get $t2
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t2
     ;; 10 |         total += items[i] + items[i + 1]
           local.get $items
           local.get $value
@@ -71,7 +71,7 @@
           i32.mul
           i32.add
           i32.load $heap
-          local.set $t2
+          local.set $t3
           local.get $value
           i32.const 1
           i32.add
@@ -88,7 +88,7 @@
             unreachable
           end
           local.get $total
-          local.get $t2
+          local.get $t3
           local.get $items
           local.get $value
           i32.const 4

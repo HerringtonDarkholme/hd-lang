@@ -27,8 +27,6 @@
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $text i32) (local $index i32) (local $t8 i32)
     ;; 40 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     block
       loop
         block
@@ -359,8 +357,6 @@
   )
   (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
     ;; 26 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -581,8 +577,6 @@
   )
   (func $direct (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $index i32) (local $remaining i64) (local $text i32)
     ;; 18 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -715,8 +709,6 @@
   )
   (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
     ;; 33 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -849,6 +841,8 @@
           end
         end
     ;; 36 |         total += part.len()
+        local.get $total
+        local.get $part.1
         local.get $part.0
         global.get $heap_floor
         i32.ge_u
@@ -856,8 +850,6 @@
           local.get $part.0
           call $rt:release_known
         end
-        local.get $total
-        local.get $part.1
         i32.add
         local.set $total
     ;; 33 |     for value in 0..count:
@@ -869,8 +861,6 @@
   )
   (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.1 i32) (local $text.0 i32) (local $t5 i32)
     ;; 51 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -897,8 +887,9 @@
             i32.const 1
             i32.and
             i32.eqz
-            if (result i32)
+            if
               i32.const 995 ;; &"blue"
+              local.set $t2
               i32.const 4
               local.set $t1
             else
@@ -912,7 +903,9 @@
               local.get $other.0
               local.get $other.1
               local.set $t1
+              local.set $t2
             end
+            local.get $t2
           end
     ;; 53 |         out.push("$label=$value")
           local.get $out
@@ -1111,26 +1104,20 @@
   )
   (func $signed (param $out i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (local $t0 i32) (local $value'1 i32) (local $index i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $text i32) (local $t1 i32)
     ;; 66 |     for value in values:
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    i32.const 0
-    local.set $values.buffer.ptr
-    local.set $values.buffer.capacity
-    local.set $t0
     block
       loop
         block
           block
-            local.get $values.buffer.ptr
+            local.get $t0
             local.get $values.len
             i32.ge_u
             br_if 3
+            local.get $values.buffer.ptr
             local.get $t0
-            local.get $values.buffer.ptr
-            local.get $values.buffer.ptr
+            local.get $t0
             i32.const 1
             i32.add
-            local.set $values.buffer.ptr
+            local.set $t0
             i32.const 4
             i32.mul
             i32.add
@@ -1299,9 +1286,9 @@
         br 0
       end
     end
-    local.get $t0
-    local.get $values.buffer.capacity
     local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    local.get $t0
     local.get $values.len
     call $rt:release_spilled'1
   )
@@ -1475,8 +1462,6 @@
   )
   (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $text i32)
     ;; 45 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -1505,13 +1490,15 @@
             i32.eqz
             if (result i32)
               i32.const 995 ;; &"blue"
+              local.set $index
               i32.const 4
-              local.set $t1
             else
               i32.const 1011 ;; &"green"
+              local.set $index
               i32.const 5
-              local.set $t1
             end
+            local.set $t1
+            local.get $index
           end
     ;; 47 |         out.push("$label=$value")
           local.get $out
@@ -1643,8 +1630,6 @@
   )
   (func $user (param $log i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $index i32) (local $self i32) (local $text i32) (local $t1 i32)
     ;; 22 |     for value in 0..count:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -1806,8 +1791,6 @@
   )
   (func $indexed (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $value i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $text i32)
     ;; 57 |     for index in 0..labels.len():
-    i32.const 0
-    local.set $t0
     block
       loop
         block

@@ -17,38 +17,38 @@
 == @build: release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $front i32) (local $t1 i32)
     ;; 16 |     found := get(values, 3)
     block
       local.get $values
       i32.load $heap
-      local.set $t0
       local.get $values
       i32.load $heap offset=8
-      local.set $t1
+      local.set $values
+      local.set $t0
       block
         loop
           block
             block
-              local.get $t1
+              local.get $values
               i32.eqz
               br_if 3
               local.get $t0
-              local.tee $values
+              local.tee $front
               i32.const 8
               i32.add
               local.set $t0
-              local.get $t1
+              local.get $values
               i32.const 1
               i32.sub
-              local.set $t1
-              local.get $values
+              local.set $values
+              local.get $front
               i64.load $heap
               i64.const 3
               i64.eq
               if
-                local.get $values
-                local.set $t2
+                local.get $front
+                local.set $t1
                 br 5
               end
               br 1

@@ -94,12 +94,15 @@
         local.get $w
         i32.const 3
         i32.gt_u
-        br_if 0
+        if
+          br 1
+        else
     ;; 36 |         other => width(other) + 100
-        i32.const 1
-        local.set $other.0
+          i32.const 1
+          local.set $other.0
     ;; 35 |         .Some(p) if p.width > 3 => p.width
-        br 1
+          br 2
+        end
     ;; 34 |     match make(w):
       end
     ;; 35 |         .Some(p) if p.width > 3 => p.width

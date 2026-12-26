@@ -2,7 +2,14 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
+  (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $hits i32) (local $at'1 i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
+    ;; 36 |     let (at, hits, k) = (0usize, 0usize, from)
+    block
+      block
+        br 0
+      end
+      br 0
+    end
     ;; 37 |     if k < 32:
     local.get $from
     i32.const 32
@@ -11,6 +18,9 @@
     ;; 38 |         while text.len() - at >= 64:
       block
         loop
+          block
+            br 0
+          end
           local.get $text.1
           local.get $at'1
           i32.sub

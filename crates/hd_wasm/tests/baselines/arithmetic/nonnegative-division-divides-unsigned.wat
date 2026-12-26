@@ -5,8 +5,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -51,8 +49,6 @@
   )
   (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -150,31 +146,31 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32)
     ;; 36 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $xs
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $xs
+        local.tee $front
         i32.const 4
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $xs
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $xs
+        local.get $front
         i32.load $heap
         i32.const 255
         i32.and
@@ -196,8 +192,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $bucketed (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -242,8 +236,6 @@
   )
   (func $checksum (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -367,31 +359,31 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32)
     ;; 36 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $xs
+    local.set $t0
     block
       loop
-        local.get $t1
+        local.get $xs
         i32.eqz
         br_if 1
         local.get $t0
-        local.tee $xs
+        local.tee $front
         i32.const 4
         i32.add
         local.set $t0
-        local.get $t1
+        local.get $xs
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $xs
     ;; 37 |         total = total + (x & 255)
         local.get $total
-        local.get $xs
+        local.get $front
         i32.load $heap
         i32.const 255
         i32.and

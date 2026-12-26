@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Parser.snapshot" (param $self i32) (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $last.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $t3 i32) (local $t2 i32) (local $value'2 i32)
+  (func $"impl Parser.snapshot" (param $self i32) (param $n i32) (result i32) (local $alignment i32) (local $last.buffer.capacity i32) (local $last.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $t3 i32) (local $t2 i32) (local $value'2 i32)
     ;; 26 |         let mut last: List[usize] = []
     i32.const 4
     local.set $alignment
@@ -26,8 +26,6 @@
     i32.const 1
     local.set $t0
     ;; 27 |         for i in 0..n:
-    i32.const 0
-    local.set $t1
     block
       loop
         local.get $t1
@@ -52,7 +50,7 @@
         local.get $t0
         if
           local.get $alignment
-          local.get $capacity
+          local.get $last.buffer.capacity
           local.get $last.len
           call $rt:release_spilled
         end
@@ -61,7 +59,7 @@
         local.get $t2
         local.get $value'2
         local.set $last.len
-        local.set $capacity
+        local.set $last.buffer.capacity
         local.set $alignment
         i32.const 1
         local.set $t0
@@ -98,7 +96,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $capacity
+      local.get $last.buffer.capacity
       local.get $last.len
       call $rt:release_spilled
     end
@@ -479,34 +477,32 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Parser.refill" (param $self i32) (param $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32)
+  (func $"impl Parser.refill" (param $self i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 22 |         for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $self
     i32.load $heap offset=24
-    local.set $t1
+    local.set $t0
     local.get $self
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t1
     local.get $self
     i32.load $heap
     local.set $self
     loop
       block
         block
-          local.get $t0
+          local.get $t2
           local.get $n
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t2
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t2
     ;; 23 |             self.index[i] = self.held
           local.get $value
-          local.get $t2
+          local.get $t1
           i32.ge_u
           if
             i32.const 451 ;; &"index-out-of-bounds"
@@ -522,7 +518,7 @@
           i32.const 4
           i32.mul
           i32.add
-          local.get $t1
+          local.get $t0
           i32.store $heap
     ;; 22 |         for i in 0..n:
           br 1

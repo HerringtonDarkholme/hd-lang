@@ -75,8 +75,9 @@
       i32.load $heap
       i32.const 1
       i32.eq
-      if (result i32)
+      if
         i32.const 416 ;; &"bad config"
+        local.set $text.0
         i32.const 10
         local.set $t0
       else
@@ -84,10 +85,13 @@
         local.get $self
         i32.const 4
         i32.add
-        return_call $"error Display for FsError.to_string"
+        call $"error Display for FsError.to_string"
     ;; 33 |     @error("bad config")
+        local.set $t0
+        local.set $text.0
       end
     ;; 27 |     @error("cannot read $path")
+      local.get $text.0
     end
     ;; 25 | @error
     local.get $t0
@@ -332,7 +336,7 @@
     ;; 21 |     @error("not found: $path")
     local.get $self
     i32.load $heap
-    if (result i32)
+    if
     ;; 22 |     NotFound(path: string)
       local.get $self
       i32.load $heap
@@ -381,13 +385,14 @@
         local.get $text.0
         call $rt:release_ref
       end
-      local.get $t1
     else
       i32.const 454 ;; &"Busy"
+      local.set $t1
       i32.const 4
       local.set $t0
     end
     ;; 19 | @error
+    local.get $t1
     local.get $t0
   )
 )

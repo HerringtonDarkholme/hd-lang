@@ -24,8 +24,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0
@@ -237,8 +235,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.set $t1
     block
       block
         i32.const 0

@@ -2,34 +2,32 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $rotate (param $perm i32) (param $r i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $key i32) (local $value'2 i64)
+  (func $rotate (param $perm i32) (param $r i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $key i32) (local $value'2 i64)
     ;; 7 |     for i in 0..r:
-    i32.const 0
-    local.set $t0
     local.get $perm
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $perm
     i32.load $heap
     local.set $perm
     loop
       block
         block
-          local.get $t0
+          local.get $t1
           local.get $r
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t1
           local.tee $value'1
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 8 |         perm[i] = perm[i + 1]
           local.get $value'1
           i32.const 1
           i32.add
           local.tee $key
-          local.get $t1
+          local.get $t0
           i32.ge_u
           if
             i32.const 159 ;; &"index-out-of-bounds"
@@ -48,7 +46,7 @@
           i64.load $heap
           local.set $value'2
           local.get $value'1
-          local.get $t1
+          local.get $t0
           i32.ge_u
           if
             i32.const 159 ;; &"index-out-of-bounds"

@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $capacity i32) (local $block i32) (local $t2 i32) (local $value i32) (local $t3 i32) (local $n'1 i32) (local $t4 i32) (local $t5 i32) (local $s i32) (local $n'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $capacity i32) (local $block i32) (local $t2 i32) (local $value i32) (local $t3 i32) (local $n'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $s i32) (local $t7 i32) (local $n'2 i32)
     ;; 28 |     println(count([for i in 0..10 => i % 3 == 0]))
     global.get $stack
     global.get $stack_limit
@@ -121,29 +121,23 @@
         br 0
       end
     end
-    local.get $block
-    local.get $capacity
-    i32.const 0
-    local.set $t1
-    local.set $capacity
-    local.set $block
     block
       loop
-        local.get $t1
+        local.get $t4
         local.get $t2
         i32.ge_u
         br_if 1
         local.get $block
-        local.get $t1
-        local.get $t1
+        local.get $t4
+        local.get $t4
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t4
         i32.add
         i32.load8_u $heap
-        local.set $value
+        local.set $t1
         local.get $n'1
-        local.get $value
+        local.get $t1
         i32.add
         local.set $n'1
         br 0
@@ -151,7 +145,7 @@
     end
     local.get $block
     local.get $capacity
-    local.get $t1
+    local.get $t4
     local.get $t2
     call $rt:release_spilled'1
     local.get $n'1
@@ -175,22 +169,22 @@
     local.set $t2
     block
       loop
-        local.get $t4
+        local.get $t5
         i32.const 10
         i32.ge_u
         br_if 1
-        local.get $t4
+        local.get $t5
         local.tee $n'1
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
         local.get $t1
-        local.get $t5
+        local.get $t6
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t5
+          local.get $t6
           i32.sub
           i32.gt_u
           if
@@ -202,10 +196,10 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t5
+          local.get $t6
           i32.const 1
           i32.add
-          local.set $capacity
+          local.set $t4
           local.get $t0
           local.get $t2
           i32.store $heap offset=88
@@ -213,12 +207,12 @@
           local.get $t1
           i32.store $heap offset=92
           local.get $t0
-          local.get $t5
+          local.get $t6
           i32.store $heap offset=96
           local.get $t0
           i32.const 88
           i32.add
-          local.get $capacity
+          local.get $t4
           call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
           i32.load $heap offset=88
@@ -228,53 +222,47 @@
           local.set $t2
         end
         local.get $t2
-        local.get $t5
+        local.get $t6
         i32.const 4
         i32.mul
         i32.add
         local.get $n'1
         i32.store $heap
-        local.get $t5
+        local.get $t6
         i32.const 1
         i32.add
-        local.set $t5
+        local.set $t6
         br 0
       end
     end
-    local.get $t2
-    local.get $t1
-    i32.const 0
-    local.set $t1
-    local.set $t2
-    local.set $n'1
     block
       loop
-        local.get $t1
-        local.get $t5
+        local.get $t7
+        local.get $t6
         i32.ge_u
         br_if 1
-        local.get $n'1
-        local.get $t1
-        local.get $t1
+        local.get $t2
+        local.get $t7
+        local.get $t7
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t7
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t4
+        local.set $n'1
         local.get $s
-        local.get $t4
+        local.get $n'1
         i32.add
         local.set $s
         br 0
       end
     end
-    local.get $n'1
     local.get $t2
     local.get $t1
-    local.get $t5
+    local.get $t7
+    local.get $t6
     call $rt:release_spilled'2
     local.get $s
     local.get $provider0
@@ -489,24 +477,18 @@
   )
   (func $count (param $flags.buffer.ptr i32) (param $flags.buffer.capacity i32) (param $flags.len i32) (result i32) (local $n i32) (local $t0 i32) (local $flag i32)
     ;; 10 |     for flag in flags:
-    local.get $flags.buffer.ptr
-    local.get $flags.buffer.capacity
-    i32.const 0
-    local.set $flags.buffer.ptr
-    local.set $flags.buffer.capacity
-    local.set $t0
     block
       loop
-        local.get $flags.buffer.ptr
+        local.get $t0
         local.get $flags.len
         i32.ge_u
         br_if 1
+        local.get $flags.buffer.ptr
         local.get $t0
-        local.get $flags.buffer.ptr
-        local.get $flags.buffer.ptr
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $flags.buffer.ptr
+        local.set $t0
         i32.add
         i32.load8_u $heap
         local.set $flag
@@ -521,9 +503,9 @@
         br 0
       end
     end
-    local.get $t0
-    local.get $flags.buffer.capacity
     local.get $flags.buffer.ptr
+    local.get $flags.buffer.capacity
+    local.get $t0
     local.get $flags.len
     call $rt:release_spilled'1
     ;; 13 |     n
@@ -531,24 +513,18 @@
   )
   (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $s i32) (local $t0 i32) (local $x i32)
     ;; 17 |     for x in xs:
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $t0
     block
       loop
-        local.get $xs.buffer.ptr
+        local.get $t0
         local.get $xs.len
         i32.ge_u
         br_if 1
+        local.get $xs.buffer.ptr
         local.get $t0
-        local.get $xs.buffer.ptr
-        local.get $xs.buffer.ptr
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $t0
         i32.const 4
         i32.mul
         i32.add
@@ -563,9 +539,9 @@
         br 0
       end
     end
-    local.get $t0
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $t0
     local.get $xs.len
     call $rt:release_spilled'2
     ;; 19 |     s

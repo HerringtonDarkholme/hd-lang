@@ -4,7 +4,6 @@
   (func $count (param $rows i32) (result i32) (local $t1 i32) (local $total i32) (local $t0 i32) (local $t2 i32)
     ;; ...
     ;; 19 |     for _ in 0..rows:
-    local.set $t0
     block
       loop
         block

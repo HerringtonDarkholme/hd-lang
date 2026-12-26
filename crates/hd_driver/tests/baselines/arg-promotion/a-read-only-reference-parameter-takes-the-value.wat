@@ -5,8 +5,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $"total[i32]" (param $x i32) (param $n i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 26 |     for _ in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
