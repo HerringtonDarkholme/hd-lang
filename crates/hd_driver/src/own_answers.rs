@@ -26,9 +26,6 @@ pub(super) struct Member {
     pub(super) body: Body,
     pub(super) args: TyList,
     pub(super) settling: Settling,
-    /// Whether callers read what the passes tell of it: no call names a body
-    /// that collection makes.
-    pub(super) told: bool,
 }
 
 /// The body the stage's passes made, and what they tell of it.
@@ -78,7 +75,6 @@ impl Env<'_> {
             w.len_of(members);
             for m in members {
                 self.own_words(m.body.item, m.settling, w);
-                w.u8(u8::from(m.told));
                 w.u8(u8::from(self.called_by_glue(m.body.item)));
                 self.tell_body(&m.body, w)?;
                 (self.write_list(m.args, w))

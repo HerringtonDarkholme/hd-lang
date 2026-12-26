@@ -62,7 +62,6 @@ use pkg.program.stored.{Naming, Settings, naming}
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
-use pkg.program.written.{Bodies, family, stub_method}
 use pkg.emit.runtime.runtime_items
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
@@ -103,7 +102,6 @@ let FAILED: u8 = 2
 let INSTANCE: u8 = 0
 
 let OWN: u8 = 1
-let CALLEES: u8 = 2
 let VERIFY: u8 = 3
 let PRICE: u8 = 4
 let COLLECT: u8 = 5
@@ -122,7 +120,6 @@ let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
-let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
 let RUNTIME: u8 = 14
@@ -279,16 +276,12 @@ impl Stage:
             self.instance(&mut r)
         else if kind == OWN:
             self.own(&mut r)
-        else if kind == CALLEES:
-            self.callees(&mut r)
         else if kind == COLLECT:
             self.collected(&mut r)
         else if kind == NAMES:
             self.names(&mut r)
         else if kind == TABLES:
             self.tables(&mut r)
-        else if kind == WRITE:
-            self.write(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == WALK:
@@ -489,14 +482,13 @@ impl Stage:
         let mut inputs: List[Input] = []
         for _ in 0..r.count():
             let (job, how) = owned_job(r)
-            told := r.u8() != 0
             glue := r.u8() != 0
             let (.Some(body), .Some(args)) = (
                 self.build.read_body(r),
                 self.build.named_list(r),
             ) else:
                 return flagged(FAILED, "a body of the job does not read")
-            inputs.push(Input { job, how, told, glue, node: (body.item, args), body })
+            inputs.push(Input { job, how, told: true, glue, node: (body.item, args), body })
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         self.prepare()
@@ -517,29 +509,6 @@ impl Stage:
                         .Some(what) => return flagged(DECLINED, "a body with no wire form: $what")
                         .None => pass
         out.bytes
-
-    # The instances whose bodies some generated bodies' calls run, once each: the
-    # bodies' count and wire forms, and what `Effects.tell_walk` writes.
-    fn callees(&self, r: &mut Reader) -> List[u8]:
-        let mut runs: List[(u32, u32)] = []
-        let mut seen: Set[(u32, u32)] = Set::new()
-        # Each is read before the first question: an answer names rows after
-        # the job's own.
-        let mut bodies: List[Body] = []
-        for _ in 0..r.count():
-            let .Some(body) = self.build.read_body(r) else:
-                return flagged(FAILED, "a body of the job does not read")
-            bodies.push(body)
-        for body in &mut bodies:
-            choose(&self.build, body)
-            for node in self.types.calls.runs(body):
-                if seen.insert(node):
-                    runs.push(node)
-        let mut out = writer()
-        out.u8(MADE)
-        self.types.effects.tell_walk(&runs, .None, &mut out)
-        unknown := self.build.take_declined()
-        if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     fn passing(&self) -> Passing:
         Passing {
@@ -691,56 +660,6 @@ impl Stage:
                 if !unknown.is_empty():
                     return flagged(DECLINED, unknown)
             .Err(why) => self.stopped(&why, &mut out)
-        out.bytes
-
-    # The bodies the compiler writes for a method at a type
-    # (`pkg.program.written`): tables, the rows of the method and the type,
-    # and of the remote trait whose stub the type is, or `NONE` for a method
-    # of `Structure`. The result is a byte, 0 where the compiler writes none;
-    # else the bodies, the method's first, and tables with, for each of the
-    # others, the rows of its item and of what it returns.
-    fn write(&self, r: &mut Reader) -> List[u8]:
-        let .Some(t) = self.build.read(r) else:
-            return flagged(FAILED, "the job does not read")
-        let (.Some(method), .Some(ty), .Some(of), true) = (
-            t.def(r.u32()),
-            t.ty(r.u32()),
-            t.def_or_none(r.u32()),
-            r.ok(),
-        ) else:
-            return flagged(FAILED, "the job does not read")
-        made := if of == NONE:
-            family(&self.build, method, ty)
-        else:
-            .Some(Bodies { bodies: [stub_method(&self.build, of, method, ty)], returns: [] })
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        let .Some(made) = made else:
-            out.u8(0)
-            return out.bytes
-        out.u8(1)
-        pool := &*self.build.pool
-        paths := &*self.build.paths
-        out.len(made.copied(paths, method))
-        out.len(made.bodies.len())
-        for body in &made.bodies:
-            if !tell_body(body, pool, paths, self.build.told, &mut out):
-                return flagged(
-                    DECLINED,
-                    "a body with no wire form: ${unwritable(body, pool, paths)}",
-                )
-        let mut tables = self.build.tables()
-        let mut rows: List[u32] = []
-        for (item, ty) in &made.returns:
-            rows.push(tables.def(paths, item))
-            rows.push(tables.ty(pool, paths, ty).unwrap_or(NONE))
-        let mut told = self.build.told
-        tables.tell(paths, &mut *told, &mut out)
-        for row in &rows:
-            out.u32(*row)
         out.bytes
 
     # The program as collection reads it.
@@ -1196,7 +1115,6 @@ impl Asker for Family:
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
-            "member" => w.u8(0)
             # No other stage has found one.
             "summaries" =>
                 for _ in 0..r.u32():
@@ -1442,7 +1360,7 @@ tests:
             w.u8(0)
             w.len(1)
             # An instance's, of which the job reads all.
-            for on in [1u8, 1, 1, 1, 0, 0, 1, 0]:
+            for on in [1u8, 1, 1, 1, 0, 0, 0]:
                 w.u8(on)
             talk.body(&body, &mut w)
             let mut tables = table_telling(talk.told)

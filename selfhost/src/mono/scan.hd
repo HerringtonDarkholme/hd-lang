@@ -186,7 +186,7 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     if found.is_none():
         found = cx.checked(item)
     let .Some(body) = found else:
-        return bug("an instance whose item has no TIR")
+        return bug("an instance of `${cx.env.describe(item)}` with no body")
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     facts := fact_proof(cx, body, context, &[])
     let mut trace = tracer(cx.traces())

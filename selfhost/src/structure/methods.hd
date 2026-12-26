@@ -150,18 +150,25 @@ fn factories(
                 work.push(h)
         ret := match mode:
             .Methods(_) => ty
-            # The signature of a shared factory is over any tuple: its
-            # arguments are the tuple, then a field handle's member type.
-            .Supplied =>
-                shared := generator(cx, param(names, def, 0), def, KIND_HANDLE, mode)
-                match made:
-                    .Variant(_) => shared.variant_ty()
-                    .Field(_, _) => shared.handle_ty(param(names, def, 1))
-                    .Members(_) => shared.members_ty()
-                    .Choices => shared.choices_ty()
+            # ruled out: a factory's name says what it makes.
+            .Supplied => factory_result(cx, def).unwrap()
         sig := FnSig { ret, row: EMPTY_ROW }
         out.items.push(generated_item(def, names.sym("handle"), owner, sig))
         out.bodies.push(body)
+
+## What the factory `def` that supplied families share gives, by its name
+## alone; `.None` for any other item. Its signature is over any tuple: its
+## arguments are the tuple, then a field handle's member type.
+pub fn factory_result(cx: &Cx, def: u32) -> u32?:
+    names := cx.names
+    made := generated_body(names, def)?
+    shared := generator(cx, param(names, def, 0), def, KIND_HANDLE, .Supplied)
+    match made:
+        .Variant(_) => .Some(shared.variant_ty())
+        .Field(_, _) => .Some(shared.handle_ty(param(names, def, 1)))
+        .Members(_) => .Some(shared.members_ty())
+        .Choices => .Some(shared.choices_ty())
+        _ => .None
 
 fn generated_item(def: u32, name: u32, owner: u32, sig: FnSig) -> Item:
     Item { def, name, public: false, data: .Method(owner, box(sig), true, CallAttrs {}) }
