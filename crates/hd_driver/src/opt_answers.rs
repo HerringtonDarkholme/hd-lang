@@ -244,8 +244,7 @@ impl Env<'_> {
     }
 
     /// What the stages found of the instances' effects, which one stage
-    /// tells the others (`pkg.program.effects`): the driver reads none of a
-    /// summary but its digest ([`Env::effects_digest`]).
+    /// tells the others (`pkg.program.effects`): the driver reads none of it.
     fn effect_answer(
         &self,
         kind: &str,

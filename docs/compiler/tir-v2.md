@@ -498,7 +498,7 @@ component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later
 release build takes it while every answer is the same and replays what
-the passes wrote (`own/reuse.rs`). After a body edit, the passes
+the passes wrote (`own/entries.rs`). After a body edit, the passes
 run on the edited bodies, the bodies that read them or their summaries,
 and the instances of either.
 

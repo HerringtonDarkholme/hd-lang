@@ -27,7 +27,7 @@ use hd_types::{Ty, TyList};
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
-use super::own::made::Place;
+use super::own::entries::Place;
 use super::own::reads::Reads;
 use super::own::scans::Scans;
 use super::starts::Starts;
