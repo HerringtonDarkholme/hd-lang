@@ -179,7 +179,7 @@ pub fn checked_bodies(
             write_cases(names, cases, &mut out)
         if unit.mods[k].facts.is_some():
             out.take_blob(replace(&mut noted[k], []))
-        out.bytes.extend(hosts[k].clone())
+        out.raw(&hosts[k])
         write_joint(names, &joints[k], &mut out)
         out.take_blob(replace(&mut summaries[k], []))
     out.bytes.append(&mut rows.bytes)
