@@ -333,14 +333,13 @@ pub fn source_dir(root: &Path) -> String {
 }
 
 fn walk(
-    listing: Listing,
     root: &Path,
     dir: &Path,
     now: std::time::SystemTime,
     out: &mut Vec<SourceEntry>,
 ) -> Result<(), String> {
     let real = hd_run::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    walk_below(listing, root, dir, now, out, &mut vec![real])
+    walk_below(root, dir, now, out, &mut vec![real])
 }
 
 /// Lists the sources below `dir`. `open` holds the real paths of the
@@ -348,7 +347,6 @@ fn walk(
 /// above one of them (`src/loop -> ..`) would be walked again forever, so
 /// it is skipped; any other linked directory is walked like a real one.
 fn walk_below(
-    listing: Listing,
     root: &Path,
     dir: &Path,
     now: std::time::SystemTime,
@@ -385,7 +383,7 @@ fn walk_below(
                 continue;
             }
             open.push(real);
-            walk_below(listing, root, &p, now, out, open)?;
+            walk_below(root, &p, now, out, open)?;
             open.pop();
         } else if kind == Kind::File && source {
             let rel = p
@@ -1184,11 +1182,11 @@ fn sources_listed(root: &Path, listing: Listing) -> Result<(DiskSources, String)
         let dirs = if whole { &["tasks", "tests"][..] } else { &[] };
         for dir in std::iter::once(src.as_str()).chain(dirs.iter().copied()) {
             if root.join(dir).is_dir() {
-                walk(listing, root, &root.join(dir), now, &mut files)?;
+                walk(root, &root.join(dir), now, &mut files)?;
             }
         }
     } else {
-        walk(listing, root, root, now, &mut files)?;
+        walk(root, root, now, &mut files)?;
     }
     let identity = hd_run::canonicalize(root).ok().map(|real| {
         let mut h = hd_base::StableHasher::new("disk-sources");
