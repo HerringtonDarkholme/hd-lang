@@ -35,8 +35,8 @@ use pkg.own.cx.OwnCx
 use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
-use pkg.own.run.{Owned, run as own_body}
-use pkg.program.memory.read_writes
+use pkg.own.run.{run as own_body}
+use pkg.program.memory.write_fields
 use pkg.program.calls.item_of
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.answer_sites
@@ -414,7 +414,7 @@ impl Stage:
                     out.str(why)
                 .Ok(member) =>
                     out.u8(MADE)
-                    match self.written(member, &mut out):
+                    match self.written(member, recursive, &mut out):
                         .Some(what) => return flagged(DECLINED, "a body with no wire form: $what")
                         .None => pass
         out.bytes
@@ -451,23 +451,21 @@ impl Stage:
         }
 
     # Writes one owned body: the body, what the passes tell of it, whether it
-    # lowered, what it lends, and its exclusive copy. Gives what has no wire
-    # form.
-    fn written(&self, made: &Output, out: &mut Writer) -> string?:
+    # lowered, and what its exclusive copy relies on, with the copy where that
+    # is not 0. Gives what has no wire form.
+    fn written(&self, made: &Output, recursive: bool, out: &mut Writer) -> string?:
         pool := &*self.build.pool
         paths := &*self.build.paths
         if !tell_body(&made.body, pool, paths, self.build.told, out):
             return .Some(unwritable(&made.body, pool, paths))
-        self.told(&made.owned, made.returns, out)
+        self.told(made, recursive, out)
         self.unlowered(&made.stopped, out)
-        out.u64(made.lends)
         match &made.exclusive:
             .Some((relies, copy)) =>
-                out.u8(1)
                 out.u64(relies)
                 if !tell_body(copy, pool, paths, self.build.told, out):
                     return .Some(unwritable(copy, pool, paths))
-            .None => out.u8(0)
+            .None => out.u64(0)
         .None
 
     # Why the body did not lower, or an empty text: then its row at fault,
@@ -793,29 +791,27 @@ impl Stage:
             return flagged(FAILED, why)
         flagged(DECLINED, unknown)
 
-    # The count of reference
-    # parameters, each its position and the fields reached, or 0 for any;
-    # the kept and the borrows bits and `returns`, or 0; and the copies of values that do
-    # not copy, each its row, its capture or `NONE`, whether it is a
-    # `Retain`, whether every instance copies one, and its type.
-    fn told(&self, owned: &Owned, returns: u32, out: &mut Writer) -> void:
-        out.len(owned.param_fields.len())
-        for (at, fields) in &owned.param_fields:
-            out.u32(at)
-            match fields:
-                .Some(fields) =>
-                    out.u8(1)
-                    out.len(fields.len())
-                    for f in fields:
-                        out.u32(*f)
-                .None => out.u8(0)
+    # What the passes tell of a body: what its callers read, then the copies
+    # of values that do not copy, each its row, its capture or `NONE`, whether
+    # it is a `Retain`, whether every instance copies one, and its type. The
+    # driver keeps the fields and the view as bytes (`pkg.program.memory`).
+    # The view, for the `own` stage's text, is the kept and the borrows bits
+    # and `returns`, or nothing of a body with no summary. The members of a
+    # recursive component reach what each other do, so none has its fields.
+    fn told(&self, made: &Output, recursive: bool, out: &mut Writer) -> void:
+        owned := &made.owned
+        if recursive:
+            out.len(0)
+        else:
+            write_fields(&owned.param_fields, out)
         match owned.kept:
             .Some((kept, borrows)) =>
-                out.u8(1)
+                out.len(20)
                 out.u64(kept)
                 out.u64(borrows)
-                out.u32(returns)
-            .None => out.u8(0)
+                out.u32(made.returns)
+            .None => out.len(0)
+        out.u64(made.lends)
         let mut tables = self.build.tables()
         rows := [for u in &owned.uncopied => tables.ty(&*self.build.pool, &*self.build.paths, u.ty)
             .unwrap_or(NONE)]
@@ -1136,6 +1132,8 @@ fn constant_in(talk: &Talk, init: u32) -> List[u8]:
     w.bytes
 
 tests:
+    use pkg.program.memory.read_writes
+
     it("copies a callee, whose body it asks for once"):
         talk := talk()
         let mut pool = talk.pool
@@ -1271,14 +1269,15 @@ tests:
                 _ := r.u64()
             assert(table.talk.reads(&mut r))
             # Its callee has no body, so the walk goes no further.
-            assert_equal((r.count(), r.u8()), (0, 1))
+            assert_equal(r.count(), 0)
             # It writes what its calls do: each an item, its arguments and a
             # transfer of no argument.
-            assert(!read_writes(&mut r).any())
-            assert_equal(r.count(), n)
+            assert_equal([for _ in 0..r.count() => (r.u32(), r.u32())._1], List::filled(n, 0u32))
+            let mut equation = reader(r.blob())
+            assert(!read_writes(&mut equation).any())
             for _ in 0..n:
-                let callee = (r.u32(), r.u32())
-                assert_equal((callee._1, r.count(), r.u32()), (0, 1, 0))
+                assert_equal((equation.count(), equation.u32()), (1, 0))
+            assert(equation.ok() && equation.at_end())
             assert(r.ok() && r.at_end())
             assert_equal(made.len(), n + 1)
         assert(!table.asked.is_empty())

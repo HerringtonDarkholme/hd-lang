@@ -8,11 +8,10 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use hd_tir::ir::NONE;
-use hd_tir::own::Writes;
 
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, ProgramTables, Run, lock};
-use super::walk::{Equation, Facts, Form, get_writes, put_writes};
+use super::walk::{Facts, Form};
 use super::{
     Component, Expanded, Inlined, Node, OwnWork, OwnedProbe, Store, Stored, deep, reading,
 };
@@ -118,7 +117,7 @@ impl Env<'_> {
                 for n in walking.named(r)? {
                     self.run.register(n);
                     let all = self.run.summaries.as_ref()?;
-                    all.recorded.set_memory(n, get_writes(r));
+                    all.recorded.set_memory(n, r.blob().into());
                 }
                 let mut components = Vec::new();
                 for _ in 0..r.count() {
@@ -159,7 +158,7 @@ impl Env<'_> {
                 Reached::Elsewhere => {
                     w.u8(ELSEWHERE);
                     if whole {
-                        put_writes(w, self.memory_of(n));
+                        self.write_memory(n, w);
                     }
                 }
                 Reached::Stored(mut stored) => {
@@ -167,30 +166,18 @@ impl Env<'_> {
                     walking.put(&std::mem::take(&mut stored.callees), w);
                     run.take_stored(p, n, *stored);
                 }
-                Reached::Made(form, Facts { callees, equation }) => {
+                Reached::Made(form, facts) => {
                     w.u8(MADE);
-                    walking.put(&callees, w);
+                    walking.put(&facts.callees, w);
                     walking.made.extend(form.map(|form| (n, form)));
                     if !whole {
-                        seen.extend(callees);
+                        seen.extend(facts.callees);
                         continue;
                     }
                     // Its order among them.
                     w.hash(run.stable_id(n));
-                    let none = Equation {
-                        direct: Writes::EXTERNAL,
-                        calls: Vec::new(),
-                    };
-                    let Equation { direct, calls } = equation.unwrap_or(none);
-                    put_writes(w, direct);
-                    w.len_of(&calls);
-                    for (callee, transfer) in calls {
-                        w.u32(walking.number(callee));
-                        w.len_of(&transfer);
-                        for word in transfer {
-                            w.u32(word);
-                        }
-                    }
+                    walking.put(&facts.calls, w);
+                    w.blob(&facts.equation);
                 }
             }
         }
@@ -230,11 +217,6 @@ impl Run<'_> {
     /// unchanged. `serial` when its round is of this node alone.
     fn reach(&self, env: &Env<'_>, n: Node, serial: bool) -> Reached {
         let p = env.p;
-        // What the walk reads of a body that could not be made.
-        let nothing = Facts {
-            callees: Vec::new(),
-            equation: None,
-        };
         if self.summaries.is_some() {
             if self.is_owned(p, n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
                 return Reached::Elsewhere;
@@ -243,7 +225,8 @@ impl Run<'_> {
             // (`Env::effects_digest`), so a body is made when it is found.
             return match self.inline_recorded(p, env, n, || env.inlined_instance(n)) {
                 Ok(Some((form, hash, facts))) => Reached::Made(Some((form, hash, None)), facts),
-                Ok(None) | Err(_) => Reached::Made(None, nothing),
+                // Nothing is known of a body that could not be made.
+                Ok(None) | Err(_) => Reached::Made(None, Facts::default()),
             };
         }
         let probed = lock(&p.probes).made.remove(&n);
