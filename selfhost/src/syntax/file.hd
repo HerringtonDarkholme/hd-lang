@@ -16,10 +16,14 @@ impl File:
     ## Lexes and parses `source`, UTF-8 text whose chains have at most
     ## `chain_limit` links.
     pub fn new(source: List[u8], chain_limit: u32) -> File:
-        text := string::from_utf8_lossy(source)
-        lexed := lex(text.to_utf8())
+        lexed := lex(source)
+        # The lexer checked it, but for one that it refused.
+        text := if lexed.text.is_empty():
+            string::from_utf8_lossy(lexed.source.clone())
+        else:
+            lexed.text
         diagnostics := encode(&lexed.diagnostics)
-        skim := file_skim(&lexed, text)
+        skim := file_skim(&lexed)
         File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skim }
 
     ## The file whose parse `bytes` holds: another instance of the front

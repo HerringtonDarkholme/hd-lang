@@ -748,7 +748,9 @@ pub struct ModuleTable {
     /// `ROOT.lib`, not the package root module. By package index and
     /// relative path, sorted, for [`Self::outside_source`].
     outside: Vec<(u16, String)>,
-    by_path: BTreeMap<String, ModuleId>,
+    by_path: HashMap<String, ModuleId>,
+    /// The modules of `by_path`, in path order.
+    ordered: Vec<ModuleId>,
 }
 
 /// The first path component of `file` that its module identity uses but
@@ -1001,9 +1003,9 @@ impl ModuleTable {
                 let key = folded_path(&path);
                 let earlier = folded_seen.get(&key).copied();
                 folded_seen.entry(key).or_insert(t.modules.len());
-                match t.by_path.entry(path.clone()) {
-                    std::collections::btree_map::Entry::Vacant(v) => {
-                        v.insert(id);
+                match t.by_path.get(&path).copied() {
+                    None => {
+                        t.by_path.insert(path.clone(), id);
                         if let Some(first) = earlier {
                             // `module.path.case-collision`.
                             t.problems.push((
@@ -1016,10 +1018,10 @@ impl ModuleTable {
                             ));
                         }
                     }
-                    std::collections::btree_map::Entry::Occupied(o) => {
+                    Some(first) => {
                         // `module.path.unique`; a file reported above, as
                         // beside its directory, is not reported twice.
-                        let first = o.get().idx();
+                        let first = first.idx();
                         let flagged = t
                             .problems
                             .iter()
@@ -1070,6 +1072,11 @@ impl ModuleTable {
             }
         }
         t.roots = roots;
+        let by_path = &t.by_path;
+        let held = t.modules.iter().filter(|m| by_path[&m.path] == m.id);
+        let mut ordered: Vec<&Module> = held.collect();
+        ordered.sort_stable_by(|a, b| a.path.cmp(&b.path));
+        t.ordered = ordered.iter().map(|m| m.id).collect();
         for (i, (path, (package, mods))) in units.into_iter().enumerate() {
             let id = UnitId::from_raw(u32::try_from(i).expect("units"));
             for &m in &mods {
@@ -1130,14 +1137,16 @@ impl ModuleTable {
         self.module(path).map(|m| self.modules[m.idx()].published)
     }
 
-    /// The module paths below `path`, in path order: a range of the path
-    /// index, O(log modules + the modules below).
+    /// The module paths below `path`, in path order: a run of the modules in
+    /// that order, O(log modules + the modules below).
     pub fn modules_below<'a>(&'a self, path: &str) -> impl Iterator<Item = &'a str> + 'a {
-        // `/` follows `.` in byte order, so the range holds `path.` and
-        // every longer path that starts with it.
-        let lo = format!("{path}.");
-        let hi = format!("{path}/");
-        self.by_path.range(lo..hi).map(|(p, _)| p.as_str())
+        let below = format!("{path}.");
+        let of = |m: &ModuleId| self.modules[m.idx()].path.as_str();
+        let first = self.ordered.partition_point(|m| of(m) < below.as_str());
+        self.ordered[first..]
+            .iter()
+            .map(of)
+            .take_while(move |p| p.starts_with(&below))
     }
 
     /// What the use roots of module `m` name.

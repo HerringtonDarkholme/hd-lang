@@ -11,7 +11,6 @@ description = "The lexer, layout, parser, green tree and skims (hd compiler inte
 [dependencies]
 hd_base = { workspace = true }
 hd_diag = { workspace = true }
-hd_intern = { workspace = true }
 unicode-ident = "1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -84,7 +84,7 @@ fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
         lexed := lex(text.to_utf8())
         if !lexed.diagnostics.is_empty():
             return .Err("$path: ${lexed.diagnostics[0].message}")
-        skim := file_skim(&lexed, text)
+        skim := file_skim(&lexed)
         if path == ENTRY:
             entry = skim
             continue

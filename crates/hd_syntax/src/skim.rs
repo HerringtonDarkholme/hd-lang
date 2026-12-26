@@ -90,14 +90,15 @@ pub struct FileSkim {
     /// only the test role's closure.
     pub test_uses: Vec<String>,
     pub has_tests_block: bool,
-    /// Whether the text holds both `@` and `host`, so it may declare a
-    /// host trait, which `check_host_declarations` then parses it for.
+    /// Whether a decorator starts with the name `host`, so the file may
+    /// declare a host trait, which `check_host_declarations` then parses it
+    /// for.
     pub host_marker: bool,
-    /// Whether the text names `derive` or `Structure`, so it may opt in to
+    /// Whether the code names `derive` or `Structure`, so it may opt in to
     /// a derivation template (`Run::template_sources`).
     pub derives: bool,
-    /// Whether the text holds a fence (`` ``` ``), so it may hold a doc
-    /// test.
+    /// Whether the documentation holds a fence (`` ``` ``), so it may hold
+    /// a doc test.
     pub fences: bool,
     /// A documentation include may hold tests even without a source fence.
     pub doc_includes: bool,
@@ -112,7 +113,7 @@ pub struct FileSkim {
     /// `pub` (`module.entry.private-main.lint`).
     pub private_main: Option<(u32, u32)>,
     /// The offset of each newline, in a text that may register a test case
-    /// (it holds `it(` or `it_`): what places a case on its line without
+    /// (its code names `it` or an `it_` function): what places a case on its line without
     /// the text (test planning). `None` in any other text.
     pub newlines: Option<Vec<u32>>,
     /// An entry module's [`EntryFacts`], set once a run parses it.

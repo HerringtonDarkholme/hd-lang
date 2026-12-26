@@ -15,18 +15,7 @@ use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
 use pkg.syntax.green.{Events, GreenTree, START, build}
-use pkg.syntax.lexer.{
-    CONTINUES_STRING,
-    DOC,
-    Diagnostic,
-    Edit,
-    Fix,
-    Lexed,
-    NONE,
-    TokenBuf,
-    copied,
-    lex,
-}
+use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
 use pkg.syntax.layout.{
     DEDENT,
     EOF,
@@ -395,7 +384,7 @@ pub fn parse_lexed(lexed: Lexed) -> Parse:
 ## [`parse_lexed`], where an expression chains at most `chain_limit` links.
 pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
     lexed_diagnostics := lexed.diagnostics
-    let mut parser = Parser::new(lexed.tokens, lexed.source, &lexed_diagnostics)
+    let mut parser = Parser::new(lexed.tokens, lexed.source, lexed.text, &lexed_diagnostics)
     parser.chain_limit = chain_limit
     parser.source_file()
     let mut diagnostics = lexed_diagnostics.clone()
@@ -983,7 +972,7 @@ pub struct Parser:
     header_close_indent: string = ""
 
 impl Parser:
-    fn new(toks: TokenBuf, src: List[u8], lexed: &List[Diagnostic]) -> Parser:
+    fn new(toks: TokenBuf, src: List[u8], text: string, lexed: &List[Diagnostic]) -> Parser:
         let mut spans: List[(u32, u32)] = []
         for d in lexed:
             spans.push((d.lo, d.hi))
@@ -997,9 +986,6 @@ impl Parser:
                 greatest = reach_hi
             reach.push(greatest)
         unclosed := unclosed_scopes(&toks, lexed)
-        text := match string::from_utf8(copied(&src)):
-            .Ok(text) => text
-            .Err(_) => ""
         comments := toks.com_kind.len()
         tokens := toks.len()
         let mut events = Events {}

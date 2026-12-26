@@ -18,11 +18,10 @@ pub fn names() -> List[string]:
 ## The text of each view of [`names`] for one file's bytes, or `.None` for
 ## a view the port cannot render yet. The file is lexed once.
 pub fn render_all(source: List[u8]) -> List[string?]:
-    text := string::from_utf8_lossy(source.clone())
     lexed := lex(source)
     token_view := tokens(&lexed)
     lexed_view := columns(&lexed)
-    skim_view := hex(&file_skim(&lexed, text))
+    skim_view := hex(&file_skim(&lexed))
     [.Some(token_view), .Some(lexed_view), .Some(skim_view)]
 
 fn hex(bytes: &List[u8]) -> string:

@@ -19,8 +19,7 @@ pub fn main() -> void $ Compiler:
 fn run(compiler: *mut dyn Compiler) -> void:
     let mut source = List::filled(compiler.source_len(), u8(0))
     compiler.source(&mut source)
-    text := string::from_utf8_lossy(source.clone())
     lexed := lex(source)
     diagnostics := encode(&lexed.diagnostics)
-    skim := file_skim(&lexed, text)
+    skim := file_skim(&lexed)
     give(compiler, &parse_within(lexed, MAX_CHAIN_LINKS), &diagnostics, &skim)

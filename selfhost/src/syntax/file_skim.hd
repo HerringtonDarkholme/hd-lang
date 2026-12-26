@@ -4,20 +4,20 @@
 ## something to read in it. Go's `go list` and Cargo's dep-info likewise keep
 ## a file's imports beside its hash, so a warm run opens no source.
 ##
-## Cost: one walk over the tokens, the lines and the comments, one search of
-## the text per word it looks for, a binary search per `use` line and per
-## `##` line, and each documentation block hashed once.
+## Cost: one walk over the tokens for the words it looks for, one over the
+## lines and the comments, a binary search per `use` line and per `##` line,
+## and each documentation block hashed once.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
 use pkg.syntax.docs.{attached_to, include_path, line_text}
 use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
-use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
-use pkg.syntax.token.{BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
+use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed, word_is}
+use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
-## The skim of the file `text`, whose tokens are `lexed`, in the form that
-## `FileSkim::read` takes. The spans of an entry module's `main`, which a
-## parse gives, are not in it.
-pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
+## The skim of a file, in the form that `FileSkim::read` takes. The spans of
+## an entry module's `main`, which a parse gives, are not in it.
+pub fn file_skim(lexed: &Lexed) -> List[u8]:
+    text := lexed.text
     skeleton := skim_lexed(lexed)
     tokens := &lexed.tokens
     let mut out: List[u8] = List::with_capacity(256 + 8 * skeleton.code_lines.len())
@@ -41,23 +41,63 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     for line in &skeleton.test_uses:
         put_text(&mut out, written_path(text, *line))
     flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
-    # The file may declare a host trait, which the driver then parses it for.
-    flag(&mut out, text.contains("@") && text.contains("host"))
-    # It may opt in to a derivation template.
-    flag(&mut out, text.contains("derive") || text.contains("Structure"))
-    fences := bit(text.contains("```"))
-    out.push(fences | (bit(docs.includes) << 1) | (bit(only_uses(tokens, &skeleton.uses)) << 2))
+    names := names_of(lexed)
+    flag(&mut out, names.host)
+    flag(&mut out, names.derives)
+    out.push(
+        bit(docs.fences)
+        | (bit(docs.includes) << 1)
+        | (bit(only_uses(tokens, &skeleton.uses)) << 2),
+    )
     let (public, private) = mains(&skeleton, lexed)
     span(&mut out, public)
     span(&mut out, private)
     # The newlines place a test case on its line without the text.
-    cases := text.contains("it(") || text.contains("it_")
-    flag(&mut out, cases)
-    if cases:
+    flag(&mut out, names.cases)
+    if names.cases:
         newlines(&mut out, lexed)
     # The spans of an entry module.
     out.push(0)
     out
+
+# Which names a file's code holds, each of which a later pass reads the file
+# for. A comment or a string that holds one names nothing.
+@derive(Eq, Debug)
+struct Names:
+    # `@host`: the file may declare a host trait, for which the driver parses
+    # it.
+    host: bool = false
+    # `derive` or `Structure`: it may opt in to a derivation template.
+    derives: bool = false
+    # `it` or an `it_` name: it may register a test case.
+    cases: bool = false
+
+let HOST: List[u8] = [0x68, 0x6F, 0x73, 0x74]
+let RAW_HOST: List[u8] = [0x60, 0x68, 0x6F, 0x73, 0x74, 0x60]
+let DERIVE: List[u8] = [0x64, 0x65, 0x72, 0x69, 0x76, 0x65]
+let STRUCTURE: List[u8] = [0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x75, 0x72, 0x65]
+
+# cost: one walk over the tokens, which reads the first bytes of each name.
+fn names_of(lexed: &Lexed) -> Names:
+    source := &lexed.source
+    tokens := &lexed.tokens
+    let mut found = Names {}
+    for token in 0..tokens.len():
+        kind := tokens.kind[token]
+        if kind != IDENT && kind != RAW_IDENT:
+            continue
+        let (lo, hi) = (tokens.start[token], tokens.end[token])
+        first := source[usize(lo)]
+        if token > 0 && tokens.kind[token - 1] == AT:
+            word := if kind == IDENT: &HOST else: &RAW_HOST
+            found.host = found.host || word_is(source, lo, hi, word)
+        if first == DERIVE[0]:
+            found.derives = found.derives || word_is(source, lo, hi, &DERIVE)
+        else if first == STRUCTURE[0]:
+            found.derives = found.derives || word_is(source, lo, hi, &STRUCTURE)
+        else if first == 0x69 && hi - lo >= 2 && source[usize(lo) + 1] == 0x74:
+            found.cases = found.cases || hi - lo == 2 || source[usize(lo) + 2] == 0x5F
+    found
 
 fn hash(out: &mut List[u8], value: Hash128) -> void:
     for half in [value.lo, value.hi]:
@@ -213,13 +253,10 @@ let MAIN: List[u8] = [0x6D, 0x61, 0x69, 0x6E]
 
 fn is_main(lexed: &Lexed, token: usize) -> bool:
     tokens := &lexed.tokens
-    lo := usize(tokens.start[token])
-    if tokens.kind[token] != IDENT || usize(tokens.end[token]) != lo + MAIN.len():
-        return false
-    for k in 0..MAIN.len():
-        if lexed.source[lo + k] != MAIN[k]:
-            return false
-    true
+    (
+        tokens.kind[token] == IDENT
+        && word_is(&lexed.source, tokens.start[token], tokens.end[token], &MAIN)
+    )
 
 # What the documentation of a file says.
 struct Docs:
@@ -228,6 +265,8 @@ struct Docs:
     hash: Hash128
     # Whether a line includes a file.
     includes: bool
+    # Whether a line holds a fence, so it may hold a doc test.
+    fences: bool
     # The bytes hashed: the counted test's work.
     hashed: usize
 
@@ -239,12 +278,14 @@ fn documentation(lexed: &Lexed, text: string) -> Docs:
     let mut bytes: List[u8] = []
     put_text(&mut bytes, "own-docs-v2")
     let includes = false
+    let fences = false
     let last = NONE
     for comment in 0..tokens.com_kind.len():
         kind := tokens.com_kind[comment]
         if kind == PLAIN:
             continue
         includes = includes || included(lexed, text, comment).is_some()
+        fences = fences || line_text(text, tokens, comment).contains("```")
         if kind != DOC:
             continue
         token := u32(token_from(tokens, usize(tokens.com_end[comment])))
@@ -265,7 +306,7 @@ fn documentation(lexed: &Lexed, text: string) -> Docs:
             bytes.truncate(at)
         else:
             patch(&mut bytes, at + 4, u32(size))
-    Docs { hash: xxh3_128(&bytes), includes, hashed: bytes.len() }
+    Docs { hash: xxh3_128(&bytes), includes, fences, hashed: bytes.len() }
 
 ## The path that `comment` includes (`cli.doc.include`), when it is a
 ## documentation comment and its line's only text.
@@ -307,6 +348,27 @@ tests:
     fn paths(text: string) -> List[string?]:
         lexed := lex(text.to_utf8())
         [for k in 0..lexed.tokens.com_kind.len() => included(&lexed, text, k)]
+
+    it("tells the names that a later pass reads a file for"):
+        found := fn(text: string) -> Names: names_of(&lex(text.to_utf8()))
+        for text in ["@host\npub trait A: pass\n", "@`host`\npub trait A: pass\n"]:
+            assert_equal(found(text), Names { host: true }, reason=text)
+        for text in ["@derive(Eq)\nstruct A: pass\n", "use std.derive.Structure as S\n"]:
+            assert_equal(found(text), Names { derives: true }, reason=text)
+        for text in ["tests:\n    it(\"a\"): pass\n", "tests:\n    it_each([1])\n"]:
+            assert_equal(found(text), Names { cases: true }, reason=text)
+        # In a comment and a string, as a part of a name, and beside no `@`.
+        for text in [
+            "# @host derive it(\n",
+            "x := \"@host derive it(\"\n",
+            "@hosts\nfn emit(host: i32) -> void: items(host)\n",
+        ]:
+            assert_equal(found(text), Names {}, reason=text)
+
+    it("tells whether documentation holds a fence"):
+        fences := fn(text: string) -> bool: documentation(&lex(text.to_utf8()), text).fences
+        assert(fences("## ```hd\nfn f() -> i32: 1\n"))
+        assert(!fences("# ```\nx := \"```\"\n"))
 
     it("finds the lines that include a file"):
         text := "## @include(\"a.md\")\n\nfn f() -> void:\n    ##@include(\"b.md\")\r\n    x()\n"
