@@ -41,6 +41,8 @@ use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
 use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
+use pkg.mono.scanning.Scanning
+use pkg.mono.scans.read_scans
 use pkg.mono.trace.Trace
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.mono.value.Defaults
@@ -64,8 +66,8 @@ use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, writer}
 
-# What the build says once, and std's items that its collection names.
-struct Start:
+## What the build says once, and std's items that its collection names.
+pub struct Start:
     std: StdItems
     # The prelude's names, by what they name.
     prelude: Map[u32, string]
@@ -95,9 +97,11 @@ pub struct Asked:
     start: *Start
     pipeline: *Pipeline
     folds: *dyn FactFolds
+    # Scans the bodies that this collection has written.
+    scanning: (*Scanning)?
     nodes: *mut Map[Item, Found]
     depths: *mut Depths
-    # What the scans of an instance's sub-bodies ask for.
+    # What the scans of an instance's sub-bodies ask for (`pkg.mono.scans`).
     traces: *mut Map[(u32, u32, u32), *Trace]
     # The body of an instance whose scans are here in place of it.
     absent: *Body
@@ -205,7 +209,12 @@ fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
-pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked?:
+pub fn asked(
+    build: &Build,
+    pipeline: *Pipeline,
+    folds: *dyn FactFolds,
+    scanning: (*Scanning)?,
+) -> Asked?:
     let (mut r, _) = build.ask("c_start", &build.tables(), &[])
     let .Some(tables) = build.read(&mut r) else:
         build.decline("what a collection starts from")
@@ -215,26 +224,48 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
     if !r.ok():
         build.decline("what a collection starts from")
         return .None
-    .Some(
-        Asked {
-            build: build.clone(),
-            start: box(start),
-            pipeline,
-            folds,
-            nodes: box({}),
-            depths: box(depths()),
-            traces: box({}),
-            absent: box(unsent()),
-            checked: box({}),
-            shapes: box({}),
-            closed: box({}),
-            reprs: box({}),
-            relies: box({}),
-            exclusives: box({}),
-            promoted: box({}),
-            rows: box({}),
-        },
-    )
+    .Some(over(build, pipeline, folds, box(start), scanning))
+
+## What a scan that asks alone reads of the build's start: std's items, which
+## no program changes.
+pub fn std_start(paths: &mut Paths) -> Start:
+    Start {
+        std: std_items(paths),
+        prelude: {},
+        checked: false,
+        report: false,
+        root: "",
+        printed: Printed {},
+        hosts: Set::new(),
+    }
+
+## The program as `build`'s driver answers for it, with no answer yet.
+pub fn over(
+    build: &Build,
+    pipeline: *Pipeline,
+    folds: *dyn FactFolds,
+    start: *Start,
+    scanning: (*Scanning)?,
+) -> Asked:
+    Asked {
+        build: build.clone(),
+        start,
+        pipeline,
+        folds,
+        scanning,
+        nodes: box({}),
+        depths: box(depths()),
+        traces: box({}),
+        absent: box(unsent()),
+        checked: box({}),
+        shapes: box({}),
+        closed: box({}),
+        reprs: box({}),
+        relies: box({}),
+        exclusives: box({}),
+        promoted: box({}),
+        rows: box({}),
+    }
 
 impl Asked:
     fn question(&self) -> Question:
@@ -287,21 +318,37 @@ impl Asked:
                 self.failed("a body")
                 .None
 
-    # Reads what a scan asked for (`Given::give_trace` in the driver).
-    fn read_trace(&self, r: &mut Reader, t: &Tables, called: &mut Called) -> Trace:
-        let mut out = Trace { closed: r.u32(), derived: r.u8() != 0 }
-        # The driver compared the bodies it read.
-        _ := column(r)
-        for row in column(r):
-            def := t.def(row).unwrap_or(NONE)
-            out.defs.push(def)
-            if self.build.held(def).is_none():
-                called.defs.push(def)
-        out.types = [for row in column(r) => t.ty(row).unwrap_or(NONE)]
-        out.lists = [for row in column(r) => t.list(row).unwrap_or(EMPTY_LIST)]
-        out.words = column(r)
-        out.nodes = column(r)
-        out
+    # Keeps what the scans of `at`'s body ask for, and adds the declarations
+    # that they name to `called` and the defaults whose bodies playing them
+    # reads to `defaults`.
+    fn keep_traces(
+        &self,
+        r: &mut Reader,
+        at: Item,
+        called: &mut Called,
+        defaults: &mut List[Item],
+    ) -> void:
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let .Some((scans, types)) = read_scans(r, &mut *pool, &mut *paths) else:
+            self.failed("what a scan asked for")
+            return
+        let mut traces = self.traces
+        for (sub, trace) in scans:
+            for def in &trace.defs:
+                if self.build.held(*def).is_none():
+                    called.defs.push(*def)
+            defaults.extend([for def in &trace.defaults => (*def, EMPTY_LIST)])
+            traces[(at._0, at._1, sub)] = box(trace)
+        for t in types:
+            self.named_in(t, called)
+
+    # Adds the declaration of `t` that a layout or a selection reads.
+    fn named_in(&self, t: u32, called: &mut Called) -> void:
+        match self.build.pool.get(t):
+            .Adt(.Declared(def), _) => called.defs.push(def)
+            .TraitValue(def, _, _) => called.defs.push(def)
+            _ => pass
 
     # Whether an answer took `at`'s body, or in place of one that is only
     # `scanned`, what its scans ask for.
@@ -352,6 +399,9 @@ impl Asked:
         let mut r = q.ask("c_nodes")
         let mut nodes = self.nodes
         let mut called = Called {}
+        # The defaults of omitted arguments, which are read where they are
+        # omitted.
+        let mut own: List[Item] = []
         if scanned:
             let .Some(tables) = self.build.read(&mut r) else:
                 self.failed("what a scan starts with")
@@ -361,14 +411,11 @@ impl Asked:
             for def in &items:
                 if r.u8() != 0:
                     closed[*def] = types(&mut r, &tables)
-            let mut traces = self.traces
             for _ in 0..r.count():
-                let (def, args) = wanted[usize(r.u32())]
-                nodes[(def, args)] = .Traced(r.u32())
-                called.defs.push(def)
-                for _ in 0..r.count():
-                    sub := r.u32()
-                    traces[(def, args, sub)] = box(self.read_trace(&mut r, &tables, &mut called))
+                at := wanted[usize(r.u32())]
+                nodes[at] = .Traced(r.u32())
+                called.defs.push(at._0)
+                self.keep_traces(&mut r, at, &mut called, &mut own)
         let mut checked = self.checked
         # Those that came with their scans have no body in the answer.
         wanted.retain(fn(at): !self.took(at, scanned))
@@ -393,16 +440,11 @@ impl Asked:
             self.failed("the bodies of instances")
         # What a layout or a selection reads of the types they brought.
         for k in before..self.build.told.len():
-            match self.build.pool.get(self.build.told.types()[k]):
-                .Adt(.Declared(def), _) => called.defs.push(def)
-                .TraitValue(def, _, _) => called.defs.push(def)
-                _ => pass
+            self.named_in(self.build.told.types()[k], &mut called)
         self.meet(called)
         if scanned:
             # An instance no pass changed is its item's own body. An
             # intrinsic's is a placeholder, which nothing reads.
-            # The default of an omitted argument is read where it is omitted.
-            let mut own: List[Item] = []
             for at in &wanted:
                 match nodes.get(at):
                     .Some(.Body(held)) => omitted(held.body, &mut own)
@@ -432,8 +474,6 @@ impl Asked:
                         .Some(held) => all.push(held)
                         .None => pass
                 .Ok(.Some(all))
-            # One whose scans the driver kept.
-            3 => .Ok(.Some([Held { body: self.absent, held: r.u32() }]))
             _ => .Err(.Driver(r.u32()))
         if !r.ok():
             self.failed("a generated body")
@@ -770,16 +810,12 @@ impl ProgramEnv for Asked:
         match self.shapes.get(&def):
             .Some(known) => return *known
             .None => pass
-        let mut q = self.question()
-        q.def(def)
-        let mut r = q.ask("c_shape")
         let mut called = Called {}
-        let found: (*Body)? = if r.u8() != 0:
-            self.held(&mut r, &mut called).map(fn(h): h.body)
-        else:
-            .None
-        if !r.ok():
-            self.failed("a checked body")
+        let found: (*Body)? = match self.build.body(def):
+            .Some(checked) =>
+                self.callees(&checked.body, &mut called)
+                .Some(box(checked.body.clone()))
+            .None => .None
         let mut shapes = self.shapes
         shapes[def] = found
         self.meet(called)
@@ -1007,7 +1043,12 @@ impl Asked:
     fn owned(&self, mut b: Body, args: u32, reader: Reads) -> Outcome[Held]:
         if root_places(&mut b).is_err():
             return bug("a generated body's places")
-        self.folds.written(b, args, reader)
+        scanning := self.scanning
+        self.folds.written(b, args, reader, fn(b: *Body) -> List[u8]:
+            match scanning:
+                .Some(own) => own.of(b, args, [], true)
+                .None => []
+        )
 
 impl Asked:
     ## What the merge of the units of `out` reads beside them.

@@ -14,7 +14,6 @@ use pkg.mono.links.Link
 use pkg.mono.rows.slot_methods
 use pkg.mono.stable.ZERO
 use pkg.mono.subst.subst
-use pkg.mono.trace.Trace
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, Callee, KIND_FN, L_PARAM, READ_MOVE, is_const}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{
@@ -197,10 +196,7 @@ pub struct Collected:
     ## The called default bodies a host handle's table may link, by method
     ## and the handle's trait value.
     pub host_defaults: Map[(u32, u32), CallTarget] = {}
-    ## What the scans of this build asked for, by instance, for those whose
-    ## requests a later build can make again.
-    pub traces: List[(u32, Trace)] = []
-    ## What the link asks of the instances whose scans were not made again.
+    ## What the link asks of the instances whose traces were played.
     pub played: Map[u32, *Link] = {}
     ## The types' digests that collection made.
     pub canons: Canons = canons()
@@ -243,7 +239,8 @@ pub struct Collected:
 impl Collected:
     # What an instance's compiler-written body is keyed by: `build_id`'s,
     # which has no type argument, is at `void`.
-    fn written_at(pool: &Pool, item: u32, args: u32) -> (u32, u32):
+    ## What names the body that the compiler writes for `(item, args)`.
+    pub fn written_at(pool: &Pool, item: u32, args: u32) -> (u32, u32):
         (item, if pool.list_len(args) > 0: pool.list_at(args, 0) else: VOID)
 
     ## The compiler-written body of an instance that has none of its own.

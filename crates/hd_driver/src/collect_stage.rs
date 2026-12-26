@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
 use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
@@ -29,7 +29,6 @@ use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::made::Place;
 use super::own::reads::Reads;
-use super::own::scans::Scans;
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -212,12 +211,7 @@ impl Env<'_> {
         let status = r.u8();
         if status == DONE {
             let stores = hd_mono::told::Stores { pool, paths, syms };
-            let hd_mono::told::Given {
-                program,
-                made,
-                traces,
-            } = hd_mono::told::read_collected(r, stores, told, &given.held)?;
-            self.run.keep_scans(self.p, &program.table, traces);
+            let (program, made) = hd_mono::told::read_collected(r, stores, told, &given.held)?;
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
@@ -341,9 +335,10 @@ impl Env<'_> {
                 let items = defs(r, t)?;
                 self.own_together(left.get(..near)?);
                 if scanned {
-                    let kept = self.kept_scans(&left);
-                    self.give_begun(&left, &items, &kept, given, w)?;
-                    left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
+                    let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
+                    self.give_begun(&left, &items, &scans, given, w)?;
+                    let mut scans = scans.iter();
+                    left.retain(|_| scans.next().is_none_or(Option::is_none));
                 }
                 self.give_nodes(&left, given, w)
             }
@@ -352,13 +347,6 @@ impl Env<'_> {
                 w.u8(1);
                 w.u32(1);
                 self.give_body(Some(&body), &body, given, w)
-            }
-            "c_shape" => {
-                let body = self.shape_body(t.def(r.u32())?);
-                match opt(body, w) {
-                    Some(body) => self.give_body(None, body, given, w),
-                    None => Some(()),
-                }
             }
             "c_closed" => {
                 let types = self.closed_types(t.def(r.u32())?);
@@ -420,8 +408,8 @@ impl Env<'_> {
             }
             "c_store" => {
                 let place = given.places.get(r.u32() as usize)?;
-                let (reads, wire) = (Reads::of(r.blob()), r.blob());
-                let body = self.store_written(place, reads, wire)?;
+                let (reads, wire, scans) = (Reads::of(r.blob()), r.blob(), r.blob());
+                let body = self.store_written(place, reads, wire, scans)?;
                 w.u32(given.hold(Arc::new(body)));
                 Some(())
             }
@@ -458,7 +446,7 @@ impl Env<'_> {
     /// The number of the owned form that an earlier build kept of a body the
     /// stage wrote, after 1 where `reader` (`pkg.mono.env.Reads`) needs no
     /// more: a call's body (0) is for the link, and so is that of an instance
-    /// (1) whose scan by an earlier build stands. After 2, its form follows.
+    /// (1) that came with its scans. After 2, its form follows.
     /// After 0, the number is of the place to keep one at.
     fn give_written(
         &self,
@@ -477,8 +465,7 @@ impl Env<'_> {
                 return Some(());
             }
         };
-        let scanned = || !self.kept_scans(&[self.node(node.0, node.1)]).is_empty();
-        let known = reader == 0 || reader == 1 && scanned();
+        let known = reader == 0 || reader == 1 && self.scans(node).is_some();
         w.u8(if known { 1 } else { 2 });
         w.u32(given.hold(Arc::clone(&body)));
         if known {
@@ -527,74 +514,45 @@ impl Env<'_> {
         self.run.owned_bottom_up(self.p, &roots);
     }
 
-    /// The scans an earlier build kept of each of the owned `nodes`, while
-    /// what they read is as it was. A build that rechecks what it reuses
-    /// scans each again.
-    fn kept_scans(&self, nodes: &[Node]) -> HashMap<Node, Arc<Scans>> {
-        let mut out = HashMap::default();
-        if self.run.verifies_cache_hits() {
-            return out;
-        }
-        for &(def, args) in nodes {
-            let n = self.node(def, args);
-            let scans = lock(&self.p.scans).get(&n).cloned();
-            out.extend(scans.filter(|s| s.kept.is_some()).map(|s| (n, s)));
-        }
-        let kept = || out.values().filter_map(|s| s.kept.as_ref());
-        let mut reads: Vec<Node> = kept()
-            .flat_map(|kept| kept.reads.iter().map(|&(def, _)| (def, TyList::EMPTY)))
-            .collect();
-        reads.sort_stable_by_key(|n| n.0.raw());
-        reads.dedup();
-        self.own_together(&reads);
-        out.retain(|_, s| (s.kept.as_ref()).is_some_and(|kept| self.run.unread(self.p, kept)));
-        out
+    /// What the scans of an owned instance's body ask for, where the job that
+    /// made it found that.
+    fn scans(&self, (def, args): (DefId, TyList)) -> Option<Arc<[u8]>> {
+        lock(&self.p.scans).get(&self.node(def, args)).cloned()
     }
 
-    /// What the scans of `nodes` start with: the parameter whose loan each
-    /// one's result carries, 255 for none, and the types that the source
-    /// body of each of `items` writes; then for those whose scans are
-    /// `kept`, their place in `nodes`, their body's number, and what each
-    /// scan asked for.
+    /// What the scans of `nodes` start with: the types that the source body
+    /// of each of `items` writes; then for those that have their `scans`,
+    /// their place in `nodes`, their body's number, and what the scans ask
+    /// for.
     fn give_begun(
         &self,
         nodes: &[Node],
         items: &[DefId],
-        kept: &HashMap<Node, Arc<Scans>>,
+        scans: &[Option<Arc<[u8]>>],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
         // An item all of whose instances here came with their scans needs no
         // types; the stage asks alone for one it wants after all.
-        let (mut scanned, mut spared) = (hd_base::HashSet::default(), hd_base::HashSet::default());
-        let mut whole = Vec::new();
-        for (k, &(def, args)) in nodes.iter().enumerate() {
-            match kept
-                .get(&self.node(def, args))
-                .and_then(|s| s.kept.as_ref())
-            {
-                Some(scans) => {
-                    spared.insert(def);
-                    whole.push((k, scans));
-                }
-                None => {
-                    scanned.insert(def);
-                }
-            }
+        let (mut scanned, mut spared) = (HashSet::default(), HashSet::default());
+        for (&(def, _), scans) in nodes.iter().zip(scans) {
+            match scans {
+                Some(_) => spared.insert(def),
+                None => scanned.insert(def),
+            };
         }
         self.rows(w, |rows| {
             for &def in items {
-                if opt(
-                    (scanned.contains(&def) || !spared.contains(&def)).then_some(()),
-                    &mut rows.words,
-                )
-                .is_some()
-                {
+                let wanted = scanned.contains(&def) || !spared.contains(&def);
+                if opt(wanted.then_some(()), &mut rows.words).is_some() {
                     rows.types(&self.closed_types(def))?;
                 }
             }
-            rows.count(whole.len());
-            for (k, scans) in whole {
+            rows.count(scans.iter().flatten().count());
+            for (k, scans) in scans.iter().enumerate() {
+                let Some(scans) = scans else {
+                    continue;
+                };
                 let (def, args) = nodes[k];
                 // An item's own body is named by the item.
                 let body = match args {
@@ -603,11 +561,7 @@ impl Env<'_> {
                 };
                 rows.count(k);
                 rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
-                rows.count(scans.subs.len());
-                for (&sub, trace) in &scans.subs {
-                    rows.words.u32(sub);
-                    trace.write(&mut rows.tables, &mut rows.words)?;
-                }
+                rows.words.bytes.extend_from_slice(scans);
             }
             Some(())
         })

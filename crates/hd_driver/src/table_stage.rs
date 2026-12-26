@@ -10,8 +10,8 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
-use hd_types::wire::Told;
 use hd_types::Ty;
+use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::Given;

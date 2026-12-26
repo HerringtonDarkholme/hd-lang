@@ -5,8 +5,8 @@
 //! each owned form as it keeps an instance's (#3384); a release build's hold
 //! what its callees' summaries say, and are kept nowhere.
 //!
-//! An entry holds what the passes read, as an item's does
-//! ([`Run::store_owned`]).
+//! An entry holds what the passes read and what the scans of the body ask
+//! for, as an item's does ([`Run::store_owned`]).
 //!
 //! Cost: linear in the bodies, with one store probe for each.
 
@@ -26,9 +26,9 @@ pub(crate) struct Place {
     key: Hash128,
     /// The paths that the body names.
     names: Vec<Hash128>,
-    /// The form an earlier build kept, where this one makes each form again
-    /// to compare the two.
-    kept: Option<CacheSection>,
+    /// The form that an earlier build kept and its scans, where this one makes
+    /// each form again to compare the two.
+    kept: Option<[CacheSection; 2]>,
 }
 
 impl Env<'_> {
@@ -40,19 +40,21 @@ impl Env<'_> {
         let key = run.written_key(self, node, wire)?;
         let sections = run.fetch(EntryKind::Owned, key);
         let kept = sections.and_then(|sections| {
-            let [owned, reads] = <[_; 2]>::try_from(sections).ok()?;
+            let [owned, reads, scans] = <[_; 3]>::try_from(sections).ok()?;
             let unchanged = self.unchanged_reads(&reads);
             let (body, _) = Body::read(&owned, run.tables(), &[]).filter(|_| unchanged)?;
-            run.keep_written_scans(p, node, key, [&owned, &reads], &body);
-            Some((body, owned))
+            Some((body, [owned, scans]))
         });
         run.count_lookup(EntryKind::Owned, kept.is_some());
         if let Some((body, _)) = &kept {
             run.verify_taken(p, body);
         }
         let kept = match kept {
-            Some((body, _)) if !run.verifies_cache_hits() => return Some(Ok(body)),
-            kept => kept.map(|(_, owned)| owned),
+            Some((body, [_, scans])) if !run.verifies_cache_hits() => {
+                p.keep_scans(node, &scans);
+                return Some(Ok(body));
+            }
+            kept => kept.map(|(_, kept)| kept),
         };
         Some(Err(Place {
             node,
@@ -63,15 +65,23 @@ impl Env<'_> {
     }
 
     /// Keeps `wire`, the owned form of the body that `at` is the place of,
-    /// with the bodies its passes read and the declarations that they, the
-    /// body and the form name; gives it as it reads.
-    pub(crate) fn store_written(&self, at: &Place, reads: Reads, wire: &[u8]) -> Option<Body> {
+    /// and `scans`, what the scans of it ask for, with the bodies its passes
+    /// read and the declarations that they, the body and the form name; gives
+    /// it as it reads.
+    pub(crate) fn store_written(
+        &self,
+        at: &Place,
+        reads: Reads,
+        wire: &[u8],
+        scans: &[u8],
+    ) -> Option<Body> {
         let (run, p) = (self.run, self.p);
+        p.keep_scans(at.node, scans);
         let (body, _) = Body::read(wire, run.tables(), &[])?;
         if let Some(kept) = &at.kept {
             // A form made again to be compared is no work the build needed,
             // so it is not counted.
-            if **kept != *wire {
+            if *kept[0] != *wire || *kept[1] != *scans {
                 run.stale(p, "owned form", at.node);
             }
             return Some(body);
@@ -82,9 +92,7 @@ impl Env<'_> {
         let mut names = hd_tir::body::path_hashes(wire)?;
         names.extend_from_slice(&at.names);
         if let Some(reads) = run.reads_with_decls(p, &[at.node], reads, &names) {
-            let sections: [&[u8]; 2] = [wire, &reads];
-            run.put(EntryKind::Owned, at.key, &sections);
-            run.keep_written_scans(p, at.node, at.key, sections, &body);
+            run.put(EntryKind::Owned, at.key, &[wire, &reads, scans]);
         }
         Some(body)
     }

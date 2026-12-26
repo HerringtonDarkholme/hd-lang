@@ -357,7 +357,7 @@
       end
       i32.const 6573 ;; &"invalid JSON"
       i32.const 12
-      i32.const 29
+      i32.const 27
       call_indirect $table0 (param i32 i32)
       unreachable
     end

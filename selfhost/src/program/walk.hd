@@ -6,7 +6,8 @@
 ##
 ##   `w_reach`: these bodies, each inlined or taken from the store, what
 ##     each calls and otherwise reaches (`pkg.program.reached`);
-##   `w_probe`: what the store holds of these, which no walk may ever reach;
+##   `w_probe`: what the store holds of these, which no walk may ever reach,
+##     and what those found there call and reach, as one body's;
 ##   `w_own`: keep what each of these writes, then own these components, which
 ##     read nothing of each other.
 ##
@@ -57,6 +58,12 @@ struct Tables:
     waiting: Map[u32, List[u32]]
 
 impl Tables:
+    # What the bodies that `r` goes on with reach by no call.
+    fn beside(&mut self, r: &mut Reader) -> List[u32]:
+        let mut out = numbers(r)
+        out.extend(self.takes(&numbers(r), &numbers(r)))
+        out
+
     # The instances that a body reaches, which calls the methods `dynamic` and
     # makes tables of `slots`, each a method and its instance.
     fn takes(&mut self, dynamic: &List[u32], slots: &List[u32]) -> List[u32]:
@@ -108,13 +115,14 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
                     settled[*n] = read_known(&mut r).unwrap_or_else(external)
                 continue
             callees := numbers(&mut r)
+            beside := tables.beside(&mut r)
             if state == STORED:
                 stored.extend(callees)
+                stored.extend(beside)
                 continue
             found.extend(callees.clone())
+            found.extend(beside)
             if state == MADE:
-                found.extend(numbers(&mut r))
-                found.extend(tables.takes(&numbers(&mut r), &numbers(&mut r)))
                 id := r.hash()
                 equation := read_equation(&mut r)
                 bodies.push(Body { n: *n, id, callees, equation })
@@ -125,6 +133,7 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
         while !stored.is_empty():
             let mut r = asked(asker, "w_probe", numbered(&stored))
             stored = numbers(&mut r)
+            stored.extend(tables.beside(&mut r))
             if !r.ok():
                 return .Err("what the store holds does not read")
         batch = found.filter(fn(n): seen.insert(*n))
@@ -248,15 +257,12 @@ tests:
                     write_writes(&self.own(n), w)
                 else:
                     w.u8(STORED)
-                    w.bytes.append(&mut numbered(calls).bytes)
+                    self.reaches([n], w)
                 return
             w.u8(if self.whole: MADE else: OWNED)
-            w.bytes.append(&mut numbered(calls).bytes)
+            self.reaches([n], w)
             if !self.whole:
                 return
-            none := [[], [], []]
-            for list in self.beyond.get(&n).unwrap_or(&none):
-                w.bytes.append(&mut numbered(list).bytes)
             # The driver orders them from the last.
             w.hash(Hash128 { lo: 0, hi: 1000 - u64(n) })
             w.bytes.append(&mut numbered(calls).bytes)
@@ -266,6 +272,15 @@ tests:
             for _ in calls:
                 write_transfer(&Transfer.Arguments([.Parameter(0)]), w)
             w.close(at)
+
+        fn reaches(&self, ns: List[u32], w: &mut Writer) -> void:
+            let mut lists: List[List[u32]] = [[], [], [], []]
+            for n in ns:
+                lists[0].extend(self.calls[usize(n)].clone())
+                for (k, list) in self.beyond.get(&n).unwrap_or(&[]).iter().enumerate():
+                    lists[k + 1].extend(list.clone())
+            for list in &lists:
+                w.bytes.append(&mut numbered(list).bytes)
 
         fn own(&self, n: u32) -> Writes:
             if self.writes.contains(&n): Writes::parameter(0) else: Writes {}
@@ -294,11 +309,7 @@ tests:
                     for n in &names:
                         self.reached(*n, &mut w)
                 else:
-                    let mut next: List[u32] = []
-                    for n in &names:
-                        if self.held.contains(n):
-                            next.extend(self.calls[usize(*n)].clone())
-                    w.bytes.append(&mut numbered(&next).bytes)
+                    self.reaches(names.filter(fn(n): self.held.contains(n)), &mut w)
             assert(r.ok() && r.at_end())
             self.asked.push("$kind ${line.join(" ")}")
             w.bytes
@@ -311,6 +322,14 @@ tests:
             all.asked,
             ["w_reach [0]", "w_reach [1, 2]", "w_probe [4]", "w_probe [3]", "w_reach [3]"],
         )
+
+    it("a dev walk takes drops and tables too, of what the store holds as well"):
+        # 1 and 4 are in the store. 0's glue runs 1, whose own runs 4; 4 makes
+        # a table of 2 for method 8, which 3 calls.
+        beyond := { 0: [[1, 3], [], []], 1: [[4], [], []], 3: [[], [8], []], 4: [[], [], [8, 2]] }
+        let mut all = Bodies { calls: [[], [], [], [], []], held: [1, 4], beyond, whole: false }
+        assert_equal(walk(&mut all, false, [0]), .Ok(()))
+        assert_equal(all.asked, ["w_reach [0]", "w_reach [1, 3]", "w_probe [4]", "w_probe [2]"])
 
     it("a release walk owns callees first, each level at once"):
         # 0 calls 1 and 4; 1 and 2 call each other, and 2 calls 3 and 5,

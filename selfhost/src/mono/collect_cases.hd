@@ -1,9 +1,13 @@
 ## Small programs the tests of collection run.
+use std.cmp.max
 use pkg.mono.collect.{Roots, collect}
 use pkg.mono.env.{Planner, ProgramEnv, Stop}
 use pkg.mono.links.{Links, links}
+use pkg.mono.origins.Item
 use pkg.mono.program.{Collected, Target}
+use pkg.mono.scans.{Known, Scanned, scans, write_scans}
 use pkg.mono.table_env.{Sig, TableEnv, Tables, table_env}
+use pkg.mono.type_depth.{closed_types, depths}
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, L_PARAM, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{CALL_VALUE, C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE}
@@ -70,6 +74,25 @@ impl Program:
             self.tables.parents[*m] = (trait_, 1)
             self.method(trait_, *m, &[], u32(I32))
             self.function(own, [self_ty], self_ty, identity(own, self_ty))
+
+    ## What the scans of the bodies of `wanted` ask for, as a build stores them.
+    pub fn scanned(self, wanted: &List[Item]) -> List[List[u8]]:
+        pool := box(self.pool)
+        paths := box(self.paths)
+        env := table_env(paths, &self.defs, self.tables)
+        known := box(Known {})
+        let mut out: List[List[u8]] = []
+        for (item, args) in wanted:
+            let .Some(body) = env.tables.bodies.get(&item).copied() else:
+                out.push([])
+                continue
+            let closed: u32 = 0
+            for t in closed_types(&*pool, &*body):
+                closed = max(closed, depths().of(&*pool, t))
+            of := Scanned { item, args, body, subs: [], closed, written: false }
+            found := scans(pool, paths, env, env, false, known, &of)
+            out.push(write_scans(&found, &*pool, &*paths).unwrap())
+        out
 
     ## What collection gives from `entry`.
     pub fn run(self, entry: u32) -> (Result[Collected, Stop], *mut Pool, *mut Paths):

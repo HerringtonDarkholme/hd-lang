@@ -268,7 +268,7 @@ impl Items:
                 match &decl.holds:
                     .Some(types) =>
                         fields := [for ty in types => Field { name: unnamed, ty: *ty }]
-                        .Struct(fields, TypeAttrs {})
+                        .Struct(fields, TypeAttrs { not_copy: decl.hooked })
                     .None => .Fn(sig, FnAttrs { call })
         Item { def, name, public: true, data }
 

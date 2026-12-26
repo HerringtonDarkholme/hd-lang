@@ -1,6 +1,6 @@
-//! What a release walk reads of each inlined body, stored with it (#2826).
+//! What a walk reads of each inlined body, stored with it (#2826).
 //!
-//! [`Run::owned_bottom_up`] inlines each node to find what it calls and
+//! A release [`Run::owned_bottom_up`] inlines each node to find what it calls and
 //! to build its memory equation, then owns its component, from the
 //! store while the component's recorded answers hold. A warm walk took
 //! each inlined body from the store, decoded it, and scanned it again for
@@ -36,9 +36,9 @@ pub(crate) struct Facts {
     /// are all whose summaries its passes read, but for those past
     /// collection's depth limit (`pkg.program.reached`).
     pub(crate) callees: Vec<Node>,
-    /// In release, what else it reaches, whose summaries no pass reads: the
-    /// lists of `Reached` in `pkg.program.reached`, whose trait methods are
-    /// nodes of no arguments. A dev build has the first among `callees`.
+    /// What else it reaches, whose summaries no pass reads: the lists of
+    /// `Reached` in `pkg.program.reached`, whose trait methods are nodes of
+    /// no arguments.
     pub(crate) others: [Vec<Node>; 3],
     /// In release, the nodes it calls that `equation` names, by place, and
     /// what it writes itself and through them, which only the stage reads

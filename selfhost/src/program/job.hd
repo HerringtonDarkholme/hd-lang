@@ -50,6 +50,7 @@ use pkg.program.context_keys.context_keys
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
+use pkg.mono.scanning.{Scanning, scanning}
 use pkg.program.sound.{fault, open_type}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
@@ -155,6 +156,14 @@ impl Sizing:
         self.laid.note(&mut self.cx, self.env, t, fn(_t: u32) -> u32: 0)
         self.cx.mem(t)
 
+# What a dev build says of a body that one job makes and owns: whether its item
+# is an entry, the generic local functions it is the code of, and whether the
+# compiler wrote it.
+struct Alone:
+    entry: bool
+    subs: List[usize]
+    written: bool
+
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
 @derive(Clone)
@@ -163,6 +172,8 @@ pub struct Stage:
     copies: Copies
     folds: *mut Folds[Factories]
     inliner: Folder
+    # Scans each body that a dev build owns.
+    scanning: *Scanning
     # What the ownership passes asked of types, kept between jobs.
     types: OwnTypes
     # What a body makes the walk of the program reach.
@@ -214,6 +225,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         copies,
         folds,
         inliner: folder,
+        scanning: box(scanning(&build, pipeline)),
         build,
         reaching: reaching(&types.effects, &types.calls),
         types,
@@ -397,7 +409,7 @@ impl Stage:
         let .Some(from) = start(&self.build, def, args) else:
             unknown := self.build.take_declined()
             return if unknown.is_empty(): [MADE] else: flagged(DECLINED, unknown)
-        let (mut body, hash, subs) = (from.body, from.hash, from.subs)
+        let (mut body, hash, subs, written) = (from.body, from.hash, from.subs, from.written)
         if generic:
             chosen(&self.build, def, args, &mut body, from.walks)
         if from.rootless && root_places(&mut body).is_err():
@@ -424,16 +436,13 @@ impl Stage:
             .Some(effects.equation(&body))
         else:
             .None
-        let (mut runs, mut others) = if folded.is_ok():
+        let (runs, others) = if folded.is_ok():
             (self.reaching.runs(&body), self.reaching.of(&body))
         else:
             ([], Reached {})
-        # Only a release walk owns callees first, so only it tells them apart.
-        if !self.build.whole:
-            runs.append(&mut others.nodes)
-            others = Reached {}
         reached := others.after(runs)
-        let mut out = self.made(body, open, folded, args, alone)
+        own := alone.map(fn(entry): Alone { entry, subs: subs.clone(), written })
+        let mut out = self.made(body, open, folded, args, own)
         let mut inliner = self.inliner
         match &mut *inliner:
             .Some(inliner) if out[0] == MADE =>
@@ -514,7 +523,7 @@ impl Stage:
         )]
         let mut out = writer()
         out.u8(MADE)
-        why := self.component(inputs, recursive, &mut out)
+        why := self.component(inputs, recursive, fn(_member): .None, &mut out)
         if why.is_empty(): out.bytes else: flagged(DECLINED, why)
 
     # `body`, the instance of its item at `args`, for the passes.
@@ -528,26 +537,46 @@ impl Stage:
             body,
         }
 
-    # Owns the bodies of one component, and writes what each came to. Gives why
-    # the job is declined, or "".
-    fn component(&self, inputs: List[Input], recursive: bool, out: &mut Writer) -> string:
+    # Owns the bodies of one component, and writes what each came to, with what
+    # `scan` gives for it. Gives why the job is declined, or "".
+    fn component(
+        &self,
+        inputs: List[Input],
+        recursive: bool,
+        scan: fn(&Output) -> List[u8]?,
+        out: &mut Writer,
+    ) -> string:
         silent := [for input in &inputs => input.how.silent]
         made := self.passing().component(inputs, recursive)
+        refused := [for member in &made => match member:
+            .Ok(member) => self.refusal(member)
+            .Err(why) => .Some(Stopped { stop: .Bug(why) })]
+        let mut scans: List[List[u8]?] = []
+        for (k, member) in made.iter().enumerate():
+            scans.push(
+                match member:
+                    .Ok(member) if refused[k].is_none() => scan(member)
+                    _ => .None
+            )
         unknown := self.build.take_declined()
         if !unknown.is_empty():
             return unknown
         for (k, member) in made.iter().enumerate():
-            match member:
-                .Err(why) => self.stopped(&Stopped { stop: .Bug(why) }, out)
-                .Ok(member) =>
-                    match self.refusal(member):
-                        .Some(why) => self.stopped(&why, out)
-                        .None =>
-                            out.u8(DONE)
-                            view := self.view(member, recursive, silent[k])
-                            match self.written(member, recursive, view, out):
-                                .Some(what) => return "a body with no wire form: $what"
-                                .None => pass
+            match &refused[k]:
+                .Some(why) =>
+                    self.stopped(&why, out)
+                    continue
+                .None => pass
+            let .Ok(member) = member else:
+                continue
+            out.u8(DONE)
+            view := self.view(member, recursive, silent[k])
+            match self.written(member, recursive, view, out):
+                .Some(what) => return "a body with no wire form: $what"
+                .None => pass
+            match &scans[k]:
+                .Some(asks) => out.blob(asks)
+                .None => pass
         ""
 
     fn passing(&self) -> Passing:
@@ -791,7 +820,8 @@ impl Stage:
 
     # The program as collection reads it.
     fn program(&self) -> Asked?:
-        asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
+        folds := box(folding(&self.build, box(self.clone())))
+        asked(&self.build, self.pipeline, folds, .Some(self.scanning))
 
     # A collection's plan, and whether no later input of a session extends an
     # optimized program.
@@ -1011,15 +1041,16 @@ impl Stage:
     # that verifies, the body is held to a checked body's invariants, which
     # the ownership passes read it by. `open`: whether the body given recorded
     # an open type.
-    # With `alone`, which says whether its item is an entry, the body goes
-    # through the ownership passes first, and its result is as [`Stage.component`] writes one.
+    # With `alone`, the body goes through the ownership passes first, and its
+    # result is as [`Stage.component`] writes one, with what its scans ask for
+    # (`pkg.program.scanning`).
     fn made(
         &self,
         body: Body,
         open: bool,
         made: Result[Hash128, string],
         args: u32,
-        alone: bool?,
+        alone: Alone?,
     ) -> List[u8]:
         # A pass that went on past an answer it did not get proves nothing.
         why := self.build.take_declined()
@@ -1038,9 +1069,25 @@ impl Stage:
                 out.u8(MADE)
                 out.hash(hash)
                 match alone:
-                    .Some(entry) =>
-                        input := self.input(body, args, entry, false)
-                        why := self.component([input], false, &mut out)
+                    .Some(alone) =>
+                        input := self.input(body, args, alone.entry, false)
+                        stage := self.clone()
+                        scan := fn(made: &Output) -> List[u8]?:
+                            # An item's own body at no arguments may be generic.
+                            item := stage.build.item(made.body.item)
+                            open := args == EMPTY_LIST && item.arguments > 0
+                            if open || !made.stopped.what.is_empty():
+                                return .Some([])
+                            subs := alone.subs.clone()
+                            .Some(
+                                stage.scanning.of(
+                                    box(made.body.clone()),
+                                    args,
+                                    subs,
+                                    alone.written,
+                                ),
+                            )
+                        why := self.component([input], false, scan, &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
                 if !tell_body(&body, pool, paths, self.build.told, &mut out):
