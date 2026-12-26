@@ -26,7 +26,17 @@ use pkg.own.origins.{
     origins_of,
 }
 use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read, lent_values}
-use pkg.tir.body.{Body, PROJ_DEREF, PROJ_KIND, READ_COPY, READ_MOVE, REF_MUT, is_const, word}
+use pkg.tir.body.{
+    Body,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
 use pkg.tir.facts.{in_place, local_in_place}
 use pkg.tir.slots.{Operand, Use, for_blocks, operands}
 use pkg.tir.tag.{
@@ -148,6 +158,16 @@ fn whole_local_read(b: &Body, v: u32) -> u32?:
     w := b.a[usize(v)]
     p := view(b, w)
     if p.whole() && p.local().is_some(): .Some(w) else: .None
+
+# Whether a counted reference to place `w` counts the whole cell that a
+# local began in, and that keeps all the value lives on: then it needs
+# nothing of the local. A local reference in the cell, or in a suspension
+# there, counts nothing, so what it points into is kept through the box.
+fn counts_its_cell(b: &Body, cx: *dyn OwnCx, w: u32) -> bool:
+    let .Some(l) = local_in_place(b, w) else:
+        return false
+    t := b.local_ty[usize(l)]
+    !cx.holds_local_ref(t) && !cx.holds_suspension(t)
 
 fn is_call_tag(tag: u8) -> bool:
     tag == CALL || tag == CALL_VALUE
@@ -529,6 +549,10 @@ impl Reach:
         w := b.b[i]
         tag := b.tags[i]
         if tag == REF:
+            # A question about a part asks who may see it, not what keeps the
+            # cell, so it follows a counted reference too.
+            if w & REF_LOCAL == 0 && self.whole && !self.cells && counts_its_cell(b, cx, a):
+                return false
             # A frame cell's reference to an element takes what is there.
             m := match self.place(b, a):
                 .Some(found) =>
@@ -942,6 +966,35 @@ tests:
         # from the string is a loan of it for both.
         assert_equal(use_through(u32(USIZE), false), [false])
         assert_equal(use_through(1_000_010, true), [false])
+
+    # `r := &s; eat(r)`, where `s` has type `of`, for a local reference or for
+    # one that counts the cell of `s`: the instructions found to use `s`.
+    fn uses_through(flags: u32, of: u32 = TEXT) -> usize:
+        let mut cx = table()
+        cx.local_refs = [1_000_011]
+        cx.counted.push(1_000_011)
+        let mut d = draft()
+        s := d.local(of)
+        d.eat(d.b.emit(REF, BARE_LOCAL | s, flags, 1_000_011, 1))
+        let mut found: List[Reached] = []
+        let mut t = new_reach()
+        origin_uses(
+            &d.body(),
+            box(cx),
+            &mut t,
+            &mut unfound(),
+            &[(s, BARE_LOCAL | s)],
+            &[],
+            &mut found,
+        )
+        found.len()
+
+    it("a reference that counts a local's cell keeps nothing of the local"):
+        # So `n` boxes in one list are not each used by all that uses it.
+        assert_equal((uses_through(REF_LOCAL), uses_through(0)), (1, 0))
+
+    it("a reference that counts a cell with a local reference keeps what that points into"):
+        assert_equal(uses_through(0, of=1_000_011), 1)
 
     it("each of many fields that a reference lends is solved in one run"):
         fn work(n: usize) -> usize:

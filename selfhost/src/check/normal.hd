@@ -15,8 +15,8 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
-use pkg.check.goals.{judge, one_impl, open_parts}
-use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.goals.{fitting, judge, matched, one_impl, open_parts}
+use pkg.check.report.{REPORTED, is_unknown, meet_declared, report, shown}
 use pkg.check.normalize.{normal_in, projecting, rigid, stuck, with_parts}
 use pkg.check.written.unsettled_message
 use pkg.resolve.assoc.self_fixed
@@ -172,8 +172,37 @@ pub fn unstood(ck: &mut Ck, t: u32) -> void:
     let .Assoc(_, trait_, self_ty, args) = ck.names.pool.get(now) else:
         ck.meet(t, now)
         return
-    if one_impl(ck, TraitRef { trait_, self_ty, args }):
+    goal := TraitRef { trait_, self_ty, args }
+    if one_impl(ck, goal):
         ck.meet(t, ck.normal(ck.infer.resolve(&mut ck.names.pool, now)))
+    left := ck.normal(ck.infer.resolve(&mut ck.names.pool, now))
+    match ck.names.pool.get(left):
+        .Assoc(assoc, trait_, self_ty, args) =>
+            for given in lone_binding(ck, assoc, TraitRef { trait_, self_ty, args }):
+                ck.meet(t, given)
+        _ => pass
+
+# What the one implementation that may give `goal` binds `assoc` to, where the
+# solver keeps others: it does not know that a literal's type is no declared
+# type, or that no type holds itself, as in `z * z` for a `Complex` of a
+# literal's type, which `Mul[T] for Complex[T]` cannot take. A trial by
+# inference does, as rustc's projection candidates are.
+#
+# Cost: a trial for each implementation, up to the second that fits.
+fn lone_binding(ck: &mut Ck, assoc: u32, goal: TraitRef) -> u32?:
+    if is_unknown(ck, goal.self_ty):
+        return .None
+    found := fitting(ck, goal)?
+    if found.len() != 1:
+        return .None
+    h := &found[0]
+    item := ck.m.u.item(h.def)?
+    let .Impl(data) = &item.data else:
+        return .None
+    at := data.assoc.iter().position(fn(x): x._0 == assoc)?
+    vars := matched(ck, h, goal.self_ty, &ck.names.pool.list_items(goal.args))?
+    bound := ck.names.pool.subst_owner(data.assoc[at]._1, h.def, &vars)
+    .Some(stood(ck, bound, ck.at))
 
 ## Gives the literals in the types whose projections the body asked for while
 ## they were open their default types, and then says what each projection is:
@@ -313,6 +342,21 @@ impl Get for (i32, bool):
 struct P:
     x: i32
 
+trait Mix[R]:
+    type Out
+    fn mix(self, r: R) -> Self::Out
+
+struct Cx[T]:
+    re: T
+
+impl[T] Mix[Cx[T]] for Cx[T]:
+    type Out = Cx[T]
+    fn mix(self, r: Cx[T]) -> Cx[T]: r
+
+impl[T] Mix[T] for Cx[T]:
+    type Out = P
+    fn mix(self, r: T) -> P: P { x: 5 }
+
 trait Feed:
     type Item
     fn next(self) -> Self::Item
@@ -341,17 +385,23 @@ fn before[G < Feed](x: G::Item, g: G) -> G::Item: x
             ("fn f() -> i32:\n    (+1, true).get().x\n", ""),
             ("fn f() -> i32:\n    Get::get((+1, true)).x\n", ""),
             ("fn f() -> string:\n    (+1, \"a\").get()\n", ""),
+            # A literal's type is no `Cx`, nor does a type hold itself, so one
+            # implementation of `Mix` is left.
+            ("fn f() -> f64:\n    z := Cx { re: 1.5 }\n    z.mix(z).re\n", ""),
+            ("fn f() -> f64:\n    Cx { re: 1.5 }.mix(Cx { re: 2.5 }).re\n", ""),
+            ("fn f() -> i32:\n    Cx { re: 1 }.mix(2).x\n", ""),
+            ("fn f() -> i32:\n    Cx { re: 1 }.mix(2).re\n", "63 unknown-field"),
             ("fn f(p: Pair[Nums, i32]) -> i32:\n    first(p)\n", ""),
-            ("fn f(p: Pair[Nums, string]) -> i32:\n    first(p)\n", "48 type-mismatch"),
+            ("fn f(p: Pair[Nums, string]) -> i32:\n    first(p)\n", "63 type-mismatch"),
             ("fn f() -> i32:\n    before(1, Nums { n: 1 })\n", ""),
-            ("fn f() -> i32:\n    before(true, Nums { n: 1 })\n", "48 type-mismatch"),
+            ("fn f() -> i32:\n    before(true, Nums { n: 1 })\n", "63 type-mismatch"),
             ("fn f() -> i32:\n    first(Pair { f: Nums { n: 1 }, x: 1 })\n", ""),
             ("fn f() -> i32:\n    first(Pair { x: 1, f: Nums { n: 1 } })\n", ""),
-            ("fn f() -> i32:\n    first(Pair { f: Nums { n: 1 }, x: true })\n", "48 type-mismatch"),
-            ("fn f() -> i32:\n    first(Pair { f: 1, x: 2 })\n", "48 unsatisfied-trait-bound"),
-            ("fn f() -> void:\n    _ := Get::get((+1, 1.5))\n", "48 unsatisfied-trait-bound"),
-            ("fn f() -> void:\n    _ := Neg::neg(1)\n", "48 unsatisfied-trait-bound"),
-            ("fn f() -> string:\n    Get::get((+1, true))\n", "48 type-mismatch"),
+            ("fn f() -> i32:\n    first(Pair { f: Nums { n: 1 }, x: true })\n", "63 type-mismatch"),
+            ("fn f() -> i32:\n    first(Pair { f: 1, x: 2 })\n", "63 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    _ := Get::get((+1, 1.5))\n", "63 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    _ := Neg::neg(1)\n", "63 unsatisfied-trait-bound"),
+            ("fn f() -> string:\n    Get::get((+1, true))\n", "63 type-mismatch"),
         ]:
             assert_equal(told([], "$head$body"), says, reason=body)
 

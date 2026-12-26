@@ -266,6 +266,13 @@ impl Item:
             .Method(_, sig, _, _) => sig.generics.clone()
             _ => self.generics.clone()
 
+    ## The generic parameter `at` of [`Item.own_generics`].
+    pub fn own_generic(&self, at: usize) -> Generic?:
+        match &self.data:
+            .Fn(sig, _) => sig.generics.get(at)
+            .Method(_, sig, _, _) => sig.generics.get(at)
+            _ => self.generics.get(at)
+
     ## Replaces a function's attributes, or a method's call attributes.
     ## A pattern copies attributes out of an item, so writing one moves
     ## the payload out and back, in constant time.

@@ -4156,6 +4156,7 @@ mod tests {
         assert_eq!(row_of(&b), Some(0));
         std::thread::scope(|s| {
             for _ in 0..4 {
+                // cost: four threads of one test.
                 s.spawn(|| {
                     let p = gp.types();
                     assert_eq!(solve_in(p, &first_generic, tref), a);
@@ -4433,6 +4434,7 @@ mod tests {
         let shared = GlobalMemo::default();
         std::thread::scope(|s| {
             for _ in 0..8 {
+                // cost: eight threads of one test.
                 s.spawn(|| assert_eq!(memo_body(&gp, &t, &shared), cold));
             }
         });

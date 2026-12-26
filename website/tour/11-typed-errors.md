@@ -75,7 +75,7 @@ match load("eighty"):
 ```edit
 replace:     InvalidPort(@from error: ParseNumberError)
 with:     InvalidPort(error: ParseNumberError)
-error: invalid-result-propagation: ConfigError does not implement From[ParseNumberError]
+error: invalid-result-propagation: the error of this `?` is ParseNumberError, and the function returns the error ConfigError; implement `From[ParseNumberError]` for ConfigError, or map the error to one
 ```
 
 ```output

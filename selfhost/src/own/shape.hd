@@ -317,23 +317,6 @@ pub fn keeps_arg(b: &Body, cx: *dyn OwnCx, i: usize, k: u32) -> bool:
         .Some(c) => cx.keeps(&c, usize(k), arg_count(b, i))
         .None => true
 
-## Each argument a call may keep past it, as (call, argument value).
-pub fn kept_args(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
-    let mut out: List[(u32, u32)] = []
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
-    for i in 0..b.len():
-        if b.tags[i] != CALL && b.tags[i] != CALL_VALUE:
-            continue
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            match arg_of(op):
-                .Some(k) =>
-                    if keeps_arg(b, cx, i, k):
-                        out.push((word(i), op.value))
-                .None => pass
-    out
-
 ## How many arguments call `i` has.
 pub fn arg_count(b: &Body, i: usize) -> usize:
     match b.call_footer(i):

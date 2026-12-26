@@ -1,0 +1,56 @@
+# Runs the ownership passes over generated programs (`pkg.own.programs`).
+#
+#     own_sweep programs=FROM,COUNT,SIZE,WAYS | damage=FROM,COUNT,SIZE,WAYS
+#
+# `programs=` runs a program for each seed, on `WAYS` paths each, and prints
+# what is wrong, by seed: the exit status is 1 when anything is. 8,000
+# programs are `programs=0,8000,22,8`. `damage=` takes one count or drop out
+# of each, or doubles it, and says which check finds it.
+use std.cli.{Args, args}
+use std.console.{eprintln, println}
+use std.process.ExitCode
+use std.text.Parse
+use pkg.own.programs.{damage_sweep, sweep}
+
+# The first seed, the count, the size and the ways of a sweep.
+fn numbers(text: string) -> List[u32]:
+    let mut n: List[u32] = [0, 300, 14, 8]
+    for (k, w) in text.split(",").enumerate():
+        if k < n.len():
+            n[k] = u32::parse(w).unwrap_or(n[k])
+    n
+
+fn damaged(n: &List[u32]) -> void $ Console:
+    got := damage_sweep(n[0], n[1], usize(n[2]), n[3])
+    for (name, by) in [("refuses", &got.refused), ("accepts", &got.accepted)]:
+        println("the verifier $name ${by[0] + by[1] + by[2] + by[3] + by[4]}:")
+        println("  ${by[0]} the machine faults")
+        println("  ${by[1]} it misses")
+        println("  ${by[2]} the exit set drops the place again")
+        println("  ${by[3]} the statement has nothing to do on any path")
+        println("  ${by[4]} no path runs the statement")
+    for what in &got.missed:
+        println("  missed ${*what}")
+
+# Whether nothing is wrong.
+fn swept(n: &List[u32]) -> bool $ Console:
+    got := sweep(n[0], n[1], usize(n[2]), n[3])
+    println(
+        "${n[1]} programs: ${got.paths} paths, ${got.whole} to the end, ${got.ended} to a panic, ${got.cut} cut off, ${got.steps} statements, ${got.wrong.len()} wrong",
+    )
+    for what in &got.wrong:
+        println("  ${*what}")
+    got.wrong.is_empty()
+
+pub fn main() -> ExitCode $ Args + Console:
+    let right = true
+    for asked in args():
+        match asked.split_once("="):
+            .Some(("programs", n)) => right = swept(&numbers(n)) && right
+            .Some(("damage", n)) => damaged(&numbers(n))
+            _ =>
+                eprintln(
+                    "usage: own_sweep programs=FROM,COUNT,SIZE,WAYS | damage=FROM,COUNT,SIZE,WAYS",
+                )
+                return ExitCode(2)
+    ExitCode(if right: 0 else: 1)
