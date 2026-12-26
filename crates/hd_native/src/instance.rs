@@ -117,7 +117,8 @@ fn stage(program: Program) -> Option<&'static Stage> {
         | Program::Lint
         | Program::Diag
         | Program::Doc
-        | Program::AbiModel => None,
+        | Program::AbiModel
+        | Program::TirView => None,
     }
 }
 

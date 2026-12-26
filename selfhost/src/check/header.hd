@@ -20,7 +20,7 @@
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
-use pkg.check.boundary.{Lent, boundary}
+use pkg.check.boundary.boundary
 use pkg.check.bounds.{Bounds, bounds}
 use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
@@ -44,6 +44,7 @@ use pkg.check.written.{
     check_type,
     settled,
 }
+use pkg.host_abi.c.Table
 use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
 use pkg.resolve.heads.{FN, Head, IMPL, TRAIT}
@@ -58,7 +59,7 @@ use pkg.resolve.state.{Lower, Unit}
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.uses.tests_block
 use pkg.resolve.world.ModIn
-use pkg.syntax.kind.{BLOCK, FN_DECL}
+use pkg.syntax.kind.{BLOCK, FN_DECL, TESTS_BLOCK}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.types.intern.NONE
 
@@ -174,8 +175,9 @@ pub struct Declared:
     ## Its errors that are at a declaration of another module, and those of two
     ## implementations that conflict.
     pub elsewhere: List[Apart] = []
-    ## What the methods of its host capability traits lend.
-    pub lent: List[Lent] = []
+    ## The C tables of its traits that a C library provides, and of the handle
+    ## traits that they return, each with its library.
+    pub c_tables: List[(string, Table)] = []
     ## The types walked, for cost tests.
     pub work: usize
 
@@ -203,22 +205,44 @@ pub fn unit_errors(
     let mut out: List[Declared] = []
     for k in 0..mods.len():
         given := replace(&mut clashes[k], [])
-        out.push(
-            module_errors(
-                u,
-                solver,
-                mods[k].src,
-                mods[k].path,
-                &built.scopes[k],
-                &built.modules[k],
-                &built.anchors[k],
-                &built.heads[k],
-                given,
-                derivable(built, k, &*mods[k].src),
-                twice,
-                entries,
-            ),
+        let mut found = module_errors(
+            u,
+            solver,
+            mods[k].src,
+            mods[k].path,
+            &built.scopes[k],
+            &built.modules[k],
+            &built.anchors[k],
+            &built.heads[k],
+            given,
+            derivable(built, k, &*mods[k].src),
+            twice,
+            entries,
         )
+        found.rows.extend(tests_blocks(u, &mods[k]))
+        in_order(&mut found.rows)
+        out.push(found)
+    out
+
+# The errors of the `tests:` blocks of the module `m`, each block at most one: of
+# every block of a test module (`module.test.no-tests-block`), which is a `_test`
+# file or one below `tests/` (`module.test.integration`), and of a file's second
+# and later ones (`grammar.tests.once`).
+fn tests_blocks(u: *mut Unit, m: &ModIn) -> List[Diag]:
+    let mut out: List[Diag] = []
+    let earlier = false
+    for c in &m.src.items:
+        if m.src.kind(*c) != TESTS_BLOCK:
+            continue
+        span := m.src.span(*c)
+        if u.r.world.test_only(m.path):
+            what := if m.file.starts_with("tests/"): "an integration test" else: "a test"
+            says := "$what module holds its test cases at top level; it has no `tests:` block"
+            out.push(Diag { code: "misplaced-tests-block", span, message: says })
+        else if earlier:
+            says := "a file has at most one `tests:` block"
+            out.push(Diag { code: "duplicate-tests-block", span, message: says })
+        earlier = true
     out
 
 ## Which derivation blocks of a module derive. The others have their errors.
@@ -315,7 +339,7 @@ fn module_errors(
                 scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
                 let mut l = Lower::new(u, src, path, scope, locals)
                 check_marked(&mut h, &mut l, node, *it)
-    lent := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
+    c_tables := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
     let mut at = places(src, anchors)
     let mut elsewhere: List[Apart] = []
     for f in replace(&mut h.found, []):
@@ -330,7 +354,7 @@ fn module_errors(
     in_order(&mut rows)
     let mut left = [for why in &h.left => *why]
     left.sort()
-    Declared { rows, left, elsewhere, lent, work: h.work + h.bounds.contained().work }
+    Declared { rows, left, elsewhere, c_tables, work: h.work + h.bounds.contained().work }
 
 # The diagnostic of a fault, with its fix-its.
 fn placed(at: &mut Places, src: &Src, f: &Fault) -> Diag:
@@ -496,6 +520,12 @@ fn negative_clone(h: &mut Heads, it: &Item) -> void:
 
 tests:
     use pkg.check.alone.{declarations, judge_declarations as judge}
+
+    it("a file has at most one tests block (grammar.tests.once)"):
+        block := fn(name: string): "tests:\n    it(\"$name\"):\n        pass\n\n"
+        again := fn(line: usize):
+            "duplicate-tests-block $line a file has at most one `tests:` block"
+        judge([(block("a"), []), (block("a") + block("b") + block("c"), [again(5), again(9)])])
 
     it("a written type meets the bounds of its declaration (trait.bound.unsatisfied)"):
         head := "trait Show:\n    fn show(&self) -> string\n\nimpl Show for i32:\n    fn show(&self) -> string: \"\"\n\nstruct Box[T < Show]:\n    pub item: T\n\n"

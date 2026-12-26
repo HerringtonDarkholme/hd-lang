@@ -207,7 +207,7 @@ pub(crate) const CELL_FLAG: u32 = 5;
 /// operation: a proof showed a `StrIndex`'s index in range.
 pub(crate) const IN_RANGE: u32 = 1 << 31;
 
-/// Coercion kinds (§4.13.11 "Coercion kinds"; `crates/hd_check/DESIGN.md` (type checking) §4.2).
+/// Coercion kinds (§4.13.11 "Coercion kinds"; `docs/compiler/type-checking.md` (type checking) §4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Coercion {
@@ -220,7 +220,7 @@ pub enum Coercion {
     Supertrait = 7,
     SuspendFnToCtor,
     /// A least-common-type site's reserved slot whose value already has
-    /// the site's type (`crates/hd_check/DESIGN.md` §4.3 step 6).
+    /// the site's type (`docs/compiler/type-checking.md` §4.3 step 6).
     Identity,
     /// `&S` or `&mut S` to a trait value `Tr` where `S: Tr`: the payload is
     /// the reference itself, and the dispatch table reads or passes it per

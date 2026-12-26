@@ -10,6 +10,7 @@
 ## a package (`check.joined`).
 ##
 ## Cost: what the parts hold.
+use pkg.check.hosts
 use pkg.check.always.{Marked, copied_around, marked_in}
 use pkg.check.body.{Checked, Module}
 use pkg.check.circular.{Hides, circular_results, hides_of}
@@ -148,11 +149,12 @@ fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
 let UNIT: string = "unit\n"
 let ORDER: string = "order\n"
 let REACH: string = "reach\n"
+let HOSTS: string = "hosts\n"
 
 ## The question of the job `job`, and where its parts start; `.None` for a job
 ## that is no question about several modules.
 pub fn question(job: &List[u8]) -> (string, usize)?:
-    for line in [UNIT, ORDER, REACH]:
+    for line in [UNIT, ORDER, REACH, HOSTS]:
         if job.starts_with(&line.to_utf8()):
             return .Some((line, line.len()))
     .None
@@ -169,10 +171,15 @@ pub fn question(job: &List[u8]) -> (string, usize)?:
 ## and of the one after its last, and where its instructions start and end,
 ## `u32.MAX` when the last statement is in it. Or it answers 1 and an error, whose
 ## place is a statement.
+##
+## `hosts` is about the packages, in one part (`pkg.check.hosts`).
 pub fn answer(job: &List[u8], of: (string, usize)) -> List[u8]:
     let (line, start) = of
     let mut r = reader(job.slice(start, job.len()))
     let mut out = writer()
+    if line == HOSTS:
+        _ := r.count()
+        return hosts.answer(r.blob())
     if line == UNIT:
         names := new_names()
         let mut parts: List[Joint] = []

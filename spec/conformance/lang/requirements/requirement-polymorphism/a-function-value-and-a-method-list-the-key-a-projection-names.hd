@@ -1,0 +1,47 @@
+# test: a function value and a method list the key that a projection names
+# Spec 11 Requirement Keys: req.key.binding.identity, req.row.subsume,
+# trait.impl.signature.
+# expect-stdout: 4 6 9
+use std.console.{Console, println}
+
+trait As:
+    type Out
+    fn o(&self) -> Self::Out
+    fn over(&self, g: fn(Self::Out) -> i32 $ Kv[Self::Out]) -> i32 $ Kv[Self::Out]
+    fn plain(&self, g: fn(i32) -> i32 $ Kv[i32]) -> i32 $ Kv[i32]
+
+trait Kv[K]:
+    fn kv(&self, k: K) -> i32
+
+struct P:
+    x: i32
+
+impl As for P:
+    type Out = i32
+    fn o(&self) -> i32:
+        self.x
+
+    fn over(&self, g: fn(i32) -> i32 $ Kv[i32]) -> i32 $ Kv[i32]:
+        g(self.x)
+
+    fn plain(&self, g: fn(Self::Out) -> i32 $ Kv[Self::Out]) -> i32 $ Kv[Self::Out]:
+        g(self.x)
+
+struct Kx: pass
+
+impl Kv[i32] for Kx:
+    fn kv(&self, k: i32) -> i32:
+        k + 1
+
+fn call_it[T < As](t: T, g: fn(T::Out) -> i32 $ Kv[T::Out]) -> i32 $ Kv[T::Out]:
+    g(t.o())
+
+fn asks(k: i32) -> i32 $ Kv[i32]:
+    $.use(Kv[i32]).kv(k)
+
+pub fn main() -> void $ Console:
+    $.with(Kv[i32]=Kx {}):
+        a := call_it(P { x: 3 }, fn(k: i32) -> i32: $.use(Kv[i32]).kv(k))
+        b := P { x: 5 }.over(asks)
+        c := P { x: 8 }.plain(asks)
+        println("$a $b $c")

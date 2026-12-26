@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.15 — 2026-12-26
+
 - `cargo install --locked --git
   https://github.com/HerringtonDarkholme/hd-lang hd-lang` no longer works.
   The parser is now written in hd, so building it takes the last released
@@ -86,6 +88,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   - A `@cfg(.Debug)` and `@cfg(.Release)` pair that writes no requirement
     row and whose bodies need different ones (`invalid-cfg-declaration`).
     Write the row on both.
+  - An implementation's method that takes a function with another
+    requirement row, or another suspension, than the trait's method takes,
+    where the type names an associated type (`trait-method-signature`).
+    Write the trait's row.
   - A `using` binding whose type is known only from a later line and whose
     `dispose` needs a key that the function's row does not have
     (`missing-requirement`). Add the key to the row.
