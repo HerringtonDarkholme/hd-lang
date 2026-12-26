@@ -87,6 +87,7 @@ use hd_driver::{
 };
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
+use hd_stages::examples::{DocTest, Source};
 use hd_testkit::known_failures::{self, Outcome};
 use hd_testkit::parse;
 
@@ -953,6 +954,15 @@ fn diagnostic_verdict(case: &Case, fixture: &Fixture, output: &Output) -> Option
         .map(|index| Verdict::Fail(output.diags.code[*index].as_str().to_owned()))
 }
 
+/// The doc tests of a fixture's primary file. One outside the source root
+/// has none (`module.test.doc.block`).
+fn primary_doc_tests(fixture: &Fixture) -> Vec<DocTest> {
+    if !fixture.primary.starts_with("src/") {
+        return Vec::new();
+    }
+    hd_testkit::doc_tests(&hd_project::module_below(&fixture.primary), &fixture.text)
+}
+
 /// `check FILE`, which the runner always gives `--tests`, so it checks
 /// the fixture's test code too (README "Command Contract").
 ///
@@ -964,10 +974,7 @@ fn check_fixture(fixture: &Fixture, store: &Store) -> Output {
         return build_fixture(fixture, store, &Goal::CheckTests);
     }
     let mut sources = fixture.sources.clone();
-    for (index, doc) in hd_project::doc_tests(&fixture.primary, &fixture.text)
-        .into_iter()
-        .enumerate()
-    {
+    for (index, doc) in primary_doc_tests(fixture).into_iter().enumerate() {
         if doc.compile_fail.is_none() {
             sources.insert(&format!("tests/$doc{index}.hd"), &doc.program);
         }
@@ -1780,13 +1787,14 @@ fn profile_entry(text: &str) -> bool {
 
 /// A fixture whose only harness is a single-file `tests:` block, or a
 /// single test module or integration test file whose top-level
-/// registrations are its test cases.
+/// registrations are its test cases. Only an integration test's cases get a
+/// runtime profile's providers (`module.testing.kind-decides`).
 fn plain_tests(text: &str) -> bool {
-    (text.lines().any(|line| line.starts_with("tests:"))
-        || directive(text, "fixture-test-layout").is_some())
+    let layout = directive(text, "fixture-test-layout");
+    (text.lines().any(|line| line.starts_with("tests:")) || layout.is_some())
+        && (layout == Some("integration") || directive(text, "fixture-runtime-profile").is_none())
         && !text.lines().any(|line| line.starts_with("## "))
         && [
-            "fixture-runtime-profile",
             "fixture-runtime-scenario",
             "fixture-runtime-pending-function",
             "fixture-package-tree",
@@ -1859,6 +1867,7 @@ fn build_error(built: &Output) -> Option<Verdict> {
 fn run_tests(
     case: &Case,
     runnable: &Runnable,
+    profile: Option<&str>,
     program: &str,
     serial: usize,
     run: &mut TestRun,
@@ -1898,7 +1907,7 @@ fn run_tests(
             .map(|(case, (test, init))| format!("{test}:{init}:{}", case.kind))
             .collect();
         let started = Instant::now();
-        let result = in_worker(node_wasm, serial, None, Some(&list.join(",")));
+        let result = in_worker(node_wasm, serial, profile, Some(&list.join(",")));
         {
             let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
             let stats = stats.entry(tier(case)).or_default();
@@ -1914,7 +1923,7 @@ fn run_tests(
     let stdout = if mode == EngineMode::Node {
         node.expect("Node mode ran Node")
     } else {
-        wasmtime::test_stdout(case, wasm, &runs, node.as_deref())?
+        wasmtime::test_stdout(case, wasm, profile, &runs, node.as_deref())?
     };
     // One line per case, or per row of an `it_each` case, whose `test`
     // field names its case's export; a table with no rows has one line
@@ -1995,7 +2004,8 @@ fn tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> V
         &fixture_test_goal(fixture),
     );
     let mut run = TestRun::default();
-    match run_tests(case, &built, "tests", serial, &mut run) {
+    let profile = directive(&fixture.text, "fixture-runtime-profile");
+    match run_tests(case, &built, profile, "tests", serial, &mut run) {
         Ok(()) => judge_tests(case, fixture, &run),
         Err(verdict) => verdict,
     }
@@ -2019,11 +2029,11 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
             store,
             &fixture_test_goal(fixture),
         );
-        if let Err(verdict) = run_tests(case, &built, "tests", serial, &mut run) {
+        if let Err(verdict) = run_tests(case, &built, None, "tests", serial, &mut run) {
             return verdict;
         }
     }
-    let docs = hd_project::doc_tests(&fixture.primary, &fixture.text);
+    let docs = primary_doc_tests(fixture);
     if let Err(verdict) = run_doc_tests(case, fixture, docs, store, serial, &mut run) {
         return verdict;
     }
@@ -2036,7 +2046,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
 fn run_doc_tests(
     case: &Case,
     fixture: &Fixture,
-    docs: Vec<hd_project::DocTest>,
+    docs: Vec<DocTest>,
     store: &Store,
     serial: usize,
     run: &mut TestRun,
@@ -2058,7 +2068,7 @@ fn run_doc_tests(
             continue;
         }
         let built = build_runnable(fixture, &sources, store, &goal);
-        run_tests(case, &built, &format!("doc{index}"), serial, run)?;
+        run_tests(case, &built, None, &format!("doc{index}"), serial, run)?;
     }
     Ok(())
 }
@@ -2529,7 +2539,7 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
         };
         let built = build_runnable(&fixture, &fixture.sources, &store, &goal);
         let mut run = TestRun::default();
-        let verdict = run_tests(&case, &built, "tests", (1 << 41) + serial, &mut run)
+        let verdict = run_tests(&case, &built, None, "tests", (1 << 41) + serial, &mut run)
             .map_or_else(|verdict| verdict, |()| judge_tests(&case, &fixture, &run));
         assert_eq!(
             verdict,
@@ -2597,24 +2607,20 @@ fn std_documentation_examples_pass_as_doc_tests() {
             continue;
         }
         let text = std.text(path).expect("std source");
-        let expanded = hd_project::expand_doc_includes(path, &text, |include| {
-            let relative = hd_project::doc_include_relative(include, "std")?
-                .to_string_lossy()
-                .replace('\\', "/");
+        let source = Source {
+            file: path,
+            module: &hd_project::module_below(&format!("src/{path}")),
+            text: &text,
+        };
+        let read = hd_testkit::documentation_of("std", &[source], &mut |include| {
             let read = std
-                .text(&relative)
-                .ok_or_else(|| format!("{relative} is no file of the std manifest"))?;
-            Ok::<_, String>((Arc::from(relative.as_str()), read))
-        })
-        .unwrap_or_else(|(at, error)| {
-            panic!(
-                "{path}:{}: cannot include `{}`: {error}",
-                at.line + 1,
-                at.path
-            )
+                .text(include)
+                .ok_or_else(|| format!("{include} is no file of the std manifest"))?;
+            Ok((Arc::from(include), read))
         });
-        // Doc tests are named by the module below `src/` (`cli.test.doc.name`).
-        let docs = hd_project::doc_tests(&format!("src/{path}"), &expanded.text);
+        let docs: Vec<DocTest> = (read.into_iter())
+            .flat_map(|read| read.unwrap_or_else(|e| panic!("{path}: {e:?}")).tests)
+            .collect();
         if docs.is_empty() {
             continue;
         }
@@ -2622,7 +2628,7 @@ fn std_documentation_examples_pass_as_doc_tests() {
         let fixture = Fixture {
             sources: MemorySources::default(),
             primary: format!("src/{path}"),
-            text: expanded.text,
+            text: text.to_string(),
             tree: true,
             deps: Vec::new(),
             checked: checked_runtime(),

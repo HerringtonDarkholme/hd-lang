@@ -33,7 +33,7 @@ testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:
 # wasmtime is most of a cold build. The REPL runs on wasmtime only, so its parser check, line editor and Ctrl-C
 # handler come with it.
-wasmtime = ["dep:hd_run_wasmtime", "dep:rustyline"]
+wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.
 # Debug builds keep Node even when tooling enables every feature.
@@ -58,6 +58,7 @@ hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true, features = ["threads"] }
 hd_iface = { workspace = true }
 hd_stages = { workspace = true, features = ["node"] }
+hd_stages_wasmtime = { workspace = true, optional = true }
 hd_syntax = { workspace = true }
 # The global allocator under `work::Counting` (#1802 draft 07). Its `v2`
 # C library, as uv pins it: v3.3.2 crashes on x86 CPUs without POPCNT.

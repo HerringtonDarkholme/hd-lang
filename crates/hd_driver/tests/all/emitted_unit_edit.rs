@@ -78,12 +78,12 @@ fn own_emitted(out: &Output) -> Vec<&str> {
 /// to `bump`'s body emits `bump` and each of its `n` callers. Each warm
 /// module is the cold build's of its source, and two cold builds agree.
 fn edits_emit_only_their_readers(n: usize) {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let base = program(n, "\"a\"", "x + 1");
     let cold = build(&store, &base);
     assert_eq!(cold.counters.units_reused, 0);
     assert!(own_emitted(&cold).len() >= n + 3, "n = {n}");
-    assert_eq!(cold.wasm, build(&MemoryStore::default(), &base).wasm);
+    assert_eq!(cold.wasm, build(&hd_testkit::warm_std_store(), &base).wasm);
 
     let noted = program(n, "\"b\"", "x + 1");
     let warm = build(&store, &noted);
@@ -97,7 +97,7 @@ fn edits_emit_only_their_readers(n: usize) {
         warm.counters.units_reused,
         cold.counters.units_emitted.len() - 2
     );
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &noted).wasm);
+    assert_eq!(warm.wasm, build(&hd_testkit::warm_std_store(), &noted).wasm);
 
     let bumped = program(n, "\"b\"", "x + 2");
     let warm = build(&store, &bumped);
@@ -110,7 +110,10 @@ fn edits_emit_only_their_readers(n: usize) {
             .all(|p| *p == "own/util/bump" || p.starts_with("own/fs/step")),
         "{emitted:?}"
     );
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &bumped).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &bumped).wasm
+    );
 }
 
 /// `n` functions `step0` .. and `note`, whose body is `note`, none of them
@@ -141,7 +144,7 @@ fn release_program(n: usize, note: &str) -> Vec<(String, String)> {
 fn release_unit_edits_emit_only_their_readers_at_50_functions() {
     let n = 50;
     let level = OptLevel::Optimized;
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build_at(&store, &release_program(n, "\"a\""), level);
     assert!(
         own_emitted(&cold).len() >= n + 2,
@@ -155,7 +158,7 @@ fn release_unit_edits_emit_only_their_readers_at_50_functions() {
         warm.counters.units_reused + warm.counters.units_emitted.len(),
         cold.counters.units_emitted.len()
     );
-    let fresh = build_at(&MemoryStore::default(), &noted, level);
+    let fresh = build_at(&hd_testkit::warm_std_store(), &noted, level);
     assert_eq!(warm.wasm, fresh.wasm);
 }
 
@@ -181,7 +184,11 @@ fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
 fn a_longer_string_changes_only_the_body_that_reads_it() {
     let level = OptLevel::Optimized;
     let build = |note: &str| {
-        let out = build_at(&MemoryStore::default(), &release_program(5, note), level);
+        let out = build_at(
+            &hd_testkit::warm_std_store(),
+            &release_program(5, note),
+            level,
+        );
         out.wasm.expect("a module")
     };
     let (short, long) = (build("\"a\""), build("\"a much longer note than before\""));
@@ -209,7 +216,7 @@ fn unit_edits_emit_only_their_readers_at_50_functions() {
 /// unit is stored, so an edit of `note` emits only `note` and `main`.
 #[test]
 fn a_unit_naming_a_static_closure_object_is_reused() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let source = include_str!("programs/emitted_unit_edit/function_values.hd");
     let cold = build(&store, &main_file(source));
     assert!(own_emitted(&cold).contains(&"own/main/named"));
@@ -218,7 +225,7 @@ fn a_unit_naming_a_static_closure_object_is_reused() {
     assert_eq!(own_emitted(&warm), ["own/main/main", "own/main/note"]);
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
+        build(&hd_testkit::warm_std_store(), &main_file(&edited)).wasm
     );
 }
 
@@ -232,7 +239,7 @@ fn a_row_polymorphic_instance_and_its_callers_are_reused() {
     let edited = source.replacen("    \"a\"", "    \"b\"", 1);
     assert_ne!(source, edited, "the edit applies");
     for level in [OptLevel::default(), OptLevel::Optimized] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = build_at(&store, &main_file(source), level);
         assert!(
             own_emitted(&cold).contains(&"own/main/twice"),
@@ -245,7 +252,7 @@ fn a_row_polymorphic_instance_and_its_callers_are_reused() {
             ["own/main/main", "own/main/note"],
             "{level:?}"
         );
-        let fresh = build_at(&MemoryStore::default(), &main_file(&edited), level);
+        let fresh = build_at(&hd_testkit::warm_std_store(), &main_file(&edited), level);
         assert_eq!(warm.wasm, fresh.wasm, "{level:?}");
     }
 }
@@ -284,7 +291,7 @@ fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
         ]
     };
     for level in [OptLevel::default(), OptLevel::Optimized] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         build_at(&store, &files("\"a\""), level);
         let warm = build_at(&store, &files("\"b\""), level);
         assert_eq!(
@@ -292,7 +299,7 @@ fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
             ["own/main/main", "own/notes/note"],
             "{level:?}"
         );
-        let fresh = build_at(&MemoryStore::default(), &files("\"b\""), level);
+        let fresh = build_at(&hd_testkit::warm_std_store(), &files("\"b\""), level);
         assert_eq!(warm.wasm, fresh.wasm, "{level:?}");
     }
 }
@@ -307,7 +314,7 @@ fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
 #[test]
 fn a_local_functions_closure_input_is_passed_alike_cold_and_warm() {
     /// `store` without its linked modules: a build links again.
-    struct Unlinked<'a>(&'a MemoryStore);
+    struct Unlinked<'a>(&'a dyn CacheStore);
     impl CacheStore for Unlinked<'_> {
         fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
             (kind != EntryKind::Link)
@@ -326,7 +333,7 @@ fn a_local_functions_closure_input_is_passed_alike_cold_and_warm() {
     let source = main_file(include_str!(
         "programs/emitted_unit_edit/local_closure_input.hd"
     ));
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&Unlinked(&store), &source);
     assert!(own_emitted(&cold).contains(&"own/main/main"));
     let warm = build(&Unlinked(&store), &source);
@@ -355,7 +362,7 @@ fn removing_the_only_dyn_call_of_a_method_emits_the_dyn_calls_of_its_trait() {
     // `use_a` returns 1: `a` loses its only call through `dyn Shape`.
     let edited = source.replacen("    s.a()", "    1", 1);
     assert_ne!(source, edited, "the edit applies");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &main_file(source));
     let warm = build(&store, &main_file(&edited));
     let emitted = own_emitted(&warm);
@@ -363,7 +370,7 @@ fn removing_the_only_dyn_call_of_a_method_emits_the_dyn_calls_of_its_trait() {
     assert!(emitted.contains(&"own/main/use_b"), "{emitted:?}");
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
+        build(&hd_testkit::warm_std_store(), &main_file(&edited)).wasm
     );
 }
 
@@ -378,14 +385,14 @@ fn dropping_a_child_traits_only_called_slot_emits_its_widenings_again() {
     // `use_extra` returns 1: `extra` loses its only call.
     let edited = source.replacen("    c.extra()", "    1", 1);
     assert_ne!(source, edited, "the edit applies");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &main_file(source));
     let warm = build(&store, &main_file(&edited));
     let emitted = own_emitted(&warm);
     assert!(emitted.contains(&"own/main/widen"), "{emitted:?}");
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
+        build(&hd_testkit::warm_std_store(), &main_file(&edited)).wasm
     );
 }
 
@@ -398,7 +405,7 @@ fn dropping_another_functions_call_emits_a_dyn_caller_again() {
     // `call_b` calls `a` instead: `b` loses its only call through `dyn T`.
     let edited = source.replacen("x.b()", "x.a()", 1);
     assert_ne!(source, edited, "the edit applies");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &main_file(source));
     let warm = build(&store, &main_file(&edited));
     let emitted = own_emitted(&warm);
@@ -406,7 +413,7 @@ fn dropping_another_functions_call_emits_a_dyn_caller_again() {
     assert!(!emitted.contains(&"own/main/plain"), "{emitted:?}");
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
+        build(&hd_testkit::warm_std_store(), &main_file(&edited)).wasm
     );
 }
 
@@ -422,12 +429,12 @@ fn declarations_edit(edits: &[(&str, &str)]) -> Vec<String> {
         assert_ne!(next, edited, "the edit {from:?} applies");
         edited = next;
     }
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &main_file(source));
     let warm = build(&store, &main_file(&edited));
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
+        build(&hd_testkit::warm_std_store(), &main_file(&edited)).wasm
     );
     own_emitted(&warm).into_iter().map(str::to_owned).collect()
 }
@@ -509,7 +516,7 @@ fn dyn_sources(n: usize, second: bool) -> Vec<(String, String)> {
 /// the warm module is the cold build's.
 #[test]
 fn a_second_dyn_source_emits_only_the_units_that_receive_through_the_trait() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &dyn_sources(40, false));
     let warm = build(&store, &dyn_sources(40, true));
     let emitted = own_emitted(&warm);
@@ -520,7 +527,7 @@ fn a_second_dyn_source_emits_only_the_units_that_receive_through_the_trait() {
     );
     assert_eq!(
         warm.wasm,
-        build(&MemoryStore::default(), &dyn_sources(40, true)).wasm
+        build(&hd_testkit::warm_std_store(), &dyn_sources(40, true)).wasm
     );
 }
 
@@ -681,7 +688,7 @@ fn build_dependent(store: &dyn CacheStore, n: usize, note: &str, threads: Option
 fn a_one_job_release_edit_in_a_dependent_package_emits_only_its_readers() {
     let n = 20;
     for threads in [None, Some(4)] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = build_dependent(&store, n, "\"a\"", threads);
         assert_eq!(cold.counters.units_reused, 0, "{threads:?}");
         assert!(
@@ -700,7 +707,7 @@ fn a_one_job_release_edit_in_a_dependent_package_emits_only_its_readers() {
             cold.counters.units_emitted.len() - 2,
             "{threads:?}"
         );
-        let fresh = build_dependent(&MemoryStore::default(), n, "\"b\"", threads);
+        let fresh = build_dependent(&hd_testkit::warm_std_store(), n, "\"b\"", threads);
         assert_eq!(warm.wasm, fresh.wasm, "{threads:?}");
     }
 }
@@ -719,7 +726,8 @@ fn a_release_module_is_the_same_at_any_thread_count() {
     let goal = Goal::Fixture {
         modules: vec!["main".into()],
     };
-    let build = |threads| build_release(&MemoryStore::default(), (&src, &goal), None, threads);
+    let build =
+        |threads| build_release(&hd_testkit::warm_std_store(), (&src, &goal), None, threads);
     let serial = build(None);
     for threads in [2, 4] {
         assert_eq!(serial.wasm, build(Some(threads)).wasm, "{threads} threads");
@@ -757,7 +765,7 @@ fn shim_program(n: usize, note: &str) -> Vec<(String, String)> {
 #[test]
 fn an_edit_that_keeps_the_types_emits_no_count_shim() {
     for n in [4, 16] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let (cold, made) =
             hd_wasm::work::count_shims_emitted(|| build(&store, &shim_program(n, "a")));
         assert!(made >= n as u64, "n = {n}: {made} shims at a cold build");
@@ -766,7 +774,7 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
         assert_eq!(made, 0, "n = {n}: shims emitted at a warm build");
         assert_eq!(
             warm.wasm,
-            build(&MemoryStore::default(), &edited).wasm,
+            build(&hd_testkit::warm_std_store(), &edited).wasm,
             "n = {n}"
         );
         assert!(cold.wasm.is_some());
@@ -780,7 +788,7 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
 /// each reused unit again.
 #[test]
 fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
-    let trusting = |store: &MemoryStore, files: &[(String, String)]| {
+    let trusting = |store: &dyn CacheStore, files: &[(String, String)]| {
         let mut src = MemorySources::default();
         for (path, text) in files {
             src.insert(path, text);
@@ -797,7 +805,7 @@ fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
     };
     let (mut warm_asked, mut jobs) = (Vec::new(), Vec::new());
     for n in [8, 32] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let base = program(n, "\"a\"", "x + 1");
         let ((cold, asked), cold_jobs) = hd_driver::work::count_site_jobs(|| {
             hd_wasm::work::count_body_calls(|| trusting(&store, &base))
@@ -810,7 +818,7 @@ fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
         assert_eq!(warm.counters.units_emitted.len(), 2, "n = {n}");
         assert_eq!(
             warm.wasm,
-            build(&MemoryStore::default(), &noted).wasm,
+            build(&hd_testkit::warm_std_store(), &noted).wasm,
             "n = {n}"
         );
         warm_asked.push(asked);

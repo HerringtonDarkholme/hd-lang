@@ -45,10 +45,10 @@ fn joined(s: &mut Session, text: &str) -> ReplBuild {
 /// session as a page's Run starts one.
 #[test]
 fn doc_examples_build_as_one_repl_input() {
-    let read = include_str!("../../../hd_project/src/doctest_repl_local.hd");
+    let read = include_str!("doc_example_local.hd");
     let task = include_str!("../../../../lib/std/task.hd");
-    let mut tests = hd_project::doc_tests("src/lib.hd", read);
-    tests.extend(hd_project::doc_tests("src/task.hd", task));
+    let mut tests = hd_stages::testing::doc_tests("", read);
+    tests.extend(hd_stages::testing::doc_tests("task", task));
     for name in [
         "doc pkg.f[0]",
         "doc task.retry[0]",
@@ -56,7 +56,7 @@ fn doc_examples_build_as_one_repl_input() {
         "doc task.apply[0]",
     ] {
         let test = tests.iter().find(|t| t.name == name);
-        let input = test.map(hd_project::DocTest::repl_input);
+        let input = test.and_then(|t| t.repl_input.clone());
         joined(
             &mut started(&[]),
             &input.unwrap_or_else(|| panic!("{name}")),

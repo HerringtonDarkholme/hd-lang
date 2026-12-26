@@ -10,6 +10,7 @@ pub use self.{
     kind,
     layout,
     lexer,
+    names,
     parser,
     skim,
     token,

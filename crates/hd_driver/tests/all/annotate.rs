@@ -2,7 +2,6 @@
 //! refers to, which `hd doc` prebuilds for its examples. A local's borrow
 //! source is given only where the checker establishes exactly one.
 
-use hd_cache::MemoryStore;
 use hd_driver::ide::{Annotated, Ask, Kind, Query, TokenFact};
 use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
@@ -12,7 +11,7 @@ const MAIN: &str = include_str!("annotate.hd");
 fn annotate() -> Annotated {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         query: Some(Query {

@@ -1,5 +1,4 @@
 # test: md5, sha1, sha256 and sha512 give one digest however a 300-byte message splits across update calls, at every split
-# fixture-target: wasm32
 # Spec std/crypto: std-crypto.md5.hasher, std-crypto.sha1.hasher, std-crypto.sha256.update-ref,
 # std-crypto-sha512.chunks.
 # Each split is two updates, the first ending at every byte from 0 to 300, so a

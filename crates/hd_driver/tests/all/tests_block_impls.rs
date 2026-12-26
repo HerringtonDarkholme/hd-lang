@@ -10,14 +10,14 @@ use hd_project::MemorySources;
 /// `greet(Clock)` needs `Show for Clock`, which only the block declares.
 const MAIN: &str = include_str!("programs/tests_block_impls/main.hd");
 
-fn built(store: &hd_cache::MemoryStore, goal: &Goal) -> Output {
+fn built(store: &dyn hd_cache::CacheStore, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
     let host = hd_testkit::serial_host(&src, store);
     build(&host, "app", goal)
 }
 
-fn tests(store: &hd_cache::MemoryStore) -> Output {
+fn tests(store: &dyn hd_cache::CacheStore) -> Output {
     built(
         store,
         &Goal::Tests {

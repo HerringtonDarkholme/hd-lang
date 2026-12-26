@@ -84,7 +84,7 @@ mod tests {
         use hd_project::MemorySources;
         let mut sources = MemorySources::default();
         sources.insert("param.hd", include_str!("programs/diagnostics/param.hd"));
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let mut out = hd_driver::build(&host, "app", &hd_driver::Goal::Analyze);
         assert!(!out.diags.has_errors(), "{}", out.render());

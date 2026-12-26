@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{EngineTarget, Goal, OptLevel, Output, Packages, PositionPool, build_packages};
 use hd_project::MemorySources;
 
 fn compile(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     source: &str,
     target: EngineTarget,
     level: OptLevel,
@@ -26,7 +26,7 @@ fn compile(
 }
 
 fn compile_goal(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     source: &str,
     target: EngineTarget,
     level: OptLevel,
@@ -51,7 +51,7 @@ fn compile_goal(
 #[test]
 fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
     let source = include_str!("../../../../bench/programs/nbody/main.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             let plain = compile(&store, source, target, level, false);
@@ -131,7 +131,7 @@ fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
 #[test]
 fn instruction_origins_are_rebuilt_on_a_warm_link_cache() {
     let source = include_str!("programs/instruction_origins/print.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let first = compile(&store, source, EngineTarget::V8, OptLevel::Dev, false);
     let cached = compile(&store, source, EngineTarget::V8, OptLevel::Dev, false);
     assert_eq!(cached.counters.hit("link"), 1);
@@ -177,7 +177,7 @@ fn operators(wasm: &[u8], function: u32) -> Vec<(u32, wasmparser::Operator<'_>)>
 
 #[test]
 fn instruction_origins_cover_wide_erased_and_suspending_bodies() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cases = [
         (
             include_str!(
@@ -262,7 +262,7 @@ fn instruction_origins_put_scope_exit_releases_on_the_scope() {
     // owned parameter stays live until the scope exits and must be released.
     let source = include_str!("programs/instruction_origins/scope_exit.hd");
     let output = compile(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         source,
         EngineTarget::V8,
         OptLevel::Dev,

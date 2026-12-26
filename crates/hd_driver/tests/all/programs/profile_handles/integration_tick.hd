@@ -1,0 +1,5 @@
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+it("waits"):
+    $.use(Tick).tick!("once")

@@ -9,10 +9,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use hd_diag::Code;
 use hd_driver::{BuildProfile, Goal, Output};
 use hd_project::{Role, SourceSet as _, module_below, role_of};
+use hd_stages::examples::Wants;
 
 use crate::doc_stage::{
     ASSETS, Bar, BrokenLink, Documentation, Examples, Module, Package, Rendered,
@@ -550,6 +552,7 @@ fn module_texts(
     main: bool,
 ) -> Result<Vec<Module>, Vec<Diag>> {
     let mut texts = Vec::new();
+    let mut files = Vec::new();
     for entry in sources.list() {
         let path = &entry.path;
         if !path.starts_with("src/") {
@@ -562,19 +565,21 @@ fn module_texts(
         if !(library || (main && role_of(path) == Role::Exe)) {
             continue;
         }
-        let Some(bytes) = sources.read(path) else {
+        let Some(text) = sources.text(path) else {
             return Err(vec![
                 Diag::error(None, "cannot be read").at(&sources.display(path), None),
             ]);
         };
-        let text = String::from_utf8_lossy(&bytes);
-        // It reads the included files, which the pages ask for.
-        sources.doc_text(path, &text).map_err(|error| {
+        files.push((path.clone(), Arc::clone(&text)));
+        texts.push((module, text));
+    }
+    // It reads the included files, which the pages ask for.
+    for read in sources.documentation(Wants::Includes, &files) {
+        read.map_err(|error| {
             let mut errors = vec![(*error).clone()];
             crate::report::relocate(&mut errors, |path| sources.display(path));
             errors
         })?;
-        texts.push((module, text.into()));
     }
     Ok(texts)
 }

@@ -392,8 +392,11 @@ so CI fails when a language change breaks a
 fixture; then update the fixture to the current hd.
 
 ```sh
-bash scripts/hd-tools.sh check-metrics-fixtures [--hd "COMMAND"] [--verbose]
+bash scripts/hd-tools.sh check-metrics-fixtures [--hd "COMMAND"] [--cache DIR] [--verbose]
 ```
+
+`--cache` names the cache of the checks, which otherwise start with an empty
+one and compile std and the compiler's own programs again.
 
 `--verbose` prints what hd reports for each mistake program.
 

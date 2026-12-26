@@ -1,5 +1,4 @@
 # test: decompress gives back what compress and Compressor encode, at every level, for any input and any split
-# fixture-target: wasm32
 # Spec std Compress, Compress: std-compress.level, std-compress.compress,
 # std-compress.compress.round-trip, std-compress.compress.levels,
 # std-compress.compressor.compress, std-compress.compressor.flush,

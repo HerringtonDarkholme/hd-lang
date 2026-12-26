@@ -567,7 +567,7 @@ impl Unit:
         for units in self.store.packages.get(&package_of(home)):
             # A session drops its last input's unit when it has another.
             if asked < units.len():
-                paths.extend(units.slice(asked, units.len()))
+                paths.extend([for p in units.slice(asked, units.len()) if p != home => p])
             count = units.len()
         self.work += paths.len()
         for path in &paths:
