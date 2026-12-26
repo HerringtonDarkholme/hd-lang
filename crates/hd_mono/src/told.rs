@@ -165,7 +165,12 @@ impl Words<'_, '_> {
             unit.targets = column(&mut units, Some)?;
             unit.closures = column(&mut units, |row| Some(InstId::from_raw(row)))?;
             let places = column(&mut units, Some)?;
-            unit.vtables = places.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+            unit.vtables = places
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&p| p.into())
+                .collect();
         }
         if !units.ok() || !units.at_end() {
             return None;
