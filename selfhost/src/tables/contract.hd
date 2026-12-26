@@ -141,7 +141,9 @@ let NUMS: List[CNum] = [.I8, .I16, .I32, .I64, .U8, .U16, .U32, .U64, .Usize, .F
 
 # The C number of `t`, when it is a number type.
 fn num_of(cx: &Cx, t: u32) -> CNum?:
-    match cx.pool.get(cx.strip(t)):
+    # Asking what a newtype wraps writes the pool.
+    s := cx.strip(t)
+    match cx.pool.get(s):
         .Prim(p) => NUMS.get(usize(p)).clone()
         _ => .None
 
@@ -208,7 +210,8 @@ fn shape(cx: &mut Cx, t: u32, path: &mut Path, below: usize) -> Made[Value]:
         .Adt(.Declared(def), _) =>
             if cx.env.has_private_field(def):
                 return .Ok(.Json)
-            match cx.pool.sole_arg(s, cx.env.option()):
+            option := cx.env.option()
+            match cx.pool.sole_arg(s, option):
                 .Some(inner) => .Ok(.Optional(value(cx, inner, path, below)?))
                 .None => nominal(cx, s, path, below)
         .Adt(.Sum, _) => data(cx, s, NONE, path, below)

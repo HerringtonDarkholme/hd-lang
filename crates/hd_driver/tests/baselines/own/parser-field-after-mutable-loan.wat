@@ -245,11 +245,13 @@
     i32.store $heap offset=48
     ;; 37 |     chars := parser.chars.clone()
     local.get $t0
+    i32.load $heap offset=16
+    local.set $text.0
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $text.0
     call $"impl[T < Clone] List[T] #2.cloned[char]"
     local.set $text.0
     local.set $text.1

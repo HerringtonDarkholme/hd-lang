@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1034,7 +1034,10 @@
         i32.const 1
     ;; 12 |         .Some(found) => .Some(found.clone())
         local.get $t4
-        call $"impl[T < Clone] Clone for List[T].clone[string]"
+        i32.const 0
+        local.get $t4
+        i32.load $heap offset=8
+        call $"impl[T < Clone] List[T] #2.cloned[string]"
     ;; 11 |     match values.get_ref(&key):
         local.set $t5
         local.set $t6

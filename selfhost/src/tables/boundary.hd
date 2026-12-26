@@ -77,7 +77,8 @@ fn of(cx: &mut Cx, t: u32, walk: &mut Walk) -> Made[LTy]:
                 return .Err(.Vector)
             data(cx, s, walk)
         .Ref(inner, _, _) =>
-            match cx.pool.get(cx.strip(inner)):
+            behind := cx.strip(inner)
+            match cx.pool.get(behind):
                 .TraitValue(def, _, _) => handle(cx, t, def, walk.way)
                 _ => object(cx, inner, walk)
         # The checker lets no other type cross

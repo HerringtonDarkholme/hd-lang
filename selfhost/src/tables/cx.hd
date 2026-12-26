@@ -262,7 +262,8 @@ impl Cx:
         full := args.unwrap_or(self.receiver(EMPTY_LIST))
         params := self.env.params(method).unwrap_or([])
         rest := [for k in 1..params.len() => subst(self.pool, self.env, method, full, params[k])]
-        (rest, subst(self.pool, self.env, method, full, self.env.ret(method).unwrap_or(VOID)))
+        ret := self.env.ret(method).unwrap_or(VOID)
+        (rest, subst(self.pool, self.env, method, full, ret))
 
     ## The parameters of `target`'s instance.
     pub fn params(&self, target: &CallTarget) -> List[u32]:

@@ -660,11 +660,9 @@
     local.get $whole
     if (result i32)
       local.get $b
-      i32.load $heap offset=8
-      local.set $whole
-      local.get $b
       i32.const 0
-      local.get $whole
+      local.get $b
+      i32.load $heap offset=8
       call $"impl[T < Clone] List[T] #2.cloned[i64]"
       local.set $whole
       local.set $ys.buffer.capacity

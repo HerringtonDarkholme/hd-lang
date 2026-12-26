@@ -76,7 +76,8 @@ fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u6
 
 # What the reference `t` refers to.
 fn referent(cx: &Cx, t: u32) -> u32:
-    match cx.pool.get(cx.strip(t)):
+    s := cx.strip(t)
+    match cx.pool.get(s):
         .Ref(inner, _, _) => cx.strip(inner)
         _ => t
 
@@ -121,7 +122,8 @@ fn passed(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) -> M
         if k == 0:
             # A local receiver borrows. A counted one is the payload, whose
             # count the target may keep, as it may any value's.
-            match cx.pool.get(cx.strip(t)):
+            s := cx.strip(t)
+            match cx.pool.get(s):
                 .Ref(_, _, false) =>
                     out.receiver = .Some(.None)
                     continue
