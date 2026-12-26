@@ -53,6 +53,12 @@ pub trait Host: Send {
 /// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
+/// Whether this build holds the machine code of `program`. cost: O(1).
+#[must_use]
+pub fn holds(program: Program) -> bool {
+    BUILT && Made::of(program).is_some()
+}
+
 /// A stage that has machine code: each that a build runs.
 #[derive(Clone, Copy)]
 enum Made {

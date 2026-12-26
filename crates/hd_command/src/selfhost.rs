@@ -98,13 +98,24 @@ fn shipped(dir: Option<&Path>, key: hd_base::Hash128, path: &Path) -> Option<Pat
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
-/// The programs that a command may run and that a shipped `hd` does not hold as
-/// its own machine code (`hd_native`): all others but those for tests.
+/// The programs that a command may run: all but those for tests.
 #[cfg(feature = "wasmtime")]
-const RUN: [Program; 4] = [Program::Diag, Program::Hd, Program::Lex, Program::Lint];
+/// The programs that a command may run: all but those for tests.
+#[cfg(feature = "wasmtime")]
+const RUN: [Program; 8] = [
+    Program::Code,
+    Program::Diag,
+    Program::Front,
+    Program::Hd,
+    Program::HostAbi,
+    Program::Lex,
+    Program::Lint,
+    Program::Opt,
+];
 
-/// `hd --stage-images DIR`: writes the image of each program of [`RUN`] to the
-/// folder `dir`, for a release to hold as `lib/stages/`.
+/// `hd --stage-images DIR`: writes the image of each program of [`RUN`] that
+/// this `hd` does not hold as its own machine code to the folder `dir`, for a
+/// release to hold as `lib/stages/`. A build that is not optimized holds none.
 ///
 /// cost: a native compile of each module, on `cli.jobs` threads, about 5 CPU
 /// seconds.
@@ -112,6 +123,9 @@ const RUN: [Program; 4] = [Program::Diag, Program::Hd, Program::Lex, Program::Li
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for program in RUN {
+        if hd_stages_wasmtime::holds(program) {
+            continue;
+        }
         let name = program.name();
         let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
         let image = match program {
@@ -446,8 +460,8 @@ mod tests {
         Ok(())
     }
 
-    /// Every program that a command may run is in a release: here, or in `hd`
-    /// as its own machine code. None is that only tests or the website's
+    /// Every program that a command may run is in a release, as an image or in
+    /// `hd` as its own machine code. None is that only tests or the website's
     /// compiler run.
     #[cfg(feature = "wasmtime")]
     #[test]
@@ -457,12 +471,8 @@ mod tests {
             let others = [
                 "abi_model",
                 "cases",
-                "code",
                 "conformance",
                 "edit",
-                "front",
-                "host_abi",
-                "opt",
                 "packages",
                 "page",
                 "syntax",
