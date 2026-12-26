@@ -27,9 +27,9 @@ use pkg.emit.unit.{
     StoredBinding,
     Unit,
 }
+use pkg.emit.tables.Table
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Data, TOOLCHAIN, no_data}
-use pkg.link.input.Table
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module

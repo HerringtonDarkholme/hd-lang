@@ -43,6 +43,10 @@ pub enum TargetKind:
     ## trait's compiler-supplied impl, at a concrete self type.
     Builtin(self_ty: u32, op: u32?)
 
+## The operation of a compiler-supplied `runtime_type`
+## (`hd_base::BuiltinOp`).
+pub let RUNTIME_TYPE: u32 = 22
+
 ## Where one call goes: the callee instance's key, its item, arguments and
 ## result type under its own arguments (an erased result is cast back at
 ## the caller).

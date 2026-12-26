@@ -71,9 +71,6 @@ pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
             audits: .None,
             kinds: false,
             entry: .Fixture([for k in 0..roots => key(u64(k))]),
-            roots: [],
-            keys: [],
-            names: .None,
         },
     }
 
