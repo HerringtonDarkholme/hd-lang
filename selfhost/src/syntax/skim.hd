@@ -70,6 +70,9 @@ pub struct HeaderSkeleton:
     ## The start of each code line, in order.
     pub code_lines: List[u32]
     pub bodies: List[BodyRange]
+    ## The bodies that no interface reads, as byte ranges in source order;
+    ## one may hold others.
+    pub unread: List[(u32, u32)]
     ## Each `use` line outside the `tests:` blocks, as a byte range.
     pub uses: List[(u32, u32)]
     ## Each `use` line inside a `tests:` block.
@@ -104,6 +107,7 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
             token_hash: zero,
             code_lines: [],
             bodies: [],
+            unread: [],
             uses: [],
             test_uses: [],
         }
@@ -115,7 +119,8 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
     uses_of := use_ranges(source, tokens, &ends)
     let (uses, test_uses) = split_test_uses(uses_of, &bodies, &mut steps)
     decls := decl_line_starts(tokens)
-    api := api_hash(source, tokens, &bodies, &logical, &decls)
+    unread := unread_bodies(&bodies, &decls)
+    api := api_hash(source, tokens, &unread, &logical, &decls)
     source_hash := xxh3_128(source)
     # Only a file with a template needs the narrower hash.
     template := if logical.any(fn(l): l.by):
@@ -143,6 +148,7 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         token_hash: xxh3_128(&content.done()),
         code_lines: starts,
         bodies,
+        unread,
         uses,
         test_uses,
     }
@@ -476,24 +482,31 @@ fn declares_item(decls: &List[u32], start: u32, end: u32) -> bool:
     i := decls.partition_point(fn(s): *s < start)
     i < decls.len() && decls[i] < end
 
-# The api text hash: every token, with line and indent markers, except
-# function bodies, `tests:` blocks and top-level statements; a body or
-# statement that declares a local item stays.
-fn api_hash(
-    source: &List[u8],
-    tokens: &TokenBuf,
-    bodies: &List[BodyRange],
-    logical: &List[Logical],
-    decls: &List[u32],
-) -> Hash128:
-    let mut hidden: List[(u32, u32)] = []
+# The bodies that no interface reads, in source order: each function body
+# that declares no local item, and each `tests:` block. One may hold others.
+fn unread_bodies(bodies: &List[BodyRange], decls: &List[u32]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
     for body in bodies:
-        hide := if body.kind == FUNCTION:
+        unread := if body.kind == FUNCTION:
             !declares_item(decls, body.body_start, body.body_end)
         else:
             body.kind == TESTS
-        if hide:
-            hidden.push((body.body_start, body.body_end))
+        if unread:
+            out.push((body.body_start, body.body_end))
+    out.sort()
+    out
+
+# The api text hash: every token, with line and indent markers, except the
+# `unread` bodies and top-level statements; a statement that declares a
+# local item stays.
+fn api_hash(
+    source: &List[u8],
+    tokens: &TokenBuf,
+    unread: &List[(u32, u32)],
+    logical: &List[Logical],
+    decls: &List[u32],
+) -> Hash128:
+    let mut hidden = unread.clone()
     for span in top_level_statements(source, tokens, logical):
         if !declares_item(decls, span._0, span._1):
             hidden.push(span)
