@@ -32,7 +32,7 @@ fn compile_in(
 }
 
 // Resolver: #2135, the alias and supertrait components are one iterative
-// walk (`hd_base::scc`). Declared top first, a 20,000-alias chain is a
+// walk (`selfhost/src/resolve/scc.hd`). Declared top first, a 20,000-alias chain is a
 // 20,000-deep walk from its first item: it checks on a 256 KiB stack.
 #[test]
 fn a_top_first_alias_chain_checks_on_a_small_stack() {
@@ -495,9 +495,10 @@ fn errors_of(source: &str) -> Vec<(usize, String)> {
 
 #[test]
 fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used() {
-    // A message cuts a type below `SHOWN_TYPE_DEPTH` constructors (#1861).
+    // A message cuts a type below `SHOWN_TYPE_DEPTH` constructors
+    // (`selfhost/src/resolve/show.hd`, #1861).
     let cut = |levels: usize| format!("{}...{}", "S[".repeat(levels), "]".repeat(levels));
-    let depth = hd_iface::iface::SHOWN_TYPE_DEPTH as usize;
+    let depth = 8;
     let s70 = cut(depth);
     let proof = |deep: &str| {
         format!("the proof that {deep} implements Walk needs more than 64 nested bounds")
@@ -881,8 +882,9 @@ fn only_message(source: &str, code: &str) -> String {
     out.diags.get_text(out.diags.message[0]).to_owned()
 }
 
-/// Bytes a message naming two cut types stays under.
-const SHORT_MESSAGE: usize = 2 * hd_iface::iface::SHOWN_TYPE_BYTES + 80;
+/// Bytes a message naming two cut types stays under: a cut one has about 100
+/// (`SHOWN_TYPE_BYTES`, `selfhost/src/resolve/show.hd`).
+const SHORT_MESSAGE: usize = 2 * 100 + 80;
 
 #[test]
 fn a_mismatch_on_a_doubled_tuple_prints_a_short_type() {

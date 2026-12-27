@@ -681,8 +681,10 @@ mod host_declaration_tests {
             );
             let declarations = hosts[i].declarations.as_ref().unwrap();
             assert_eq!(declarations.line, 3);
-            assert_eq!(declarations.trait_paths().collect::<Vec<_>>(), ["Server"]);
-            let provider = &declarations.providers.as_ref().unwrap()[0];
+            let [provider] = &declarations.providers.as_ref().unwrap()[..] else {
+                panic!("one provider");
+            };
+            assert_eq!(provider.trait_path, "Server");
             assert_eq!(provider.line, 4);
             assert_eq!(provider.path.as_deref(), Some("provider.mjs"));
         }

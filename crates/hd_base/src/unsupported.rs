@@ -65,10 +65,6 @@ pub struct NotImplemented {
     /// An internal check failed: the input is not unsupported, the
     /// compiler has a bug.
     pub bug: bool,
-    /// The stage's work budget ran out ([`NotImplemented::out_of_fuel`]):
-    /// not a construct this build lacks. The stage's caller turns it into
-    /// its own diagnostic, such as the checker's `item-too-complex`.
-    pub out_of_fuel: bool,
     /// A type broke a language limit that only its layout sees
     /// ([`NotImplemented::limit`]): not a construct this build lacks.
     /// The driver reports the limit's own error.
@@ -98,7 +94,6 @@ impl NotImplemented {
             span: None,
             layout_span: None,
             bug: false,
-            out_of_fuel: false,
             limit: None,
         }
     }
@@ -109,17 +104,6 @@ impl NotImplemented {
     pub fn limit(stage: Stage, limit: Limit, what: impl Into<String>) -> Self {
         Self {
             limit: Some(limit),
-            ..Self::new(stage, what)
-        }
-    }
-
-    /// `stage` spent its work budget on one item: the caller reports the
-    /// item as too complex (`fn.limit.complexity.error`), never as a
-    /// construct this build lacks.
-    #[must_use]
-    pub fn out_of_fuel(stage: Stage, what: impl Into<String>) -> Self {
-        Self {
-            out_of_fuel: true,
             ..Self::new(stage, what)
         }
     }
@@ -145,24 +129,13 @@ impl NotImplemented {
 
 impl fmt::Display for NotImplemented {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (stage, what) = (self.stage.name(), &self.what);
         if self.bug {
-            write!(f, "stage {} hit a bug: {}", self.stage.name(), self.what)
+            write!(f, "stage {stage} hit a bug: {what}")
         } else if self.limit.is_some() {
-            write!(f, "stage {}: {}", self.stage.name(), self.what)
-        } else if self.out_of_fuel {
-            write!(
-                f,
-                "stage {} ran out of fuel: {}",
-                self.stage.name(),
-                self.what
-            )
+            write!(f, "stage {stage}: {what}")
         } else {
-            write!(
-                f,
-                "stage {} not implemented: {}",
-                self.stage.name(),
-                self.what
-            )
+            write!(f, "stage {stage} not implemented: {what}")
         }
     }
 }

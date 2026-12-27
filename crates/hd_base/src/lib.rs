@@ -1,13 +1,12 @@
 #![deny(unsafe_code)]
 //! `hd_base`: the ID newtype macro, `Hash128` and `StableHasher`, `Span`,
-//! `Fuel`, `AppendVec`, the little-endian entry codec and the structured
+//! `AppendVec`, the little-endian entry codec and the structured
 //! "not implemented" error that every skeleton stage returns,
 //! and `SliceSort`, the workspace's compact slice sort
 //! (`docs/compiler/design-overview.md` §2.1, `docs/compiler/data-structures.md` §3.1, §3.2, §3.9.4).
 //! `append` is the workspace's one audited `unsafe` module.
 
 pub mod append;
-pub mod bitset;
 mod builtin;
 pub mod hash;
 pub mod json;
@@ -15,7 +14,6 @@ pub mod leb;
 pub mod limits;
 pub mod path;
 pub mod process;
-pub mod scc;
 pub mod sharded;
 pub mod sort;
 pub mod stable;
@@ -238,59 +236,13 @@ pub fn hash128(bytes: &[u8]) -> Hash128 {
     Hash128(xxhash_rust::xxh3::xxh3_128(bytes))
 }
 
-/// Per-body (or per-goal) work budget (`crates/hd_tir/DESIGN.md` §4.15,
-/// `docs/compiler/type-checking.md` (trait solver) §7.4). Fuel counts steps, never time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fuel {
-    left: u64,
-    spent: u64,
-}
-
-impl Fuel {
-    #[must_use]
-    pub const fn new(steps: u64) -> Self {
-        Self {
-            left: steps,
-            spent: 0,
-        }
-    }
-    /// Charges `steps`; false once the budget is gone.
-    pub fn charge(&mut self, steps: u64) -> bool {
-        self.spent = self.spent.saturating_add(steps);
-        if steps > self.left {
-            self.left = 0;
-            false
-        } else {
-            self.left -= steps;
-            true
-        }
-    }
-    #[must_use]
-    pub const fn left(self) -> u64 {
-        self.left
-    }
-    #[must_use]
-    pub const fn spent(self) -> u64 {
-        self.spent
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{DefId, Fuel};
+    use super::DefId;
 
     #[test]
     fn sentinel_is_absent() {
         assert_eq!(DefId::NONE.get(), None);
         assert_eq!(DefId::from_raw(3).get(), Some(DefId::from_raw(3)));
-    }
-
-    #[test]
-    fn fuel_runs_out() {
-        let mut f = Fuel::new(5);
-        assert!(f.charge(3));
-        assert!(!f.charge(3));
-        assert_eq!(f.left(), 0);
-        assert_eq!(f.spent(), 6);
     }
 }

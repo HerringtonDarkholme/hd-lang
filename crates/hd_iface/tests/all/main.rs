@@ -5,4 +5,3 @@ mod const_generics;
 mod iface_codec;
 mod known_items;
 mod resolved;
-mod show_ty;

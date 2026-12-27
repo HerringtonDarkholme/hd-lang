@@ -134,15 +134,6 @@ impl HostProvider {
     }
 }
 
-impl HostDeclarations {
-    pub fn trait_paths(&self) -> impl Iterator<Item = &str> {
-        self.providers
-            .iter()
-            .flatten()
-            .map(|entry| entry.trait_path.as_str())
-    }
-}
-
 /// One `[[executable]]` table: `name`, `module`, and the line of its
 /// header. A missing or non-string field is `None`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

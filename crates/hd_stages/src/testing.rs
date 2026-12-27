@@ -250,10 +250,7 @@ pub fn install_lexer() {
 }
 
 /// The documentation of each of `files` ([`Texts::documentation`]).
-///
-/// # Panics
-/// The stage fails.
-pub fn documentation_of(
+fn documentation_of(
     root: &str,
     files: &[Source<'_>],
     read: examples::Read<'_>,

@@ -1,5 +1,5 @@
-## Strongly connected components, dependencies first, as `hd_base::scc`:
-## Tarjan's algorithm on an explicit stack, so a chain of n declarations
+## Strongly connected components, dependencies first: Tarjan's algorithm on
+## an explicit stack, as rustc's `rustc_data_structures::graph::scc`, so a chain of n declarations
 ## takes no native recursion. Cost: linear in nodes and edges.
 
 ## The components of the graph whose node v has the successors `edges[v]`,

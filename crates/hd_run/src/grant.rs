@@ -78,12 +78,6 @@ impl Consent {
             .map(|(key, consents)| (key.as_str(), *consents))
     }
 
-    /// Whether the table or a flag totally denies `key`.
-    #[must_use]
-    pub fn denies(&self, key: &str) -> bool {
-        self.0.get(key) == Some(&false)
-    }
-
     /// The source path through which the root manifest consents to load a
     /// provider for `interface`: none of its paths denied, and one with an
     /// explicit table `true`. O(s log k) for its s source paths.
@@ -611,7 +605,6 @@ mod tests {
             &[(a, false), (a, true)],
         ] {
             let index = consent(entries);
-            assert!(index.denies(a));
             assert_eq!(index.package(&one), Err(PackageRefusal::Denied(a)));
         }
         // Two source paths of one trait: either consents, any deny refuses,
@@ -625,7 +618,6 @@ mod tests {
         // A trait with no source path has nothing to consent through.
         let index = consent(&[(a, true)]);
         assert_eq!(index.package(&root(&[])), Err(PackageRefusal::Absent(None)));
-        assert!(!index.denies("Console"));
     }
 
     /// Contract shared with `resolvePath` in `host/node-files.ts`: the nearest

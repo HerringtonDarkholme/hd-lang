@@ -31,7 +31,7 @@ Direct workspace dependencies are in each crate's `Cargo.toml`.
 
 Shared base:
 
-- `hd_base`: IDs, spans, stable hashes, fuel, wire helpers, and the build
+- `hd_base`: IDs, spans, stable hashes, wire helpers, and the build
   profile, engine target and level. Leaf crate.
 - `hd_intern`: interned strings and stable paths.
 - `hd_diag`: diagnostic codes and records, for the stages still in Rust.

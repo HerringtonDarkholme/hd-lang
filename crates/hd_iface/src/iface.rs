@@ -5,7 +5,6 @@
 
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
-use hd_types::{ANON_SUM, AdtId};
 use std::sync::Arc;
 
 use crate::known::KnownItems;
@@ -14,7 +13,7 @@ use hd_base::{DefId, Hash128, PathId, StageResult, Symbol};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_types::impls::{ImplOrigin, ImplTable, PlanStep};
 use hd_types::wire::{TableWriter, Tables};
-use hd_types::{ConstValue, FnDeps, InternPool, Prim, RowId, Ty, TyData, TyList};
+use hd_types::{InternPool, Prim, RowId, Ty, TyData, TyList};
 
 /// The run-wide tables a resolver writes into.
 #[derive(Clone, Copy)]
@@ -66,11 +65,6 @@ impl Names<'_> {
                 .raw(),
         )
     }
-    /// The dotted path of the module that declares `d` (`std.format`).
-    #[must_use]
-    pub fn module_of(&self, d: DefId) -> String {
-        self.module_text(self.module_node(d))
-    }
     /// Dotted text at a display or serialization boundary. Hot lookups keep IDs.
     #[must_use]
     pub fn module_text(&self, mut p: PathId) -> String {
@@ -93,30 +87,19 @@ impl Names<'_> {
     pub fn path(&self, d: DefId) -> String {
         self.paths.display(PathId::from_raw(d.raw())).to_string()
     }
-    /// An item as its user writes it: its declared name (`Eq`). Every
-    /// user-facing message and [`show_ty`] name items this way.
+    /// An item as its user writes it: its declared name (`Eq`).
     #[must_use]
-    pub fn display_name(&self, d: DefId) -> &str {
+    pub(crate) fn display_name(&self, d: DefId) -> &str {
         self.paths.segment(PathId::from_raw(d.raw()))
     }
     /// A declared parameter as its user writes it (`T`), or by position
     /// where no declaration was recorded.
     #[must_use]
     pub fn param_name(&self, owner: DefId, index: u16) -> String {
-        let shown = SHOWN_ALIAS.with(std::cell::Cell::get);
-        let owner = if owner == self.known.alias_params && shown != DefId::NONE {
-            shown
-        } else {
-            owner
-        };
         self.paths
             .param_name(PathId::from_raw(owner.raw()), index)
             .unwrap_or_else(|| format!("{}#{index}", self.display_name(owner)))
     }
-    fn qualified_name(&self, d: DefId) -> String {
-        format!("{}.{}", self.module_of(d), self.display_name(d))
-    }
-
     #[must_use]
     pub fn path_hash(&self, d: DefId) -> Hash128 {
         self.paths.hash(PathId::from_raw(d.raw()))
@@ -193,36 +176,6 @@ impl Generic {
             outer: false,
         }
     }
-}
-
-/// A const argument's canonical literal spelling
-/// (`types.generic.const.display`).
-#[must_use]
-pub(crate) fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
-    v.literal(|p| names.paths.segment(p).to_owned())
-}
-
-/// Whether `t` is the argument of a struct, enum or trait lifetime
-/// parameter: one local reference slot, so a value holds a local reference
-/// and its origins live in that slot (`ref.lifetime.struct`,
-/// `ref.lifetime.enum`, `ref.lifetime.trait.position`). Lifetimes themselves
-/// are not types: a signature's slot table names them ([`FnSig::lifetimes`]).
-#[must_use]
-pub(crate) fn is_lifetime_arg(pool: hd_types::Types<'_>, t: Ty) -> bool {
-    matches!(
-        pool.get(t),
-        TyData::Ref {
-            inner: Ty::VOID,
-            mutable: false,
-            counted: false
-        }
-    )
-}
-
-thread_local! {
-    /// The alias whose declaration is being lowered or checked on this
-    /// thread, whose positional parameters messages name ([`ShowAlias`]).
-    static SHOWN_ALIAS: std::cell::Cell<DefId> = const { std::cell::Cell::new(DefId::NONE) };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -774,14 +727,6 @@ impl Item {
         }
     }
 
-    /// A trait's direct supertraits; none for any other item.
-    #[must_use]
-    pub fn supertraits(&self) -> &[Ty] {
-        match &self.data {
-            ItemData::Trait(t) => &t.supers,
-            _ => &[],
-        }
-    }
     #[must_use]
     pub fn sig(&self) -> Option<&FnSig> {
         match &self.data {
@@ -2245,488 +2190,6 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
     t
 }
 
-/// Bytes past which a type a message names is cut, with [`ELIDED`] for
-/// the rest: about 25 tokens, room for two types in one short message.
-/// rustc shortens a long type the same way (its `type_length_limit`
-/// printing). Without the cut, one `type-mismatch` on an 18-level
-/// doubled tuple printed 5.2 MB and took time exponential in the depth,
-/// as the printer expanded each shared part once per use.
-pub const SHOWN_TYPE_BYTES: usize = 100;
-
-/// Type constructors a type a message names shows on one path; a
-/// constructor below that many shows as [`ELIDED`], so a 64-deep
-/// `List[List[...]]` reads as its outer levels.
-pub const SHOWN_TYPE_DEPTH: u32 = 8;
-
-/// What stands for the part of a type a message leaves out. A rest
-/// element is written `T...`, so a bare `...` names no type.
-pub const ELIDED: &str = "...";
-
-/// A type as a user reads it: items by name, parameters by position.
-/// Cut at [`SHOWN_TYPE_BYTES`] and [`SHOWN_TYPE_DEPTH`]; tooling that
-/// needs the whole text uses [`show_ty_full`].
-#[must_use]
-pub fn show_ty(names: &Names<'_>, t: Ty) -> String {
-    show_ty_in(names, names.pool.types(), t)
-}
-
-/// [`show_ty`] uncut: a runtime name, a stack frame or a document,
-/// which print a type whole whatever its size.
-#[must_use]
-pub fn show_ty_full(names: &Names<'_>, t: Ty) -> String {
-    Shower::new(
-        names,
-        names.pool.types(),
-        (false, false),
-        usize::MAX,
-        u32::MAX,
-    )
-    .show(t)
-}
-
-/// [`show_ty`] for a type that may live in a body's local pool.
-#[must_use]
-pub(crate) fn show_ty_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {
-    show_ty_opts(names, pool, t, false, false)
-}
-
-fn show_ty_opts(
-    names: &Names<'_>,
-    pool: hd_types::Types<'_>,
-    t: Ty,
-    rows: bool,
-    qualified: bool,
-) -> String {
-    Shower::new(
-        names,
-        pool,
-        (rows, qualified),
-        SHOWN_TYPE_BYTES,
-        SHOWN_TYPE_DEPTH,
-    )
-    .show(t)
-}
-
-/// The lifetime marks of a function type's reference slots, inputs then
-/// result, for a message (`fn.type.lifetime.identity`): `None` when
-/// elision gives its map, else a name for each slot that shares one.
-fn lifetime_marks(
-    pool: hd_types::Types<'_>,
-    t: Ty,
-    params: TyList,
-    result: Ty,
-    deps: FnDeps,
-    mut visit: impl FnMut(),
-) -> Option<Marks> {
-    // Keep validation of open or misaligned maps; the caller already decoded Fn.
-    let (ins, outs) = pool.fn_ty_deps(t).filter(|(_, outs)| !outs.is_empty())?;
-    if pool.fn_deps_written(pool.list_items(params), result, &[]) == deps {
-        return None;
-    }
-    let mut first = HashMap::default();
-    let mut marks = std::collections::VecDeque::with_capacity(ins.len() + outs.len());
-    for (at, &lifetime) in ins.iter().chain(outs).enumerate() {
-        visit();
-        let earlier = *first.entry(lifetime).or_insert(at);
-        let shared = earlier != at;
-        let name = (shared && lifetime != 0)
-            .then(|| char::from(b'a' + u8::try_from((lifetime - 1) % 26).unwrap_or(0)));
-        if shared {
-            // Every earlier iteration appended one mark, so this index
-            // precedes the current end even if the deque's storage grew.
-            marks[earlier] = name;
-        }
-        marks.push_back(name);
-    }
-    Some(std::cell::RefCell::new(marks))
-}
-
-/// Each reference slot's mark, in [`hd_types::Types::ref_slots`] order.
-type Marks = std::cell::RefCell<std::collections::VecDeque<Option<char>>>;
-
-/// The type printer: one output buffer, cut at `limit` bytes and
-/// `max_depth` constructors. Once cut, it writes only the closing
-/// brackets of the constructors still open, so a cut type stays
-/// balanced. Cost: the shown text plus one step per constructor still
-/// open and per sibling skipped after the cut, whatever the type's
-/// expanded size; a full print (`usize::MAX`) is the expanded size.
-struct Shower<'s, 'n> {
-    names: &'s Names<'n>,
-    pool: hd_types::Types<'s>,
-    rows: bool,
-    qualified: bool,
-    short_opaque_paths: bool,
-    out: String,
-    limit: usize,
-    max_depth: u32,
-    /// Set once `out` reached `limit`: what follows is left out.
-    cut: bool,
-}
-
-impl<'s, 'n> Shower<'s, 'n> {
-    fn new(
-        names: &'s Names<'n>,
-        pool: hd_types::Types<'s>,
-        (rows, qualified): (bool, bool),
-        limit: usize,
-        max_depth: u32,
-    ) -> Self {
-        Self {
-            names,
-            pool,
-            rows,
-            qualified,
-            short_opaque_paths: false,
-            out: String::new(),
-            limit,
-            max_depth,
-            cut: false,
-        }
-    }
-
-    fn show(mut self, t: Ty) -> String {
-        self.ty(t, 0, None);
-        self.out
-    }
-
-    /// Writes `s`, or [`ELIDED`] in its place and the cut when it does
-    /// not fit: a name is shown whole or not at all.
-    fn put(&mut self, s: &str) {
-        if self.cut {
-            return;
-        }
-        if s.len() <= self.limit.saturating_sub(self.out.len()) {
-            self.out.push_str(s);
-        } else {
-            self.out.push_str(ELIDED);
-            self.cut = true;
-        }
-    }
-
-    /// Writes a separator before a part, past the limit if need be, so
-    /// a cut reads `a, ...` and never `a...`, a rest element.
-    fn sep(&mut self, s: &str) {
-        if !self.cut {
-            self.out.push_str(s);
-        }
-    }
-
-    /// Writes the closing bracket of a constructor this printer opened,
-    /// even after the cut.
-    fn close(&mut self, s: &str) {
-        self.out.push_str(s);
-    }
-
-    /// `t` as another printer with the room left here writes it, with
-    /// rows or not: a part this printer transforms before it writes it.
-    fn render(&self, t: Ty, depth: u32, rows: bool) -> (String, bool) {
-        let mut sub = Shower::new(
-            self.names,
-            self.pool,
-            (rows, self.qualified),
-            self.limit.saturating_sub(self.out.len()),
-            self.max_depth,
-        );
-        sub.short_opaque_paths = self.short_opaque_paths;
-        sub.ty(t, depth, None);
-        (sub.out, sub.cut)
-    }
-
-    /// Writes a part [`Self::render`] wrote, and takes its cut.
-    fn put_rendered(&mut self, (text, cut): (String, bool)) {
-        self.put(&text);
-        self.cut |= cut;
-    }
-
-    fn seg(&mut self, d: DefId) {
-        let names = self.names;
-        if self.qualified {
-            self.put(&names.qualified_name(d));
-        } else {
-            self.put(names.display_name(d));
-        }
-    }
-
-    /// Writes `items` separated by `sep`, stopping at the cut.
-    fn list(&mut self, items: &[Ty], sep: &str, depth: u32, marks: Option<&Marks>) {
-        for (i, &x) in items.iter().enumerate() {
-            if self.cut {
-                return;
-            }
-            if i > 0 {
-                self.sep(sep);
-            }
-            self.ty(x, depth, marks);
-        }
-    }
-
-    /// Whether `t` is written in the `fn(...) -> T` form, which takes
-    /// what follows it into its result.
-    fn is_fn_sugar(&self, t: Ty) -> bool {
-        matches!(self.pool.get(t), TyData::Fn { inputs, .. } if inputs != hd_types::Inputs::Tuple)
-    }
-
-    /// Writes `t`, in parentheses when `group`.
-    fn grouped(&mut self, group: bool, t: Ty, depth: u32, marks: Option<&Marks>) {
-        if group {
-            self.put("(");
-            self.ty(t, depth, marks);
-            self.close(")");
-        } else {
-            self.ty(t, depth, marks);
-        }
-    }
-
-    /// Whether `t` is written as one name, with no part below it.
-    fn is_atom(&self, t: Ty) -> bool {
-        match self.pool.get(t) {
-            TyData::Adt(AdtId::Declared(_) | AdtId::Sum, args)
-            | TyData::TraitValue { args, .. } => args == TyList::EMPTY,
-            TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Const(_)
-            | TyData::Param(_)
-            | TyData::Infer(_)
-            | TyData::Canon(_) => true,
-            _ => false,
-        }
-    }
-
-    /// Writes `t`, `depth` constructors below the printed type's root.
-    fn ty(&mut self, t: Ty, depth: u32, marks: Option<&Marks>) {
-        if self.cut {
-            return;
-        }
-        if depth >= self.max_depth && !self.is_atom(t) {
-            self.put(ELIDED);
-            return;
-        }
-        let pool = self.pool;
-        let d = depth + 1;
-        match pool.get(t) {
-            TyData::Prim(p) => self.put(p.name()),
-            TyData::Never => self.put("never"),
-            TyData::Poison => self.put("_"),
-            TyData::Const(v) => self.put(&const_literal(self.names, v)),
-            // `Option[T]` is spelled `T?` (`types.option.sugar`).
-            // `?` follows a reference access type, so a function or union
-            // inside is grouped (`grammar.type.optional.function`).
-            TyData::Adt(..) if let Some(inner) = pool.sole_arg(t, self.names.known.option) => {
-                let group =
-                    matches!(pool.get(inner), TyData::Adt(ANON_SUM, _)) || self.is_fn_sugar(inner);
-                self.grouped(group, inner, d, marks);
-                self.put("?");
-            }
-            TyData::Adt(AdtId::Declared(def), args) | TyData::TraitValue { def, args, .. }
-                if args == TyList::EMPTY =>
-            {
-                self.seg(def);
-            }
-            // Lifetime arguments are not shown (`ref.lifetime.struct`,
-            // `ref.lifetime.enum`, `ref.lifetime.trait`).
-            TyData::Adt(ANON_SUM, args) => {
-                for (i, &member) in pool.list_items(args).iter().enumerate() {
-                    if self.cut {
-                        break;
-                    }
-                    if i > 0 {
-                        self.sep(" | ");
-                    }
-                    // A function member would take the args after it
-                    // into its result type.
-                    let group = matches!(pool.get(member), TyData::Adt(ANON_SUM, _))
-                        || self.is_fn_sugar(member);
-                    self.grouped(group, member, d, marks);
-                }
-            }
-            TyData::Adt(AdtId::Declared(def), args) | TyData::TraitValue { def, args, .. } => {
-                let items = pool.list_items(args);
-                let shown: Vec<Ty> = if items.iter().any(|&x| is_lifetime_arg(pool, x)) {
-                    items
-                        .iter()
-                        .copied()
-                        .filter(|&x| !is_lifetime_arg(pool, x))
-                        .collect()
-                } else {
-                    items.to_vec()
-                };
-                self.seg(def);
-                if !shown.is_empty() {
-                    self.put("[");
-                    self.list(&shown, ", ", d, marks);
-                    self.close("]");
-                }
-            }
-            // A one-element tuple keeps its trailing comma, a rest element
-            // alone included (`types.tuple.one-element`, `grammar.type.rest`):
-            // `(T)` is a grouped `T`.
-            TyData::Adt(AdtId::Product { .. }, _) => {
-                let (elems, rest) = pool.product_parts(t).unwrap_or_default();
-                self.put("(");
-                self.list(elems, ", ", d, marks);
-                if let Some(r) = rest {
-                    if !elems.is_empty() {
-                        self.put(", ");
-                    }
-                    self.ty(r, d, marks);
-                    self.put("...");
-                }
-                if elems.len() + usize::from(rest.is_some()) == 1 {
-                    self.put(",");
-                }
-                self.close(")");
-            }
-            // A closure's own type has no spelling: its signature, marked
-            // as a closure's (`fn.closure.own-type`).
-            TyData::Closure { sig, .. } => {
-                self.put("closure ");
-                self.ty(sig, d, None);
-            }
-
-            TyData::Ref {
-                inner,
-                mutable,
-                counted,
-            } => {
-                let mark = marks
-                    .filter(|_| !counted)
-                    .and_then(|m| m.borrow_mut().pop_front())
-                    .flatten();
-                self.put(if counted { "*" } else { "&" });
-                if let Some(c) = mark {
-                    self.put(&format!("'{c} "));
-                }
-                if mutable {
-                    self.put("mut ");
-                }
-                if matches!(pool.get(inner), TyData::TraitValue { .. }) {
-                    self.put("dyn ");
-                }
-                // A referent is a reference type: an optional, union or
-                // function type is grouped, and so is a reference, except a
-                // counted one under a local one (`&*T`).
-                let group = match pool.get(inner) {
-                    TyData::Adt(ANON_SUM, _) => true,
-                    TyData::Ref { counted: c, .. } => counted || !c,
-                    TyData::Adt(..) => pool.sole_arg(inner, self.names.known.option).is_some(),
-                    _ => self.is_fn_sugar(inner),
-                };
-                self.grouped(group, inner, d, marks);
-            }
-            // Inputs of an arity not known here have no sugar form.
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs: hd_types::Inputs::Tuple,
-                ..
-            } => {
-                self.put(if suspends { "SuspendFn[" } else { "Fn[" });
-                self.list(pool.list_items(params), ", ", d, None);
-                self.put(", ");
-                self.ty(result, d, None);
-                self.put(", ");
-                self.row(row, d);
-                self.close("]");
-            }
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                deps,
-                inputs,
-                ..
-            } => {
-                let own = lifetime_marks(pool, t, params, result, deps, || {});
-                let own = own.as_ref();
-                self.put(if suspends { "fn!(" } else { "fn(" });
-                self.list(pool.list_items(params), ", ", d, own);
-                if inputs == hd_types::Inputs::Rest {
-                    self.put("...");
-                }
-                self.close(")");
-                self.put(" -> ");
-                // A requirement clause after a function result belongs to
-                // the result (`grammar.type.row-owner`): group it.
-                let shows_row = self.rows && row != hd_types::RowId::EMPTY;
-                self.grouped(shows_row && self.is_fn_sugar(result), result, d, own);
-                if shows_row {
-                    self.put(" ");
-                    self.row(row, d);
-                }
-            }
-            TyData::Opaque {
-                owner, args, bound, ..
-            } => {
-                self.put("impl ");
-                // A bound renders as a trait name. `dyn` is emitted only
-                // by a reference, after its `&` or `*` prefix.
-                let qualified = self.qualified;
-                if self.short_opaque_paths {
-                    self.qualified = false;
-                }
-                let shown = self.render(bound, d, self.rows);
-                self.put_rendered(shown);
-                if qualified {
-                    self.put(" returned by ");
-                    self.seg(owner);
-                    self.put("[");
-                    self.list(pool.list_items(args), ", ", d, marks);
-                    self.close("]");
-                }
-                self.qualified = qualified;
-            }
-            TyData::Param(p) => self.put(&self.names.param_name(p.owner, p.index)),
-            TyData::Assoc { assoc, self_ty, .. } => {
-                self.ty(self_ty, d, None);
-                self.put("::");
-                self.seg(assoc);
-            }
-            TyData::Infer(_) | TyData::Canon(_) => self.put("?"),
-            TyData::Row(r) => self.row(r, d),
-            TyData::Context(r) => {
-                self.put("$.Context[");
-                self.row(r, d);
-                self.close("]");
-            }
-        }
-    }
-
-    /// A row as a user reads it, after `$`: its keys in content order
-    /// (`crates/hd_sched/DESIGN.md` §6.5), not interning order, then its
-    /// row parameters. Each key is rendered to sort it, in the room left.
-    fn row(&mut self, r: hd_types::RowId, depth: u32) {
-        let d = self.pool.row_data(r);
-        if d.keys.is_empty() && d.params.is_empty() {
-            self.put("$()");
-            return;
-        }
-        let mut parts: Vec<(String, bool)> = d
-            .keys
-            .iter()
-            .map(|k| self.render(*k, depth, false))
-            .collect();
-        parts.sort_stable_by(|a, b| a.0.cmp(&b.0));
-        let mut ps: Vec<String> = d
-            .params
-            .iter()
-            .map(|p| self.names.param_name(p.owner, p.index))
-            .collect();
-        ps.sort_stable();
-        parts.extend(ps.into_iter().map(|p| (p, false)));
-        self.put("$ ");
-        for (i, part) in parts.into_iter().enumerate() {
-            if i > 0 {
-                self.sep(" + ");
-            }
-            self.put_rendered(part);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2735,52 +2198,6 @@ mod tests {
     };
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
-
-    #[test]
-    fn function_lifetime_names_take_linear_work_at_width_and_depth() -> Result<(), &'static str> {
-        use hd_types::{Inputs, InternPool, RowId, Ty, TyData};
-        for width in [100, 1_000] {
-            for depth in [0, 20] {
-                let pool = InternPool::new();
-                let reference = pool.reference(Ty::I32, false, false);
-                let mut input = pool.product(pool.list(&vec![reference; width]), None);
-                for _ in 0..depth {
-                    input = pool.product(pool.list(&[input]), None);
-                }
-                let mut ins = vec![1; width];
-                ins[width - 1] = 2;
-                let params = pool.list(&[input]);
-                let deps = pool.types().fn_deps(&ins, &[2]);
-                let function = pool.intern_ty(&TyData::Fn {
-                    params,
-                    result: reference,
-                    row: RowId::EMPTY,
-                    suspends: false,
-                    inputs: Inputs::Fixed,
-                    deps,
-                });
-                let mut work = 0;
-                let marks =
-                    super::lifetime_marks(pool.types(), function, params, reference, deps, || {
-                        work += 1;
-                    })
-                    .ok_or("non-elided function lifetimes")?;
-                let marks = marks.borrow();
-                assert_eq!(marks.len(), width + 1);
-                // Dependency canonicalization splits input lifetimes absent from
-                // the result; only the last input/result pair shares a name.
-                assert!(marks.iter().take(width - 1).all(Option::is_none));
-                assert!(marks[width - 1].is_some());
-                assert_eq!(marks[width - 1], marks[width]);
-                println!("width={width} depth={depth} lifetime_id_visits={work}");
-                assert!(
-                    work <= width + 1,
-                    "{work} lifetime-ID visits at width {width}, depth {depth}"
-                );
-            }
-        }
-        Ok(())
-    }
 
     #[test]
     fn an_interface_decodes_the_records_it_is_asked_for() {

@@ -288,7 +288,7 @@ impl<'a> TableWriter<'a> {
     /// so a fingerprint over a memo of type hashes costs the record's own
     /// size, not its types' (#2423).
     #[must_use]
-    pub fn hashing(
+    pub(crate) fn hashing(
         pool: &'a InternPool,
         paths: &'a PathTable,
         syms: &'a ShardedInterner,
@@ -301,8 +301,9 @@ impl<'a> TableWriter<'a> {
     }
 
     /// How many type rows the tables hold.
+    #[cfg(test)]
     #[must_use]
-    pub fn ty_rows(&self) -> usize {
+    pub(crate) fn ty_rows(&self) -> usize {
         self.ty_rows.len()
     }
 

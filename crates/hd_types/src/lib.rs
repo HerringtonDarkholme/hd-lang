@@ -41,7 +41,7 @@ pub(crate) fn low16(w: u32) -> u16 {
 
 pub use pool::{
     ANON_SUM, AdtId, CANON_MARKERS, ConstValue, FnDeps, Inputs, InternPool, ParamRef, Prim,
-    RowData, RowId, RowParamRef, Ty, TyData, TyList, TyMap, Types, with_assoc_args,
+    RowData, RowId, RowParamRef, Ty, TyData, TyList, Types,
 };
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
-## Strongly connected components of a graph found as it is walked: a port
-## of `hd_base::scc::Online`. Like LLVM's `SCCIterator`, it gives a
+## Strongly connected components of a graph found as it is walked. Like LLVM's `SCCIterator`, it gives a
 ## component before it resumes the nodes that reach it, and only reached
 ## nodes are indexed, so nodes done stay done across starts.
 ##

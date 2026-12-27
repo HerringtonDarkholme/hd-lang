@@ -50,7 +50,14 @@ pub let STATIC_LIFETIME: u16 = 0xFFFF
 ## template parameters ([implimits]).
 pub let GENERIC_PARAMS: usize = 1024
 
-## Value parameters a function declares (`fn.limit.parameters`).
+## Value parameters a function, method, local function or closure declares, and
+## inputs a function type has (`fn.limit.parameters`), a receiver and a vararg
+## among them. One past the limit is left out of its declaration or type, so a
+## body's own parameters are at most these and two the compiler adds: a
+## call-site record (`fn.caller.site-argument`) and a closure copy's callee
+## (`pkg.inline`). Ownership and inlining keep a parameter's facts in one `u64`
+## of bits by its position, and a local function's default its loans in a `u32`
+## (`pkg.tir.body.Body.call_lends`): both fit with no check of their own.
 pub let FN_PARAMS: usize = 32
 
 ## The kind of a generic parameter's argument slot (`written::Slot`):

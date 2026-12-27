@@ -648,7 +648,7 @@ pub fn cross_statement_literals(n: usize) -> String {
 }
 
 // Diagnostics: #1861, a type a message names is cut at
-// `SHOWN_TYPE_BYTES` and `SHOWN_TYPE_DEPTH`, so neither the message nor
+// `SHOWN_TYPE_BYTES` and `SHOWN_TYPE_DEPTH` (`selfhost/src/resolve/show.hd`), so neither the message nor
 // the time to print it grows with the type's expanded size. An 18-level
 // doubled tuple of strings printed 5.2 MB, and its printing time doubled
 // with each level.

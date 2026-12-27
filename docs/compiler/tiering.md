@@ -268,7 +268,7 @@ field) one place to live.
 
 ### 6.5 Fuel And Limits
 
-Each body gets `Fuel::BODY_DEFAULT`; a body pass pays one step per
+Each body gets `BODY_FUEL` (`selfhost/src/types/fuel.hd`); a body pass pays one step per
 instruction it walks. Running out of fuel leaves the body unplanned,
 which is plain code, never an error. Fuel counts steps, never time, so
 output stays deterministic. `closure_spec` is bounded by its knobs:

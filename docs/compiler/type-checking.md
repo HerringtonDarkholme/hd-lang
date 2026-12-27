@@ -1409,7 +1409,7 @@ invalidate it.
 ### 11.1 What Counts
 
 Every count is a language-level unit, never time or allocation. The
-body's `Fuel` (`hd_base::Fuel::BODY_DEFAULT`, 2^24 steps) counts:
+body's fuel (`BODY_FUEL` of `selfhost/src/types/fuel.hd`, 2^24 steps) counts:
 
 | Step | Cost |
 | --- | --- |
@@ -2784,7 +2784,7 @@ A tuple template instance is an `Impl` choice and needs none of its own.
 **Rule TS-6. Codegen selects at concrete types.**
 `select` solves a concrete `Implements` goal using the
 program's build context and shared memo, with its own
-`Fuel::BODY_DEFAULT` and the trait-depth limit. `apply_binds_in` resolves
+`BODY_FUEL` and the trait-depth limit. `apply_binds_in` resolves
 impl arguments during head matching. An unsuccessful selection is an
 internal error. Mono also caches picks by concrete trait reference for
 the build (docs/compiler/back-half.md §13.2).
