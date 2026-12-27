@@ -39,15 +39,6 @@ pub(crate) fn armed() -> Arc<Armed> {
     ARMED.with(Arc::clone)
 }
 
-/// Check the byte round trip in the reading run, which supplies the
-/// actual type arguments for each instance from its key.
-pub(super) fn verify_wire(run: &Run<'_>, body: &Body, args: hd_types::TyList, wire: &[u8]) {
-    if run.armed.verify_stored.load(Ordering::Relaxed) {
-        let (again, _) = body.stored(run.tables(), run.pool.list_items(args));
-        assert!(wire == again.as_slice(), "{}", run.names().path(body.item));
-    }
-}
-
 /// Whether a build verifies each body it takes from the store
 /// (`Run::verify_taken`) though it verifies no other, as
 /// [`verify_stored_bodies`] armed it.

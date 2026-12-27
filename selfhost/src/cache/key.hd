@@ -21,6 +21,7 @@ pub enum Kind:
     Decls
     Effects
     Linked
+    Deep
 
 let KINDS: List[Kind] = [
     .Iface,
@@ -37,6 +38,7 @@ let KINDS: List[Kind] = [
     .Decls,
     .Effects,
     .Linked,
+    .Deep,
 ]
 
 impl Kind:
@@ -56,6 +58,7 @@ impl Kind:
             .Decls => 11
             .Effects => 12
             .Linked => 13
+            .Deep => 14
 
     ## Whether a pack may hold the kind.
     pub fn packed(self) -> bool:

@@ -12,7 +12,8 @@ pub(crate) const PRINTS: bool = cfg!(all(feature = "fixtures", feature = "testin
 /// The section of items that has a declaration.
 pub(crate) type Sections<'a> = dyn Fn(DefId) -> Option<&'a [u8]> + 'a;
 
-/// The text of the body whose wire form is `body`, or why there is none, with
+/// The text of the body whose wire form ends `body`, after the rows of its deep
+/// types (`Run::tell_deep`), or why there is none, with
 /// each function value that a call may keep past itself: `kept` has the call
 /// and the value.
 #[cfg(all(feature = "fixtures", feature = "testing"))]

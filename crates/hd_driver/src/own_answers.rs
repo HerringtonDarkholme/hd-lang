@@ -9,7 +9,7 @@
 
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{NotImplemented, Stage, StageResult};
+use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_types::TyList;
 use hd_types::wire::Told;
 
@@ -66,13 +66,15 @@ impl Env<'_> {
             for m in members {
                 w.u8(u8::from(self.entry_root(m.body.item)));
                 w.u8(u8::from(m.silent));
-                self.tell_body(&m.body, w);
+                w.body(self.run, &m.body);
                 self.write_list(m.args, w);
             }
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, read| {
             reads.extend(&read);
-            let owned = members.iter().map(|_| self.read_owned(r, told));
+            let owned = members
+                .iter()
+                .map(|m| self.read_owned(m.body.item, r, told));
             owned.collect::<Option<Vec<_>>>()
         };
         let made = match self.staged(&first.body, write, read)? {
@@ -88,7 +90,7 @@ impl Env<'_> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::VERIFY);
             w.u8(u8::from(self.entry_root(body.item)));
-            self.tell_body(body, w);
+            w.body(self.run, body);
         };
         Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
@@ -102,7 +104,7 @@ impl Env<'_> {
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::PRICE);
-            self.tell_body(body, w);
+            w.body(self.run, body);
         };
         Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
@@ -115,13 +117,10 @@ impl Env<'_> {
     /// declaration, as the ownership passes read it, as the inliner does, and
     /// may go.
     #[cfg(feature = "testing")]
-    pub(super) fn call_effects(
-        &self,
-        body: &Body,
-    ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
+    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<(DefId, [bool; 4])>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::CALLS);
-            self.tell_body(body, w);
+            w.body(self.run, body);
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;
@@ -142,6 +141,7 @@ impl Env<'_> {
     /// What the job made of one body, or why no instance has it.
     pub(super) fn read_owned(
         &self,
+        item: DefId,
         r: &mut Reader<'_>,
         told: &mut Told,
     ) -> Option<StageResult<Decided>> {
@@ -149,11 +149,10 @@ impl Env<'_> {
         if status != DONE {
             return Some(Err(self.read_stop(status, r, told, &[])?.error));
         }
-        let (pool, paths, syms) = self.tables();
-        let body = Body::read_told(r, (pool, paths, syms), told)?;
+        let body = self.run.told_body(item, r, told)?;
         let summary = Summary::read(r);
         let exclusive = if summary.has_copy() {
-            Some(Body::read_told(r, (pool, paths, syms), told)?)
+            Some(self.run.told_body(item, r, told)?)
         } else {
             None
         };

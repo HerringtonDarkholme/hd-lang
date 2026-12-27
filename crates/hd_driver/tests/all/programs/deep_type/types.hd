@@ -1,0 +1,2 @@
+pub struct Leaf:
+    pub a: i32 = 1

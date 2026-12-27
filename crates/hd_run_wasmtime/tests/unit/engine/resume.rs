@@ -86,8 +86,8 @@ fn run_with(wasm: &[u8], run: Run, cancel: Option<usize>) -> (Ran, Journal) {
 
 /// [`run_with`], with the time limit `wall_ms`, and whether the engine
 /// still replays at the end. With `cancel` the embedder can cancel, and does
-/// once so many calls of the live run waited: how long the program takes to
-/// compile and start does not decide where.
+/// while the live run sleeps on the host, after so many of its calls waited: a
+/// request that finds Wasm running would stop the run (`cancel.rs`).
 fn run_in(
     wasm: &[u8],
     run: Run,
@@ -123,7 +123,7 @@ fn run_in(
             let made = run.waits();
             s.spawn(move || {
                 while !ended.load(Ordering::Relaxed) {
-                    if !replaying(engine) && made() >= calls {
+                    if !replaying(engine) && made() >= calls && interrupt.waits() {
                         return interrupt.request();
                     }
                     std::thread::sleep(std::time::Duration::from_millis(2));
@@ -195,28 +195,10 @@ fn crashed(journal: &Journal, rows: &[Row], k: usize, torn: bool) -> Journal {
 /// The calls of `cancelled.hd` that waited once it is in its long sleep.
 const IN_LONG_SLEEP: usize = 2;
 
-/// `run`, whose cancel comes once the long sleep's `Pending` row is written,
-/// again while the cancel arrived in the few instructions between that row and
-/// the wait: a request that finds Wasm running stops the run and cancels nothing
-/// (`hd_run_wasmtime`'s `cancel.rs`).
-fn cancelled_in_the_wait<T>(run: impl Fn() -> T, ran: impl Fn(&T) -> &Ran) -> T {
-    let mut result = run();
-    for _ in 0..10 {
-        if ran(&result).err != "stopped\n" {
-            break;
-        }
-        result = run();
-    }
-    result
-}
-
 #[test]
 fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
     let wasm = build(include_str!("resume/cancelled.hd"));
-    let (whole, journal) = cancelled_in_the_wait(
-        || run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP)),
-        |(ran, _)| ran,
-    );
+    let (whole, journal) = run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP));
     assert_eq!(whole.end, Ok(Outcome::Cancelled), "{}", whole.err);
     assert_eq!(whole.out, "");
     let uninterrupted = journal.rows();
@@ -235,8 +217,7 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
                 usize::MAX
             };
             let cut = crashed(&journal, &uninterrupted, k, torn);
-            let (kept, second, after) =
-                cancelled_in_the_wait(|| resume_with(&wasm, &cut, Some(again)), |(_, ran, _)| ran);
+            let (kept, second, after) = resume_with(&wasm, &cut, Some(again));
             assert_eq!(kept.len(), k, "row {k}");
             assert_eq!(
                 second.end,

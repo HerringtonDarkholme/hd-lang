@@ -6,26 +6,19 @@
 use std::cell::RefCell;
 
 use hd_base::wire::Reader;
-use hd_types::Ty;
 use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::Given;
+use crate::tir::Body;
+
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 
-/// What a callee's own body says to the emitter: whether it is a function's,
-/// and its parameters as its locals have them, which is what it counts by.
-pub(super) struct CalleeBody {
-    pub(super) function: bool,
-    pub(super) params: Vec<Ty>,
-}
-
 /// What a job about a link may ask of it.
 pub(super) struct OfLink<'a> {
-    /// What the body of an instance says to its callers, by its row, where
-    /// the job makes units.
-    pub(super) callee: Option<&'a dyn Fn(u32) -> Option<CalleeBody>>,
+    /// An instance's body, by its row, where the job makes units.
+    pub(super) callee: Option<&'a dyn Fn(u32) -> Option<&'a Body>>,
     pub(super) given: RefCell<Given>,
 }
 
@@ -62,26 +55,13 @@ impl Env<'_> {
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
         self.read_told(r, told)?;
+        if asked.kind != "e_callees" {
+            return None;
+        }
+        let callee = link.callee?;
         let mut w = Message::new(told);
-        match asked.kind {
-            "e_callees" => {
-                let of = link.callee?;
-                let mut bodies = Vec::new();
-                while !r.at_end() {
-                    bodies.push(of(r.u32()));
-                }
-                self.rows(&mut w, |rows| {
-                    for body in &bodies {
-                        let Some(body) = body else {
-                            rows.words.u8(0);
-                            continue;
-                        };
-                        rows.words.u8(1 + u8::from(body.function));
-                        rows.types(&body.params);
-                    }
-                });
-            }
-            _ => return None,
+        while !r.at_end() {
+            w.outline(self.run, callee(r.u32()));
         }
         r.ok().then(|| w.stated())
     }
