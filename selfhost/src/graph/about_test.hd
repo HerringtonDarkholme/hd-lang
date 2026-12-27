@@ -112,7 +112,6 @@ impl Case:
                     graph.len(0)
                 texts(&mut graph, &[])
                 graph.raw(&[0, 0])
-                texts(&mut graph, &[])
                 skims.u32(u32(file.len()))
                 for part in ["source", "tokens", "api", "docs", "templates"]:
                     skims.hash(xxh3_128(&"$part of $file".to_utf8()))
@@ -146,9 +145,7 @@ impl Case:
                 w.u32(5)
                 optional(&mut w, self.library)
         w.raw(&skims.bytes)
-        w.u32(u32(NONE))
-        w.u32(u32(NONE))
-        for _ in 0..3:
+        for _ in 0..2:
             w.len(0)
         begun(w.bytes, 0).expect("the start reads")
 

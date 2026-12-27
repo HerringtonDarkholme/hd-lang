@@ -460,19 +460,6 @@ impl HeldIface {
     pub(crate) fn digest(&self) -> &[u8] {
         &self.sections[SECTIONS - 1]
     }
-
-    /// The units that it names.
-    pub(crate) fn mentions(&self) -> Vec<&str> {
-        let mut r = Reader::new(self.digest());
-        for _ in 0..4 {
-            r.hash();
-        }
-        let _ = (r.u8(), r.u8());
-        for _ in 0..r.count() {
-            r.str();
-        }
-        (0..r.count()).map(|_| r.str()).collect()
-    }
 }
 
 /// cost: one task; hd's loop asks for a file, a unit or a module once a run.

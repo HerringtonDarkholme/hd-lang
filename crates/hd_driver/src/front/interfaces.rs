@@ -1,10 +1,12 @@
 //! `UnitIface(F)`: a unit's job, what the front stage asks while it runs,
 //! the entry it gives, and what a REPL session keeps of its inputs.
 
-use super::*;
+use super::{
+    Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
+    ModuleId, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitIface, UnitJob, Writer,
+    graph, lock, rows, selfhost, skims, u32_of, unit_stage,
+};
 use crate::unit_stage::UnitGoal;
-use hd_intern::PathKind;
-use hd_types::wire::Tables;
 
 impl Run<'_> {
     /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10): the build of the
@@ -63,6 +65,7 @@ impl Run<'_> {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
             "lines" => return self.code_lines(key),
+            "binds" => return self.session_binds(key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {
                 return held().map_or_default(|(_, iface)| {
@@ -386,126 +389,6 @@ impl Run<'_> {
     /// is empty for the run, as are its items. Every other run builds them all.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
         (self.looping.about.get()).is_some_and(|about| about.modules[m])
-    }
-
-    /// What the inputs this run built bring into the session
-    /// ([`Session::names`], [`Session::impls`]), and what each needs of
-    /// the earlier ones and of the library ([`InputEntries::deps`],
-    /// [`InputEntries::lib`]), from their interfaces and identifiers. An
-    /// identifier names the latest earlier input, of the session or built
-    /// here, that brings its name in and did not fail. Cost: each built
-    /// input's exports, items and identifiers.
-    pub(crate) fn session_names(
-        &self,
-        inputs: &mut BTreeMap<u32, InputEntries>,
-    ) -> (BTreeMap<String, Vec<u32>>, BTreeSet<u32>) {
-        let repl = &self.repl_inputs;
-        let mut names: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-        let mut impls = BTreeSet::new();
-        for (&number, entries) in inputs.iter_mut() {
-            let Ok(at) = repl.sorted.binary_search_by_key(&number, |(n, _)| *n) else {
-                continue;
-            };
-            let k = repl.sorted[at].1;
-            let module = &self.table.modules[k];
-            let Some(iface) = self.iface_of(module.unit) else {
-                continue;
-            };
-            let visible = |n: &u32| *n < number && !repl.failed.contains(n);
-            let latest = |word: &str| {
-                let here = names
-                    .get(word)
-                    .and_then(|v| v.iter().rev().copied().find(visible));
-                let kept = (self.session)
-                    .and_then(|s| s.names.get(word)?.iter().rev().copied().find(visible));
-                here.max(kept)
-            };
-            let mut deps: BTreeSet<u32> = BTreeSet::new();
-            let text = text_names(&self.texts[k]);
-            // What it declares beyond bindings, a later build may call,
-            // instantiate or lay out, and that reads what it names.
-            let code = (0..iface.items.len())
-                .filter_map(|i| iface.items.get(i))
-                .any(|item| !matches!(item.data, ItemData::Binding(_)));
-            if code {
-                deps.extend(text.read.iter().filter_map(|name| latest(name)));
-            }
-            for path in entries.iface.iter().flat_map(HeldIface::mentions) {
-                let unit = self.table.unit_at(path);
-                let first = unit.and_then(|u| self.table.units[u.idx()].modules.first());
-                deps.extend(first.and_then(|m| self.repl_number(m.idx())));
-            }
-            // Each checked binder, even in destructuring patterns; and the
-            // modules of the declarations that the bindings' types name, which
-            // a later input reads the bindings by.
-            let stored = self.input_bindings[k].get().map_or(&[][..], Vec::as_slice);
-            let mut r = Reader::new(stored);
-            let tables = Tables::read(&mut r, &self.pool, &self.paths, &self.syms);
-            if let Some(tables) = tables.filter(|_| !stored.is_empty()) {
-                for _ in 0..r.count() {
-                    let def = tables.def(r.u32()).unwrap_or(DefId::NONE);
-                    let _ = (r.u32(), r.u8());
-                    let name = self.paths.segment(PathId::from_raw(def.raw()));
-                    names.entry(name.to_owned()).or_default().push(number);
-                }
-                let declared = |p: &&PathId| {
-                    !matches!(self.paths.kind(**p), PathKind::Package | PathKind::Module)
-                };
-                let modules: BTreeSet<usize> = (tables.paths.iter().filter(declared))
-                    .filter_map(|p| self.module_nodes.get(&self.paths.def_module(*p)))
-                    .map(|m| m.idx())
-                    .collect();
-                for m in modules {
-                    if let Some(n) = self.repl_number(m) {
-                        deps.insert(n);
-                    } else {
-                        (entries.providers).push(self.table.modules[m].path.clone());
-                    }
-                }
-            }
-            deps.remove(&number);
-            entries.deps = deps.into_iter().collect();
-            entries.lib = repl.with_lib[k];
-            entries.scope.clone_from(&text.top_level);
-            if iface.items.impls().next().is_some() {
-                impls.insert(number);
-            }
-            // Each name it declares, binds or brings in with `use`, as the
-            // library's names are read (`declared`): a superset of what its
-            // scope binds, so a later build never leaves out a binder. A
-            // trait it binds also brings in its methods' names, since a
-            // method call finds a trait by its method's name, not its own
-            // (`trait.avail.concrete`).
-            let syms = &self.names().syms;
-            let own = || iface.exports.iter().filter(|e| e.module == module.path);
-            let methods = own()
-                .filter(|e| e.kind == hd_iface::iface::HeadKind::Trait)
-                .filter_map(|e| {
-                    let declared = self.iface_of(self.item_unit(e.def)?)?;
-                    let item = declared.items.get(*declared.by_def.get(&e.def)?)?;
-                    let ItemData::Trait(data) = &item.data else {
-                        return None;
-                    };
-                    Some(
-                        data.methods
-                            .iter()
-                            .map(|(name, _)| *name)
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .flatten();
-            let exported = (own().map(|e| e.name).chain(methods))
-                .map(|name| syms.resolve(name).to_owned())
-                .chain(declared(text));
-            for name in exported {
-                names.entry(name).or_default().push(number);
-            }
-        }
-        for numbers in names.values_mut() {
-            numbers.sort_stable();
-            numbers.dedup();
-        }
-        (names, impls)
     }
 
     /// The entries REPL input `m` left in the session, when it is an input

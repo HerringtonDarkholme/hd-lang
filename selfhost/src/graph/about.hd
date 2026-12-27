@@ -191,8 +191,12 @@ struct Decided:
     entry: Hash128?
     # Per module: the hash of the host table's rows for it, and how it prints.
     modules: List[(Hash128?, string)]
+    inputs: List[Input]
     language: List[usize]
     runtime: List[usize]
+    # The module of `src/lib.hd`, and of the REPL input of the run.
+    library: usize
+    input: usize
 
 fn read_decided(r: &mut Reader, modules: usize) -> Decided:
     package := r.hash()
@@ -200,8 +204,15 @@ fn read_decided(r: &mut Reader, modules: usize) -> Decided:
     _ := perhaps(r)
     for _ in 0..modules:
         _ := r.str()
+    inputs := [for _ in 0..r.count() => Input {
+        number: r.u32(),
+        module: usize(r.u32()),
+        visible: r.u8() != 0,
+        library: r.u8() != 0,
+    }]
     _ := r.u32()
     Decided {
+        inputs,
         package,
         settings,
         root: r.hash(),
@@ -209,6 +220,8 @@ fn read_decided(r: &mut Reader, modules: usize) -> Decided:
         modules: [for _ in 0..modules => (perhaps(r), r.str())],
         language: places(r),
         runtime: places(r),
+        library: usize(r.u32()),
+        input: usize(r.u32()),
     }
 
 # What the skim of a module's file says of it.
@@ -338,14 +351,6 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
         records.push((r.u8() != 0, r.u8() != 0, r.hash()))
         p.host = owner(&mut r)
     skims := [for _ in &placed => read_skim(&mut r)]
-    library := usize(r.u32())
-    input := usize(r.u32())
-    inputs := [for _ in 0..r.count() => Input {
-        number: r.u32(),
-        module: usize(r.u32()),
-        visible: r.u8() != 0,
-        library: r.u8() != 0,
-    }]
     kept := [for _ in 0..r.count() => Kept {
         unit: usize(r.u32()),
         deep: r.hash(),
@@ -387,7 +392,7 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
         | flag(SUPPLIED_STD, names[0] != "std")
     )
     let mut sessions: Set[usize] = Set::new()
-    for i in &inputs:
+    for i in &known.inputs:
         sessions.insert(i.module)
     let mut modules: List[Module] = []
     for (m, module) in placed.iter().enumerate():
@@ -435,8 +440,8 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     project.flags = flags
     project.fuel = fuel
     project.language = known.language.clone()
-    project.library = library
-    project.inputs = inputs
+    project.library = known.library
+    project.inputs = known.inputs
     project.asks = asks
     project.offset = offset
     let mut host = profile.unwrap_or_else(default_profile)
@@ -494,8 +499,8 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
         language: known.language,
         runtime: known.runtime,
         entry: entry.unwrap_or(NONE),
-        input,
-        library,
+        input: known.input,
+        library: known.library,
         inputs: project.inputs.clone(),
         kept,
         reused,

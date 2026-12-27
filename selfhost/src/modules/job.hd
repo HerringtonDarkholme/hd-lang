@@ -7,13 +7,20 @@
 ## The stage asks for what it does not know, by one of these requests:
 ## `cased` and texts, for each with its case converted
 ## (`pkg.modules.table.discover`); `facts` and modules, for the facts of each;
-## `text` and a module, for its text and where its `use` lines are.
+## `text` and a module, for its text and where its `use` lines are; `source`
+## and a module, for its text alone; `held` and numbers, for what the REPL
+## session keeps of each input; `before` and a number, for the last input below
+## it that the session keeps; `binds` and texts, `needs` and numbers, and
+## `implements`, for what the session keeps of its names (`Names` of
+## `pkg.modules.session`).
+use std.collections.Set
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.graph.{Graph, build}
 use pkg.modules.loops.{Source, loops}
 use pkg.modules.packages.{package_cycles, shown_roots}
 use pkg.modules.reach.reach
 use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
+use pkg.modules.session.{Asked, Held, Known, Names, Session, reached, session}
 use pkg.modules.settings.{
     Host,
     Keys,
@@ -33,16 +40,27 @@ pub let TABLE: u8 = 0x74
 ## The module graph, and what the settings decide (`pkg.modules.settings`),
 ## which follow the packages. Every module's facts follow them.
 pub let GRAPH: u8 = 0x67
-## The same of a REPL input's build, whose module follows the settings, and the
-## graph of what it reaches: the stage asks for the facts of those modules.
+## The same of a REPL input's build (`pkg.modules.session.Asked` follows the
+## settings), and the graph of what it reaches: the stage asks for the facts of
+## those modules.
 pub let REACH: u8 = 0x72
 ## The files that sets of modules link, which follow the packages.
 pub let FILES: u8 = 0x66
+## The earlier inputs that a REPL input's build reads. The number of the input,
+## those of the inputs that failed, and its text follow; no package does.
+pub let SESSION: u8 = 0x73
 
 ## The answer to `job`. `ask` gives the answer to a request.
 pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
     let mut c = Cursor::new(job)
     what := c.byte()
+    if what == SESSION:
+        number := u32(c.word())
+        failed := numbers(&mut c)
+        let mut out: List[u8] = []
+        found := reached(number, c.text(), &failed, &Asking { ask })
+        words(&mut out, &[for input in found => usize(input)])
+        return out
     t := discover(c.list(package), fn(parts): cased(parts, ask))
     let mut out: List[u8] = []
     if what == TABLE:
@@ -58,20 +76,28 @@ pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]
             words(&mut out, &found.closure(set))
     else if what == REACH:
         known := decided(&t, &mut c)
-        # The language's own providers are reached through their real uses.
-        let mut starts = [c.word()]
-        starts.extend(runtime_modules(&t, false, false))
-        starts.extend(known.language.clone())
-        found := reach(&t, &starts, .Build, fn(wanted): asked_facts(wanted, ask))
+        repl := session(&t, &.Some(about(&mut c)), &Asking { ask })
+        let mut starts: List[usize] = []
+        match repl.module:
+            # The language's own providers are reached through their real uses.
+            .Some(input) =>
+                starts.push(input)
+                starts.extend(runtime_modules(&t, false, false))
+                starts.extend(known.language.clone())
+            .None => starts.extend(0..t.modules.len())
+        found := reach(&t, &starts, .Build, fn(wanted): used_facts(&t, wanted, &repl, ask))
         graph_answer(&t, &found.facts, &found.refs, &found.reached, ask, &mut out)
-        decided_answer(&t, &known, &mut out)
+        decided_answer(&t, &known, &repl, &mut out)
     else:
         known := decided(&t, &mut c)
-        given := [for _ in &t.modules => facts(&mut c)]
+        repl := session(&t, &.None, &Asking { ask })
+        let mut given = [for _ in &t.modules => facts(&mut c)]
+        for i in &repl.inputs:
+            given[i.module].session = repl.uses(&t, i.module)
         let mut resolving = Resolving::new(&t)
         refs := [for m in 0..given.len() => resolving.refs(&t, m, &given[m], true)]
         graph_answer(&t, &given, &refs, &List.filled(given.len(), true), ask, &mut out)
-        decided_answer(&t, &known, &mut out)
+        decided_answer(&t, &known, &repl, &mut out)
     out
 
 fn package(c: &mut Cursor) -> Package:
@@ -144,8 +170,69 @@ fn facts(c: &mut Cursor) -> Facts:
         test_uses: c.list(fn(c: &mut Cursor): c.text()),
         tests_block: c.byte() != 0,
         only_uses: c.byte() != 0,
-        session: c.list(fn(c: &mut Cursor): c.text())
     }
+
+fn about(c: &mut Cursor) -> Asked:
+    number := u32(c.word())
+    from := u32(c.word())
+    completing := c.byte() != 0
+    Asked { number, from, completing, failed: numbers(c) }
+
+fn numbers(c: &mut Cursor) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for number in modules(c):
+        out.insert(u32(number))
+    out
+
+# The compiler's answers about a session.
+struct Asking:
+    ask: fn(&List[u8]) -> List[u8]
+
+impl Known for Asking:
+    fn held(&self, numbers: &List[u32]) -> List[Held?]:
+        let mut asked = request("held")
+        word(&mut asked, u32(numbers.len()))
+        for number in numbers:
+            word(&mut asked, *number)
+        let mut c = Cursor::new((self.ask)(&asked))
+        [for _ in numbers => held(&mut c)]
+
+    fn before(&self, number: u32) -> (u32, bool)?:
+        let mut asked = request("before")
+        word(&mut asked, number)
+        let mut c = Cursor::new((self.ask)(&asked))
+        if c.byte() == 0: .None else: .Some((u32(c.word()), c.byte() != 0))
+
+    fn text(&self, module: usize) -> string:
+        let mut asked = request("source")
+        word(&mut asked, u32(module))
+        Cursor::new((self.ask)(&asked)).text()
+
+impl Names for Asking:
+    fn binds(&self, names: &List[string]) -> List[List[u32]]:
+        let mut asked = request("binds")
+        word(&mut asked, u32(names.len()))
+        for name in names:
+            text(&mut asked, *name)
+        let mut c = Cursor::new((self.ask)(&asked))
+        [for _ in names => inputs(&mut c)]
+
+    fn implements(&self) -> List[u32]:
+        inputs(&mut Cursor::new((self.ask)(&request("implements"))))
+
+    fn needs(&self, of: &List[u32]) -> List[List[u32]]:
+        let mut asked = request("needs")
+        words(&mut asked, &[for input in of => usize(*input)])
+        let mut c = Cursor::new((self.ask)(&asked))
+        [for _ in of => inputs(&mut c)]
+
+fn inputs(c: &mut Cursor) -> List[u32]:
+    c.list(fn(c: &mut Cursor): u32(c.word()))
+
+fn held(c: &mut Cursor) -> Held?:
+    if c.byte() == 0:
+        return .None
+    .Some(Held { library: c.byte() != 0, providers: c.list(fn(c: &mut Cursor): c.text()) })
 
 fn request(what: string) -> List[u8]:
     what.to_utf8()
@@ -162,6 +249,18 @@ fn asked_facts(wanted: &List[usize], ask: fn(&List[u8]) -> List[u8]) -> List[Fac
     words(&mut asked, wanted)
     let mut c = Cursor::new(ask(&asked))
     [for _ in wanted => facts(&mut c)]
+
+# The facts of the modules, with what the REPL session makes of them.
+fn used_facts(
+    t: &Table,
+    wanted: &List[usize],
+    repl: &Session,
+    ask: fn(&List[u8]) -> List[u8],
+) -> List[Facts]:
+    let mut out = asked_facts(wanted, ask)
+    for (k, m) in wanted.iter().enumerate():
+        out[k].session = repl.uses(t, *m)
+    out
 
 fn asked_text(m: usize, ask: fn(&List[u8]) -> List[u8]) -> Source:
     let mut asked = request("text")
@@ -285,13 +384,19 @@ fn perhaps(out: &mut List[u8], h: Hash128?) -> void:
 
 # The compiler reads the first part. Only the front half reads the last
 # (`pkg.graph.about`), as one blob.
-fn decided_answer(t: &Table, known: &Decided, out: &mut List[u8]) -> void:
+fn decided_answer(t: &Table, known: &Decided, repl: &Session, out: &mut List[u8]) -> void:
     keys := &known.keys
     hash(out, keys.package)
     hash(out, keys.dependencies)
     perhaps(out, keys.contract)
     for name in &known.printed:
         text(out, framed(*name))
+    word(out, u32(repl.inputs.len()))
+    for i in &repl.inputs:
+        word(out, i.number)
+        word(out, u32(i.module))
+        flag(out, i.visible)
+        flag(out, i.library)
     let mut rest: List[u8] = []
     hash(&mut rest, keys.root)
     perhaps(&mut rest, keys.entry)
@@ -300,6 +405,8 @@ fn decided_answer(t: &Table, known: &Decided, out: &mut List[u8]) -> void:
         text(&mut rest, known.printed[m])
     words(&mut rest, &known.language)
     words(&mut rest, &known.runtime)
+    maybe(&mut rest, repl.library)
+    maybe(&mut rest, repl.module)
     word(out, u32(rest.len()))
     out.extend(rest)
 

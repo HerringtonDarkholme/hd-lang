@@ -17,7 +17,7 @@ use hd_project::{
 };
 
 use crate::skims::FileSkim;
-use crate::{HostPackage, ResultKey, WasmTarget, toolchain};
+use crate::{HostPackage, ResultKey, Session, WasmTarget, toolchain};
 
 /// The answers' client hash under their job's key ([`ResultKey`]).
 const ANSWER: Hash128 = Hash128(0x4d4f_4455_4c45_5353);
@@ -71,8 +71,8 @@ fn cased(request: &mut Reader<'_>) -> Vec<u8> {
 }
 
 /// The answer to a job about modules, as `read` takes it and as it came. The
-/// job's own requests `serve` answers by what each asks and the modules it
-/// names.
+/// job's own requests `serve` answers by what each asks and the modules or
+/// the REPL inputs it names.
 fn answer<T>(
     store: &dyn CacheStore,
     job: &[u8],
@@ -84,10 +84,14 @@ fn answer<T>(
             cased(&mut Reader::new(parts))
         } else if let Some(modules) = request.strip_prefix(b"facts") {
             serve("facts", &ids(&mut Reader::new(modules)))
-        } else if let Some(module) = request.strip_prefix(b"text") {
-            serve("text", &[Reader::new(module).u32() as usize])
+        } else if let Some(numbers) = request.strip_prefix(b"held") {
+            serve("held", &ids(&mut Reader::new(numbers)))
         } else {
-            Vec::new()
+            let one = ["text", "source", "before"].iter().find_map(|&what| {
+                let number = request.strip_prefix(what.as_bytes())?;
+                Some((what, Reader::new(number).u32() as usize))
+            });
+            one.map_or_else(Vec::new, |(what, number)| serve(what, &[number]))
         }
     })?;
     let mut r = Reader::new(&bytes);
@@ -208,10 +212,13 @@ fn read_table(
         table.roots.push(r.str().to_owned());
         // What its use roots name of other packages.
         for _ in 0..r.count() {
-            (r.str(), r.str());
+            r.str();
+            r.str();
         }
         for _ in 0..r.count() {
-            (r.str(), r.str(), r.u8());
+            r.str();
+            r.str();
+            r.u8();
         }
     }
     for m in 0..r.count() {
@@ -223,7 +230,8 @@ fn read_table(
         table.files.push(r.str().to_owned());
         let path = r.str().to_owned();
         // What `self` names, and what `super` does not move above.
-        (r.str(), r.str());
+        r.str();
+        r.str();
         let module = Module {
             id,
             file: FileId::from_raw(id.raw()),
@@ -239,7 +247,8 @@ fn read_table(
         };
         // Whether it is a program of its own, and what its uses may name of
         // the dev dependencies.
-        (r.u8(), r.u8());
+        r.u8();
+        r.u8();
         table.by_path.entry(module.path.clone()).or_insert(id);
         table.modules.push(module);
     }
@@ -333,8 +342,71 @@ pub(crate) struct Decided {
     pub contract: Option<Hash128>,
     /// How a panic frame names each module (`cli.test.report.frame`).
     pub framed: Vec<String>,
+    /// The REPL inputs among the modules, by number: the module of each, and
+    /// whether its session holds `src/lib.hd`.
+    pub inputs: Vec<(u32, usize, bool)>,
     /// The whole answer, for the front stage, which reads more of it.
     pub answer: Vec<u8>,
+}
+
+/// The REPL input that a build is about ([`crate::Goal::ReplInput`]).
+pub(crate) struct ReplInput<'a> {
+    pub number: u32,
+    /// [`crate::Packages::inputs_from`], or `number`.
+    pub from: u32,
+    pub completing: bool,
+    /// [`crate::Packages::failed_inputs`].
+    pub failed: &'a [u32],
+    pub session: Option<&'a Session>,
+}
+
+impl ReplInput<'_> {
+    fn write(&self, w: &mut Writer) {
+        w.u32(self.number);
+        w.u32(self.from);
+        w.u8(u8::from(self.completing));
+        w.len_of(self.failed);
+        for number in self.failed {
+            w.u32(*number);
+        }
+    }
+
+    /// What the session keeps of each of `numbers`: whether its session holds
+    /// the library, and its providers.
+    /// Cost: one lookup per number, one text per provider.
+    fn held(&self, numbers: &[usize]) -> Vec<u8> {
+        let mut w = Writer::default();
+        for &number in numbers {
+            let kept =
+                |session: &Session| Some(session.inputs.get(&crate::u32_of(number))?.clone());
+            let kept = self.session.and_then(kept);
+            w.u8(u8::from(kept.is_some()));
+            let Some(kept) = kept else { continue };
+            w.u8(u8::from(kept.lib));
+            w.len_of(&kept.providers);
+            for provider in &kept.providers {
+                w.str(provider);
+            }
+        }
+        w.bytes
+    }
+
+    /// The last input below `number` that the session keeps, and whether its
+    /// session holds the library.
+    fn before(&self, number: usize) -> Vec<u8> {
+        let mut w = Writer::default();
+        let last = |s: &'_ Session| {
+            let (number, entries) = s.inputs.range(..crate::u32_of(number)).next_back()?;
+            Some((*number, entries.lib))
+        };
+        let last = self.session.and_then(last);
+        w.u8(u8::from(last.is_some()));
+        if let Some((number, library)) = last {
+            w.u32(number);
+            w.u8(u8::from(library));
+        }
+        w.bytes
+    }
 }
 
 /// The settings that a run's keys hold.
@@ -344,6 +416,7 @@ pub(crate) struct Settings<'a> {
     pub report: bool,
     pub profile: Option<&'a [String]>,
     pub hosts: &'a [HostPackage],
+    pub repl: Option<ReplInput<'a>>,
 }
 
 impl Settings<'_> {
@@ -385,35 +458,44 @@ pub(crate) fn texts(w: &mut Writer, of: Option<&[String]>) {
     }
 }
 
-/// The module graph of `table`, whose units it groups: of what the REPL
-/// input `input` reaches, or of every module. `skims` gives the skims of the
-/// modules asked for, `session` the paths a module uses with no line of its
-/// own, and `text` a module's text, asked only for a loop.
+/// The module graph of `table`, whose units it groups: of what the REPL input
+/// of `settings` reaches, or of every module. `skims` gives the skims of the
+/// modules asked for, and `text` a module's text, asked only for a loop and
+/// for what a REPL input's session holds.
 pub(crate) fn graph(
     table: &ModuleTable,
     store: &dyn CacheStore,
-    (settings, input): (&Settings<'_>, Option<usize>),
+    settings: &Settings<'_>,
     skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
-    session: &dyn Fn(usize) -> Vec<String>,
     text: &dyn Fn(usize) -> Arc<str>,
 ) -> Result<Graphed, String> {
     let mut job = Writer::default();
-    job.u8(if input.is_some() { b'r' } else { b'g' });
+    job.u8(if settings.repl.is_some() { b'r' } else { b'g' });
     job.bytes.extend(&table.listing);
     settings.write(&mut job);
     let facts = |w: &mut Writer, modules: &[usize]| {
-        for (&m, skim) in modules.iter().zip(skims(modules)) {
-            write_facts(w, &skim, &session(m));
+        for skim in skims(modules) {
+            write_facts(w, &skim);
         }
     };
-    match input {
+    match &settings.repl {
         None => facts(&mut job, &(0..table.modules.len()).collect::<Vec<_>>()),
-        Some(input) => job.u32(crate::u32_of(input)),
+        Some(repl) => repl.write(&mut job),
     }
     let mut serve = |what: &str, modules: &[usize]| {
         let mut w = Writer::default();
         if what == "facts" {
             facts(&mut w, modules);
+        } else if what == "source" {
+            w.str(&text(modules[0]));
+        } else if let ("held" | "before", Some(repl)) = (what, &settings.repl) {
+            return match what {
+                "held" => repl.held(modules),
+                _ => repl.before(modules[0]),
+            };
+        } else if what == "held" {
+            // No session: nothing is kept of any input.
+            w.bytes.resize(modules.len(), 0);
         } else {
             w.str(&text(modules[0]));
             let skim = &skims(modules)[0];
@@ -439,7 +521,7 @@ fn write_ids(w: &mut Writer, modules: &[usize]) {
 
 /// What the graph reads of a file: its uses as written, and what decides
 /// which it makes without a line.
-fn write_facts(w: &mut Writer, skim: &FileSkim, session: &[String]) {
+fn write_facts(w: &mut Writer, skim: &FileSkim) {
     w.len_of(&skim.use_paths);
     for (path, shape) in skim.use_paths.iter().zip(&skim.use_shapes) {
         w.str(path);
@@ -455,10 +537,6 @@ fn write_facts(w: &mut Writer, skim: &FileSkim, session: &[String]) {
     }
     w.u8(u8::from(skim.has_tests_block));
     w.u8(u8::from(skim.only_uses));
-    w.len_of(session);
-    for path in session {
-        w.str(path);
-    }
 }
 
 fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
@@ -499,7 +577,9 @@ fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
         });
         // The units that it uses, its height, and whether a package root in it
         // is named as a namespace.
-        (module_ids(r), r.u32(), r.u8());
+        module_ids(r);
+        r.u32();
+        r.u8();
     }
     for (module, unit) in table.modules.iter().zip(&units.modules) {
         units.units.get_mut(unit.idx())?.modules.push(module.id);
@@ -518,6 +598,14 @@ fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
         settings: r.hash(),
         contract: (r.u8() != 0).then(|| r.hash()),
         framed: (0..named.len()).map(|_| r.str().to_owned()).collect(),
+        inputs: (0..r.count())
+            .map(|_| {
+                let (number, module) = (r.u32(), r.u32() as usize);
+                // Whether a later input sees it.
+                r.u8();
+                (number, module, r.u8() != 0)
+            })
+            .collect(),
         answer: Vec::new(),
     };
     // The front stage's part.
@@ -549,7 +637,7 @@ pub(crate) fn closures(
     let mut serve = |_: &str, modules: &[usize]| {
         let mut w = Writer::default();
         for skim in skims(modules) {
-            write_facts(&mut w, &skim, &[]);
+            write_facts(&mut w, &skim);
         }
         w.bytes
     };
