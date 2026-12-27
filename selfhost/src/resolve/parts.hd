@@ -18,11 +18,12 @@
 ## declaration that anchors it (`MkIface`). A method that is added is read only
 ## where its name is written, as in the name hashing of Scala's Zinc.
 ##
-## Cost: one encoding of each item, one visit per distinct type of each part, and
-## linear in what the parts name.
+## Cost: one encoding of each item and of each distinct type, in which the hash of
+## a type stands for it, and linear in what they name directly.
 use std.collections.Set
+use std.mem.replace
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.resolve.item.{FnSig, Generic, ImplData, Item, POISON_IMPL, encode_items}
+use pkg.resolve.item.{FnSig, Generic, ImplData, Item, POISON_IMPL, hash_items, hash_type}
 use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.syntax.skim.{HANDLE_CALL, word_of}
@@ -135,35 +136,19 @@ fn hash_of(parts: &List[Hash128]) -> Hash128:
         w.hash(*h)
     xxh3_128(&w.bytes)
 
-# What the records of a part name: the declarations, and the owners of the
-# closures whose types they write, each once and in the order that they come.
-fn walk(pool: &Pool, items: &List[*Item]) -> (List[u32], List[u32]):
-    let mut found: List[u32] = []
-    let mut tys: List[u32] = []
-    for it in items:
-        header_parts(pool, *it, &mut found, &mut tys)
-    let mut owners: List[u32] = []
-    let mut seen: Set[u32] = Set::new()
-    while true:
-        let .Some(t) = tys.pop() else:
-            break
-        if !seen.insert(t):
-            continue
-        match pool.get(t):
-            .Closure(item, _, _, _, _, _) =>
-                owners.push(item)
-                pool.children(t, &mut tys)
-            _ => ty_parts(pool, t, &mut found, &mut tys)
-    (once(found), once(owners))
-
-fn once(defs: List[u32]) -> List[u32]:
-    let mut met: Set[u32] = Set::new()
-    [for d in defs if d != NONE && met.insert(d) => d]
-
 # What a part names a declaration for.
 let DECLARED: u8 = 0
 let CLOSURE: u8 = 1
 let EMBEDDED: u8 = 2
+# That a part leads to the part of a type.
+let SHARED: u8 = 3
+
+# What a part leads to: a declaration and what for, or the part of a type.
+type Lead = (u8, u32)
+
+# A type that names more than this many is a part of its own, which leads to
+# them, so the types and records that hold it say one thing for all of them.
+let MANY: usize = 8
 
 # The parts as they are made.
 struct Making:
@@ -176,9 +161,14 @@ struct Making:
     methods: Map[u32, List[usize]] = {}
     # The words that a call finds a part by.
     called: List[(u32, usize)] = []
+    # The hash of each type that the records hold, and what it names.
+    hashes: Map[u32, Hash128] = {}
+    said: Map[u32, List[Lead]] = {}
     # Per type with such methods that is declared here, the part that names each
     # of them.
     members: Map[u32, usize] = {}
+    # What some parts lead to besides what their records name.
+    direct: List[(usize, List[Lead])] = []
     # Per part, what it names here, and of other units.
     inside: List[List[usize]] = []
     outside: List[List[u64]] = []
@@ -188,6 +178,12 @@ fn block(it: &Item, data: &ImplData) -> *Item:
     let mut out = it.clone()
     out.data = .Impl(ImplData { ...data.clone(), methods: [] })
     box(out)
+
+fn once(leads: List[Lead]) -> List[Lead]:
+    if leads.len() < 2:
+        return leads
+    let mut met: Set[Lead] = Set::new()
+    [for lead in leads if met.insert(lead) => lead]
 
 # The declared type at the head of `t`.
 fn head_of(pool: &Pool, t: u32) -> u32?:
@@ -211,6 +207,58 @@ impl Making:
         self.items[at].push(it)
         self.of[it.def] = at
 
+    # What the types `tys` name, each lead once, and the hash of each of them.
+    # Cost: one visit per distinct type of the unit and direct part of it.
+    fn types(&mut self, tys: List[u32]) -> List[Lead]:
+        names := self.names
+        let mut todo = [for t in &tys => (*t, false)]
+        while true:
+            let .Some((t, whole)) = todo.pop() else:
+                break
+            if self.said.contains_key(&t):
+                continue
+            let mut defs: List[u32] = []
+            let mut inner: List[u32] = []
+            ty_parts(&names.pool, t, &mut defs, &mut inner)
+            if !whole:
+                todo.push((t, true))
+                todo.extend([for part in &inner => (*part, false)])
+                continue
+            # The item of a closure is its owner.
+            kind := match names.pool.get(t):
+                .Closure(_, _, _, _, _, _) => CLOSURE
+                _ => DECLARED
+            let mut leads: List[Lead] = [for d in &defs if *d != NONE => (kind, *d)]
+            for part in &inner:
+                for found in self.said.get(part):
+                    leads.extend(found.clone())
+            leads = once(leads)
+            if leads.len() > MANY:
+                own := self.items.len()
+                self.items.push([])
+                self.direct.push((own, leads))
+                leads = [(SHARED, u32(own))]
+            self.said[t] = leads
+            hash_type(names, t, &mut self.hashes)
+        let mut out: List[Lead] = []
+        for t in &tys:
+            for found in self.said.get(t):
+                out.extend(found.clone())
+        once(out)
+
+    # What the records of the part `g` name.
+    fn named_by(&mut self, g: usize) -> List[Lead]:
+        let mut defs: List[u32] = []
+        let mut tys: List[u32] = []
+        for it in &self.items[g]:
+            header_parts(&self.names.pool, *it, &mut defs, &mut tys)
+        let mut out = self.types(tys)
+        out.extend([for d in &defs if *d != NONE => (DECLARED, *d)])
+        # A struct has the methods of what it embeds, and its module compares
+        # them (`names.promote.conflict`).
+        out.extend([for d in embedded(&self.names.pool, &self.items[g]) => (EMBEDDED, d)])
+        once(out)
+
     # Gives each item its part.
     fn sort(&mut self, items: &List[*Item]) -> void:
         for it in items:
@@ -220,13 +268,16 @@ impl Making:
                 .AssocType(_, _, _) => pass
                 _ => _ := self.declare(*it)
         remote := word_of(HANDLE_CALL)
-        let mut blocks: Map[u32, (*Item, u32?)] = {}
+        # Per implementation without a trait, the part of what its methods read of
+        # it, and the type that it is for.
+        let mut blocks: Map[u32, (usize, u32?)] = {}
         for it in items:
             let .Impl(d) = &it.data else:
                 continue
             head := head_of(&self.names.pool, d.self_ty)
             if d.trait_def == NONE && d.kind != POISON_IMPL:
-                blocks[it.def] = (block(*it, d), head)
+                blocks[it.def] = (self.items.len(), head)
+                self.items.push([block(*it, d)])
                 continue
             let at: usize? = .None
             for h in head:
@@ -244,7 +295,7 @@ impl Making:
             match blocks.get(&owner).copied():
                 .Some((above, head)) =>
                     at := self.declare(*it)
-                    self.items[at].push(above)
+                    self.direct.push((at, [(SHARED, u32(above))]))
                     self.called.push((word_of(self.names.text(it.name)), at))
                     for h in head:
                         self.methods.get_or_insert(h, []).push(at)
@@ -258,40 +309,48 @@ impl Making:
     # Finds what each part names.
     fn link(&mut self, own: &Set[u32], unit_of: fn(u32) -> string?) -> void:
         names := self.names
+        let mut leads: List[List[Lead]] = [for g in 0..self.items.len() => self.named_by(g)]
+        # The parts of types come after those that name them.
+        met := leads.len()
+        leads.extend([for _ in met..self.items.len() => []])
+        for (g, more) in &self.direct:
+            leads[g].extend(more.clone())
         let mut std: Map[u32, bool] = {}
-        for g in 0..self.items.len():
+        for list in &leads:
             let mut inside: List[usize] = []
             let mut outside: List[u64] = []
-            let (defs, owners) = walk(&names.pool, &self.items[g])
-            # A struct has the methods of what it embeds, and its module compares
-            # them (`names.promote.conflict`).
-            parts := embedded(&names.pool, &self.items[g])
-            for (list, kind) in [(&defs, DECLARED), (&owners, CLOSURE), (&parts, EMBEDDED)]:
-                for d in list:
-                    module := names.module_node(*d)
-                    if module == NONE:
-                        continue
-                    if own.contains(&module):
-                        at := if kind == EMBEDDED: self.members.get(d) else: self.of.get(d)
-                        inside.extend(at.copied())
-                        continue
-                    # A reader of a unit of std reads all that it reaches
-                    # ([`std_parts`]).
-                    if !std.contains_key(&module):
-                        std[module] = names.paths.segment(names.package_node(module)) == "std"
-                    if std.get(&module).copied() == .Some(true):
-                        continue
-                    if kind == DECLARED:
-                        outside.push(def_id(names, *d))
-                    else if kind == EMBEDDED:
-                        outside.push(members_id(names, *d))
-                    else:
-                        outside.extend(unit_of(*d).map(fn(unit): unit_id(unit)))
+            for (kind, d) in list:
+                if kind == SHARED:
+                    inside.push(usize(d))
+                    continue
+                module := names.module_node(d)
+                if module == NONE:
+                    continue
+                if own.contains(&module):
+                    at := if kind == EMBEDDED: self.members.get(&d) else: self.of.get(&d)
+                    inside.extend(at.copied())
+                    continue
+                # A reader of a unit of std reads all that it reaches
+                # ([`std_parts`]).
+                if !std.contains_key(&module):
+                    std[module] = names.paths.segment(names.package_node(module)) == "std"
+                if std.get(&module).copied() == .Some(true):
+                    continue
+                if kind == DECLARED:
+                    outside.push(def_id(names, d))
+                else if kind == EMBEDDED:
+                    outside.push(members_id(names, d))
+                else:
+                    outside.extend(unit_of(d).map(fn(unit): unit_id(unit)))
             self.inside.push(inside)
             self.outside.push(outside)
         for (t, at) in &self.members:
             for list in self.methods.get(t):
                 self.inside[*at] = list.clone()
+
+    # The hash of the records of the part `g`.
+    fn hash(&mut self, g: usize) -> Hash128:
+        hash_items(self.names, &self.items[g], &mut self.hashes)
 
 # The types that the structs among `items` embed.
 fn embedded(pool: &Pool, items: &List[*Item]) -> List[u32]:
@@ -321,7 +380,7 @@ pub fn parts_of(
     let mut m = Making { names }
     m.sort(items)
     m.link(&own, unit_of)
-    let mut out = Parts { named: named_of(names, items, &m.of) }
+    let mut out = Parts {}
     for list in &m.outside:
         out.outer.extend(list.clone())
     out.outer.sort()
@@ -334,7 +393,7 @@ pub fn parts_of(
         let mut own: List[Hash128] = []
         let mut leads: List[u32] = []
         for g in group:
-            own.push(xxh3_128(&encode_items(names, &m.items[*g], &[], &[])))
+            own.push(m.hash(*g))
             own.extend(if *g == 0: broken else: .None)
             leads.extend([for d in &m.inside[*g] if place[*d] != u32(k) => 2 * place[*d]])
             for id in &m.outside[*g]:
@@ -346,9 +405,7 @@ pub fn parts_of(
         out.ends.push(u32(out.leads.len()))
     if !m.items[0].is_empty() || broken.is_some():
         out.ambient = .Some(place[0])
-    for (_, rows) in &mut out.named:
-        for row in rows:
-            row._1 = place[usize(row._1)]
+    out.named = named_of(names, items, &m.of, &place)
     for it in items:
         if !is_named(*it) || is_free(*it):
             continue
@@ -368,9 +425,12 @@ pub fn std_parts(names: *mut Names, items: &List[*Item], visible: Hash128) -> Pa
     free := [for it in items if is_free(*it) => *it]
     let mut m = Making { names }
     m.sort(&free)
-    let mut out = Parts { named: named_of(names, &free, &m.of), ambient: .Some(0) }
-    for (k, list) in m.items.iter().enumerate():
-        out.own.push(if k == 0: visible else: xxh3_128(&encode_items(names, list, &[], &[])))
+    place := [for k in 0..m.items.len() => u32(k)]
+    let mut out = Parts { named: named_of(names, &free, &m.of, &place), ambient: .Some(0) }
+    for k in 0..m.items.len():
+        # The leads are not said, but the hashes of the types are made with them.
+        _ := m.named_by(k)
+        out.own.push(if k == 0: visible else: m.hash(k))
         out.ends.push(0)
     out
 
@@ -390,26 +450,28 @@ fn is_named(it: &Item) -> bool:
         .AssocType(_, _, _) => false
         _ => true
 
-# `Parts.named` of `items`, with the part that `of` gives each.
+# `Parts.named` of `items`, with the place in `place` of the part that `of` gives
+# each.
 fn named_of(
     names: &Names,
     items: &List[*Item],
     of: &Map[u32, usize],
+    place: &List[u32],
 ) -> List[(string, List[(string, u32)])]:
     let mut rows: List[(string, string, u32)] = []
     for it in items:
         if !is_named(*it):
             continue
         for at in of.get(&it.def):
-            rows.push((names.module_of(it.def), names.display_name(it.def), u32(*at)))
+            rows.push((names.module_of(it.def), names.display_name(it.def), place[*at]))
     rows.sort()
     rows.dedup()
     let mut out: List[(string, List[(string, u32)])] = []
-    for (module, name, at) in rows:
-        if !out.last().is_some_and(fn(row): row._0 == module):
-            out.push((module, []))
-        let last = out.len() - 1
-        out[last]._1.push((name, at))
+    let mut some: List[(string, u32)] = []
+    for (k, (module, name, at)) in rows.iter().enumerate():
+        some.push((name, at))
+        if k + 1 == rows.len() || rows[k + 1]._0 != module:
+            out.push((module, replace(&mut some, [])))
     out
 
 impl Parts:
@@ -499,7 +561,7 @@ tests:
     use pkg.resolve.texts.unit_of
     use pkg.resolve.unit.build_unit
     use pkg.resolve.world.new_store
-    use pkg.types.pool.EMPTY_LIST
+    use pkg.types.pool.{EMPTY_LIST, I32}
 
     # What the parts of the units `texts` say, a module each and each after those
     # it uses: the hash of every declaration, of the methods of each name, and of
@@ -696,3 +758,32 @@ impl Holds:
         assert_equal(parts.len(), n + 1)
         assert_equal(parts.leads.len(), n - 1)
         assert_equal(parts.deeps(&[]).len(), n + 1)
+
+    # n structs, and n aliases, each of a struct and the alias before it.
+    it("a type that names much is one lead of each record that holds it"):
+        fn made(n: usize) -> (usize, usize):
+            names := new_names()
+            let mut all: List[*Item] = []
+            let mut whole = u32(I32)
+            for i in 0..n:
+                declared := names.item("app", "T$i")
+                let name = names.sym("T$i")
+                all.push(
+                    box(
+                        Item { def: declared, name, public: true, data: .Struct([], TypeAttrs {}) },
+                    ),
+                )
+                one := names.pool.intern_ty(&.Adt(.Declared(declared), EMPTY_LIST))
+                pair := names.pool.list(&[one, whole])
+                whole = names.pool.product(pair, NONE)
+                alias := names.item("app", "A$i")
+                name = names.sym("A$i")
+                all.push(box(Item { def: alias, name, public: true, data: .Alias(whole, [], []) }))
+            parts := parts_of(names, &["app"], &all, .None, fn(d): .None)
+            last := parts.item("app", "A${n - 1}").expect("the last alias")
+            deeps := parts.deeps(&[])
+            assert(deeps[last].hex() != parts.own[last].hex())
+            (parts.len(), parts.leads.len())
+        let (small, few) = made(100)
+        let (large, many) = made(400)
+        assert(large <= 5 * small && many <= 5 * few, "$small, $few -> $large, $many")

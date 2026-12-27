@@ -178,7 +178,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   one invalidates the sources that write its name. As in rustc's
   red-green marking, what gave the same fingerprint leaves its dependents
   green.
-- **Cost.** A unit's parts are hashed as its interface closes, linear in
+- **Cost.** A unit's parts are hashed as its interface is built, with each type
+  hashed once and standing in the records by its hash, linear in
   its records and what they name. A key looks once at each name that its
   module's uses spell and each word that it writes, and at the units with
   a method of that word by blocks of 32

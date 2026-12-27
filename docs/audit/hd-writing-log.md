@@ -2829,3 +2829,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-27 | the keys by declaration (#3384) | visibility | A struct with private fields, all with defaults, made in another module by its literal. | `private-member` | Yes | A `new` function. | Opus 5.6 |
 | 2026-12-27 | the keys by declaration (#3384) | visibility | A `use` of a child module that its parent does not re-export. | `private-module` | Yes | A `pub use` in the parent. | Opus 5.6 |
 | 2026-12-27 | the keys by declaration (#3384) | syntax | `fn twice[T: Shift](x: &T)`. | `syntax-error`: a generic parameter bound is written with '<', not ':' | Yes | `T < Shift`. | Opus 5.6 |
+| 2026-12-27 | the keys by declaration (#3384) | performance | `rows[last]._1.push(x)` in a loop, on the list of a tuple in a list. | None: each push copied the list, which a cost check with 8,000 names found | No | A local list, moved in when it is whole. | Opus 5.6 |
+| 2026-12-27 | the keys by declaration (#3384) | syntax | `(small, few) := made(100)`. | `missing-let`: ':=' binds one name | Yes | `let (small, few) = made(100)`. | Opus 5.6 |
