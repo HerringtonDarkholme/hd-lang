@@ -504,7 +504,7 @@ jobs:
       # list) and one per Rust test shard with only its test binaries
       # (`ci-tests-<shard>`). A shard fetched the whole 446 MB build for a
       # few of its 64 binaries: 14.3 s a job, 112 runner minutes a day
-      # (2026-12-22). Checks fetches them all.
+      # (2026-12-22).
       # Each test binary holds the same 60 MB of stages, so zstd looks for
       # repeats in the last 128 MB (`--long`), the most that it unpacks
       # without being asked: the largest archive is 125 MB, not 365.
@@ -661,23 +661,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The whole build: the shared archive and every shard's test binaries.
-      - &fetch-build
-        name: Fetch the build
+      # The shared archive, and the shard that holds `count_reasons`.
+      - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
-          pattern: ci-*
+          pattern: ci-{common,tests-workspace-remainder}
           merge-multiple: true
           path: target
 
-      - &unpack-build
-        name: Unpack the build
+      - name: Unpack the build
         shell: bash
         run: |
-          for archive in target/ci-common.tar.zst target/ci-tests-*.tar.zst; do
+          for archive in target/ci-common.tar.zst target/ci-tests-workspace-remainder.tar.zst; do
             zstd -dc "$archive" | tar -xf -
           done
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
+
+      # The machine code of the compiler's stages, beside `hd` as a release
+      # has it. Without it each step below whose cache is empty compiled the
+      # stages again: 31 CPU seconds (4 cores, 2026-12-26).
+      # cost: one native compile of each stage, beside the setup of Node, which
+      # mostly waits for the network.
+      - name: Make the stages' machine code
+        id: images
+        background: true
+        run: target/tools/hd --stage-images target/tools/lib/stages
 
       - &pnpm
         name: Set up pnpm
@@ -690,6 +698,40 @@ jobs:
           node-version-file: package.json
           cache: pnpm
 
+      # Every `hd` below runs the stages from it.
+      - wait: [images]
+
+      # The self-hosted compiler's own unit tests (#3384); its equivalence
+      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
+      # The longest step, 10 CPU minutes, so it starts as soon as `hd` can run,
+      # and the checks below run beside it. `nice` lets those, which have time
+      # budgets, go first.
+      - name: Self-host package tests
+        id: selfhost
+        background: true
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 4
+        run: |
+          timeout 30 hd fmt --check
+          # The tests of the command, which its cargo test runs.
+          (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
+          # One cold release build of the whole port: 280 to 295 s with two
+          # jobs, so it has the runner's four cores.
+          timeout 420 nice -n 10 hd test --release --engine wasmtime
+
+      # The scale check and its self-test count the work of the stages, which
+      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
+      - name: Make the stages' machine code that counts
+        id: counted
+        background: true
+        run: |
+          HD_WORK="$RUNNER_TEMP/images.json" nice -n 10 target/tools/hd --stage-images target/tools/lib/counted
+          mv target/tools/lib/counted/* target/tools/lib/stages/
+
       - &packages
         name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -700,7 +742,11 @@ jobs:
         shell: bash
         run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
+      # The first use of the toolchain, which installs it. No other step before
+      # the last group runs cargo, and that one waits for this.
       - name: Cache Rust build
+        id: rust-cache
+        background: true
         uses: Swatinem/rust-cache@v2.9.3
         # Only main and lane/batch save, as in Build.
         with:
@@ -740,10 +786,6 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
-      - &browser-target
-        name: Install browser target
-        run: rustup target add wasm32-unknown-unknown
-
       # check:cost runs one `ast-grep scan` (.ast-grep/sgconfig.yml, .ast-grep/rules/).
       - name: Install ast-grep
         shell: bash
@@ -769,6 +811,83 @@ jobs:
       - name: Ast-grep rule regressions
         if: ${{ !cancelled() }}
         run: ast-grep test --config .ast-grep/sgconfig.yml
+
+      # LLVM tools may sit beside the canonical clang binary without an
+      # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
+      - &demangler
+        name: Select LLVM demangler
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          if [[ -n "${LLVM_CXXFILT:-}" ]]; then
+            filter="$LLVM_CXXFILT"
+          else
+            clang_path="$(realpath "$(command -v clang)")"
+            filter="${clang_path%/*}/llvm-cxxfilt"
+            if [[ ! -x "$filter" ]]; then
+              filter="$(command -v llvm-cxxfilt)"
+            fi
+          fi
+          printf 'LLVM_CXXFILT=%s\n' "$filter" >> "$GITHUB_ENV"
+
+      # The checks that need more memory come first, while the self-host tests
+      # need little: they hold 5 GB halfway and 12 GB near their end.
+      #
+      # The emitter's and the linker's steps at two sizes: a release build of
+      # each and 3 s.
+      - name: Self-host link steps
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 4
+        run: timeout 150 node --test tests/link/steps.test.ts
+
+      # Each pass of the ported Wasm optimizer on hand-written functions: what
+      # it writes must be valid and do the same when run, on both heaps.
+      - name: Self-host optimizer runs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 2
+        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
+
+      - name: Self-host runtime and std tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 4
+        run: |
+          timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
+          # Their own compiler runs may take 120 s.
+          timeout 150 node --test tests/std.test.ts
+
+      # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
+      # them, so three host failures sat unseen on main (#2418).
+      - name: Node tests
+        if: ${{ !cancelled() }}
+        run: bash scripts/hd-tools.sh check-budget test -- pnpm run -s test
+
+      # Tool regressions move with their implementations out of the Node suite.
+      - name: Repository tool tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        working-directory: tools
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
+          HD_JOBS: 2
+        # Running the real Git fixture through hd_run! eagerly builds every
+        # package task. Run that unchanged fixture directly instead.
+        run: |
+          timeout 100 hd test --release --engine wasmtime
+          timeout 100 hd run check-change-fixtures --release --engine wasmtime
+          timeout 100 hd run check-ci-scope-fixtures --release --engine wasmtime
 
       # Output-quality checks on the pushed change only (owner, 2026-11-08: "make it only
       # check the changed case, do not run full check"): no added `unsupported`, no
@@ -801,98 +920,6 @@ jobs:
             bash scripts/hd-tools.sh check-budget "check:$check" -- pnpm run -s "check:$check"
           done
 
-      # LLVM tools may sit beside the canonical clang binary without an
-      # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
-      - &demangler
-        name: Select LLVM demangler
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        shell: bash
-        run: |
-          if [[ -n "${LLVM_CXXFILT:-}" ]]; then
-            filter="$LLVM_CXXFILT"
-          else
-            clang_path="$(realpath "$(command -v clang)")"
-            filter="${clang_path%/*}/llvm-cxxfilt"
-            if [[ ! -x "$filter" ]]; then
-              filter="$(command -v llvm-cxxfilt)"
-            fi
-          fi
-          printf 'LLVM_CXXFILT=%s\n' "$filter" >> "$GITHUB_ENV"
-
-      # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
-      # them, so three host failures sat unseen on main (#2418).
-      - name: Node tests
-        if: ${{ !cancelled() }}
-        run: bash scripts/hd-tools.sh check-budget test -- pnpm run -s test
-
-      # Tool regressions move with their implementations out of the Node suite.
-      - name: Repository tool tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        working-directory: tools
-        env:
-          HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
-          HD_JOBS: 2
-        # Running the real Git fixture through hd_run! eagerly builds every
-        # package task. Run that unchanged fixture directly instead.
-        run: |
-          timeout 100 hd test --release --engine wasmtime
-          timeout 100 hd run check-change-fixtures --release --engine wasmtime
-          timeout 100 hd run check-ci-scope-fixtures --release --engine wasmtime
-
-      # The self-hosted compiler's own unit tests (#3384); its equivalence
-      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
-      - name: Self-host package tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 16
-        working-directory: selfhost
-        env:
-          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-          HD_JOBS: 4
-        run: |
-          timeout 30 hd fmt --check
-          # The tests of the command, which its cargo test runs.
-          (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
-          # One cold release build of the whole port: 280 to 295 s with two
-          # jobs, so it has the runner's four cores.
-          timeout 420 hd test --release --engine wasmtime
-          timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
-          # Their own compiler runs may take 120 s.
-          timeout 150 node --test tests/std.test.ts
-          # The emitter's and the linker's steps at two sizes: a release build of
-          # each and 3 s.
-          timeout 150 node --test tests/link/steps.test.ts
-
-      # Each pass of the ported Wasm optimizer on hand-written functions: what
-      # it writes must be valid and do the same when run, on both heaps.
-      - name: Self-host optimizer runs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 4
-        working-directory: selfhost
-        env:
-          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
-          HD_JOBS: 2
-        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
-
-      - name: Check formatting
-        if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
-
-      # Compiles nothing: a `cargo tree` for each selection.
-      - name: One feature set
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: scripts/feature-set.sh
-
-      - name: Lint
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-      - name: Build browser-safe crates
-        if: ${{ !cancelled() }}
-        run: cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
-
       # The specification's own check. Spec and doc examples are checked
       # by the conformance test binary in the Rust tests job.
       # It runs under its time budget (scripts/check-budgets.tsv).
@@ -908,35 +935,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 1
         run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
-
-      # The generated scale check (#1880, tools/src/metrics_scale.hd): its
-      # own correct programs, holding every syntax node kind, at n and 4n,
-      # judged by the compiler's deterministic work counters.
-      # The `hd` comes from the test build, whose `--all-features` turns on
-      # `dist`, and a dist `hd` runs programs on wasmtime. The scale check
-      # measures the compiler's work, so it selects the Node engine: on
-      # wasmtime, list-type-nest's build counted wasmtime's own control and
-      # allocation work and failed (run 45232087737).
-      - name: Scale check
-        if: ${{ !cancelled() }}
-        env:
-          HD_ENGINE: node
-        run: pnpm run metrics -- --hd target/tools/hd --only scale
-
-      # Its self-test: the same `hd` with its planted quadratic loop turned
-      # on. The check must fail, naming the counter that grew.
-      - name: A planted quadratic loop fails the scale check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          HD_ENGINE: node
-        run: |
-          set -uo pipefail
-          status=0
-          HD_PLANT_QUADRATIC=1 HD_SCALE_SHAPES=fn-items pnpm run metrics -- --hd target/tools/hd --only scale > planted.log 2>&1 || status=$?
-          cat planted.log
-          test "$status" -eq 1
-          grep -q "FAIL scale: fn-items check: .*hashes" planted.log
 
       # Each count is compared with main's measurement of the merge base,
       # stored by main's runs as the `ownership-costs` artifact; nothing is
@@ -1025,6 +1023,64 @@ jobs:
           fi
           bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
 
+      # Not before, as the self-host tests hold most of the memory.
+      - wait: [selfhost, counted, rust-cache]
+
+      - &browser-target
+        name: Install browser target
+        run: rustup target add wasm32-unknown-unknown
+
+      # The scale check goes first and the others take the time that it leaves.
+      # The build of 1,000 derived structs is its longest run, 30 s on one core
+      # (4 cores, 2026-12-27), with a limit of 120 s.
+      - parallel:
+          # The generated scale check (#1880, tools/src/metrics_scale.hd): its
+          # own correct programs, holding every syntax node kind, at n and 4n,
+          # judged by the compiler's deterministic work counters.
+          # The `hd` comes from the test build, whose `--all-features` turns on
+          # `dist`, and a dist `hd` runs programs on wasmtime. The scale check
+          # measures the compiler's work, so it selects the Node engine: on
+          # wasmtime, list-type-nest's build counted wasmtime's own control and
+          # allocation work and failed (run 45232087737).
+          - name: Scale check
+            if: ${{ !cancelled() }}
+            env:
+              HD_ENGINE: node
+            run: pnpm run metrics -- --hd target/tools/hd --only scale
+
+          # Its self-test: the same `hd` with its planted quadratic loop turned
+          # on. The check must fail, naming the counter that grew.
+          - name: A planted quadratic loop fails the scale check
+            if: ${{ !cancelled() }}
+            shell: bash
+            env:
+              HD_ENGINE: node
+            run: |
+              set -uo pipefail
+              status=0
+              HD_PLANT_QUADRATIC=1 HD_SCALE_SHAPES=fn-items nice -n 19 pnpm run metrics -- --hd target/tools/hd --only scale > planted.log 2>&1 || status=$?
+              cat planted.log
+              test "$status" -eq 1
+              grep -q "FAIL scale: fn-items check: .*hashes" planted.log
+
+          - name: Lint
+            if: ${{ !cancelled() }}
+            run: nice -n 19 cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+          - name: Build browser-safe crates
+            if: ${{ !cancelled() }}
+            run: nice -n 19 cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
+
+          - name: Check formatting
+            if: ${{ !cancelled() }}
+            run: cargo fmt --all -- --check
+
+          # Compiles nothing: a `cargo tree` for each selection.
+          - name: One feature set
+            if: ${{ !cancelled() }}
+            timeout-minutes: 2
+            run: scripts/feature-set.sh
+
       - name: Show measured counts
         if: always()
         shell: bash
@@ -1067,8 +1123,25 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - *fetch-build
-      - *unpack-build
+      # The shared archive alone: no step here runs a shard's test binary.
+      - name: Fetch the build
+        uses: actions/download-artifact@v8
+        with:
+          name: ci-common
+          path: target
+
+      - name: Unpack the build
+        run: |
+          zstd -dc target/ci-common.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
+
+      # As in Checks, without the images that count: nothing here sets HD_WORK.
+      # cost: one native compile of each stage, beside the setup.
+      - name: Make the stages' machine code
+        id: images
+        background: true
+        run: target/tools/hd --stage-images target/tools/lib/stages
+
       - *pnpm
       - *node
       - *packages
@@ -1077,6 +1150,7 @@ jobs:
       - *use-sccache
       - *browser-target
       - *demangler
+      - wait: [images]
 
       # LTO build, then compile and run a fixture through
       # the exports, with the size gate (crates/hd_web/DESIGN.md §7, W3).
@@ -1265,11 +1339,14 @@ jobs:
         run: |
           cargo build -j 2 --release --locked -p hd_command --features wasmtime
           echo "$PWD/target/release" >> "$GITHUB_PATH"
+      # The install's one large crate, hd_native, takes most of the job, and
+      # nothing else runs here, so cargo has the runner's four cores.
       - name: Package and verify the crates
         # The check installs hd twice, and each link with the ThinLTO that a
         # user gets takes 15 processor minutes. The release links with it.
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_BUILD_JOBS: 4
         run: bash scripts/hd-tools.sh publish-crates
 
   # The wasmtime host, the disk and dependency caches and the runtime's
