@@ -35,6 +35,16 @@ pub trait Known:
     fn before(&self, number: u32) -> (u32, bool)?
     fn text(&self, module: usize) -> string
 
+## What a session keeps of the names that its inputs bring in
+## (`pkg.check.leaves`).
+pub trait Names:
+    ## Per name, the inputs that bring it in, in order.
+    fn binds(&self, names: &List[string]) -> List[List[u32]]
+    ## The inputs that declare an implementation, in order.
+    fn implements(&self) -> List[u32]
+    ## Per input, the earlier ones that a build that reads it needs too.
+    fn needs(&self, inputs: &List[u32]) -> List[List[u32]]
+
 pub struct Input:
     pub number: u32
     pub module: usize
@@ -153,3 +163,47 @@ impl Session:
             out.push(t.modules[self.inputs[k - 1].module].path)
         out.extend(self.inputs[k].providers.clone())
         out
+
+## The last of `inputs`, which are in order, that is before `number` and did not
+## fail. Cost: a step for each after it.
+pub fn latest(inputs: &List[u32], number: u32, failed: &Set[u32]) -> u32?:
+    let at = inputs.len()
+    while at > 0:
+        at -= 1
+        if inputs[at] < number && !failed.contains(&inputs[at]):
+            return .Some(inputs[at])
+    .None
+
+## The earlier inputs that the build of the input `number` reads, whose text is
+## `text`: for each name that it reads the latest earlier input that brings it
+## in, each input that declares an implementation, and those that these need in
+## turn, none of them failed.
+##
+## A name in the scope of a session is that of the latest input that binds it,
+## so a scope over these inputs alone binds each name of the text as one over
+## every earlier input does. As in the interactive context of GHCi
+## (`GHC.Runtime.Context.InteractiveContext`), the session keeps a table of
+## names, and a build costs what its input names, not the session's length.
+##
+## Cost: one lexing of the text, a lookup per name, and the inputs reached with
+## what they need.
+pub fn reached(number: u32, text: string, failed: &Set[u32], known: &dyn Names) -> List[u32]:
+    names := names_read(&lex(text.to_utf8()), text)
+    let mut found: List[u32] = []
+    for inputs in known.binds(&names):
+        for input in latest(&inputs, number, failed):
+            found.push(input)
+    found.extend(known.implements())
+    let mut seen: Set[u32] = Set::new()
+    while !found.is_empty():
+        let mut fresh: List[u32] = []
+        for input in &found:
+            if *input < number && !failed.contains(input) && seen.insert(*input):
+                fresh.push(*input)
+        found.clear()
+        if !fresh.is_empty():
+            for needs in known.needs(&fresh):
+                found.extend(needs)
+    let mut out = [for input in seen => input]
+    out.sort()
+    out

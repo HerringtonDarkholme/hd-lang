@@ -212,10 +212,13 @@ fn read_table(
         table.roots.push(r.str().to_owned());
         // What its use roots name of other packages.
         for _ in 0..r.count() {
-            (r.str(), r.str());
+            r.str();
+            r.str();
         }
         for _ in 0..r.count() {
-            (r.str(), r.str(), r.u8());
+            r.str();
+            r.str();
+            r.u8();
         }
     }
     for m in 0..r.count() {
@@ -227,7 +230,8 @@ fn read_table(
         table.files.push(r.str().to_owned());
         let path = r.str().to_owned();
         // What `self` names, and what `super` does not move above.
-        (r.str(), r.str());
+        r.str();
+        r.str();
         let module = Module {
             id,
             file: FileId::from_raw(id.raw()),
@@ -243,7 +247,8 @@ fn read_table(
         };
         // Whether it is a program of its own, and what its uses may name of
         // the dev dependencies.
-        (r.u8(), r.u8());
+        r.u8();
+        r.u8();
         table.by_path.entry(module.path.clone()).or_insert(id);
         table.modules.push(module);
     }
@@ -572,7 +577,9 @@ fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
         });
         // The units that it uses, its height, and whether a package root in it
         // is named as a namespace.
-        (module_ids(r), r.u32(), r.u8());
+        module_ids(r);
+        r.u32();
+        r.u8();
     }
     for (module, unit) in table.modules.iter().zip(&units.modules) {
         units.units.get_mut(unit.idx())?.modules.push(module.id);

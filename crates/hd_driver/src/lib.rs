@@ -18,7 +18,7 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::unit_stage::CheckedModule;
@@ -33,7 +33,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceEntry, SourceSet};
+use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
@@ -80,6 +80,7 @@ mod remote;
 mod report;
 mod rows;
 pub mod selfhost;
+mod session;
 mod skims;
 mod starts;
 mod stdlib;
@@ -154,6 +155,8 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
 pub use report::{Counters, InlineWork, PipelineReport, Tally};
+pub use session::Session;
+use session::{InputEntries, ReplInputs, SessionView};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
 /// the workspace's lockfile and the build's configuration.
@@ -1212,70 +1215,6 @@ type GivenModule = Mutex<Option<CheckedModule>>;
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 
-/// The REPL inputs among a run's modules.
-struct ReplInputs {
-    /// By number: the module of each, and whether its session holds
-    /// `src/lib.hd`, which `selfhost/src/modules/session.hd` decides.
-    sorted: Vec<(u32, usize, bool)>,
-    /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
-    /// which no later input sees.
-    failed: HashSet<u32>,
-    /// Each module's number, if it is an input.
-    numbers: Vec<Option<u32>>,
-    /// The numbers of the inputs this run builds, from the first to the
-    /// goal's input ([`Packages::inputs_from`]); `None` for every other
-    /// goal.
-    built: Option<(u32, u32)>,
-    /// Whether the run builds them as one module of several inputs, with
-    /// numbered entry exports ([`Packages::inputs_from`]).
-    joined: bool,
-}
-
-impl ReplInputs {
-    fn new(
-        modules: usize,
-        sorted: Vec<(u32, usize, bool)>,
-        packages: &Packages<'_>,
-        goal: &Goal,
-    ) -> Self {
-        let mut numbers = vec![None; modules];
-        for (number, m, _) in &sorted {
-            numbers[*m] = Some(*number);
-        }
-        let from = packages.inputs_from;
-        let built = match goal {
-            Goal::ReplInput { input } => Some((from.unwrap_or(*input), *input)),
-            _ => None,
-        };
-        ReplInputs {
-            sorted,
-            failed: packages.failed_inputs.iter().copied().collect(),
-            numbers,
-            built,
-            joined: built.is_some() && from.is_some(),
-        }
-    }
-
-    /// Whether the run builds input `number` ([`ReplInputs::built`]).
-    fn builds(&self, number: u32) -> bool {
-        self.built
-            .is_some_and(|(first, last)| (first..=last).contains(&number))
-    }
-}
-
-/// The names of a text that a session reads. A stage that fails here fails
-/// the same build's job about modules, which says so.
-fn text_names(text: &str) -> hd_syntax::Names {
-    hd_syntax::names(text).unwrap_or_default()
-}
-
-/// The names that a later input may read of a text: its top-level names, and
-/// the name of each of its functions and methods. From its tokens, so a text
-/// that does not parse or check still has them.
-fn declared(names: hd_syntax::Names) -> impl Iterator<Item = String> {
-    names.top_level.into_iter().chain(names.functions)
-}
-
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
 #[must_use = "dropping the guard at once ends the claim before the put"]
@@ -1800,28 +1739,6 @@ impl Packages<'_> {
     }
 }
 
-/// What the modules a session built so far hold, for the build of its next
-/// module ([`Packages::session`]), such as the inputs before a REPL input.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Session {
-    /// Each REPL input's entries, by number. The build of a later input
-    /// reads an earlier input here instead of computing its keys over the
-    /// inputs before it and reading the store, so it does not redo the
-    /// session's earlier inputs (docs/compiler/live-execution.md).
-    inputs: BTreeMap<u32, InputEntries>,
-    /// Each name an input brings into the session scope, with the numbers
-    /// of the inputs that bring it in, ascending: the session's name
-    /// table, which a later input's build resolves its identifiers in
-    /// ([`Session::reach`]) instead of nesting every earlier input's scope.
-    names: BTreeMap<String, Vec<u32>>,
-    /// The inputs that declare an implementation, which a later input
-    /// reaches without naming it (method calls, operators, coherence).
-    impls: BTreeSet<u32>,
-    /// Private linking ABI for initialized REPL modules; absent in what a
-    /// build adds without linking.
-    linked: Option<hd_wasm::Session>,
-}
-
 /// The unit interfaces one build leaves for the caller's later builds
 /// over the same store, such as the check and program builds of one
 /// conformance case (#1423). The first build given an empty `Reuse` fills
@@ -1947,92 +1864,6 @@ fn cache_sections(
         .collect()
 }
 
-/// A REPL input's interface, header findings and `check` entry, as its build read or wrote them ([`Session::inputs`]). An
-/// input's entries never change in its session: its text, `src/lib.hd`
-/// and the inputs before it are fixed until a rebuild starts a new one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct InputEntries {
-    /// The earlier inputs a build that reads this one needs too: those its
-    /// interface mentions, those that declare its bindings' types, and,
-    /// when it declares code or types a later build may instantiate or lay
-    /// out, those its identifiers name. A binding's initializer is not
-    /// among them: it ran in its own input's build.
-    deps: Vec<u32>,
-    /// A binding can outlive the input that imported its type. Retain
-    /// the defining module for method lookup, without rerunning the initializer.
-    providers: Vec<String>,
-    /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
-    lib: bool,
-    /// The names it binds in the session's scope: what it declares and
-    /// brings in with `use` (`hd_syntax::Names::top_level`), which a
-    /// completion offers ([`ide`]).
-    scope: Vec<String>,
-    iface: Option<HeldIface>,
-    /// What its uses report.
-    header: Option<Vec<u8>>,
-    check: Option<Vec<Vec<u8>>>,
-}
-
-impl Session {
-    /// Starts compilation of initialized base/extension REPL modules.
-    #[must_use]
-    pub fn linked() -> Session {
-        Session {
-            linked: Some(hd_wasm::Session::default()),
-            ..Session::default()
-        }
-    }
-
-    /// Adds cached source/check entries from an input.
-    pub fn add(&mut self, added: Session) {
-        self.inputs.extend(added.inputs);
-        for (name, numbers) in added.names {
-            let at = self.names.entry(name).or_default();
-            at.extend(numbers);
-            at.sort_stable();
-            at.dedup();
-        }
-        self.impls.extend(added.impls);
-        if added.linked.is_some() {
-            self.linked = added.linked;
-        }
-    }
-
-    /// The earlier inputs the build of input `number`, of text `text`,
-    /// reads: for each identifier of `text` the latest earlier input that
-    /// brings that name into the session, each input that declares an
-    /// implementation, and the inputs those need in turn
-    /// ([`InputEntries::deps`]), none of them `failed`. Name lookup in the
-    /// session scope takes the latest input that binds a name, so a scope
-    /// over these inputs alone binds each name `text` names as the scope
-    /// over every earlier input does. As `GHCi`'s interactive context
-    /// (`GHC.Runtime.Context.InteractiveContext`, whose `ic_tythings` a
-    /// statement is checked against), the session keeps a name table, and
-    /// a build costs what its input names, not the session's length.
-    /// Cost: one lexing of `text`, a lookup per identifier, and the
-    /// closure's inputs and their `deps`.
-    #[must_use]
-    pub fn reach(&self, number: u32, text: &str, failed: &[u32]) -> BTreeSet<u32> {
-        let failed: HashSet<u32> = failed.iter().copied().collect();
-        let visible = |n: &u32| *n < number && !failed.contains(n);
-        let mut stack: Vec<u32> = text_names(text)
-            .read
-            .iter()
-            .filter_map(|name| self.names.get(name)?.iter().rev().copied().find(visible))
-            .collect();
-        stack.extend(self.impls.range(..number).copied().filter(visible));
-        let mut reach = BTreeSet::new();
-        while let Some(n) = stack.pop() {
-            if reach.insert(n)
-                && let Some(entries) = self.inputs.get(&n)
-            {
-                stack.extend(entries.deps.iter().copied().filter(visible));
-            }
-        }
-        reach
-    }
-}
-
 /// One run with the caller's sources, store, executor and clock.
 #[must_use]
 pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
@@ -2150,43 +1981,6 @@ fn package_ins<'a>(
     }))
     .chain(std::iter::once(std_in))
     .collect()
-}
-
-/// A REPL session's source set as one input's build lists it: every file
-/// but the inputs other than `input` and those it reaches.
-struct SessionView<'a> {
-    inner: &'a dyn SourceSet,
-    input: u32,
-    reach: BTreeSet<u32>,
-}
-
-impl SourceSet for SessionView<'_> {
-    fn list(&self) -> Vec<SourceEntry> {
-        let mut files = self.inner.list();
-        files.retain(|e| {
-            hd_project::repl_input(&e.path)
-                .is_none_or(|n| n == self.input || self.reach.contains(&n))
-        });
-        files
-    }
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        self.inner.read(path)
-    }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
-        self.inner.precomputed_skim(path)
-    }
-    fn text(&self, path: &str) -> Option<Arc<str>> {
-        self.inner.text(path)
-    }
-    fn identity(&self) -> Option<Hash128> {
-        self.inner.identity()
-    }
-    fn partial(&self) -> bool {
-        true
-    }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        self.inner.detach()
-    }
 }
 
 /// `f` of each of `items`, in their order, on the run's threads (#1802):
@@ -2323,7 +2117,9 @@ fn build_packages_inner(
         view = SessionView {
             inner: host.sources,
             input: *input,
-            reach: session.reach(*input, &text, packages.failed_inputs),
+            // A stage that fails here fails the job about the modules, which
+            // says so.
+            reach: (session.reach(*input, &text, packages.failed_inputs)).unwrap_or_default(),
         };
         ins[0].sources = &view;
     }
@@ -2365,7 +2161,8 @@ fn build_packages_inner(
     );
     let run = match made {
         Ok(run) => run,
-        Err((table, why)) => {
+        Err(failed) => {
+            let (table, why) = *failed;
             let mut diags = DiagBuf::default();
             diags.internal_error(modules::NOWHERE, &why);
             let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
@@ -2414,7 +2211,7 @@ fn run_setup<'r>(
     mut table: ModuleTable,
     lazy: &Texts<'r>,
     toolchain: Hash128,
-) -> Result<Box<Run<'r>>, (ModuleTable, String)> {
+) -> Result<Box<Run<'r>>, Box<(ModuleTable, String)>> {
     let setup = phase("run setup");
     // Every set keeps its rows, interfaces included, under a name: its
     // own, or its package's for a set with none, as a REPL session's, a
@@ -2489,9 +2286,14 @@ fn run_setup<'r>(
         &settings,
         host.executor,
     );
-    let (deps, skims, misused, decided) = match made {
+    let Graphed {
+        deps,
+        skims,
+        misused,
+        decided,
+    } = match made {
         Ok(made) => made,
-        Err(why) => return Err((table, why)),
+        Err(why) => return Err(Box::new((table, why))),
     };
     let inputs = decided.inputs.clone();
     let repl_inputs = ReplInputs::new(table.modules.len(), inputs, packages, goal);
@@ -3003,6 +2805,15 @@ fn failed_output(
     }
 }
 
+/// What [`module_graph`] finds.
+struct Graphed {
+    /// Per module: the modules it depends on, sorted, itself left out.
+    deps: Vec<Vec<ModuleId>>,
+    skims: Vec<SkimOut>,
+    misused: DiagBuf,
+    decided: modules::Decided,
+}
+
 /// The module graph of the run (`selfhost/src/modules/graph.hd`): each
 /// module's skim, read and made on the run's threads, what its uses name,
 /// the units it groups `table` into, and what is wrong: the `module-cycle`
@@ -3026,7 +2837,7 @@ fn module_graph(
     files: &skims::FileSkims<'_>,
     settings: &modules::Settings<'_>,
     executor: Executor,
-) -> Result<(Vec<Vec<ModuleId>>, Vec<SkimOut>, DiagBuf, modules::Decided), String> {
+) -> Result<Graphed, String> {
     let mut found = DiagBuf::default();
     let discovered = &*table;
     let skims = |wanted: &[usize]| {
@@ -3058,7 +2869,12 @@ fn module_graph(
         })
         .collect();
     made.units.apply(table);
-    Ok((made.deps, skims, found, made.decided))
+    Ok(Graphed {
+        deps: made.deps,
+        skims,
+        misused: found,
+        decided: made.decided,
+    })
 }
 
 /// For each of `files`, the files of a package that its module reaches
@@ -3531,11 +3347,6 @@ impl Run<'_> {
             let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
             BodyFacts::read(flow.unwrap_or_default(), &self.names())
         }))
-    }
-
-    fn item_unit(&self, item: DefId) -> Option<UnitId> {
-        self.item_module(item)
-            .map(|m| self.table.modules[m.idx()].unit)
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {

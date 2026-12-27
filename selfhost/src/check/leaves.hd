@@ -1,0 +1,195 @@
+## What the inputs that a run of a REPL session built leave for later ones: the
+## names each brings into the session, and what a build that reads one needs too
+## (`pkg.modules.session.reached`).
+##
+## The job holds the numbers of those inputs, each with the digest of its unit
+## (`pkg.resolve.digest`), and the numbers of the inputs that failed. The
+## compiler is asked `binds NAME` for the inputs that the session keeps and that
+## bring a name in, in order.
+##
+## Cost: each such input's exports, items and identifiers.
+use std.collections.Set
+use pkg.check.earlier.read_bindings
+use pkg.graph.project.Project
+use pkg.modules.session.latest
+use pkg.resolve.digest.read_digest
+use pkg.resolve.heads.TRAIT
+use pkg.resolve.world.{Answers, Questions, Store}
+use pkg.syntax.lexer.lex
+use pkg.syntax.names.{functions, names_read, top_level_names}
+use pkg.types.intern.{MODULE, PACKAGE}
+use pkg.types.wire.{Writer, reader, writer}
+
+# What one input leaves.
+struct Left:
+    # The earlier inputs that a build that reads this one needs too: those that
+    # its interface names, those that declare the types of its bindings, and,
+    # when it declares code or types that a later build may instantiate or lay
+    # out, those that its identifiers name. The initializer of a binding is not
+    # among them: it ran in its own input's build.
+    needs: Set[u32] = Set::new()
+    # The modules of the types of its bindings, for the lookup of their methods
+    # where the import that named the type is not read.
+    providers: Set[string] = Set::new()
+    # What it declares and brings in with `use`, which a completion offers.
+    scope: List[string] = []
+    # The names that make a later input read it.
+    names: List[string] = []
+    # Whether it declares an implementation, which a later input reaches
+    # without a name of it.
+    implements: bool = false
+
+struct Leaving:
+    live: *mut dyn Questions
+    store: *mut Store
+    project: *mut Project
+    failed: Set[u32]
+    # The inputs of this run that bring each name in, in order.
+    names: Map[string, List[u32]] = {}
+
+pub fn left(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
+    let mut r = reader(asked)
+    built := [for _ in 0..r.count() => (r.u32(), r.blob())]
+    let mut failed: Set[u32] = Set::new()
+    for _ in 0..r.count():
+        failed.insert(r.u32())
+    let mut of = Leaving { live, store, project: live.project(), failed }
+    let mut out = writer()
+    let mut count: usize = 0
+    let mut rows = writer()
+    for (number, digest) in built:
+        mentions := read_digest(&mut reader(digest)).mentions
+        let .Some(k) = of.project.inputs.position(fn(i): i.number == number) else:
+            continue
+        input := of.project.inputs[k].clone()
+        let .Some(left) = of.input(number, input.module, &mentions) else:
+            continue
+        count += 1
+        rows.u32(number)
+        rows.u8(if input.library: 1 else: 0)
+        left.write(&mut rows)
+        for name in left.names:
+            of.names.get_or_insert(name, []).push(number)
+    out.len(count)
+    out.raw(&rows.bytes)
+    out.bytes
+
+impl Left:
+    fn write(&self, w: &mut Writer) -> void:
+        w.len(self.needs.len())
+        for number in sorted(&self.needs):
+            w.u32(number)
+        w.len(self.providers.len())
+        for path in sorted(&self.providers):
+            w.str(path)
+        w.len(self.scope.len())
+        for name in &self.scope:
+            w.str(*name)
+        w.len(self.names.len())
+        for name in &self.names:
+            w.str(*name)
+        w.u8(if self.implements: 1 else: 0)
+
+fn sorted[T < Ord & Copy & Eq & Hash](of: &Set[T]) -> List[T]:
+    let mut out: List[T] = of.iter().copied().collect()
+    out.sort()
+    out
+
+impl Leaving:
+    # What the input `number` leaves, whose module is `m` and whose interface
+    # names the units `mentions`; `.None` when it has no interface.
+    fn input(&mut self, number: u32, m: usize, mentions: &List[string]) -> Left?:
+        project := self.project
+        path := project.modules[m].path
+        unit := project.units[project.modules[m].unit].path
+        let mut world = Answers { live: .Some(self.live) }
+        if !self.store.open(&mut world, unit):
+            return .None
+        text := self.live.file(project.modules[m].key(), path).text
+        lexed := lex(text.to_utf8())
+        let mut out = Left { scope: top_level_names(&lexed, text) }
+        for unit in mentions:
+            for u in project.unit(*unit):
+                for m in project.units[u].modules.first():
+                    for number in project.input_of(m):
+                        out.needs.insert(number)
+        self.bound(path, &mut out)
+        let mut names: Set[string] = Set::new()
+        names.extend(out.names.clone())
+        names.extend(self.exported(unit, path))
+        # As the library's names are read (`pkg.modules.session`): more than
+        # its scope binds, so that a later build never leaves out a binder.
+        names.extend(out.scope.clone())
+        names.extend(functions(&lexed, text))
+        out.names = sorted(&names)
+        let code = false
+        for iface in self.store.units.get_mut(&unit):
+            out.implements = !iface.of_traits.is_empty() || !iface.without_trait.is_empty()
+            if iface.declares_code():
+                code = true
+        if code:
+            for name in names_read(&lexed, text):
+                for number in self.latest(name, number):
+                    out.needs.insert(number)
+        out.needs.remove(&number)
+        .Some(out)
+
+    # The latest input before `number` that brings `name` in and did not fail.
+    fn latest(&mut self, name: string, number: u32) -> u32?:
+        let here: u32? = .None
+        for all in self.names.get(&name):
+            here = latest(all, number, &self.failed)
+        let mut r = reader(self.live.give("binds", name))
+        kept := [for _ in 0..r.count() => r.u32()]
+        match (here, latest(&kept, number, &self.failed)):
+            (.Some(here), .Some(kept)) =>
+                .Some(if here > kept: here else: kept)
+            (.None, kept) => kept
+            (here, .None) => here
+
+    # The bindings of the input at `path`, those in patterns too, and the
+    # modules of the declarations that their types name.
+    fn bound(&mut self, path: string, out: &mut Left) -> void:
+        let mut names = self.store.names
+        read := read_bindings(names, self.live.bindings(path))
+        for (name, _) in &read.rows:
+            out.names.push(name)
+        for at in &read.paths:
+            kind := names.paths.kind(*at)
+            if kind == PACKAGE || kind == MODULE:
+                continue
+            module := names.module_of(*at)
+            for m in self.project.module(module):
+                match self.project.input_of(m):
+                    .Some(number) => _ := out.needs.insert(number)
+                    .None => _ := out.providers.insert(module)
+
+    # The names that the module `path` exports. A trait brings in the names of
+    # its methods too, since a call of one finds the trait by the method's name
+    # and not by its own (`trait.avail.concrete`).
+    fn exported(&mut self, unit: string, path: string) -> List[string]:
+        let mut out: List[string] = []
+        let mut traits: List[u32] = []
+        for ((module, name), (def, kind)) in &self.store.units[&unit].exports:
+            if module == path:
+                out.push(name)
+                if kind == TRAIT:
+                    traits.push(def)
+        for def in traits:
+            for methods in self.methods(def):
+                out.extend(methods)
+        out
+
+    # The names of the methods of the trait `def`.
+    fn methods(&mut self, def: u32) -> List[string]?:
+        project := self.project
+        unit := project.units[
+            project.modules[project.module(self.store.names.module_of(def))?].unit
+        ]
+            .path
+        let mut world = Answers { live: .Some(self.live) }
+        if !self.store.open(&mut world, unit):
+            return .None
+        match &self.store.units.get_mut(&unit)?.item(def)?.data:
+            .Trait(data) => .Some([for (name, _) in &data.methods => self.store.names.text(name)])
+            _ => .None

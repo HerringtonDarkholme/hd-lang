@@ -69,22 +69,6 @@ impl Texts {
         Ok(answer)
     }
 
-    /// The names of `text`, which a REPL session asks.
-    ///
-    /// # Errors
-    /// The stage failed.
-    pub fn names(&self, text: &str) -> Result<hd_syntax::Names, String> {
-        let [Some(answer), ..] = self.columns(text.as_bytes(), b'n', &mut |_| Vec::new())? else {
-            return Err("the `lex` stage gave no names".to_owned());
-        };
-        let mut answer = crate::fields::Answer::new(&answer);
-        Ok(hd_syntax::Names {
-            read: answer.texts()?,
-            top_level: answer.texts()?,
-            functions: answer.texts()?,
-        })
-    }
-
     fn columns(
         &self,
         text: &[u8],

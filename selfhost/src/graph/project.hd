@@ -453,6 +453,10 @@ impl Project:
             doc_test: module.path.contains(".\$tests.\$doc"),
         }
 
+    ## The number of the REPL input that module `m` is.
+    pub fn input_of(&self, m: usize) -> u32?:
+        self.inputs.iter().find(fn(i): i.module == m).map(fn(i): i.number)
+
     ## The modules whose top-level names the REPL input `m` sees, in the order
     ## they nest: `src/lib.hd` when its session holds it, then the inputs
     ## before it that did not fail, the newest last (`cli.repl.package.lib`).

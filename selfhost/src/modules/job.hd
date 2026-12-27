@@ -10,7 +10,9 @@
 ## `text` and a module, for its text and where its `use` lines are; `source`
 ## and a module, for its text alone; `held` and numbers, for what the REPL
 ## session keeps of each input; `before` and a number, for the last input below
-## it that the session keeps.
+## it that the session keeps; `binds` and texts, `needs` and numbers, and
+## `implements`, for what the session keeps of its names (`Names` of
+## `pkg.modules.session`).
 use std.collections.Set
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.graph.{Graph, build}
@@ -18,7 +20,7 @@ use pkg.modules.loops.{Source, loops}
 use pkg.modules.packages.{package_cycles, shown_roots}
 use pkg.modules.reach.reach
 use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
-use pkg.modules.session.{Asked, Held, Known, Session, session}
+use pkg.modules.session.{Asked, Held, Known, Names, Session, reached, session}
 use pkg.modules.settings.{
     Host,
     Keys,
@@ -44,11 +46,21 @@ pub let GRAPH: u8 = 0x67
 pub let REACH: u8 = 0x72
 ## The files that sets of modules link, which follow the packages.
 pub let FILES: u8 = 0x66
+## The earlier inputs that a REPL input's build reads. The number of the input,
+## those of the inputs that failed, and its text follow; no package does.
+pub let SESSION: u8 = 0x73
 
 ## The answer to `job`. `ask` gives the answer to a request.
 pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
     let mut c = Cursor::new(job)
     what := c.byte()
+    if what == SESSION:
+        number := u32(c.word())
+        failed := numbers(&mut c)
+        let mut out: List[u8] = []
+        found := reached(number, c.text(), &failed, &Asking { ask })
+        words(&mut out, &[for input in found => usize(input)])
+        return out
     t := discover(c.list(package), fn(parts): cased(parts, ask))
     let mut out: List[u8] = []
     if what == TABLE:
@@ -164,10 +176,13 @@ fn about(c: &mut Cursor) -> Asked:
     number := u32(c.word())
     from := u32(c.word())
     completing := c.byte() != 0
-    let mut failed: Set[u32] = Set::new()
+    Asked { number, from, completing, failed: numbers(c) }
+
+fn numbers(c: &mut Cursor) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
     for number in modules(c):
-        failed.insert(u32(number))
-    Asked { number, from, completing, failed }
+        out.insert(u32(number))
+    out
 
 # The compiler's answers about a session.
 struct Asking:
@@ -192,6 +207,27 @@ impl Known for Asking:
         let mut asked = request("source")
         word(&mut asked, u32(module))
         Cursor::new((self.ask)(&asked)).text()
+
+impl Names for Asking:
+    fn binds(&self, names: &List[string]) -> List[List[u32]]:
+        let mut asked = request("binds")
+        word(&mut asked, u32(names.len()))
+        for name in names:
+            text(&mut asked, *name)
+        let mut c = Cursor::new((self.ask)(&asked))
+        [for _ in names => inputs(&mut c)]
+
+    fn implements(&self) -> List[u32]:
+        inputs(&mut Cursor::new((self.ask)(&request("implements"))))
+
+    fn needs(&self, of: &List[u32]) -> List[List[u32]]:
+        let mut asked = request("needs")
+        words(&mut asked, &[for input in of => usize(*input)])
+        let mut c = Cursor::new((self.ask)(&asked))
+        [for _ in of => inputs(&mut c)]
+
+fn inputs(c: &mut Cursor) -> List[u32]:
+    c.list(fn(c: &mut Cursor): u32(c.word()))
 
 fn held(c: &mut Cursor) -> Held?:
     if c.byte() == 0:
