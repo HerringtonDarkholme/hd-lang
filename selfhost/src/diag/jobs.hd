@@ -7,12 +7,15 @@
 ## | --- | --- | --- |
 ## | [`LINES`] | whether as JSON, reports | the lines of each report |
 ## | [`SUMMARY`] | the counts of a command | the summary's JSON line |
+## | [`FRAMES`] | the [`Trace`] of a program's panic | its lines, below the `panic:` line |
 use pkg.diag.record.{Edit, Fix, Label, Place, Report, read_reports, write_reports}
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
+use pkg.diag.trace.{Trace, read_trace}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 pub let LINES: u8 = 0
 pub let SUMMARY: u8 = 1
+pub let FRAMES: u8 = 2
 
 ## The text of `job`. One that the compiler never sends stops the stage.
 pub fn run(job: List[u8]) -> string:
@@ -23,8 +26,16 @@ pub fn run(job: List[u8]) -> string:
         lines(&whole_reports(&mut r), json)
     else if kind == SUMMARY:
         summary_line(&read_summary(&mut r))
+    else if kind == FRAMES:
+        trace := read_trace(&mut r)
+        whole(&r)
+        frame_lines(&trace)
     else:
         panic("no diagnostics job $kind")
+
+fn frame_lines(trace: &Trace) -> string:
+    lines := trace.lines(fn(frame): .Some((frame.file, frame.line)))
+    lines.map(fn(line): "    $line\n").join("")
 
 fn flag(r: &mut Reader) -> bool:
     r.u8() != 0
@@ -94,3 +105,15 @@ tests:
         w.u8(101)
         done := run(w.bytes)
         assert(done.ends_with("\"passed\":3,\"failed\":4,\"ignored\":5,\"status\":101}\n"), done)
+
+    it("words where a program panicked"):
+        let mut w = job(FRAMES)
+        w.len(1)
+        w.str("a.hd")
+        w.str("a.f")
+        w.u32(3)
+        w.len(2)
+        w.u32(0)
+        w.u32(0)
+        w.u8(0)
+        assert_equal(run(w.bytes), "    a.hd:3 a.f\n    ... frame repeated 1 more time\n")

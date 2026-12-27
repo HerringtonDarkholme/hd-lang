@@ -1,0 +1,155 @@
+## The lines that a report shows of a panic's frames (`flow.panic.report`,
+## `cli.test.report.frame`). The compiler finds the frames in the module's line
+## table (`crates/hd_run/src/frames.rs`), and this words them.
+##
+## Cost: a bounded number of steps for each frame ([`collapsed`]).
+use pkg.types.wire.Reader
+use std.cmp.min
+use std.ops.Fn
+
+## A frame: a function and the line in it, as the module's positions say.
+@derive(Eq, Clone, Debug)
+pub struct Frame:
+    pub file: string
+    pub name: string
+    pub line: u32
+
+## What a module says of a panic.
+pub struct Trace:
+    ## Its frames, each once: a stack that ran out has many frames of few
+    ## functions.
+    pub frames: List[Frame] = []
+    ## The places in `frames` of the panic's, its site first.
+    pub order: List[usize] = []
+    ## Whether the integer type at its site is a literal's `usize` default, and
+    ## the local that the site reads there (`flow.panic.report.fallback`).
+    pub fallback: (string?)? = .None
+
+pub fn read_trace(r: &mut Reader) -> Trace:
+    frames := [for _ in 0..r.count() => read_frame(r)]
+    order := [for _ in 0..r.count() => usize(r.u32())]
+    let fallback: (string?)? = match r.u8():
+        0 => .None
+        1 => .Some(.None)
+        _ => .Some(.Some(r.str()))
+    Trace { frames, order, fallback }
+
+fn read_frame(r: &mut Reader) -> Frame:
+    file := r.str()
+    name := r.str()
+    Frame { file, name, line: r.u32() }
+
+impl Trace:
+    ## Its frames as `FILE:LINE FUNCTION` lines, where `placed` says which file
+    ## and line each shows, or that it is left out. Repeated frames show once
+    ## ([`collapsed`]), and a note follows for a type that is a default.
+    pub fn lines[F < Fn(&Frame) -> (string, u32)?](&self, placed: F) -> List[string]:
+        texts := self.frames.map(fn(frame):
+            placed(frame).map(fn(at): "${at._0}:${at._1} ${frame.name}")
+        )
+        let mut shown: List[string] = []
+        for at in &self.order:
+            for text in texts[*at]:
+                shown.push(text)
+        let mut lines = collapsed(&shown)
+        for local in self.fallback:
+            lines.push(note(local))
+        lines
+
+## `flow.panic.report.fallback` and `.fix`: the integer type at the panic's site
+## is a literal's `usize` default; `local` is the binding that it reads.
+fn note(local: string?) -> string:
+    match local:
+        .Some(name) =>
+            "note: `$name` fell back to `usize` (no signed literal); write a signed literal such as `+1`, or annotate its type as in `let $name: i32 = ...`"
+        .None =>
+            "note: this integer type fell back to `usize` (no signed literal); write a signed literal such as `+1`, or annotate a type such as `i32`"
+
+## The longest cycle of frames that [`collapsed`] looks for.
+let CYCLE: usize = 8
+
+## `frames` with each run of repeats once, so a recursion that never ends shows a
+## few lines: a frame that repeats right after itself, then `... frame repeated N
+## more times`, and a cycle of up to [`CYCLE`] frames (A B A B), then `... last K
+## frames repeated N more times`. At each frame the cycle that covers the most
+## frames wins, the shorter on a tie. Python's `traceback` counts the repeats of
+## one line this way; here a cycle of functions has them too.
+##
+## Cost: a cycle's frames are passed over, so there are at most [`CYCLE`] steps
+## for each frame and length of a cycle.
+fn collapsed(frames: &List[string]) -> List[string]:
+    let mut out: List[string] = []
+    let at: usize = 0
+    while at < frames.len():
+        let (length, repeats) = (1usize, 0usize)
+        for k in 1..=min(CYCLE, (frames.len() - at) / 2):
+            let same: usize = 0
+            while at + k + same < frames.len() && frames[at + same] == frames[at + k + same]:
+                same += 1
+            if same / k > 0 && k * (same / k + 1) > length * (repeats + 1):
+                length = k
+                repeats = same / k
+        out.extend(frames.slice(at, at + length))
+        if repeats > 0:
+            what := if length == 1: "frame" else: "last $length frames"
+            out.push("... $what repeated $repeats more ${(if repeats == 1: "time" else: "times")}")
+        at += length * (repeats + 1)
+    out
+
+tests:
+    use pkg.types.wire.{reader, writer}
+    use std.testing.{assert_equal, it_each}
+
+    # A line that is no frame is in parentheses.
+    it_each("shows repeated frames once", [
+        ("a b c", "a b c"),
+        ("p a a a a t", "p a (frame repeated 3 more times) t"),
+        ("a a b", "a (frame repeated 1 more time) b"),
+        ("x a b a b a b a t", "x a b (last 2 frames repeated 2 more times) a t"),
+        # The cycle covers more frames than the repeat inside it.
+        ("a a b a a b a a b", "a a b (last 3 frames repeated 2 more times)"),
+        # A cycle of nine is too long.
+        ("1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9", "1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9"),
+    ], body=fn!(row: (string, string)):
+        found := collapsed(&row._0.split(" ").collect())
+        shown := found.map(fn(line):
+            line.strip_prefix("... ").map_or(*line, fn(n): "($n)")
+        )
+        assert_equal(shown.join(" "), row._1)
+    )
+
+    it("shows a stack that ran out in two lines"):
+        assert_equal(
+            collapsed(&List::filled(20000, "f")),
+            ["f", "... frame repeated 19999 more times"],
+        )
+
+    it("places the frames and leaves some out"):
+        let mut w = writer()
+        w.len(3)
+        for (file, name, line) in [("a.hd", "a.f", 3), ("gen.hd", "g", 1), ("b.hd", "b.f", 9)]:
+            w.str(file)
+            w.str(name)
+            w.u32(line)
+        w.len(4)
+        for at in [2u32, 1, 2, 0]:
+            w.u32(at)
+        w.u8(2)
+        w.str("n")
+        let mut r = reader(w.bytes)
+        trace := read_trace(&mut r)
+        assert(r.ok() && r.at_end())
+        lines := trace.lines(fn(frame):
+            if frame.file == "gen.hd": .None else: .Some(("m/${frame.file}", frame.line + 1))
+        )
+        assert_equal(
+            lines.slice(0, 3),
+            ["m/b.hd:10 b.f", "... frame repeated 1 more time", "m/a.hd:4 a.f"],
+        )
+        assert(lines[3].starts_with("note: `n` fell back to `usize`"), lines[3])
+
+    it("says which type fell back without a local"):
+        trace := Trace { fallback: .Some(.None) }
+        lines := trace.lines(fn(frame): .Some((frame.file, frame.line)))
+        assert_equal(lines.len(), 1)
+        assert(lines[0].starts_with("note: this integer type fell back to `usize`"), lines[0])
