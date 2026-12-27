@@ -280,44 +280,6 @@ impl Choice {
             external: EngineKind::Node,
         }
     }
-
-    /// The engine that runs a module whose package host contract is
-    /// `contract`, decided once before the module loads
-    /// (`cli.host.package.native-cli-startup`); `c` holds the import
-    /// modules of its C-bound root interfaces (`hd_host_abi::c`). With no
-    /// `--engine`, a module whose every root interface has a C provider
-    /// runs on Wasmtime, in a build that has it, and any other module with
-    /// a root interface on Node (`native-cli-choice`). A named Wasmtime
-    /// refuses a root interface no C provider serves, naming the trait:
-    /// `hd` registers no other native provider (`native-cli-binds-c`,
-    /// `native-cli-named`). Cost: one pass over the contract's
-    /// interfaces, which the caller decoded once for the run, with one
-    /// probe of `c` each.
-    pub(crate) fn for_module(
-        self,
-        contract: Option<&hd_host_abi::schema::Contract>,
-        c: &std::collections::BTreeSet<String>,
-    ) -> Result<EngineKind, String> {
-        let mut roots = contract
-            .into_iter()
-            .flat_map(|c| &c.interfaces)
-            .filter(|i| !i.handle);
-        if !self.named {
-            return Ok(self
-                .targets()
-                .for_module(roots.map(|i| c.contains(&i.module))));
-        }
-        let uncovered = roots.find(|i| !c.contains(&i.module));
-        match (self.kind, uncovered) {
-            (EngineKind::Node, _) | (EngineKind::Wasmtime, None) => Ok(self.kind),
-            (EngineKind::Wasmtime, Some(root)) => Err(format!(
-                "no native provider registered for package host trait {:?}: it has no C provider, \
-                 so `--engine wasmtime` cannot run this program; another native provider needs a Rust \
-                 program that embeds `hd_run_wasmtime`, and without `--engine`, `hd` runs it on Node",
-                root.identity.to_string()
-            )),
-        }
-    }
 }
 
 /// Runs a built program to its end on `kind`, with the process's standard
@@ -1082,85 +1044,6 @@ mod tests {
         assert_eq!(list[0].0, "tool");
         assert_eq!(list[0].1, [0, 97, 115, 109]);
         assert_eq!(list[0].2, grants);
-    }
-
-    /// `cli.host.package.native-cli-choice`, `native-cli-named`: every engine source
-    /// against a module with no contract, a handle-only contract and a
-    /// root interface.
-    #[test]
-    fn a_package_host_trait_selects_node_unless_wasmtime_is_named() {
-        use super::Choice;
-        use hd_host_abi::schema::{Contract, Identity, Interface};
-        let interface = |trait_path: &str, handle: bool| Interface {
-            identity: Identity {
-                package: "sdk".into(),
-                version: "1.2.0".into(),
-                trait_path: trait_path.into(),
-            },
-            module: format!("pkg:{trait_path}"),
-            selectors: Vec::new(),
-            handle,
-            methods: Vec::new(),
-        };
-        let handles = Contract {
-            interfaces: vec![interface("Conn", true)],
-        };
-        let rooted = Contract {
-            interfaces: vec![interface("Conn", true), interface("Server", false)],
-        };
-        let env = |kind| Choice { kind, named: false };
-        let named = |kind| Choice { kind, named: true };
-        let none = std::collections::BTreeSet::new();
-        for choice in [env(EngineKind::Wasmtime), named(EngineKind::Wasmtime)] {
-            assert_eq!(choice.for_module(None, &none), Ok(EngineKind::Wasmtime));
-            assert_eq!(
-                choice.for_module(Some(&handles), &none),
-                Ok(EngineKind::Wasmtime)
-            );
-        }
-        for choice in [env(EngineKind::Node), named(EngineKind::Node)] {
-            assert_eq!(choice.for_module(None, &none), Ok(EngineKind::Node));
-            assert_eq!(
-                choice.for_module(Some(&rooted), &none),
-                Ok(EngineKind::Node)
-            );
-        }
-        // Unnamed: Node, decided from the contract alone.
-        assert_eq!(
-            env(EngineKind::Wasmtime).for_module(Some(&rooted), &none),
-            Ok(EngineKind::Node)
-        );
-        // Named: refused, naming the root trait and how to provide it.
-        let error = named(EngineKind::Wasmtime)
-            .for_module(Some(&rooted), &none)
-            .unwrap_err();
-        assert!(error.contains("\"sdk@1.2.0/Server\""), "{error}");
-        assert!(error.contains("embeds `hd_run_wasmtime`"), "{error}");
-        assert_eq!(Choice::default(), env(EngineKind::default()));
-        assert_eq!(
-            Choice::default().for_module(Some(&rooted), &none),
-            Ok(EngineKind::Node)
-        );
-        // `native-cli-choice`, as decision 7 revises it: unnamed, a module whose
-        // every root has a C provider runs on Wasmtime in a build that has
-        // it, whatever `HD_ENGINE` says; a named Wasmtime runs it too.
-        let c: std::collections::BTreeSet<String> = ["pkg:Server".to_owned()].into();
-        let wasmtime = if cfg!(feature = "wasmtime") {
-            EngineKind::Wasmtime
-        } else {
-            EngineKind::Node
-        };
-        for kind in [EngineKind::Node, EngineKind::Wasmtime] {
-            assert_eq!(env(kind).for_module(Some(&rooted), &c), Ok(wasmtime));
-        }
-        assert_eq!(
-            named(EngineKind::Wasmtime).for_module(Some(&rooted), &c),
-            Ok(EngineKind::Wasmtime)
-        );
-        assert_eq!(
-            named(EngineKind::Node).for_module(Some(&rooted), &c),
-            Ok(EngineKind::Node)
-        );
     }
 
     #[cfg(not(feature = "wasmtime"))]

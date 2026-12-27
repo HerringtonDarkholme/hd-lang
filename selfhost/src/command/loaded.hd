@@ -2,10 +2,13 @@
 ## ([`pkg.deps.program`], [`pkg.deps.place`]), and taken by the compiler, which
 ## names each by a number.
 ##
-## Cost: the load, and what it found once to the compiler as JSON.
-use pkg.command.compile.{Builds, granted, programs, single}
+## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
+## found once to the compiler as JSON.
+use pkg.command.compile.{Builds, owned, programs, single}
+use pkg.command.contents.contents
 use pkg.command.places.{cache_root, here}
-use pkg.deps.assets.Assets
+use pkg.command.providers.{Consent, Home, homes}
+use pkg.deps.assets.{Assets, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
 use pkg.deps.machine.Machine
@@ -13,22 +16,27 @@ use pkg.deps.place.{FileIn, file_in, targets}
 use pkg.deps.program.{Choice, Files, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
 use pkg.deps.select.Edited
+use pkg.deps.sources.has
 use pkg.deps.workspace.{Manifests, Start, read_sum}
 use pkg.diag.record.{Report, error}
+use pkg.graph.owners.Owners
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
+use pkg.types.wire.writer
 use std.encoding.Serialize
 use std.encoding.json.encode
-use std.fs.{FsRead, FsWrite, canonicalize, write_atomic}
+use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_atomic}
 use std.host.{Env, Sys}
 use std.path.Path
-use std.time.{Clock, now}
+use std.time.{Clock, Timestamp, now}
 
 ## A package that is ready to compile.
 pub struct Package:
     pub number: u64
     pub files: Files
     pub program: Program
+    ## Where its packages are, for what provides their host traits.
+    pub homes: List[Home] = []
 
 ## The end of a command that needs a package and finds none
 ## (`cli.run.package-only`).
@@ -62,7 +70,7 @@ pub fn load!(
     builds: &Builds,
     edited: Edited? = .None,
 ) -> Result[List[Package], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
+    started := now()
     let mut remote = Remote::new("${cache_root()?}")
     let mut loaded = read!(&directories, Choice { edited: edited.clone() }, &mut remote)
     let (any, failed) = fetched!(&directories, &loaded, edited.clone(), &mut remote)?
@@ -72,7 +80,7 @@ pub fn load!(
         match &mut loaded.programs[i]:
             .Ok(program) => program.problems = [reports..., program.problems.clone()...]
             .Err(_) => ()
-    taken!(loaded, listed, builds)
+    taken!(loaded, started, builds)
 
 ## Fetches the C libraries that the packages in `directories` grant and lack
 ## (`cli.host.c.asset.*`) and adds their lines to `hd.sum`
@@ -125,19 +133,49 @@ pub fn libraries!(
 ) -> Result[Result[Map[string, string], List[Report]], string] $ FsRead + Launcher + Machine:
     let .Some(target) = $.use(Launcher).target() else:
         return .Ok(.Ok({}))
-    wanted := match granted!(json(loaded))?:
-        .Ok(wanted) => wanted
+    owned := match owned!(json(loaded))?:
+        .Ok(owned) => owned
         .Err(reports) => return .Ok(.Err(reports))
     let mut pins: Map[string, string] = {}
-    for program in &loaded.programs:
+    let mut wanted: List[Wanted] = []
+    for (i, program) in loaded.programs.iter().enumerate():
         match program:
-            .Ok(program) => pins.extend(program.pins.clone())
+            .Ok(program) =>
+                pins.extend(program.pins.clone())
+                wanted.extend(granted(program, &loaded.files, &owned[i]))
             .Err(why) => return .Ok(.Err([error(why)]))
     assets := Assets { cache: remote.cache.clone(), target }
     .Ok(
         assets.fetch!(&wanted, &pins)
             .map_err(fn(why): [Report { code: why.code, message: why.message }])
     )
+
+# The C libraries of the host traits that the packages of `program` declare and
+# its `[capabilities]` table grants (`cli.host.c.asset.*`). A denial of one of a
+# trait's names wins (`cli.cap.order.deny`).
+fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Wanted]:
+    consent := Consent::new(&program.capabilities, &[])
+    let mut out: List[Wanted] = []
+    for (k, host) in program.host_packages.iter().enumerate():
+        let .Some(entries) = host.declarations.as_ref().and_then(fn(d): d.providers.as_ref()) else:
+            continue
+        # The front half lists them in the same order.
+        for (i, entry) in entries.iter().enumerate():
+            let .Some(library) = entry.c else:
+                continue
+            if consent.given(&owners.packages[k].listed[i].selectors).is_err():
+                continue
+            of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
+            out.push(
+                Wanted {
+                    directory: of.directory,
+                    source: host.versioned_source,
+                    package: of.name,
+                    library,
+                    trait_path: entry.trait_path,
+                },
+            )
+    out
 
 ## Adds `lines` to the `hd.sum` in `directory`.
 fn record!(
@@ -166,7 +204,7 @@ pub fn installed!(
     word: string,
     builds: &Builds,
 ) -> Result[Installed, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
+    started := now()
     cache := "${cache_root()?}"
     let mut loader = loader(cache, Choice {})
     let mut remote = Remote::new(cache)
@@ -184,16 +222,24 @@ pub fn installed!(
         .Fetched(source) =>
             loader.add_selected!(source.selection, source.first)
             .Some(Fetched { host: source.host, version: source.version, key: source.key })
-    .Ok(Installed { package: one(taken!(loader.finish(), listed, builds)?)?, fetched })
+    .Ok(Installed { package: one(taken!(loader.finish(), started, builds)?)?, fetched })
 
-## Has the compiler take what a loader found, listed from the time `listed` on.
-fn taken!(loaded: Loaded, listed: i64, builds: &Builds) -> Result[List[Package], string] $ Launcher:
-    numbers := programs!(builds, listed, json(&loaded))?
+## Has the compiler take what a loader found from the time `started` on.
+fn taken!(
+    loaded: Loaded,
+    started: Timestamp,
+    builds: &Builds,
+) -> Result[List[Package], string] $ FsRead + Launcher:
+    let mut w = writer()
+    contents!(&loaded, started)?.put(&mut w)
+    numbers := programs!(builds, json(&loaded), w.bytes)?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
     for (program, number) in programs.into_iter().zip(numbers):
         program := program?
-        out.push(Package { number: number?, files: files[program.files].clone(), program })
+        homes := homes(&program, &files)
+        own := files[program.files].clone()
+        out.push(Package { number: number?, files: own, program, homes })
     .Ok(out)
 
 ## What a load needs, for a value that loads later.
@@ -282,7 +328,13 @@ pub fn alone!(
     builds: &Builds,
 ) -> Result[Alone, string] $ FsRead + Launcher + Sys:
     found := whose!(file)?
-    number := single!(builds, file, text, json(&found))?
+    let (path, bytes) = match text:
+        .Some(text) => (Option.None, text.to_utf8())
+        .None =>
+            # An editor may have one that is not saved.
+            there := has!(Path(file), .File)
+            (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
+    number := single!(builds, path, &bytes, json(&found))?
     single := found.single?
     if text.is_some():
         return .Ok(Alone { number, directory: .None, capabilities: [], problems: single.problems })
@@ -294,3 +346,63 @@ pub fn alone!(
             problems: single.problems,
         },
     )
+
+tests:
+    use pkg.deps.program.{Dependency, HostPackage}
+    use pkg.graph.owners.{Listed, Owning, read_owners, write_owners}
+    use pkg.project.manifest.{HostDeclarations, HostProvider}
+    use std.testing.assert_equal
+
+    # The libraries fetched for a program whose dependency `lamp` lists a trait
+    # without a library and two of the library `bulb`, and whose own grants are
+    # `capabilities`.
+    fn libraries_of(capabilities: List[(string, Grant)]) -> List[string]:
+        entry := fn(trait_path: string, c: string?) -> HostProvider:
+            HostProvider { trait_path, c, line: 1 }
+        host := fn(identity: string, providers: List[HostProvider]) -> HostPackage:
+            HostPackage {
+                identity,
+                versioned_source: .None,
+                declarations: .Some(HostDeclarations { providers: .Some(providers), line: 1 }),
+                manifest: "hd.toml",
+                libraries: [],
+            }
+        listed := fn(path: string) -> Listed:
+            Listed { path, selectors: ["dep.lamp.$path", "pkg.$path"] }
+        files := [for name in ["app", "lamp"] => Files {
+            directory: "/w/$name",
+            name,
+            source_directory: "/w/$name/src",
+            files: [],
+        }]
+        lamps := [entry("Js", .None), entry("a.On", .Some("bulb")), entry("Off", .Some("bulb"))]
+        program := Program {
+            files: 0,
+            dependencies: [Dependency { files: 1, identity: "lamp", fetched: false, requires: [] }],
+            host_packages: [host(".", []), host("../lamp", lamps)],
+            capabilities,
+        }
+        owned := [
+            Owning { root: "app", known: .None },
+            Owning {
+                root: "lamp",
+                known: .None,
+                listed: [listed("Js"), listed("a.On"), listed("Off")],
+            },
+        ]
+        owners := read_owners(write_owners(&owned, &[])).unwrap()
+        [for w in granted(
+            &program,
+            &files,
+            &owners,
+        ) => "${w.directory} ${w.package} ${w.library} ${w.trait_path}"]
+
+    it("a library is fetched when a name of its trait is granted and none is denied"):
+        assert_equal(libraries_of([]), [])
+        assert_equal(
+            libraries_of([("dep.lamp.a.On", .All), ("dep.lamp.Js", .All)]),
+            ["/w/lamp lamp bulb a.On"],
+        )
+        assert_equal(libraries_of([("pkg.Off", .All), ("dep.lamp.Off", .Deny)]), [])
+        assert_equal(libraries_of([("pkg.Off", .Scopes(["/a"]))]), [])
+        assert_equal(libraries_of([("pkg.Off", .Deny), ("pkg.Off", .All)]), [])

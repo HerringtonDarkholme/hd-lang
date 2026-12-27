@@ -1,7 +1,7 @@
 //! A file's tokens, as the hd lexer (`selfhost/src/syntax/lexer.hd`) gives
 //! them, one column a field ([`crate::columns`]).
 
-use hd_base::{Symbol, TokenIdx};
+use hd_base::TokenIdx;
 use hd_diag::Diagnostic;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,9 +160,6 @@ pub struct TokenBuf {
     pub kind: Vec<TokenKind>,
     pub start: Vec<u32>,
     pub end: Vec<u32>,
-    /// Identifier symbols in the owning compiler run's interner. Empty
-    /// for standalone lexing/parsing, before a run supplies its interner.
-    pub symbols: Vec<Symbol>,
     pub line_first: Vec<u32>,
     pub line_start: Vec<u32>,
     pub line_tok: Vec<TokenIdx>,
@@ -186,43 +183,6 @@ impl TokenBuf {
             line_flags: vec![LineFlags(0)],
             ..TokenBuf::default()
         }
-    }
-
-    /// Populate identifier symbols before this file enters a compiler
-    /// run. The parser's item-index interner is deliberately independent.
-    pub fn intern_symbols(&mut self, source: &str, interner: &hd_intern::ShardedInterner) {
-        let mut symbols = Vec::with_capacity(self.len());
-        for (i, kind) in self.kind.iter().enumerate() {
-            let symbol = if matches!(
-                kind,
-                TokenKind::Ident
-                    | TokenKind::RawIdent
-                    | TokenKind::KwSelfType
-                    | TokenKind::KwSelfValue
-                    | TokenKind::Lifetime
-            ) {
-                let text = self.text(TokenIdx::from_raw(to_u32(i)), source);
-                let text = if *kind == TokenKind::RawIdent {
-                    text.trim_matches('`')
-                } else {
-                    text
-                };
-                interner.intern(text)
-            } else {
-                Symbol::NONE
-            };
-            symbols.push(symbol);
-        }
-        self.symbols = symbols;
-    }
-
-    #[must_use]
-    pub fn symbol(&self, token: TokenIdx) -> Option<Symbol> {
-        let token = token.get()?;
-        self.symbols
-            .get(token.idx())
-            .copied()
-            .filter(|s| *s != Symbol::NONE)
     }
 
     #[must_use]
@@ -332,8 +292,4 @@ pub fn keyword(text: &str) -> Option<TokenKind> {
         "while" => TokenKind::KwWhile,
         _ => return None,
     })
-}
-
-fn to_u32(value: usize) -> u32 {
-    value.try_into().unwrap_or(u32::MAX - 1)
 }

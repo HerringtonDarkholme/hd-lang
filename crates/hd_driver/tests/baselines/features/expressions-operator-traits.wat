@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -62,60 +63,44 @@
     local.get $t1
     local.get $t0
   )
-  (func $"impl Add for Tag.add" (param $self.text.0 i32) (param $self.text.1 i32) (param $rhs.text.0 i32) (param $rhs.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Add for Tag.add" (param $self.text.0 i32) (param $self.text.1 i32) (param $rhs.text.0 i32) (param $rhs.text.1 i32) (result i32 i32) (local $t0 i32)
     ;; 15 |         Tag { text: self.text + rhs.text }
     local.get $self.text.1
     local.get $rhs.text.1
     i32.add
-    local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      i32.const 0
-      call $rt:new
-    end
-    local.tee $t1
-    local.tee $t2
+    local.set $t0
     local.get $self.text.0
     local.get $self.text.1
-    call $rt:memory_copy/0/0
-    local.get $t2
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $self.text.0
     local.get $self.text.1
     i32.add
     local.get $rhs.text.0
     local.get $rhs.text.1
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $self.text.0
     local.get $t0
   )
-  (func $add_tags (param $a.text.0 i32) (param $a.text.1 i32) (param $b.text.0 i32) (param $b.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $add_tags (param $a.text.0 i32) (param $a.text.1 i32) (param $b.text.0 i32) (param $b.text.1 i32) (result i32 i32) (local $t0 i32)
     ;; 23 |     a + b
     local.get $a.text.1
     local.get $b.text.1
     i32.add
-    local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      i32.const 0
-      call $rt:new
-    end
-    local.tee $t1
-    local.tee $t2
+    local.set $t0
     local.get $a.text.0
     local.get $a.text.1
-    call $rt:memory_copy/0/0
-    local.get $t2
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $a.text.0
     local.get $a.text.1
     i32.add
     local.get $b.text.0
     local.get $b.text.1
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $a.text.0
     local.get $t0
   )
   (func $"sum[string]" (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $zero.0 i32) (param $zero.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -164,29 +149,24 @@
         i32.eqz
         br_if 1
     ;; 31 |         total = total + item
-        local.get $zero.1
-        local.set $items.len
-        local.get $items.len
-        local.get $items.buffer.ptr
-        i32.add
-        local.tee $zero.1
-        i32.const 16
-        local.set $t1
-        if
-          local.get $zero.1
-          i32.const 0
-          call $rt:new
-          local.set $t1
-        end
-        local.get $t1
         local.get $zero.0
-        local.get $items.len
-        call $rt:memory_copy/0/0
-        local.get $t1
-        local.get $items.len
+        local.get $zero.1
+    ;; 30 |     for item in items:
+        local.get $items.buffer.ptr
+    ;; 31 |         total = total + item
         i32.add
+        local.set $items.len
+        local.get $zero.1
+        local.get $items.len
+        i32.const 0
+        call $text_after
+        local.tee $t1
+        local.get $zero.1
+        i32.add
+    ;; 30 |     for item in items:
         local.get $items.buffer.capacity
         local.get $items.buffer.ptr
+    ;; 31 |         total = total + item
         call $rt:memory_copy/0/0
         local.get $zero.0
         global.get $heap_floor
@@ -196,6 +176,8 @@
           call $rt:release_ref
         end
         local.get $t1
+        local.get $items.len
+        local.set $zero.1
         local.set $zero.0
     ;; 30 |     for item in items:
         local.get $items.buffer.capacity

@@ -12,12 +12,13 @@ mod inspection;
 mod layout;
 pub mod node_host;
 mod own;
+pub mod spans;
 mod wat;
 pub use cases::{parse, run_dir, whole_view};
 pub use wat::wat_for;
 
 use hd_base::SliceSort as _;
-use hd_driver::{Goal, Host, PositionPool};
+use hd_driver::{Goal, Host};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -299,8 +300,7 @@ pub fn tir(p: &Program) -> String {
         ),
     };
     let main_file = p.main_file();
-    let mut pool = PositionPool::default();
-    let positions = built.positions(&mut pool);
+    let spans = spans::Spans::of(&built, &main_file);
     let mut out = Dump::new(p);
     for (item, text) in &built.tir_text {
         let mut lines = Vec::new();
@@ -311,11 +311,10 @@ pub fn tir(p: &Program) -> String {
             let Some(k) = rest.split(' ').next().and_then(|n| n.parse::<u32>().ok()) else {
                 continue;
             };
-            if let Some((file, lo, hi)) = positions.span(item, k)
-                && file == main_file
-                && p.inside(lo as usize, hi as usize)
+            if let Some((lo, hi)) = spans.span(item, k)
+                && p.inside(lo, hi)
             {
-                lines.push((lo as usize, line.trim()));
+                lines.push((lo, line.trim()));
             }
         }
         if !lines.is_empty() {
@@ -514,7 +513,6 @@ pub fn tests(p: &Program, at: Build) -> String {
         for (label, value) in [
             ("ignore", &case.ignore),
             ("expect panic", &case.expect_panic),
-            ("cannot run", &case.unsupported),
         ] {
             if let Some(value) = value {
                 let _ = write!(out, "; {label}: {value}");

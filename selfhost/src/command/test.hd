@@ -8,12 +8,14 @@
 ## Cost: the build and the cases; besides them, one step for each case and
 ## result, a sort of the cases, and what the records cost.
 use pkg.command.denied.denied
-use pkg.command.compile.Builds
-use pkg.command.engine.{Engine, chosen as chosen_engine}
-use pkg.command.loaded.{alone, load, one, whose}
+use pkg.command.compile.{Builds, How, module}
+use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
+use pkg.command.loaded.{Package, alone, load, one, whose}
 use pkg.command.places.here
+use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
-use pkg.command.test_jobs.{Case, Chosen, Ended, Plan, Run, Selection, Unit}
+use pkg.command.run.with_dev
+use pkg.command.test_jobs.{Case, Child, Chosen, Ended, Plan, Run, Selection, Unit}
 use pkg.command.test_jobs.{build, events, hold, start}
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
@@ -24,6 +26,7 @@ use pkg.deps.place.targets
 use pkg.diag.record.{Report, error}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
+use pkg.project.manifest.Grant
 use std.console.eprintln
 use std.fs.{FsRead, FsWrite, canonicalize, stat}
 use std.host.{Env, Sys}
@@ -111,7 +114,7 @@ pub fn run!(
         .Err(why) => return report.reporter.fail(why)
     let unit: u32 = 0
     while usize(unit) < units.len():
-        match test_unit!(unit, &options, &mut report):
+        match test_unit!(unit, &units[usize(unit)], &options, &mut report):
             .Ok(()) => ()
             .Err(status) => return status
         unit += 1
@@ -142,13 +145,21 @@ fn units!(
                     number: package.number,
                     root: member.directory,
                     member: .Some(member.shown),
+                    grants: granted(&package),
+                    package: .Some(package),
                 }],
             )
         .None => ()
     root := found.package.ok_or(
         "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
     )?
-    .Ok([Unit { number: one(load!([root], &selection.builds)?)?.number, root }])
+    package := one(load!([root], &selection.builds)?)?
+    grants := granted(&package)
+    .Ok([Unit { number: package.number, root, grants, package: .Some(package) }])
+
+# The grants of the tests of `package`, and of its tasks.
+fn granted(package: &Package) -> List[(string, Grant)]:
+    with_dev(&package.program.capabilities, &package.program.dev_capabilities)
 
 fn unit_of!(
     file: string,
@@ -158,15 +169,19 @@ fn unit_of!(
     found := whose!(file)?
     match found.package:
         .Some(root) if !found.alone =>
-            number := one(load!([root], builds)?)?.number
-            return .Ok(Unit { number, root, file: .Some(found.listed) })
+            package := one(load!([root], builds)?)?
+            let (number, grants) = (package.number, granted(&package))
+            file := Option.Some(found.listed)
+            return .Ok(Unit { number, root, file, grants, package: .Some(package) })
         _ => ()
+    alone := alone!(file, .None, builds)?
     .Ok(
         Unit {
-            number: alone!(file, .None, builds)?.number,
+            number: alone.number,
             root: "${full.parent().unwrap_or(Path("."))}",
             file: full.file_name(),
             alone: true,
+            grants: with_dev(&alone.capabilities, &[]),
         },
     )
 
@@ -174,6 +189,7 @@ fn unit_of!(
 ## cases; or ends the command with a status.
 fn test_unit!(
     unit: u32,
+    of: &Unit,
     options: &Options,
     report: &mut TestReport,
 ) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher:
@@ -198,7 +214,7 @@ fn test_unit!(
     # `cli.test.affected.where`: a FILE outside any package has no build
     # directory, so it records nothing, and all of it runs.
     if plan.single_file:
-        return run_cases!(unit, options, &plan, in_order(&plan, &tested), &mut tested, report)
+        return run_cases!(unit, of, options, &plan, in_order(&plan, &tested), &mut tested, report)
     let mut records = Records::new(plan.root)
     # `cli.test.affected.record`: only a run without a filter runs every
     # case, so another needs no fingerprint except to skip programs.
@@ -216,7 +232,7 @@ fn test_unit!(
     for i in 0..selected.len():
         if selected[i] && tested.fresh[i]:
             report.skipped += 1
-    ran := run_cases!(unit, options, &plan, order, &mut tested, report)
+    ran := run_cases!(unit, of, options, &plan, order, &mut tested, report)
     # `cli.test.affected.failed`: also when the run stopped early.
     for i in 0..selected.len():
         if tested.failed[i]:
@@ -259,10 +275,9 @@ fn known(case: &Case) -> Verdict?:
         .Some(.Passed) => return .Some(.Passed)
         .Some(.Failed(why)) => return .Some(.Failed(why))
         .None => ()
-    match (case.unsupported, case.ignore):
-        (.Some(what), _) => .Some(.Unsupported(what))
-        (_, .Some(reason)) => .Some(.Ignored(reason))
-        _ =>
+    match case.ignore:
+        .Some(reason) => .Some(.Ignored(reason))
+        .None =>
             if case.exports.is_some():
                 .None
             else:
@@ -270,7 +285,12 @@ fn known(case: &Case) -> Verdict?:
 
 ## The refusal of the first program with a denied need, before any case runs
 ## (`cli.cap.total.test`).
-fn refused(plan: &Plan, chosen: &List[Chosen], options: &Options) -> Report?:
+fn refused(
+    plan: &Plan,
+    grants: &List[(string, Grant)],
+    chosen: &List[Chosen],
+    options: &Options,
+) -> Report?:
     let mut runs = [for _ in &plan.programs => false]
     for one in chosen:
         runs[plan.cases[one.case].program] = true
@@ -282,7 +302,7 @@ fn refused(plan: &Plan, chosen: &List[Chosen], options: &Options) -> Report?:
             return .Some(error(why))
         for found in denied(
             &program.needs,
-            &plan.grants,
+            grants,
             "`[capabilities]` or `[dev-capabilities]` of hd.toml",
             &options.settings.caps,
         ):
@@ -345,9 +365,67 @@ impl Results:
         if row < rows && selected(row):
             self.cursor.finish(at, row, outcome)
 
+## Whether a chosen integration test or doc test can start a program: its
+## module needs `Process`, or cannot be read.
+fn starts(plan: &Plan, chosen: &List[Chosen]) -> bool:
+    chosen.any(fn(one):
+        case := &plan.cases[one.case]
+        program := &plan.programs[case.program]
+        case.here.is_some() && program.needs.host.contains(&"Process")
+    )
+
+## The package's executables and tasks, for the runner's `Process` provider
+## (`cli.test.builds-executables`, `cli.test.process`): each a checked build
+## with the grants that `hd run NAME` gives it. Each contract chooses its engine
+## (`cli.host.package.native-cli-choice`), but a run on Node has only Node.
+##
+## Cost: a build of each, one after another.
+fn children!(
+    of: &Unit,
+    options: &Options,
+    report: &mut TestReport,
+) -> Result[List[Child], u8] $ Console + FsRead + Launcher:
+    let mut children: List[Child] = []
+    let .Some(package) = &of.package else:
+        return .Ok(children)
+    program := &package.program
+    engine := options.selection.engine
+    how := How { release: options.selection.release, checked: true, engine, features: .Chosen }
+    hosts := Hosts.Packages(package.homes.clone())
+    for (list, grants) in [
+        (&program.executables, &program.capabilities),
+        (&program.tasks, &of.grants),
+    ]:
+        for runnable in list:
+            let (reports, built) = match module!(of.number, .Some(runnable.file), &how):
+                .Ok(built) => built
+                .Err(why) => return .Err(report.reporter.fail(why))
+            _ := report.reporter.reports(&reports)
+            let .Some(built) = built else:
+                return .Err(report.reporter.finish(HD_FAILURE))
+            choice := Choice { engine, named: engine == .Node }
+            engine := match for_module(choice, &built.contract, &built.tables):
+                .Ok(engine) => engine
+                .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
+            consent := Consent::new(grants, &[])
+            providers := match select!(engine, &built.contract, &built.tables, &hosts, &consent):
+                .Ok(providers) => providers
+                .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
+            children.push(
+                Child {
+                    name: runnable.name,
+                    module: built.number,
+                    engine,
+                    grants: grants.clone(),
+                    providers,
+                },
+            )
+    .Ok(children)
+
 ## Runs the cases of `order` and prints the outcome of every one.
 fn run_cases!(
     unit: u32,
+    of: &Unit,
     options: &Options,
     plan: &Plan,
     order: List[usize],
@@ -374,7 +452,7 @@ fn run_cases!(
                     },
                 )
                 places.push(at)
-    for refusal in refused(plan, &chosen, options):
+    for refusal in refused(plan, &of.grants, &chosen, options):
         return .Err(report.reporter.stop(&[refusal]))
     results.print(plan, tested, report)
     if chosen.is_empty():
@@ -386,6 +464,7 @@ fn run_cases!(
         durable: options.durable,
         time_limit: options.settings.time_limit,
         caps: options.settings.caps.clone(),
+        children: if starts(plan, &chosen): .Some(children!(of, options, report)?) else: .None
     }
     match start!(&run, &plan.cases, &chosen):
         .Ok(()) => ()
@@ -400,8 +479,6 @@ fn run_cases!(
         for event in happened:
             match event:
                 .End => running = false
-                .Reports(reports) => _ := report.reporter.reports(&reports)
-                .Stopped => return .Err(report.reporter.finish(HD_FAILURE))
                 .Failed(why) => failure = failure.or(.Some(why))
                 .Ended(ended) =>
                     at := places[ended.case]
@@ -436,6 +513,7 @@ tests:
     use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
+    use pkg.host_abi.c.encode
     use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
@@ -461,7 +539,7 @@ tests:
         for text in [file, name, kind]:
             w.str(text)
         w.u32(line)
-        put(w, [ignore, .None, .None])
+        put(w, [ignore, .None])
         # It runs, and has no fixed outcome.
         w.u8(1)
         w.u32(0)
@@ -469,16 +547,13 @@ tests:
         w.u8(0)
         w.str("")
         w.u32(program)
-        w.u8(0)
+        put(w, [if file.starts_with("tests/"): .Some(file) else: .None])
 
     ## The tests of `/w`: three unit tests and an integration test that needs
-    ## `Http`, which hd.toml denies when `denied`. `only` leaves the table.
-    fn put_plan(w: &mut Writer, denied: bool, only: bool) -> void:
+    ## `Http` and `Process`. `only` leaves the table.
+    fn put_plan(w: &mut Writer, only: bool) -> void:
         w.str("/w")
         w.u8(0)
-        w.len(1)
-        w.str("Http")
-        w.u8(if denied: 0 else: 1)
         w.len(1)
         w.str("src/a.hd")
         w.hash(Hash128 { lo: 1, hi: 2 })
@@ -489,8 +564,9 @@ tests:
             w.len(0)
         w.str("tests/t.hd")
         w.u8(0)
-        w.len(1)
+        w.len(2)
         w.str("Http")
+        w.str("Process")
         w.len(0)
         w.len(1)
         w.str("Http")
@@ -548,7 +624,7 @@ tests:
 
     ## Runs `hd test line` in a package whose cases end in another order than
     ## that of the report. `adds` passes if `ok`.
-    fn ran!(line: string, disk: *mut MemoryFs, ok: bool = false, denied: bool = false) -> Did:
+    fn ran!(line: string, disk: *mut MemoryFs, ok: bool = false) -> Did:
         console := MemoryConsole::new()
         let jobs: *mut List[string] = box([])
         # How many cases the run was given.
@@ -559,7 +635,8 @@ tests:
             let mut r = reader(bytes)
             let mut w = writer()
             kind := r.str()
-            jobs.push(kind)
+            if kind != "kept":
+                jobs.push(kind)
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
             match kind:
@@ -572,16 +649,24 @@ tests:
                         let (file, member) = (text(&mut r), text(&mut r))
                         alone := if r.u8() == 1: " alone" else: ""
                         units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}$alone")
+                        for _ in 0..r.count():
+                            units.push("${r.str()} ${r.u8()}")
                 "test build" =>
                     w.u8(0)
                     write_reports(&mut w, &[])
                     w.u8(1)
-                    put_plan(&mut w, denied, only)
+                    put_plan(&mut w, only)
                 "test run" =>
                     _ := r.u32()
                     for _ in 0..4:
                         _ := r.u8()
+                    # No flag.
                     _ := r.count()
+                    if r.u8() == 1:
+                        for _ in 0..r.count():
+                            units.push("${r.str()} is module ${r.u64()} on ${r.u8()}")
+                            # No grant, provider or library.
+                            _ := (r.count(), r.count(), r.count())
                     chosen.push(r.count())
                 "tested" =>
                     if only:
@@ -589,7 +674,7 @@ tests:
                             put_ended(&mut w, 0, .Some((row, 3)), .None)
                     else:
                         # The last case ends first.
-                        if jobs.len() == 5:
+                        if jobs.iter().filter(fn(job): *job == "tested").count() == 1:
                             if chosen[0] == 3:
                                 put_ended(&mut w, 2, .None, .None)
                             put_ended(&mut w, 1, .None, if ok: .None else: .Some("no"))
@@ -602,6 +687,21 @@ tests:
                             .None
                         put_ended(&mut w, 0, .Some((0, 1)), .None, snapshot)
                     w.u8(0)
+                "module" =>
+                    program := r.u64()
+                    file := text(&mut r).unwrap_or("-")
+                    units.push("$program $file ${[for _ in 0..4 => "${r.u8()}"].join(" ")}")
+                    # It asks nothing, and gives a module without a need.
+                    w.u8(0)
+                    write_reports(&mut w, &[])
+                    w.u8(1)
+                    w.u8(0)
+                    w.len(0)
+                    w.blob(&[])
+                    w.blob(&encode(&[]))
+                    w.u8(0)
+                    w.u8(0)
+                    w.u64(7)
                 "test source" =>
                     put(&mut w, [.None])
                     w.str("/w/src/b.hd")
@@ -630,11 +730,11 @@ tests:
     fn text(r: &mut Reader) -> string?:
         if r.u8() == 1: .Some(r.str()) else: .None
 
-    fn package!() -> *mut MemoryFs:
+    fn package!(grants: string = "") -> *mut MemoryFs:
         disk := MemoryFs::new()
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/src")).unwrap()
-            write_text!(Path("/w/hd.toml"), "[package]\nname = \"w\"\n").unwrap()
+            write_text!(Path("/w/hd.toml"), "[package]\nname = \"w\"\n$grants").unwrap()
             write_text!(Path("/w/src/a.hd"), "\n").unwrap()
         disk
 
@@ -715,10 +815,23 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         )
 
     it("no case runs when a program needs what is denied"):
-        did := ran!("", package!(), denied=true)
+        denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
+        did := ran!("", package!(denied))
+        assert_equal(did.units, ["0 - -", "Http 0"])
         assert_equal((did.status, did.jobs, did.out), (101, "programs tests test build", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
-        assert_equal(ran!("--filter rows", package!(), denied=true).status, 0)
+        assert_equal(ran!("--filter rows", package!(denied)).status, 0)
+
+    it("the programs that a test may start are built first, checked, for its engine"):
+        disk := package!()
+        $.with(FsWrite=disk):
+            create_dir_all!(Path("/w/tasks")).unwrap()
+            write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
+        # Its options: no release, checked, on Node, by its host traits.
+        built := ["0 - -", "0 tasks/seed.hd 0 1 0 2", "seed is module 7 on 0"]
+        assert_equal(ran!("", disk).units, built)
+        # No case that runs can start one.
+        assert_equal(ran!("--filter rows", disk).units, ["0 - -"])
 
     it("a program whose snapshot is not updated has not passed"):
         disk := package!()

@@ -44,6 +44,8 @@ let RELEASED: u8 = 4
 let FETCHED: u8 = 5
 # The slot of a declaration that a later stage asks the place of.
 let DECLARED: u8 = 6
+# A node of a module's syntax, which one asks the place of too.
+let NODE: u8 = 7
 
 let TAB: u8 = 9
 let NEWLINE: u8 = 10
@@ -111,6 +113,8 @@ impl Report:
         let mut r = reader(bytes)
         if kind == DECLARED:
             return [Diag { code: "", span: self.slot(&mut r), message: "" }]
+        if kind == NODE:
+            return [Diag { code: "", span: self.file(at).src.span(usize(r.u32())), message: "" }]
         if kind == RELEASED:
             return self.released(at, &mut r)
         if kind == FETCHED:

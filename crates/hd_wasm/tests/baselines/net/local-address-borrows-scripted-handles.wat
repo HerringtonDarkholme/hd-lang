@@ -50,7 +50,7 @@
     end
     i32.const 1
     i32.const 6
-    i32.const 201 ;; &"ScriptedUdp has no local address"
+    i32.const 231 ;; &"ScriptedUdp has no local address"
     i32.const 32
     i32.const 32
   )
@@ -99,7 +99,7 @@
     end
     i32.const 1
     i32.const 6
-    i32.const 233 ;; &"ScriptedListener has no local address"
+    i32.const 263 ;; &"ScriptedListener has no local address"
     i32.const 37
     i32.const 37
   )

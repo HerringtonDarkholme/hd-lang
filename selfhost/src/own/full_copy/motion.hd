@@ -80,6 +80,8 @@ struct Scratch:
     first: List[usize]
     last: List[usize]
     end: List[usize]
+    # The rows that a `Break` or a `Continue` leads to.
+    targets: List[bool]
     values: List[Value]
     locals: List[Value]
     into_room: bool = false
@@ -89,10 +91,15 @@ fn scratch(b: &Body) -> Scratch:
     let mut first: List[usize] = List::filled(b.local_ty.len(), n)
     let mut last: List[usize] = List::filled(b.local_ty.len(), 0)
     let mut end: List[usize] = List::filled(n, 0)
+    let mut targets: List[bool] = List::filled(n, false)
     let mut raw: List[Operand] = []
     let mut ops: List[Use] = []
     let mut named: List[u32] = []
     for i in 0..n:
+        if b.tags[i] == BREAK || b.tags[i] == CONTINUE:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(at) if usize(at) < n => targets[usize(at)] = true
+                _ => pass
         named.clear()
         local_words(b, i, fn(l: u32): named.push(l))
         for l in &named:
@@ -110,6 +117,7 @@ fn scratch(b: &Body) -> Scratch:
         first,
         last,
         end,
+        targets,
         values: [for _ in 0..n => Value.Unknown],
         locals: [for _ in 0..b.local_ty.len() => Value.Unknown],
     }
@@ -171,7 +179,10 @@ impl Scratch:
             return .None
         dst := b.call_args(t.copy)[0]
         self.into_room = s.room.get(usize(dst)) == .Some(true)
-        if !is_usize(b, dst) || !is_usize(b, b.call_args(t.allocation)[0]):
+        sizes := b.call_args(t.allocation)
+        if !is_usize(b, dst) || !is_usize(b, sizes[0]):
+            return .None
+        if sizes.len() == 3 && self.input(b, s, sizes[1], &plan) != .Immutable:
             return .None
         for i in plan.from..plan.to:
             tag := b.tags[i]
@@ -184,17 +195,21 @@ impl Scratch:
             ):
                 return .None
             block := topo.blk[i]
+            # An inlined body of `pass` alone can leave its block in no list and
+            # with no owner: nothing runs it, wherever it lies.
+            if tag == BLOCK && block == NONE && topo.owner[i] == NONE:
+                continue
             if block != parent && !plan.holds(usize(block)):
                 return .None
             # Folding can leave an empty block in the list after its owner is
-            # gone. It has no edge, result or label; a live arm must still
-            # move with its owner.
+            # gone. It has no edge or result, and its label none that leads
+            # there; a live arm must still move with its owner.
             if (
                 tag == BLOCK
                 && !plan.holds(usize(topo.owner[i]))
                 && (
                     topo.owner[i] != NONE
-                    || topo.label_of[i] != NONE
+                    || self.targets[i]
                     || b.b[i] != NONE
                     || b.record_len(b.a[i]) != 0
                 )
@@ -491,6 +506,13 @@ pub fn forward(
     apply(b, &s, &plans)?
     .Ok(true)
 
+# The operands of call `i` with arguments `args`.
+fn with_args(b: &mut Body, i: usize, args: &List[u32]) -> u32:
+    record := b.record(b.b[i])
+    let mut words = args.clone()
+    words.extend(record.slice(record.len() - 3, record.len()))
+    push_record(b, &words)
+
 # Makes row `i` the value `v` itself.
 fn identity(b: &mut Body, i: usize, v: u32) -> void:
     b.tags[i] = COERCE
@@ -503,19 +525,30 @@ fn apply(b: &mut Body, s: &Scan, plans: &List[Plan]) -> Result[void, string]:
     let mut moved: List[bool] = List::filled(n, false)
     let mut at: List[usize?] = List::filled(n, .None)
     let mut insert: List[List[u32]] = [for _ in 0..plans.len() => []]
+    # Whether a plan's copy stays, for the string that its bytes start with.
+    stays := [for p in plans => b.call_args(p.allocation).len() == 3]
     zero := word(b.consts.len()) | CONST_BIT
     b.consts.push((u32(USIZE), 0))
     for k in 0..plans.len():
         plan := &plans[k]
         chosen[plan.allocation] = true
-        size := b.call_args(plan.allocation)[0]
+        sizes := b.call_args(plan.allocation)
+        size := sizes[0]
         dst := b.call_args(plan.copy)[0]
         len := b.call_args(plan.length)[0]
         identity(b, plan.allocation, size)
         identity(b, plan.length, len)
         # The fresh byte pointer has one field. The consumer's projection fed
-        # only the removed copy, and goes with its aliases.
-        for (base, v) in [(plan.producer_base, dst), (plan.consumer_base, zero)]:
+        # only the copy: it goes with that and its aliases, or both serve the
+        # string that the bytes start with.
+        let mut bases = [(plan.producer_base, dst)]
+        if sizes.len() == 3:
+            b.b[plan.consumer_base] = with_args(b, plan.consumer_base, &[sizes[1]])
+            from := b.call_args(plan.copy)[1]
+            b.b[plan.copy] = with_args(b, plan.copy, &[dst, from, sizes[2]])
+        else:
+            bases.push((plan.consumer_base, zero))
+        for (base, v) in bases:
             b.tags[base] = NEW_STRUCT
             b.a[base] = NONE
             b.b[base] = push_record(b, &[v])
@@ -545,6 +578,8 @@ fn apply(b: &mut Body, s: &Scan, plans: &List[Plan]) -> Result[void, string]:
                     .Some(k) =>
                         for x in &insert[k]:
                             list.push(*x)
+                        if stays[k]:
+                            list.push(*member)
                     .None =>
                         if !moved[j] || moved[i]:
                             list.push(*member)
@@ -554,6 +589,8 @@ fn apply(b: &mut Body, s: &Scan, plans: &List[Plan]) -> Result[void, string]:
             .Some(k) =>
                 for j in plans[k].from..plans[k].to:
                     order.push(word(j))
+                if stays[k]:
+                    order.push(word(i))
             .None =>
                 if !moved[i]:
                     order.push(word(i))

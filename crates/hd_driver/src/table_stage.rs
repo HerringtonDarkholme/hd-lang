@@ -1,15 +1,11 @@
-//! What a program's link and its emitter ask of the driver beside what its
-//! declarations say (#3384): the bodies of the callees (`pkg.emit.asking`),
-//! and what the packages say of their hosts (`pkg.tables.cx`).
+//! What a program's emitter asks of the driver beside what its declarations say
+//! (#3384): the bodies of the callees (`pkg.emit.asking`).
 //!
 //! Cost: one answer per distinct question.
 
 use std::cell::RefCell;
 
-use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap};
-use hd_host_abi::c::Table;
-use hd_host_abi::schema::Identity;
+use hd_base::wire::Reader;
 use hd_types::Ty;
 use hd_types::wire::Told;
 
@@ -32,8 +28,6 @@ pub(super) struct OfLink<'a> {
     /// What the body of an instance says to its callers, by its row, where
     /// the job makes units.
     pub(super) callee: Option<&'a dyn Fn(u32) -> Option<CalleeBody>>,
-    /// The table of each host trait whose provider is a C library's.
-    pub(super) c: &'a HashMap<DefId, Table>,
     pub(super) given: RefCell<Given>,
 }
 
@@ -69,7 +63,7 @@ impl Env<'_> {
         link: &OfLink<'_>,
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
-        let t = self.read_told(r, told)?;
+        self.read_told(r, told)?;
         let mut w = Message::new(told);
         match asked.kind {
             "e_callees" => {
@@ -93,36 +87,8 @@ impl Env<'_> {
                     Some(())
                 })?;
             }
-            "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
             _ => return None,
         }
         r.ok().then(|| w.stated())
-    }
-
-    /// What the program's packages say of trait `def`: its identity when it
-    /// is a declared host, its identity as any host's supertrait, how a run
-    /// selects it, and its C table.
-    fn package_of(&self, def: DefId, c: &HashMap<DefId, Table>, w: &mut Writer) {
-        let mut identity = |id: Option<Identity>| {
-            w.u8(u8::from(id.is_some()));
-            if let Some(id) = id {
-                w.str(&id.package);
-                w.str(&id.version);
-                w.str(&id.trait_path);
-            }
-        };
-        identity(self.run.package_host_identity(def));
-        identity(self.run.package_trait_identity(def).map(|(_, id)| id));
-        texts(&self.run.package_host_selectors(def), w);
-        w.blob(&c.get(&def).map_or_else(Vec::new, |table| {
-            hd_host_abi::c::encode(std::slice::from_ref(table))
-        }));
-    }
-}
-
-fn texts(all: &[String], w: &mut Writer) {
-    w.len_of(all);
-    for text in all {
-        w.str(text);
     }
 }

@@ -14,12 +14,13 @@
 use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy, with_parts}
 use pkg.emit.layout.{VAL_F64, VAL_I32, VAL_I64}
 use pkg.hash.xxh3.Hash128
+use pkg.graph.owners.imported_from
 use pkg.host_abi.c.{Method as CMethod, Table as CTable}
 use pkg.host_abi.schema.Identity
 use pkg.host_abi.table.{Codec, HostMethod, HostTrait, Scalar, TABLE}
 use pkg.mono.rows.has_row_params
 use pkg.tables.boundary.{Way, crossing, handle_of, is_tags, span}
-use pkg.tables.contract.{Methods, is_never, lent, module_of, new_methods, wire_name}
+use pkg.tables.contract.{Methods, is_never, lent, new_methods, wire_name}
 use pkg.tables.cx.{Cx, Made}
 use pkg.tables.slots.{Payload, built, slot, table}
 use pkg.types.pool.{EMPTY_LIST, I32, STRING, TyData, USIZE}
@@ -100,7 +101,7 @@ pub fn provider(cx: &mut Cx, def: u32) -> Made[u64]:
         return table(cx, def, slots, parents)
     tree := Tree {
         target: def,
-        key: after_hd(module_of(&identity, false)),
+        key: after_hd(imported_from(&identity, false)),
         source: source_of(cx, def),
         way: .Some(Way { package: true }),
     }
@@ -126,7 +127,7 @@ fn source_of(cx: &mut Cx, def: u32) -> Source:
 ## traits.
 pub fn handles(cx: &mut Cx, def: u32, way: Way?) -> (u64, string?):
     package := way.is_some_and(fn(w): w.package)
-    release := handle_identity(cx, def, package).map(fn(i): module_of(&i, true))
+    release := handle_identity(cx, def, package).map(fn(i): imported_from(&i, true))
     match cx.handles.get(&(def, package)).copied():
         .Some(k) => return (k, release)
         .None => pass
@@ -174,7 +175,7 @@ fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
             prefix := "${own_key(path)}."
             Tree { target, key: t.key, source: rows_of(t, prefix), handle: .Some((handle, k)) }
         .None =>
-            module := identity.as_ref().map(fn(i): after_hd(module_of(i, true)))
+            module := identity.as_ref().map(fn(i): after_hd(imported_from(i, true)))
             Tree {
                 target,
                 key: module.unwrap_or(own_key(path)),

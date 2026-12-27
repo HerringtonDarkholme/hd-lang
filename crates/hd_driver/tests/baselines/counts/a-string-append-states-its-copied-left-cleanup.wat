@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -174,7 +174,7 @@
     local.get $text
     i32.load $heap
     local.get $text
-    i32.const 324 ;; &"replacement"
+    i32.const 307 ;; &"replacement"
     i32.store $heap
     local.get $text
     i32.const 11
@@ -186,7 +186,7 @@
       local.get $text
       call $rt:release_ref
     end
-    i32.const 335 ;; &"!"
+    i32.const 318 ;; &"!"
     i32.const 1
   )
   (func $changed_rhs (param $text i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
@@ -434,32 +434,24 @@
       call $rt:release_ref
     end
   )
-  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32) (local $t0 i32)
     ;; 39 |     left + right
     local.get $left.1
     local.get $right.1
     i32.add
-    local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      i32.const 0
-      call $rt:new
-    end
-    local.tee $t1
-    local.tee $t2
+    local.set $t0
     local.get $left.0
     local.get $left.1
-    call $rt:memory_copy/0/0
-    local.get $t2
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $left.0
     local.get $left.1
     i32.add
     local.get $right.0
     local.get $right.1
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $left.0
     local.get $t0
   )
 )

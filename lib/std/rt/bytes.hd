@@ -18,6 +18,7 @@ use std.rt.memory.{
     load_u8,
     load_u32,
     new_string,
+    new_string_after,
     string_bytes,
     store_u8,
 }
@@ -36,10 +37,8 @@ pub fn bytes_slice(text: string, start: usize, end: usize) -> string:
 pub fn bytes_concat(left: string, right: string) -> string:
     left_size := bytes_len(left)
     right_size := bytes_len(right)
-    result := new_string(left_size + right_size)
-    address := string_bytes(result).address
-    copy(address, string_bytes(left).address, left_size)
-    copy(address + left_size, string_bytes(right).address, right_size)
+    result := new_string_after(left_size + right_size, left, left_size)
+    copy(string_bytes(result).address + left_size, string_bytes(right).address, right_size)
     result
 
 ## Every part's bytes in order, copied once into one new string.

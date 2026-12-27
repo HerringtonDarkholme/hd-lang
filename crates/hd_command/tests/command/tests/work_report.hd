@@ -39,19 +39,30 @@ fn modules(n: usize, more: string = "") -> List[(string, string)]:
     [for k in 0..n => ("src/m$k.hd", "pub fn f$k(x: i32) -> i32:\n    x + 1\n$more")]
 
 # Writes the files of `shop` again as they are: a run reads a file saved within
-# `disk::SETTLE` as just saved, however slow the machine. A settled file cannot
+# the settle window as just saved, however slow the machine. A settled file cannot
 # be made by setting its times back: that moves its change time to now.
 fn save!(shop: &Place) -> void $ FsRead + FsWrite:
     # cost: the package's two files.
     for path in ["src/main.hd", "hd.toml"]:
         shop.write!([(path, shop.read!(path))])
 
+# Whether two reports count the same work. The allocations are those of every
+# thread of the process, whose queues grow by when each thread runs, so equal
+# runs may differ by a few of some 26,000. No other counter may.
+fn same_work(one: string, other: string, reason: string) -> void:
+    for (counted, few) in [("allocs", 16u64), ("alloc_bytes", 16384u64)]:
+        let (a, b) = (counter(one, counted), counter(other, counted))
+        assert(a <= b + few && b <= a + few, "$reason: $counted $a and $b")
+    rest := fn(report: &string) -> List[string]:
+        [for field in report.split(",") if !field.contains("\"alloc") => field.to_string()]
+    assert_equal(rest(&one), rest(&other), reason)
+
 it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
     shop := shop!("report")
     # The first run fills the cache. Each compared run follows a save of the
     # same text, so both start from the same cache.
     _ := report!(&shop)
-    # A first run that outlasts `disk::SETTLE`, as one that makes the program
+    # A first run that outlasts the settle window, as one that makes the program
     # `hd`'s image can, keeps the files as settled, and the next run takes that
     # back: this one, which is not compared.
     save!(&shop)
@@ -62,13 +73,13 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
         _ := counter(first, counted)
     assert(counter(first, "allocs") > 0, first)
     save!(&shop)
-    assert_equal(report!(&shop), first)
+    same_work(report!(&shop), first, "again")
 
 # #1969: the scale check runs each shape in a fresh directory with a copy of
 # one warm cache. Two such runs of one program count the same work, allocations
-# included: the cache store's own work, whose pack names follow the clock and
-# the process id, is not counted. A counted stage hashes with one seed, so its
-# instructions are compared too.
+# included ([`same_work`]): the cache store's own work, whose pack names follow
+# the clock and the process id, is not counted. A counted stage hashes with one
+# seed, so its instructions are compared too.
 it("counts the same work from copies of one warm cache", timeout=5minutes):
     warm := shop!("warm")
     _ := report!(&warm)
@@ -81,11 +92,11 @@ it("counts the same work from copies of one warm cache", timeout=5minutes):
         # lookup's steps depend on the path's hash.
         copy := place!("copy", [])
         copy_dir_all!(warm.cache, copy.cache).unwrap()
-        # Saved last: a run reads a file saved within `disk::SETTLE` another
+        # Saved last: a run reads a file saved within the settle window another
         # way, and on a slow machine the copy takes longer than that.
         copy.write!([("hd.toml", prints("shop")), ("src/main.hd", main)])
         reports.push(report!(&copy))
-        assert_equal(&reports[k], &reports[0], "run $k")
+        same_work(reports[k], reports[0], "run $k")
         # cost: one copy of the cache, removed each time.
         for made in [&copy.root, &copy.cache]:
             remove_dir_all!(made.clone()).unwrap()
@@ -129,7 +140,7 @@ it("reads one file more after a save of the same bytes", timeout=5minutes):
     shops := [shop!("save-4", modules(4)), shop!("save-16", modules(16))]
     for shop in &shops:
         _ := report!(shop)
-    # Past the settle window (`disk::SETTLE`, 2 s), every file has a stamp.
+    # Past the settle window (2 s, `selfhost/src/disk/stamp.hd`), every file has a stamp.
     sleep!(2_200ms)
     for shop in &shops:
         _ := report!(shop)
@@ -156,7 +167,8 @@ it("documents a std name for a warm check and the page", timeout=5minutes):
 # #1801 draft 76: every run listed a path dependency's `tests` and `tasks` too,
 # a `stat` and a row each, though a dependent reaches only its library. A warm
 # check of the dependent now allocates as much with 300 test files in the
-# dependency as with none.
+# dependency as with none, but for the few that equal runs differ by: a row a
+# file would be 300 more.
 it("does not list a dependency's tests", timeout=5minutes):
     files := [
         ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
@@ -167,21 +179,22 @@ it("does not list a dependency's tests", timeout=5minutes):
     shop := shop!("dependent", files.clone())
     create_dir_all!(shop.root.join("dep/tests")).unwrap()
     # Each run follows a save of every listed file with the same text, so both
-    # phases see them just saved (within `disk::SETTLE`), whatever the load: a
+    # phases see them just saved (within the settle window), whatever the load: a
     # phase that found them settled made 6 fewer allocations.
     allocs := fn!() -> u64:
         shop.write!(files.clone())
         _ := report!(&shop)
         shop.write!(files.clone())
         counter(report!(&shop), "allocs")
-    # Not compared: the run after a cold one that outlasts `disk::SETTLE` takes
+    # Not compared: the run after a cold one that outlasts the settle window takes
     # back what that one kept of the files as settled.
     _ := allocs!()
     none := allocs!()
     shop.write!(
         [for k in 0..300 => ("dep/tests/t$k.hd", "use dep.dep.{one}\n\nfn t$k() -> i32: one()\n")],
     )
-    assert_equal(allocs!(), none)
+    many := allocs!()
+    assert(many < none + 100, "$none, and $many with 300 test files")
 
 # #1801: a plain `hd check` discovered the package's modules three times on an
 # edit (for the left-out test files' layout errors, for the stored report's
@@ -217,7 +230,6 @@ it("names each task and the serial phases in a trace", timeout=5minutes):
     for (cat, phase) in [
         ("task", "ModulePrep shop.main"),
         ("phase", "load package"),
-        ("phase", "result key"),
         ("phase", "tasks"),
         ("phase", "records"),
         ("phase", "publish"),

@@ -132,7 +132,6 @@ struct TestCase {
     kind: String,
     ignored: bool,
     expect_panic: Option<String>,
-    unsupported: Option<String>,
     run: Option<(u32, u32)>,
 }
 
@@ -286,7 +285,6 @@ fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
             kind: test.kind.clone(),
             ignored: test.ignore.is_some(),
             expect_panic: test.expect_panic.clone(),
-            unsupported: test.unsupported.clone(),
             run: test.run,
         })
         .collect();

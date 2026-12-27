@@ -13,20 +13,18 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::encode;
 use hd_project::Grant;
 use hd_run::{HostSetup, RunEnd};
 
 use super::build::{Module, engine, kept};
 use super::durable;
 use super::{text, whole};
-use crate::disk::Program;
 use crate::engine::{EngineKind, ProgramLimits};
-use crate::node::{self, CLibrary, HostProvider, ProviderSource};
-use crate::report::{Diag, Reporter};
+use crate::node::{CLibrary, HostProvider};
+use crate::report::Reporter;
 use crate::{caps, level_of};
 
 /// How to run a program.
@@ -61,7 +59,7 @@ pub(crate) struct Next {
     pub(crate) durable: Option<durable::Held>,
 }
 
-fn grants(r: &mut Reader<'_>) -> Result<Vec<(String, Grant)>, String> {
+pub(super) fn grants(r: &mut Reader<'_>) -> Result<Vec<(String, Grant)>, String> {
     (0..r.count())
         .map(|_| {
             let key = r.str().to_owned();
@@ -76,41 +74,32 @@ fn grants(r: &mut Reader<'_>) -> Result<Vec<(String, Grant)>, String> {
         .collect()
 }
 
-/// Where the providers of a program's package host traits are.
-enum Hosts {
-    /// In the packages of a loaded program, if it has one.
-    Program(Option<Arc<Program>>),
-    /// The C libraries of an installed program.
-    Copied(Vec<CLibrary>),
+/// The C libraries that the program `hd` chose.
+pub(super) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
+    (0..r.count())
+        .map(|_| CLibrary {
+            module: r.str().to_owned(),
+            name: r.str().to_owned(),
+            package: r.str().to_owned(),
+            triple: r.str().to_owned(),
+            path: r.str().into(),
+        })
+        .collect()
 }
 
-impl Hosts {
-    fn read(r: &mut Reader<'_>) -> Result<Hosts, String> {
-        Ok(match r.u8() {
-            0 => Hosts::Program(None),
-            1 => {
-                let at = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-                Hosts::Program(Some(kept().program(at)?))
-            }
-            _ => Hosts::Copied(
-                (0..r.count())
-                    .map(|_| CLibrary {
-                        module: r.str().to_owned(),
-                        name: r.str().to_owned(),
-                        package: r.str().to_owned(),
-                        triple: r.str().to_owned(),
-                        path: r.str().into(),
-                    })
-                    .collect(),
-            ),
-        })
-    }
+/// What it chose to provide a program's package host traits
+/// (`selfhost/src/command/providers.hd`): JavaScript modules on Node, and C
+/// libraries on Wasmtime.
+pub(crate) fn providers(r: &mut Reader<'_>) -> (Vec<HostProvider>, Vec<CLibrary>) {
+    let modules = (0..r.count()).map(|_| provider(r)).collect();
+    (modules, libraries(r))
+}
 
-    fn source(&self) -> ProviderSource<'_> {
-        match self {
-            Hosts::Program(program) => ProviderSource::Package(program.as_deref()),
-            Hosts::Copied(libraries) => ProviderSource::Installed(libraries),
-        }
+fn provider(r: &mut Reader<'_>) -> HostProvider {
+    HostProvider {
+        module: r.str().to_owned(),
+        grant_path: r.str().to_owned(),
+        path: r.str().into(),
     }
 }
 
@@ -146,7 +135,7 @@ impl Setup {
 
     /// The host that the program gets. A path of `--cap` is relative to the
     /// directory that the program starts in.
-    fn host(&self) -> HostSetup {
+    pub(crate) fn host(&self) -> HostSetup {
         let here = std::env::current_dir().unwrap_or_default();
         let directory = self.directory.as_deref().unwrap_or(&here);
         HostSetup {
@@ -158,13 +147,12 @@ impl Setup {
     }
 }
 
-/// Makes the program that the command runs ready, or says why it does not
-/// start.
+/// Makes the program that the command runs ready.
 pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let asked = r.blob();
     let setup = Setup::read(&mut Reader::new(asked))?;
     let module = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-    let hosts = Hosts::read(r)?;
+    let (providers, c) = providers(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r);
     let entry = (r.u8() == 1).then(|| durable::Entry {
@@ -178,16 +166,18 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let mut next = match ready(setup, module, hosts.source())? {
-        Ok(next) => next,
-        Err(refusal) => {
-            let mut out = encode(&[refusal]);
-            out.push(0);
-            return Ok(out);
-        }
+    let mut next = Next {
+        host: setup.host(),
+        engine: setup.engine,
+        optimized: setup.optimized,
+        profile: setup.profile,
+        reporter: setup.reporter,
+        module,
+        providers,
+        c,
+        durable: None,
     };
     let mut out = Writer::default();
-    out.bytes.extend(encode(&[]));
     out.u8(entry.is_some().into());
     // A durable run is published, and holds its lock, before the program
     // makes its first host call.
@@ -207,40 +197,6 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// Has `next` run once the program `hd` has ended.
 pub(super) fn last(next: Next) {
     *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some(next);
-}
-
-/// `module` with the providers of its package host traits, or the refusal of
-/// one that has none.
-pub(crate) fn ready(
-    setup: Setup,
-    module: Module,
-    source: ProviderSource<'_>,
-) -> Result<Result<Next, Diag>, String> {
-    let metadata = hd_host_abi::schema::module_metadata(&module.wasm)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
-    let host = setup.host();
-    let selected = node::select(
-        setup.engine,
-        contract.as_ref(),
-        &metadata.c_tables,
-        source,
-        &host.grants,
-    );
-    Ok(match selected {
-        Ok((providers, c)) => Ok(Next {
-            host,
-            engine: setup.engine,
-            optimized: setup.optimized,
-            profile: setup.profile,
-            reporter: setup.reporter,
-            module,
-            providers,
-            c,
-            durable: None,
-        }),
-        Err(refusal) => Err(refusal.diag()),
-    })
 }
 
 /// The program that the launcher runs once the program `hd` has ended.
@@ -296,13 +252,7 @@ impl Handed {
         std::env::set_current_dir(here).map_err(|e| format!("{here}: {e}"))?;
         let mut asked = Reader::new(r.blob());
         let setup = Setup::read(&mut asked)?;
-        let providers = (0..r.count())
-            .map(|_| HostProvider {
-                module: r.str().to_owned(),
-                grant_path: r.str().to_owned(),
-                path: r.str().into(),
-            })
-            .collect();
+        let providers = (0..r.count()).map(|_| provider(&mut r)).collect();
         let module = Module::wasm(r.blob().to_vec());
         whole(&r)?;
         Ok(Some(Next {

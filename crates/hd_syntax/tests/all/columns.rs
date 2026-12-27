@@ -1,51 +1,18 @@
-//! A stage's columns make the parse they were taken from, with one copy
-//! each, and columns that make none are refused (`hd_syntax::columns`).
+//! A build keeps a file's syntax as the bytes that a stage gave, and a tool
+//! reads them; columns that make none are refused (`hd_syntax::columns`).
 
-use hd_syntax::columns::{ALL_TAGS, ColumnError, Columns, Owned, Syntax, Tag, export};
+use hd_syntax::columns::{Column, Columns, Tag};
 use hd_testkit::{lex, parse};
-
-const SOURCES: &[&str] = &[
-    "",
-    "fn main() -> void:\n    println(\"hi ${1 + 2:>4}\")\n",
-    "## Module doc.\n\n# plain\nstruct P:\n    x: i32 # tail\n\n\tfn broken(:\n",
-    "fn f(\nfn g() -> i32: 1\n'unterminated \"string\n",
-    include_str!("../../../../lib/std/iter.hd"),
-];
-
-fn columns_of(text: &str) -> Vec<(Tag, Owned)> {
-    let syntax = hd_testkit::syntax(text);
-    let diagnostics = syntax.lexed.diagnostics.clone();
-    let skim = syntax.skim.clone();
-    export(&diagnostics, &syntax.into_parse(), &skim)
-}
-
-fn take(text: &str, columns: &[(Tag, Owned)]) -> Result<Option<Syntax>, ColumnError> {
-    let mut c = Columns::new(text.as_bytes());
-    for (tag, values) in columns {
-        c.put(*tag, values.column())?;
-    }
-    c.finish()
-}
-
-#[test]
-fn a_parse_round_trips_column_for_column() {
-    for text in SOURCES {
-        let columns = columns_of(text);
-        let syntax = take(text, &columns).unwrap().unwrap();
-        let lexed_diagnostics = syntax.lexed.diagnostics.clone();
-        let skim = syntax.skim.clone();
-        let taken = syntax.into_parse();
-        assert_eq!(export(&lexed_diagnostics, &taken, &skim), columns);
-        let whole = parse(text.as_bytes());
-        assert_eq!(taken.items, whole.items);
-        assert_eq!(taken.diagnostics, whole.diagnostics);
-    }
-}
 
 /// The syntax stage lexes too: its tokens are those of the lexing stage.
 #[test]
 fn the_parsers_tokens_are_the_lexers() {
-    for text in SOURCES {
+    for text in [
+        "",
+        "## Module doc.\n\n# plain\nstruct P:\n    x: i32 # tail\n\n\tfn broken(:\n",
+        "fn f(\nfn g() -> i32: 1\n'unterminated \"string\n",
+        include_str!("../../../../lib/std/iter.hd"),
+    ] {
         let lexed = lex(text.as_bytes());
         let parsed = parse(text.as_bytes());
         assert_eq!(parsed.tokens.kind, lexed.tokens.kind);
@@ -54,85 +21,24 @@ fn the_parsers_tokens_are_the_lexers() {
     }
 }
 
-/// One copy per column (#3389): each put copies its column once, so
-/// the columns count one copy each and their bytes once.
-#[test]
-fn taking_columns_copies_each_once() {
-    for text in &SOURCES[1..] {
-        let columns = columns_of(text);
-        let payload: usize = columns.iter().map(|(_, v)| v.column().bytes()).sum();
-        let (_, copies, bytes) =
-            hd_syntax::work::count_column_copies(|| take(text, &columns).unwrap().unwrap());
-        assert_eq!(copies, ALL_TAGS.len() as u64);
-        assert_eq!(bytes, payload as u64);
-    }
-}
-
 #[test]
 fn bad_columns_are_refused_with_their_reason() {
-    let text = SOURCES[1];
-    let good = columns_of(text);
-    let refuse = |columns: &[(Tag, Owned)], why: &str| {
-        let error = take(text, columns).unwrap_err();
+    let mut columns = Columns::new(b"abc");
+    let mut refuse = |tag: Tag, values: Column<'_>, why: &str| {
+        let error = columns.put(tag, values).unwrap_err();
         assert!(error.0.contains(why), "{error} lacks {why}");
     };
-    let with = |tag: Tag, values: Owned| {
-        let mut c = good.clone();
-        c.iter_mut().find(|(t, _)| *t == tag).unwrap().1 = values;
-        c
-    };
-    refuse(
-        &with(Tag::TokKind, Owned::Bytes(vec![250])),
-        "TokKind element 0 out of range",
-    );
-    refuse(
-        &with(Tag::TokStart, Owned::Bytes(vec![0])),
-        "of 1-byte elements",
-    );
-    // A subtree past the tree's end.
-    let Owned::Words(mut lens) = good
-        .iter()
-        .find(|(t, _)| *t == Tag::NodeLen)
-        .unwrap()
-        .1
-        .clone()
-    else {
-        unreachable!("ruled out: NodeLen is a `u32` column");
-    };
-    lens[1] = u32::MAX;
-    refuse(
-        &with(Tag::NodeLen, Owned::Words(lens)),
-        "NodeLen element 1 out of range",
-    );
-    refuse(
-        &with(Tag::TokEnd, Owned::Words(vec![0])),
-        "different lengths",
-    );
-    refuse(&good[..3], "no LineFirst column");
-    refuse(&good[..20], "no Skim column");
-    let Some((_, Owned::Bytes(skim))) = good.last() else {
-        unreachable!("ruled out: Skim is the last column, of bytes");
-    };
-    let short = skim[..skim.len() - 1].to_vec();
-    refuse(&with(Tag::Skim, Owned::Bytes(short)), "skim");
-    // The text's length, and a code line past its end.
-    for at in [80, 91] {
-        let mut bytes = skim.clone();
-        bytes[at] = 1;
-        refuse(&with(Tag::Skim, Owned::Bytes(bytes)), "skim");
-    }
-    let twice: Vec<_> = good.iter().chain(&good[..1]).cloned().collect();
-    refuse(&twice, "TokKind twice");
-    let offset = u32::try_from(text.len() + 1).unwrap();
-    refuse(
-        &with(Tag::TokStart, Owned::Words(vec![offset; 1])),
-        "out of range",
-    );
+    refuse(Tag::TokStart, Column::Bytes(&[0]), "of 1-byte elements");
+    refuse(Tag::TokStart, Column::Words(&[0]), "TokStart as column 1");
+    let mut columns = Columns::new(b"abc");
+    columns.put(Tag::TokKind, Column::Bytes(&[250])).unwrap();
+    let error = columns.file().unwrap_err();
+    assert!(error.0.contains("not 21"), "{error}");
 }
 
 #[test]
 fn no_column_declines() {
-    assert!(take("abc", &[]).unwrap().is_none());
+    assert!(Columns::new(b"abc").file().unwrap().is_none());
 }
 
 #[test]

@@ -1,0 +1,29 @@
+# @dump: own
+# `kept(a.name, a)` copies the name, then moves `a`: a late operand read
+# never passes a move of an overlapping place, which leaves it empty. With
+# `parts(a.name, a.of)` nothing reads the name again, so it moves out.
+struct Named:
+    name: string
+    of: List[u64]
+
+struct Both:
+    name: string
+    of: Named
+
+fn kept(name: string, of: Named) -> usize:
+    name.len() + of.of.len()
+
+fn parts(name: string, of: List[u64]) -> usize:
+    name.len() + of.len()
+
+fn call(a: Named) -> usize:
+    kept(a.name, a)
+
+fn pair(a: Named) -> (string, Named):
+    (a.name, a)
+
+fn literal(a: Named) -> Both:
+    Both { name: a.name, of: a }
+
+fn apart(a: Named) -> usize:
+    parts(a.name, a.of)

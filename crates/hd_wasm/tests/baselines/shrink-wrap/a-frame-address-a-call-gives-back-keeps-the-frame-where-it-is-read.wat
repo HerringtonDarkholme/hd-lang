@@ -167,7 +167,7 @@
       i32.add
       call $same
     else
-      i32.const 288 ;; &vtable[after#2]
+      i32.const 316 ;; &vtable[after#2]
       call $same
     end
     ;; 25 |     apply(g, 3)

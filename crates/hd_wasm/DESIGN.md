@@ -345,7 +345,7 @@ the slot's start:
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | the count: 32-bit, non-atomic, with no overflow check on wasm32 |
-| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), or with bit 15 set an owned-address mask (§23.43), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
+| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), or with bit 15 set an owned-address mask (§23.43), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), or the kind of a string's buffer (§23.15), which no loan ever holds, bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
 | 8 | the payload's size | the payload: the fields, or a buffer's header and elements |
 
 - A reference to a whole object is the payload's address, slot + 8, so
@@ -720,9 +720,31 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   `EMPTY` (the first static address) and length 0: an interpolation or a
   concatenation with no bytes, an empty slice and an empty host result all
   give it, so no empty buffer is ever allocated.
-- **Kernels.** A concatenation (`+` and an interpolation, the emitter's
-  `concat` in `selfhost/src/emit/text.hd`) sums its parts' lengths, allocates once and copies each part with `memory.copy`; one
-  part is itself. `s[i]` and `bytes_at` check the index and load a byte.
+- **Continuations.** Bytes never change and a view has its own length, so
+  two strings may share a buffer when one starts with the other. `a + b`
+  asks `text_after` (`lib/std/rt/tail.hd`) for a string that starts with
+  the bytes of `a`: when `a` ends where the buffer's shown bytes end and
+  the rest fits its room, that is `a`'s own address with one count more,
+  whoever else holds `a`; else the bytes are copied to a new buffer. A
+  buffer's kind is in its descriptor word: one from a continuation is
+  `JOINED` and exactly as long as its string, and a continuation of a
+  `JOINED` or `ROOMY` string makes a `ROOMY` one of twice its length, with
+  two address words before the bytes, the end of the shown ones and the
+  end of the room. So `a + b` alone wastes nothing, and a string built
+  piece by piece copies each byte a constant number of times in any form
+  and wherever it is held: an element, a map value, an argument or a
+  fold's accumulator. A second continuation of one string finds its room
+  taken and copies. SpiderMonkey's extensible strings and Go's `append`
+  share buffers in this way. Cost: one page-table lookup a concatenation,
+  and none for a left string of up to 32 bytes, which is copied at once.
+  Counts are not atomic; a string that crosses to another task's thread
+  while shared is copied, so no two threads continue one buffer.
+- **Kernels.** A concatenation (`+`, the emitter's `concat` in
+  `selfhost/src/emit/text.hd`) sums its parts' lengths and copies each part
+  with `memory.copy` behind the first, which `text_after` places; one part
+  is itself. An interpolation that starts with a string does the same
+  through `StringBuilder.value_after`. After a literal, both allocate once
+  and copy every part. `s[i]` and `bytes_at` check the index and load a byte.
   `bytes_slice` checks `start <= end <= len` and makes a view of the same
   bytes, with no copy (`module.string.slice.shared`). `cmp`, `partial_cmp`
   and `<` compare bytes in order, a prefix first (std's `string_order`,
@@ -1304,7 +1326,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `println` reaches the host through a `&mut dyn Console`. The reference is the host trait
   value itself (a reference to a trait value has that representation), and
   `host_provider` allocates nothing. A bridged key (`Http`, `HttpServer`;
-  `hd_host_abi::PROVIDER_BRIDGES`) gets its std adapter instead, which
+  `BRIDGES` of `selfhost/src/host_abi/table.hd`) gets its std adapter instead, which
   wraps the wire provider in a new object. The entry owns that object
   and releases it once the root's call returns: a plain root has ended,
   and a suspending root's frame holds its own count (§23.21). A script's

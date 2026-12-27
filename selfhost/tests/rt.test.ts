@@ -235,6 +235,14 @@ each("append grows in place, or moves to twice the room", ALL, (kind) => {
   assert.equal(world.read(body), "abcdefgcdefg");
   assert.equal(world.read(old), "abcdefg");
   assert.equal(world.count(Number(old[0])), 1);
+  // The new buffer says where its bytes end, so an append in place moves that.
+  const end = (): number => world.load(world.blockOf(Number(body[0])) + HEADER);
+  assert.equal(end(), Number(body[0]) + 12);
+  const [grown] = body;
+  body = world.wasm.append(...body, world.ptr(Number(right[0]) + 3), world.ptr(2));
+  assert.equal(body[0], grown);
+  assert.equal(world.read(body), "abcdefgcdefgfg");
+  assert.equal(end(), Number(body[0]) + 14);
   assert.deepEqual(world.wasm.append(...body, world.ptr(16), world.ptr(0)), body);
   // A static left side is copied; one past its room moves.
   const fixed = [world.put(64, encoder.encode("st")), world.ptr(2)];
@@ -242,7 +250,7 @@ each("append grows in place, or moves to twice the room", ALL, (kind) => {
   assert.equal(world.read(joined), "stcdefg");
   const long = world.text("z".repeat(500));
   body = world.wasm.append(...body, ...long);
-  assert.equal(world.read(body), "abcdefgcdefg" + "z".repeat(500));
+  assert.equal(world.read(body), "abcdefgcdefgfg" + "z".repeat(500));
   for (const one of [body, old, right, joined, long]) {
     world.drop(one);
   }

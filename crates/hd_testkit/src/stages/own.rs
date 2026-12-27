@@ -17,8 +17,8 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
             ..at
         },
     );
-    let mut pool = hd_driver::PositionPool::default();
-    let positions = built.positions(&mut pool);
+    let case = if at.std { STD_CASE } else { "main.hd" };
+    let spans = super::spans::Spans::of(&built, case);
     let mut out = super::Dump::new(p);
     for (item, own) in &built.own_text {
         let mut lines = Vec::new();
@@ -30,11 +30,10 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
                 continue;
             };
             if let Some(&node) = own.syn.get(k)
-                && let Some((file, lo, hi)) = positions.node_span(item, node)
-                && file == if at.std { STD_CASE } else { "main.hd" }
-                && p.inside(lo as usize, hi as usize)
+                && let Some((lo, hi)) = spans.node_span(item, node)
+                && p.inside(lo, hi)
             {
-                lines.push((lo as usize, line.trim()));
+                lines.push((lo, line.trim()));
             }
         }
         let Some(first) = lines.iter().map(|(lo, _)| *lo).min() else {

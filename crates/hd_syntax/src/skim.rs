@@ -4,22 +4,6 @@
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use std::sync::OnceLock;
-
-/// A byte range of a text: start and end.
-type Range = (u32, u32);
-
-/// The spans an entry module's capability rows are reported at
-/// (`Run::entry_capabilities`), from a full parse: a function of the text
-/// and the module path, kept with the skim so a warm run does not parse
-/// the entry module again.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EntryFacts {
-    /// The top-level `main`'s header and its requirement row, if written.
-    pub main: Option<(Range, Option<Range>)>,
-    /// The first top-level statement, a task's init.
-    pub init: Option<(u32, u32)>,
-}
 
 /// A library `use` line past its path: whether it is `pub`, whether it is
 /// grouped, and each grouped name with the local name it binds
@@ -90,6 +74,8 @@ pub struct FileSkim {
     /// code makes no unit edge (`module.cycle.test-code`); these widen
     /// only the test role's closure.
     pub test_uses: Vec<String>,
+    /// What each of `test_uses` names past its path.
+    pub test_shapes: Vec<UseShape>,
     pub has_tests_block: bool,
     /// Whether the text holds both `@` and `host`, so it may declare a
     /// host trait, which `check_host_declarations` then parses it for.
@@ -116,8 +102,6 @@ pub struct FileSkim {
     /// (it holds `it(` or `it_`): what places a case on its line without
     /// the text (test planning). `None` in any other text.
     pub newlines: Option<Vec<u32>>,
-    /// An entry module's [`EntryFacts`], set once a run parses it.
-    pub entry: OnceLock<EntryFacts>,
 }
 
 impl FileSkim {
@@ -140,13 +124,6 @@ impl FileSkim {
             && skim.code_lines.iter().all(|at| *at <= len)
             && skim.use_lines.iter().all(|(lo, hi)| lo <= hi && *hi <= len);
         (r.ok() && r.at_end() && inside).then_some(skim)
-    }
-
-    /// The bytes [`Self::of_column`] reads.
-    pub(crate) fn column(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        self.write(&mut w);
-        w.bytes
     }
 
     pub fn write(&self, w: &mut Writer) {
@@ -176,6 +153,9 @@ impl FileSkim {
         for u in &self.test_uses {
             w.str(u);
         }
+        for shape in &self.test_shapes {
+            shape.write(w);
+        }
         w.u8(u8::from(self.has_tests_block));
         w.u8(u8::from(self.host_marker));
         w.u8(u8::from(self.derives));
@@ -202,15 +182,6 @@ impl FileSkim {
             }
             None => w.u8(0),
         }
-        match self.entry.get() {
-            Some(facts) => {
-                w.u8(1);
-                span(w, facts.main.map(|(head, _)| head));
-                span(w, facts.main.and_then(|(_, row)| row));
-                span(w, facts.init);
-            }
-            None => w.u8(0),
-        }
     }
 
     pub fn read(r: &mut Reader<'_>) -> FileSkim {
@@ -224,7 +195,8 @@ impl FileSkim {
         let use_lines: Vec<(u32, u32)> = (0..r.count()).map(|_| (r.u32(), r.u32())).collect();
         let use_paths = use_lines.iter().map(|_| r.str().to_owned()).collect();
         let use_shapes = use_lines.iter().map(|_| UseShape::read(r)).collect();
-        let test_uses = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        let test_uses: Vec<String> = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        let test_shapes = test_uses.iter().map(|_| UseShape::read(r)).collect();
         let has_tests_block = r.u8() != 0;
         let host_marker = r.u8() != 0;
         let derives = r.u8() != 0;
@@ -236,16 +208,6 @@ impl FileSkim {
         let public_main = span(r);
         let private_main = span(r);
         let newlines = (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect());
-        let entry = OnceLock::new();
-        if r.u8() != 0 {
-            let head = span(r);
-            let row = span(r);
-            let init = span(r);
-            let _ = entry.set(EntryFacts {
-                main: head.map(|h| (h, row)),
-                init,
-            });
-        }
         FileSkim {
             source_hash,
             api_text_hash,
@@ -259,6 +221,7 @@ impl FileSkim {
             use_paths,
             use_shapes,
             test_uses,
+            test_shapes,
             has_tests_block,
             host_marker,
             derives,
@@ -268,7 +231,6 @@ impl FileSkim {
             public_main,
             private_main,
             newlines,
-            entry,
         }
     }
 }

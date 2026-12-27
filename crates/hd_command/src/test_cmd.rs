@@ -9,22 +9,24 @@
 //! holds.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::{Executor, Goal, Host, TestCase};
+use hd_driver::{Executor, Goal, Host, ResultKey, TestCase};
 use hd_project::{Grant, SourceSet as _};
 use hd_stages::examples::{DocTest, Line, Wants};
 
 use crate::affected;
 use crate::asked::put_text;
+use crate::doc_include::Trace;
 use crate::engine::{
-    CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
+    CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestProgram, TestPrograms,
+    TestSession,
 };
-use crate::report::{self, Diag, Reporter};
+use crate::kept::{self, Holds};
+use crate::report::{self, Diag};
 use crate::{Wall, disk};
 
 /// How the test programs of a command are built and run.
@@ -39,6 +41,8 @@ struct Options {
 
 /// One package that `hd test` tests.
 struct Unit {
+    /// Its program's, which the job before the next build may name too.
+    number: usize,
     root: PathBuf,
     /// FILE, as discovery lists it.
     file: Option<String>,
@@ -47,6 +51,8 @@ struct Unit {
     /// Whether FILE is a single-file program (`FileIn::alone`), whose root
     /// is its directory.
     alone: bool,
+    /// The grants of its tests and its tasks.
+    grants: Vec<(String, Grant)>,
 }
 
 /// What every package of a command shares: its options, and across a
@@ -60,7 +66,7 @@ struct Shared {
 struct Command {
     shared: Arc<Shared>,
     /// The packages, each until it is built.
-    units: Vec<Option<(Unit, disk::Program)>>,
+    units: Vec<Option<Unit>>,
     /// The last one built, by its number.
     package: Option<(u32, Arc<Package>)>,
     /// The results of the cases that run.
@@ -101,14 +107,16 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (engine, release) = (r.str().to_owned(), flag(r));
     let units: Vec<_> = (0..r.count())
         .map(|_| {
-            let program = crate::asked::program(r);
+            let number = crate::asked::number(r);
             let unit = Unit {
+                number,
                 root: PathBuf::from(r.str()),
                 file: text(r),
                 member: text(r),
                 alone: flag(r),
+                grants: grants(r),
             };
-            Ok((unit, program?))
+            Ok(unit)
         })
         .collect::<Result<_, String>>()?;
     crate::asked::whole(r)?;
@@ -154,7 +162,7 @@ impl Package {
 
     fn rebuilt(&self) -> Vec<Option<Frames>> {
         let unit = &self.unit;
-        let mut program = self.loaded.listed_again();
+        let mut program = self.loaded.clone();
         let store = hd_cache::DeferredStore::new(crate::disk_store());
         prepare(&mut program, unit, &self.shared, &store)
             .built
@@ -185,11 +193,14 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // The package before has printed its reports.
     crate::join_publishing();
     let (shared, unit) = command(|command| {
-        command.package = None;
+        if let Some((_, last)) = command.package.take() {
+            crate::asked::forget(last.unit.number);
+        }
         let unit = command.units.get_mut(at as usize).and_then(Option::take);
         Ok((Arc::clone(&command.shared), unit))
     })?;
-    let (unit, loaded) = unit.ok_or("internal: no such package to test")?;
+    let unit = unit.ok_or("internal: no such package to test")?;
+    let loaded = crate::asked::loaded(unit.number)?;
     let mut program = loaded.clone();
     let mut diags = program.problems.clone();
     let mut out = Writer::default();
@@ -210,8 +221,9 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // build half a run of the same inputs stored (#1510): one lookup, no
     // doc-test skim, no per-module entry. The outcomes are never stored:
     // they depend on capabilities, not only on the sources.
-    let stored = stored_build(&program, &unit, &shared.options, &store);
-    let hit = stored.and_then(|(key, client)| decode_prepared(&key.read_program(&store, client)?));
+    let key = build_key(&program, &unit, &shared.options);
+    let hit =
+        kept::read(&program, key, Holds::Program, &store).and_then(|kept| decode_prepared(&kept));
     let prep = hit.unwrap_or_else(|| {
         let o = &shared.options;
         if unit.file.is_none() {
@@ -219,10 +231,16 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             TestSession::read_ahead(o.engine, crate::level_of(o.release), o.jobs, tests);
         }
         let prep = prepare(&mut program, &unit, &shared, &store);
-        if let Some((key, client)) = stored
-            && !prep.diags.iter().any(Diag::is_error)
-        {
-            key.write_program(&store, client, &encode_prepared(&prep));
+        if key.is_some() && !prep.diags.iter().any(Diag::is_error) {
+            let trace = Trace::of(&loaded, &store, unit.file.as_deref());
+            kept::write(
+                &loaded,
+                key,
+                Holds::Program,
+                &store,
+                trace.as_ref(),
+                &encode_prepared(&prep),
+            );
         }
         prep
     });
@@ -250,24 +268,11 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// What the program reads of a package besides its stored plan: where it is,
-/// the grants of its tests, its source files, and the hash of what builds
+/// its source files, and the hash of what builds
 /// and runs them.
 fn put_head(w: &mut Writer, program: &disk::Program, unit: &Unit, o: &Options) {
     w.str(&unit.root.to_string_lossy());
     w.u8(u8::from(program.single_file));
-    let table = program.test_capabilities();
-    w.len_of(&table);
-    for (key, grant) in &table {
-        w.str(key);
-        match grant {
-            Grant::Deny => w.u8(0),
-            Grant::All => w.u8(1),
-            Grant::Scopes(scopes) => {
-                w.u8(2);
-                put_texts(w, scopes);
-            }
-        }
-    }
     let mut sources = Vec::new();
     // Outside a package no record is kept, so nothing asks for them.
     if !program.single_file {
@@ -276,6 +281,12 @@ fn put_head(w: &mut Writer, program: &disk::Program, unit: &Unit, o: &Options) {
     }
     put_texts(w, &sources);
     w.hash(affected::toolchain(program, o.engine));
+}
+
+fn grants(r: &mut Reader<'_>) -> Vec<(String, Grant)> {
+    (0..r.count())
+        .map(|_| (r.str().to_owned(), grant(r)))
+        .collect()
 }
 
 fn grant(r: &mut Reader<'_>) -> Grant {
@@ -396,7 +407,7 @@ impl Plan {
             w.str(text);
         }
         w.u32(case.line);
-        for text in [&case.ignore, &case.expect_panic, &case.unsupported] {
+        for text in [&case.ignore, &case.expect_panic] {
             put_text(w, text.as_deref());
         }
         w.u8(u8::from(case.run.is_some()));
@@ -448,59 +459,18 @@ impl Plan {
     }
 }
 
-/// The key of a package's stored test build (#1510): the inputs of a test
-/// role check over its sources, and what the build reads besides them,
-/// the FILE, member and filter, the engine and pipeline, and the
-/// manifest's text (executables, `caps::required`), which a single-file
-/// program has none of.
-fn stored_build(
-    program: &disk::Program,
-    unit: &Unit,
-    o: &Options,
-    store: &dyn hd_cache::CacheStore,
-) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: crate::executor(),
-    };
+/// The key of a package's test build: what the build reads besides the package,
+/// the FILE, member and filter, the engine and the pipeline.
+fn build_key(program: &disk::Program, unit: &Unit, o: &Options) -> Option<ResultKey> {
+    let mut job = hd_base::StableHasher::new("test-build");
+    for part in [&unit.file, &unit.member, &o.filter] {
+        job.u8(u8::from(part.is_some()));
+        job.str(part.as_deref().unwrap_or(""));
+    }
+    job.u8(u8::from(unit.alone));
     let pipeline = crate::Pipeline::of(o.engine, o.release);
-    let packages = hd_driver::Packages {
-        target: pipeline.target,
-        level: pipeline.level,
-        features: pipeline.features,
-        ..program.packages()
-    };
-    let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
-    let mut client = hd_base::StableHasher::new("cli-test-build-v6");
-    let file = unit.file.as_deref();
-    client.hash(crate::doc_include::fingerprint(program, store, &key, file)?);
-    // The stored diagnostics name a single file as written.
-    for part in [
-        file,
-        unit.member.as_deref(),
-        o.filter.as_deref(),
-        program.as_written.as_deref(),
-    ] {
-        match part {
-            Some(text) => {
-                client.u8(1);
-                client.str(text);
-            }
-            None => client.u8(0),
-        }
-    }
-    client.u8(u8::from(unit.alone));
-    client.str(&format!("{:?} {:?}", o.engine, pipeline));
-    match crate::manifest_text(program) {
-        Some(text) => client.hash(hd_base::hash128(&text)),
-        None => client.u8(0),
-    }
-    Some((key, client.finish()))
+    job.str(&format!("{:?} {pipeline:?}", o.engine));
+    program.key(&program.sources, job)
 }
 
 /// `prep` as stored bytes, without its frames.
@@ -945,7 +915,7 @@ fn prepare(
         let mut out = hd_driver::build_packages(&host, package, &packages, &goal);
         crate::note_built(&out);
         let mut found = report::from_output(&out, program.as_written.as_deref());
-        found.extend(crate::caps::required(program, &out));
+        found.append(&mut out.ungranted);
         // `cli.test.program`: the program of a doc test or an integration
         // test file, else one per module of the unit-test program.
         let (doc_record, case_records) = {
@@ -1036,7 +1006,6 @@ fn prepare(
                 kind: "it".to_owned(),
                 ignore: None,
                 expect_panic: None,
-                unsupported: None,
                 run: None,
                 chunk: 0,
             };
@@ -1078,16 +1047,10 @@ fn prepare(
         // case's file (`cli.cap.total.test`).
         let mut rows = Vec::new();
         if path.is_none() {
-            for need in &out.entry_capabilities {
-                let hd_driver::CapabilityEntry::Test(_) = &need.entry else {
-                    continue;
-                };
-                let Some(f) = out.files.get(need.span.file.idx()) else {
-                    continue;
-                };
-                if integration_file(f) {
-                    for s in &need.selectors {
-                        rows.push((s.clone(), program.sources.display(f)));
+            for (file, names) in &out.case_needs {
+                if integration_file(file) {
+                    for name in names {
+                        rows.push((name.clone(), program.sources.display(file)));
                     }
                 }
             }
@@ -1171,69 +1134,31 @@ fn imports(wasm: &[u8], module: &str) -> bool {
     hd_run::module_imports(wasm).map_or(true, |i| i.iter().any(|(m, _)| m == module))
 }
 
-/// The package's executables and tasks, built for the test runner's
-/// `Process` provider (`cli.test.process`, `.process.tasks`). Each gets
-/// the package's `[capabilities]` table and no flags, as `hd run NAME`
-/// would (`cli.cap.source.hd-run.entry`). Each child's contract chooses its
-/// engine independently of the test module (`cli.host.package.native-cli-choice`).
-fn build_programs(
-    program: &disk::Program,
-    root: &Path,
-    (engine, release): (crate::engine::EngineKind, bool),
-    rep: &mut report::Reporter,
-) -> Result<TestPrograms, ExitCode> {
-    let choice = crate::engine::Choice {
-        kind: engine,
-        named: false,
-    };
-    let pipeline = crate::Pipeline::for_run(choice, release);
-    let mut list = Vec::new();
-    for r in program.executables.iter().chain(&program.tasks) {
-        let mut p = program.clone().with_entry(&r.file);
-        p.only_program(&r.file);
-        // `cli.profile.test`: the executables a test run builds are checked.
-        let wasm = crate::compile(&p, (hd_driver::BuildProfile::Checked, pipeline), rep)?;
-        let grants = crate::caps::grants(
-            &p.execution_capabilities(),
-            p.package_dir.as_deref().unwrap_or(root),
-            &[],
-        );
-        let contract = crate::host_contract(&wasm).map_err(|e| rep.fail(&e))?;
-        let (tables, mut c) = crate::host_c_tables(&wasm).map_err(|e| rep.fail(&e))?;
-        // A Node session runs every child on Node, which binds no C
-        // provider; a Wasmtime session's children may bind theirs.
-        if engine == crate::engine::EngineKind::Node {
-            c.clear();
-        }
-        let kind = choice
-            .for_module(contract.as_ref(), &c)
-            .map_err(|e| rep.fail(&e))?;
-        let refused = |refusal: crate::node::Refusal, rep: &mut report::Reporter| {
-            rep.diag(&refusal.diag());
-            rep.finish(crate::HD_FAILURE)
-        };
-        // A child whose every root trait has a C provider runs on
-        // Wasmtime, with its libraries (`cli.host.c.file`).
-        let providers = crate::node::select(
-            kind,
-            contract.as_ref(),
-            &tables,
-            crate::node::ProviderSource::Package(Some(&p)),
-            &grants,
-        )
-        .map_err(|r| refused(r, rep))?;
-        list.push(crate::engine::TestProgram {
-            name: r.name.clone(),
-            wasm,
-            grants,
-            providers: providers.0,
-            #[cfg(feature = "wasmtime")]
-            c: providers.1,
-            #[cfg(feature = "wasmtime")]
-            engine: kind,
-        });
-    }
-    TestPrograms::new(engine, list, root).map_err(|e| rep.fail(&e))
+/// The package's executables and tasks, which the program `hd` had built, for
+/// the test runner's `Process` provider (`cli.test.process`,
+/// `cli.test.process.tasks`).
+fn children(r: &mut Reader<'_>, directory: &Path) -> Result<Vec<TestProgram>, String> {
+    (0..r.count())
+        .map(|_| {
+            let name = r.str().to_owned();
+            let wasm = crate::asked::module(r)?.wasm;
+            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
+            let engine = crate::asked::engine(r)?;
+            let table = grants(r);
+            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
+            let (providers, c) = crate::asked::run::providers(r);
+            Ok(TestProgram {
+                name,
+                wasm,
+                grants: crate::caps::grants(&table, directory, &[]),
+                providers,
+                #[cfg(feature = "wasmtime")]
+                c,
+                #[cfg(feature = "wasmtime")]
+                engine,
+            })
+        })
+        .collect()
 }
 
 /// The temporary directories of one test program's run
@@ -1298,7 +1223,6 @@ struct Run {
     limits: ProgramLimits,
     #[cfg(feature = "wasmtime")]
     durable: bool,
-    table: Vec<(String, Grant)>,
     flags: Vec<(String, Grant)>,
 }
 
@@ -1319,10 +1243,9 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
-    let flags = (0..r.count())
-        .map(|_| (r.str().to_owned(), grant(r)))
-        .collect();
+    let flags = grants(r);
     let root = package.unit.root.clone();
+    let children = flag(r).then(|| children(r, &root)).transpose()?;
     let cases = (0..r.count())
         .map(|_| {
             let program = r.u32() as usize;
@@ -1358,7 +1281,6 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         .collect::<Vec<_>>();
     crate::asked::whole(r)?;
     let run = Run {
-        table: package.program.test_capabilities(),
         package,
         limits,
         #[cfg(feature = "wasmtime")]
@@ -1370,7 +1292,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         command.events = Some(events);
         Ok(())
     })?;
-    // cost: one thread for each package that `hd test` builds.
+    // cost: one thread for each run of test cases.
     std::thread::Builder::new()
         .stack_size(hd_sched::pool::WORKER_STACK)
         .spawn(move || {
@@ -1378,7 +1300,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             crate::join_publishing();
             // The program has ended when nothing hears of the cases.
             let tell = |event: Writer| drop(tell.send(event.bytes));
-            run_cases(&run, cases, &tell);
+            run_cases(&run, children, cases, &tell);
             let mut end = Writer::default();
             end.u8(END);
             tell(end);
@@ -1390,9 +1312,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// The kinds of the events of a run (`test_jobs.hd`).
 const END: u8 = 0;
 const CASE: u8 = 1;
-const REPORTS: u8 = 2;
-const STOPPED: u8 = 3;
-const FAILED: u8 = 4;
+const FAILED: u8 = 2;
 
 /// `tested`: what happened in the run since the last one, waiting until
 /// something has.
@@ -1442,34 +1362,27 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// Why a run stopped before its cases ended.
-enum Stop {
-    Failed(String),
-    /// The reports before it say why.
-    Reported,
-}
-
-impl From<String> for Stop {
-    fn from(why: String) -> Self {
-        Stop::Failed(why)
+fn run_cases(
+    run: &Run,
+    children: Option<Vec<TestProgram>>,
+    cases: Vec<Chosen>,
+    tell: &dyn Fn(Writer),
+) {
+    if let Err(why) = try_run(run, children, cases, tell) {
+        let mut event = Writer::default();
+        event.u8(FAILED);
+        event.str(&why);
+        tell(event);
     }
-}
-
-fn run_cases(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) {
-    let mut event = Writer::default();
-    match try_run(run, cases, tell) {
-        Ok(()) => return,
-        Err(Stop::Reported) => event.u8(STOPPED),
-        Err(Stop::Failed(why)) => {
-            event.u8(FAILED);
-            event.str(&why);
-        }
-    }
-    tell(event);
 }
 
 /// What the cases of a run are run with.
-fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), Stop> {
+fn try_run(
+    run: &Run,
+    children: Option<Vec<TestProgram>>,
+    cases: Vec<Chosen>,
+    tell: &dyn Fn(Writer),
+) -> Result<(), String> {
     let package = &*run.package;
     let (options, built, root) = (&package.shared.options, &package.built, &package.unit.root);
     // Per program: its cases, and each one's place in the command's order.
@@ -1480,31 +1393,9 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
             .ok_or("internal: a case of no program".to_owned())?
             .push(i);
     }
-    // `cli.test.builds-executables`: when an integration test or a doc
-    // test can start a program, the package's executables and tasks are
-    // built first, for the runner's `Process` provider.
-    let starts = built.iter().zip(&running).any(|(b, running)| {
-        b.here && !running.is_empty() && b.wasm.as_deref().is_some_and(starts_programs)
-    });
-    let programs = if starts {
-        let mut rep = Reporter::keeping();
-        let programs = build_programs(
-            &package.loaded.listed_again(),
-            root,
-            (options.engine, options.release),
-            &mut rep,
-        );
-        let reports = rep.kept();
-        if !reports.is_empty() {
-            let mut event = Writer::default();
-            event.u8(REPORTS);
-            event.bytes.extend(hd_driver::diagnostics::encode(&reports));
-            tell(event);
-        }
-        Some(programs.map_err(|_| Stop::Reported)?)
-    } else {
-        None
-    };
+    let programs = children
+        .map(|children| TestPrograms::new(options.engine, children, root))
+        .transpose()?;
     // The property engine (`std.testing.engine`), built once per toolchain
     // and kept in the cache, when a property case runs.
     let property = if cases.iter().any(|c| c.case.seed.is_some()) {
@@ -1540,7 +1431,7 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
         } = chosen;
         let temp = temps[program].case(i);
         let grants = if here.is_some() {
-            crate::caps::test_grants(&run.table, root, &run.flags, &temp)
+            crate::caps::test_grants(&package.unit.grants, root, &run.flags, &temp)
         } else {
             hd_run::Grants::default()
         };
@@ -1586,14 +1477,14 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        return Ok(crate::node::run_batch(
+        return crate::node::run_batch(
             &batch,
             options.jobs,
             root,
             &mut |program, position, case| {
                 finish(program, running[program][position], &case);
             },
-        )?);
+        );
     }
     let level = crate::level_of(options.release);
     let session = TestSession::new(
@@ -1704,7 +1595,7 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
             }
         }
     });
-    Ok(error.map_or(Ok(()), Err)?)
+    error.map_or(Ok(()), Err)
 }
 
 const NOT_BUILT: &str = "internal: a test program was not built";
@@ -1780,17 +1671,18 @@ fn put_origin(w: &mut Writer, frames: Option<&Frames>) {
     }
 }
 
-/// The jobs of `hd test FILE` for `engine` in the package `root`, on this
-/// thread, which counts the builds (`crate::take_built`): its first program is
-/// built, and one case of it runs, or stops at a program that it could start.
+/// The job that builds the tests of `hd test FILE` for `engine` in the package
+/// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
-pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool) {
+pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) {
     let program = disk::load_package(root).expect("package");
     let unit = Unit {
+        number: crate::asked::keep(program),
         root: root.to_path_buf(),
         file: Some(file.to_owned()),
         member: None,
         alone: false,
+        grants: Vec::new(),
     };
     let options = Options {
         filter: None,
@@ -1803,26 +1695,11 @@ pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool
             options,
             reuse: None,
         }),
-        units: vec![Some((unit, program))],
+        units: vec![Some(unit)],
         package: None,
         events: None,
     });
     build(Reader::new(&0u32.to_le_bytes())).expect("builds");
-    let package = command(|command| Ok(command.package.take())).expect("a command");
-    let run = Run {
-        package: package.expect("a built package").1,
-        limits: ProgramLimits::default(),
-        #[cfg(feature = "wasmtime")]
-        durable: false,
-        table: Vec::new(),
-        flags: Vec::new(),
-    };
-    let chosen = Chosen {
-        program: 0,
-        case: hd_run::case::TestCase::default(),
-        here: Some(file.to_owned()),
-    };
-    run_cases(&run, vec![chosen], &|_| ());
 }
 
 #[cfg(all(test, unix))]
@@ -1853,7 +1730,6 @@ mod stored_build_tests {
             )
             .expect("module");
         }
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
         dir
     }
 
@@ -1871,26 +1747,24 @@ mod stored_build_tests {
 
     fn unit(root: &Path, file: Option<&str>) -> Unit {
         Unit {
+            number: 0,
             root: root.to_path_buf(),
             file: file.map(str::to_owned),
             member: None,
             alone: file.is_some(),
+            grants: Vec::new(),
         }
     }
 
     /// Cost Model (#1510): a warm `hd test` with nothing changed takes its
-    /// build half with one lookup beside the set's stamp table, at 1
-    /// module as at 40: the programs, the
-    /// cases and the fingerprints' source parts, as the build made them.
+    /// build half with one lookup, at 1 module as at 40, and reads
+    /// no source or included file: the programs, the cases and the fingerprints' source parts, as the build made them.
     #[test]
     fn a_warm_test_build_has_constant_lookups_at_any_size() {
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
-            // Stamp table, include-source list, stored test build: fixed at
-            // either width, with no source/Markdown reads when no includes
-            // exist.
             let load = || disk::load_package(&dir).expect("package");
-            let (cold, prep) = stored_and_read_back(&load, &unit(&dir, None), 3);
+            let (cold, prep) = stored_and_read_back(&load, &unit(&dir, None));
             assert!(cold > n, "{n}: the build looks up");
             // The programs come first, then the count of the cases: each
             // module's and the doc test.
@@ -1900,9 +1774,8 @@ mod stored_build_tests {
     }
 
     /// Cost Model (#1510): a warm `hd test FILE` of a single-file program
-    /// takes its build half with one lookup beside its stamp table too,
-    /// though the file reaches
-    /// std modules.
+    /// takes its build half with one lookup too, though the file reaches std
+    /// modules.
     #[test]
     fn a_warm_single_file_test_build_is_one_lookup() {
         let dir = Scratch::new(
@@ -1914,34 +1787,42 @@ mod stored_build_tests {
             include_str!("tests/programs/test_cmd/a_warm_single_file_test_build_is_one_lookup.hd"),
         )
         .expect("file");
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
         let load = || disk::load_file(&dir.join("alone.hd")).expect("file");
-        let (cold, _) = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")), 2);
+        let (cold, _) = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")));
         assert!(cold > 3, "the build looks up");
     }
 
-    /// Builds the tests of `unit`, stores them, and reads them back with
-    /// `warm` lookups: the lookups of the build, and what it made.
-    fn stored_and_read_back(
-        load: &dyn Fn() -> disk::Program,
-        unit: &Unit,
-        warm: usize,
-    ) -> (usize, Prepared) {
+    /// Builds the tests of `unit`, keeps them, and reads them back with one
+    /// lookup: the lookups of the build, and what it made.
+    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> (usize, Prepared) {
         let shared = shared();
         let store = CountingStore::default();
-        let find = || stored_build(&load(), unit, &shared.options, &store).expect("a key");
-        let (key, client) = find();
-        assert!(key.read_program(&store, client).is_none(), "cold");
-        let prep = prepare(&mut load(), unit, &shared, &store);
+        let find = |program: &disk::Program| {
+            let key = build_key(program, unit, &shared.options);
+            assert!(key.is_some(), "a key");
+            (key, kept::read(program, key, Holds::Program, &store))
+        };
+        let (key, none) = find(&load());
+        assert!(none.is_none(), "cold");
+        let mut program = load();
+        let prep = prepare(&mut program, unit, &shared, &store);
         let cold = store.gets();
         assert!(prep.built.iter().all(|b| b.frames.is_some()));
         let bytes = encode_prepared(&prep);
-        key.write_program(&store, client, &bytes);
+        let trace = Trace::of(&load(), &store, unit.file.as_deref());
+        kept::write(
+            &program,
+            key,
+            Holds::Program,
+            &store,
+            trace.as_ref(),
+            &bytes,
+        );
+        let program = load();
         store.reset();
-        let (key, client) = find();
-        let read =
-            decode_prepared(&key.read_program(&store, client).expect("stored")).expect("decodes");
-        assert_eq!(store.gets(), warm, "warm");
+        let read = find(&program).1.and_then(|kept| decode_prepared(&kept));
+        let read = read.expect("kept");
+        assert_eq!(store.gets(), 1, "warm");
         assert_eq!(encode_prepared(&read), bytes);
         assert!(read.built.iter().all(|b| b.frames.is_none()));
         (cold, prep)
