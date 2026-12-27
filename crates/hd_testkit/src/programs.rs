@@ -115,24 +115,6 @@ pub fn module_chain(n: usize, holds: Holds) -> MemorySources {
     src
 }
 
-/// `n` names passing on one registered value, and `n - 1` fresh values that
-/// nothing registers.
-#[must_use]
-pub fn disposable_aliases(n: usize) -> String {
-    let mut s = String::from(
-        "use std.ops.Disposable\n\nstruct Guard:\n    id: i32\n\nimpl Disposable for Guard:\n    fn dispose(&mut self) -> void:\n        pass\n\nfn open() -> Result[Guard, i32]:\n    .Ok(Guard { id: +1 })\n\nfn chain() -> Result[void, i32]:\n    using managed = open()?\n    alias_0 := managed\n",
-    );
-    for i in 1..n {
-        let _ = writeln!(
-            s,
-            "    alias_{i} := alias_{}\n    fresh_{i} := open()?\n    _ := fresh_{i}.id",
-            i - 1
-        );
-    }
-    let _ = writeln!(s, "    _ := alias_{}.id\n    .Ok(())", n - 1);
-    s
-}
-
 /// A generic struct instantiated `n` deep through a generic function, on
 /// an integer literal.
 #[must_use]
@@ -143,14 +125,4 @@ pub fn generic_nest(n: usize) -> String {
         ")".repeat(n),
         ".v".repeat(n)
     )
-}
-
-/// `n` functions, each with facts of every kind that a lint reads.
-#[must_use]
-pub fn linted_bodies(n: usize) -> String {
-    let (shared, body) = include_str!("programs/linted_bodies.hd")
-        .split_once("# body\n")
-        .unwrap_or_default();
-    let bodies = (0..n).map(|i| body.replace("f_0", &format!("f_{i}")));
-    shared.to_owned() + &bodies.collect::<String>()
 }

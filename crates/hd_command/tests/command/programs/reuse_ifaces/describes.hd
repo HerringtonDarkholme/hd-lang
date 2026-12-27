@@ -1,0 +1,6 @@
+use pkg.products
+use pkg.sums
+
+pub fn main() -> void $ Console:
+    println(sums.describe(sums.make()))
+    println(products.describe(products.make()))
