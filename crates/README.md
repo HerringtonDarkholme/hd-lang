@@ -143,7 +143,7 @@ temporary sibling and one rename. `hd` looks there after `HD_STD` and
 checkout builds and release archives never write there.
 
 A published hd-lang makes the images of the compiler's own programs as well, in
-`$HD_HOME/stages/`, which a release has in `lib/stages/`: its first command
+`$HD_HOME/stages/`, which a release has beside its std: its first command
 compiles none. Its build script runs Wasmtime for that. What only the
 published manifest has is in `hd-lang/published.toml`: that dependency, and a
 `release` profile like `dist`, since `cargo install` reads the profile of the
