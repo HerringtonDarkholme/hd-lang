@@ -531,10 +531,9 @@ impl Reactor {
         method: (usize, usize),
     ) -> Option<i32> {
         use crate::native::Bound;
-        let handle = self.next();
         let wake = Wake {
             inbox: Arc::clone(&self.inbox),
-            handle,
+            handle: self.next(),
         };
         let bound = call.bind(wake);
         if bound == Bound::Ended {
@@ -542,7 +541,14 @@ impl Reactor {
         }
         let h = self.start(None, Work::Native { call, method });
         if bound == Bound::Done {
-            self.ready.push((now_ns(), h));
+            // Queued as its completion would have queued it: whether the
+            // provider's thread or this one was first changes neither the
+            // path nor what it allocates, which `HD_WORK` counts.
+            Wake {
+                inbox: Arc::clone(&self.inbox),
+                handle: h,
+            }
+            .wake();
         }
         Some(h)
     }
