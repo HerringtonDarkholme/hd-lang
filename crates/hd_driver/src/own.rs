@@ -137,7 +137,7 @@ impl Env<'_> {
     /// collection writes and owns any body one runs (a `dbg` body,
     /// `Env::dbg_body`). So none is stored or looked up.
     pub(super) fn collection_writes(&self, def: DefId) -> bool {
-        self.intrinsic(def).is_some_and(|k| !k.starts_with("simd_"))
+        (self.p.items.get(def)).is_some_and(hd_iface::Row::is_supplied)
     }
 
     /// Generic instance `node`'s body after the passes

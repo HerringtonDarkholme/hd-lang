@@ -366,8 +366,37 @@ impl Item:
             .Trait(_) => 0xFE
             _ => 0xFF
 
-    fn index_flags(&self) -> u8:
-        bit(self.is_trait(), 0) | bit(self.configured(), 1) | bit(self.literal_default(), 2)
+    # What the driver reads of an item, without its record: whether it is a
+    # trait, whose `Self` is a parameter; has a signature; has parameters; is
+    # a function that suspends, that takes the place of its call, or whose body
+    # the compiler supplies; and is a struct.
+    fn index_flags(&self, names: &Names) -> u8:
+        let (site, supplied): (bool, u32?) = match &self.data:
+            .Fn(_, attrs) => (attrs.track_caller && attrs.reads_site, attrs.call.intrinsic)
+            .Method(_, _, _, call) => (false, call.intrinsic)
+            _ => (false, .None)
+        struct_ := match &self.data:
+            .Struct(_, _) => true
+            _ => false
+        sig := self.sig()
+        (
+            bit(self.is_trait(), 0)
+            | bit(sig.is_some(), 1)
+            | bit(self.own_generic(0).is_some(), 2)
+            | bit(sig.is_some_and(fn(sig): sig.suspends), 3)
+            | bit(site, 4)
+            | bit(supplied.is_some_and(fn(key): !names.text(key).starts_with("simd_")), 5)
+            | bit(struct_, 6)
+        )
+
+    # The declaration that the driver reads this one with: a member's owner, and
+    # the trait of an implementation.
+    fn index_of(&self) -> u32:
+        match &self.data:
+            .Method(owner, _, _, _) => owner
+            .AssocType(owner, _, _) => owner
+            .Impl(data) => data.trait_def
+            _ => NONE
 
 fn bit(on: bool, at: u8) -> u8:
     if on: 1 << at else: 0
@@ -689,7 +718,9 @@ pub fn encode_items(
         index.u32(def)
         index.len(body.out.bytes.len())
         index.u8(it.index_tag())
-        index.u8(it.index_flags())
+        index.u8(it.index_flags(&*names))
+        of := it.index_of()
+        index.u32(if of == NONE: NONE else: body.tables.def(&names.paths, of))
         params := it.own_generics()
         index.len(params.len())
         for g in params:
@@ -734,7 +765,6 @@ pub fn hash_items(
     w.tables = table_hashing(replace(hashes, {}))
     for it in items:
         w.out.u8(it.index_tag())
-        w.out.u8(it.index_flags())
         w.item(*it)
     *hashes = w.tables.take_hashes()
     let mut out = writer()
@@ -801,8 +831,8 @@ pub fn item_order(names: *mut Names, bytes: List[u8]) -> List[u32]?:
     let mut out: List[u32] = []
     for _ in 0..r.count():
         out.push(tables.def(r.u32())?)
-        # Its record's place, its tag, and whether it has a `Self`.
-        r.skip(6)
+        # Its record's place, its tag, its flags and its owner or trait.
+        r.skip(10)
         r.skip(4 * r.count())
     if r.ok(): .Some(out) else: .None
 
@@ -837,6 +867,7 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
         if r.u8() & 1 != 0:
             paths.set_param_name(def, 0, "Self")
             index = 1
+        r.skip(4)
         for _ in 0..r.count():
             paths.set_param_name(def, index, paths.symbols.resolve(tables.sym(r.u32())?))
             index += 1

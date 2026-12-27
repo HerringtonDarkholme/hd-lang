@@ -2,9 +2,9 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
-    ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitIface, UnitJob,
-    Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
+    Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
+    ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock,
+    rows, selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
@@ -231,13 +231,13 @@ impl Run<'_> {
         self.iface.get(f.idx())?.get()?.as_ref()
     }
 
-    /// The interface of unit `f`, which the first ask decodes: each item
-    /// record still waits for its own first use (#213).
-    pub(crate) fn iface_of(&self, f: UnitId) -> Option<&Arc<UnitIface>> {
+    /// The interface of unit `f`, which the first ask decodes: its
+    /// index alone, as only hd reads its records (#213).
+    pub(crate) fn iface_of(&self, f: UnitId) -> Option<&Arc<Items>> {
         let held = self.held(f)?;
         let read = || {
             let path = &self.table.units[f.idx()].path;
-            let read = read_iface(&self.names(), path, held);
+            let read = read_iface(&self.names(), held);
             if read.is_none() {
                 let bug = selfhost::resolve_bug(path, "its interface entry does not read");
                 self.stage::<()>(Stage::UnitIface, Err(bug));
@@ -368,25 +368,12 @@ fn units_from(units: &Mutex<Vec<u32>>, key: &str) -> Vec<u8> {
     w.bytes
 }
 
-/// The unit interface of `path` that `held` encodes.
-fn read_iface(names: &Names<'_>, path: &str, held: &HeldIface) -> Option<UnitIface> {
-    let [blob, _, _, private, looped, uses, docs, _] = &held.sections[..] else {
+/// The declarations of the interface `held`, with their documentation.
+fn read_iface(names: &Names<'_>, held: &HeldIface) -> Option<Items> {
+    let [blob, _, _, _, _, _, docs, _] = &held.sections[..] else {
         return None;
     };
-    let whole = blob.range.clone();
-    let (mut items, exports) = hd_iface::decode_lazy_in(names, Arc::clone(&blob.bytes), whole)?;
+    let mut items = Items::read(names, Arc::clone(&blob.bytes), blob.range.clone())?;
     items.attach_docs(docs)?;
-    let rows = |bytes: &[u8]| {
-        Some(
-            hd_iface::decode_private_names(names, bytes)?
-                .into_iter()
-                .collect(),
-        )
-    };
-    let uses = hd_iface::decode_module_uses(uses)?;
-    let mut iface = hd_iface::unit_iface(path, items, exports, uses);
-    iface.private_names = rows(private)?;
-    iface.loop_names = rows(looped)?;
-    iface.broken_names = rows(&held.broken)?;
-    Some(iface)
+    Some(items)
 }

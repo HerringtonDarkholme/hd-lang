@@ -113,7 +113,6 @@ pub fn verify_stored_bodies() {
 pub struct CallEffect {
     pub caller: String,
     pub method: String,
-    pub operation: Option<hd_base::BuiltinOp>,
     pub declared: bool,
     pub owned: bool,
     pub inliner: bool,
@@ -167,7 +166,6 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base
             |(def, [declared, owned, inliner, discardable])| CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
-                operation: env.p.items.get(def).and_then(hd_iface::Item::builtin),
                 declared,
                 owned,
                 inliner,

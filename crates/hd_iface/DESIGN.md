@@ -3,9 +3,8 @@
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 Name resolution, header lowering and the interface's encoding run in hd:
-`selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
-Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`). It goes when those stages run in hd (#3384).
+`selfhost/src/resolve/`, in the front stage (§4.13). What the driver reads of
+the result is each interface's index: `hd_iface::Items`.
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -128,7 +127,7 @@ reused.
 **Module scope.** The prelude, the module's uses, and its own top-level
 declarations, with the shadowing and duplicate rules of
 [Module Scope](../../spec/lang/03-names-and-scopes.md#module-scope).
-`ModuleScope` (`resolve/scope.hd`; `src/lib.rs` for the checker) holds
+`ModuleScope` (`resolve/scope.hd`) holds
 `(name, binding, origin)` rows; a
 binding is 8 bytes, a kind (`Item`, `Module`, `Prelude`, `Ambiguous`,
 `Poison`) and a value.
@@ -192,13 +191,10 @@ The same facts make trait lookup local (§4.12.1).
 
 ### 4.10 Unit Interface Construction
 
-`UnitIface` (`src/iface.rs`) holds the unit path, `Items`, exports,
-lookup indexes, the blob and its API, heads and deep hashes. It also
-keeps diagnostic anchors, private and looping names, and REPL module uses.
-`Items` keeps the blob, which hd wrote in this run or the cache held, and
-decodes each item into its `OnceLock` slot on first use
-(`decode_lazy_in`). In hd an interface built in this run is its items
-themselves (`resolve/world.hd`'s `Iface`).
+In hd an interface built in this run is its items themselves
+(`resolve/world.hd`'s `Iface`); one that the cache held is its blob, whose
+records a stage decodes when it asks for one (`Records.item`). The driver
+keeps the bytes and their index (`Items`).
 
 **Algorithm** for unit `F`, once the interfaces of the units it uses
 are frozen (`build_unit`, `resolve/unit.hd`):

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use hd_base::{DefId, Hash128};
+use hd_base::Hash128;
 use hd_cache::{EntryKind, MemoryStore};
 use hd_diag::{Code, DiagBuf};
 use hd_project::{MemorySources, SourceSet};
@@ -14,49 +14,6 @@ use hd_sched::SerialOrder;
 use crate::support::run_package_host_javascript;
 use hd_driver::testing::*;
 use hd_driver::*;
-
-use hd_iface::{Item, ItemData};
-
-mod program_items_tests {
-    use super::{DefId, Item, ItemData, ProgramItems};
-    use hd_base::Symbol;
-
-    fn item(raw: u32, public: bool) -> Item {
-        Item::new(
-            DefId::from_raw(raw),
-            Symbol::from_raw(raw),
-            public,
-            ItemData::Struct(Vec::new(), hd_iface::TypeAttrs::default()),
-        )
-    }
-
-    fn items(list: Vec<Item>) -> hd_iface::Items {
-        hd_iface::Items::new(list)
-    }
-
-    #[test]
-    fn sparse_and_unknown_declarations_are_absent() {
-        let mut program = ProgramItems::default();
-        assert!(program.get(DefId::NONE).is_none());
-        assert!(program.get(DefId::from_raw(0)).is_none());
-        program.add_checked(items(vec![item(37, true), item(2, false)]));
-        assert_eq!(program.get(DefId::from_raw(37)), Some(&item(37, true)));
-        assert_eq!(program.get(DefId::from_raw(2)), Some(&item(2, false)));
-        for raw in [0, 1, 3, 36, 38, u32::MAX - 1, u32::MAX] {
-            assert!(program.get(DefId::from_raw(raw)).is_none());
-        }
-        assert_eq!(program.slots(), 38);
-    }
-
-    #[test]
-    fn a_later_check_replaces_an_earlier_one() {
-        let mut program = ProgramItems::default();
-        program.add_checked(items(vec![item(11, false), item(4, false)]));
-        program.add_checked(items(vec![item(11, true)]));
-        assert_eq!(program.get(DefId::from_raw(11)), Some(&item(11, true)));
-        assert_eq!(program.get(DefId::from_raw(4)), Some(&item(4, false)));
-    }
-}
 
 mod cache_section_tests {
     use super::{Arc, EntryKind, Hash128, LAYOUT, cache_sections};
@@ -1944,7 +1901,6 @@ fn user_method_effects_ignore_builtin_spelling() {
         .collect();
     assert_eq!(builtin.len(), 7, "{builtin:?}");
     for c in builtin {
-        assert!(c.operation.is_some(), "bare intrinsic metadata: {c:?}");
         assert!(
             !c.declared && !c.owned && !c.inliner,
             "scalar purity: {c:?}"

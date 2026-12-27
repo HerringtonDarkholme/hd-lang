@@ -11,45 +11,18 @@ use hd_intern::{PathKind, PathTable};
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
-pub(crate) const TASK_MODULE: &str = "std.task";
-pub(crate) const OPS_MODULE: &str = "std.ops";
-const TESTING_MODULE: &str = "std.testing";
+const TASK_MODULE: &str = "std.task";
 /// The property engine, a program of std alone whose entry is `step`
 /// (`std-testing.runner.engine`).
 pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
 const CHECKED_MODULE: &str = "std.rt.checked";
-const RUNTIME_MODULE: &str = "std.rt";
-pub(crate) const FORMAT_MODULE: &str = "std.format";
+const FORMAT_MODULE: &str = "std.format";
 
 /// The std items and modules the compiler gives meaning to.
 #[derive(Clone, Debug)]
 pub struct KnownItems {
-    /// The prelude enum `Option[T]`, which `T?` names (`types.option.sugar`).
-    pub option: DefId,
     pub result: DefId,
-    /// The `Fn[I, O, $R]` trait. In a type position the same declaration
-    /// remains the compiler's `Fn[I, O, $R]` function type constructor.
-    pub fn_trait: DefId,
-    /// The `FnMut[I, O, $R]` trait, `Fn`'s supertrait.
-    pub fn_mut_trait: DefId,
-    /// The owner of every type alias's own parameters
-    /// (`types.alias.same`): an alias body names its parameter `k` as
-    /// `ParamRef { owner: alias_params, index: k }`, by position, as
-    /// rustc's `ParamTy` does. So `type B[S] = (A[S], A[S])` holds `A`'s
-    /// body itself, an identity instance, and a chain of aliases interns
-    /// one node per alias, not a copy of each body below it (#1984). No
-    /// path names it.
-    pub alias_params: DefId,
-    pub hash: DefId,
-    /// `Clone` (`ref.clone.trait`), which every `Copy` type with no
-    /// implementation of its own meets through `copy_clone`
-    /// (`ref.clone.copy`).
-    pub clone: DefId,
-    pub suspend: DefId,
-    /// `std.rt.Drop`, whose implementation a value's release glue calls
-    /// before releasing its fields (`module.rt.drop.glue`).
-    pub drop_trait: DefId,
     /// `std.rt.memory.room` and `std.rt.alloc.alloc`, which a checked
     /// build's room allocation swaps for `std.rt.checked.allocate`.
     pub room: DefId,
@@ -71,9 +44,6 @@ pub struct KnownItems {
     pub free_sized: DefId,
     pub checked_free_sized: DefId,
     pub checked_free_acyclic: DefId,
-    /// The runner capabilities that a test case's std body uses
-    /// (`std-testing.runner.binding`).
-    pub test_runner: DefId,
 }
 
 impl KnownItems {
@@ -92,9 +62,7 @@ impl KnownItems {
         let item =
             |m: &str, n: &str| DefId::from_raw(paths.intern(module(m), PathKind::Item, n).raw());
         Self {
-            option: item(CORE_MODULE, "Option"),
             result: item(CORE_MODULE, "Result"),
-            drop_trait: item(RUNTIME_MODULE, "Drop"),
             room: item("std.rt.memory", "room"),
             alloc: item("std.rt.alloc", "alloc"),
             retain_value: item("std.rt.alloc", "retain_value"),
@@ -106,13 +74,6 @@ impl KnownItems {
             free_sized: item("std.rt.alloc", "free_sized"),
             checked_free_sized: item(CHECKED_MODULE, "free_sized"),
             checked_free_acyclic: item(CHECKED_MODULE, "free_acyclic"),
-            fn_trait: item(OPS_MODULE, "Fn"),
-            fn_mut_trait: item(OPS_MODULE, "FnMut"),
-            alias_params: item(CORE_MODULE, "'alias"),
-            clone: item(CORE_MODULE, "Clone"),
-            hash: item(CORE_MODULE, "Hash"),
-            suspend: item(TASK_MODULE, "Suspend"),
-            test_runner: item(TESTING_MODULE, "TestRunner"),
         }
     }
 }

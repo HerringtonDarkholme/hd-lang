@@ -20,8 +20,8 @@ contract. §3.11 to §3.23 describe each structure.
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
 | green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_syntax::columns::File` |
 | file skim, item index | §3.14 | `hd_syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
-| name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
-| unit interface and blob | §3.16 | `hd_iface::UnitIface` |
+| name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
+| unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd`; in the driver its bytes, `hd_iface::Items` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
@@ -584,7 +584,7 @@ A module scope answers "what does this name mean here" for headers and
 bodies. `ModulePrep` builds it; the checker reads it on every
 unqualified name.
 
-`hd_iface::ModuleScope`, frozen after `ModulePrep`: one row per name
+The scope (`selfhost/src/resolve/scope.hd`), frozen after `ModulePrep`: one row per name
 visible at module level, with `name`, `binding` (an 8-byte `Binding`:
 `Item | Module | Prelude | Ambiguous | Poison` plus a value), `origin`
 (`Own | Use | PubUse | Prelude`); an `index` from name to row; and the
@@ -608,10 +608,12 @@ signatures, fields and variants by item; the solver reads impl heads
 through impl tables (§3.17); `hd doc` reads
 items in order.
 
-**In memory.** `UnitIface` holds `Items`, indexes by definition and
-export name, blob bytes, API/heads/deep hashes and diagnostic metadata.
-`Items` retains decoded records for a newly built interface and lazy
-slots for an interface read from cache.
+**In the driver.** `hd_iface::Items` keeps the blob's bytes and reads its
+index: per declaration its `DefId`, the bytes of its documentation and a
+`Row`, which says whether it is a trait, a struct or an implementation,
+has a signature or parameters, suspends, takes the place of its call, or
+has its body from the compiler, and names a member's owner or an
+implementation's trait. No Rust decodes a record.
 
 **A unit's interface row** (`hd_driver::rows`) has ten sections: the
 blob, header diagnostics, anchors, private names, loop names, REPL module
@@ -634,20 +636,14 @@ entry-local tables (§3.20.2), the item index and records, then exports.
 - `deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G))
   for G in mentions(F)])`.
 
-Reading an entry decodes its tables and item index; `Items::get` decodes
-each record once, on first use (`Items::decoded`).
-
-- **Index scans.** The passes read the index rather than every item: each item's tag marks an impl (and its kind) or a
-  trait, so the solver's impl tables, the
-  conflict checks, template lookup and the method index decode only
-  those records.
+- **Index scans.** The stages read the index rather than every item: each
+  item's tag marks an impl (and its kind) or a trait, so the solver's impl
+  tables, the conflict checks, template lookup and the method index decode
+  only those records.
 - **Mentions.** An interface entry stores the units its interface
   names, so a hit derives its deep hash without decoding.
-- **Cost.** A warm `println` check decodes std's impls, which the
-  solver's tables hold whole, plus the three other records it names
-  (`Counters::iface_other_records`, crates/hd_driver/tests/all/lazy_ifaces.rs).
-The blob is read into memory, not mapped. Its tables intern every row
-up front, and impl tables hold decoded impls.
+- **Cost.** The driver reads the tables and one index row per item. The
+  blob is read into memory, not mapped.
 
 Std sources are external; native lexical facts come from a build
 manifest. Interfaces enter the ordinary cache on first use.

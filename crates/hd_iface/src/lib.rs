@@ -6,9 +6,5 @@
 
 pub mod iface;
 pub mod known;
-pub use iface::{
-    AllocKind, CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item,
-    ItemData, Items, MarkKind, MustUse, Names, TraitData, TypeAttrs, UnitIface, decode_items,
-    decode_lazy, decode_lazy_in, decode_module_uses, decode_private_names, ty_parts, unit_iface,
-};
+pub use iface::{Items, Names, Row, ty_parts};
 pub use known::{KnownItems, PRELUDE};

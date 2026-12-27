@@ -69,9 +69,9 @@ impl Env<'_> {
         sources: impl Iterator<Item = &'s ItemSource>,
     ) -> StageResult<Decls> {
         let sources: Vec<(bool, &[u8])> = sources
-            .filter_map(|source| {
+            .map(|source| {
                 let replaces = matches!(source, ItemSource::Check(_));
-                Some((replaces, source.items().stored()?))
+                (replaces, source.items().stored())
             })
             .collect();
         if sources.is_empty() {
