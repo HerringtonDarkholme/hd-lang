@@ -155,7 +155,7 @@ jobs:
               done
             done
           fi
-          bash scripts/ci-todo.sh "$EVENT" "$REF" "$RUNNER_TEMP/scope" "$jobs" | tee -a "$GITHUB_OUTPUT"
+          bash scripts/ci-todo.sh "$EVENT" "$RUNNER_TEMP/scope" "$jobs" | tee -a "$GITHUB_OUTPUT"
 
   # JS lint and format, beside Build: they need no compiler, and every
   # job that runs tests needs this one, so a run they fail stops after
@@ -221,9 +221,11 @@ jobs:
       # that every stage has takes 60 s where all of them take 181 s (a
       # 4-core cloud machine, 2026-12-26). The key names stage0, since another
       # one reads none of them: after the pin moved to 0.0.15, each run of the
-      # next seven hours built from nothing, 109 to 290 s. Only main saves
-      # them, at most four times a day, since the repository's caches have
-      # 10 GB together and every branch reads main's.
+      # next seven hours built from nothing, 109 to 290 s. main and
+      # lane/batch each save them at most twice a day, since the repository's
+      # caches have 10 GB together. main's serve every branch; lane/batch keeps
+      # its own, since main can go hours without a landing, and then runs none
+      # of the jobs that lane/batch passed.
       - name: Name the stages' compiled objects
         id: objects
         shell: bash
@@ -232,7 +234,7 @@ jobs:
         run: |
           prefix="stage-objects-v2-${STAGE0:0:16}-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$(date -u +%Y%m%d)-$(($(date -u +%-H) / 6))" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%Y%m%d)-$(($(date -u +%-H) / 12))" >> "$GITHUB_OUTPUT"
 
       - name: Restore the stages' compiled objects
         id: stage-objects
@@ -261,7 +263,7 @@ jobs:
           path: *stage-paths
 
       - name: Save the stages' compiled objects
-        if: github.ref == 'refs/heads/main' && steps.stages.outputs.cache-hit != 'true' && steps.stage-objects.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && steps.stages.outputs.cache-hit != 'true' && steps.stage-objects.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.objects.outputs.key }}
@@ -293,11 +295,13 @@ jobs:
       # on a complementary libtest filter; conformance takes 145 s without the
       # suite, which has jobs of its own (run 52011317000, #3384). No shard
       # recompiles a test.
+      # hd_command's `all` starts `hd` some 2,500 times and has a shard of its
+      # own; `host` has the crate's other binaries and the CLI cases too.
       # The inverted remainder also covers future workspace test targets.
       RUST_TEST_SHARDS: >-
         [
-          {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/", "filter": ""},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/", "filter": ""},
+          {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/|^crates/hd_command/(checker_work|hd|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
@@ -442,7 +446,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/tools
-          cargo test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
+          cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
           cp target/release/hd target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
@@ -611,7 +615,7 @@ jobs:
 
       # Doc tests compile at test time, against the libraries just built.
       - name: Doc tests
-        run: cargo test --release --all-features --workspace --doc
+        run: cargo --config .github/cargo-tests.toml test --release --all-features --workspace --doc
 
       - name: Smoke test the native SDK archive
         shell: bash
@@ -1217,7 +1221,7 @@ jobs:
       # The CLI cases of the specification's conformance suite, against the
       # commit's `hd`, which also runs the runner.
       - name: Test the CLI cases
-        if: ${{ !cancelled() && matrix.shard == 'cli' }}
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
         timeout-minutes: 10
         env:
           HD: hd
@@ -1407,7 +1411,7 @@ jobs:
 
       - &host-lint
         name: Lint host crates
-        run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist --all-targets -- -D warnings
+        run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist,hd_driver/wasmtime --all-targets -- -D warnings
 
       - &host-build
         name: Build host test binaries and the matching std manifest
@@ -1416,7 +1420,7 @@ jobs:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
@@ -1434,7 +1438,7 @@ jobs:
       # Rustdoc still needs Cargo and the built dependencies.
       - &host-docs
         name: Test host documentation
-        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command
 
       - &host-list
         name: List host tests
@@ -1571,7 +1575,8 @@ jobs:
 
       - &host-cli
         name: Test the CLI cases
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard != 'runtime' }}
+        # Beside the runtime's tests, as on Linux: hd_command's take longer.
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard != 'command' }}
         timeout-minutes: 10
         shell: bash
         env:

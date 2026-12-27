@@ -21,7 +21,7 @@ fn lookup_and_every_command_use_explicit_ordered_search() -> Result<(), Box<dyn 
     );
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let denied = [
         ("Env".to_owned(), hd_run::GrantValue::Deny),
