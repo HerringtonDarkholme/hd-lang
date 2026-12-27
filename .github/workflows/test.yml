@@ -244,9 +244,10 @@ jobs:
       # that every stage has takes 60 s where all of them take 181 s (a
       # 4-core cloud machine, 2026-12-26). The key names stage0, since another
       # one reads none of them: after the pin moved to 0.0.15, each run of the
-      # next seven hours built from nothing, 109 to 290 s. Only main saves
-      # them, at most four times a day, since the repository's caches have
-      # 10 GB together and every branch reads main's.
+      # next seven hours built from nothing, 109 to 290 s. main and
+      # lane/batch each save them at most twice a day, since the repository's
+      # caches have 10 GB together. main's serve every branch; lane/batch keeps
+      # its own because main can go hours without a landing.
       - name: Name the stages' compiled objects
         id: objects
         shell: bash
@@ -255,7 +256,7 @@ jobs:
         run: |
           prefix="stage-objects-v2-${STAGE0:0:16}-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$(date -u +%Y%m%d)-$(($(date -u +%-H) / 6))" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%Y%m%d)-$(($(date -u +%-H) / 12))" >> "$GITHUB_OUTPUT"
 
       - name: Restore the stages' compiled objects
         id: stage-objects
@@ -284,7 +285,7 @@ jobs:
           path: *stage-paths
 
       - name: Save the stages' compiled objects
-        if: github.ref == 'refs/heads/main' && steps.stages.outputs.cache-hit != 'true' && steps.stage-objects.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && steps.stages.outputs.cache-hit != 'true' && steps.stage-objects.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           key: ${{ steps.objects.outputs.key }}
