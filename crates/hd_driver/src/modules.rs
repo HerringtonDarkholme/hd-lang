@@ -522,18 +522,19 @@ fn write_ids(w: &mut Writer, modules: &[usize]) {
 /// What the graph reads of a file: its uses as written, and what decides
 /// which it makes without a line.
 fn write_facts(w: &mut Writer, skim: &FileSkim) {
-    w.len_of(&skim.use_paths);
-    for (path, shape) in skim.use_paths.iter().zip(&skim.use_shapes) {
-        w.str(path);
-        w.u8(u8::from(shape.public) | u8::from(shape.grouped) << 1);
-        w.len_of(&shape.names);
-        for (name, _) in &shape.names {
-            w.str(name);
+    for (paths, shapes) in [
+        (&skim.use_paths, &skim.use_shapes),
+        (&skim.test_uses, &skim.test_shapes),
+    ] {
+        w.len_of(paths);
+        for (path, shape) in paths.iter().zip(shapes) {
+            w.str(path);
+            w.u8(u8::from(shape.public) | u8::from(shape.grouped) << 1);
+            w.len_of(&shape.names);
+            for (name, _) in &shape.names {
+                w.str(name);
+            }
         }
-    }
-    w.len_of(&skim.test_uses);
-    for path in &skim.test_uses {
-        w.str(path);
     }
     w.u8(u8::from(skim.has_tests_block));
     w.u8(u8::from(skim.only_uses));
@@ -565,8 +566,10 @@ fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
             open,
             above: above.map(ModuleId::from_raw),
         });
-        // The hash of the publication facts its uses read.
+        // The hash of the publication facts its uses read, and the names that
+        // they spell.
         r.hash();
+        r.blob();
     }
     for u in 0..r.count() {
         units.units.push(Unit {

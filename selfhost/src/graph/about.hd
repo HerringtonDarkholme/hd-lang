@@ -53,6 +53,7 @@ use pkg.graph.project.{
     places,
     split,
 }
+use pkg.graph.spelled.{Spelled, read_spelled}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.modules.paths.{Role, root_of}
@@ -156,6 +157,8 @@ struct Linked:
     test_uses: List[usize]
     deps: List[usize]
     publication: Hash128
+    spelled: List[Spelled]
+    test_spelled: List[Spelled]
 
 fn read_linked(r: &mut Reader) -> Linked:
     reached := r.u8() != 0
@@ -165,15 +168,21 @@ fn read_linked(r: &mut Reader) -> Linked:
     broken := r.u8() != 0
     unit := usize(r.u32())
     _ := r.u32()
+    let (library, test_uses, deps) = (places(r), places(r), places(r))
+    publication := r.hash()
+    # The length of the two lists after it.
+    _ := r.u32()
     Linked {
         reached,
         published,
         broken,
         unit,
-        library: places(r),
-        test_uses: places(r),
-        deps: places(r),
-        publication: r.hash(),
+        library,
+        test_uses,
+        deps,
+        publication,
+        spelled: read_spelled(r),
+        test_spelled: read_spelled(r),
     }
 
 fn read_unit(r: &mut Reader) -> Unit:
@@ -492,6 +501,8 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
             boundary: known.modules[m]._0,
             uses: module.uses.clone(),
             test_uses: module.test_uses.clone(),
+            spelled: linked[m].spelled.clone(),
+            test_spelled: linked[m].test_spelled.clone(),
             near: [for d in &linked[m].deps if linked[*d].unit == module.unit => *d],
         }],
         units: project.units.clone(),

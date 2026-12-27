@@ -148,9 +148,10 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
             .Paths(u, rank) =>
                 head(w, 8, u)
                 w.len(rank)
-            .Check(m, key, row, rank) =>
+            .Check(m, key, strict, row, rank) =>
                 head(w, 9, m)
                 w.hash(key)
+                w.hash(strict)
                 match row:
                     .Some((at, len)) =>
                         w.u8(1)
@@ -173,6 +174,7 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
                 for b in bytes:
                     piece(w, b)
             .Release(p) => head(w, 12, p)
+            .Settled(u) => head(w, 16, u)
             .Finish(work) => head(w, 13, work)
 
 # Where the bytes of a row are: 0 and a range of the old record, or 1 plus

@@ -74,6 +74,8 @@ pub struct FileSkim {
     /// code makes no unit edge (`module.cycle.test-code`); these widen
     /// only the test role's closure.
     pub test_uses: Vec<String>,
+    /// What each of `test_uses` names past its path.
+    pub test_shapes: Vec<UseShape>,
     pub has_tests_block: bool,
     /// Whether the text holds both `@` and `host`, so it may declare a
     /// host trait, which `check_host_declarations` then parses it for.
@@ -151,6 +153,9 @@ impl FileSkim {
         for u in &self.test_uses {
             w.str(u);
         }
+        for shape in &self.test_shapes {
+            shape.write(w);
+        }
         w.u8(u8::from(self.has_tests_block));
         w.u8(u8::from(self.host_marker));
         w.u8(u8::from(self.derives));
@@ -190,7 +195,8 @@ impl FileSkim {
         let use_lines: Vec<(u32, u32)> = (0..r.count()).map(|_| (r.u32(), r.u32())).collect();
         let use_paths = use_lines.iter().map(|_| r.str().to_owned()).collect();
         let use_shapes = use_lines.iter().map(|_| UseShape::read(r)).collect();
-        let test_uses = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        let test_uses: Vec<String> = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        let test_shapes = test_uses.iter().map(|_| UseShape::read(r)).collect();
         let has_tests_block = r.u8() != 0;
         let host_marker = r.u8() != 0;
         let derives = r.u8() != 0;
@@ -215,6 +221,7 @@ impl FileSkim {
             use_paths,
             use_shapes,
             test_uses,
+            test_shapes,
             has_tests_block,
             host_marker,
             derives,

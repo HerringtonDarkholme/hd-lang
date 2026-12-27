@@ -25,6 +25,8 @@ pub struct Start:
     ## Whether its own calls of `Structure` are the compiler's walk at their
     ## receiver, as those of a private template's method are.
     pub walks: bool
+    ## Whether the compiler wrote it, so that it has no source.
+    pub written: bool
 
 ## What instance `(def, args)` starts from; `.None` for one with no body.
 pub fn start(build: &Build, def: u32, args: u32) -> Start?:
@@ -48,6 +50,7 @@ pub fn start(build: &Build, def: u32, args: u32) -> Start?:
                     rootless,
                     shared,
                     walks: false,
+                    written: true,
                 },
             )
         .None => pass
@@ -60,4 +63,14 @@ pub fn start(build: &Build, def: u32, args: u32) -> Start?:
     else:
         .None
     walks := args != EMPTY_LIST && build.known.templates.iter().any(fn(t): t.own == def)
-    .Some(Start { body: from.body, hash: from.hash, subs, rootless: false, shared, walks })
+    .Some(
+        Start {
+            body: from.body,
+            hash: from.hash,
+            subs,
+            rootless: false,
+            shared,
+            walks,
+            written: false,
+        },
+    )

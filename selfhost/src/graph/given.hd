@@ -4,6 +4,7 @@
 ## tables, and each hash is of the text it names.
 ## `pkg.graph.about` makes it.
 use pkg.graph.project.Project
+use pkg.graph.spelled.Spelled
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
 
@@ -73,6 +74,9 @@ pub struct Module:
     ## The modules of its unit that it depends on, by which they initialize
     ## (`module.init.use-graph`).
     pub near: List[usize]
+    ## The names that its uses spell, and that those of its `tests:` block do.
+    pub spelled: List[Spelled] = []
+    pub test_spelled: List[Spelled] = []
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:

@@ -47,7 +47,7 @@ use pkg.check.frames.{Framed, write_frames}
 use pkg.check.header.{Apart, Declared}
 use pkg.check.instance.Derived
 use pkg.check.joined.{MUTABLE, SHORT, WRITTEN}
-use pkg.graph.together.{CHECKED, CROSSING, ERRORS, INITIALIZES, PART, PLACES, STATEMENTS}
+use pkg.graph.together.{CHECKED, CROSSING, ERRORS, INITIALIZES, PART, PLACES, REPORTS, STATEMENTS}
 use pkg.check.joint.{Joint, joint_bytes}
 use pkg.check.part.{
     DEFAULT_PART,
@@ -358,6 +358,7 @@ pub fn write_module(
         &items,
         &mut e,
         errors,
+        errors || rows.count > 0 || parts.use_errors(src.file),
         found,
     )
     sections[0] = rows_bytes(rows)
@@ -413,6 +414,7 @@ fn entry_sections(
     items: &List[*Item],
     e: &mut Entry,
     errors: bool,
+    reports: bool,
     found: &Found,
 ) -> List[List[u8]]:
     let mut names = e.names
@@ -460,6 +462,7 @@ fn entry_sections(
         (PART, !part.is_empty()),
         (PLACES, placed),
         (INITIALIZES, starts),
+        (REPORTS, reports),
     ]:
         if on:
             what |= bit

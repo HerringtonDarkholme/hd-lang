@@ -31,6 +31,7 @@ use pkg.modules.settings.{
     printed,
     runtime_modules,
 }
+use pkg.modules.spelled.{Spelled, spelled}
 use pkg.modules.table.{Package, Table, discover}
 use pkg.resolve.visible.hidden_prefix
 use pkg.syntax.columns.{Cursor, text, word}
@@ -155,19 +156,20 @@ fn decided(t: &Table, c: &mut Cursor) -> Decided:
 fn modules(c: &mut Cursor) -> List[usize]:
     c.list(fn(c: &mut Cursor): c.word())
 
+fn use_line(c: &mut Cursor) -> UseLine:
+    path := c.text()
+    flags := c.byte()
+    UseLine {
+        path,
+        public: flags & 1 != 0,
+        grouped: flags & 2 != 0,
+        names: c.list(fn(c: &mut Cursor): c.text())
+    }
+
 fn facts(c: &mut Cursor) -> Facts:
     Facts {
-        uses: c.list(fn(c: &mut Cursor):
-            path := c.text()
-            flags := c.byte()
-            UseLine {
-                path,
-                public: flags & 1 != 0,
-                grouped: flags & 2 != 0,
-                names: c.list(fn(c: &mut Cursor): c.text())
-            }
-        ),
-        test_uses: c.list(fn(c: &mut Cursor): c.text()),
+        uses: c.list(use_line),
+        test_uses: c.list(use_line),
         tests_block: c.byte() != 0,
         only_uses: c.byte() != 0,
     }
@@ -353,9 +355,19 @@ fn graph_answer(
         maybe(out, t.above(m))
         paths := [for r in &refs[m].refs => r.path]
         words(out, &named(t, &paths, 2 * m + 1, &mut listed))
-        words(out, &named(t, &refs[m].test_paths, 2 * m + 2, &mut listed))
+        in_tests := [for r in &refs[m].test_refs => r.path]
+        used_in_tests := named(t, &in_tests, 2 * m + 2, &mut listed)
+        words(out, &used_in_tests)
         words(out, &g.deps[m])
         hash(out, xxh3_128(&publication(t, &g, &tops, m, &refs[m])))
+        # The length of what follows, once it is there.
+        at := out.len()
+        word(out, 0)
+        spells(out, &spelled(t, &refs[m].refs, &g.deps[m]))
+        spells(out, &spelled(t, &refs[m].test_refs, &used_in_tests))
+        size := out.len() - at - 4
+        for k in 0..4:
+            out[at + k] = u8(size >> (8 * k) & 255)
     word(out, u32(g.units.len()))
     for u in &g.units:
         text(out, u.path)
@@ -371,6 +383,16 @@ fn graph_answer(
         word(out, u32(l.lo))
         word(out, u32(l.hi))
         text(out, l.message)
+
+# What `pkg.graph.spelled` reads.
+fn spells(out: &mut List[u8], rows: &List[Spelled]) -> void:
+    word(out, u32(rows.len()))
+    for row in rows:
+        word(out, u32(row.module))
+        flag(out, row.whole)
+        word(out, u32(row.names.len()))
+        for name in &row.names:
+            text(out, *name)
 
 fn hash(out: &mut List[u8], h: Hash128) -> void:
     for half in [h.lo, h.hi]:
@@ -437,7 +459,7 @@ fn open(t: &Table, g: &Graph, path: string) -> bool:
 # does. Cost: a lookup per segment and grouped name.
 fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
     let mut out: List[u8] = []
-    let mut paths = refs.test_paths.clone()
+    let mut paths = [for r in &refs.test_refs => r.path]
     for r in &refs.refs:
         if r.line.is_none():
             continue

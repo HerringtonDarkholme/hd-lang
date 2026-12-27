@@ -107,13 +107,9 @@ impl Run<'_> {
             "iface" => u8::from(held().is_some()).to_string(),
             // The units with an implementation that neither its trait nor its
             // type leads to, of those there, from the place `key` on.
-            "loose" => {
-                let loose = lock(&self.loose);
-                let from = key.parse().unwrap_or(usize::MAX).min(loose.len());
-                let mut w = Writer::default();
-                loose[from..].iter().for_each(|u| w.u32(*u));
-                return w.bytes;
-            }
+            "loose" => return units_from(&self.loose, key),
+            // Those that no job is left of, from the place `key` on.
+            "settled" => return units_from(&self.looping.settled, key),
             "deep" => held().map_or_else(|| "-".to_owned(), |(_, i)| format!("{:032x}", i.deep.0)),
             "hints" => loop {
                 if let Some(index) = self.held_index() {
@@ -449,6 +445,16 @@ impl Run<'_> {
         }
         out
     }
+}
+
+/// The places of `units` from the one that `key` says on, for an instance that
+/// has those before it.
+fn units_from(units: &Mutex<Vec<u32>>, key: &str) -> Vec<u8> {
+    let units = lock(units);
+    let from = key.parse().unwrap_or(usize::MAX).min(units.len());
+    let mut w = Writer::default();
+    units[from..].iter().for_each(|u| w.u32(*u));
+    w.bytes
 }
 
 /// The unit interface of `path` that `held` encodes.

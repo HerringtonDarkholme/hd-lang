@@ -27,6 +27,9 @@ struct Frame:
 ## The table of `trait_` at `args` for the concrete type `from`, which a
 ## coercion of instance `parent` builds.
 pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Outcome[u32]:
+    # A scan of one body alone numbers none.
+    if cx.asks:
+        return .Ok(0)
     let mut stack: List[Frame] = []
     if !cx.tables.contains_key(&(from, trait_, args)):
         supers := direct_supers(cx.pool, cx.env, trait_, args, from)
@@ -135,7 +138,7 @@ fn slot_target(cx: &mut Cx, m: u32, at: &PendingSlot) -> Outcome[CallTarget]:
 ## and fills every slot of `m` built before this first call. A table built
 ## later resolves `m` at once, so each slot is resolved once.
 pub fn note_dyn(cx: &mut Cx, m: u32) -> Outcome[void]:
-    if !cx.out.dyn_methods.insert(m):
+    if cx.asks || !cx.out.dyn_methods.insert(m):
         return .Ok(())
     for at in cx.pending.remove(&m).unwrap_or([]):
         target := slot_target(cx, m, &at)?
@@ -151,6 +154,8 @@ pub fn note_dyn(cx: &mut Cx, m: u32) -> Outcome[void]:
 ## of a function value's row. A dynamic call's slot, a parent pointer's
 ## offset, a row adapter's or a downcast's path all start at such a value.
 pub fn note_slot_user(cx: &mut Cx, id: u32, t: u32) -> void:
+    if cx.asks:
+        return
     let at = strip_newtype(cx.pool, cx.env, t)
     while true:
         match cx.pool.get(at):

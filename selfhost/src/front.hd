@@ -32,7 +32,9 @@
 ## this program for each of its threads, and what another made comes in as
 ## bytes: an interface as the store keeps one, a parse as its columns. A
 ## file no instance parsed, as one whose syntax the compiler had cached, is
-## parsed when a job needs it. All of it is freed with the
+## parsed when a job needs it. The files and the build of a unit go when no
+## job of it is left, which the loop says (`Do.Settled`): what the checks of
+## its dependents read is its interface. The rest is freed with the
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##
@@ -48,7 +50,8 @@
 ## module asked for of a reused interface with its bodies, one question per
 ## module or unit asked about, and one read of the tables of each cached
 ## interface it opens; an item of one is decoded when it is asked for.
-## Memory: the trees and texts of the run's files and the items of its units.
+## Memory: the trees, texts and builds of the units with a job left, and the
+## items of every unit it opened.
 use std.collections.Set
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
@@ -228,7 +231,10 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     let (compiler, driver, store) = (front.compiler, front.driver, front.store)
     units := &mut front.built
     job := read_line(string::from_utf8_lossy(job))
-    driver.begin(&job)
+    for path in driver.begin(&job):
+        _ := units.remove(&path)
+        if front.over.is_some_and(fn(held): held.unit.path == path):
+            front.over = .None
     goal := job.goal
     let mut unit = unit_of_job(driver, &job)
     let sources: List[*Src] = [for m in &unit.mods => m.src]

@@ -18,7 +18,6 @@ pub enum Kind:
     Owned
     Unit
     Uses
-    Scans
     Decls
     Effects
     Linked
@@ -35,7 +34,6 @@ let KINDS: List[Kind] = [
     .Owned,
     .Unit,
     .Uses,
-    .Scans,
     .Decls,
     .Effects,
     .Linked,
@@ -55,10 +53,9 @@ impl Kind:
             .Owned => 8
             .Unit => 9
             .Uses => 10
-            .Scans => 11
-            .Decls => 12
-            .Effects => 13
-            .Linked => 14
+            .Decls => 11
+            .Effects => 12
+            .Linked => 13
 
     ## Whether a pack may hold the kind.
     pub fn packed(self) -> bool:

@@ -35,7 +35,6 @@ pub(super) mod names;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod rounds;
-pub(super) mod scans;
 pub(super) mod walk;
 
 thread_local! {
@@ -469,6 +468,16 @@ impl Run<'_> {
     }
 }
 
+impl ProgramTables {
+    /// Keeps what the scans of node `n`'s owned form ask for, for the
+    /// collection of this build; none where only the scan itself can say.
+    fn keep_scans(&self, n: Node, scans: &[u8]) {
+        if !scans.is_empty() {
+            lock(&self.scans).insert(n, scans.into());
+        }
+    }
+}
+
 /// An owned form's wire content hash (`hd_tir::body::tir_hash`) and
 /// the declarations its tables name, from the bytes the store holds or
 /// was just given: a dev link's unit key reads them ([`Wire`]) instead of
@@ -478,19 +487,6 @@ impl Run<'_> {
 pub(super) type Named = (Hash128, Box<[DefId]>, TyList);
 
 /// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
-/// The 32-byte rows of a stored section, each two hashes: a path and
-/// what it had; `None` when the section is not whole rows.
-fn hash_rows(section: &[u8]) -> Option<impl Iterator<Item = (Hash128, Hash128)> + '_> {
-    let (rows, rest) = section.as_chunks::<32>();
-    rest.is_empty().then(|| {
-        rows.iter().map(|row| {
-            let (a, b) = row.split_at(16);
-            let half = |h: &[u8]| Hash128(u128::from_le_bytes(h.try_into().unwrap_or([0; 16])));
-            (half(a), half(b))
-        })
-    })
-}
-
 fn named(wire: &[u8], paths: &[hd_base::PathId], args: TyList) -> Named {
     let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
     (hd_tir::body::tir_hash(wire), defs, args)
