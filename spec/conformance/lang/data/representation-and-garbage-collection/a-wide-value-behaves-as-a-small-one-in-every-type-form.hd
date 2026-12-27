@@ -1,0 +1,162 @@
+# test: a struct, tuple, enum, newtype and option of more than 16 fields copy, change in part, move and drop as small ones do
+# Spec 08 Data: data.repr.implementation, data.repr.no-dependence.
+use std.testing.{assert, assert_equal}
+
+@derive(Eq, Debug)
+struct Four:
+    a: i64
+    b: i64
+    c: string
+    d: u8
+
+@derive(Eq, Debug)
+struct Wide:
+    one: Four
+    two: Four
+    three: Four
+    four: Four
+
+@derive(Eq, Debug)
+enum Shape:
+    Empty
+    Small(value: i32)
+    Large(wide: Wide, tail: string)
+
+@derive(Eq, Debug)
+type Named(Wide)
+
+@derive(Eq, Debug)
+struct Pair[T]:
+    left: T
+    right: T
+
+# 16 bytes, which the 31 fields of its variants share.
+@derive(Eq, Debug)
+enum Narrow:
+    Flags(
+        a: (bool, bool, bool, bool, bool, bool, bool, bool),
+        b: (bool, bool, bool, bool, bool, bool, bool, bool),
+    )
+    Bytes(a: (i8, i8, i8, i8, i8, i8, i8, i8), b: (i8, i8, i8, i8, i8, i8, i8))
+
+fn flags(x: bool) -> Narrow:
+    .Flags(
+        (x, true, false, true, false, true, false, true),
+        (false, true, false, true, false, true, false, x),
+    )
+
+fn bytes(n: i8) -> Narrow:
+    .Bytes((n, 2, 3, 4, 5, 6, 7, 8), (9, 10, 11, 12, 13, 14, -n))
+
+fn ends(value: &Narrow) -> string:
+    match value:
+        .Flags(a, b) => "${a._0} ${b._7}"
+        .Bytes(a, b) => "${a._0} ${b._6}"
+
+fn four(n: i64) -> Four:
+    Four { a: n, b: n * 2, c: "c${n}", d: 7 }
+
+fn wide(n: i64) -> Wide:
+    Wide { one: four(n), two: four(n + 1), three: four(n + 2), four: four(n + 3) }
+
+fn keep[T](value: T) -> T:
+    value
+
+fn choose(flag: bool, n: i64) -> Wide:
+    if flag: wide(n) else: Wide { ...wide(n), two: four(0) }
+
+fn name(shape: &Shape) -> string:
+    match shape:
+        .Empty => "empty"
+        .Small(value) => "small ${value}"
+        .Large(wide, tail) => "large ${wide.three.c} ${tail}"
+
+fn first(value: Wide) -> Four:
+    value.one
+
+fn sum(value: &Wide) -> i64:
+    value.one.a + value.two.a + value.three.a + value.four.a
+
+tests:
+    it("a copy does not see a later write to its source"):
+        let mut source = wide(1)
+        copy := source
+        source.two.c = "changed"
+        source.four = four(9)
+        assert_equal(copy, wide(1))
+        assert_equal((source.two.c, source.four.c), ("changed", "c9"))
+        source = copy
+        assert_equal(source, copy)
+
+    it("an exchange through a local reads both old values"):
+        let mut a = wide(1)
+        let mut b = wide(5)
+        held := a
+        a = b
+        b = held
+        assert_equal((a, b), (wide(5), wide(1)))
+
+    it("an update from its own old value reads it whole first"):
+        let mut a = wide(1)
+        a = Wide { ...a, one: a.two, two: a.one }
+        assert_equal((a.one, a.two, a.three), (four(2), four(1), four(3)))
+
+    it("a branch and a call give the value they build"):
+        assert_equal(choose(true, 3), wide(3))
+        assert_equal(choose(false, 3).two, four(0))
+        assert_equal(first(keep(wide(8))), four(8))
+
+    it("an enum's wide variant is matched and replaced"):
+        let mut shape = Shape.Large(wide(1), "end")
+        copy := shape
+        assert_equal(name(&shape), "large c3 end")
+        shape = .Small(4)
+        assert_equal(name(&shape), "small 4")
+        shape = .Empty
+        assert_equal((name(&shape), name(&copy)), ("empty", "large c3 end"))
+
+    it("an option of a wide value has its own none"):
+        let mut some: Wide? = .Some(wide(2))
+        let none: Wide? = .None
+        assert(some != none)
+        match some:
+            .Some(value) => assert_equal(value.one, four(2))
+            .None => assert(false)
+        some = none
+        assert(some.is_none())
+
+    it("a loop's rounds each lend a value of their own"):
+        let total = 0i64
+        let mut kept: List[Wide] = []
+        for n in 0..4:
+            let value = wide(i64(n))
+            if n % 2 == 1:
+                value = Wide { ...value, one: four(sum(&value)) }
+            total += sum(&value)
+            kept.push(value)
+        # 4n + 6 a round, and `one` is that sum in the odd ones.
+        assert_equal((total, kept[1].one, kept[2]), (72, four(10), wide(2)))
+
+    it("an enum whose variants share few bytes among many fields is a value too"):
+        let mut list = [flags(true), bytes(-1)]
+        list.push(list[1])
+        list[1] = keep(list[0])
+        assert_equal([for value in &list => ends(value)], ["true true", "true true", "-1 1"])
+        assert_equal((list[1], list[2]), (flags(true), bytes(-1)))
+        let mut held = (bytes(5), 9u8, flags(false))
+        copy := held
+        held._0 = held._2
+        assert_equal((held, copy), ((flags(false), 9, flags(false)), (bytes(5), 9, flags(false))))
+        some := Option.Some(bytes(3))
+        assert_equal(some.map(fn(value): ends(&value)), .Some("3 -3"))
+
+    it("a newtype, a tuple and a generic hold one"):
+        named := Named(wide(4))
+        assert_equal(Wide(named).four, four(7))
+        let mut tuple = (wide(1), 5, wide(2))
+        tuple._0.one = four(6)
+        assert_equal((tuple._0.one, tuple._1, tuple._2), (four(6), 5, wide(2)))
+        let mut pair = Pair { left: wide(1), right: wide(2) }
+        pair.left = pair.right
+        pair.right.three.c = "x"
+        assert_equal((pair.left, pair.right.three.c), (wide(2), "x"))

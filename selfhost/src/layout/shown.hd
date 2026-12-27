@@ -6,7 +6,7 @@ use pkg.emit.layout.{Cx, Discr, Mem, SUSPEND, TRACKED}
 use pkg.layout.answers.STRUCT
 use pkg.layout.facts.value_paths
 use pkg.mono.env.ProgramEnv
-use pkg.mono.naming.printed_type_name
+use pkg.mono.naming.shown_printed_type
 use pkg.program.build.Build
 use pkg.types.wire.Writer
 
@@ -34,7 +34,7 @@ pub fn field_names(build: &Build, def: u32) -> List[string]:
 
 ## What development tools call a value of type `t`, and its counts.
 pub fn shown(cx: &mut Cx, build: &Build, env: *dyn ProgramEnv, t: u32) -> Shown:
-    name := printed_type_name(cx.pool, env, t)
+    name := shown_printed_type(cx.pool, env, t)
     paths := value_paths(cx, t, fn(def: u32) -> List[string]?: .Some(field_names(build, def)))
     let subject = ""
     if cx.holds_drop(t) || cx.holds(t, TRACKED):
@@ -114,7 +114,7 @@ pub fn write_layout(
 ) -> void:
     let .Some(mem) = cx.mem(t) else:
         return
-    out.str(printed_type_name(cx.pool, env, t))
+    out.str(shown_printed_type(cx.pool, env, t))
     place(cx, t, &*mem, 0, out)
     # Each field, then the fields inside it, in declaration order.
     let mut fields: List[(string, u32, u32, *Mem)] = []
@@ -129,7 +129,7 @@ pub fn write_layout(
     out.len(fields.len())
     for (path, field, offset, m) in fields:
         out.str(path)
-        out.str(printed_type_name(cx.pool, env, field))
+        out.str(shown_printed_type(cx.pool, env, field))
         out.u32(offset)
         place(cx, field, &*m, offset, out)
 
@@ -137,10 +137,10 @@ pub fn write_layout(
 fn place(cx: &mut Cx, t: u32, m: &Mem, base: u32, out: &mut Writer) -> void:
     out.u32(m.size)
     out.u32(m.align)
-    refs := held(cx, t)
+    refs := counted_places(cx, t)
     out.len(refs.len())
-    for (value, conditional) in &refs:
-        out.u32(base + m.leaves[usize(value)].offset)
+    for (offset, conditional) in &refs:
+        out.u32(base + offset)
         out.u8(if conditional: 1 else: 0)
     match &m.niche:
         .Some(n) =>
@@ -150,6 +150,42 @@ fn place(cx: &mut Cx, t: u32, m: &Mem, base: u32, out: &mut Writer) -> void:
             out.u64(n.start)
             out.u64(n.end)
         .None => out.u8(0)
+
+# Where the references in a `t` lie, in the order of their offsets, and
+# whether only some variants of its enums hold each. A value kept by address
+# names none among its values, so its parts give theirs.
+fn counted_places(cx: &mut Cx, t: u32) -> List[(u32, bool)]:
+    let mut by: Map[u32, bool] = {}
+    let mut stack: List[(u32, u32, bool)] = [(t, 0, false)]
+    while true:
+        let .Some((part, base, conditional)) = stack.pop() else:
+            break
+        s := cx.strip(part)
+        if !cx.holds(s, TRACKED):
+            continue
+        let .Some(m) = cx.mem(s) else:
+            continue
+        if !m.is_block():
+            for (value, some) in held(cx, s):
+                by[base + m.leaves[usize(value)].offset] = conditional || some
+            continue
+        match cx.flat(s):
+            .Some(.Some(flat)) =>
+                let .Some(variants) = cx.enum_variants(s) else:
+                    continue
+                for v in 0..variants.len():
+                    for k in 0..variants[v].len():
+                        stack.push((variants[v][k], base + flat.offsets[v][k], true))
+            _ =>
+                tuple := cx.tuple_members(s)
+                tys := if tuple.is_empty(): cx.product_fields(s) else: tuple
+                let .Some((_, parts)) = cx.payload_mem(&tys) else:
+                    continue
+                for k in 0..tys.len():
+                    stack.push((tys[k], base + parts[k].offset, conditional))
+    let mut out = [for (offset, some) in by => (offset, some)]
+    out.sort_by_key(fn(one): one._0)
+    out
 
 # The fields of struct `t` at `base`, each with its path under `prefix`, the
 # last first; none for a type of another kind.

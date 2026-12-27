@@ -267,8 +267,7 @@
                 local.set $t5
                 local.get $t1
                 i32.load $heap offset=4
-                local.get $t1
-                i32.load $heap offset=12
+                i32.const 0
                 i32.store $heap
                 local.get $t5
                 call $take

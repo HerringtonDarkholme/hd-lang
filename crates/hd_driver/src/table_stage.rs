@@ -15,12 +15,10 @@ use super::opt_answers::Question;
 use super::opt_stage::Message;
 
 /// What a callee's own body says to the emitter: whether it is a function's,
-/// its parameters as its locals have them, which is what it counts by, and
-/// what it does with those it may take by address ([`hd_tir::Body::taken`]).
+/// and its parameters as its locals have them, which is what it counts by.
 pub(super) struct CalleeBody {
     pub(super) function: bool,
     pub(super) params: Vec<Ty>,
-    pub(super) taken: Vec<u32>,
 }
 
 /// What a job about a link may ask of it.
@@ -81,8 +79,6 @@ impl Env<'_> {
                         rows.words.u8(1 + u8::from(body.function));
                         rows.count(body.params.len());
                         body.params.iter().try_for_each(|&t| rows.ty(t))?;
-                        rows.count(body.taken.len());
-                        body.taken.iter().for_each(|&word| rows.words.u32(word));
                     }
                     Some(())
                 })?;

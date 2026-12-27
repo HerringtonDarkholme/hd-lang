@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.{OPERATOR, operate}
-use pkg.emit.boundary.{Census, census}
+use pkg.emit.boundary.{Census, census, holds_blocks}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
@@ -89,8 +89,6 @@ use pkg.emit.request.{
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
-use pkg.emit.taken
-use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
@@ -106,6 +104,7 @@ use pkg.tir.body.{
     LOWERED,
     L_PARAM,
     L_UNREAD_SLOT,
+    Place,
     Proj,
     READ_BORROW,
     READ_MOVE,
@@ -554,7 +553,7 @@ pub fn new_em(link: Link) -> Em:
         copy_reasons: {},
         loans_of: {},
         rooted: {},
-        homes: Homes::new(&[]),
+        homes: Homes::new(),
         counted_bodies: {},
         settled: {},
         ctl: [],
@@ -707,24 +706,8 @@ impl Em:
         rows := settle(self, plain)
         cell.plan(self, &rows, suspending && points)?
         self.locals.clear()
-        self.homes = Homes::new(&plocals)
-        # A worker takes a large value, or the block of its result, by
-        # address.
-        let by_address: List[bool] = []
-        if self.sub == 0 && inst.flags & WORKER != 0:
-            signed := Signature {
-                params: [for l in &plocals => self.b.local_ty[usize(*l)]],
-                ret,
-                gives: inst.flags & GIVES != 0,
-            }
-            by_address = taken.by_address(&mut self.link.cx, &signed, &self.b.taken)
-        worker := !by_address.is_empty()
-        for n in 0..plocals.len():
-            l := &plocals[n]
-            if worker && by_address[n]:
-                self.homes.param(*l, u32(params.len()))
-                params.push(address)
-                continue
+        self.homes = Homes::new()
+        for l in &plocals:
             vs := self.classes_of(self.b.local_ty[usize(*l)])?
             first := u32(params.len())
             self.locals[*l] = box([for k in 0..vs.len() => first + u32(k)])
@@ -744,7 +727,13 @@ impl Em:
             .None
         row := provider.open(self, made_by, context)?
         let mut results = (*self.classes_of(ret)?).clone()
-        if worker && by_address[plocals.len()]:
+        # A worker writes a result kept in memory where its caller says.
+        worker := (
+            self.sub == 0
+            && inst.flags & (WORKER | GIVES) == WORKER | GIVES
+            && self.link.cx.is_block(ret)
+        )
+        if worker:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
             results = []
@@ -793,8 +782,15 @@ impl Em:
         self.lazies.clear()
         self.entered = []
         self.ret = []
-        if !suspending:
-            indirect.frame_locals(self)?
+        # What a suspended body holds in memory lies in its own frame.
+        let mut arrivals = plocals.clone()
+        if self.sub != 0:
+            arrivals.extend(closure.arrivals(self, made_by))
+        if suspending && points && indirect.holds_any(self, &arrivals):
+            susp.keep_blocks(self)
+        indirect.open(self, &arrivals)?
+        if suspending:
+            susp.keep_arrivals(self, &arrivals)?
         loan.open(self, inst.kept)?
         self.captured = {}
         self.spill = .None
@@ -831,6 +827,10 @@ impl Em:
         # frame: only a fresh start takes its parameters' counts.
         if suspending:
             susp.open_resumed(self)
+        # A body that never waits has no frame of its own to find them in.
+        framed := !suspending || points
+        if framed:
+            indirect.take_params(self, &arrivals)?
         if self.counting:
             own.enter(
                 self,
@@ -846,8 +846,10 @@ impl Em:
             place.constants(self, &inst.consts)?
         if suspending:
             self.code.op(op.END)
+            if !framed:
+                indirect.take_params(self, &arrivals)?
             if self.counting:
-                susp.hold_referents(self, &plocals)
+                susp.hold_referents(self, &plocals)?
         match context:
             .Some(c) => provider.enter(self, c, &row)
             .None => pass
@@ -877,7 +879,7 @@ impl Em:
                 if moved:
                     susp.settle_value(self, tail)
             else:
-                self.push(tail)?
+                indirect.push_result(self, tail)?
         if self.counting:
             own.close_exit(self)?
         if once:
@@ -905,18 +907,14 @@ impl Em:
         # A call may read an area of the frame by its address: none leaves
         # the frame as a tail call.
         shares := self.pinned || self.spill.is_some() || self.susp.drive_buffer.is_some()
-        if shares || self.homes.block.is_some():
+        if shares:
             untail(&mut self.code)
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        match self.homes.block:
-            .Some((base, size)) => reserve(&mut self.code, base, size)
-            .None => pass
         _ := specialize(&mut self.code)
         if worker:
-            tys := [for l in &plocals => self.b.local_ty[usize(*l)]]
-            indirect.wrap(self, inst.key, &tys, ret, &by_address)?
+            indirect.wrap(self, inst.key, ret)?
         .Ok(())
 
     ## Notes for the function being written what development tools ask, and
@@ -994,7 +992,9 @@ impl Em:
     # Keeps `b` as body `at` with what it says of itself.
     fn know(&mut self, at: u32, b: *Body) -> void:
         f := facts(&*b, &self.link.sites.counts(at, &*b).owned)
-        self.census_of[at] = box(census(&mut self.link.cx, &*b, &f))
+        let mut found = census(&mut self.link.cx, &*b, &f)
+        found.blocks = holds_blocks(&mut self.link.cx, &*b)
+        self.census_of[at] = box(found)
         self.facts_of[at] = box(f)
         self.steps += u64(b.len())
         self.bodies[at] = b
@@ -1343,14 +1343,20 @@ impl Em:
         self.vals[i] = value.held_in(ls)
         .Ok(ls)
 
-    ## TIR local `l`'s locals, made on first use: a cell's address, or the
-    ## local's values.
+    ## TIR local `l`'s locals, made on first use: a cell's address, a home's,
+    ## or the local's values.
     pub fn local(&mut self, l: u32) -> Result[*List[u32], string]:
         match self.locals.get(&l):
             .Some(ls) => return .Ok(*ls)
             .None => pass
-        if self.homes.locals.contains_key(&l):
-            return .Err("a local kept in memory read as locals")
+        match self.homes.locals.get(&l).copied():
+            .Some((at, 0)) => return .Ok(box([at]))
+            .Some((at, off)) =>
+                x := self.code.local(self.code.ptr())
+                indirect.address(self, at, off)
+                self.code.set(x)
+                return .Ok(box([x]))
+            .None => pass
         let ls: *List[u32] = if self.is_cell(l):
             box([self.code.local(self.code.ptr())])
         else:
@@ -1363,9 +1369,8 @@ impl Em:
     ## when it is planned there, else into its own locals.
     fn branch_value(&mut self, i: u32) -> Result[void, string]:
         if self.homes.placed.contains_key(&i):
-            self.homes.written[i] = true
-        else:
-            _ := self.slot(i)?
+            return indirect.landed(self, i)
+        _ := self.slot(i)?
         .Ok(())
 
     ## Stores the values on the stack as instruction `i`'s.
@@ -1694,7 +1699,7 @@ impl Em:
                 .None => pass
             if self.counting:
                 return own.leave(self, i, r, w == RETURN_BORROWED)
-            self.push(r)?
+            indirect.push_result(self, r)?
             susp.ready_frame(self)
             self.code.op(op.RETURN)
             return .Ok(())
@@ -1725,10 +1730,10 @@ impl Em:
             return value.new_struct(self, i, &self.b.record(w))
         if t == tag.NEW_TUPLE:
             let mut members = self.b.record(w)
-            if self.homes.placed.contains_key(&i):
-                return indirect.write(self, i, &members)
             if a != NONE:
                 members.push(a)
+            if self.homes.placed.contains_key(&i):
+                return indirect.write(self, i, &members)
             return value.new_in_locals(self, i, &members)
         if t == tag.NEW_VARIANT:
             return value.new_variant(self, i, a, &self.b.record(w))
@@ -1834,7 +1839,7 @@ impl Em:
 
     ## The place word of the move that `Empty` `i` follows, past that move's
     ## counts.
-    fn emptied(&self, i: u32) -> u32:
+    pub fn emptied(&self, i: u32) -> u32:
         blk := self.facts.blk[usize(i)]
         list := self.b.a[usize(blk)]
         let k = usize(self.facts.pos[usize(i)])
@@ -1899,8 +1904,6 @@ impl Em:
     # Places.
 
     fn read(&mut self, i: u32, word: u32, mode: u32) -> Result[void, string]:
-        if indirect.read(self, i)?:
-            return .Ok(())
         if word & BARE_LOCAL != 0 && !loan.lends(self, i):
             return self.local_read(i, word & ~BARE_LOCAL, mode)
         let .Some(p) = self.b.decode_place(word) else:
@@ -1919,6 +1922,7 @@ impl Em:
                     return place.read(self, i, &p)
                 self.push(v)?
                 self.store(i)
+            .Global(_, t) if self.link.cx.is_block(t) => place.read(self, i, &p)
             .Global(def, _) =>
                 h := self.link.paths.hash(def)
                 match self.link.addressed.get(&h).map(fn(at): at.clone()):
@@ -1946,6 +1950,8 @@ impl Em:
     fn local_read(&mut self, i: u32, l: u32, mode: u32) -> Result[void, string]:
         if mode == READ_MOVE:
             own.moved_out(self, i, l)
+        if self.link.cx.is_block(self.b.local_ty[usize(l)]):
+            return place.read(self, i, &Place { root: .Local(l), proj: [] })
         ls := cell.local_value(self, l)?
         if (
             mode == READ_BORROW
@@ -2013,10 +2019,8 @@ impl Em:
         suspends := self.link.callees[usize(callee)].flags & SUSPENDS != 0
         if suspends:
             return self.call_cold(i, callee, &args)
-        match indirect.call(self, i)?:
-            .Some((written, made)) =>
-                if !written:
-                    self.results(i, ret)?
+        match indirect.call(self, i, callee, lends, first)?:
+            .Some(made) =>
                 provider.release(self, i, made)?
                 self.mark_tail(i, start)
                 return .Ok(())
@@ -2079,7 +2083,7 @@ impl Em:
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
     ## and its providers. Gives the context it built. `first` is the leading
     ## `u64` that a crossing helper takes.
-    fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
+    pub fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
         args := self.b.call_args(usize(i))
         c := &self.link.callees[usize(at)]
         params := c.params.clone()
@@ -2095,8 +2099,9 @@ impl Em:
         else:
             # An argument spread from a tuple gives several parameters, and
             # moves in whole.
+            let next = from
             for k in from..args.len():
-                self.push(args[k])?
+                next = indirect.spread(self, args[k], &params, next)?
         provider.pass_to(self, i, at)
 
     ## Stores the `ret` that call `i` gave, or ends the path when it gives
@@ -2110,7 +2115,7 @@ impl Em:
         if *given != *kept:
             return .Err("a call of another layout")
         own.returned(self, i, ret)?
-        self.store(i)
+        indirect.returned(self, i)
 
     ## The callee and result type of call `i`, or why it is refused.
     fn target(&self, i: u32) -> Result[(u32, u32, u64), string]:

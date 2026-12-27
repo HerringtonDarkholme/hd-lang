@@ -173,6 +173,11 @@ impl Cx:
     pub fn vals(&mut self, t: u32) -> Made[List[u8]]:
         .Ok([for l in &self.mem(t)?.leaves => l.val])
 
+    ## The bytes of a `t` that a call gives by address, else 0.
+    pub fn room(&mut self, t: u32) -> Made[u32]:
+        m := self.mem(t)?
+        .Ok(if m.is_block(): m.size else: 0)
+
     ## The values of each of `tys`, in order.
     pub fn all_vals(&mut self, tys: &List[u32]) -> Made[List[u8]]:
         let mut out: List[u8] = []

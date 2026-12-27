@@ -9,6 +9,7 @@
 use std.mem.replace
 use pkg.emit.count.{ALL, Lies, REST, THIN}
 use pkg.emit.emitter.Em
+use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.provider
 use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
@@ -98,6 +99,13 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
     if to.flags & ROW_PARAMS != 0:
         em.code.get(c)
     em.code.call(.Inst(to.key))
+    # The counts after the call would write over the frame it left.
+    let result: (u32, u32)? = .None
+    counts := gives.borrowed_result || !lent.is_empty()
+    if counts && to.flags & SUSPENDS == 0 && em.link.cx.is_block(to.ret):
+        held := results_held(em, &results)
+        result = indirect.hold(em, &held, to.ret)?
+        give(em, &held)
     if gives.borrowed_result:
         # A local reference carries no count: only the counts the common
         # ABI gives are made.
@@ -109,6 +117,10 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         held := results_held(em, &results)
         for p in &lent:
             count_param(em, p, false)?
+        give(em, &held)
+    if result.is_some():
+        held := results_held(em, &results)
+        indirect.let_go(em, result)
         give(em, &held)
     .Ok(())
 

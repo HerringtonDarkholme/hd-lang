@@ -1,0 +1,113 @@
+# test: a value of more than 16 fields lies in a list, a map, a box and a module binding, and goes through each kind of call
+# Spec 08 Data: data.repr.implementation, data.repr.no-dependence.
+use std.testing.{assert, assert_equal}
+
+@derive(Eq, Debug)
+struct Four:
+    a: i64
+    b: f64
+    c: string
+    d: u8
+
+@derive(Eq, Debug)
+struct Wide:
+    one: Four
+    two: Four
+    three: Four
+    four: Four
+    five: Four
+
+trait Turn:
+    fn turn(&self, by: Wide) -> Wide
+    fn set(&mut self, to: Wide) -> void
+
+struct Holder:
+    held: Wide
+
+impl Turn for Holder:
+    fn turn(&self, by: Wide) -> Wide:
+        Wide { ...by, one: self.held.one }
+
+    fn set(&mut self, to: Wide) -> void:
+        self.held = to
+
+impl Wide:
+    fn next(self) -> Wide:
+        Wide { ...self, one: self.two, two: self.three, three: self.four, four: self.five }
+
+    fn mark(&mut self, text: string) -> void:
+        self.five.c = text
+
+fn four(n: i64) -> Four:
+    Four { a: n, b: 0.5, c: "c${n}", d: 7 }
+
+fn wide(n: i64) -> Wide:
+    Wide {
+        one: four(n),
+        two: four(n + 1),
+        three: four(n + 2),
+        four: four(n + 3),
+        five: four(n + 4),
+    }
+
+fn apply(f: fn(Wide) -> Wide, to: Wide) -> Wide:
+    f(to)
+
+fn deep(n: i32, value: Wide) -> Wide:
+    if n == 0: value else: deep(n - 1, value.next())
+
+let mut shared: Wide = wide(50)
+
+tests:
+    it("a list's elements are values of their own"):
+        let mut xs = [wide(1), wide(2)]
+        xs.push(xs[0])
+        xs[0].two.c = "changed"
+        xs[1] = xs[2]
+        assert_equal((xs[0].two.c, xs[1], xs[2]), ("changed", wide(1), wide(1)))
+        for k in 0..20:
+            xs.push(wide(i64(k)))
+        assert_equal(xs[22], wide(19))
+        assert_equal(xs.pop(), .Some(wide(19)))
+        assert_equal(xs.len(), 22)
+
+    it("a map gives back the value it was given"):
+        let mut m: Map[string, Wide] = {}
+        m["a"] = wide(1)
+        m["b"] = wide(2)
+        m["a"] = m[&"b"]
+        assert_equal(m[&"a"], wide(2))
+        assert(m.get(&"c").is_none())
+
+    it("a box and a reference change the place they name"):
+        let mut boxed = box(wide(1))
+        before := *boxed
+        boxed.mark("marked")
+        assert_equal((before.five.c, boxed.five.c), ("c5", "marked"))
+        let mut local = wide(3)
+        through := &mut local
+        *through = before
+        through.one = four(0)
+        assert_equal((local.one, local.two), (four(0), four(2)))
+
+    it("a module binding is read whole and written in part"):
+        old := shared
+        shared.three = four(1)
+        assert_equal((old.three, shared.three), (four(52), four(1)))
+        shared = old
+        assert_equal(shared, wide(50))
+
+    it("a method, a function value, a closure and a trait object pass one"):
+        assert_equal(wide(1).next().one, four(2))
+        assert_equal(apply(Wide::next, wide(1)).two, four(3))
+        captured := wide(7)
+        with := fn(value: Wide) -> Wide: Wide { ...value, four: captured.one }
+        assert_equal(apply(with, wide(1)).four, four(7))
+        assert_equal(captured, wide(7))
+        let mut holder = Holder { held: wide(9) }
+        let object: &mut dyn Turn = &mut holder
+        object.set(wide(4))
+        assert_equal(object.turn(wide(1)), Wide { ...wide(1), one: four(4) })
+
+    it("a recursive call returns the value of its last round"):
+        assert_equal(deep(3, wide(1)).one, four(4))

@@ -29,7 +29,7 @@ pub struct Broken:
     slot: u32
     ty: u32
     variant: u32
-    cell: u32
+    offset: u32
     last: u32
 
 ## A part of a value in locals: its type and which of the values it is.
@@ -151,7 +151,7 @@ impl Path:
                                             slot: self.slot(usize(d.value)),
                                             ty: self.ty,
                                             variant: v,
-                                            cell: d.value,
+                                            offset: d.leaf.offset,
                                             last: start.wrapping_sub(1) & mask,
                                         },
                                     )
@@ -188,16 +188,19 @@ fn slots_of(em: &mut Em, path: Path) -> PlacePart:
     PlacePart { ty: path.ty, slots: [for v in 0..path.width => path.slot(v)], niches: path.niches }
 
 ## The type and locals of place `p`'s root, when they hold its value: a
-## cell's hold its address.
+## cell's, or a block's, hold its address.
 fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, *List[u32])?, string]:
     match p.root:
         .Local(l) =>
-            if em.is_cell(l) || em.homes.locals.contains_key(&l):
+            if em.is_cell(l) || em.link.cx.is_block(em.b.local_ty[usize(l)]):
                 .Ok(.None)
             else:
                 .Ok(.Some((em.b.local_ty[usize(l)], em.local(l)?)))
         .Value(v) =>
-            if is_const(v): .Ok(.None) else: .Ok(.Some((em.ty_of(v), em.computed(v))))
+            if is_const(v) || em.link.cx.is_block(em.ty_of(v)):
+                .Ok(.None)
+            else:
+                .Ok(.Some((em.ty_of(v), em.computed(v))))
         _ => .Ok(.None)
 
 ## Whether read `i` of a part of value `whole` may name that part's own
@@ -227,9 +230,9 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
         return place.read(em, i, p)
     match p.root:
         .Value(v) =>
-            if em.lazies.contains_key(&v):
-                return place.read(em, i, p)
             t := em.ty_of(v)
+            if em.lazies.contains_key(&v) || em.link.cx.is_block(t):
+                return place.read(em, i, p)
             let .Some(path) = path_to(em, t, &p.proj) else:
                 return .Err("a part out of its value's locals")
             fields := fields_only(&p.proj)
@@ -243,6 +246,8 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
                 em.comp(v, usize(*s))?
             em.store(i)
         .Local(l) =>
+            if em.link.cx.is_block(em.b.local_ty[usize(l)]):
+                return place.read(em, i, p)
             ls := cell.local_value(em, l)?
             let .Some(part) = place_part(em, em.b.local_ty[usize(l)], &p.proj) else:
                 return .Err("a part out of its local's locals")
@@ -311,6 +316,8 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
                 if em.needs_drop(em.ty_of(v)):
                     susp.settle_value(em, v)
                 return .Ok(())
+            if !is_const(v) && em.link.cx.is_block(em.ty_of(v)):
+                return empty_bytes(em, v, &p.proj)
         .Local(l) =>
             if p.proj.is_empty() && em.is_cell(l):
                 t := em.b.local_ty[usize(l)]
@@ -329,13 +336,7 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
         if !zeroed.contains(&n.slot):
             continue
         # The cell needs a drop when its variant holds a reference there.
-        let counted = false
-        for r in &em.link.cx.ref_leaves(n.ty):
-            match r.guards.first():
-                .Some((_, arm, _)) =>
-                    if r.value == n.cell && arm == usize(n.variant):
-                        counted = true
-                .None => pass
+        counted := em.link.cx.names_object_at(n.ty, n.variant, n.offset)
         to := ls[usize(n.slot)]
         if counted:
             em.code.empty_buffer(HEADER)
@@ -344,6 +345,74 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
         else:
             em.code.i64(u64(n.last))
         em.code.set(to)
+    .Ok(())
+
+## A niche cell on the way to a part of a block: where it lies, the variant
+## the way takes, and the niche's last valid value.
+struct Cell:
+    leaf: Leaf
+    ## Its bytes into the enum it is of, whose type is `ty`.
+    offset: u32
+    ty: u32
+    variant: u32
+    last: u32
+
+## [`empty`] of the part of block value `v` at `proj`, where it lies.
+fn empty_bytes(em: &mut Em, v: u32, proj: &List[Proj]) -> Result[void, string]:
+    let ty = em.ty_of(v)
+    let off: u32 = 0
+    let mut cells: List[Cell] = []
+    let k: usize = 0
+    while k < proj.len():
+        match proj[k]:
+            .Field(f) =>
+                let (t, part) = place.step(em, ty, f)?
+                ty = t
+                off += part.offset
+            .Variant(w) =>
+                k += 1
+                let .Some(.Field(f)) = proj.get(k) else:
+                    return .Err("a payload of no field")
+                flat := place.flat_of(em, ty)?
+                match &flat.disc:
+                    .Cell(d) =>
+                        match &d.enc:
+                            .Niche(_, _, _, start, bytes) if d.enc.reads(0) != w =>
+                                mask := 0xFFFF_FFFF >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
+                                cells.push(
+                                    Cell {
+                                        leaf: d.leaf.after(off),
+                                        offset: d.leaf.offset,
+                                        ty,
+                                        variant: w,
+                                        last: start.wrapping_sub(1) & mask,
+                                    },
+                                )
+                            _ => pass
+                    .One(_) => pass
+                let .Some(vs) = em.link.cx.variants(ty) else:
+                    return .Err("a payload of no enum")
+                off += flat.offsets[usize(w)][usize(f)]
+                ty = vs[usize(w)][usize(f)]
+            .Deref => return .Err("a move out of a reference")
+        k += 1
+    if !em.needs_drop(ty):
+        return .Ok(())
+    at := em.computed(v)[0]
+    if !em.homes.is_written(v):
+        # The bytes may be another holder's.
+        indirect.adopt(em, at, em.ty_of(v), em.susp.on)?
+    m := place.memory(em, ty)?
+    em.code.clear(at, off, &m.leaves)
+    for c in &cells:
+        if !(c.leaf.offset < off + m.size && off < c.leaf.offset + c.leaf.bytes):
+            continue
+        em.code.get(at)
+        if em.link.cx.names_object_at(c.ty, c.variant, c.offset):
+            em.code.empty_buffer(HEADER)
+        else:
+            em.code.scalar(c.leaf.val, u64(c.last))
+        em.code.store_leaf(&c.leaf, 0)
     .Ok(())
 
 ## The values of a `t` that share a byte with `part`'s, in order.
@@ -440,6 +509,8 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
 ## Value `i`, variant `v` of its enum with payload `fields`: each of the
 ## enum's values, zero where the variant puts nothing.
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
+    if em.link.cx.is_block(em.ty_of(i)):
+        return indirect.write_variant(em, i, v, fields)
     if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
             consume(em, *r, i)?
@@ -447,6 +518,10 @@ pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[vo
 
 ## Value `i`, variant `v` of its enum, of a payload that counts nothing.
 pub fn variant_from(em: &mut Em, i: u32, v: u32, from: &From) -> Result[void, string]:
+    if em.link.cx.is_block(em.ty_of(i)):
+        return match from:
+            .Fields(refs) => indirect.write_variant(em, i, v, refs)
+            .Locals(ls) => indirect.variant_of(em, i, v, ls)
     let .Some(.Some(flat)) = em.link.cx.flat(em.ty_of(i)) else:
         return .Err("a variant of no enum")
     m := making(flat, usize(v))

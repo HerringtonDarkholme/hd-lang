@@ -26,7 +26,7 @@ fn view(value: &Wrapped) -> View:
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 > app/main/first
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
+>   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) (stored)
 >   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 > app/main/first
 >   retain string (stored)
@@ -96,7 +96,7 @@ fn view(value: &Wrapped) -> View:
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 > app/main/first
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
+>   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) (stored)
 >   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 > app/main/first
 >   retain string (stored)

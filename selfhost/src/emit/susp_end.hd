@@ -12,14 +12,16 @@ use std.mem.replace
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.{HEAP, I32}
-use pkg.emit.count.{Lies, count_address}
+use pkg.emit.count.{Lies, REFERENT, count_address}
 use pkg.emit.emitter.Em
 use pkg.emit.frame.reserve
+use pkg.emit.indirect
 use pkg.emit.op
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, count_portion, lent_portion}
 use pkg.emit.payload.specialize
+use pkg.emit.place.memory
 use pkg.emit.request.{CHECKED, READY}
 use pkg.emit.resident.{Saved, initial, live_after, load_op, resident, save_area, store_op}
 use pkg.emit.rt.frame.{
@@ -83,7 +85,10 @@ impl Frame:
 ## beside it, leaving the cold constructor as the unit's own.
 pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
     points := !em.susp.states.is_empty()
-    start := if em.susp.slots == 0: F_SAVED else: em.susp.slots
+    let start = F_SAVED
+    for end in [em.susp.slots, em.susp.cold]:
+        if end > start:
+            start = end
     let mut classes = em.code.f.params.clone()
     classes.extend(em.code.f.locals.clone())
     let (flags, owned) = cold_reads(em)
@@ -364,8 +369,17 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         match em.locals.get(l):
             .Some(ls) => places.push((*l, *ls))
             .None => pass
+    # What a body that never waits would find by its own frame lies in this
+    # one, at the address saved for it.
+    let mut homes: List[(u32, (u32, u32))] = []
     for (l, ls) in &places:
-        em.locals[l] = box(load_saved(em, f, ls)?)
+        loaded := load_saved(em, f, ls)?
+        match em.homes.locals.get(&l).copied():
+            .Some(home) =>
+                homes.push((l, home))
+                em.homes.locals[l] = (loaded[0], 0)
+            .None => pass
+        em.locals[l] = box(loaded)
     match cancel_block(&*(em.b), em.b.sub_root[usize(em.sub)]):
         .Some(blk) =>
             was := because(em, .Cancelled)
@@ -375,12 +389,15 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         .None => pass
     for (l, ls) in &places:
         em.locals[l] = ls
+    for (l, home) in homes:
+        em.homes.locals[l] = home
     for k in 0..em.susp.refs.len():
         let (local, held, conditional) = referents(em, k)
+        of := em.susp.refs[k].block.map(fn(b): b._0)
         ls := load_saved(em, f, &held)?
         was := stated(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_REFERENT, local)?
         for j in 0..ls.len():
-            release_referent(em, ls[j], conditional[j])
+            release_referent(em, ls[j], conditional[j], of)?
         again(em, was)
     em.code.op(op.END)
     # What the body borrows from its frame outlives it, and the poll of a
@@ -478,6 +495,13 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
             .None => pass
     for l in 0..n:
         save(em, f, fr, u32(l) + 1, u32(l))
+    for l in &made.plocals:
+        match em.susp.kept.get(l).copied():
+            .Some(off) =>
+                from := arrival(em, *l)[0]
+                to := em.locals[l][0]
+                keep_block(em, f, fr, to, (from, 0), em.b.local_ty[usize(*l)], off)?
+            .None => pass
     # A shared parameter is in its cell from the start, so the glue of a
     # frame that never ran finds it where it does later.
     for l in &made.plocals:
@@ -509,6 +533,24 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
         .None => pass
     em.code.get(fr)
     .Ok(taken(em))
+
+## Copies the `t` at `from` to `off` in the frame in local `fr`, and saves its
+## address there as the body's local `l`.
+fn keep_block(
+    em: &mut Em,
+    f: &Frame,
+    fr: u32,
+    l: u32,
+    from: (u32, u32),
+    t: u32,
+    off: u32,
+) -> Result[void, string]:
+    em.code.copy((fr, off), from, memory(em, t)?.size)
+    at := em.code.local(em.code.ptr())
+    indirect.address(em, fr, off)
+    em.code.set(at)
+    save(em, f, fr, l, at)
+    .Ok(())
 
 ## Stores local `from` in the slot of the body's local `l` in the frame in
 ## local `fr`, if it has one.
@@ -558,6 +600,13 @@ fn keep_referents(em: &mut Em, f: &Frame, fr: u32, k: usize) -> Result[void, str
         em.code.set(x)
         active.push(x)
     was := stated(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, local)?
+    match em.susp.refs[k].block:
+        .Some((t, off)) =>
+            count_portion(em, &Lies.Locals(values.clone()), t, REFERENT, true)?
+            keep_block(em, f, fr, held[0], (values[0], 0), t, off)?
+            again(em, was)
+            return .Ok(())
+        .None => pass
     for j in 0..held.len():
         if conditional[j]:
             match f.at(held[j]):
@@ -605,6 +654,11 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, strin
         loaded := em.code.load_locals(0, &leaves)
         if copies.is_some():
             count_capture(em, l, &loaded)?
+        match em.susp.kept.get(&l).copied():
+            .Some(off) =>
+                keep_block(em, f, fr, ls[0], (loaded[0], 0), em.b.local_ty[usize(l)], off)?
+                continue
+            .None => pass
         for k in 0..ls.len():
             save(em, f, fr, ls[k], loaded[k])
     again(em, was)
@@ -727,6 +781,7 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         em.code.get(args[j])
     em.code.call(.Part(em.key, .Body))
     em.set_all(&out)
+    result := indirect.hold(em, &out, made.ret)?
     mark(&mut em.code, FRAME, ACTIVE, false)
     mark(&mut em.code, FRAME, DONE | EXITED, true)
     for k in 0..made.plocals.len():
@@ -755,11 +810,13 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     # here.
     for k in 0..em.susp.refs.len():
         let (local, held, conditional) = referents(em, k)
+        of := em.susp.refs[k].block.map(fn(b): b._0)
         was := stated(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, local)?
         for j in 0..held.len():
             x := load_saved(em, f, &[held[j]])?[0]
-            release_referent(em, x, conditional[j])
+            release_referent(em, x, conditional[j], of)?
         again(em, was)
+    indirect.let_go(em, result)
     em.code.i32(1)
     for l in &out:
         em.code.get(*l)
@@ -792,7 +849,9 @@ fn cancel_frame(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
     em.code.block(op.IF)
     susp.unwound(em)
+    result := indirect.hold(em, &out, made.ret)?
     release_locals(em, &out, made.ret)?
+    indirect.let_go(em, result)
     em.code.op(op.END)
     em.code.op(op.END)
     em.code.get(FRAME)

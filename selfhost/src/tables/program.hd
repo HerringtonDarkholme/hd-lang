@@ -136,8 +136,10 @@ fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]
                     cx.made.keys.push(made)
                     keys[k] = at
                     row.push(at)
-        results := cx.vals(cx.env.ret(*def).unwrap_or(VOID))?
-        cx.made.roots.push(Root { row, results })
+        ret := cx.env.ret(*def).unwrap_or(VOID)
+        results := cx.vals(ret)?
+        room := cx.room(ret)?
+        cx.made.roots.push(Root { row, results, room })
     handle_tables(cx)?
     if cx.steps:
         cx.made.names = .Some(key_names(cx))

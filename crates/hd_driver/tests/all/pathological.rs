@@ -1280,14 +1280,14 @@ fn scalar_doubling_ownership_does_not_walk_the_leaves() {
 // Wasm: #2111, a type is checked against the value-size limit through its
 // size, alignment and niche without its leaves, made once per distinct type
 // from its parts': a layout that copies each part's leaves first does not
-// end at depth 130. Depth 13 builds.
+// end at depth 130. Depth 28, a value of 2^30 bytes, builds (#3394).
 #[test]
 fn a_type_past_the_value_size_limit_stops_without_its_leaves() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let small = compile(&list_of_doubled_i32(13), &goal);
+        let small = compile(&list_of_doubled_i32(28), &goal);
         assert!(!small.diags.has_errors(), "{}", small.render());
         let large = compile(&list_of_doubled_i32(130), &goal);
         let codes: Vec<&str> = large.diags.code.iter().map(|c| c.as_str()).collect();

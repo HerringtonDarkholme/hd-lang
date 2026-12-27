@@ -629,7 +629,7 @@ impl Types:
         elem := self.pool.sole_arg(list, self.names.list)?
         if k != self.names.len:
             return .None
-        size := self.lay(elem).layout(elem)?.size
+        size := self.lay(elem).layout(elem)?.mem.size
         if size > 0: .Some(self.names.room / u64(size)) else: .None
 
     ## The parts of a value of `t` that a move or, with `drop`, its drop may

@@ -13,7 +13,7 @@ use pkg.emit.count.{Lies, emit, emit_at}
 use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.rt.boundary.{arg_classes, classes, push_args, release_arguments}
+use pkg.emit.rt.boundary.{arg_classes, classes, hand_on, push_args, receive, release_arguments}
 use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
 use pkg.emit.rt.entry.Root
 use pkg.emit.rt.frame.{
@@ -210,8 +210,9 @@ pub fn host_poll(p: &Program, blocking: bool, leaf: &HostLeaf) -> Unit:
         f.end()
     mark(&mut f.Code, 0, DONE, true)
     f.i32(1)
-    push_result(&mut f, leaf.res, length)
+    held := push_result(&mut f, leaf.res, length)
     guard(&mut f.Code)
+    hand_on(&mut f, held)
     f.finish()
 
 fn buffer_byte(f: &mut Asm, at: u64) -> void:
@@ -219,10 +220,10 @@ fn buffer_byte(f: &mut Asm, at: u64) -> void:
     f.put(mem(op.I32_LOAD8_U, at, 0, BUF))
 
 ## Pushes a finished operation's results from the exchange buffer, whose
-## bytes local `length` counts.
-fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> void:
+## bytes local `length` counts. What [`hand_on`] then takes.
+fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> (u32, u32)?:
     match res:
-        .Void => pass
+        .Void => .None
         .Tags =>
             # The variant's index, then its payload's, when it has one.
             buffer_byte(f, 0)
@@ -233,10 +234,8 @@ fn push_result(f: &mut Asm, res: &HostRes, length: u32) -> void:
             f.otherwise()
             f.i32(0)
             f.end()
-        .Buf(b) =>
-            f.i32(0)
-            f.run(with_parts(.Dec(b.clone())))
-            f.op(op.DROP)
+            .None
+        .Buf(b) => receive(f, b)
 
 ## `rt:MODULE/METHOD.drive(data, arguments) -> (frame, results)`: starts the
 ## operation and hands on its results with frame 0, or, when it waits, a
@@ -305,8 +304,9 @@ pub fn host_drive(p: &Program, blocking: bool, leaf: &HostLeaf, counts: &HostCou
     f.give()
     f.end()
     f.addr(0)
-    push_result(&mut f, leaf.res, length)
+    held := push_result(&mut f, leaf.res, length)
     release_arguments(&mut f, p, &counts.owned, &given)
+    hand_on(&mut f, held)
     f.finish()
 
 ## `rt:drive(params) -> (frame, results)`: calls slot `cold` and polls its
@@ -318,6 +318,7 @@ pub fn drive(
     cold: &Helper,
     params: &List[u8],
     results: &List[u8],
+    room: u32,
 ) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let mut takes = params.clone()
@@ -329,7 +330,7 @@ pub fn drive(
     let ready = match cold:
         .Shaped(of) =>
             match &*of:
-                .DynSlot(_, body, _, _, _, _, _, _, _, _, _) => body
+                .DynSlot(_, body, _, _, _, _, _, _, _, _, _, _) => body
                 _ => false
         _ => false
     if ready:
@@ -346,8 +347,10 @@ pub fn drive(
     for k in 0..got.len():
         f.set(got[got.len() - 1 - k])
     f.then()
+    held := f.hold(&got, room)
     f.get(at)
     f.run(.ReleaseRef)
+    f.let_go(&got, held)
     f.addr(0)
     for l in &got:
         f.get(*l)
@@ -502,6 +505,7 @@ pub fn root_poll(p: &Program, r: &Root, results: &List[u8]) -> Unit:
     f.i32(WAITS)
     f.give()
     f.end()
+    held := f.hold(&got, r.room)
     end_root(&mut f)
     match r.report:
         .Some(report) =>
@@ -509,6 +513,7 @@ pub fn root_poll(p: &Program, r: &Root, results: &List[u8]) -> Unit:
                 f.get(*l)
             f.inst(report)
         .None => f.i32(0)
+    f.let_go(&got, held)
     f.finish()
 
 ## Releases the root's frame and its driver's claim.

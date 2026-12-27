@@ -24,6 +24,7 @@
 use pkg.emit.code.{Code, HEAP}
 use pkg.emit.count.Lies
 use pkg.emit.emitter.Em
+use pkg.emit.indirect
 use pkg.emit.facts.BOX_EMPTY
 use pkg.emit.layout.{CYCLE_VALUE, HEADER, Mem, RECURSIVE}
 use pkg.emit.op
@@ -258,7 +259,8 @@ pub fn plan(em: &mut Em, rows: &List[(u32, u8)], framed: bool) -> Result[void, s
 ## The local that holds the frame's address, made at its first use.
 pub fn frame_base(em: &mut Em) -> Result[u32, string]:
     if em.susp.slots != 0:
-        susp.own_frame(em)
+        if !em.susp.blocks:
+            susp.own_frame(em)
         return .Ok(susp.FRAME)
     let .Some((base, size)) = em.frame else:
         return .Err("a slot of no frame")
@@ -389,10 +391,11 @@ pub fn init_slots(em: &mut Em, l: u32, at: u32, init: bool?) -> Result[void, str
         .None => pass
     .Ok(())
 
-## New locals for each value of local `l`'s type, which hold zeros.
-fn zeros(em: &mut Em, l: u32) -> Result[Src, string]:
+## Writes zeros over the value in local `l`'s cell at `at`.
+fn clear(em: &mut Em, l: u32, at: u32) -> Result[void, string]:
     m := cell_mem(em, l)?
-    .Ok(.Locals([for x in &m.leaves => em.code.local(x.val)]))
+    em.code.clear(at, 0, &m.leaves)
+    .Ok(())
 
 ## `Box` `i` of local `l`: its cell, made where its scope starts. A loop's
 ## last round's ends here when the declaration says that it overwrites it.
@@ -414,8 +417,8 @@ pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
     at := make(em, l, kind)?
     # A path may leave before the declaration fills the cell.
     if word & BOX_EMPTY != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
-        empty := zeros(em, l)?
-        fill(em, l, at, &empty, .Some(false))?
+        clear(em, l, at)?
+        init_slots(em, l, at, .Some(false))?
     em.code.get(at)
     em.code.set(c)
     .Ok(())
@@ -508,25 +511,30 @@ pub fn local_value(em: &mut Em, l: u32) -> Result[*List[u32], string]:
 pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
     # A declaration's value written in its slot already: its `Box` still
     # says how long the slot lives.
-    if em.homes.is_written(v):
+    let filled = false
+    match em.slots.get(&l).copied():
+        .Some(off) if em.homes.is_written(v) =>
+            base := frame_base(em)?
+            filled = em.homes.lies_at(v, base, off)
+        _ => pass
+    if filled:
         c := cell_of(em, l)?
         flagged := em.facts.flagged.contains_key(&(em.sub, l))
         return init_slots(em, l, c, if flagged: .None else: .Some(true))
-    let src = Src.Ref(v)
-    if v == NONE:
-        src = zeros(em, l)?
-    else if !em.loan_locals.contains_key(&l):
+    if v != NONE && !em.loan_locals.contains_key(&l):
         own.consume(em, v, i)?
     if em.cells[&l] == i:
         c := cell_of(em, l)?
+        if v == NONE:
+            clear(em, l, c)?
+            return init_slots(em, l, c, .Some(false))
         flagged := em.facts.flagged.contains_key(&(em.sub, l))
-        let init: bool? = if v == NONE || !flagged: .Some(v != NONE) else: .None
-        return fill(em, l, c, &src, init)
+        return fill(em, l, c, &.Ref(v), if flagged: .None else: .Some(true))
     at := cell_of(em, l)?
     m := cell_mem(em, l)?
     t := em.b.local_ty[usize(l)]
     old := [for x in &m.leaves => em.code.local(x.val)]
-    place.replace_late(em, i, at, &m.leaves, t, &src, &old)
+    place.replace_late(em, i, at, &m.leaves, t, &.Ref(v), &old)
 
 ## `Store` `i` of `v` in the part of cell local `l` that fields `path`
 ## reach: the old value is released where it lies, before the write.
@@ -543,27 +551,24 @@ pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result
 ## `Read move` `i` of the part of cell local `l` that `path` reaches: its
 ## values, and zeros left in their place.
 pub fn move_part(em: &mut Em, i: u32, l: u32, path: &List[u32]) -> Result[void, string]:
-    m := cell_mem(em, l)?
     let (t, part) = place.fold(em, em.b.local_ty[usize(l)], path)?
-    leaves := m.leaves.slice(part.first, part.first + part.count)
+    m := memory(em, t)?
     c := cell_of(em, l)?
-    em.code.push_leaves(c, 0, &leaves)
-    em.store(i)?
+    if m.is_block():
+        indirect.copied(em, i, c, part.offset)?
+    else:
+        em.code.push_leaves(c, part.offset, &m.leaves)
+        em.store(i)?
     if em.needs_drop(t):
-        for x in &leaves:
-            em.code.get(c)
-            em.code.push_zero(x.val)
-            em.code.store_leaf(x, 0)
+        em.code.clear(c, part.offset, &m.leaves)
     .Ok(())
 
 ## What a move of the whole of cell local `l` left there: zeros.
 pub fn empty(em: &mut Em, l: u32) -> Result[void, string]:
     if em.unread_slot(l):
         return .Ok(())
-    m := cell_mem(em, l)?
     c := cell_of(em, l)?
-    src := zeros(em, l)?
-    store_src(em, c, 0, &m.leaves, &src)
+    clear(em, l, c)
 
 # Drop slots.
 

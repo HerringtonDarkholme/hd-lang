@@ -21,6 +21,7 @@ use pkg.emit.sym.{
     LFill,
     LHeld,
     LObject,
+    LPart,
     LSeq,
     LTable,
     LTy,
@@ -68,17 +69,38 @@ fn given(ptr: u8) -> List[Given]:
     out.push(Given { sym: .Part(key(50), .Drop), name: "task_drop", params: [ptr], results: [] })
     out
 
-fn leaf(offset: u32, val: u8, bytes: u8) -> Leaf:
+fn leaf(offset: u32, val: u8, bytes: u32) -> Leaf:
     Leaf { offset, val, bytes, signed: false }
 
+# An enum of values, whose payloads' types are `variants`.
+fn an_enum(layout: Flat, variants: List[List[LTy]]) -> LTy:
+    let mut parts: List[List[LPart]] = []
+    for v in 0..variants.len():
+        at := &layout.offsets[v]
+        parts.push(
+            [for k in 0..variants[v].len() => LPart {
+                offset: at[k],
+                leaves: [],
+                ty: variants[v][k].clone(),
+            }],
+        )
+    .Enum(box(LEnum { layout: box(layout), variants: parts }))
+
 # A field of `bytes`, whose least and greatest valid values are `valid`.
-fn scalar(val: u8, bytes: u8, valid: (u64, u64)?) -> Mem:
+fn scalar(val: u8, bytes: u32, valid: (u64, u64)?) -> Mem:
     Mem {
-        size: u32(bytes),
-        align: u32(bytes),
+        size: bytes,
+        align: bytes,
         leaves: [leaf(0, val, bytes)],
         niche: valid.map(
-            fn(range): Niche { offset: 0, bytes, size: bytes, start: range._0, end: range._1 }
+            fn(range):
+                Niche {
+                    offset: 0,
+                    bytes: u8(bytes),
+                    size: u8(bytes),
+                    start: range._0,
+                    end: range._1,
+                }
         ),
         uninhabited: false,
     }
@@ -86,7 +108,7 @@ fn scalar(val: u8, bytes: u8, valid: (u64, u64)?) -> Mem:
 struct Shapes:
     ptr: u8
     word: u32
-    bytes: u8
+    bytes: u32
 
 impl Shapes:
     fn at(&self, offset: u32) -> Leaf:
@@ -236,29 +258,22 @@ impl Shapes:
             ("text", text.clone()),
             ("empty", .Record([.Void, .Record([])])),
             ("record", .Record([.Int(8, true), pair, .Void, .F64])),
-            ("maybe", .Enum(box(LEnum { layout: box(maybe), variants: [[], [text.clone()]] }))),
+            ("maybe", an_enum(maybe, [[], [text.clone()]])),
             (
                 "shape",
-                .Enum(
-                    box(
-                        LEnum {
-                            layout: box(shape),
-                            variants: [
-                                [],
-                                [.Int(32, true)],
-                                [text.clone()],
-                                [.F32, .Int(8, false)],
-                                [.F64],
-                                [.Int(64, true), .Int(32, false)],
-                            ],
-                        },
-                    ),
+                an_enum(
+                    shape,
+                    [
+                        [],
+                        [.Int(32, true)],
+                        [text.clone()],
+                        [.F32, .Int(8, false)],
+                        [.F64],
+                        [.Int(64, true), .Int(32, false)],
+                    ],
                 ),
             ),
-            (
-                "flags",
-                .Enum(box(LEnum { layout: box(flags), variants: [[], [.Int(1, false)], [], []] })),
-            ),
+            ("flags", an_enum(flags, [[], [.Int(1, false)], [], []])),
             ("object", .Object(box(object))),
             ("bytes", self.sequence(1, [leaf(0, I32, 1)], .None)),
             ("ints", self.sequence(4, [leaf(0, I32, 4)], .Some(.Int(32, true)))),
@@ -271,10 +286,10 @@ impl Shapes:
 fn roots(p: &Program) -> List[(string, Helper)]:
     ptr := if p.memory64: I64 else: I32
     word := p.word()
-    s := Shapes { ptr, word, bytes: u8(word) }
+    s := Shapes { ptr, word, bytes: word }
     text := s.text()
     counted := Counted.Address(0, false)
-    root := with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None))
+    root := with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None, 0))
     let mut out: List[(string, Helper)] = [
         ("release_ref", .ReleaseRef),
         ("retain_any", .RetainAny),
@@ -301,7 +316,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("collect_poll", .CollectPoll(box(root))),
         (
             "poll_room",
-            with_parts(.EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None)),
+            with_parts(.EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None, 0)),
         ),
         ("fit", .Fit),
         ("leb_put", .LebPut),
@@ -309,7 +324,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
     ]
     if p.wakers:
         out.push(("join", with_parts(.All(0, text.clone()))))
-        out.push(("race", with_parts(.Race(0, [ptr, ptr], counted.clone()))))
+        out.push(("race", with_parts(.Race(0, [ptr, ptr], counted.clone(), 0))))
     # A `usize` crosses as 32 bits, which only a Wasm64 one is wrapped to.
     let size: HostArg = if p.memory64: .Usize else: .Scalar(I32)
     let size_result: CallRes = if p.memory64: .Usize else: .Scalar(I32)
@@ -354,7 +369,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         out.push(
             (
                 "${name}_slot",
-                with_parts(.Drive(false, box(cold), [ptr, ptr, ptr, I32], [ptr, ptr])),
+                with_parts(.Drive(false, box(cold), [ptr, ptr, ptr, I32], [ptr, ptr], 0)),
             ),
         )
     # `ping(usize, (i32, text)) -> tags`.

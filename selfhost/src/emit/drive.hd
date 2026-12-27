@@ -8,6 +8,7 @@ use pkg.emit.code.{HEAP, I32}
 use pkg.emit.count.ALL
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
+use pkg.emit.indirect
 use pkg.emit.layout.{CYCLE_VALUE, HEADER, Leaf}
 use pkg.emit.loan
 use pkg.emit.op
@@ -71,8 +72,10 @@ pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result
     buffer := host_buffer(em, &args)?
     let mut results = [em.code.ptr()]
     results.extend(vs)
-    dyn_value.through(em, i, to, &args, results, .Some(buffer), slot)?
+    t := inner(em, em.ty_of(i))?
+    dyn_value.through(em, i, to, &args, results, t, .Some(buffer), slot)?
     em.set_all(&values)
+    indirect.kept(em, &values, t)?
     em.susp.driven[on] = Driven { values, buffer: .Some(buffer), complete: false }
     em.store(i)
 
@@ -115,6 +118,7 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
         em.code.addr(0)
     em.code.set(frame)
     em.set_all(&values)
+    indirect.kept(em, &values, inner(em, em.ty_of(i))?)?
     provider.release(em, i, made)?
     em.susp.driven[on] = Driven { values, buffer: .None, complete }
     em.code.get(frame)
@@ -143,7 +147,8 @@ fn host_buffer(em: &mut Em, args: &List[u32]) -> Result[u32, string]:
 ## `block_on(s)`, call `i`: polls until the suspension completes or its
 ## cleanup ends, waiting in the host in between.
 pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
-    classes := em.classes_of(inner(em, em.ty_of(s))?)?
+    t := inner(em, em.ty_of(s))?
+    classes := em.classes_of(t)?
     driven := em.susp.driven.remove(&i)
     let buffer: u32? = .None
     let first: List[u32]? = .None
@@ -173,6 +178,7 @@ pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     em.code.block(op.LOOP)
     if !fused:
         susp.poll(em, frame, &values, classes, ready)
+        indirect.kept(em, &values, t)?
     em.code.get(ready)
     em.code.op1(op.BR_IF, 1)
     em.code.helper(Helper.CanCancel)
@@ -208,6 +214,7 @@ pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     em.code.set(waited)
     if fused:
         susp.poll(em, frame, &values, classes, ready)
+        indirect.kept(em, &values, t)?
     em.code.op1(op.BR, 0)
     em.code.op(op.END)
     em.code.op(op.END)
@@ -348,7 +355,8 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         results := em.classes_of(t)?
         way := counted(em, t)?
         tasks(em, args)?
-        em.code.helper(with_parts(.Race(0, (*results).clone(), way)))
+        room := indirect.result_room(em, t)?
+        em.code.helper(with_parts(.Race(0, (*results).clone(), way, room)))
     else if key == "task_all_frame":
         elem := element(em, inner(em, inner(em, em.ty_of(args[1]))?)?)?
         tasks(em, args)?
@@ -364,18 +372,17 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
 ## The host leaf that waits for the word at an address to change.
 fn thread_watch(em: &Em) -> Helper:
     ptr := em.code.ptr()
-    let wide: u8 = if em.link.cx.wasm64: 8 else: 4
-    let seen = u32(wide)
+    let wide: u32 = if em.link.cx.wasm64: 8 else: 4
     with_parts(
         .HostCold(
             "hd:rt",
             "thread_watch",
             [.Scalar(ptr), .Scalar(I32)],
             Elem {
-                size: seen + 4,
+                size: wide + 4,
                 leaves: [
                     Leaf { offset: 0, val: ptr, bytes: wide, signed: false },
-                    Leaf { offset: seen, val: I32, bytes: 4, signed: false },
+                    Leaf { offset: wide, val: I32, bytes: 4, signed: false },
                 ],
                 counted: .None,
                 parts: [],

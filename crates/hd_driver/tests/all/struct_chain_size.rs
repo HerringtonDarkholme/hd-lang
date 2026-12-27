@@ -417,6 +417,76 @@ fn doubling_program(depth: usize) -> String {
     text
 }
 
+/// #3394's shape: a list of a byte doubled `depth` times, whose elements are
+/// pushed, read, replaced, copied, taken out and dropped, so every operation
+/// on a whole value of 2^depth bytes is emitted.
+fn doubled_byte_program(depth: usize) -> String {
+    let mut text = String::from("type B0 = u8\n\nfn make0() -> B0: 7\n");
+    for i in 1..=depth {
+        let p = i - 1;
+        let _ = write!(
+            text,
+            "\ntype B{i} = (B{p}, B{p})\n\nfn make{i}() -> B{i}: (make{p}(), make{p}())\n"
+        );
+    }
+    let _ = write!(
+        text,
+        "\npub fn main() -> void $ Console:\n    \
+         let mut xs: List[B{depth}] = [make{depth}()]\n    \
+         xs.push(xs[0])\n    xs[0] = xs[1]\n    \
+         let last = xs.pop()\n    let held = box(xs[0])\n    \
+         let again = fn() -> B{depth}: *held\n    xs.push(again())\n    \
+         println(\"${{xs.len()}} ${{last.is_some()}}\")\n"
+    );
+    text
+}
+
+/// The bytes of the largest function body in `wasm`.
+fn largest_function(wasm: &[u8]) -> usize {
+    (wasmparser::Parser::new(0).parse_all(wasm))
+        .filter_map(|payload| match payload {
+            Ok(wasmparser::Payload::CodeSectionEntry(body)) => Some(body.as_bytes().len()),
+            _ => None,
+        })
+        .max()
+        .expect("a function")
+}
+
+/// A value of 2^20 bytes is one block to the code that moves it, so no
+/// function grows with the bytes (#3394): the largest is as long at depth 20
+/// as at depth 10, but for wider numbers, and the module grows by a type's
+/// own functions per level. Before, a function loaded and stored each byte:
+/// depth 14 took 510 MB to build and depth 20 was refused.
+#[test]
+fn a_doubled_byte_costs_each_function_the_same_at_any_depth() {
+    let worker = std::thread::Builder::new()
+        .stack_size(hd_sched::pool::WORKER_STACK)
+        .spawn(|| {
+            for release in [false, true] {
+                let measure = |depth: usize| {
+                    let wasm = build_wasm_profile(&doubled_byte_program(depth), release);
+                    let sizes = (largest_function(&wasm), wasm.len());
+                    eprintln!("doubled byte, release {release}, depth {depth}: {sizes:?}");
+                    sizes
+                };
+                let (small, large) = (measure(10), measure(20));
+                assert!(
+                    large.0 <= small.0 + 10 * 32,
+                    "release {release}: largest function {} -> {}",
+                    small.0,
+                    large.0
+                );
+                assert!(
+                    large.1 <= small.1 + 10 * 1024,
+                    "release {release}: module {} -> {}",
+                    small.1,
+                    large.1
+                );
+            }
+        });
+    assert!(worker.is_ok_and(|w| w.join().is_ok()));
+}
+
 /// The Wasm instructions of every function body in `wasm`.
 fn instructions(wasm: &[u8]) -> usize {
     let mut n = 0;

@@ -34,10 +34,11 @@ let RELEASE: u8 = 1
 let PURE: u8 = 2
 let BARRIER: u8 = 3
 
-# A count of an address pairs; a shim's count of a value does not.
+# A count of an address pairs; a shim's count of a value, or of one in its
+# place, does not.
 fn kind(i: &Ins) -> u8:
     match i:
-        .CallCount(c, _) if c.of != .Value =>
+        .CallCount(c, _) if c.of != .Value && c.of != .Place =>
             if c.retain: RETAIN else: RELEASE
         _ =>
             if facts(i).keeps_counts(): PURE else: BARRIER

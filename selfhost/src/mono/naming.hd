@@ -14,6 +14,11 @@ use pkg.types.vectors.{lane_count_message, lanes_allowed}
 ## leaves (`instantiation-too-deep`, `docs/compiler/back-half.md` §13.4).
 pub let SHOWN_TYPE_MAX: usize = 120
 
+## The longest type a development tool names in full, in bytes: long enough
+## to tell a program's instances apart, and still constant for a type that
+## doubles at each of its levels.
+pub let TOOL_TYPE_MAX: usize = 1024
+
 let NO_LIMIT: usize = 0xFFFFFFFF
 
 ## The name of `t`'s runtime identity (trait.typeid.name.*), which a
@@ -32,8 +37,15 @@ pub fn printed_type_name(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> strin
 
 ## `t` as [`type_name`] spells it, cut at [`SHOWN_TYPE_MAX`] bytes.
 pub fn shown_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
-    text := spell(pool, env, false, t, SHOWN_TYPE_MAX)
-    if text.len() <= SHOWN_TYPE_MAX:
+    cut(spell(pool, env, false, t, SHOWN_TYPE_MAX), SHOWN_TYPE_MAX)
+
+## `t` as [`printed_type_name`] spells it, cut at [`TOOL_TYPE_MAX`] bytes:
+## what a panic of the program or a development tool calls the type.
+pub fn shown_printed_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
+    cut(spell(pool, env, true, t, TOOL_TYPE_MAX), TOOL_TYPE_MAX)
+
+fn cut(text: string, limit: usize) -> string:
+    if text.len() <= limit:
         return text
     # Whole characters up to the limit.
     let mut kept: List[string] = []
@@ -41,7 +53,7 @@ pub fn shown_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
     for c in text.chars():
         text := "$c"
         n += text.len()
-        if n > SHOWN_TYPE_MAX:
+        if n > limit:
             break
         kept.push(text)
     "${kept.join("")}..."
@@ -300,6 +312,7 @@ tests:
         name := shown_type(pool, env, t)
         assert(name.ends_with("..."))
         assert_equal(name.len(), SHOWN_TYPE_MAX + 3)
+        assert_equal(shown_printed_type(pool, env, t).len(), TOOL_TYPE_MAX + 3)
 
     # A function type whose row has the traits `defs`, interned in that order,
     # and a function type of the same row as the result.

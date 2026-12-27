@@ -142,12 +142,11 @@ mod seen {
     pub(super) const RET: usize = 2;
     pub(super) const POISONED: usize = 3;
     pub(super) const PARAMS: usize = 4;
-    pub(super) const TAKEN: usize = 6;
-    pub(super) const UNMADE: usize = 7;
-    pub(super) const CLOSURES: usize = 10;
+    pub(super) const UNMADE: usize = 6;
+    pub(super) const CLOSURES: usize = 9;
     /// The hash of which instructions share a syntax node, two words that only
     /// the hash of the body reads.
-    pub(super) const HEAD: usize = 13;
+    pub(super) const HEAD: usize = 12;
 }
 
 /// The phase of a body that the ownership passes finished (`ELABORATED` in
@@ -505,14 +504,6 @@ impl Body {
         let (at, n) = self.part(seen::PARAMS);
         let row = move |k| Some((self.seen(k), self.ty(self.seen(k + 1))?));
         (0..n).map_while(move |k| row(at + 2 * k))
-    }
-
-    /// What it does with the parameters that it may take by address, as
-    /// `pkg.emit.taken` writes it.
-    #[must_use]
-    pub fn taken(&self) -> Vec<u32> {
-        let (at, n) = self.part(seen::TAKEN);
-        (at..at + n).map(|k| self.seen(k)).collect()
     }
 
     /// The sub-bodies of its generic local functions that no code of it

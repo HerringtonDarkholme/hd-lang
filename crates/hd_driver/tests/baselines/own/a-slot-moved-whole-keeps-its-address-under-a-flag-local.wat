@@ -153,7 +153,7 @@
     i32.add
     global.set $stack
   )
-  (func $counted (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $counted (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32)
     ;; 58 |     let mut total = 0
     global.get $stack
     global.get $stack_limit
@@ -449,13 +449,13 @@
                 i32.load $heap offset=8
                 local.set $t1
                 local.get $t5
-                local.get $t6
+                i32.const 0
                 i32.store $heap
                 local.get $t5
-                local.get $t7
+                i32.const 0
                 i32.store $heap offset=4
                 local.get $t5
-                local.get $t8
+                i32.const 0
                 i32.store $heap offset=8
                 local.get $n
                 local.get $self.start
@@ -515,7 +515,7 @@
     i32.add
     global.set $stack
   )
-  (func $moved_each_round (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32)
+  (func $moved_each_round (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
     ;; 39 |     let mut total = 0
     global.get $stack
     global.get $stack_limit
@@ -760,7 +760,7 @@
                 i32.load $heap
                 local.set $n
                 local.get $self.end
-                local.get $t5
+                i32.const 0
                 i32.store $heap
                 local.get $n
                 call $consume
@@ -856,7 +856,7 @@
       i32.store $heap
     end
   )
-  (func $moved_then_stored (param $n i32) (result i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32)
+  (func $moved_then_stored (param $n i32) (result i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
     ;; 48 |     let mut held = Held { id: 0 }
     global.get $stack
     global.get $stack_limit
@@ -1103,7 +1103,7 @@
                 i32.load $heap
                 local.set $self.end
                 local.get $held
-                local.get $t6
+                i32.const 0
                 i32.store $heap
                 local.get $self.end
                 call $consume
@@ -1253,7 +1253,7 @@
     i32.add
     global.set $stack
   )
-  (func $parameter (param $t1 i32) (param $early i32) (result i32) (local $held i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $parameter (param $t1 i32) (param $early i32) (result i32) (local $held i32) (local $t0 i32) (local $t2 i32)
     ;; 67 |     bump(&mut held)
     global.get $stack
     global.get $stack_limit
@@ -1298,7 +1298,7 @@
         i32.load $heap
         local.set $t1
         local.get $held
-        local.get $t3
+        i32.const 0
         i32.store $heap
         local.get $t1
         call $consume

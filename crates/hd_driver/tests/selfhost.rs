@@ -1102,8 +1102,6 @@ fn interface_inputs(root: &Path, files: &[String], threads: usize) -> Vec<(Strin
 /// The conformance cases a recording builds, by path under
 /// `spec/conformance/`: the `runtime` phase of `cases.tsv`. A `parse` or
 /// `type` case is only checked there.
-/// gap: #3394, a by-value type of N bytes costs O(N) compile memory, so
-/// the `type accept` case at `types.limit.value-size` cannot be linked.
 fn linked_conformance(root: &Path) -> BTreeSet<String> {
     let table =
         std::fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");

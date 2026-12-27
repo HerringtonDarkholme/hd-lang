@@ -28,13 +28,12 @@ fn entry_bytes(p: &Program) -> u32:
 pub fn entry_elem(p: &Program) -> Elem:
     ptr := if p.memory64: I64 else: I32
     word := p.word()
-    let bytes = u8(word)
     Elem {
         size: entry_bytes(p),
         leaves: [
             Leaf { offset: 0, val: I64, bytes: 8, signed: false },
-            Leaf { offset: 8, val: ptr, bytes, signed: false },
-            Leaf { offset: 8 + word, val: ptr, bytes, signed: false },
+            Leaf { offset: 8, val: ptr, bytes: word, signed: false },
+            Leaf { offset: 8 + word, val: ptr, bytes: word, signed: false },
         ],
         counted: .Address(1, false),
         parts: [],
@@ -312,9 +311,18 @@ pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
             f.load_word(p.word())
             f.load32(0)
             f.call_indirect(row.params.clone(), row.results.clone())
-    # The results stay on the stack while the context is released.
+    # The results stay on the stack while the context is released, but for one
+    # that lies in the frame the code just left.
+    let mut held: List[u32] = []
+    if row.room != 0:
+        held = [f.local(ptr)]
+        f.set(held[0])
+    bytes := f.hold(&held, row.room)
     f.get(out)
     f.run(.ReleaseRef)
+    if row.room != 0:
+        f.get(held[0])
+    f.let_go(&held, bytes)
     f.finish()
 
 ## The rows a root's `providers` take in its context and its table: each

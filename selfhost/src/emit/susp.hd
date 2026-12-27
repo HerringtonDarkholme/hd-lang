@@ -10,15 +10,17 @@
 ## Cost: the plan is one walk of the body on an explicit stack; a point
 ## writes O(its operands) code, and a block's selector O(its segments).
 use pkg.emit.code.{Code, HEAP, I32, I64}
-use pkg.emit.count.count_address
+use pkg.emit.count.{Lies, REFERENT, count_address}
 use pkg.emit.dyn_value
 use pkg.emit.emitter.{Ctl, Em, Task}
+use pkg.emit.indirect
 use pkg.emit.layout.Discr
 use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
 use pkg.emit.own.{again, because, count_locals, operation_reason, release_value}
+use pkg.emit.place.memory
 use pkg.emit.provider
 use pkg.emit.request.{READY, RELEASE, SUSPENDS, Target}
 use pkg.emit.signed.DynCall
@@ -30,6 +32,7 @@ use pkg.emit.rt.frame.{
     F_CHILD,
     F_FLAGS,
     F_POLL,
+    F_SAVED,
     F_STATE,
     UNWINDING,
     abandon_by,
@@ -78,6 +81,10 @@ pub struct Guard:
 ## value it is and its place in `held`.
 pub struct FrameRefs:
     pub local: u32
+    ## For a parameter kept by address, its type and where the frame keeps a
+    ## copy of it: `held` is the one address of that, 0 while the frame
+    ## counts nothing.
+    pub block: (u32, u32)? = .None
     pub guards: List[Guard]
     pub refs: List[(usize?, u32, usize)]
     pub held: List[u32]
@@ -121,6 +128,13 @@ pub struct Susp:
     pub park: (u32, u32)? = .None
     ## The end of the frame's slots, 0 for none.
     pub slots: u32 = 0
+    ## Whether the body keeps blocks (`indirect.hd`) in its frame, which it
+    ## then has from its start.
+    pub blocks: bool = false
+    ## Where a cold frame holds each parameter and capture kept by address,
+    ## and with no slots the end of those.
+    pub kept: Map[u32, u32] = {}
+    pub cold: u32 = 0
     ## How many cleanup suites that hold a bang call the code is in.
     pub shield: u32 = 0
     ## The values whose counts moved into each instruction, whose locals it
@@ -418,6 +432,31 @@ fn ensure(em: &mut Em, parked: bool) -> void:
 pub fn own_frame(em: &mut Em) -> void:
     ensure(em, false)
 
+## Notes that the body, which waits, keeps blocks in its frame's slots.
+pub fn keep_blocks(em: &mut Em) -> void:
+    em.susp.blocks = true
+    if em.susp.slots == 0:
+        em.susp.slots = F_SAVED
+
+## `size` bytes of the frame that a cold constructor fills.
+fn cold_room(em: &mut Em, size: u32) -> u32:
+    if em.susp.slots != 0:
+        return indirect.room(em, size)._1
+    off := if em.susp.cold == 0: F_SAVED else: em.susp.cold
+    em.susp.cold = off.saturating_add(size).saturating_add(7) & ~7
+    off
+
+## Finds where a cold frame holds each of `arrivals` kept by address: its
+## home in a body that waits, else bytes that the body reads them from.
+pub fn keep_arrivals(em: &mut Em, arrivals: &List[u32]) -> Result[void, string]:
+    for (l, home) in indirect.moved_in(em, arrivals):
+        off := if em.susp.slots != 0:
+            home._1
+        else:
+            cold_room(em, memory(em, em.b.local_ty[usize(l)])?.size)
+        em.susp.kept[l] = off
+    .Ok(())
+
 ## Gives back the frame this run made for its slots, which nothing else
 ## counted and whose glue would release nothing.
 fn free_own(em: &mut Em) -> void:
@@ -492,16 +531,27 @@ pub fn open_resumed(em: &mut Em) -> void:
     em.code.put(mem(op.I32_LOAD, u64(F_STATE), 2, HEAP))
     em.code.set(em.susp.pc)
     em.code.op(op.ELSE)
+    if em.susp.blocks:
+        own_frame(em)
 
 ## Makes a local for each object that a local reference in parameters
 ## `plocals` names, which the frame counts (`FrameRefs::new`). Each variant
 ## test is one row, after the test around it, whatever the references under
 ## it.
-pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> void:
+pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> Result[void, string]:
     for l in plocals:
         if !own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, *l):
             continue
         let mut r = FrameRefs { local: *l, guards: [], refs: [], held: [], conditional: [] }
+        t := em.b.local_ty[usize(*l)]
+        if em.link.cx.is_block(t):
+            if em.counts.of(&mut em.link.cx, t, REFERENT) != .None:
+                off := cold_room(em, memory(em, t)?.size)
+                r.block = .Some((t, off))
+                r.held.push(em.code.local(em.code.ptr()))
+                r.conditional.push(true)
+                em.susp.refs.push(r)
+            continue
         let mut guard_at: Map[Guard, usize] = {}
         let mut slot_at: Map[u32, usize] = {}
         for leaf in &em.link.cx.ref_leaves(em.b.local_ty[usize(*l)]):
@@ -529,6 +579,7 @@ pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> void:
             r.refs.push((parent, leaf.value, slot))
         if !r.refs.is_empty():
             em.susp.refs.push(r)
+    .Ok(())
 
 ## Opens the body's parking exit, when it has a point.
 pub fn open_park(em: &mut Em) -> void:
@@ -874,6 +925,8 @@ fn results_of(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
 ## Stores the await's result in locals `tmp` as `i`'s. It arrives with its
 ## count, which a `&dyn` owns.
 fn store_awaited(em: &mut Em, i: u32, tmp: &List[u32]) -> Result[void, string]:
+    if em.link.cx.is_block(em.ty_of(i)):
+        return indirect.landed(em, i)
     for l in tmp:
         em.code.get(*l)
     if em.link.cx.local_ref(em.ty_of(i), true):
@@ -908,12 +961,13 @@ fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
     now := em.code.local(em.code.ptr())
     shields := em.susp.shield > 0
     if shields:
-        shield_enter(em, k, child, &tmp, now)
+        shield_enter(em, i, k, child, &tmp, now)?
     em.code.get(child)
     made := cold_args(em, i, at, .Some(child))?
     em.code.call(.Part(em.link.callees[usize(at)].key, .Body))
     em.code.set(now)
     em.set_all(&tmp)
+    indirect.arrived(em, i, &tmp)?
     # The callee owns the arguments even if it waits, so they end before a
     # way out that saves or unwinds this frame.
     settle(em, i)
@@ -936,6 +990,7 @@ fn await_ready(em: &mut Em, i: u32, at: u32) -> Result[void, string]:
     made := cold_args(em, i, at, .None)?
     em.code.call(.Part(em.link.callees[usize(at)].key, .Body))
     em.set_all(&tmp)
+    indirect.arrived(em, i, &tmp)?
     settle(em, i)
     provider.release(em, i, made)?
     store_awaited(em, i, &tmp)
@@ -945,7 +1000,7 @@ fn await_ready(em: &mut Em, i: u32, at: u32) -> Result[void, string]:
 fn drive(em: &mut Em, i: u32, to: &DynCall, slot: u32, vs: &List[u8]) -> Result[void, string]:
     let mut results = [em.code.ptr()]
     results.extend(vs.clone())
-    dyn_value.through(em, i, to, &em.b.call_args(usize(i)), results, .None, slot)
+    dyn_value.through(em, i, to, &em.b.call_args(usize(i)), results, em.ty_of(i), .None, slot)
 
 ## `x.m!(args)` where every method completes at once: the drive slot's
 ## frame is 0.
@@ -957,6 +1012,7 @@ fn await_ready_slot(em: &mut Em, i: u32) -> Result[void, string]:
     let (tmp, vs) = results_of(em, i)?
     drive(em, i, to, slot, &vs)?
     em.set_all(&tmp)
+    indirect.arrived(em, i, &tmp)?
     em.code.op(op.DROP)
     settle(em, i)
     store_awaited(em, i, &tmp)
@@ -993,7 +1049,7 @@ fn await_stored(em: &mut Em, i: u32, k: u32, a: u32, to: (*DynCall)?) -> Result[
     match to:
         .Some(d) =>
             args := em.b.call_args(usize(i))
-            dyn_value.through(em, i, d, &args, [em.code.ptr()], .None, d.slot)?
+            dyn_value.through(em, i, d, &args, [em.code.ptr()], NONE, .None, d.slot)?
         .None => em.comp(a, 0)?
     em.code.set(s)
     settle(em, i)
@@ -1005,6 +1061,7 @@ fn await_stored(em: &mut Em, i: u32, k: u32, a: u32, to: (*DynCall)?) -> Result[
     if em.susp.shield > 0:
         return .Err("a shielded suspension value")
     poll(em, s, &tmp, &vs, ready)
+    indirect.arrived(em, i, &tmp)?
     em.code.get(ready)
     em.code.op(op.I32_EQZ)
     em.open_if()
@@ -1044,7 +1101,7 @@ fn await_driven(em: &mut Em, i: u32, k: u32, to: *DynCall, slot: u32) -> Result[
         em.code.block(op.IF)
         load_child(em, s)
         em.code.op(op.END)
-        shield_enter(em, k, s, &tmp, gone)
+        shield_enter(em, i, k, s, &tmp, gone)?
         em.code.get(held)
     em.open_if()
     if !shields:
@@ -1052,9 +1109,11 @@ fn await_driven(em: &mut Em, i: u32, k: u32, to: *DynCall, slot: u32) -> Result[
         em.code.i32(1)
         em.code.set(held)
     poll(em, s, &tmp, &vs, ready)
+    indirect.arrived(em, i, &tmp)?
     em.code.op(op.ELSE)
     drive(em, i, to, slot, &vs)?
     em.set_all(&tmp)
+    indirect.arrived(em, i, &tmp)?
     em.code.set(s)
     settle(em, i)
     if !shields:
@@ -1162,6 +1221,7 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
         em.code.set(s)
         vs := em.classes_of(t)?
         poll(em, s, &ls, vs, ready)
+        indirect.kept(em, &ls, t)?
         em.code.get(parent)
         em.code.global_set(.Waker)
         em.code.get(parent_bit)
@@ -1200,6 +1260,8 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
     em.code.i32(0)
     em.code.set(done)
     fresh_again(em)
+    if em.link.cx.is_block(em.ty_of(i)):
+        return indirect.gather(em, i, &[for p in &parts => p._1.clone()])
     for (_, ls, _) in &parts:
         for l in ls:
             em.code.get(*l)
@@ -1210,7 +1272,14 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
 ## Opens a shielded point's block: resumed under `abandon()`, it kills its
 ## waiting child with no step and leaves with `out` and the results zero, so
 ## the suite goes on.
-fn shield_enter(em: &mut Em, k: u32, child: u32, tmp: &List[u32], out: u32) -> void:
+fn shield_enter(
+    em: &mut Em,
+    i: u32,
+    k: u32,
+    child: u32,
+    tmp: &List[u32],
+    out: u32,
+) -> Result[void, string]:
     wait := em.code.local(I32)
     em.begin(op.BLOCK, .Plain)
     at_state(em, k)
@@ -1223,8 +1292,10 @@ fn shield_enter(em: &mut Em, k: u32, child: u32, tmp: &List[u32], out: u32) -> v
     em.code.zero(out)
     for l in tmp:
         em.code.zero(*l)
+    indirect.no_result(em, i)?
     em.code.op1(op.BR, 1)
     em.code.op(op.END)
+    .Ok(())
 
 ## Closes a shielded point's block after the step left its waiting child, or
 ## 0, in `out`. One that waits under `abandon()`, or was cancelled elsewhere,
@@ -1338,16 +1409,16 @@ pub fn release_all(em: &mut Em) -> Result[void, string]:
     # It runs at no instruction's place but the body's.
     place := em.here()
     em.code.f.origin_at = em.code.f.origin_root
-    let mut held: List[(u32, bool, Reason)] = []
+    let mut held: List[(u32, bool, u32?, Reason)] = []
     for r in &em.susp.refs:
         why := own.stated_reason(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, r.local)
         let .Some(why) = why else:
             return .Err("a parameter's object that states no release")
         for k in 0..r.held.len():
-            held.push((r.held[k], r.conditional[k], why.clone()))
-    for (l, conditional, why) in held:
+            held.push((r.held[k], r.conditional[k], r.block.map(fn(b): b._0), why.clone()))
+    for (l, conditional, of, why) in held:
         was := because(em, why)
-        release_referent(em, l, conditional)
+        release_referent(em, l, conditional, of)?
         again(em, was)
     let mut nodes = [for (i, all) in &em.susp.alls => (all.node, *i)]
     nodes.sort()
@@ -1356,8 +1427,17 @@ pub fn release_all(em: &mut Em) -> Result[void, string]:
     em.back_to(place)
     .Ok(())
 
-## One count less on a parameter's object in local `held`.
-pub fn release_referent(em: &mut Em, held: u32, conditional: bool) -> void:
+## One count less on a parameter's object in local `held`, or on each that the
+## parameter of type `of` at the address there names.
+pub fn release_referent(
+    em: &mut Em,
+    held: u32,
+    conditional: bool,
+    of: u32?,
+) -> Result[void, string]:
+    match of:
+        .Some(t) => return own.count_portion(em, &Lies.Locals([held]), t, REFERENT, false)
+        .None => pass
     if conditional:
         em.code.get(held)
         em.code.addr_nonzero()
@@ -1366,6 +1446,7 @@ pub fn release_referent(em: &mut Em, held: u32, conditional: bool) -> void:
     release_ref(em)
     if conditional:
         em.code.op(op.END)
+    .Ok(())
 
 tests:
     use std.testing.assert_equal

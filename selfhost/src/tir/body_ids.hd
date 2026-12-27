@@ -129,13 +129,12 @@ SEEN_RET := 2
 SEEN_POISONED := 3
 SEEN_PARAMS := 4
 SEEN_FALLBACK := 5
-SEEN_TAKEN := 6
-SEEN_UNMADE := 7
-SEEN_SCALARS := 8
-SEEN_CONSTANTS := 9
-SEEN_CLOSURES := 10
-SEEN_NODES := 11
-SEEN_HEAD := 13
+SEEN_UNMADE := 6
+SEEN_SCALARS := 7
+SEEN_CONSTANTS := 8
+SEEN_CLOSURES := 9
+SEEN_NODES := 10
+SEEN_HEAD := 12
 
 ## What the driver reads of `b` without its columns, as words
 ## (`hd_tir::body::seen`): how many instructions it has and how many of its
@@ -144,7 +143,6 @@ SEEN_HEAD := 13
 ## - its parameters, each a local and a type;
 ## - its operations whose `usize` type is a literal's default, each with the
 ##   name of the local it reads;
-## - what it does with the parameters that it may take by address;
 ## - the generic local functions that nothing in it takes at type arguments;
 ## - the bindings that an `Init` body gives a constant: each a definition, a
 ##   type and two words, then each of several words with their count before them.
@@ -169,8 +167,6 @@ pub fn outline(b: &Body, values: usize, ids: &mut BodyIds) -> List[u32]:
     for (i, read) in &b.fallback:
         out.push(i)
         out.push(if read == 0: NONE else: ids.sym(b.local_name[usize(read) - 1]))
-    part(&mut out, SEEN_TAKEN, b.taken.len())
-    out.extend(b.taken.clone())
     let mut unmade = [for s in 1..b.sub_root.len() if sub_is_generic(b, s) => word(s)]
     if !unmade.is_empty():
         let taken: Set[u32] = [for i in 0..b.len() if b.tags[i] == CLOSURE && b.is_instantiation(

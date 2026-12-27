@@ -422,13 +422,13 @@ impl Job:
 # The count shims that the link's units and tables ask for: of one shape, the
 # first type's.
 struct Queue:
-    seen: Set[(Hash128, u8, bool)] = Set::new()
+    seen: Set[(Hash128, u8)] = Set::new()
     waits: List[ShimRequest] = []
 
 impl Queue:
     fn extend(&mut self, asked: &List[ShimRequest]) -> void:
         for ask in asked:
-            if self.seen.insert((ask.at, ask.kind, ask.by_value)):
+            if self.seen.insert((ask.at, ask.kind)):
                 self.waits.push(ask.clone())
 
 # The symbol of the count shim `ask`.

@@ -175,7 +175,7 @@ impl Coded for Leaf:
     fn get(i: &mut In) -> Leaf?:
         let offset: u32 = read(i)?
         let val: u8 = read(i)?
-        let bytes: u8 = read(i)?
+        let bytes: u32 = read(i)?
         let signed: bool = read(i)?
         .Some(Leaf { offset, val, bytes, signed })
 

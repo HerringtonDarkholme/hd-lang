@@ -210,11 +210,11 @@ pub fn all(p: &Program, part: u8, elem: &Elem) -> Unit:
         all_init(p)
 
 ## The race's helper `part`.
-pub fn race(p: &Program, part: u8, results: &List[u8], counted: &Counted) -> Unit:
+pub fn race(p: &Program, part: u8, results: &List[u8], counted: &Counted, room: u32) -> Unit:
     if part == 0:
-        race_cold(p, results, counted)
+        race_cold(p, results, counted, room)
     else if part == POLL:
-        race_poll(p, results)
+        race_poll(p, results, room)
     else:
         race_cancel(p)
 
@@ -754,30 +754,37 @@ fn all_drop(p: &Program, elem: &Elem) -> Unit:
     f.finish()
 
 ## A race frame: the tasks' address, their number, then the winner's results
-## while the losers settle. Its leaves, and its bytes.
-fn race_area(p: &Program, results: &List[u8]) -> (List[Leaf], u32):
+## while the losers settle. Its leaves, one of `room` bytes for a result kept
+## by address, and its bytes.
+fn race_area(p: &Program, results: &List[u8], room: u32) -> (List[Leaf], u32):
     let mut at = F_SAVED + p.word() + 4
     let mut leaves: List[Leaf] = []
     for v in results:
-        let bytes: u8 = if *v == I32 || *v == F32: 4 else: 8
-        size := u32(bytes)
-        at = (at + size - 1) / size * size
+        let bytes: u32 = if *v == I32 || *v == F32: 4 else: 8
+        at = (at + bytes - 1) / bytes * bytes
+        if room != 0:
+            at = (at + 7) / 8 * 8
+            leaves.push(Leaf { offset: at, val: *v, bytes: room, signed: false })
+            at += room
+            continue
         leaves.push(Leaf { offset: at, val: *v, bytes, signed: false })
-        at += size
+        at += bytes
     (leaves, (at + 7) / 8 * 8)
 
 fn race_len(f: &mut Asm, p: &Program) -> void:
     field(f, F_SAVED + p.word())
 
 ## `rt:race_cold(tasks, length) -> frame`.
-fn race_cold(p: &Program, results: &List[u8], counted: &Counted) -> Unit:
+fn race_cold(p: &Program, results: &List[u8], counted: &Counted, room: u32) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let (_, size) = race_area(p, results)
+    let (_, size) = race_area(p, results, room)
     let mut f = p.func("rt:race_cold", [ptr, ptr], [ptr])
-    glue := Sym.Helper(with_parts(.RaceDrop(results.clone(), counted.clone())))
+    glue := Sym.Helper(with_parts(.RaceDrop(results.clone(), counted.clone(), room)))
     at := new_zeroed(&mut f, p, Zeroed { size, glue: .Some(glue), cyclic: true, kind: CELL_KIND })
-    set_slot(&mut f, at, F_POLL, .Helper(with_parts(.Race(POLL, results.clone(), counted.clone()))))
-    set_cancel(&mut f, p, at, .Helper(with_parts(.Race(CANCEL, results.clone(), counted.clone()))))
+    poll := with_parts(.Race(POLL, results.clone(), counted.clone(), room))
+    cancel := with_parts(.Race(CANCEL, results.clone(), counted.clone(), room))
+    set_slot(&mut f, at, F_POLL, .Helper(poll))
+    set_cancel(&mut f, p, at, .Helper(cancel))
     f.get(at)
     f.get(0)
     f.store_word(F_SAVED)
@@ -826,9 +833,9 @@ fn cancel_tasks(f: &mut Asm, p: &Program, skip: u32?, wait: u32) -> void:
 ## The first that is ready wins, and the others are cancelled before the
 ## race is; the winner's results wait in the frame while a loser unwinds. A
 ## task that another task cancelled cancels the race.
-fn race_poll(p: &Program, results: &List[u8]) -> Unit:
+fn race_poll(p: &Program, results: &List[u8], room: u32) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let (area, _) = race_area(p, results)
+    let (area, _) = race_area(p, results, room)
     let mut f = p.func("rt:race_poll", [ptr], answer(results))
     i := f.local(I32)
     n := f.local(I32)
@@ -895,9 +902,9 @@ fn race_cancel(p: &Program) -> Unit:
 
 ## `rt:race_drop(frame)`: its glue, one count less on a winner's results
 ## that no poll handed out.
-pub fn race_drop(p: &Program, results: &List[u8], counted: &Counted) -> Unit:
+pub fn race_drop(p: &Program, results: &List[u8], counted: &Counted, room: u32) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let (area, _) = race_area(p, results)
+    let (area, _) = race_area(p, results, room)
     let mut f = p.func("rt:race_drop", [ptr], [])
     if counts(counted):
         field(&mut f, F_STATE)
