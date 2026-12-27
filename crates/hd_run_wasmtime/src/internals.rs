@@ -164,11 +164,6 @@ pub mod host {
     }
 }
 pub mod http {
-    pub use crate::http::Headers;
-    pub mod client {
-        pub use crate::http::client::*;
-        pub use crate::http::request::encode;
-    }
     pub mod connector {
         pub use crate::http::connector::*;
     }
@@ -384,10 +379,6 @@ pub mod native {
     }
 }
 pub mod net {
-    pub use crate::net::*;
-    pub mod client {
-        pub use crate::net::client::*;
-    }
     pub mod ops {
         pub use crate::abi::NetError;
         pub use crate::net::ops::*;

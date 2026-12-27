@@ -1,6 +1,6 @@
 mod tests {
     use crate::http::test_support::{
-        bounded_accept, non_listening_socket, read_request, write_response_with_budget,
+        bounded_accept, non_listening_socket, read_request, write_response,
     };
     use hd_run_wasmtime::internals::http::connector::{
         HttpResolver, HttpTcpConnector, connect_candidates, resolve_lookup,
@@ -146,10 +146,9 @@ mod tests {
             // below intentionally use a blocking socket with a timeout.
             stream.set_nonblocking(false).unwrap();
             let request = read_request(&mut stream); // Also bounds reads to two seconds.
-            write_response_with_budget(
+            write_response(
                 &mut stream,
                 b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
-                Duration::from_secs(1),
             )
             .unwrap();
             request

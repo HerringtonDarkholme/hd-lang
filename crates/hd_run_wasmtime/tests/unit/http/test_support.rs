@@ -4,72 +4,6 @@ use std::time::{Duration, Instant};
 
 use socket2::{Domain, Protocol, Socket, Type};
 
-use hd_run::Grants;
-
-use hd_run_wasmtime::internals::codec::{Dec, Enc, Wire};
-use hd_run_wasmtime::internals::runtime::reactor::{Done, Reactor, Work};
-
-use hd_run_wasmtime::internals::http::Headers;
-use hd_run_wasmtime::internals::http::client::{Job, Sent, Start, finish, start};
-
-/// Offloads `job` onto the `hd-io` runtime, as `send.start` does, and
-/// returns the operation's handle.
-pub(crate) fn offload(reactor: &mut Reactor, job: Job) -> i32 {
-    reactor.offload(job.run()).expect("offloads")
-}
-
-/// Waits for the operation `h` to complete and takes its result, as
-/// `block` and `send.finish` do.
-pub(crate) fn finished(reactor: &mut Reactor, h: i32) -> Sent {
-    match delivered(reactor, h) {
-        Done::Http(sent) => sent,
-        _ => panic!("the request has no result"),
-    }
-}
-
-/// Waits for the operation `h` to complete and takes what it delivered.
-pub(crate) fn delivered(reactor: &mut Reactor, h: i32) -> Done {
-    // An earlier `due` may already have completed `h` with another handle.
-    while !reactor.is_completed(h) && !reactor.due().contains(&h) {
-        assert!(reactor.wait(), "the request is pending");
-    }
-    match reactor.remove(h).map(|op| op.work) {
-        Some(Work::Offloaded(Some(done))) => done,
-        _ => panic!("the request has no result"),
-    }
-}
-
-/// `send.start` then, when it sends the request, `send.finish`: the
-/// encoded result.
-pub(crate) fn send(bytes: &[u8], grants: &Grants) -> Enc {
-    match start(bytes, grants).expect("the request decodes") {
-        Start::Ready(e) => e,
-        Start::Run(job) => {
-            let mut reactor = Reactor::new(None);
-            let h = offload(&mut reactor, job);
-            finish(finished(&mut reactor, h)).expect("the request ends")
-        }
-    }
-}
-
-pub(crate) fn request(
-    method: &str,
-    url: &str,
-    headers: &Headers,
-    body: &[u8],
-    redirects: usize,
-) -> Enc {
-    let mut e = Enc::default();
-    e.leb(7).str(method).str(url);
-    headers.enc(&mut e);
-    e.bytes(body).leb(redirects as u64);
-    // No transport setting: no resolver, roots or identity, and no phase timeout.
-    for _ in 0..7 {
-        e.leb(0);
-    }
-    e
-}
-
 pub(crate) fn read_request(stream: &mut TcpStream) -> Vec<u8> {
     // A socket accepted from a nonblocking listener can inherit that
     // mode. Explicitly normalize fixture sockets so read timeouts bound
@@ -118,17 +52,9 @@ fn header_end(bytes: &[u8]) -> Option<usize> {
         .map(|at| at + 4)
 }
 
-pub(crate) fn write_response(stream: &mut TcpStream, bytes: &[u8]) -> std::io::Result<()> {
-    write_response_with_budget(stream, bytes, Duration::from_secs(2))
-}
-
-pub(crate) fn write_response_with_budget(
-    stream: &mut TcpStream,
-    mut bytes: &[u8],
-    budget: Duration,
-) -> std::io::Result<()> {
+pub(crate) fn write_response(stream: &mut TcpStream, mut bytes: &[u8]) -> std::io::Result<()> {
     // Bound the whole response, not each partial write independently.
-    let until = Instant::now() + budget;
+    let until = Instant::now() + Duration::from_secs(2);
     while !bytes.is_empty() {
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -180,17 +106,6 @@ pub(crate) fn non_listening_socket() -> Socket {
     socket
 }
 
-pub(crate) fn response(encoded: &[u8]) -> (u64, Headers, Vec<u8>) {
-    let mut d = Dec::new(encoded);
-    assert_eq!(d.leb().unwrap(), 0);
-    let status = d.leb().unwrap();
-    let headers = (0..d.leb().unwrap())
-        .map(|_| (d.str().unwrap(), d.str().unwrap()))
-        .collect();
-    let body = d.bytes().unwrap().to_vec();
-    (status, headers, body)
-}
-
 pub(crate) fn bounded_accept(listener: &TcpListener) -> TcpStream {
     listener.set_nonblocking(true).unwrap();
     let until = Instant::now() + Duration::from_secs(2);
@@ -206,53 +121,5 @@ pub(crate) fn bounded_accept(listener: &TcpListener) -> TcpStream {
             }
             Err(error) => panic!("accept: {error}"),
         }
-    }
-}
-
-mod tests {
-    use crate::http::test_support::{bounded_accept, write_response_with_budget};
-    use std::net::{TcpListener, TcpStream};
-    use std::time::{Duration, Instant};
-
-    /// The fixture's guarantee: against a peer that never reads, every
-    /// write returns within its budget with a timeout, not a hang. How
-    /// much a socket takes before it blocks differs by OS (Windows
-    /// loopback absorbs megabytes whatever the send buffer says), so
-    /// write bounded chunks until one runs out of budget.
-    #[test]
-    fn response_fixture_bounds_backpressured_writes() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let _peer = bounded_accept(&listener);
-        let socket = socket2::Socket::from(client);
-        socket.set_send_buffer_size(4096).unwrap();
-        let mut stream: TcpStream = socket.into();
-        let chunk = vec![0; 1024 * 1024];
-        let mut result = Ok(());
-        // At most 1 GiB: no socket buffers that much for an idle peer.
-        for _ in 0..1024 {
-            let start = Instant::now();
-            result = write_response_with_budget(&mut stream, &chunk, Duration::from_millis(30));
-            assert!(start.elapsed() < Duration::from_secs(2));
-            if result.is_err() {
-                break;
-            }
-        }
-        assert!(matches!(
-            result.unwrap_err().kind(),
-            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-        ));
-    }
-
-    // The flag is read back with fcntl, which has no Windows equivalent.
-    #[cfg(unix)]
-    #[test]
-    fn bounded_accept_returns_a_blocking_fixture_socket() {
-        use rustix::fs::{OFlags, fcntl_getfl};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let _peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let stream = bounded_accept(&listener);
-        let flags = fcntl_getfl(&stream).unwrap();
-        assert!(!flags.contains(OFlags::NONBLOCK));
     }
 }

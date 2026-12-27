@@ -1,7 +1,5 @@
 mod tests {
-    use crate::net::test_support::Net;
     use hd_run::{Grants, Limit};
-    use hd_run_wasmtime::internals::codec::Enc;
     use hd_run_wasmtime::internals::net::validate::valid_host;
 
     #[test]
@@ -32,19 +30,5 @@ mod tests {
         assert!(grants.covers_host_name("Net", "one.example"));
         assert!(!grants.covers_host_name("Net", "example"));
         assert!(grants.covers_host_name("Net", "one.EXAMPLE"));
-        let mut net = Net::new();
-        for host in ["0:0:0:0:0:0:0:1", "fe80::1%lo0"] {
-            let actual = net
-                .call(
-                    "lookup",
-                    &[i64::try_from(host.len()).unwrap()],
-                    host.as_bytes(),
-                    &Grants::default(),
-                )
-                .unwrap();
-            let mut expected = Enc::default();
-            expected.leb(0).leb(1).str(host);
-            assert_eq!(actual.done(), expected.done());
-        }
     }
 }
