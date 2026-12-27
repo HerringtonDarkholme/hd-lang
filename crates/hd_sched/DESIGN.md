@@ -168,7 +168,7 @@ left behind is dropped when met, so a pick is O(log n).
    every task that can produce one has finished. Unit, coherence
    and init diagnostics can finish after the module's own bodies, so a
    per-module release would need a barrier on each such producer.
-4. **Test results do stream.** `hd test`'s `ReleaseCursor` walks cases in
+4. **Test results do stream.** `hd test`'s `Cursor` (`selfhost/src/command/test_report.hd`) walks cases in
    content order and prints a case's result once it and every earlier
    case have finished (§19.3).
 5. **Cycle diagnostics** name the cycle's first member in source or path

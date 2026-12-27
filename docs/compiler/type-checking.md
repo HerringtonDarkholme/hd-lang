@@ -1226,7 +1226,7 @@ Nested permissions convert only by declared variance, else
 ### 8.3 Local Flags
 
 Each local has a `u16` of flags in the builder's local table
-(`hd_tir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`, plus `PARAM`, `SHORT` (a `:=` binding), `NOT_YET` (a later parameter seen from a default), `VIEW`, `COPY_CAPTURE` and `UNREAD_SLOT`. With no extra pass
+(`local_flags` of a body; the bits are the `L_` names of `selfhost/src/tir/body.hd`): read, assigned, mutated and captured, and what kind of local it is. With no extra pass
 they give:
 
 - `unused-local-binding` at the end of the body;
@@ -1939,7 +1939,7 @@ once per run:
 
 - **unowned rows**: the unit owns neither the trait, the target nor any
   argument. These are std's impls for built-in targets kept in another
-  std unit (the synthetic `STD_BUILTIN_TABLE`) and impls the ownership
+  std unit and impls the ownership
   check rejected (`nonlocal-impl`, `orphan-impl`), which stay visible so
   their uses add no second error;
 - **`arg_impls`**: the unit owns the impl only through a trait
@@ -2257,7 +2257,7 @@ rule and an evidence form.
 A user library's tuple template is no different from std's. The member
 steps come from the template's body, so the template text hash of every
 tuple-template module in `closure(F)` joins the key of each module's
-`check` entry and of `HeaderCheck(F)` (`template_hashes`). That hash
+`check` entry and of `HeaderCheck(F)` (`Keys.templates`). That hash
 covers the module's API text, the template's method bodies, and the
 bodies whose signatures callers infer. An edit to a template body redoes the
 header check of each unit that reaches it, and the cached result of an
@@ -2826,7 +2826,7 @@ follow the same per-member rule.
 
 `selfhost/src/mono/vtables.hd` builds the layout from trait declarations and
 associated bindings, sharing a node per concrete type and trait
-reference. No `VtableShape` is stored in the trait record.
+reference. The trait record stores no layout.
 
 - **Supertraits by pointer, not by copying their slots.** A diamond such as
   `Error < Display & Inspectable` shares one vtable per supertrait.

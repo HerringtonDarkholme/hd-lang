@@ -44,7 +44,7 @@ stored.
 ### 7.2 `hd check FILE`
 
 The driver checks FILE's module, its doc tests and the modules they use,
-deeply (`Packages::check_roots`, `Run::check_scope`). It builds the
+deeply (`Packages::check_roots`). It builds the
 interfaces of their closures' units, including all modules of each unit.
 The overlaps of units that do not name each other are found over those
 interfaces. `selfhost/src/command/check_plan.hd` keeps the reports of the

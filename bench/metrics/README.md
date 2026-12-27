@@ -370,7 +370,7 @@ script. [`metrics_files.hd`](../../tools/src/metrics_files.hd) reads them:
   the default. `PROGRAMS` names each package a metric builds: which
   fixture becomes which file, and the capabilities its `hd.toml` grants
   ([`cli.cap.table.required`](../../spec/cli/command-line.md#r-cli.cap.table.required)).
-  `programFiles`, `writeProgram` and `buildFixture` write or build one.
+  `program_files` in `tools/src/metrics_programs.hd` gives one's files.
 - A **template**, `.hd.tmpl`, is the hd text of a generator: `{{name}}`,
   `{{name ARG...}}` for a function, the line blocks `{{#each name}}`,
   `{{#if name}}` and `{{#unless name}}`, and `{{! comment }}` lines. The

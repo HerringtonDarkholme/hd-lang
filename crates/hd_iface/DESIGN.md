@@ -301,7 +301,7 @@ Interfaces carry no template bodies or their hidden-helper closure;
 template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
-(`template_hashes`, `crates/hd_driver/src/front/checks.rs`). That hash
+(`Keys.templates`, `selfhost/src/graph/keys.hd`). That hash
 (`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
@@ -321,10 +321,10 @@ row, rechecks every module that derives one of the module's templates.
 A body edit elsewhere in the module rechecks no other module.
 
 **Two hashes, two readers.** The blob carries every impl.
-`heads_hash` hashes the whole blob; `api_hash` hashes it re-encoded
+The `heads` hash covers the whole blob; `api_hash` hashes it re-encoded
 without `private_impl_items`: impls whose trait or target head is a
 private declaration of the unit, and their members. Coherence and the
-unit's own header check read `heads_hash` too. A private type inside
+unit's own header check read `heads` too. A private type inside
 an impl argument still contributes to `api_hash`.
 
 The blob also carries each private type declaration that a kept item's
@@ -632,7 +632,7 @@ The driver's jobs:
 | `goal plans`, `goal scope`, then a module | what its templates ask, or the names that it binds |
 | `check M`, then its keys and its row | the check stage only: what the store has of module `M`, or a check of it ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)). What it asks besides is in `selfhost/src/check/job.hd` |
 | `unit`, `reach`, `order`, `apart` | a question about several modules or units (`selfhost/src/check/together.hd`) |
-| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/ide/names.hd`) |
 | `hosts` | whether the manifests' `[host]` tables and the traits marked `@host` agree (`selfhost/src/check/hosts.hd`) |
 | `plan`, `needs`, then the entry points of the root's modules | the test cases that run; the reports of the capabilities that the manifest does not grant, and what each test case needs (`selfhost/src/check/entries.hd`, `ungranted.hd`) |
 | `owners`, then the C tables that the checks made | what the packages say of their host traits: identities, the names a manifest grants each by, C tables (`selfhost/src/graph/owners.hd`). The driver keeps the bytes for the collection, the link and `hd`, and reads none |

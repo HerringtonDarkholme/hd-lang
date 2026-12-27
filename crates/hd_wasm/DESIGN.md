@@ -4,8 +4,8 @@ The compiler has one code generator, `hd_wasm`. It emits scalar
 Wasm functions over an exchange memory and a reference-counted heap.
 Node, browsers and Wasmtime execute this same representation; there is
 no backend selector. A REPL session is a base module
-(`build_session_base`) and one extension module per later input
-(`build_session_extension`) that imports the earlier modules'
+and one extension module per later input
+(`selfhost/src/link/session.hd`) that imports the earlier modules'
 initialized storage; a rebuild replays recorded host results.
 
 ## 15. Shared Module Contracts
@@ -228,7 +228,7 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
-| `selfhost/src/program/program.hd` with `selfhost/src/link/{units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
+| `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
@@ -2474,8 +2474,8 @@ store.
 ### 23.33 Instruction Origins For Development Views
 
 The backend keeps source attribution outside the instruction stream.
-`build_with_origins` returns the module bytes and an off-band function map;
-ordinary `build` keeps returning only the same bytes. Mapping adds no
+With `Packages::instruction_origins`, a link gives the module bytes and an
+off-band function map; else it gives the same bytes alone. Mapping adds no
 instruction, anchor or Wasm section. The existing call-only `hd.lines`
 anchors and panic reporting keep their behavior.
 
@@ -2763,8 +2763,8 @@ the value, not the address of a local, so the local needs no frame slot
 (§23.38) or cell, and the callee loads nothing. The language and the
 declared signatures do not change. A promoted call is release only, and
 dev builds keep the address at a call; the inliner's by-value binding
-(below) runs in every build. The optimized pipeline declares the pass `arg_promote`
-(`hd_opt::passes`), and `Input::promote_args` says whether it runs.
+(below) runs in every build. The optimized pipeline declares the step `ArgPromote`
+(`hd_opt::steps`), which a link reads as `F_ARG_PROMOTE`.
 
 - **Which referents.** `promotable_referent` (`selfhost/src/layout/facts.hd`): a thin,
   read-only reference to a value held in locals with no counted leaf and

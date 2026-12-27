@@ -25,7 +25,7 @@ B none, with the same diagnostics.
 `crates/hd_command/tests/command/tests/edit_script.hd` applies a fixed sequence of
 package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
-`same_size_edit.rs` covers an edit through `hd build`.
+`same_size_edit.hd` covers an edit through `hd build`.
 
 A test of `hd_driver` or `hd_run_wasmtime` picks its store by what it checks:
 

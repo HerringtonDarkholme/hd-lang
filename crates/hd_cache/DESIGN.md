@@ -138,7 +138,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **Dependency closures.** `closure(m)` is m's own unit (a strongly
   connected group of modules, `crates/hd_iface/DESIGN.md` §4.8) plus every
   unit reachable from it through the module graph's dependency edges, a
-  memoized fold over the unit graph (`Run::module_units`). A
+  memoized fold over the unit graph. A
   role-`test` `check_key` folds the test role's closure, which adds every
   unit that test code reaches, dev dependencies included. So each key lists
   every unit whose impls its check can see. A `tests:` block's uses,
@@ -188,7 +188,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   that was written, a private one, or a trait that no use brings, so what
   a check reported depends on names that no use spells. Such a check
   (`REPORTS` in `selfhost/src/check/kept.hd`) is stored under its
-  `strict_check_key`, which holds every name that it could read. An entry
+  strict key (`Keys.strict`, `selfhost/src/graph/keys.hd`), which holds every name that it could read. An entry
   without sections under its `check_key` leads there. A clean check needs
   no such key: a name that it does not spell cannot make it report.
   Header checks have a strict key for the same reason, and a package's
@@ -211,12 +211,12 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   builds F and rewrites the row.
 - **A read's answer.** For a module path: its unit, whether a use may
   name it, whether it is test-only code, and, when its unit's interface
-  was opened, that interface's `rest_hash`. The names that a use of F
+  was opened, that interface's `rest` hash. The names that a use of F
   spells of an opened unit are added, as `spelled`, and the ambient parts
   of the units that F uses, as `found`. For
   an interface that holds diagnostics, the answer has the opened
   interface's deep hash and names hash (the hash of its private-name and
-  loop-name sections) instead of its `rest_hash`, because a failed lookup
+  loop-name sections) instead of its `rest`, because a failed lookup
   reads those names: `private-import` and `re-export-loop` come from
   them. A unit that F's uses reach but its headers never consult, such
   as one F or a dependency imports only for bodies, is in no read. So an
@@ -268,7 +268,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   `iface_key` does not list, and F's own uses, which a body-only use
   edit changes without changing F's interface. So `hdr_key` folds the
   unit's source key and the names that its uses spell, and
-  `strict_hdr_key` the names hash of every closure unit too. What they
+  its strict key (`Keys.strict_header`) the names hash of every closure unit too. What they
   report is a second section of the unit's header row, as anchors. No
   body waits for them: a module's `ModulePrep` notes whether a use of
   the module reported an error, which is what its `Body` and
@@ -686,7 +686,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     to its set's last `UnitIface` or `HeaderCheck`. While it does, it
     waits only for `parse`, `check` and package `graph` claims. Their
     holders are past their own `UnitGraph`, or parse, so none waits for
-    a set. `unit_iface` and `header_check` themselves claim nothing.
+    a set. The two themselves claim nothing.
   - `check_module` (`check`): `check_key` needs every dependency in
     memory. Its `parse` and `lint` reads come before the `check` miss.
     The lookups, the bodies and the put are one job of the front stage.

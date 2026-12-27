@@ -571,7 +571,7 @@ interface misses almost always rechecks its modules in the same run,
 and the check needs the full parse anyway.
 
 Two cases rebuild the interface while the checks hit. A read unit
-changes only its private names, which `names_hash` covers and no check
+changes only its private names, which the `names` hash covers and no check
 key holds. Or the manifest changes the unit's use roots, say a new
 dependency no module uses yet. Both are rare edits.
 
@@ -623,7 +623,7 @@ entry-local tables (§3.20.2), the item index and records, then exports.
   `unknown-import` without exposing a private item. Anchors keep
   positions out of the interface; no record stores a file offset. Both
   are outside `api_hash` and `deep_hash`. The hash of the private-name
-  and loop-name sections (`names_hash`) is in the keys of the interfaces
+  and loop-name sections (`Digest.names`) is in the keys of the interfaces
   and header checks that read them
   ([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
 - The header diagnostics leave out what a use reports when it names
