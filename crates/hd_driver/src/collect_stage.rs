@@ -327,10 +327,6 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "c_start" => self.rows(w, |rows| {
-                self.start(rows);
-                Some(())
-            }),
             "c_hosts" => {
                 w.blob(self.run.host_owners());
                 Some(())
@@ -611,7 +607,8 @@ impl Env<'_> {
     }
 
     /// What the build says once (`pkg.mono.asked.read_start`).
-    fn start(&self, rows: &mut Rows<'_>) {
+    /// Any job may ask: one that refuses a body names a type in its message.
+    pub(super) fn start(&self, rows: &mut Rows<'_>) {
         let run = self.run;
         let names = run.prelude_names();
         rows.count(names.len());

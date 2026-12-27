@@ -228,7 +228,7 @@ pub fn asked(
     folds: *dyn FactFolds,
     scanning: (*Scanning)?,
 ) -> Asked?:
-    let (mut r, _) = build.ask("c_start", &build.tables(), &[])
+    let (mut r, _) = build.ask("start", &build.tables(), &[])
     let .Some(tables) = build.read(&mut r) else:
         build.decline("what a collection starts from")
         return .None

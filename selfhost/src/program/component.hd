@@ -26,6 +26,7 @@ use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
+use pkg.own.nested_takes
 use pkg.own.run.{Owned, run as own_body}
 use pkg.program.build.{Build, bit}
 use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_member}
@@ -306,6 +307,7 @@ impl Passing:
         let mut ran = self.ran
         *ran += 1
         let mut body = b
+        nested_takes.run(&mut body, cx)?
         owned := own_body(&mut body, cx, self.build.pool)?
         .Ok(Half { body, owned })
 

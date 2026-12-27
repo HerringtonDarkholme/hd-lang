@@ -1,0 +1,226 @@
+## Owner locals for the values that a nested block takes. A value ends in its
+## own block, so [`pkg.own.insert`] gives a taker in a block inside that one a
+## copy, which a value that no instance copies must not be: folding a `match`
+## of a known variant leaves such a value, whose arm takes the payload that
+## the block around it made. In a local it moves at its last read on each
+## path and is dropped on the others, as Rust's drop elaboration does for a
+## moved place, in a loop's or an arm's block too.
+##
+## Cost: one look at each instruction and at the operands of those that may
+## take a value. In a body with such a value, two passes over all operands
+## and one record for each place they rewrite.
+use std.testing.assert_equal
+use pkg.own.cx.OwnCx
+use pkg.own.places.rooted_at
+use pkg.own.shape.{owned_value, takes_counts}
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, READ_BORROW, READ_MOVE, is_const, word}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.tag.{BLOCK, DROP, IF, OPS_A, OP_PLACE, PRIM, READ, REF, STORE}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+# Whether the place that instruction `i` names is rooted at value `v`.
+fn names(b: &Body, i: usize, v: u32) -> bool:
+    OPS_A[usize(b.tags[i])] == OP_PLACE && view(b, b.a[i]).value() == .Some(v)
+
+# Whether use `op` of `u` takes the value: into another owner, or by a read of
+# all of it.
+fn takes(b: &Body, topo: &Topology, cx: *dyn OwnCx, u: usize, op: &Use) -> bool:
+    if names(b, u, op.value):
+        return b.tags[u] == READ && b.b[u] != READ_BORROW && view(b, b.a[u]).whole()
+    tail := op.role == .Tail && !topo.is_root[u]
+    takes_counts(b, cx, u, op, if tail: topo.owner[u] else: NONE)
+
+# The block that use `op` of `u` is in: a tail is in the block it ends.
+fn place_of(topo: &Topology, u: usize, op: &Use) -> u32:
+    if op.role == .Tail: word(u) else: topo.blk[u]
+
+# Whether the value `v` has an owner and no copy, and block `at` is not its own.
+fn apart(b: &Body, cx: *dyn OwnCx, home: &List[u32], v: u32, at: u32) -> bool:
+    x := usize(v)
+    home[x] != at && home[x] != NONE && owned_value(b, x) && cx.copies(b.ty[x]) != .Yes
+
+# Whether some value that no instance copies has a use, and no `Drop`, in
+# another block than its own.
+fn any_nested(b: &Body, cx: *dyn OwnCx) -> bool:
+    let mut home: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == BLOCK:
+            at := usize(b.a[i]) + 1
+            for k in at..at + b.record_len(b.a[i]):
+                home[usize(b.extra[k])] = word(i)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        # A read takes a whole value alone, and these take nothing.
+        if tag == READ:
+            if b.a[i] & BARE_LOCAL == 0:
+                p := view(b, b.a[i])
+                match p.value():
+                    .Some(v) if p.whole() && apart(b, cx, &home, v, home[i]) => return true
+                    _ => pass
+            continue
+        if tag == PRIM || tag == REF || tag == DROP || tag == IF:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        block := if tag == BLOCK: word(i) else: home[i]
+        for op in &ops:
+            if apart(b, cx, &home, op.value, block):
+                return true
+    false
+
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if !any_nested(b, cx):
+        return .Ok(())
+    n := b.len()
+    topo := topology(b)
+    let mut owners: List[u32] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    let mut ed = edits()
+    for u in 0..n:
+        operands(b, u, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            home := topo.blk[v]
+            if home == NONE || op.role == .Dropped || place_of(&topo, u, op) == home:
+                continue
+            if !owners.is_empty() && owners[v] != NONE:
+                continue
+            if !owned_value(b, v) || cx.copies(b.ty[v]) == .Yes || !takes(b, &topo, cx, u, op):
+                continue
+            if owners.is_empty():
+                owners = List::filled(n, NONE)
+            local := word(b.local_ty.len())
+            b.local_ty.push(b.ty[v])
+            b.local_name.push(cx.temporary_owner_name())
+            b.local_syn.push(b.syn[v])
+            b.local_flags.push(L_ASSIGNED | L_READ)
+            owners[v] = local
+            _ := ed.insert(
+                Insert {
+                    block: home,
+                    pos: topo.pos[v] + 1,
+                    tag: STORE,
+                    a: BARE_LOCAL | local,
+                    b: op.value,
+                    ty: VOID,
+                    syn: b.syn[v],
+                },
+            )
+    if owners.is_empty():
+        return .Ok(())
+    # The store takes the value, so every use of it reads the local.
+    for u in 0..n:
+        operands(b, u, &mut scratch, &mut ops)
+        for op in &ops:
+            local := owners[usize(op.value)]
+            if local == NONE:
+                continue
+            if names(b, u, op.value):
+                b.a[u] = if view(b, b.a[u]).whole():
+                    BARE_LOCAL | local
+                else:
+                    rooted_at(b, b.a[u], local)
+                continue
+            block := place_of(&topo, u, op)
+            read := ed.insert(
+                Insert {
+                    block,
+                    pos: if op.role == .Tail: word(b.record_len(b.a[u])) else: topo.pos[u],
+                    tag: READ,
+                    a: BARE_LOCAL | local,
+                    b: if takes(b, &topo, cx, u, op): READ_MOVE else: READ_BORROW,
+                    ty: b.ty[usize(op.value)],
+                    syn: b.syn[u],
+                }
+            )
+            ed.rewrite(word(u), op.at, read)
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+tests:
+    use std.ops.FnMut
+    use pkg.own.draft.{Draft, ONCE, TEXT, draft, table}
+    use pkg.own.run.run as own_body
+    use pkg.tir.tag.{BREAK, SCOPE}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{BOOL, NEVER, new_pool}
+
+    # `d`'s body after all the passes: how many values that do not copy it
+    # copies, and its moves and drops of them.
+    fn owned(d: Draft) -> (usize, usize, usize):
+        let mut facts = table()
+        facts.takes = [9]
+        cx := box(facts)
+        let mut b = d.body()
+        b.exit_drops.clear()
+        run(&mut b, cx).unwrap()
+        made := own_body(&mut b, cx, box(new_pool())).unwrap()
+        let moves: usize = 0
+        let drops: usize = 0
+        for i in 0..b.len():
+            if b.tags[i] == READ && b.ty[i] == ONCE && b.b[i] == READ_MOVE:
+                moves += 1
+            if b.tags[i] == DROP:
+                drops += 1
+        (made.uncopied.len(), moves, drops)
+
+    # A block in `d`'s, whose statements `inner` writes.
+    fn scope(d: &mut Draft, mut inner: impl FnMut(&mut Draft) -> void) -> void:
+        label := d.b.open_loop()
+        mark := d.b.open_block()
+        inner(d)
+        _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1)
+        blk := d.b.close_block(mark, NONE, u32(VOID), 1)
+        d.b.body.label_inst[usize(label)] = blk
+        none := d.b.record(&[])
+        _ := d.b.emit(SCOPE, blk, none, u32(VOID), 1)
+
+    it("a value that a nested block takes moves once, and nothing drops it"):
+        let mut d = draft()
+        v := d.make(ONCE)
+        scope(&mut d, fn(d): d.eat(v))
+        assert_equal(owned(d), (0, 1, 0))
+
+    it("a value that one of two arms takes is dropped in the other"):
+        let mut d = draft()
+        c := d.local(u32(BOOL))
+        v := d.make(ONCE)
+        d.choose(c, fn(d): d.eat(v), fn(_d): pass)
+        assert_equal(owned(d), (0, 1, 1))
+
+    it("a value that both arms take moves in each"):
+        let mut d = draft()
+        c := d.local(u32(BOOL))
+        v := d.make(ONCE)
+        d.choose(c, fn(d): d.eat(v), fn(d): d.eat(v))
+        assert_equal(owned(d), (0, 2, 0))
+
+    it("a value's parts are read from its local too"):
+        let mut d = draft()
+        c := d.local(u32(BOOL))
+        v := d.make(ONCE)
+        d.eat(d.of(v, [.Field(0)], READ_COPY, TEXT))
+        d.look(v)
+        d.choose(c, fn(d): d.eat(d.of(v, [], READ_MOVE, ONCE)), fn(_d): pass)
+        let (copied, moves, _) = owned(d)
+        assert_equal((copied, moves), (0, 1))
+
+    it("a value that its own block takes, or that copies, gets no local"):
+        for (ty, nested) in [(ONCE, false), (TEXT, true)]:
+            let mut d = draft()
+            v := d.make(ty)
+            scope(&mut d, fn(d):
+                if nested:
+                    d.eat(v)
+            )
+            if !nested:
+                d.eat(v)
+            let mut b = d.body()
+            before := b.len()
+            run(&mut b, box(table())).unwrap()
+            assert_equal((b.len(), b.local_ty.len()), (before, 0))
