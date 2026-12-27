@@ -29,14 +29,10 @@ mod exit;
 mod fixture_roots;
 mod fixture_views;
 mod forgotten_reads;
-mod function_reference_lowered;
-mod function_references;
 mod function_value_loan_work;
-mod function_value_native_drop;
 mod gate_flip;
 mod generics_determinism;
 mod header_goals;
-mod hooked_drops;
 mod host_drive_slots;
 mod impl_universe;
 mod import_fix_line_endings;
@@ -48,7 +44,6 @@ mod instruction_origins;
 mod join_once;
 mod json_keyed_work;
 mod json_object_remove;
-mod json_regular_size;
 mod lazy_borrow_work;
 mod lazy_ifaces;
 mod lints;
@@ -65,7 +60,6 @@ mod pathological;
 mod profile_handles;
 mod recursive_layouts;
 mod release_profile_run;
-mod resume_dispatch;
 mod reuse_ifaces;
 mod row_aliases;
 mod rows_determinism;
@@ -76,7 +70,6 @@ mod scenario_cancel;
 mod scenario_cleanup;
 mod session_store;
 mod shared_heap;
-mod std_drop_invariant;
 mod std_interfaces;
 mod struct_chain_size;
 mod structure_run;
@@ -85,11 +78,7 @@ mod suspension_frame_work;
 mod test_plan;
 mod tests_block_impls;
 mod tests_block_shape;
-mod track_caller_dependency;
-mod trials;
 mod type_depth;
-mod unlowered_intrinsic;
-mod unread_binding_literal;
 mod validate_pattern;
 mod warm_source_reads;
 
@@ -129,21 +118,6 @@ const FACADES: &[(&str, &str, &str)] = &[
         include_str!("programs/facades/shop_catalog.hd"),
     ),
     (
-        "ring/a.hd",
-        "ring/mod.hd",
-        include_str!("programs/facades/ring_a.hd"),
-    ),
-    (
-        "mix/b.hd",
-        "mix/mod.hd",
-        include_str!("programs/facades/mix_b.hd"),
-    ),
-    (
-        "shop/a.hd",
-        "shop/mod.hd",
-        include_str!("programs/facades/shop_a.hd"),
-    ),
-    (
         "geo/keys.hd",
         "geo/mod.hd",
         include_str!("programs/facades/geo_keys.hd"),
@@ -162,11 +136,6 @@ const FACADES: &[(&str, &str, &str)] = &[
         "user/types.hd",
         "user/mod.hd",
         include_str!("programs/facades/user_types.hd"),
-    ),
-    (
-        "stats/calc.hd",
-        "stats/mod.hd",
-        include_str!("programs/facades/stats_calc.hd"),
     ),
 ];
 
@@ -221,7 +190,6 @@ impl hd_cache::CacheStore for Shared {
 }
 
 mod map_seed_runtime;
-mod trait_reference_coverage;
 
 mod supplied_tuple_specialize;
 

@@ -1,0 +1,28 @@
+# @dump: tir
+# The closure is checked once, before the trials
+# (`trait.resolve.applies.closure`), and its type `fn(i32) -> i32` fails the
+# `fn(bool) -> bool` trial. The body is that of
+# `without-a-failed-trial-the-body-is-the-same`: no instruction, local,
+# constant or capture is left from the trial.
+trait Apply[T]:
+    fn apply(self, run: fn(T) -> T) -> i32
+
+struct Item:
+    value: i32
+
+impl Apply[bool] for Item:
+    fn apply(self, run: fn(bool) -> bool) -> i32:
+        if run(true): 1 else: 0
+
+impl Apply[i32] for Item:
+    fn apply(self, run: fn(i32) -> i32) -> i32:
+        run(self.value)
+
+# subject
+pub fn sum() -> i32:
+    item := Item { value: 40 }
+    offset := +2
+    item.apply(fn(value: i32) -> i32:
+        label := "trial"
+        if label == "trial": value + offset else: value
+    )

@@ -1,0 +1,10 @@
+# @dump: own
+# @build: release
+# The search of a member's and its container's facts for a rename writes
+# nothing, so neither does its caller: `name_of` has no `writes`.
+use std.encoding.member_name
+use std.meta.{Facts, Member}
+
+# subject
+fn name_of(member: &Member, container: Facts) -> string:
+    member_name(member, container)

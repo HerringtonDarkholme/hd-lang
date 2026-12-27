@@ -1,29 +1,7 @@
-//! Count regex construction, lazy search work and fact lookups without
-//! production counters.
+//! Count lazy regex search work and fact lookups without production
+//! counters. What the checked allocator counts is stage cases (`std-regex`,
+//! `std-validate`).
 use hd_driver::{Goal, Packages, build_packages};
-
-#[test]
-fn a_pattern_applied_ten_thousand_times_compiles_once() -> Result<(), String> {
-    let regex = include_str!("../../../../lib/std/regex.hd");
-    let site = "    pub fn new(pattern: string) -> Result[Regex, RegexError]:\n";
-    assert_eq!(regex.matches(site).count(), 1, "one constructor entry");
-    let instrumented = regex
-        .replacen(
-            "impl Regex:",
-            "let pattern_compile_count: usize = 0\n\nimpl Regex:",
-            1,
-        )
-        .replace(site, &format!("{site}        pattern_compile_count += 1\n"))
-        + "\npub fn pattern_compiles() -> usize: pattern_compile_count\n";
-    run_instrumented(
-        "regex.hd",
-        &instrumented,
-        "validate_pattern",
-        include_str!("validate_pattern.hd"),
-        b"pattern compiled once\n",
-        false,
-    )
-}
 
 #[test]
 fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(), String> {
@@ -62,20 +40,6 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
         include_str!("regex_lazy_work.hd"),
         b"lazy regex prefix work is flat\n",
         false,
-    )
-}
-
-/// Counted by the checked allocator (`std.rt.checked.allocated`), so the
-/// regex source needs no counter of its own.
-#[test]
-fn regex_calls_allocate_the_same_at_both_text_sizes() -> Result<(), String> {
-    run_instrumented(
-        "regex.hd",
-        include_str!("../../../../lib/std/regex.hd"),
-        "regex_call_allocations",
-        include_str!("regex_call_allocations.hd"),
-        b"regex call allocations are flat\n",
-        true,
     )
 }
 

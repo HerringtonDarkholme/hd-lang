@@ -1,0 +1,7 @@
+# @dump: functions
+# @build: release
+# The allocator's bindings start with their values (`module.init.constant`),
+# so a program that allocates links the allocator and no
+# `std/rt.alloc/init.init` (#1423).
+pub fn main() -> void $ Console:
+    println("ab".repeat(3))

@@ -1,0 +1,42 @@
+# @dump: wat stdout
+# @build: v8 release
+# @helper: app/main/Record.structure handle 0 0
+# The facts of a field's handle are made once: the cell keeps the buffer that
+# it fills, and the only count that the handle adds is that of the copy it
+# returns.
+use std.meta.{Field, Structure, Variant, Walker}
+
+struct Reader:
+    count: usize
+
+impl[S] Walker[S] for Reader:
+    type Error = never
+
+    fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F](&mut self, field: Field[S, F], value: &F) -> Result[void, never]:
+        self.count += field.info.facts.items.len()
+        .Ok(())
+
+trait Scan:
+    fn count_facts(self) -> usize
+
+impl[T] Scan for T by Structure:
+    fn count_facts(self) -> usize:
+        let mut reader = Reader { count: 0 }
+        _ := Structure::walk(&self, &mut reader)
+        reader.count
+
+@derive(Scan)
+struct Record:
+    value: i32
+
+fn inspect_twice() -> usize:
+    first := Record { value: 1 }.count_facts()
+    second := Record { value: 2 }.count_facts()
+    first + second
+
+# subject
+pub fn main() -> void $ Console:
+    println(inspect_twice())

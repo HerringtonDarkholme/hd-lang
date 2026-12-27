@@ -1,0 +1,9 @@
+# @dump: functions
+# `FsRead.open` returns `File`, whose `set_times` accepts the private fields
+# of `FileTimes`: built-in methods use the ABI table, so neither
+# `std/host/host_encode` nor `host_decode` is linked.
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ FsRead:
+    _ := read_text!(Path("input"))

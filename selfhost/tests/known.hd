@@ -1,0 +1,67 @@
+# The std items the compiler knows by path are declared where it says. A
+# renamed one would name nothing, and each check that compares ids with it
+# would be off without a word.
+use pkg.resolve.known.seeds
+use pkg.resolve.names.{ITEM, new_names}
+use pkg.resolve.prelude.{PRELUDE, TEST_PRELUDE}
+use pkg.syntax.parser.parse
+use pkg.syntax.token.IDENT
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+# The names that the module `module` of std declares: its items', and those
+# that the compiler supplies.
+fn declared!(module: string) -> List[string] $ FsRead:
+    let mut names = [for s in seeds(module) => s.name]
+    folder := "../lib/${module.replace(".", "/")}"
+    # The generated entry module's source is the driver's.
+    file := if module == "std.rt.entry": "../crates/hd_driver/src/rt_entry.hd" else: "$folder.hd"
+    text := match read_text!(Path(file)):
+        .Ok(text) => text
+        .Err(_) => read_text!(Path("$folder/mod.hd")).expect("the module $module")
+    parsed := parse(text.to_utf8())
+    tokens := &parsed.tokens
+    for item in &parsed.items:
+        # An item's decorators and parts are nodes: its first own name is its.
+        for token in parsed.tree.direct_tokens(*item):
+            if tokens.kind[usize(token)] == IDENT:
+                names.push(
+                    text.slice(usize(tokens.start[usize(token)]), usize(tokens.end[usize(token)])),
+                )
+                break
+    names
+
+it("every item of std that the compiler knows by path is declared"):
+    names := new_names()
+    let mut modules: Map[string, List[string]] = {}
+    let checked: usize = 0
+    let mut missing: List[string] = []
+    for k in 0..names.paths.len():
+        id := u32(k)
+        # The owner of the parameters of every alias is no declaration.
+        if names.paths.kind(id) != ITEM || id == names.known.alias_params:
+            continue
+        module := names.module_of(id)
+        if !modules.contains_key(&module):
+            modules[module] = declared!(module)
+        checked += 1
+        known := modules.get(&module).expect("the module's names")
+        if !known.contains(&names.display_name(id)):
+            missing.push(names.qualified_name(id))
+    assert_equal(missing, [])
+    assert(checked > 90, reason="only $checked items")
+
+# Each module and its names in the `pub use` lines of the facade `file`.
+fn reexports!(file: string) -> List[(string, List[string])] $ FsRead:
+    text := read_text!(Path("../lib/std/$file")).expect("the prelude")
+    let mut out: List[(string, List[string])] = []
+    for part in text.split("\npub use ").skip(1):
+        let (module, rest) = part.split_once(".{").expect("a list of names")
+        let (names, _) = rest.split_once("}").expect("the end of the names")
+        out.push((module, [for name in names.split(",") if !name.trim().is_empty() => name.trim()]))
+    out
+
+# `module.prelude.fixed-uses`, `module.prelude.test-assertions`.
+it("the prelude modules re-export what the compiler binds"):
+    assert_equal(reexports!("prelude.hd"), PRELUDE.clone())
+    assert_equal(reexports!("prelude/testing.hd"), TEST_PRELUDE.clone())

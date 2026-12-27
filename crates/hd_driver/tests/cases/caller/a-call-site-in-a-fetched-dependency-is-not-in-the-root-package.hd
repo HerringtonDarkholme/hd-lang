@@ -1,0 +1,27 @@
+# @dump: stdout
+# @main: src/main.hd
+# @build: dev | release
+# `Location::in_root_package()` is false at a call site in a package fetched
+# for a version requirement (`fn.caller.root-package`).
+use dep.place.{report, from_inside, shown}
+
+pub fn main() -> void $ Console:
+    println(report())
+    println(from_inside())
+    show := report
+    println(show())
+    println(shown()())
+
+# @dependency: place fetched
+# @file: src/lib.hd
+use std.meta.Location
+
+@track_caller
+pub fn report() -> string:
+    if Location::caller().in_root_package(): "root" else: "fetched"
+
+pub fn from_inside() -> string:
+    report()
+
+pub fn shown() -> fn() -> string:
+    report

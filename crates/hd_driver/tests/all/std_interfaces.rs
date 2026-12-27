@@ -1,9 +1,7 @@
-//! Slice 2's exit test (`f1c55020:future-work/compiler/build-order.md` §9) with std as a program's
-//! dependency: std's unit interfaces build with no diagnostic, blobs
+//! Std as a program's dependency: its unit interfaces hold no poison, blobs
 //! decode to equal interfaces, blob bytes are equal across shuffled serial
 //! orders, and a deep-hash edit reaches a dependent's key.
 
-use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
 
 use hd_cache::{CacheStore, MemoryStore};
@@ -26,11 +24,6 @@ fn run_with(src: &MemorySources, store: &dyn CacheStore, order: SerialOrder) -> 
             entry: "main".into(),
         },
     )
-}
-
-/// A build of `src` for what it says of the program's own modules.
-fn run(src: &MemorySources) -> Output {
-    run_with(src, &hd_testkit::warm_std_store(), SerialOrder::Priority)
 }
 
 /// The build of [`hello`] from an empty store, which makes every interface
@@ -59,74 +52,6 @@ fn fresh<T>(f: impl FnOnce(&Names<'_>) -> T) -> T {
         syms: &syms,
         known: &known,
     })
-}
-
-#[test]
-fn std_interfaces_build_with_no_diagnostic() {
-    let out = cold_hello();
-    assert!(out.diags.is_empty(), "{}", out.render());
-    assert!(out.wasm.is_some(), "hello world links");
-}
-
-#[test]
-fn the_prelude_modules_reexport_the_prelude_tables() {
-    let sources = hd_testkit::std_sources();
-    let store = MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = build_packages(
-        &host,
-        "std",
-        &Packages {
-            check_roots: Some(vec![
-                "prelude.hd".to_owned(),
-                "prelude/testing.hd".to_owned(),
-            ]),
-            ..Packages::default()
-        },
-        &Goal::Analyze,
-    );
-    assert!(out.diags.is_empty(), "{}", out.render());
-    fresh(|n| {
-        let exports: Vec<_> = out
-            .ifaces
-            .iter()
-            .flat_map(|(_, blob)| decode_items(n, blob).expect("decode").1)
-            .collect();
-        // Resolve every declared prelude path through its public export,
-        // so facade moves and aliases preserve the canonical definition.
-        // Cost: O(E log E + P log E), for exports E and prelude names P.
-        let canonical: BTreeMap<_, _> = exports
-            .iter()
-            .map(|e| ((e.module.as_str(), n.text(e.name)), e.def))
-            .collect();
-        for (facade, table) in [
-            ("std.prelude", hd_iface::PRELUDE),
-            // `module.prelude.test-assertions`.
-            (
-                "std.prelude.testing",
-                &[("std.testing", &["it", "assert", "assert_equal"])],
-            ),
-        ] {
-            let mut got: Vec<_> = exports
-                .iter()
-                .filter(|e| e.module == facade)
-                .map(|e| (e.def, n.text(e.name).to_owned()))
-                .collect();
-            got.sort_stable_by(|left, right| left.1.cmp(&right.1));
-            let mut want: Vec<_> = table
-                .iter()
-                .flat_map(|(module, names)| names.iter().map(|name| (*module, *name)))
-                .map(|(module, name)| {
-                    let def = canonical
-                        .get(&(module, name))
-                        .unwrap_or_else(|| panic!("missing public prelude export {module}.{name}"));
-                    (*def, name.to_owned())
-                })
-                .collect();
-            want.sort_stable_by(|left, right| left.1.cmp(&right.1));
-            assert_eq!(got, want);
-        }
-    });
 }
 
 #[test]
@@ -184,50 +109,6 @@ fn std_interfaces_hold_no_poison_type() {
             );
         });
     }
-}
-
-/// `annot.lifecycle.interface`: an item's lifecycle marks, and those of
-/// its fields, variants and payload fields, are in its interface record.
-/// The module's own line marks no item.
-#[test]
-fn lifecycle_marks_are_in_the_interface() {
-    let mut src = MemorySources::default();
-    src.insert("main.hd", include_str!("programs/std_interfaces/marks.hd"));
-    let out = run(&src);
-    assert!(out.diags.is_empty(), "{}", out.render());
-    let (_, blob) = out
-        .ifaces
-        .iter()
-        .find(|(unit, _)| !unit.starts_with("std"))
-        .expect("the program's interface");
-    let mut marks = fresh(|n| {
-        let (items, _) = decode_items(n, blob).expect("decode");
-        items
-            .iter()
-            .flat_map(|it| {
-                it.marks.iter().map(|m| {
-                    let mut path = vec![n.text(it.name).to_owned()];
-                    path.extend(m.member.iter().map(|s| n.text(*s).to_owned()));
-                    let message = m.message.map(|s| n.text(s).to_owned());
-                    format!("{} {:?} {message:?}", path.join("."), m.kind)
-                })
-            })
-            .collect::<Vec<_>>()
-    });
-    marks.sort_stable();
-    assert_eq!(
-        marks,
-        [
-            "Draft.legacy Experimental None",
-            "LIMIT Experimental None",
-            "Mode.Exact Deprecated Some(\"slow\")",
-            "Mode.Exact.limit Experimental None",
-            "Sketch Deprecated Some(\"renamed to `Draft`\")",
-            "area Deprecated None",
-            "begin Deprecated Some(\"use start\")",
-            "words Experimental None",
-        ]
-    );
 }
 
 #[test]
@@ -334,69 +215,6 @@ fn every_program_shares_stds_check_entries_under_one_profile() {
         b.counters.check_keys["shop.main"]
     );
     assert_ne!(std_keys(&a), std_keys(&console));
-}
-
-const STATS: &str = include_str!("programs/std_interfaces/stats.hd");
-
-#[test]
-fn std_typed_signatures_compile_through_headers() {
-    let mut s = MemorySources::default();
-    s.insert("stats/calc.hd", STATS);
-    s.insert(
-        "main.hd",
-        include_str!("programs/std_interfaces/stats_main.hd"),
-    );
-    crate::add_facades(&mut s);
-    let out = run(&s);
-    assert!(out.diags.is_empty(), "{}", out.render());
-}
-
-/// A signature's written lifetimes, one per local
-/// reference slot of the parameters and then the result, survive the
-/// interface blob, a list of local references' among them
-/// (`ref.lifetime.store.argument`).
-#[test]
-fn written_lifetimes_map_reference_slots() {
-    let mut s = MemorySources::default();
-    s.insert(
-        "main.hd",
-        include_str!("programs/std_interfaces/lifetimes.hd"),
-    );
-    let out = run(&s);
-    assert!(
-        !out.diags
-            .code
-            .contains(&hd_diag::Code::LocalReferenceEscapes),
-        "{}",
-        out.render()
-    );
-    let (_, blob) = out
-        .ifaces
-        .iter()
-        .find(|f| !f.0.starts_with("std"))
-        .expect("the program's interface");
-    fresh(|n| {
-        let (items, _) = decode_items(n, blob).expect("decode");
-        let mut got: Vec<(String, Vec<u16>)> = items
-            .iter()
-            .filter_map(|it| match &it.data {
-                ItemData::Fn(s, _) | ItemData::Method { sig: s, .. } => {
-                    Some((n.text(it.name).to_owned(), s.lifetimes.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-        got.sort_stable();
-        assert_eq!(
-            got,
-            [
-                ("choose".to_owned(), vec![1, 0, 1, 0, 1]),
-                ("left_or".to_owned(), vec![1, 2, 1, 2]),
-                ("main".to_owned(), vec![]),
-                ("plain".to_owned(), vec![]),
-            ]
-        );
-    });
 }
 
 /// Unused std files are not implicit interface/body roots (#2363).
