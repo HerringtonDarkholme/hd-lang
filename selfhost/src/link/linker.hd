@@ -29,7 +29,8 @@ use pkg.emit.unit.{
     Unit,
 }
 use pkg.emit.tables.Table
-use pkg.hash.xxh3.Hash128
+use pkg.emit.codec.{Coded, new_out}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.emit.tables.TOOLCHAIN
 use pkg.link.data.{Data, no_data}
 use pkg.wasm_opt.constant.VTable
@@ -94,6 +95,15 @@ pub fn is_instance(s: &Sym) -> bool:
         .Helper(_) => false
         .Import(_) => false
         _ => true
+
+## What tells `s` from the other symbols, in any program.
+pub fn key_of(s: &Sym) -> u64:
+    match s:
+        .Inst(key) => key.lo
+        _ =>
+            let mut out = new_out()
+            s.put(&mut out)
+            xxh3_128(&out.w.bytes).lo
 
 impl Linker:
     ## The number of function `s`, the next one on first use.
@@ -227,6 +237,8 @@ impl Linker:
                     tables[next - 1]
             r.objects.push(k)
         self.merged += unit.statics.len() + r.names.len() + r.globals.len()
+        if !unit.statics.is_empty():
+            self.data.own(key_of(&self.m.names[id]))
         r.data = self.place(replace(&mut unit.statics, []), rank)
         for (at, name) in replace(&mut unit.labels, []):
             self.labels[moved(at, &mut r)] = name

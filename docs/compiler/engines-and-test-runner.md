@@ -83,7 +83,9 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   `hd test` finds the pack by package directory, program path, chunk
   index and engine settings. Each edit still goes through Wasmtime
   validation. Cranelift reuses functions whose keys match, even if the
-  module bytes changed. A different chunk order can cost hits. The
+  module bytes changed. The linker gives static data and table slots
+  numbers that an edit elsewhere leaves
+  (`crates/hd_wasm/DESIGN.md`, "Numbers that stay"). A different chunk order can cost hits. The
   in-process module cache still compares the complete Wasm bytes.
 - **One pack per release artifact.** `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a

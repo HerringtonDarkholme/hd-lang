@@ -1,0 +1,129 @@
+## Places that an edit elsewhere leaves as they are, for what the link numbers:
+## static data, dispatch tables and table slots. A function's machine code holds
+## these numbers, so one that moves has its functions compiled again, though
+## nothing in them changed.
+##
+## A thing's home is a point of the room that its key picks, and it stands there
+## or right after the thing before it. So a new one moves only those that follow
+## it without a gap. Things of like size share a room, as one much larger than the
+## rest would push a long row of them. A room is a step of a scale, a quarter to
+## three quarters more than its things need, and only growth past a step moves
+## the things of it and of the rooms after it.
+##
+## Precedent: an incremental linker (MSVC's, Zig's) leaves room between symbols
+## and keeps the last output's places. This one keeps nothing, so a build after
+## an edit gives a clean build's bytes. The order is that of an ordered hash
+## table with linear probing (Amble and Knuth, 1974), which no order of insertion
+## changes.
+##
+## Cost: a sort of the things. A new one moves four others on average, however
+## many there are.
+
+# Where a room may start: past any alignment that a thing has.
+let ROOM_ALIGN: u32 = 16
+
+## A thing to place: its key, which says what it is and not where it was asked
+## for, its size, and its alignment, a power of two.
+pub struct Thing:
+    pub key: u64
+    pub size: u32
+    pub align: u32 = 1
+
+## Where each thing starts, the order they stand in, and the end of the room.
+pub struct Places:
+    pub at: List[u32]
+    pub order: List[u32]
+    pub end: u32
+
+## Places `things` from 0 on. Things of one key stand in the order given.
+pub fn spread(things: &List[Thing]) -> Places:
+    let mut order: List[u32] = [for k in 0..things.len() => u32(k)]
+    order.sort_by_key(fn(k): (class(things[*k].size), things[*k].key, *k))
+    let mut at: List[u32] = List::filled(things.len(), 0)
+    let end: u64 = 0
+    let from: usize = 0
+    while from < order.len():
+        of := class(things[order[from]].size)
+        let to = from
+        let needed: u64 = 0
+        while to < order.len() && class(things[order[to]].size) == of:
+            t := &things[order[to]]
+            needed += up(u64(t.size), t.align)
+            to += 1
+        base := end
+        room := step(needed + needed / 4)
+        for k in order.slice(from, to):
+            t := &things[k]
+            home := base + ((t.key >> 32) * room >> 32)
+            start := up(if home > end: home else: end, t.align)
+            # ruled out: static data and tables are far below 4 GiB.
+            at[k] = u32(start)
+            end = start + u64(t.size)
+        end = up(if base + room > end: base + room else: end, ROOM_ALIGN)
+        from = to
+    Places { at, order, end: u32(end) }
+
+# Things of one class differ up to eightfold in size.
+fn class(size: u32) -> u32:
+    (32 - size.leading_zeros()) / 3
+
+fn up(n: u64, align: u32) -> u64:
+    n + u64(align) - 1 & ~(u64(align) - 1)
+
+# The least of 4, 5, 6 or 7 times a power of two that is not below `n`.
+fn step(n: u64) -> u64:
+    let unit: u64 = 1
+    while unit * 7 < n:
+        unit = unit * 2
+    let parts: u64 = 4
+    while unit * parts < n:
+        parts += 1
+    unit * parts
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.hash.xxh3.xxh3_128
+
+    fn thing(k: u32, size: u32, align: u32) -> Thing:
+        Thing { key: xxh3_128(&[u8(k & 255), u8(k >> 8 & 255), u8(k >> 16)]).lo, size, align }
+
+    fn things(n: u32) -> List[Thing]:
+        [for k in 0..n => thing(k, 1 + k * 7 % 90, 1 << k % 4)]
+
+    it("things stand apart, aligned, and in the order of their keys"):
+        all := things(500)
+        p := spread(&all)
+        let end: u32 = 0
+        let last: (u32, u64) = (0, 0)
+        for k in &p.order:
+            t := &all[*k]
+            assert(p.at[*k] >= end && p.at[*k] % t.align == 0)
+            assert((class(t.size), t.key) >= last)
+            end = p.at[*k] + t.size
+            last = (class(t.size), t.key)
+        assert(p.end >= end)
+        assert_equal(spread(&[]).at, [])
+
+    it("things of one key stand in the order given"):
+        same := [for _ in 0..3 => Thing { key: 7, size: 4, align: 4 }]
+        assert_equal(spread(&same).at, [0, 4, 8])
+
+    it("a new thing moves a few others, however many there are"):
+        for n in [1000u32, 4000, 16_000]:
+            all := things(n)
+            before := spread(&all)
+            let moved: usize = 0
+            for new in 0..50u32:
+                let mut more = things(n)
+                more.push(thing(1_000_000 + new, 40, 1))
+                after := spread(&more)
+                assert_equal(after.end, before.end)
+                moved += [for k in 0..n if after.at[k] != before.at[k] => k].len()
+            assert(moved < 50 * 12, "$moved moved for 50 new among $n")
+
+    it("a large thing pushes no row of small ones"):
+        let mut all = things(4000)
+        before := spread(&all)
+        all.push(Thing { key: 1 << 63, size: 60_000, align: 8 })
+        after := spread(&all)
+        assert_equal([for k in 0..4000 if after.at[k] != before.at[k] => k], [])

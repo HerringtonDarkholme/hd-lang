@@ -137,6 +137,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         epoch: replace(&mut input.session, .None),
         entries,
         sections: replace(&mut input.made.sections, []),
+        spaced: input.keeps_code && !input.optimized,
     }
     let mut linked = write(&mut l, &options)?
     linked.entries = replace(&mut l.m.entries, [])
@@ -429,6 +430,77 @@ tests:
                 assert(link(request(units(), 1, optimized)).unwrap().wasm == first)
             # And stored code gives the bytes that read code does.
             assert(link(stored(request(units(), 1, optimized))).unwrap().wasm == first)
+
+    fn number(code: &List[u8], at: &mut usize) -> usize:
+        let n: usize = 0
+        let shift: usize = 0
+        while true:
+            b := code[*at]
+            *at += 1
+            n |= usize(b & 127) << shift
+            shift += 7
+            if b < 128:
+                break
+        n
+
+    # The functions' bodies in `module`.
+    fn code_of(module: &List[u8]) -> List[List[u8]]:
+        code := sections(module).find(fn(s): s._0 == "10").unwrap()._1
+        let mut at: usize = 0
+        let mut out: List[List[u8]] = []
+        for _ in 0..number(&code, &mut at):
+            size := number(&code, &mut at)
+            out.push(code.slice(at, at + size))
+            at += size
+        out
+
+    # `body` with a zero for each callee.
+    fn without_calls(body: &List[u8]) -> List[u8]:
+        let mut out: List[u8] = []
+        let mut at: usize = 1
+        while at < body.len():
+            code := body[at]
+            at += 1
+            out.push(code)
+            # A call or a constant; the others here have no operand.
+            if code == 0x10 || code == 0x41:
+                n := number(body, &mut at)
+                if code == 0x41:
+                    out.extend([for k in 0usize..4 => u8(n >> 8 * k & 255)])
+        out
+
+    # A tree of `n` functions, each of which names a text and a table slot, and
+    # with `new` one more, which the first function names before the others.
+    fn tree(n: u32, new: bool, keeps_code: bool) -> List[List[u8]]:
+        let mut units: List[Unit] = []
+        for k in 0..n + (if new: 1 else: 0):
+            let kids: List[u32] = [for j in [2 * k + 1, 2 * k + 2] if j < n => j]
+            let mut names: List[Sym] = [for j in &kids => .Inst(key(u64(*j)))]
+            if new && k == 0:
+                names.insert(0, .Inst(key(u64(n))))
+            let mut text = "static #0 0; Drop; "
+            for j in 0..names.len():
+                text = "${text}call #$j; slot #$j; Drop; "
+            data := [u8(k & 255), u8(k >> 8), 7, 7, 7, 7]
+            units.push(unit("f$k", names, [.Bytes(data, 1)], text))
+        let mut input = request(units, 1, false)
+        if new:
+            last := input.insts.pop().unwrap()
+            input.insts.insert(1, last)
+        input.keeps_code = keeps_code
+        code_of(&link(input).unwrap().wasm)
+
+    it("a new function moves the numbers of few others where the engine keeps code"):
+        for (keeps_code, few) in [(true, true), (false, false)]:
+            before := tree(3000, false, keeps_code)
+            after := tree(3000, true, keeps_code)
+            # The callees' numbers move too, which no kept code holds: a body is
+            # the same when its other operands are.
+            let moved: usize = 0
+            for k in 0..before.len():
+                if without_calls(&before[k]) != without_calls(&after[if k == 0: 0 else: k + 1]):
+                    moved += 1
+            assert_equal(moved < 60, few, "$moved moved")
 
     it("a program whose code stays stored links as one read whole"):
         flag := Global.Storage(key(50), 0, 0)

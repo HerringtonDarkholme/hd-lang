@@ -3258,6 +3258,19 @@ REPL input also get each function's map and the session's new tables.
   data is ordered by rank, alignment and first request. A test links each
   program twice, and `selfhost/tests/link/run.ts` does for whole programs on
   both targets.
+- **Numbers that stay** (`link/spread.hd`). Wasmtime's code cache finds a
+  function by its code (`docs/compiler/engines-and-test-runner.md` §18.2),
+  which holds the addresses of static data and vtables and the numbers of table
+  slots. In a dev build for Wasmtime of 1,024 functions or more, these do not
+  follow the order of first request: each has a place that its content picks
+  in a room a quarter to three quarters larger than needed, or the place right
+  after the one before. Room a size class, so that one long text pushes no
+  row of short ones. The place depends on the program alone, never on the
+  build before it, so the same input still gives the same bytes. An incremental
+  linker keeps the last output's places instead. Of the 78,726 functions of the
+  compiler's own tests, a changed text changed the code of 2,884 before and of
+  61 with this, and a new closure 11,874 and 52. Cost: a sort of the symbols,
+  0.75 MB more static data in a module of 71 MB, and a table a third longer.
 - **Parts** (`wasm_opt/parts.hd`). The passes that read one function are four
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its

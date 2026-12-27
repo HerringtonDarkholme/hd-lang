@@ -48,6 +48,9 @@ pub struct Input:
     ## Whether each step of the link checks the bodies it leaves
     ## (`pkg.wasm_opt.verify`).
     pub verify: bool = false
+    ## Whether the engine keeps the machine code of each function by its code,
+    ## so the numbers in the code should be those of the last build.
+    pub keeps_code: bool = false
     ## Whether what the store keeps of the units is compared with what the
     ## passes make of them again.
     pub compares: bool = false

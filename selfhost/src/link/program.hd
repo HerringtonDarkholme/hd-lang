@@ -51,8 +51,8 @@ pub let VERSION: u32 = 3
 # The bits of its flags word: code outside the module may call any function
 # (`Input.open`); a tool asks what each function holds; a checked build audits
 # its counts; it is the link of one input of a REPL session; the engine has
-# wide arithmetic; the compiler stores its units; and each stored one is
-# emitted again and compared.
+# wide arithmetic; the compiler stores its units; each stored one is emitted
+# again and compared; and the engine keeps machine code by function.
 let OPEN: u32 = 1
 let TOOLS: u32 = 2
 let AUDITS: u32 = 4
@@ -60,6 +60,7 @@ let INPUT: u32 = 8
 let WIDE: u32 = 16
 let STORES: u32 = 32
 let COMPARES: u32 = 64
+let KEEPS_CODE: u32 = 128
 
 # What the job says beside the program.
 struct Job:
@@ -323,6 +324,7 @@ fn prepared(
         session: if job.on(INPUT): .Some(Epoch { previous }) else: .None,
         audits: job.on(AUDITS),
         compares: job.on(COMPARES),
+        keeps_code: job.on(KEEPS_CODE),
     }
     .Ok((input, out))
 
