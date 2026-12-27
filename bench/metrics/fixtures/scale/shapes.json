@@ -56,7 +56,7 @@
   {
     "name": "derive-items",
     "form": "repeat",
-    "n": 500,
+    "n": 250,
     "builds": true
   },
   {

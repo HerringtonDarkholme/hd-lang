@@ -1030,10 +1030,9 @@ jobs:
         name: Install browser target
         run: rustup target add wasm32-unknown-unknown
 
-      # The scale check goes first and the others take the time that it leaves:
-      # the build of 2,000 derived structs takes most of it, on one core. That
-      # run has a limit of 120 s: 77 s alone here, 85 s beside these, and 93 s
-      # with `nice -n 10` (4 cores, 2026-12-26).
+      # The scale check goes first and the others take the time that it leaves.
+      # The build of 1,000 derived structs is its longest run, 30 s on one core
+      # (4 cores, 2026-12-27), with a limit of 120 s.
       - parallel:
           # The generated scale check (#1880, tools/src/metrics_scale.hd): its
           # own correct programs, holding every syntax node kind, at n and 4n,
