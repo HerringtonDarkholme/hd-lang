@@ -503,6 +503,22 @@ it("the loop is linear in a project's units and uses"):
     let (small, large) = (cost(200), cost(800))
     assert(large < small * 5, "$small steps grew to $large")
 
+# Units and uses grow by a constant with each module, so twice the modules add
+# twice the steps.
+it("the keys walk the units and uses once"):
+    cost := fn(n: usize) -> usize:
+        let mut chain = [Source { uses: [] }]
+        for m in 1..n:
+            chain.push(source([for k in 1..2usize if m > k => m - k]))
+        chain.push(source([for m in 1..n => m]))
+        play(&chain, disk(), false).steps
+    let (small, middle, large) = (cost(50), cost(100), cost(200))
+    let (first, second) = (middle - small, large - middle)
+    assert(
+        first > 0 && second <= 2 * first + first / 10,
+        "$small steps grew to $middle, then $large",
+    )
+
 # A run whose unit 1 holds the modules `members`, a chain that its last one
 # closes to a cycle, each with what its check finds.
 fn cycle(members: &List[u8]) -> (Given, List[Source]):

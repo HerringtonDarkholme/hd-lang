@@ -2,8 +2,22 @@
 ## packs that hold its entries, the index beside them, and the names and sizes
 ## of its files.
 use pkg.{Place, printed, start, tested}
+use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
-use std.fs.{Entry, FsError, FsRead, FsWrite, copy, create_dir_all, list_dir, read_text, stat, walk}
+use std.fs.{
+    Entry,
+    FsError,
+    FsRead,
+    FsWrite,
+    copy,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    read_text,
+    stat,
+    walk,
+    write_bytes,
+}
 use std.host.Env
 use std.path.Path
 use std.process.Command
@@ -50,6 +64,76 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
     )]
     found.sort()
     .Ok(found)
+
+## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
+## numbers them: the bodies of a module, the records of a
+## run, a module's findings, and its index of references.
+pub let CHECK: u16 = 1
+pub let DEPFILES: u16 = 3
+pub let LINT: u16 = 7
+pub let USES: u16 = 10
+
+# The number that the `len` bytes at `at` hold, the lowest first.
+fn number(bytes: &List[u8], at: usize, len: usize) -> usize:
+    let n: usize = 0
+    for k in 0..len:
+        n = n << 8 | usize(bytes[at + len - 1 - k])
+    n
+
+# Where the entries of the kind `kind` in the pack `bytes` start and end.
+fn frames(bytes: &List[u8], kind: u16) -> List[(usize, usize)]:
+    let mut found: List[(usize, usize)] = []
+    let at: usize = 0
+    # Its entries lie one after another, and its footer has another mark.
+    while at + 64 <= bytes.len() && bytes.slice(at, at + 4) == "HDCE".to_utf8():
+        end := at + 64 + number(bytes, at + 40, 8)
+        if number(bytes, at + 4, 2) == usize(kind):
+            found.push((at, end))
+        at = end
+    found
+
+## Has every entry of the kind `kind` in `cache` say that another toolchain wrote
+## it, and gives their number.
+##
+## cost: one read and one write of each pack.
+pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
+    let count: usize = 0
+    for (pack, _) in packs!(cache).expect("a cache"):
+        path := objects(cache).join(pack)
+        let mut bytes = read_bytes!(path).expect(pack)
+        found := frames(&bytes, kind)
+        for (at, _) in &found:
+            for k in at + 24..at + 40:
+                bytes[k] = 1
+        if !found.is_empty():
+            write_bytes!(path, bytes).expect(pack)
+            count += found.len()
+    count
+
+## The entries of one kind in a cache, by their keys. A pack does not say when it
+## was made, so of two entries of a key it is the one that a later
+## [`Kept.take`] saw.
+pub struct Kept:
+    pub entries: Map[string, List[u8]] = {}
+    ## The packs that were read.
+    pub packs: Set[string] = Set::new()
+
+impl Kept:
+    ## Reads the entries of the kind `kind` that commands left in `cache` since
+    ## the last time.
+    ##
+    ## cost: one read of each new pack.
+    pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
+        for (pack, _) in packs!(cache).expect("a cache"):
+            if self.packs.insert(pack):
+                bytes := read_bytes!(objects(cache).join(pack)).expect(pack)
+                for (at, end) in frames(&bytes, kind):
+                    key := bytes.slice(at + 8, at + 24).map(fn(b): b.to_radix(16)).join(" ")
+                    self.entries[key] = bytes.slice(at, end)
+
+    ## The packs that these entries are from, and no entry.
+    pub fn emptied(&self) -> Kept:
+        Kept { packs: self.packs.clone() }
 
 ## The bytes of the compiled entries of `cache`: its packs, and the pages of
 ## its index. The locks and logs of writers are no entries.

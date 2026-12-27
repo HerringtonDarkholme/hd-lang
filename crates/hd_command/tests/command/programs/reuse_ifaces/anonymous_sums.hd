@@ -7,6 +7,3 @@ pub fn describe(value: Choice) -> string:
     match value:
         ._0(inner) => inner.to_string()
         ._1(flag) => flag.to_string()
-
-pub fn main() -> void $ Console:
-    println(describe(make()))

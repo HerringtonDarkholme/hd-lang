@@ -1,0 +1,247 @@
+## What `hd lint` finds, keeps and reads again. The findings of each rule are
+## `selfhost/src/lint`'s own cases.
+use pkg.cached.{Kept, LINT, USES, forge}
+use pkg.checked.{Checked, package}
+use pkg.report.names
+use pkg.world.world
+use pkg.{checkout, exits, manifest, program, reported, tested}
+use std.encoding.json.Json
+use std.fs.{FsRead, read_text}
+use std.time.minutes
+
+let NEVER_MUTATED: string = "lints/never_mutated.hd"
+
+# The place in its file where the first report starts or ends, and where its fix
+# does.
+fn places(did: &Checked) -> List[u64]:
+    let mut found: List[u64] = []
+    for path in ["/line", "/column", "/fixes/0/edits/0/start", "/fixes/0/edits/0/end"]:
+        found.push(did.rows()[0].pointer(path).and_then(fn(n): n.as_u64()).expect(did.reports))
+    found
+
+# Neither a check nor a lint makes the index that an editor's search reads.
+it("leaves the references index cold"):
+    given := package!(
+        [
+            ("src/api.hd", program!("lints/marked_api.hd")),
+            ("src/lib.hd", program!("lints/marked_calls.hd")),
+        ],
+    )
+    given.at.own_objects!()
+    assert_equal(&given.lint!().codes(), &["deprecated"])
+    let mut indexes = Kept {}
+    indexes.take!(given.at.cache, USES)
+    assert_equal(indexes.entries.len(), 0)
+
+# Of `n` aliases of a registered binding and `n - 1` fresh ones, only the fresh
+# ones own a value that no `using` registers.
+it("finds no owner in an alias of a registered binding"):
+    aliases := program!("lints/aliases.hd")
+    let (head, rest) = aliases.split_once("# each\n").expect("the head")
+    let (each, tail) = rest.split_once("# last\n").expect("the last lines")
+    for n in [20usize, 200]:
+        body := [for i in 1..n => each.replace("PREVIOUS", (i - 1).to_string())
+            .replace("NUMBER", i.to_string())].join("")
+        source := head + body + tail.replace("PREVIOUS", (n - 1).to_string())
+        given := package!([("src/lib.hd", source)], name="aliases$n")
+        codes := given.lint!().codes()
+        assert_equal(&codes, &List::filled(n - 1, "unbound-disposable"))
+
+# A stored finding is at its code line, so a comment above moves it.
+it("moves the stored findings with the lines that a comment moves"):
+    source := program!(NEVER_MUTATED)
+    given := package!([("src/lib.hd", source)])
+    cold := given.lint!()
+    assert_equal(&cold.codes(), &["redundant-let-mut"])
+    prefix := "# inserted comment\n\n"
+    given.at.write!([("src/lib.hd", prefix + source)])
+    _ := given.checks_nothing!()
+    warm := given.lint!()
+    assert_equal(warm.count, 0, warm.reports)
+    let (was, is_now) = (places(&cold), places(&warm))
+    by := u64(prefix.len())
+    assert_equal(&is_now, &[was[0] + 2, was[1], was[2] + by, was[3] + by])
+    assert_equal(warm.rows()[0].get("message"), cold.rows()[0].get("message"))
+
+# An entry that another toolchain wrote is not one of this.
+it("lints again where another toolchain wrote the findings"):
+    source := program!(NEVER_MUTATED)
+    given := package!([("src/lib.hd", source)])
+    given.at.own_objects!()
+    assert_equal(&given.lint!().codes(), &["redundant-let-mut"])
+    assert_equal(forge!(given.at.cache, LINT), 1)
+    # The run reads the module's own entry, and not the record of the last run.
+    given.at.write!([("src/lib.hd", "# more\n" + source)])
+    again := given.lint!()
+    assert_equal(&again.codes(), &["redundant-let-mut"])
+    assert_equal((again.count, &again.modules), (1, &["lib"]))
+
+# The linter runs in a module's check, so an edit lints its module alone, and a
+# check takes what a lint stored.
+it("lints the edited module alone"):
+    source := program!(NEVER_MUTATED)
+    given := package!([("src/a.hd", source), ("src/b.hd", source)])
+    given.at.own_objects!()
+    assert_equal(&given.lint!().files(), &["src/a.hd", "src/b.hd"])
+    let mut kept = Kept {}
+    kept.take!(given.at.cache, LINT)
+    assert_equal(kept.entries.len(), 2)
+    warm := given.lint!()
+    assert_equal((warm.count, warm.codes().len()), (0, 2))
+    given.at.write!([("src/b.hd", source + "\nfn more() -> void: pass\n")])
+    changed := given.lint!()
+    assert_equal(&changed.files(), &["src/a.hd", "src/b.hd"])
+    assert_equal(changed.count, 1)
+    let mut left = kept.emptied()
+    left.take!(given.at.cache, LINT)
+    assert_equal(left.entries.len(), 1)
+    assert_equal(given.checks_nothing!(), "")
+
+it("reports no finding beside an error"):
+    given := package!(
+        [("src/a.hd", program!(NEVER_MUTATED)), ("src/b.hd", program!("lints/missing_name.hd"))],
+    )
+    did := given.lint!()
+    assert_equal(did.status, 101, did.reports)
+    assert_equal(&did.codes(), &["unknown-name"])
+
+it("reports findings in the order of the files on any number of threads"):
+    source := program!(NEVER_MUTATED)
+    for jobs in ["1", "4"]:
+        given := package!(
+            [for file in ["c", "b", "a"] => ("src/$file.hd", source)],
+            name="jobs$jobs",
+        )
+        did := given.lint!(jobs=jobs)
+        assert_equal(&did.files(), &["src/a.hd", "src/b.hd", "src/c.hd"])
+
+# Each family of checked facts is found once in a body, with an inferred result
+# too and on several threads, and a warm run finds what the cold one did.
+it("lints a body once, inferred, in parallel or warm"):
+    let (shared, body) = program!("lints/bodies.hd").split_once("# body\n").expect("a body")
+    source := shared + [for i in 0..64usize => body.replace("f_0", "f_$i")].join("")
+    for jobs in ["1", "4"]:
+        given := package!([("src/lib.hd", source)], name="jobs$jobs")
+        cold := given.lint!(jobs=jobs)
+        assert_equal(cold.status, 0, cold.reports)
+        codes := cold.codes()
+        for (code, count) in [
+            ("unused-local-binding", 65usize),
+            ("redundant-let-mut", 64),
+            ("unsigned-comparison-always", 65),
+            ("variant-binding-name-mismatch", 128),
+        ]:
+            assert_equal(codes.filter(fn(found): *found == code).len(), count, "$code on $jobs")
+        assert_equal(given.lint!(jobs=jobs).reports, cold.reports)
+        assert_equal(given.checks_nothing!(), "")
+
+# The derive list's quoted form names the trait too.
+it("finds a quoted Clone in a derive list"):
+    given := package!([("src/lib.hd", program!("lints/quoted_clone.hd"))])
+    codes := given.lint!().codes()
+    assert(codes.contains(&"deprecated-derive-clone"), debug(&codes))
+
+# A manifest that names the package `name`, in a folder beside `src`, a
+# dependency.
+fn needs(name: string) -> string:
+    "\n[dependencies]\n$name = { path = \"$name\" }\n"
+
+# A run of one file lints the root modules that it reaches, and no module of a
+# dependency.
+it("lints the root modules that a file reaches, and no dependency"):
+    helper := program!("lints/closure/helper.hd")
+    given := package!(
+        [
+            ("src/main.hd", program!("lints/closure/main.hd")),
+            ("src/helper.hd", helper),
+            ("src/unreached.hd", helper),
+            ("remote/hd.toml", manifest("remote")),
+            ("remote/src/lib.hd", helper),
+        ],
+        manifest=needs("remote"),
+    )
+    for file in [true, false, true]:
+        did := given.lint!(if file: ["src/main.hd"] else: [])
+        assert_equal(did.status, 0, did.reports)
+        wanted := if file: ["src/helper.hd"] else: ["src/helper.hd", "src/unreached.hd"]
+        assert_equal(&did.files(), &wanted, did.reports)
+
+# The derives of a type include those of its unit's other modules, which a run
+# may take from the cache.
+it("holds a derivation block against the derives of a sibling module"):
+    drift := checkout!().join("spec/conformance/cli/lint-derivation-advice/src/drift_derive.hd")
+    given := package!(
+        [
+            ("src/lib.hd", read_text!(drift).unwrap()),
+            ("src/helper.hd", program!("lints/derived_other.hd")),
+        ],
+    )
+    assert_equal(given.check!(["src/lib.hd"]).reports, "")
+    for _ in 0..2:
+        did := given.lint!(["src/lib.hd"])
+        assert_equal(&did.codes(), &["derivation-line-drift"])
+        assert(
+            did.reports.contains(
+                "`Probe` configures member lines for `Session` that its `@derive(Echo)` does not",
+            ),
+            did.reports,
+        )
+
+# A public `main` is advice in the root package's modules that no executable
+# names, and never in a dependency.
+it("advises against a public main by the run's scope and executables"):
+    main := program!("lints/modules/main.hd")
+    given := package!(
+        [
+            ("src/main.hd", main),
+            ("src/helper.hd", program!("lints/modules/helper.hd")),
+            ("src/unreached.hd", "pub fn main() -> void: pass\n"),
+        ],
+    )
+    both := ["src/helper.hd", "src/unreached.hd"]
+    assert_equal(&given.lint!().files(), &both)
+    assert_equal(&given.lint!(["src/main.hd"]).files(), &["src/helper.hd"])
+    named := given.at.read!("hd.toml")
+    given.at.write!(
+        [
+            (
+                "hd.toml",
+                "$named\n[[executable]]\nname = \"one\"\nmodule = \"main\"\n\n[[executable]]\nname = \"two\"\nmodule = \"unreached\"\n",
+            ),
+        ],
+    )
+    assert_equal(&given.lint!().files(), &["src/helper.hd"])
+
+# The first `dbg` of a fetched package is a finding, which its stored checks
+# give: linting checks no body of it again. Its public `main` is no advice
+# (`dbg-fetched-dependency` in `spec/conformance/cli` has the message).
+it("finds the dbg of a fetched package without a check of it", timeout=3minutes):
+    reported()
+    on := world!()
+    money := program!("lints/dependency_money.hd") + "\n" + program!("lints/fetched/lib.hd")
+    on.remote!("money", [("v1.0.0", [("hd.toml", manifest("money")), ("src/lib.hd", money)])])
+    on.app!(
+        "app",
+        "money = \"github.com/acme/money@1.0.0\"\n",
+        program!("lints/dependency_user.hd"),
+    )
+    _ := on.passes!("app", ["fetch"])
+    _ := on.passes!("app", ["check"])
+    trace := on.path("trace.json")
+    # A comment is no edit of a check, and has the second run look at each file.
+    for edit in ["", "# again\n"]:
+        on.app!(
+            "app",
+            "money = \"github.com/acme/money@1.0.0\"\n",
+            program!("lints/dependency_user.hd") + edit,
+        )
+        ran := on.command!(tested!(), "app", ["lint", "--format", "json"])
+            .env("HD_TRACE", trace.to_string())
+            .run!()
+            .expect("hd")
+        exits(&ran, 0)
+        assert_equal(ran.stdout.count("\"code\""), 1, ran.stdout)
+        assert(ran.stdout.contains("\"code\":\"dbg-in-dependency\""), ran.stdout)
+        names := names!(trace)
+        assert(!names.any(fn(job): job.starts_with("ModulePrep money")), names.join("\n"))
+        assert(names.contains(&"PackageResult"), names.join("\n"))

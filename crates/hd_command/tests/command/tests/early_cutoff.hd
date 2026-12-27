@@ -1,0 +1,275 @@
+## Early cutoff in the check keys (#2986, `crates/hd_cache/DESIGN.md` §5.3): a
+## public signature edit in `a` checks `a` again and the modules that use it,
+## not a module two uses away whose unit between keeps its interface. What such
+## a module can still observe of `a`, a type the unit between names, a trait's
+## implementation, a re-export, a default argument, checks it again, as does a
+## change of a module that a namespace path reaches. That the keys walk the
+## graph once a run is a case of `selfhost/src/graph/run_test.hd`.
+use pkg.cached.{CHECK, Kept}
+use pkg.checked.{Checked, Package, clean, package}
+use pkg.program
+use std.collections.Set
+use std.fs.{FsRead, FsWrite, copy_dir_all, remove_dir_all}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+let SIGNATURE: (string, string) = ("shape(x: i32) -> i32", "shape(x: i32, extra: i32 = 0) -> i32")
+
+# The files `src/PATH.hd` of a package, each the program NAME.
+fn files!(names: List[(string, string)]) -> List[(string, string)] $ FsRead:
+    let mut files = []
+    # cost: one read per file of the test.
+    for (path, name) in names:
+        files.push(("src/$path.hd", program!("early_cutoff/$name.hd")))
+    files
+
+# A package whose `c` reaches `a` through `b`, once checked.
+fn between!(
+    b: string,
+    c: string,
+) -> (Package, Checked) $ Env + FsRead + FsWrite + Process + TestRunner:
+    checked!([("a", "a"), ("b", b), ("c", c), ("lib", "lib")])
+
+# A package of these files, and what its first check did: every module.
+fn checked!(
+    names: List[(string, string)],
+) -> (Package, Checked) $ Env + FsRead + FsWrite + Process + TestRunner:
+    given := package!(files!(names.clone()))
+    cold := given.check!()
+    assert_equal(&cold.modules, &names.map(fn(file): file._0).sorted())
+    assert_equal(unchanged!(&given), cold.reports)
+    (given, cold)
+
+# What a check reports that finds nothing to check or to build.
+fn unchanged!(given: &Package) -> string $ Env + FsRead + FsWrite + Process:
+    warm := given.check!()
+    # Its interfaces come from their rows.
+    assert(warm.modules.is_empty() && warm.interfaces.is_empty(), debug(&warm))
+    warm.reports
+
+# What the check of the package does once `from` is `to` in `src/a.hd`, which
+# it then takes back.
+fn after!(given: &Package, edit: (string, string)) -> Checked $ Env + FsRead + FsWrite + Process:
+    let (from, to) = edit
+    a := given.at.read!("src/a.hd")
+    assert(a.contains(from), from)
+    given.at.write!([("src/a.hd", a.replace(from, to))])
+    did := given.check!()
+    # A comment is no edit of a check, and has the run write its records, which
+    # the next one starts from.
+    given.at.write!([("src/a.hd", a + "# again\n")])
+    _ := given.checks_nothing!()
+    did
+
+it("checks a module and its direct users after an edit of a signature"):
+    let (given, cold) = between!("bridge_b", "bridge_c")
+    assert_equal(cold.status, 0, cold.reports)
+    did := after!(&given, SIGNATURE)
+    assert_equal(did.status, 0, did.reports)
+    assert_equal(&did.modules, &["a", "b"])
+    # The header checks of `c` and of the root read `b`'s interface, which keeps
+    # its hash.
+    assert_equal(&did.headers, &["a", "b"])
+    # A body is its module's alone.
+    assert_equal(&after!(&given, ("x + 1", "x + 2")).modules, &["a"])
+
+# `c`'s signature needs `i64: Twice`, which only `a`'s implementation gives; `c`
+# reaches the trait through `b`'s re-export.
+it("checks a header two uses away after an implementation goes"):
+    let (given, cold) = between!("header_b", "header_c")
+    assert_equal(cold.status, 0, cold.reports)
+    said := after!(&given, (program!("early_cutoff/twice_impl.hd"), "")).reports
+    assert(said.contains("unsatisfied-trait-bound") && said.contains("src/c.hd"), said)
+
+# `b`'s interface names `a.Point`, which `c` reads through it, and not
+# `a.shape`.
+it("carries no edit of a function through a type that the unit between names"):
+    let (given, _) = between!("point_b", "point_c")
+    assert_equal(&after!(&given, SIGNATURE).modules, &["a", "b"])
+
+it("checks a user two uses away of a type that the unit between names"):
+    let (given, _) = between!("field_b", "field_c")
+    did := after!(&given, ("pub x: i64", "pub x: i32"))
+    assert(did.modules.contains(&"c"), debug(&did))
+
+# `c` names nothing of `a`, but the hint of its failed method call reads `a`'s
+# implementation for `i64` (`names.method-lookup.hint.use`).
+it("checks a user that never names the unit of an implementation"):
+    let (given, cold) = between!("bridge_b", "twice_c")
+    hint := "`Twice` supplies it"
+    assert(cold.reports.contains(hint), cold.reports)
+    did := after!(&given, (program!("early_cutoff/twice_impl.hd"), ""))
+    assert(did.modules.contains(&"c"), debug(&did))
+    assert(!did.reports.contains(hint), did.reports)
+    # The signature of a free function is no such part.
+    assert_equal(&after!(&given, SIGNATURE).modules, &["a", "b"])
+
+it("checks the users of a re-export after an edit of its signature"):
+    let (given, _) = between!("reexport_b", "reexport_c")
+    did := after!(&given, (SIGNATURE._0, "shape(x: i32, extra: i32) -> i32"))
+    assert(did.modules.contains(&"c"), debug(&did))
+    assert(did.reports.contains("argument-count"), did.reports)
+
+it("checks a caller two uses away of a method that loses a default argument"):
+    let (given, _) = between!("opts_b", "opts_c")
+    did := after!(&given, ("by: i64 = 2", "by: i64"))
+    assert(did.modules.contains(&"c"), debug(&did))
+    assert_equal(did.status, 101, did.reports)
+
+# `user` reaches `a` only through the root namespace, whose unit uses every
+# library module of the package.
+it("checks a namespace path after an edit of a module that it reaches"):
+    let (given, _) = checked!(
+        [("a", "namespace_a"), ("lib", "namespace_lib"), ("user", "namespace_user")],
+    )
+    did := after!(&given, ("num_suffix, str_prefix", "str_prefix"))
+    assert(did.modules.contains(&"user"), debug(&did))
+
+# The edits that `text` lists: what each takes out, and what it puts there.
+fn replacements(text: string) -> List[(string, string)]:
+    let mut edits = []
+    for edit in text.split("# from\n").skip(1):
+        let (from, to) = edit.split_once("\n# to\n").expect("an edit")
+        edits.push((from, to.trim_end()))
+    edits
+
+# A package whose modules each read `a` in a way of its own: by a name, by
+# another, through a re-export under a new name, and as a namespace.
+let NAMES: List[(string, string)] = [
+    ("a", "names_a"),
+    ("again", "names_again"),
+    ("lib", "names_lib"),
+    ("other", "names_other"),
+    ("space", "names_space"),
+    ("through", "names_through"),
+    ("used", "names_used"),
+]
+
+it("checks only the modules that name what an edit changes", timeout=3minutes):
+    edits := replacements(program!("early_cutoff/names_edits.hd"))
+    users := [
+        # No use spells a new name, but a path through the namespace may.
+        ["a", "space"],
+        ["a"],
+        ["a", "space", "used"],
+        ["a", "again", "other", "space", "through"],
+        # Its value is no part of an interface.
+        ["a"],
+    ]
+    assert_equal(edits.len(), users.len())
+    let (given, _) = checked!(NAMES.clone())
+    for (edit, users) in edits.into_iter().zip(users):
+        did := after!(&given, edit)
+        assert_equal(did.status, 0, did.reports)
+        assert_equal(&did.modules, &users, edit._1)
+        # No other interface reads a function that its headers do not name.
+        assert(!did.interfaces.contains(&"lib"), edit._1)
+
+it("reports after each edit of a name what a first check does", timeout=5minutes):
+    let mut files = files!([NAMES.clone()..., ("hint", "names_hint")])
+    given := package!(files.clone())
+    edits := replacements(program!("early_cutoff/names_history.hd"))
+    assert_equal(edits.len(), 11)
+    let mut said: List[string] = []
+    # cost: two checks of a small package per edit.
+    for (at, (from, to)) in [("", ""), edits...].into_iter().enumerate():
+        assert(files[0]._1.contains(from), from)
+        files[0]._1 = files[0]._1.replacen(from, to, 1)
+        given.at.write!([files[0]])
+        reports := given.anonymous(given.check_again!().reports)
+        assert_equal(reports, clean!(files.clone(), "clean$at"), files[0]._1)
+        if said.last() != .Some(reports):
+            said.push(reports)
+    assert(said.len() > 8, debug(&said))
+
+# A package whose modules each read the types of `a` in a way of its own: by
+# name, by a field two uses away, by a method there, and by a trait.
+let TYPES: List[(string, string)] = [
+    ("a", "types_a"),
+    ("alone", "types_alone"),
+    ("between", "types_between"),
+    ("calls", "types_calls"),
+    ("derived", "types_derived"),
+    ("field", "types_field"),
+    ("lib", "types_lib"),
+    ("solves", "types_solves"),
+]
+
+# One edit of `a` in `TYPES`: what it replaces, with what, and the modules that
+# are checked again.
+struct Edit:
+    change: (string, string)
+    users: List[string]
+
+# The edits of a file of them: each is a line of `@@` with those modules besides
+# `a` and, after a `#`, a note; then what it replaces, a line of `==`, and with
+# what.
+fn edits!(name: string) -> List[Edit] $ FsRead:
+    let mut edits = []
+    for edit in program!("early_cutoff/$name.txt").split("@@").skip(1):
+        let (head, edit) = edit.split_once("\n").expect("a head line")
+        let (from, to) = edit.split_once("\n==\n").expect("two texts")
+        let (named, _) = head.split_once("#").unwrap_or((head, ""))
+        users := named.split(" ").filter(fn(m): !m.is_empty()).collect::[List[string]]()
+        edits.push(
+            Edit {
+                change: (from, to.strip_suffix("\n").expect("a last line")),
+                users: ["a", users...].sorted(),
+            },
+        )
+    edits
+
+it("checks only the modules that an edited type leads to", timeout=3minutes):
+    let (given, _) = checked!(TYPES.clone())
+    for edit in edits!("types_edits"):
+        did := after!(&given, edit.change)
+        assert_equal(did.status, 0, "${edit.change._1}: ${did.reports}")
+        assert_equal(&did.modules, &edit.users, edit.change._1)
+
+# Each edit alone, then every edit on top of those before it, over a cache that
+# keeps what each run left: what a run reuses is what a first run makes, and
+# entries of one key are the same bytes.
+it("leaves after each edit of a type what a first check does", timeout=10minutes):
+    let mut files = files!([TYPES.clone()..., ("wrong", "types_wrong")])
+    # What std has for these files, under another name.
+    std := package!(files.clone(), name="std")
+    std.at.own_objects!()
+    _ := std.check_again!()
+    let mut kept = Kept {}
+    kept.take!(std.at.cache, CHECK)
+    of_std := kept.emptied()
+    kept = of_std.emptied()
+    given := package!(files.clone())
+    copy_dir_all!(std.at.cache, given.at.cache).unwrap()
+    first := given.over(std.at.root.join("first"))
+    base := files[0]._1
+    let grown = base
+    let mut said: Set[string] = Set::new()
+    let shared = 0
+    let mut changes = [("", "")]
+    for name in ["types_edits", "types_errors"]:
+        changes.extend(edits!(name).map(fn(edit): edit.change))
+    # cost: two checks of a small package per text, two texts per edit.
+    for (from, to) in changes:
+        grown = grown.replacen(from, to, 1)
+        for text in [base.replacen(from, to, 1), grown]:
+            given.at.write!([("src/a.hd", text)])
+            reports := given.check_again!().reports
+            copy_dir_all!(std.at.cache, first.at.cache).unwrap()
+            assert_equal(reports, first.check_again!().reports, text)
+            let mut clean = of_std.emptied()
+            clean.take!(first.at.cache, CHECK)
+            kept.take!(given.at.cache, CHECK)
+            for (key, entry) in clean.entries:
+                for ours in kept.entries.get(&key):
+                    shared += 1
+                    assert(
+                        *ours == entry,
+                        "an entry of one key differs from a first check's: $text",
+                    )
+            remove_dir_all!(first.at.cache).unwrap()
+            _ := said.insert(reports)
+    assert(shared > 100, "$shared")
+    assert(said.len() > 8, debug(&said))

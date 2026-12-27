@@ -1,0 +1,193 @@
+## What an `hd check` of one package did, by name: the modules whose bodies it
+## checked, and the units whose interface or headers it made, as the jobs of its
+## trace (`HD_TRACE`) and the summary of its report tell it. What it took from
+## the cache is in none of them.
+use pkg.report.{events, name}
+use pkg.{Place, exits, place, reported}
+use std.collections.Set
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.path.Path
+use std.process.{Process, ProcessOutput}
+use std.testing.{TestRunner, assert_equal}
+
+## A package of a test, over the cache that all tests share: std is checked
+## there, and nothing of a package of this name, which is this test's alone.
+pub struct Package:
+    pub at: Place
+    # The module name of the package's root.
+    root: string
+
+## What one check did. A module is named by its path below the package, and the
+## root module `lib`.
+@derive(Debug)
+pub struct Checked:
+    pub status: i32
+    ## The JSON lines of what it reports, without the summary.
+    pub reports: string
+    ## How many modules it checked, by the summary of its report, and those that it
+    ## may have checked: that had a job, as the record of the last check did not
+    ## say what they need.
+    pub count: u64
+    pub modules: List[string]
+    pub interfaces: List[string]
+    pub headers: List[string]
+    ## How many interfaces of std it made: none, once a check left them.
+    pub std: usize
+
+impl Checked:
+    ## Its reports, in their order.
+    pub fn rows(&self) -> List[Json]:
+        [for line in self.reports.lines() => parse(line).expect(line)]
+
+    ## The codes of its reports, in their order.
+    pub fn codes(&self) -> List[string]:
+        self.texts("code")
+
+    ## The files that its reports are in, in their order.
+    pub fn files(&self) -> List[string]:
+        self.texts("file")
+
+    fn texts(&self, name: string) -> List[string]:
+        [for row in self.rows() => row.get(name).and_then(fn(text): text.as_text()).unwrap_or("")]
+
+## A package of `files`, each a path below it and a text. `manifest` is what its
+## manifest has after its name. Each package of a test has a `name` of its own.
+pub fn package!(
+    files: List[(string, string)],
+    manifest: string = "",
+    name: string = "package",
+) -> Package $ Env + FsRead + FsWrite + TestRunner:
+    reported()
+    at := place!(name, files)
+    # The folder of a test is its own, and so is a name made of its path.
+    own := at.root.to_string()
+        .lower()
+        .chars()
+        .filter(fn(c): c.is_ascii_alphanumeric())
+        .collect::[string]()
+    at.write!([("hd.toml", "[package]\nname = \"p$own\"\n$manifest")])
+    Package { at, root: "p$own" }
+
+## What the first check of a package of `files` reports, whose name nothing in
+## the cache has. It says `ROOT` for the package.
+pub fn clean!(
+    files: List[(string, string)],
+    name: string,
+) -> string $ Env + FsRead + FsWrite + Process + TestRunner:
+    count := files.len()
+    given := package!(files, name=name)
+    did := given.check!()
+    assert_equal(did.modules.len(), count, debug(&did))
+    given.anonymous(did.reports)
+
+impl Package:
+    ## This package over the cache `cache`.
+    pub fn over(&self, cache: Path) -> Package:
+        Package { at: Place { root: self.at.root, cache }, root: self.root }
+
+    ## The module that `hd build` left.
+    pub fn built!(&self) -> List[u8] $ FsRead:
+        self.at.bytes!("build/debug/${self.root}.wasm")
+
+    ## Runs `hd check ARGS` on `jobs` threads. The last check was one of the package as
+    ## it was before its last edit: then only a module that is checked has a job.
+    pub fn check!(
+        &self,
+        args: List[string] = [],
+        jobs: string = "1",
+    ) -> Checked $ Env + FsRead + FsWrite + Process:
+        let (did, jobs) = self.run!("check", args, jobs)
+        assert_equal(did.count, u64(jobs), debug(&did))
+        did
+
+    ## Runs `hd check ARGS` on `jobs` threads. `modules` may name some that it did
+    ## not check, whose checks an earlier check left.
+    pub fn check_again!(
+        &self,
+        args: List[string] = [],
+        jobs: string = "1",
+    ) -> Checked $ Env + FsRead + FsWrite + Process:
+        self.run!("check", args, jobs)._0
+
+    ## Runs `hd lint ARGS` on `jobs` threads. `modules` may name some that it did not
+    ## check, as those of [`Package.check_again`] may.
+    pub fn lint!(
+        &self,
+        args: List[string] = [],
+        jobs: string = "1",
+    ) -> Checked $ Env + FsRead + FsWrite + Process:
+        self.run!("lint", args, jobs)._0
+
+    ## Runs `hd check ARGS` on `jobs` threads where an earlier check left what each
+    ## module needs, and gives what it reports.
+    pub fn checks_nothing!(
+        &self,
+        args: List[string] = [],
+        jobs: string = "1",
+    ) -> string $ Env + FsRead + FsWrite + Process:
+        did := self.check_again!(args, jobs)
+        assert_equal(did.count, 0, debug(&did))
+        did.reports
+
+    # What a command did, and how many modules had a job, std's too: those that did
+    # not find what they need in the record of the last check.
+    fn run!(
+        &self,
+        command: string,
+        args: List[string],
+        jobs: string,
+    ) -> (Checked, usize) $ Env + FsRead + FsWrite + Process:
+        trace := self.at.root.join("trace.json")
+        ran := self.at.command!([command, "--format", "json", args...])
+            .env("HD_TRACE", trace.to_string())
+            .env("HD_JOBS", jobs)
+            .run!()
+            .expect("hd")
+        let (reports, count) = report(&ran)
+        let mut checked = Checked {
+            status: ran.status,
+            reports,
+            count,
+            modules: [],
+            interfaces: [],
+            headers: [],
+            std: 0,
+        }
+        let mut jobs: Set[string] = Set::new()
+        for event in events!(trace):
+            let .Some((kind, path)) = name(&event).split_once(" ") else:
+                continue
+            of := self.named(path)
+            match kind:
+                "ModulePrep" =>
+                    # A command may check the library more than once.
+                    if jobs.insert(path):
+                        checked.modules.extend(of)
+                "UnitIface" if of.is_none() => checked.std += 1
+                "UnitIface" => checked.interfaces.extend(of)
+                "HeaderCheck" => checked.headers.extend(of)
+                _ => pass
+        # The build of an interface checks its headers too.
+        checked.headers.extend(checked.interfaces.clone())
+        for names in [&mut checked.modules, &mut checked.interfaces, &mut checked.headers]:
+            names.sort()
+        (checked, jobs.len())
+
+    ## A report of a check with `ROOT` for the name of the package.
+    pub fn anonymous(&self, reports: string) -> string:
+        reports.replace(self.root, "ROOT")
+
+    # The module of this package that a trace names `path`.
+    fn named(&self, path: string) -> string?:
+        if path == self.root:
+            return .Some("lib")
+        path.strip_prefix(self.root + ".")
+
+# What a check reports, and by its summary how many modules it checked.
+fn report(ran: &ProcessOutput) -> (string, u64):
+    text := ran.stdout.trim_end()
+    let (reports, last) = text.rsplit_once("\n").unwrap_or(("", text))
+    count := parse(last).ok().and_then(fn(row): row.get("modules_checked")?.as_u64())
+    (reports, count.expect(ran.stdout + ran.stderr))
