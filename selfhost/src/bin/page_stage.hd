@@ -1,11 +1,11 @@
 # The stages of the playground's compiler (`crates/hd_web`): the front stage
 # that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
-# (`code_stage.hd`), for dev builds alone, and what puts a run's reports in
-# order (`lex_stage.hd`). One module holds them, since the
-# page downloads them all, and they share the parser, the types, the TIR and
-# std. The first job of an instance names the one it does for the rest of
-# its life.
+# (`code_stage.hd`), for dev builds alone, and of the `lex` stage
+# (`lex_stage.hd`) what puts a run's reports in order and what finds the
+# programs of a test run. One module holds them, since the page downloads
+# them all, and they share the parser, the types, the TIR and std. The first
+# job of an instance names the one it does for the rest of its life.
 #
 # A page's Wasm cannot wait inside a call for a job that its caller has yet
 # to make, so the stage suspends for it: the compiler finishes the call and
@@ -19,6 +19,7 @@ use pkg.link.host.{ASKED, INNER, Outside}
 use pkg.link.program
 use pkg.lsp.ask.new_asker
 use pkg.lsp.page.answer_page
+use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
@@ -28,8 +29,12 @@ let FRONT: u8 = 1
 let CODE: u8 = 2
 ## The optimizer's settings follow.
 let OPT: u8 = 3
-## What the `lex` stage does for a run's reports.
+## What the `lex` stage does for a page.
 let TEXTS: u8 = 4
+
+## The last byte of its job, which says what the job is (`lex_stage.hd`).
+let MODULES: u8 = 0x6D
+let REPORTS: u8 = 0x72
 
 ## What a job of the code stage asks for here, its last byte
 ## (`hd_driver::selfhost`).
@@ -90,14 +95,19 @@ fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
             return
         compiler.bytes(1, &stage.run(job))
 
-# The orders and the reports of runs' diagnostics.
+# The orders and the reports of runs' diagnostics, and the programs of test
+# runs.
 fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
-        # The byte that says so (`lex_stage.hd`).
-        if job.pop() == .None:
-            return
-        compiler.bytes(1, &settled(job, fn(request): asked(compiler, request)))
+        answer := match job.pop():
+            .None => return
+            .Some(what) if what == MODULES =>
+                answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
+            .Some(what) if what == REPORTS =>
+                settled(job, fn(request): asked(compiler, request))
+            what => panic("the page asks for ${debug(what)} of a text")
+        compiler.bytes(1, &answer)
 
 fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
     let mut found = List::filled(compiler.ask(request), u8(0))

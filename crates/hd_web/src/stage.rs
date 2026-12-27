@@ -101,7 +101,8 @@ impl StageRunner for Page {
         self.resident(settings)
     }
 
-    /// Of the `lex` stage, the part that a build uses: its reports.
+    /// Of the `lex` stage, what the page uses: its reports, and the programs of
+    /// a test run.
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
             Program::Lex => Ok(Box::new(Texts(*self))),
@@ -110,7 +111,8 @@ impl StageRunner for Page {
     }
 }
 
-/// What puts a run's diagnostics in order and words them. Each job has an
+/// What puts a run's diagnostics in order and words them, and finds the
+/// programs of a test run. Each job has an
 /// instance that ends with it, so it does not add to a page's memory.
 struct Texts(Page);
 

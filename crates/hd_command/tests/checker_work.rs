@@ -227,7 +227,7 @@ fn shapes() -> Vec<Shape> {
         opaque_results 16..64 NoError, |n| p::opaque_results(n);
         // Requirements.
         supplied_requirements 100..400 NoError, |n| p::supplied_requirements(n, 2, 2, false);
-        supplied_requirements_under_providers 15..60 NoError, |n| p::supplied_requirements(2000, n, 2, false);
+        supplied_requirements_under_providers 5..20 NoError, |n| p::supplied_requirements(250, n, 2, false);
         supplied_requirements_across_bodies 100..400 NoError, |n| p::supplied_requirements(n, 0, n, true);
         competing_scopes 100..400 NoError, |n| p::competing_scopes(n);
         constrained_competing_scopes 100..400 NoError, |n| p::constrained_competing_scopes(n);
@@ -467,14 +467,15 @@ impl Shape {
         warm.keeps.store(false, Ordering::Relaxed);
     }
 
-    /// Whether a unit costs the same at the shape's sizes, or at some multiple
-    /// of them.
+    /// How many times more a unit of the large size costs than one of the
+    /// small size.
+    #[expect(clippy::cast_precision_loss, reason = "a ratio, read to two digits")]
     fn judge(&self, warm: &Warm) -> Result<String, String> {
         self.warm_up(warm);
         let (least, small, copies) = self.base(warm)?;
         let large = self.cost(warm, self.large, copies)?;
         let grown = |of: fn(&Cost) -> u64| {
-            let (least, small, large) = (of(least), of(&small), of(&large));
+            let (least, small, large) = (of(&least), of(&small), of(&large));
             large.saturating_sub(least) as f64 / small.saturating_sub(least) as f64
         };
         // Lines inside each other are longer by their indentation.

@@ -211,17 +211,17 @@ impl Run<'_> {
         let text = String::from_utf8_lossy(told);
         let (name, line) = text.split_once('\n').unwrap_or((&text, ""));
         let words: Vec<&str> = line.split(' ').collect();
-        match words[..] {
-            ["iface", _] => hd_base::work::add(Counter::StageIfaces, 1),
-            ["check", m, key, ..] => {
-                let key = u128::from_str_radix(key, 16).map_or_default(hd_base::Hash128);
-                if let Some(m) = m.parse().ok().filter(|m| *m < self.check.len()) {
-                    self.key_of(m, key);
-                }
+        if let ["check", m, key, ..] = words[..] {
+            let key = u128::from_str_radix(key, 16).map_or_default(hd_base::Hash128);
+            if let Some(m) = m.parse().ok().filter(|m| *m < self.check.len()) {
+                self.key_of(m, key);
             }
-            ["order", ..] => self.computed(Stage::InitOrder),
-            ["apart", ..] => self.computed(Stage::Coherence),
-            _ => {}
+        } else if words[0] == "iface" {
+            hd_base::work::add(Counter::StageIfaces, 1);
+        } else if words[0] == "order" {
+            self.computed(Stage::InitOrder);
+        } else if words[0] == "apart" {
+            self.computed(Stage::Coherence);
         }
         let name = name.to_owned();
         let job = UnitJob {

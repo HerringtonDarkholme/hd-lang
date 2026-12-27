@@ -293,7 +293,8 @@ impl ReplInput<'_> {
                     numbers(&mut w, needs.iter().copied());
                 }
             }
-            _ => {}
+            // The stage asks for no more of a session.
+            _ => return Vec::new(),
         }
         w.bytes
     }

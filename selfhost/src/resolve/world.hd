@@ -165,8 +165,10 @@ pub trait Questions:
         []
     ## The import index this run built (`std_index`), and a place to keep
     ## it. The driver takes its rows.
+    ##
+    ## A driver without a project has no std to build one of.
     fn held_index(&mut self) -> (*ImportIndex)?:
-        .None
+        .Some(box(ImportIndex {}))
     fn keep_index(&mut self, index: *ImportIndex) -> void:
         _ := index
 

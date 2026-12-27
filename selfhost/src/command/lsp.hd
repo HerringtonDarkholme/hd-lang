@@ -184,11 +184,13 @@ tests:
         assert_equal(
             jobs,
             [
-                "kept",
+                "compiler",
+                "found",
                 "programs",
                 "analyze package:/p src/new.hd",
                 "close package:/p",
                 "single",
+                "compiler",
                 "analyze file:/x/b.hd b.hd",
                 "close file:/x/b.hd",
             ],
