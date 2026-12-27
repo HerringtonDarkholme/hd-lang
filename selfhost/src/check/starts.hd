@@ -84,11 +84,10 @@ pub fn starts_of(
                 )
                 break
         for c in checked:
+            if c.part != INITIALIZATION:
+                continue
             for first in init_statements(src).first():
-                if c.part == INITIALIZATION:
-                    starts.push(
-                        Start { main: .None, row: c.row, at: src.span(first), written: false },
-                    )
+                starts.push(Start { main: .None, row: c.row, at: src.span(first), written: false })
     Starts { cases: if asked.binds.is_empty(): box(Cases {}) else: cases, starts }
 
 impl Starts:

@@ -710,7 +710,7 @@ jobs:
         id: selfhost
         background: true
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 14
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
@@ -719,9 +719,9 @@ jobs:
           timeout 30 hd fmt --check
           # The tests of the command, which its cargo test runs.
           (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
-          # One cold release build of the whole port: 280 to 295 s with two
-          # jobs, so it has the runner's four cores.
-          timeout 420 nice -n 10 hd test --release --engine wasmtime
+          # One cold release build of the whole port: 280 to 295 s with the
+          # runner to itself, and past 420 s beside the other steps.
+          timeout 720 nice -n 10 hd test --release --engine wasmtime
 
       # The scale check and its self-test count the work of the stages, which
       # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
