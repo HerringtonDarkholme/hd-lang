@@ -243,7 +243,7 @@ engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
 measurements found one best value for both engines
 ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
-adds `MUL_DIVIDE`, `LOCAL_READERS`
+adds `LOCAL_READERS`
 and `DOUBLE_ADD`, where V8's adds `REENTER`. Keying by target, not by
 level alone, gives lowering that depends on the engine (the closure code
 field) one place to live.

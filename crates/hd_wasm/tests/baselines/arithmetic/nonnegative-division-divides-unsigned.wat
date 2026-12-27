@@ -62,19 +62,45 @@
         local.set $t0
     ;; 14 |         r := i % 10007
         local.get $value
+        local.get $value
+        i64.extend_i32_u
+        i64.const 1757988013
+        i64.mul
+        i64.const 44
+        i64.shr_u
+        i32.wrap_i64
         i32.const 10007
-        i32.rem_u
+        i32.mul
+        i32.sub
         local.set $value
     ;; 15 |         total = (total + (r * r) % 10007) % 1000003
         local.get $total
         local.get $value
         local.get $value
         i32.mul
+        local.tee $total
+        local.get $total
+        i64.extend_i32_u
+        i64.const 1757988013
+        i64.mul
+        i64.const 44
+        i64.shr_u
+        i32.wrap_i64
         i32.const 10007
-        i32.rem_u
+        i32.mul
+        i32.sub
         i32.add
+        local.tee $total
+        local.get $total
+        i64.extend_i32_u
+        i64.const 2251793059
+        i64.mul
+        i64.const 51
+        i64.shr_u
+        i32.wrap_i64
         i32.const 1000003
-        i32.rem_u
+        i32.mul
+        i32.sub
         local.set $total
     ;; 13 |     for i in 0..n:
         br 0

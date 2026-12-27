@@ -53,10 +53,10 @@ pub mod flags {
     /// 64-bit multiply and shift (#2922, Granlund and Montgomery's
     /// method with a 31-bit dividend, as LLVM's `BuildUDIV` narrows the
     /// magic number by the dividend's known leading zeros). Cranelift
-    /// lowers `i32.rem_u` by 1000003 with a 33-bit magic number and its
-    /// add-and-halve fixup; the 31-bit dividend needs a 32-bit one and
-    /// no fixup. V8 ran the 64-bit form 18% slower than its own
-    /// `i32.rem_u` on int-loop, so only the wasmtime pipeline asks.
+    /// and `TurboFan` lower `i32.rem_u` by 1000003 with a 33-bit magic
+    /// number and its add-and-halve fixup; the 31-bit dividend needs a
+    /// 32-bit one and no fixup. V8 runs int-loop 22% faster with it. Only
+    /// Liftoff, which divides, is slower.
     pub const MUL_DIVIDE: u32 = 256;
     /// The inliner admits a release reader of local references whose
     /// result holds a count where each argument lends a local place, and
@@ -160,6 +160,7 @@ pub(crate) static OPTIMIZED: Pipeline = Pipeline {
         | flags::SUMMARIES
         | flags::ARG_PROMOTE
         | flags::SELECT
+        | flags::MUL_DIVIDE
         | flags::RELEASE_PROOFS
         | flags::TAIL_CALLS
         | flags::FACT_PROOFS
@@ -197,7 +198,6 @@ pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
     name: "optimized",
     flags: (OPTIMIZED.flags & !flags::REENTER)
         | flags::INLINE_COUNTS
-        | flags::MUL_DIVIDE
         | flags::LOCAL_READERS
         | flags::DOUBLE_ADD,
     knobs: Knobs {

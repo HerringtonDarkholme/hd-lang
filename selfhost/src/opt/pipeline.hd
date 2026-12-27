@@ -32,7 +32,7 @@ pub let F_INLINE_COUNTS: u32 = 64
 ## Conditional updates and two-way values as selects.
 pub let F_SELECT: u32 = 128
 ## A nonnegative 32-bit dividend divided by a constant as a 64-bit multiply
-## and shift. Only Cranelift gains.
+## and shift.
 pub let F_MUL_DIVIDE: u32 = 256
 ## The inliner admits a release reader of local references whose result
 ## holds a count where each argument lends a local place. Only Cranelift
@@ -107,6 +107,7 @@ let OPTIMIZED_FLAGS: u32 = (
     | F_SUMMARIES
     | F_ARG_PROMOTE
     | F_SELECT
+    | F_MUL_DIVIDE
     | F_RELEASE_PROOFS
     | F_TAIL_CALLS
     | F_FACT_PROOFS
@@ -133,7 +134,7 @@ pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
     # fields across a call.
     Pipeline {
         name: "optimized",
-        flags: (OPTIMIZED_FLAGS | F_INLINE_COUNTS | F_MUL_DIVIDE | F_LOCAL_READERS | F_DOUBLE_ADD),
+        flags: (OPTIMIZED_FLAGS | F_INLINE_COUNTS | F_LOCAL_READERS | F_DOUBLE_ADD),
         knobs: Knobs { max_insts: 64, max_depth: 2, cold_spill: .LowPressure },
     }
 

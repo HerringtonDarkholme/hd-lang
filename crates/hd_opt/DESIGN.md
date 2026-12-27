@@ -155,7 +155,7 @@ The fields would compete for callee-saved registers across the call
 and the epoch check on the back edge. Siblings can leave their results
 live together. A conditional loop could skip the work that would repay
 the frame setup. The optimized wasmtime row
-also divides by a constant with `MUL_DIVIDE` and inlines readers
+also inlines readers
 of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
 "The inliner"), and writes a float times 2.0 of a
 local's value as an add with `DOUBLE_ADD`, all of which V8 runs
@@ -166,7 +166,7 @@ stay in Liftoff's code into a function that V8 can enter again
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
 | `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; wasmtime: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 inlines them
@@ -243,7 +243,7 @@ refactor can prove its output byte-identical.
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (crates/hd_mono/DESIGN.md §12.8); only V8's `REENTER` and wasmtime's
-   `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD` and
+   `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD` and
    `cold_spill` differ.
 
 ## 8. Inline Budget
