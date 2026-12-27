@@ -601,36 +601,34 @@ struct Loose:
     key: Hash128
     len: u64
 
-# Removes the least recently used files of native code from each directory
-# that is over its share of `cap`, down to 90% of it.
-fn collect_loose!(root: string, cap: u64) -> Result[Collected, CacheError] $ FsRead + FsWrite:
-    let mut all = Collected { before: 0, after: 0 }
-    if !exists!("$root/clpack")?:
-        return .Ok(all)
-    budget := cap / u64(LOOSE_SHARDS)
-    for id in 0..LOOSE_SHARDS:
-        directory := "$root/clpack/${id:02x}"
-        let mut files: List[Loose] = []
-        for entry in listed!(directory)?:
-            name := entry.name
-            match parse_hash(name):
-                .Some(key) if entry.kind == .File && usize(key.hi >> 56) == id =>
-                    used := entry.modified.map(fn(t): t.unix_milliseconds() / 1000).unwrap_or(0)
-                    files.push(Loose { path: "$directory/$name", used, key, len: entry.size })
-                _ => pass
-        size := files.iter().map(fn(f): f.len).sum::[u64]()
-        all.before += size
-        let left = size
-        if size > budget:
-            files.sort_by(fn(a, b): a.used.cmp(&b.used).then(hash_order(&a.key, &b.key)))
-            for file in files:
-                if left <= budget / 10 * 9:
-                    break
-                # Another process may have removed it, or have it open.
-                if remove!(file.path).is_ok():
-                    left -= file.len
-        all.after += left
-    .Ok(all)
+# Removes the least recently used files of native code when all of them are
+# over `budget`, down to 90% of it. One file holds the code of a whole program,
+# 200 MB for a large one, so a directory has no budget of its own.
+#
+# cost: one listing per directory, and over the budget one sort of the files.
+fn collect_loose!(root: string, budget: u64) -> Result[Collected, CacheError] $ FsRead + FsWrite:
+    let mut files: List[Loose] = []
+    if exists!("$root/clpack")?:
+        for id in 0..LOOSE_SHARDS:
+            directory := "$root/clpack/${id:02x}"
+            for entry in listed!(directory)?:
+                name := entry.name
+                match parse_hash(name):
+                    .Some(key) if entry.kind == .File && usize(key.hi >> 56) == id =>
+                        used := entry.modified.map(fn(t): t.unix_milliseconds() / 1000).unwrap_or(0)
+                        files.push(Loose { path: "$directory/$name", used, key, len: entry.size })
+                    _ => pass
+    before := files.iter().map(fn(f): f.len).sum::[u64]()
+    let after = before
+    if before > budget:
+        files.sort_by(fn(a, b): a.used.cmp(&b.used).then(hash_order(&a.key, &b.key)))
+        for file in files:
+            if after <= budget / 10 * 9:
+                break
+            # Another process may have removed it, or have it open.
+            if remove!(file.path).is_ok():
+                after -= file.len
+    .Ok(Collected { before, after })
 
 # Collects the cache below `root` now. When the packs cannot be collected,
 # the bytes that are there count for both.
@@ -640,7 +638,8 @@ fn collect_now!(
     cap: u64,
     automatic: bool,
 ) -> Result[Collected, CacheError] $ Disk:
-    loose := match collect_loose!(root, cap):
+    # Half, so that the programs of many directories leave the packs a place.
+    loose := match collect_loose!(root, cap / 2):
         # `hd cache gc` tells of a directory that nobody can read; a command
         # in the background goes on.
         .Err(_) if automatic => Collected { before: 0, after: 0 }

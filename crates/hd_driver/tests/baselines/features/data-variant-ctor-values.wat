@@ -115,7 +115,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 356 ;; &"collection capacity does not fit the address space"
+            i32.const 320 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -304,7 +304,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 356 ;; &"collection capacity does not fit the address space"
+            i32.const 320 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -389,7 +389,7 @@
     local.get $errors.buffer.ptr
     local.get $errors.buffer.capacity
     local.get $errors.len
-    i32.const 352 ;; &vtable[as_value#1]
+    i32.const 316 ;; &vtable[as_value#1]
     call $wrap_with
   )
   (func $as_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32 i32)

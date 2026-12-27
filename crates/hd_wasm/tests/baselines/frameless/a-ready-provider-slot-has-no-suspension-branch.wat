@@ -131,7 +131,7 @@
     i32.store $heap
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 400 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable

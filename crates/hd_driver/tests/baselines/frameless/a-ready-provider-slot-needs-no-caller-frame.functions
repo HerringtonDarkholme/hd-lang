@@ -295,10 +295,10 @@ rt:dec#3
 rt:panic#2
 rt:panic#3
 rt:dyn_slot#0
-rt:release_drain
-rt:panic#4
 rt:dyn_slot#1
 rt:entry_poll
+rt:release_drain
+rt:panic#4
 rt:memory_fill/0/0
 rt:memory_copy/0/0
 rt:memory_copy/0/1

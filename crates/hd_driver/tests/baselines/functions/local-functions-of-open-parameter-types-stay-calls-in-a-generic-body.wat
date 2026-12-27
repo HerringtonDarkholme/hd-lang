@@ -554,7 +554,7 @@
     local.get $t1
     i32.store $heap offset=8
     ;; 23 |     read(&x)
-    i32.const 564 ;; &vtable[borrowed#1]
+    i32.const 532 ;; &vtable[borrowed#1]
     local.get $t0
     i32.const 8
     i32.add

@@ -25,7 +25,7 @@
     local.tee $t1
     local.get $t2
     local.get $t1
-    i32.const 228 ;; &vtable[std/rt.thread/run#adapter]
+    i32.const 192 ;; &vtable[std/rt.thread/run#adapter]
     i32.store $heap offset=8
     i32.store $heap offset=20
     local.get $t1
@@ -55,9 +55,9 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 256 ;; &"heap-exhausted"
+        i32.const 220 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 305 ;; &"collection capacity does not fit the address space"
+        i32.const 269 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -165,7 +165,7 @@
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     local.get $s
-    i32.const 252 ;; &vtable[run#2]
+    i32.const 216 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
     return_call $"impl[T < Send] Handle[T].join[bool]"
   )

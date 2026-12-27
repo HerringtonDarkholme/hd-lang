@@ -1,0 +1,39 @@
+## A run record (#3342) holds where each entry the last run in one directory
+## read lies, so a warm run reads no index page for it. Another directory
+## over the same cache can write an owned form again under the same key,
+## after its declarations changed; the first directory's record still names
+## the old bytes. Their reader checks the declarations they were made under,
+## so the stale location costs a recompute and the build is a clean build's.
+use pkg.{Place, exits, place, prints, program, reported}
+use std.fs.{FsRead, FsWrite}
+use std.testing.TestRunner
+
+# A package whose `keep` takes an `Inner`, which `inner` declares.
+fn shop!(name: string, inner: string, main: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!(name, [("hd.toml", prints("shop")), ("src/main.hd", main), ("src/inner.hd", inner)])
+
+it("makes a form again that another directory stored at a new place"):
+    reported()
+    main := program!("run_record/main.hd")
+    drops := program!("run_record/inner_drop.hd")
+    first := shop!("first", program!("run_record/inner_copy.hd"), main)
+    # Only the images are shared: the entries are what this test is about.
+    first.own_objects!()
+    _ := first.build!()
+    # `Inner` stops being `Copy` here: `keep`'s owned form, under the same
+    # key, is made again and stored at a new place.
+    second := Place { cache: first.cache, root: shop!("second", drops, main).root }
+    _ := second.build!()
+    edited := main.replace("println(\"\$", "println(\"n=\$")
+    assert(edited != main)
+    first.write!([("src/inner.hd", drops), ("src/main.hd", edited)])
+    trace := first.root.join("trace.json").to_string()
+    exits(&first.command!(["build"]).env("HD_TRACE", trace).run!().expect("hd"), 0)
+    # The record named the forms made for the old `Inner`; read and refused,
+    # they were made again, beside the edited `main`. Through the index
+    # alone, only `main` would be.
+    owned := first.read!("trace.json").count("\"collect: own passes\"")
+    assert(owned > 1, "$owned bodies owned: the record's forms were not read")
+    clean := shop!("clean", drops, edited)
+    clean.own_objects!()
+    assert(first.bytes!("build/debug/shop.wasm") == clean.build!(), "warm == clean")

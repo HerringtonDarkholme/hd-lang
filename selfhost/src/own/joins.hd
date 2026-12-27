@@ -1,0 +1,185 @@
+## A chain of `+` on strings as one concatenation of all its operands:
+## `a + b + c` makes one buffer, not one for `a + b` and another. Go does the
+## same: its compiler collects the operands of nested string additions in one
+## `OADDSTR`, which `runtime.concatstrings` sizes and copies once.
+##
+## A chain stored in the place its first operand reads is an append:
+## `s = s + a + b` becomes `s = s + (a + b)`, which the emitter grows in the
+## place's own buffer (`emit.text`). Joined in the written order it would copy
+## `s` each time.
+##
+## The operands are values already read, and a string never changes, so
+## when they are joined is not seen. It runs before the reads' modes are
+## chosen, which then see how long each operand lives.
+##
+## Cost: with no nested concatenation, one pass over the concatenations;
+## else one more over the operands, each operand of a chain a constant number
+## of times, whatever the nesting, and one splice.
+use pkg.own.places.same_place
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{INTRINSIC, I_STR_CONCAT, READ, STORE}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+
+fn is_concat(b: &Body, v: u32) -> bool:
+    v != NONE && !is_const(v) && b.tags[usize(v)] == INTRINSIC && b.a[usize(v)] == I_STR_CONCAT
+
+pub fn run(b: &mut Body) -> Result[void, string]:
+    n := b.len()
+    let nested = false
+    for i in 0..n:
+        if is_concat(b, word(i)):
+            for v in &b.record(b.b[i]):
+                nested = nested || is_concat(b, *v)
+    if !nested:
+        return .Ok(())
+    topo := topology(b)
+    # The one instruction that names each value, `NONE` for several or none.
+    let mut user: List[u32] = List::filled(n, NONE)
+    let mut named: List[bool] = List::filled(n, false)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if !is_const(op.value):
+                v := usize(op.value)
+                user[v] = if named[v]: NONE else: word(i)
+                named[v] = true
+    # The concatenations that become a part of the one that names them.
+    let mut inner: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        by := user[i]
+        inner[i] = (
+            is_concat(b, word(i))
+            && is_concat(b, by)
+            && topo.blk[i] != NONE
+            && topo.blk[i] == topo.blk[usize(by)]
+        )
+    let mut ed = edits()
+    for i in 0..n:
+        if !is_concat(b, word(i)) || inner[i] || topo.blk[i] == NONE:
+            continue
+        # The operands in order, off a stack that holds the next one last.
+        let mut parts: List[u32] = []
+        let mut stack = b.record(b.b[i])
+        stack.reverse()
+        let joined = false
+        while true:
+            let .Some(v) = stack.pop() else:
+                break
+            if v == NONE || is_const(v) || !inner[usize(v)]:
+                parts.push(v)
+                continue
+            joined = true
+            ed.remove(v)
+            let mut more = b.record(b.b[usize(v)])
+            more.reverse()
+            stack.append(&mut more)
+        if !joined:
+            continue
+        first := parts[0]
+        store := user[i]
+        let appends = false
+        if parts.len() > 2 && store != NONE && b.tags[usize(store)] == STORE && !is_const(first):
+            appends = b.tags[usize(first)] == READ && same_place(b, first, store)
+        if !appends:
+            b.b[i] = push_record(b, &parts)
+            continue
+        suffix := push_record(b, &parts.slice(1, parts.len()))
+        added := ed.insert(
+            Insert {
+                block: topo.blk[i],
+                pos: topo.pos[i],
+                tag: INTRINSIC,
+                a: I_STR_CONCAT,
+                b: suffix,
+                ty: b.ty[i],
+                syn: b.syn[i],
+            },
+        )
+        b.b[i] = push_record(b, &[first, NONE])
+        ed.rewrite(word(i), .Extra(usize(b.b[i]) + 2), added)
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{Draft, TEXT, draft}
+
+    fn join(d: &mut Draft, parts: List[u32]) -> u32:
+        row := d.b.record(&parts)
+        d.b.emit(INTRINSIC, I_STR_CONCAT, row, TEXT, 1)
+
+    # Each concatenation's operands, those that are concatenations by their
+    # place among them.
+    fn joins(b: &Body) -> List[List[string]]:
+        let mut at: Map[u32, usize] = {}
+        let mut out: List[List[string]] = []
+        for i in 0..b.len():
+            if is_concat(b, word(i)):
+                let mut row: List[string] = []
+                for v in &b.record(b.b[i]):
+                    match at.get(v):
+                        .Some(k) => row.push("#$k")
+                        .None =>
+                            row.push(if b.tags[usize(*v)] == READ: "read" else: "call")
+                at[word(i)] = out.len()
+                out.push(row)
+        out
+
+    it("a chain is one concatenation, on whichever side it nests"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        let (x, y, z, w) = (d.make(TEXT), d.make(TEXT), d.make(TEXT), d.make(TEXT))
+        left := join(&mut d, [x, y])
+        right := join(&mut d, [z, w])
+        whole := join(&mut d, [left, right])
+        d.put(l, [], whole)
+        let mut b = d.body()
+        run(&mut b).unwrap()
+        assert_equal(joins(&b), [["call", "call", "call", "call"]])
+
+    it("a value named twice stays whole"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        let (x, y) = (d.make(TEXT), d.make(TEXT))
+        once := join(&mut d, [x, y])
+        whole := join(&mut d, [once, once])
+        d.put(l, [], whole)
+        let mut b = d.body()
+        run(&mut b).unwrap()
+        assert_equal(joins(&b), [["call", "call"], ["#0", "#0"]])
+
+    it("a chain stored where its first operand was read appends one suffix"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        read := d.copy(l, TEXT)
+        x := d.make(TEXT)
+        once := join(&mut d, [read, x])
+        y := d.make(TEXT)
+        twice := join(&mut d, [once, y])
+        z := d.make(TEXT)
+        whole := join(&mut d, [twice, z])
+        d.put(l, [], whole)
+        let mut b = d.body()
+        run(&mut b).unwrap()
+        assert_equal(joins(&b), [["call", "call", "call"], ["read", "#0"]])
+
+    it("the instructions looked at grow with the chain, not with its square"):
+        for n in [100, 1000]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            let whole = d.copy(l, TEXT)
+            for _ in 0..n:
+                part := d.make(TEXT)
+                whole = join(&mut d, [whole, part])
+            d.put(l, [], whole)
+            let mut b = d.body()
+            words := b.extra.len()
+            run(&mut b).unwrap()
+            assert_equal(joins(&b).map(fn(r): r.len()), [usize(n), 2])
+            # One record of the chain's parts, and the block's own.
+            assert(b.extra.len() - words <= 3 * usize(n) + 16)

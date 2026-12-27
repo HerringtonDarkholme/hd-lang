@@ -61,7 +61,7 @@
           return
         end
       end
-      i32.const 283 ;; &"saved"
+      i32.const 249 ;; &"saved"
       i32.const 5
       return
     end

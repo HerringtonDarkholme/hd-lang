@@ -91,7 +91,6 @@ use pkg.tir.tag.{
     IS,
     INTRINSIC,
     I_EMPTY,
-    I_STR_CONCAT,
     ITEM_REF,
     LOAN_BEGIN,
     LOAN_CLOSE,
@@ -994,7 +993,7 @@ impl['a] Machine['a]:
         if tag == CLOSURE:
             return self.closure(x, bundle)
         if tag == INTRINSIC:
-            return self.intrinsic(x, bundle)
+            return self.intrinsic(x)
         if tag == PRIM:
             args := b.record(w)
             if a == P_AND || a == P_OR:
@@ -1304,7 +1303,7 @@ impl['a] Machine['a]:
             self.objects[usize(o)].room = self.room(.Parts(NONE, box(parts)), VOID, false)
         .Ok(.Object(o))
 
-    fn intrinsic(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[Held, Stop]:
+    fn intrinsic(&mut self, x: u32) -> Result[Held, Stop]:
         b := self.b
         i := usize(x)
         a := b.a[i]
@@ -1323,10 +1322,6 @@ impl['a] Machine['a]:
                 return .Ok(.Truth(!hollow(&held)))
             .None => pass
         out := if b.ty[i] == TRUTH: self.unknown(TRUTH) else: self.fresh(b.ty[i], 1)
-        for (row, info) in bundle:
-            if a == I_STR_CONCAT && b.tags[usize(row)] == RELEASE && info.part == PART_OPERAND:
-                held := self.value(b.record_at(b.b[i], usize(info.index)))
-                self.release(&held)?
         .Ok(out)
 
     fn call(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[Held, Stop]:

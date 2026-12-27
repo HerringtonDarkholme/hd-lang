@@ -7,14 +7,14 @@
 ##
 ## Cost: the build and the cases; besides them, one step for each case and
 ## result, a sort of the cases, and what the records cost.
-use pkg.command.compile.Builds
 use pkg.command.denied.denied
+use pkg.command.compile.Builds
 use pkg.command.engine.{Engine, chosen as chosen_engine}
-use pkg.command.loaded.{alone, load, whose}
+use pkg.command.loaded.{alone, load, one, whose}
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
-use pkg.command.test_jobs.{Case, Chosen, Ended, How, Plan, Run, Unit}
-use pkg.command.test_jobs.{build, events, start, units}
+use pkg.command.test_jobs.{Case, Chosen, Ended, Plan, Run, Selection, Unit}
+use pkg.command.test_jobs.{build, events, hold, start}
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
 use pkg.command.test_update.Updates
@@ -35,11 +35,7 @@ struct Options:
     ## `--affected`: only the test programs whose fingerprint is not that of
     ## their last full pass (`cli.test.affected`).
     affected: bool = false
-    ## FILE as the command line wrote it.
-    file: string? = .None
-    packages: List[string] = []
-    builds: Builds = Builds {}
-    how: How
+    selection: Selection
     settings: Settings
     ## `--shrink-fresh`: each shrink attempt runs in a new instance
     ## (`cli.test.shrink-fresh`).
@@ -51,7 +47,7 @@ struct Options:
 fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
     let mut words = Words::new(args)
     let mut flags = Flags {}
-    let mut out = Options { how: How {}, settings: Settings {} }
+    let mut out = Options { selection: Selection {}, settings: Settings {} }
     while true:
         let .Some(word) = words.next() else:
             break
@@ -63,7 +59,7 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
             continue
         match words.value(word, "--filter", "`--filter` needs a value")?:
             .Some(pattern) =>
-                out.how.filter = .Some(pattern)
+                out.selection.filter = .Some(pattern)
                 continue
             .None => ()
         match words.value(word, "--seed", "`--seed` needs a value")?:
@@ -74,22 +70,22 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
         match word:
             # The test programs stay checked, and only the pipeline is
             # another (`cli.profile.test.release`).
-            "--release" => out.how.release = true
+            "--release" => out.selection.release = true
             "--update" => out.settings.update = true
             "--shrink-fresh" => out.shrink_fresh = true
             "--durable" => out.durable = true
             "--affected" => out.affected = true
             _ if word.starts_with("-") => return .Err("`hd test` has no option `$word`")
-            _ if out.file.is_some() => return .Err("`hd test` takes at most one FILE")
-            _ => out.file = .Some(word)
-    out.how.engine = chosen_engine(flags.engine)?.engine
+            _ if out.selection.file.is_some() => return .Err("`hd test` takes at most one FILE")
+            _ => out.selection.file = .Some(word)
+    out.selection.engine = chosen_engine(flags.engine)?.engine
     # `cli.test.durable.engine`: the instances of steps are Wasmtime's.
-    if out.durable && out.how.engine != .Wasmtime:
+    if out.durable && out.selection.engine != .Wasmtime:
         return .Err("a durable run runs on wasmtime; add `--engine wasmtime`")
     out.json = flags.json
-    out.packages = flags.packages
-    out.builds = Builds { target: flags.target, jobs: flags.jobs }
-    out.settings.release = out.how.release
+    out.selection.packages = flags.packages
+    out.selection.builds = Builds { target: flags.target, jobs: flags.jobs }
+    out.settings.release = out.selection.release
     out.settings.time_limit = flags.time_limit
     out.settings.caps = flags.caps
     .Ok(out)
@@ -107,8 +103,11 @@ pub fn run!(
         .Ok(options) => options
         .Err(why) => return fail(why)
     let mut report = TestReport::new(options.json)
-    units := match named!(&options):
+    units := match units!(&options.selection):
         .Ok(units) => units
+        .Err(why) => return report.reporter.fail(why)
+    match hold!(&options.selection, &units):
+        .Ok(()) => ()
         .Err(why) => return report.reporter.fail(why)
     let unit: u32 = 0
     while usize(unit) < units.len():
@@ -118,54 +117,58 @@ pub fn run!(
         unit += 1
     report.finish()
 
-## What the command line names: a FILE, or packages. The compiler has their
-## programs.
-fn named!(
-    options: &Options,
-) -> Result[List[Unit], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
-    let mut all: List[Unit] = []
-    match options.file:
-        .Some(file) =>
-            if !options.packages.is_empty():
-                return .Err("`hd test` takes a FILE or `-p NAME`, not both")
-            all.push(file_unit!(file, &options.builds)?)
-        .None =>
-            found := targets!("${here()?}", &options.packages)?
-            match found.members:
-                .Some(members) =>
-                    loaded := load!(members.map(fn(m): m.directory), &options.builds)?
-                    for (package, member) in loaded.into_iter().zip(members):
-                        all.push(Unit { number: package.number, member: .Some(member.shown) })
-                .None =>
-                    package := found.package.ok_or(
-                        "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
-                    )?
-                    for package in load!([package], &options.builds)?:
-                        all.push(Unit { number: package.number })
-    units!(&options.how, &all)?
-    .Ok(all)
+## What `hd test` tests: FILE's module, the package of the working directory,
+## or in workspace mode every member (`cli.workspace.members`).
+fn units!(
+    selection: &Selection,
+) -> Result[List[Unit], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    for file in selection.file:
+        if !selection.packages.is_empty():
+            return .Err("`hd test` takes a FILE or `-p NAME`, not both")
+        path := Path(file)
+        if stat!(path).ok().and_then(fn(e): e).is_some_and(fn(e): e.kind == .Directory):
+            return .Err(
+                "`$file` is a directory, not a FILE; select a package member with `-p NAME`",
+            )
+        if path.extension() != .Some("hd"):
+            return .Err("`$file` is not an .hd file")
+        return .Ok([unit_of!(file, &selection.builds)?])
+    found := targets!("${here()?}", &selection.packages)?
+    match found.members:
+        .Some(members) =>
+            loaded := load!(members.map(fn(m): m.directory), &selection.builds)?
+            return .Ok(
+                [for (package, member) in loaded.into_iter().zip(members) => Unit {
+                    number: package.number,
+                    root: member.directory,
+                    member: .Some(member.shown),
+                }],
+            )
+        .None => ()
+    root := found.package.ok_or(
+        "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
+    )?
+    .Ok([Unit { number: one(load!([root], &selection.builds)?)?.number, root }])
 
-## FILE of its package, or as a program of its own when no package holds it
-## under its roots (`cli.file.check-test`, `cli.package.no-root`).
-fn file_unit!(
+fn unit_of!(
     file: string,
     builds: &Builds,
-) -> Result[Unit, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
-    path := here()?.join(file)
-    if stat!(path).ok().and_then(fn(e): e).is_some_and(fn(e): e.kind == .Directory):
-        return .Err("`$file` is a directory, not a FILE; select a package member with `-p NAME`")
-    if path.extension() != .Some("hd"):
-        return .Err("`$file` is not an .hd file")
-    _ := canonicalize!(path).map_err(fn(e): "$file: $e")?
+) -> Result[Unit, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    full := canonicalize!(here()?.join(file)).map_err(fn(e): "$file: $e")?
     found := whose!(file)?
     match found.package:
-        .Some(directory) if !found.alone =>
-            for package in load!([directory], builds)?:
-                return .Ok(Unit { number: package.number, file: .Some(found.listed) })
-            .Err("one package has one program")
-        _ =>
-            number := alone!(file, .None, builds)?.number
-            .Ok(Unit { number, file: path.file_name() })
+        .Some(root) if !found.alone =>
+            number := one(load!([root], builds)?)?.number
+            return .Ok(Unit { number, root, file: .Some(found.listed) })
+        _ => ()
+    .Ok(
+        Unit {
+            number: alone!(file, .None, builds)?.number,
+            root: "${full.parent().unwrap_or(Path("."))}",
+            file: full.file_name(),
+            alone: true,
+        },
+    )
 
 ## Builds the tests of one package, and prints the results of the chosen
 ## cases; or ends the command with a status.
@@ -181,11 +184,11 @@ fn test_unit!(
     let .Some(plan) = built else:
         return .Err(report.reporter.finish(HD_FAILURE))
     if plan.cases.is_empty():
-        for file in options.file:
+        for file in options.selection.file:
             # `cli.test.file-empty`, `cli.test.filter.none`.
             return .Err(
                 report.reporter.fail(
-                    match options.how.filter:
+                    match options.selection.filter:
                         .Some(pattern) =>
                             "no test case of `$file` has a name that contains `$pattern`"
                         .None => "`$file` registers no test case"
@@ -199,7 +202,7 @@ fn test_unit!(
     let mut records = Records::new(plan.root)
     # `cli.test.affected.record`: only a run without a filter runs every
     # case, so another needs no fingerprint except to skip programs.
-    filtered := options.how.filter.is_some()
+    filtered := options.selection.filter.is_some()
     let mut prints: List[Hash128] = []
     if !filtered || options.affected:
         prints = records.fingerprints!(&plan, &options.settings)
@@ -404,12 +407,12 @@ fn run_cases!(
                     at := places[ended.case]
                     case := &plan.cases[results.order[at]]
                     let mut outcome = outcome(case, &ended)
-                    match updates.record(&ended.snapshots, &ended.origin):
+                    match updates.record(case.record, &ended.snapshots, &ended.origin):
                         .Ok(.Some(why)) if outcome.verdict == .Passed =>
                             outcome.verdict = .Failed(why)
                         .Ok(_) => ()
                         .Err(why) => failure = failure.or(.Some(why))
-                    results.finish(at, case.name, &ended, outcome, options.how.filter)
+                    results.finish(at, case.name, &ended, outcome, options.selection.filter)
         results.print(plan, tested, report)
     for why in failure:
         return .Err(report.reporter.fail(why))
@@ -422,15 +425,18 @@ fn run_cases!(
     # A run that passed at a snapshot that stayed as it was is a failure.
     for (why, runs) in done.unwritten:
         eprintln("error: $why")
-        report.passed = report.passed.saturating_sub(runs)
-        report.failed += runs
+        report.passed = report.passed.saturating_sub(runs.len())
+        report.failed += runs.len()
+        for program in runs:
+            tested.failed[program] = true
     .Ok(())
 
 tests:
     use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
-    use pkg.types.wire.{Writer, reader, writer}
+    use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
     use std.host.{ScriptedEnv, ScriptedSys}
@@ -504,7 +510,13 @@ tests:
             w.hash(Hash128 { lo: 3, hi: 4 })
 
     ## A finished case that wrote `failed`, or passed.
-    fn put_ended(w: &mut Writer, case: u32, row: (u32, u32)?, failed: string?) -> void:
+    fn put_ended(
+        w: &mut Writer,
+        case: u32,
+        row: (u32, u32)?,
+        failed: string?,
+        snapshot: string? = .None,
+    ) -> void:
         w.u8(1)
         w.u32(case)
         w.u8(if row.is_some(): 1 else: 0)
@@ -517,6 +529,12 @@ tests:
         put(w, [.None, .None, .None, .None, .None, .None])
         w.u8(0)
         w.len(0)
+        for text in snapshot:
+            w.len(1)
+            w.str(text)
+            # Of the package's files.
+            w.u8(1)
+            return
         w.len(0)
 
     ## What a command did: its status, output and the jobs it asked for.
@@ -542,27 +560,20 @@ tests:
             let mut w = writer()
             kind := r.str()
             jobs.push(kind)
+            for bytes in taken(kind, &mut r):
+                return .Ok(bytes)
             match kind:
-                "programs" =>
-                    _ := (r.u8(), r.u64(), r.u64())
-                    count := r.count()
-                    w.len(count)
-                    for k in 0..count:
-                        w.u8(0)
-                        w.u64(u64(k))
-                "single" => w.u64(7)
                 "tests" =>
                     # The filter.
-                    if r.u8() == 1:
-                        _ := r.str()
+                    _ := text(&mut r)
                     _ := (r.str(), r.u8())
                     for _ in 0..r.count():
-                        number := r.u64()
-                        let mut texts: List[string] = []
-                        for _ in 0..2:
-                            texts.push(if r.u8() == 0: "-" else: r.str())
-                        units.push("$number ${texts.join(" ")}")
+                        let (number, _root) = (r.u64(), r.str())
+                        let (file, member) = (text(&mut r), text(&mut r))
+                        alone := if r.u8() == 1: " alone" else: ""
+                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}$alone")
                 "test build" =>
+                    w.u8(0)
                     write_reports(&mut w, &[])
                     w.u8(1)
                     put_plan(&mut w, denied, only)
@@ -583,15 +594,24 @@ tests:
                                 put_ended(&mut w, 2, .None, .None)
                             put_ended(&mut w, 1, .None, if ok: .None else: .Some("no"))
                             return .Ok(w.bytes)
-                        put_ended(&mut w, 0, .Some((0, 1)), .None)
+                        # Its file is not among the sources.
+                        site := "add|src/b.hd|1|1|3|1|4|a".replace("|", "\u{1f}")
+                        let snapshot: string? = if line.contains("--update"):
+                            .Some(site)
+                        else:
+                            .None
+                        put_ended(&mut w, 0, .Some((0, 1)), .None, snapshot)
                     w.u8(0)
+                "test source" =>
+                    put(&mut w, [.None])
+                    w.str("/w/src/b.hd")
                 _ => ()
             .Ok(w.bytes)
         let words: List[string] = line.split(" ").filter(fn(word): word != "").collect()
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
             Console=console,
-            Env=ScriptedEnv::new({ "USER": "a" }),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "USER": "a" }),
             FsRead=disk,
             FsWrite=disk,
             Launcher=box(FakeLauncher { compiled: compiler }),
@@ -606,6 +626,9 @@ tests:
                 jobs: jobs.join(" "),
                 units: units.clone(),
             }
+
+    fn text(r: &mut Reader) -> string?:
+        if r.u8() == 1: .Some(r.str()) else: .None
 
     fn package!() -> *mut MemoryFs:
         disk := MemoryFs::new()
@@ -635,8 +658,8 @@ tests:
     it_each("a FILE is tested in its package, or alone", [
         ("", "0 - -"),
         ("src/a.hd", "0 src/a.hd -"),
-        ("/x/b.hd", "7 b.hd -"),
-        ("own/c.hd", "7 c.hd -"),
+        ("/x/b.hd", "0 b.hd - alone"),
+        ("own/c.hd", "0 c.hd - alone"),
     ], body=fn!(row: (string, string)):
         disk := package!()
         $.with(FsWrite=disk):
@@ -696,6 +719,13 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         assert_equal((did.status, did.jobs, did.out), (101, "programs tests test build", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(), denied=true).status, 0)
+
+    it("a program whose snapshot is not updated has not passed"):
+        disk := package!()
+        did := ran!("--update --affected", disk, ok=true)
+        assert_equal(did.err, "error: not updated src/b.hd:1: its file was not found\n")
+        assert(did.out.contains("FAILED. 2 passed; 1 failed"), did.out)
+        assert(!ran!("--update --affected", disk, ok=true).out.contains("2 programs skipped"))
 
     it("an affected run skips the programs that passed"):
         disk := package!()

@@ -1,0 +1,26 @@
+pub fn main() -> void $ Console:
+    let tenth: f32 = 0.1
+    let third: f32 = 0.33333334
+    zero := 0.0
+    println(0.1 + 0.2)
+    println(tenth)
+    println(third)
+    println(1e21)
+    println(1e20)
+    println(1.5e-7)
+    println(5e-324)
+    println(-zero)
+    println(zero / zero)
+    println(-1.0 / zero)
+    println(2.5.to_fixed(0))
+    println(0.125.to_fixed(2))
+    println(0.1.to_fixed(20))
+    println(1e21.to_fixed(1))
+    println("Straße ΣAΣ".upper())
+    println("ΣAΣ İ".lower())
+    match "9007199254740993".parse::[f64]():
+        .Ok(v) => println(v)
+        .Err(_) => println("error")
+    match "2.4703282292062328e-324".parse::[f64]():
+        .Ok(v) => println(v)
+        .Err(_) => println("error")

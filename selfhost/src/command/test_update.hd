@@ -89,11 +89,11 @@ fn shifted(column: u32, shift: i32) -> u32?:
     if moved < 0: .None else: .Some(u32(moved))
 
 ## What the runs of one call want: the text, or none when they want different
-## ones, and how many runs there were.
+## ones, and the test program of each run.
 struct Want:
     site: Site
     text: string?
-    runs: usize = 0
+    runs: List[usize] = []
 
 ## The rewrites of a package's run.
 pub struct Updates:
@@ -105,18 +105,24 @@ pub struct Updates:
 pub struct Applied:
     ## A line for each call that it rewrote.
     pub notes: List[string] = []
-    ## Why each other call is as it was, and how many runs of it there were:
-    ## they passed, but their snapshot is not recorded, so they count as
+    ## Why each other call is as it was, and the test program of each run of
+    ## it: they passed, but their snapshot is not recorded, so they count as
     ## failures.
-    pub unwritten: List[(string, usize)] = []
+    pub unwritten: List[(string, List[usize])] = []
 
 impl Updates:
     pub fn new() -> Updates:
         Updates {}
 
-    ## Takes the `snapshots` that a finished case recorded: why the case
-    ## fails, if no update can rewrite one of them.
-    pub fn record(&mut self, snapshots: &List[string], origin: &Origin) -> Result[string?, string]:
+    ## Takes the `snapshots` that a finished case of the test program at
+    ## `program` recorded: why the case fails, if no update can rewrite one of
+    ## them.
+    pub fn record(
+        &mut self,
+        program: usize,
+        snapshots: &List[string],
+        origin: &Origin,
+    ) -> Result[string?, string]:
         let lost: string? = .None
         for record in snapshots:
             let .Some((site, text)) = parsed(*record) else:
@@ -125,7 +131,7 @@ impl Updates:
             for site in site:
                 place = placed(site, origin)
             match place:
-                .Some(site) => self.want(site, text)
+                .Some(site) => self.want(site, text, program)
                 .None =>
                     if lost.is_none():
                         lost = .Some(
@@ -133,10 +139,10 @@ impl Updates:
                         )
         .Ok(lost)
 
-    fn want(&mut self, site: Site, text: string) -> void:
+    fn want(&mut self, site: Site, text: string, program: usize) -> void:
         key := (site.file, site.start._0, site.start._1)
         let mut want = self.wanted.get_or_insert(key, Want { site, text: .Some(text) })
-        want.runs += 1
+        want.runs.push(program)
         if want.text != .Some(text):
             want.text = .None
 
@@ -165,7 +171,7 @@ struct Edit:
     to: usize
     text: string
     line: u32
-    runs: usize
+    runs: List[usize]
 
 fn rewrite!(
     file: string,
@@ -183,8 +189,9 @@ fn rewrite!(
             (_, .None) => .Err("its file was not found")
             (.Some(wanted), .Some(text)) => located(text, &lines, &want.site, literal(wanted))
         match found:
-            .Ok((from, to, new)) => edits.push(Edit { from, to, text: new, line, runs: want.runs })
-            .Err(why) => done.unwritten.push(("not updated $file:$line: $why", want.runs))
+            .Ok((from, to, new)) =>
+                edits.push(Edit { from, to, text: new, line, runs: want.runs.clone() })
+            .Err(why) => done.unwritten.push(("not updated $file:$line: $why", want.runs.clone()))
     let .Some(text) = text else:
         return
     edits.sort_by_key(fn(e): e.from)
@@ -210,7 +217,7 @@ fn rewrite!(
                 done.notes.push("updated $file:${edit.line}")
         .Err(why) =>
             for edit in &kept:
-                done.unwritten.push(("not updated $file:${edit.line}: $why", edit.runs))
+                done.unwritten.push(("not updated $file:${edit.line}: $why", edit.runs.clone()))
 
 fn replaced!(path: Path, before: string, text: string) -> Result[void, string] $ FsRead + FsWrite:
     if read_text!(path).map_err(fn(e): "$e")? != before:
@@ -403,7 +410,7 @@ tests:
             files.create_dir_all!(Path("/w")).unwrap()
             write_text!(Path("/w/f.hd"), disk).unwrap()
             let mut updates = Updates::new()
-            assert_equal(updates.record(&records, &.Package), .Ok(.None))
+            assert_equal(updates.record(0, &records, &.Package), .Ok(.None))
             done := updates.apply!().unwrap()
             (done, read_text!(Path("/w/f.hd")).unwrap())
 
@@ -421,8 +428,8 @@ tests:
         assert_equal(
             done.unwritten,
             [
-                ("not updated f.hd:1: failing cases want different texts", 2),
-                ("not updated f.hd:3: its call was not found", 1),
+                ("not updated f.hd:1: failing cases want different texts", [0, 0]),
+                ("not updated f.hd:3: its call was not found", [0]),
             ],
         )
         assert_equal(text, "f(1)\n")
@@ -432,7 +439,7 @@ tests:
             [
                 (
                     "not updated f.hd:1: the file changed while the tests ran, so it is left as it is",
-                    1,
+                    [0],
                 ),
             ],
         )
@@ -442,14 +449,14 @@ tests:
         outer := "expect|f.hd|1|1|3|1|6|new".replace("|", "\u{1f}")
         inner := "add|f.hd|1|1|4|1|5|x".replace("|", "\u{1f}")
         let (done, text) = updated!([inner, outer], "f(\"a\")\n", "f(\"a\")\n")
-        assert_equal(done.unwritten, [("not updated f.hd:1: $NESTED", 1)])
+        assert_equal(done.unwritten, [("not updated f.hd:1: $NESTED", [0])])
         assert_equal(text, "f(\"new\")\n")
 
     it("a call in a library fails its case"):
         let mut updates = Updates::new()
         record := "|<std>/x.hd|1|1|1|1|1|t".replace("|", "\u{1f}")
         assert_equal(
-            updates.record(&[record], &.Package),
+            updates.record(0, &[record], &.Package),
             .Ok(
                 .Some(
                     "an update run cannot rewrite a snapshot here (a call from a library); the text is \"t\"",
@@ -457,6 +464,6 @@ tests:
             ),
         )
         assert_equal(
-            updates.record(&["x"], &.Package),
+            updates.record(0, &["x"], &.Package),
             .Err("internal: a snapshot update without its site"),
         )

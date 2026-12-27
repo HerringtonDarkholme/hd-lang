@@ -1,0 +1,31 @@
+## A warm `hd build` sees an edit that keeps a file's size and its
+## modification time (#49): a file is never trusted by its metadata alone, so
+## the build is the clean build of the edited text, byte for byte.
+use pkg.{Place, place, prints, program, set_modified}
+use std.fs.{FsRead, FsWrite, stat}
+use std.testing.TestRunner
+
+let BEFORE: string = "same_size_edit/an_edit_that_keeps_size_and_mtime_is_rebuilt.hd"
+let AFTER: string = "same_size_edit/an_edit_that_keeps_size_and_mtime_is_rebuilt_2.hd"
+
+fn shop!(name: string, price: string) -> Place $ FsRead + FsWrite + TestRunner:
+    main := program!("same_size_edit/main.hd")
+    place!(
+        name,
+        [("hd.toml", prints("shop")), ("src/main.hd", main), ("src/price.hd", program!(price))],
+    )
+
+it("rebuilds after an edit that keeps size and modification time"):
+    ours := shop!("shop", BEFORE)
+    file := ours.root.join("src/price.hd")
+    old := ours.build!()
+    assert(ours.build!() == old, "a warm build with no edit")
+    was := stat!(file).unwrap().unwrap()
+    after := program!(AFTER)
+    ours.write!([("src/price.hd", after)])
+    set_modified!(file, was.modified.unwrap())
+    now := stat!(file).unwrap().unwrap()
+    assert_equal((now.modified, now.size), (was.modified, was.size))
+    new := ours.build!()
+    assert(new != old, "the edit is seen")
+    assert(new == shop!("clean", AFTER).build!(), "incremental == clean")

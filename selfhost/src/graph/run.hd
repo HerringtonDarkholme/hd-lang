@@ -102,6 +102,9 @@ pub enum Do:
     Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
     ## End the claim on the units of a package, which are written.
     Release(package: usize)
+    ## No job of unit `u` is left, nor one of its modules: what was held for
+    ## them can go.
+    Settled(u: usize)
     ## The front half is done. `steps` counts the work of the keys.
     Finish(steps: usize)
 
@@ -189,6 +192,8 @@ pub struct Run:
     early: List[usize]
     # The headers, checks and paths that are left.
     left_jobs: usize
+    # Per unit, the jobs that are left of it and of its modules.
+    left_of: List[usize]
     build_rank: List[usize]
     # What is judged of several modules, and the jobs that do.
     together: Together
@@ -254,6 +259,7 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         of_language,
         early: [],
         left_jobs: 0,
+        left_of: [for _ in 0..units => 0],
         build_rank: [for _ in 0..units => 0],
         together,
         judges: [],
@@ -284,9 +290,9 @@ impl Run:
             .About(self.scope.modules.clone(), [for c in &self.clean => *c == .Some(true)]),
         )
         self.out.extend(parses)
-        for u in &self.scope.paths:
-            self.left_jobs += 1
-            self.out.push(.Paths(*u, 1))
+        for u in self.scope.paths.clone():
+            self.owe(u)
+            self.out.push(.Paths(u, 1))
         for u in &g.order:
             if self.scope.units[*u] && self.unit_waits[*u] == 0:
                 self.ready.push(.Interface(*u))
@@ -302,7 +308,7 @@ impl Run:
                 .Parsed(m, clean) =>
                     self.clean[m] = .Some(clean)
                     u := self.given.modules[m].unit
-                    if self.builds(u): self.came_one(u) else: self.left_jobs -= 1
+                    if self.builds(u): self.came_one(u) else: self.did(u)
                 .Built(u, found, len, uses) => self.took_built(u, found, len, uses)
                 .Stopped(u) => self.miss(u)
                 .Used(u, len) =>
@@ -310,7 +316,7 @@ impl Run:
                         (.Some(n), .Some(key)) => self.keep_header(u, key, n)
                         _ => pass
                     self.unit_done(u)
-                .Pathed(_) => self.left_jobs -= 1
+                .Pathed(u) => self.did(u)
                 .Checked(m, found, len) => self.check_done(m, found, len)
                 .Judged(k, result) => self.judged(k, result)
         self.go()
@@ -348,11 +354,13 @@ impl Run:
                     self.users[*v].push(u)
             # The unit's interface and its header.
             if self.builds(u):
-                self.units_left[g.units[u].package] += if headers: 2 else: 1
+                jobs := if headers: 2 else: 1
+                self.units_left[g.units[u].package] += jobs
+                self.left_of[u] += jobs
         for m in 0..g.modules.len():
             if !self.scope.checked[m]:
                 continue
-            self.left_jobs += 1
+            self.owe(g.modules[m].unit)
             for u in units_read(g, m):
                 if self.scope.units[u]:
                     self.check_waits[m] += 1
@@ -417,7 +425,7 @@ impl Run:
             if building[module.unit]:
                 self.unit_waits[module.unit] += 1
             else:
-                self.left_jobs += 1
+                self.owe(module.unit)
             out.push(.Parse(m, work(module.len) + self.build_rank[module.unit]))
         out
 
@@ -511,6 +519,21 @@ impl Run:
             self.write(p * 2 + 1)
             self.written[p] = true
             self.out.push(.Release(p))
+        self.one_less(u)
+
+    # A header, check, path or parse of unit `u` that is a job of its own.
+    fn owe(&mut self, u: usize) -> void:
+        self.left_jobs += 1
+        self.left_of[u] += 1
+
+    fn did(&mut self, u: usize) -> void:
+        self.left_jobs -= 1
+        self.one_less(u)
+
+    fn one_less(&mut self, u: usize) -> void:
+        self.left_of[u] -= 1
+        if self.left_of[u] == 0:
+            self.out.push(.Settled(u))
 
     fn miss(&mut self, u: usize) -> void:
         if self.builds(u):
@@ -715,7 +738,7 @@ impl Run:
         self.checking[m] = .Some(key)
 
     fn check_done(&mut self, m: usize, found: u8, len: usize?) -> void:
-        self.left_jobs -= 1
+        self.did(self.given.modules[m].unit)
         store := self.store
         for judge in self.together.checked(m, found, fn(at: usize) -> List[u8]: store.flow(at)):
             self.judge(judge)

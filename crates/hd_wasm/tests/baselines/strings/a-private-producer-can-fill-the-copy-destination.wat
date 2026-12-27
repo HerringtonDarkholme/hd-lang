@@ -882,7 +882,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 992 ;; &"red"
+            i32.const 960 ;; &"red"
             local.set $t1
             i32.const 3
             local.set $t2
@@ -892,7 +892,7 @@
             i32.and
             i32.eqz
             if
-              i32.const 995 ;; &"blue"
+              i32.const 963 ;; &"blue"
               local.set $t1
               i32.const 4
               local.set $t2
@@ -1468,7 +1468,7 @@
           i32.rem_u
           i32.eqz
           if
-            i32.const 992 ;; &"red"
+            i32.const 960 ;; &"red"
             local.set $t1
             i32.const 3
             local.set $t2
@@ -1478,11 +1478,11 @@
             i32.and
             i32.eqz
             if (result i32)
-              i32.const 995 ;; &"blue"
+              i32.const 963 ;; &"blue"
               local.set $t1
               i32.const 4
             else
-              i32.const 1011 ;; &"green"
+              i32.const 979 ;; &"green"
               local.set $t1
               i32.const 5
             end
@@ -1809,7 +1809,7 @@
             if
               i32.const 34 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 1021 ;; &"list index out of bounds"
+              i32.const 989 ;; &"list index out of bounds"
               i32.const 24
               i32.const 2
               call_indirect $table0 (param i32 i32 i32 i32)

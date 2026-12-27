@@ -114,6 +114,12 @@ impl Summaries:
     ## puts into `known` those of a list that are found already; it is given
     ## one round of the search at a time, before any of them is read. The
     ## instances summarized here, callees first.
+    ##
+    ## Others search at the same time, and `share` has a component's members
+    ## together or none of them. One that they give after the first round may
+    ## be of a component with members that this search read before, so it asks
+    ## for all of those once more: a component is never cut in two, and its
+    ## digest does not depend on who found it.
     pub fn resolve(
         &mut self,
         roots: &List[usize],
@@ -121,7 +127,7 @@ impl Summaries:
         share: fn(&List[usize]) -> void,
     ) -> List[usize]:
         let mut members: List[*Member] = []
-        let mut place: Map[usize, usize] = {}
+        let late = false
         let mut found: List[usize] = []
         let mut round: List[usize] = []
         let mut seen: Map[usize, bool] = {}
@@ -129,7 +135,9 @@ impl Summaries:
             if seen.insert(*root, true).is_none():
                 round.push(*root)
         while !round.is_empty():
+            before := self.known.len()
             share(&round)
+            late = late || !members.is_empty() && self.known.len() != before
             let mut next: List[usize] = []
             for node in &round:
                 if self.known.contains_key(node):
@@ -158,10 +166,13 @@ impl Summaries:
                     if !seen.contains_key(callee):
                         seen[*callee] = true
                         next.push(*callee)
-                place[*node] = members.len()
                 identity := all.identity(*node)
                 members.push(box(Member { node: *node, identity, calls, kept, read }))
             round = next
+        if late:
+            share(&[for m in &members => m.node])
+            members = [for m in &members if !self.known.contains_key(&m.node) => *m]
+        place := {for (at, m) in members.iter().enumerate() => m.node: at}
         edges := [for m in &members => [for callee in &m.calls if place.contains_key(
             callee,
         ) => place[callee]]]
@@ -542,6 +553,29 @@ tests:
         )
         assert_equal(g.reads[&15], reads)
         assert(!found.contains(&15) && found.contains(&0))
+
+    it("gives one digest when another search ends while this one goes on"):
+        # 1, 2 and 3 are a cycle that 0 calls.
+        # Each search has a graph of its own, with nothing kept.
+        ring := fn() -> Graph:
+            Graph { calls: [[1], [2, 4], [3], [1], []], stores: List::filled(5, false) }
+        other := resolved(&ring(), 1)
+        whole := resolved(&ring(), 0)
+        for ends in 0..6usize:
+            let mut out = summaries(box({}))
+            let mut known = out.known
+            let asked: usize = 0
+            _ := out.resolve(0, &ring(), fn(round):
+                asked += 1
+                for k in round:
+                    match other.known.get(k):
+                        .Some(s) if asked > ends => known[*k] = *s
+                        _ => pass
+            )
+            for k in 1..5usize:
+                for found in out.known.get(&k):
+                    assert_equal(found.digest, other.known[&k].digest, reason="$ends $k")
+            assert_equal(out.known[&0].digest, whole.known[&0].digest)
 
     it("reads only an edited body whose calls do what they did"):
         g := line(100)

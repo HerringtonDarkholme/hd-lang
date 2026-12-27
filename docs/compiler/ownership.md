@@ -247,6 +247,31 @@ collection element is no place of the parameter: `xs[i]` is an `Index` or
 ([Indexing](../../spec/lang/05-expressions.md#indexing)), so
 an element changes in place through it and needs no move.
 
+### Appending To A String In Its Place
+
+`p += t` is a read of `p`, a concatenation and a store to `p`. The read
+only borrows the string, so the place still holds the one count, and the
+append helper (`rt:str_append`) needs that count to grow the buffer where it
+lies. The emitter moves it there, for any place a store reaches: a
+local, a field, a part behind a reference or a pointer, an element, a
+captured variable or a top-level binding (`appended` in
+`selfhost/src/emit/text.hd`).
+
+- **The read borrowed.** Nothing changes the place before the append, so
+  its count moves and the store releases nothing.
+- **The read took a count.** Something between, such as a call on the
+  right, may have written the place. Just before the append, a place that
+  still holds the bytes that were read gives its count up, and the read's
+  own is left. Otherwise the store releases what the place holds by then.
+
+The store's loan check runs before the append, so a store that a loan
+forbids panics with the string still in its place. A chain, `p = p + a + b`,
+would make `p + a` a new string that nothing holds. `selfhost/src/own/joins.hd`
+joins nested additions into one before the read modes are chosen, as Go's
+compiler does for `runtime.concatstrings`, and a chain stored where its first
+operand was read appends `a + b`. An interpolation that names its own place
+(`p = "$p$t"`) still builds a new string.
+
 ### Proving No Redundant Count Remains
 
 1. **One producer.** Only the ownership pass writes count statements.

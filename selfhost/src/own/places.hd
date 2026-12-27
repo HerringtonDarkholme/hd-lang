@@ -1,7 +1,23 @@
 ## Where places start and how their paths meet, as several ownership passes
 ## ask.
-use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_FIELD, PROJ_KIND, ROOT_LOCAL, ROOT_VALUE, word}
-use pkg.tir.tag.READ
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    Proj,
+    READ_MOVE,
+    ROOT_LOCAL,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{READ, REF}
 use pkg.tir.topo.{PlaceView, Root, view}
 
 ## The root of each `Read`'s chain of reads; `Other` for the rest. One pass:
@@ -89,3 +105,59 @@ pub fn rooted_at(b: &mut Body, w: u32, local: u32) -> u32:
     b.extra[usize(at) + 1] = ROOT_LOCAL
     b.extra[usize(at) + 2] = local
     at
+
+## The words of the place that `Read` or `Store` `i` names, from where each
+## reference on its way was read: `[*%r .f]` with `%r` a read of `p` is
+## `[*p .f]`, and with `%r` a `Ref` of `p` it is `[p .f]`.
+fn place_words(b: &Body, i: u32) -> List[u32]?:
+    let p = b.decode_place(b.a[usize(i)])?
+    # The steps, the last one first.
+    let mut steps: List[u32] = []
+    while true:
+        for s in p.proj.reversed():
+            steps.push(s.word())
+        let .Value(v) = p.root else:
+            break
+        if is_const(v) || steps.last() != .Some(Proj.Deref.word()):
+            break
+        t := b.tags[usize(v)]
+        if t == REF:
+            _ := steps.pop()
+        else if t != READ || b.b[usize(v)] == READ_MOVE:
+            break
+        p = b.decode_place(b.a[usize(v)])?
+    steps.extend(p.root.words())
+    .Some(steps)
+
+## Whether `Read` or `Store` `i` and `j` name one place, as long as no
+## reference on the way to it changes between them.
+##
+## Cost: the steps of both places, and of those their references came from.
+pub fn same_place(b: &Body, i: u32, j: u32) -> bool:
+    place_words(b, i) == place_words(b, j)
+
+## Whether `Read` or `Store` `i` names a field of what a parameter refers
+## to, and nothing replaces the parameter: that field lies at one address
+## for the whole body.
+pub fn fixed_place(b: &Body, i: u32) -> bool:
+    let .Some(p) = b.decode_place(b.a[usize(i)]) else:
+        return false
+    for (k, s) in p.proj.iter().enumerate():
+        if (*s == .Deref) != (k == 0):
+            return false
+    root := match p.root:
+        .Local(l) => l
+        .Value(v) =>
+            if is_const(v) || b.tags[usize(v)] != READ:
+                return false
+            match b.decode_place(b.a[usize(v)]):
+                .Some(from) =>
+                    let .Local(l) = from.root else:
+                        return false
+                    if !from.proj.is_empty():
+                        return false
+                    l
+                .None => return false
+        _ => return false
+    replaced := L_ASSIGNED | L_CAPTURED_ASSIGNED | L_MUTATED
+    !p.proj.is_empty() && b.local_flags[usize(root)] & (L_PARAM | replaced) == L_PARAM

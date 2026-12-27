@@ -5,10 +5,12 @@
 
 use std::path::Path;
 
+use hd_base::wire::{Reader, Writer};
 use hd_diag::Code;
 use hd_project::{Grant, SourceSet as _};
 use hd_run::{GrantValue, Grants};
 
+use crate::asked::{self, Question};
 use crate::report::{Diag, Edit, Fix};
 
 /// Combine the root's production and development tables before applying flags.
@@ -74,14 +76,22 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
         .filter(|need| need.entry != hd_driver::CapabilityEntry::Main)
         .map(|need| need.selectors[0].clone())
         .collect();
-    let fix = |keys: &[String], development| {
+    let fix = |keys: &[String], development: bool| {
         if keys.is_empty() {
             return None;
         }
+        let mut question = Writer::default();
+        question.str(text);
+        question.len_of(keys);
+        for key in keys {
+            question.str(key);
+        }
+        question.u8(development.into());
         // Without an answer the diagnostic has no fix.
-        let (at, text) = hd_deps::capability_insertion(text, keys, development).ok()??;
-        let at = u32::try_from(at).ok()?;
-        Some(Fix {
+        let answer = asked::ask(Question::Insertion, question.bytes).ok()?;
+        let mut r = Reader::new(&answer);
+        let (found, at, text) = (r.u8() == 1, r.u32(), r.str().to_owned());
+        (found && r.ok()).then(|| Fix {
             message: "list the missing capabilities in hd.toml".to_owned(),
             exact: true,
             edits: vec![Edit {

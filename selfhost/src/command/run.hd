@@ -194,7 +194,7 @@ fn no_name!(word: string) -> string $ FsRead:
 fn package!(
     name: string?,
     options: &Options,
-) -> Result[Package, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[Package, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     at := "${here()?}"
     let mut manifests = Manifests::new()
     directory := match manifests.scope!(at, &options.packages)?:
@@ -248,7 +248,9 @@ pub fn with_dev(base: &List[(string, Grant)], dev: &List[(string, Grant)]) -> Li
     merged.into_iter().collect()
 
 ## `hd FILE`, or the usage for a command line that names none.
-pub fn file!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+pub fn file!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     let mut kinds: List[string] = []
     for word in args.iter().take_while(fn(word): *word != "--"):
         for kind in runnable_file(*word):
@@ -315,7 +317,7 @@ fn written!(
     file: string,
     options: Options,
     reporter: &mut Reporter,
-) -> Result[u8, u8] $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     if options.durable:
         return .Err(
             reporter.fail(
@@ -362,7 +364,7 @@ fn written!(
 fn around!(
     file: string,
     options: &Options,
-) -> Result[Package, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[Package, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     path := here()?.join(file)
     let mut manifests = Manifests::new()
     match manifests.mode!("${path.parent().unwrap_or(path)}"):

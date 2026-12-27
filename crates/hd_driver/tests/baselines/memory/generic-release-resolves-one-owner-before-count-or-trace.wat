@@ -112,7 +112,7 @@
         i64.const 10
         i64.rem_u
         i32.wrap_i64
-        i32.const 255
+        i32.const 255 ;; &"owned "
         i32.and
         i32.const 48
         i32.add
@@ -369,7 +369,7 @@
         i64.const 10
         i64.rem_u
         i32.wrap_i64
-        i32.const 255
+        i32.const 255 ;; &"owned "
         i32.and
         i32.const 48
         i32.add

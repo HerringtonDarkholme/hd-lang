@@ -718,7 +718,7 @@
     if
     ;; 34 |         return .Err("big")
       i32.const 1
-      i32.const 358 ;; &"big"
+      i32.const 324 ;; &"big"
       i32.const 3
       i64.const 3
       return
@@ -948,7 +948,7 @@
       local.get $t0
       return
     end
-    i32.const 361 ;; &"none"
+    i32.const 327 ;; &"none"
     i32.const 4
   )
   (func $shown (param $r.0 i32) (param $r.1 i32) (param $r.2 i32) (param $r.3 i64) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $destination i32) (local $t0 i32)

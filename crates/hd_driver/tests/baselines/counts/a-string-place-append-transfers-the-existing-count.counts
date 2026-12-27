@@ -2,8 +2,10 @@
 # @dump: wat counts
 # @build: v8 release
 # Reference and cell appends transfer the destination's existing count to
-# str_append, leaving a zero value for the following replacement store.
-# A call that writes the destination on the RHS keeps the old left value.
+# str_append. Where a call runs between the read and the store, the append
+# first compares the destination with the string it read: a call that wrote
+# the destination keeps the old left value, and the store releases the new
+# one.
 # `run_with` keeps the closure a value, so `current` keeps its cell.
 use std.meta.inline
 
@@ -13,8 +15,6 @@ fn run_with(f: fn(string) -> void, suffix: string) -> void:
 
 fn through_reference(text: &mut string, suffix: string) -> void:
     *text += suffix
-> app/main/through_reference
->   release counted reference (overwritten)
 
 fn through_cell(text: string) -> string:
     let mut current = text
@@ -23,7 +23,7 @@ fn through_cell(text: string) -> string:
     let mut append = fn(suffix: string) -> void: current += suffix
 > app/main/through_cell
 >   retain string (conservative: copy read)
->   release string (last use)
+>   release string (overwritten)
 >   release string (overwritten)
     run_with(append, "!")
     current
@@ -39,6 +39,6 @@ fn rhs_writes(text: &mut string) -> void:
     *text += replace(text)
 > app/main/rhs_writes
 >   retain string (second owner)
->   release string (last use)
+>   release string (overwritten)
 >   release string (last use)
 >   release counted reference (overwritten)

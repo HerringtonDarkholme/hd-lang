@@ -1,0 +1,138 @@
+## `hd check --fix` on real packages: a safe fix-it applied and reported, one
+## that would add a diagnostic left alone, the exit status, and no write when
+## nothing changes. Overlap and rounds need fix-its the compiler does not offer
+## today; the tests of `selfhost/src/diag/fix_cases.hd` cover them with a
+## stand-in check.
+use pkg.{Place, exits, manifest, place, program}
+use std.fs.{FsRead, FsWrite, stat}
+use std.testing.TestRunner
+use std.time.Timestamp
+
+let GREET: string = "fixing/greet.hd"
+
+fn shop!(lib: string) -> Place $ FsWrite + TestRunner:
+    place!("shop", [("hd.toml", manifest("shop")), ("src/lib.hd", lib)])
+
+fn modified!(shop: &Place) -> Timestamp? $ FsRead:
+    stat!(shop.root.join("src/lib.hd")).unwrap().unwrap().modified
+
+# `cli.check.fix.whole-package`, `cli.check.fix.report`,
+# `cli.check.fix.status`: the `dyn` of
+# `types.trait.value.dyn-required.reference-values` is written, the change is
+# printed with its file and code, and with no error left the status is 0.
+it("applies a safe fix and reports it"):
+    greet := program!(GREET)
+    shop := shop!(greet)
+    ran := shop.hd!(["check", "--fix"])
+    exits(&ran, 0)
+    assert_equal(shop.read!("src/lib.hd"), greet.replace("g: Greet", "g: &dyn Greet"))
+    assert_equal(
+        (ran.stderr, ran.stdout),
+        (
+            "fixed: src/lib.hd:4:17: trait-used-as-type: insert `&dyn` before the trait name\ncheck result: ok. fixed: 1; errors: 0; warnings: 0\n",
+            "",
+        ),
+    )
+    assert(!shop.has!("src/lib.hd.fix-tmp"))
+    exits(&shop.hd!(["check"]), 0)
+    # From a directory below the package root, a second run finds nothing.
+    before := modified!(&shop)
+    again := shop.at("src").hd!(["check", "--fix"])
+    exits(&again, 0)
+    assert_equal(again.stderr, "check result: ok. fixed: 0; errors: 0; warnings: 0\n")
+    assert_equal(modified!(&shop), before)
+
+# `cli.check.fix.safe`: `dyn Supplier` leaves `Item` unbound, a new
+# `invalid-dyn-type`, so the fix-it is not applied and the file is not
+# written. A private trait would bring `private-type-leak`.
+it("does not apply a fix that adds a diagnostic"):
+    # cost: one check of each program.
+    for name in ["is_not_applied", "is_not_applied_2"]:
+        source := program!("fixing/a_fix_that_adds_a_diagnostic_$name.hd")
+        shop := shop!(source)
+        before := modified!(&shop)
+        ran := shop.hd!(["check", "--fix"])
+        exits(&ran, 101)
+        assert_equal(shop.read!("src/lib.hd"), source)
+        assert_equal(modified!(&shop), before)
+        assert(ran.stderr.contains(": trait-used-as-type: "), ran.stderr)
+        assert(ran.stderr.ends_with("fixed: 0; errors: 1; warnings: 0\n"), ran.stderr)
+        assert(!ran.stderr.contains("fixed: src/"), ran.stderr)
+
+# `cli.check.fix.whole-package`, `cli.check.fix.status`: one round applies the
+# fix-its of two diagnostics, and an error with no fix-it remains, so the
+# status is 101 and the remaining diagnostic follows the changes.
+it("applies every safe fix and fails while an error remains"):
+    source := program!("fixing/applies_every_safe_fix_and_fails_while_an_error_remains.hd")
+    shop := shop!(source)
+    ran := shop.hd!(["check", "--fix"])
+    exits(&ran, 101)
+    assert_equal(
+        shop.read!("src/lib.hd"),
+        source.replace("g: Greet", "g: &dyn Greet").replace("run[R]", "run[\$R]"),
+    )
+    lines := [for line in ran.stderr.lines() => line]
+    assert_equal(lines.len(), 4, ran.stderr)
+    # cost: three lines.
+    for (line, start) in (
+        lines.iter()
+            .zip(
+                [
+                    "fixed: src/lib.hd:4:17: trait-used-as-type: ",
+                    "fixed: src/lib.hd:7:12: generic-kind-mismatch: ",
+                    "error: src/lib.hd:11:5: type-mismatch: ",
+                ],
+            )
+    ):
+        assert(line.starts_with(start), ran.stderr)
+    assert_equal(lines[3], "check result: FAILED. fixed: 2; errors: 1; warnings: 0")
+
+it("writes nothing without a fix, with an error or without"):
+    # cost: one check of each program.
+    for (name, status) in [("fix", 0), ("fix_2", 101)]:
+        source := program!("fixing/writes_nothing_without_a_$name.hd")
+        shop := shop!(source)
+        before := modified!(&shop)
+        exits(&shop.hd!(["check", "--fix"]), status)
+        assert_equal(shop.read!("src/lib.hd"), source)
+        assert_equal(modified!(&shop), before)
+
+it("takes no file, no JSON format and a package only"):
+    greet := program!(GREET)
+    shop := shop!(greet)
+    # cost: three refused commands.
+    for more in [["src/lib.hd"], ["--format", "json"], ["--jobs", "0"]]:
+        exits(&shop.hd!(["check", "--fix", more...]), 101)
+    assert_equal(shop.read!("src/lib.hd"), greet)
+    exits(&shop.hd!(["check", "--fix", "--jobs", "1"]), 0)
+    exits(&place!("outside", []).hd!(["check", "--fix"]), 101)
+    ran := place!("workspace", [("hd.toml", "[workspace]\nmembers = []\n")]).hd!(["check", "--fix"])
+    exits(&ran, 101)
+    assert(ran.stderr.contains("workspace"), ran.stderr)
+
+# A warm cache keeps a fix-it whose diagnostic it re-emits, placed by the code
+# it fixes: after `hd check` and an edit that moves the signature down,
+# `hd check --fix` still writes `dyn` before the trait name.
+it("keeps fix-its of a warm cache where their code moved"):
+    greet := program!(GREET)
+    shop := shop!(greet)
+    shop.own_objects!()
+    cold := shop.hd!(["check", "--format", "json"])
+    assert(cold.stdout.contains("\"text\":\"&dyn \""), cold.stdout)
+    moved := "# a comment that moves every byte below it\n\n" + greet
+    shop.write!([("src/lib.hd", moved)])
+    warm := shop.hd!(["check", "--format", "json"])
+    assert(warm.stdout.contains("\"modules_checked\":0"), warm.stdout)
+    assert(warm.stdout.contains("\"start\":108,\"end\":108"), warm.stdout)
+    exits(&shop.hd!(["check", "--fix"]), 0)
+    assert_equal(shop.read!("src/lib.hd"), moved.replace("g: Greet", "g: &dyn Greet"))
+
+# `hd lint --fix` applies only a lint fix proven behavior-preserving.
+it("removes a redundant mut with a lint fix"):
+    source := program!("fixing/lint_fix_removes_redundant_mut.hd")
+    shop := shop!(source)
+    ran := shop.hd!(["lint", "--fix"])
+    exits(&ran, 0)
+    assert_equal(shop.read!("src/lib.hd"), source.replace("let mut counter", "let counter"))
+    assert(ran.stderr.contains("redundant-let-mut: remove `mut`"), ran.stderr)
+    assert(ran.stderr.ends_with("lint result: ok. fixed: 1; errors: 0; warnings: 0\n"), ran.stderr)
