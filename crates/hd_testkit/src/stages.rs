@@ -5,6 +5,7 @@
 //! baselines. [`cases`] runs it. This module makes the views that need a
 //! stage still in Rust, each of a [`Program`] as a [`Build`].
 
+mod bodies;
 mod cases;
 mod counts;
 mod diagnostics;
@@ -13,9 +14,7 @@ mod layout;
 pub mod node_host;
 mod own;
 pub mod spans;
-mod wat;
-pub use cases::{parse, run_dir};
-pub use wat::wat_for;
+pub use cases::{parse, run_dir, show};
 
 use hd_base::SliceSort as _;
 use hd_driver::{Goal, Host};
@@ -729,7 +728,6 @@ pub fn view(name: &str, build: Build, p: &Program) -> Option<String> {
         "counts" => counts::view(p, build),
         "tir" => tir(p),
         "own" => own::view(p, build),
-        "wat" => wat_for(p, build),
         "diagnostics" => diagnostics(p, build),
         "fixed" => diagnostics::fixed(p, build),
         "spans" => diagnostics::spans(p, build),
@@ -800,7 +798,8 @@ pub type Views<'a> = dyn Fn(&str, Build, &Program) -> Option<String> + Sync + 'a
 #[cfg(test)]
 mod tests {
     use super::{
-        Build, Program, functions, parse, program_wasm, shown_run, without_cycle_report_in_json,
+        Build, Program, functions, parse, program_wasm, show, shown_run,
+        without_cycle_report_in_json,
     };
 
     #[test]
@@ -866,13 +865,7 @@ mod tests {
 
     #[test]
     fn a_helper_selector_names_an_emitted_function_or_fails_its_case() {
-        let failed = |text: &str| {
-            let case = parse(text).expect("case");
-            let (_, build) = case.builds[0];
-            let panic = std::panic::catch_unwind(|| super::wat_for(&case.program, build))
-                .expect_err("an unknown selector fails");
-            panic.downcast_ref::<String>().expect("message").clone()
-        };
+        let failed = |text: &str| show(text, "wat").expect_err("an unknown selector fails");
         let misspelt = failed(include_str!("stages/programs/misspelt_helper.hd"));
         assert!(
             misspelt.contains("`@helper app/main/valeu` names no function")
@@ -888,12 +881,13 @@ mod tests {
     }
     #[test]
     fn virtual_modules_reach_every_compiler_view_without_leaking_their_spans() {
-        let case = parse("# @dump: tir own wat counts layout\n# @file: main.hd\nuse pkg.other.answer\n\nfn result() -> i32: answer()\n\n# @file: other.hd\npub fn answer() -> i32: +42\n").unwrap();
+        let text = "# @dump: tir own wat counts layout\n# @file: main.hd\nuse pkg.other.answer\n\nfn result() -> i32: answer()\n\n# @file: other.hd\npub fn answer() -> i32: +42\n";
+        let case = parse(text).unwrap();
         let (_, dev) = case.builds[0];
         let built = super::inspection::build(&case.program, dev);
         assert!(!built.diags.has_errors(), "{}", built.render());
         for view in ["tir", "own", "wat", "counts", "layout"] {
-            let out = super::view(view, dev, &case.program).unwrap();
+            let out = show(text, view).unwrap();
             assert!(out.contains("fn result()"), "{view}: {out}");
             assert!(!out.contains("pub fn answer()"), "{view}: {out}");
         }

@@ -7,11 +7,12 @@
 # starts with a byte, 1 for what was asked, 0 for nothing of that name and 2
 # for a failure, whose message follows.
 #
-# Cost: a job is one case, so it takes what its views do, and one request per
-# baseline and per view that another stage makes. The first job reads the
-# folders of the cases and the last those of the baselines.
+# Cost: a job is one case, so it takes what its views do, one request per
+# baseline and per view that another stage makes, and two per `wat` view. The
+# first job reads the folders of the cases and the last those of the baselines.
 use pkg.cases.case.{Build, Program, parse}
-use pkg.cases.run.{Ran, Shown, Suite, finish, plan, run_case}
+use pkg.cases.run.{Ran, Shown, Suite, finish, plan, run_case, view}
+use pkg.cases.wat.{Asked, Built, Code}
 use pkg.host.Compiler
 use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
@@ -28,6 +29,9 @@ enum Job:
     Parse(text: string)
     ## A main module alone: a `Result`, of a `Program`.
     Program(text: string)
+    ## A view of the first build of the case that `text` writes: a `Result`, of
+    ## its text.
+    Show(text: string, view: string)
 
 @derive(Serialize)
 enum Ask:
@@ -37,6 +41,10 @@ enum Ask:
     Write(path: string)
     Remove(path: string)
     View(name: string, build: Build, program: Program)
+    ## A [`Built`].
+    Built(build: Build, program: Program)
+    ## A [`Code`] for each function.
+    Code(build: Build, program: Program, asked: List[Asked])
 
 # The suite, as the program that runs the stage serves it.
 struct Host:
@@ -59,6 +67,12 @@ impl Host:
             1 => .Given(rest)
             0 => .Nothing
             _ => .Failed(string::from_utf8_lossy(rest))
+
+    fn given[T < Deserialize](&self, asked: Ask) -> Result[T, string]:
+        match self.ask(asked):
+            .Given(bytes) => .Ok(read(bytes))
+            .Nothing => .Err("the suite has no builds")
+            .Failed(why) => .Err(why)
 
     fn done(&self, asked: Ask, text: string = "") -> Result[void, string]:
         match self.ask(asked, text):
@@ -94,6 +108,17 @@ impl Suite for Host:
             .Nothing => .Unknown
             .Failed(why) => .Failed(why)
 
+    fn built!(&mut self, build: Build, program: Program) -> Result[Built, string]:
+        self.given(.Built(build, program))
+
+    fn code!(
+        &mut self,
+        build: Build,
+        program: Program,
+        asked: List[Asked],
+    ) -> Result[List[Code], string]:
+        self.given(.Code(build, program, asked))
+
 fn json[T < Serialize](value: T) -> List[u8]:
     encode(value).expect("no job holds a number JSON cannot").to_utf8()
 
@@ -107,6 +132,14 @@ fn answer!(job: Job) -> List[u8] $ Suite:
         .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
         .Parse(text) => json(parse(text))
         .Program(text) => json(Program::new(text))
+        .Show(text, view) => json(show!(text, view))
+
+fn show!(text: string, name: string) -> Result[string, string] $ Suite:
+    case := parse(text)?
+    match view!(name, &case.builds[0]._1, &case.program):
+        .Text(text) => .Ok(text)
+        .Unknown => .Err("no such view")
+        .Failed(why) => .Err(why)
 
 pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
