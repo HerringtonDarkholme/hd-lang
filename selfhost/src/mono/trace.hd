@@ -116,6 +116,10 @@ pub struct Trace:
     pub nodes: List[u32] = []
     ## The defaults of omitted arguments, whose bodies the player reads.
     pub defaults: List[u32] = []
+    ## Of each call that offers its callee's copies something, where `defs` has
+    ## the callee and `lists` its arguments: who plays the trace asks
+    ## what those copies rely on.
+    pub offers: List[u32] = []
 
 ## A trace being written: nothing of a scan that keeps none.
 pub struct Tracer:
@@ -123,6 +127,8 @@ pub struct Tracer:
     trace: Trace = Trace {}
     # How many words there were after the last node; 0 before the first.
     moved: usize = 0
+    # Whether the next call offers something.
+    offered: bool = false
     # Where the last call that passes a closure counts the steps after it.
     plain: usize? = .None
 
@@ -188,6 +194,7 @@ impl Tracer:
     pub fn offer(&mut self, of: &Offer) -> void:
         if !self.on || of.is_empty():
             return
+        self.offered = true
         self.trace.words.push(OFFER)
         for mask in [of.exclusive, of.by_value, of.held]:
             self.trace.words.push(u32(mask & 0xFFFF_FFFF))
@@ -266,6 +273,7 @@ impl Tracer:
         if !self.on:
             return
         self.again(OMITS, row, def, args)
+        self.offered = false
         self.trace.words.push(word(omitted.len()))
         for (place, default) in omitted:
             self.trace.words.push(place)
@@ -275,6 +283,7 @@ impl Tracer:
     pub fn call(&mut self, cx: &mut Cx, row: u32, t: &CallTarget) -> void:
         if !self.on:
             return
+        offered := replace(&mut self.offered, false)
         match &t.kind:
             .Builtin(self_ty, op) =>
                 self.step(BUILTIN, row)
@@ -305,6 +314,9 @@ impl Tracer:
                     return
                 inst := cx.out.table.args[k]
                 if !cx.out.writes(cx.pool, t.item, inst):
+                    if offered:
+                        self.trace.offers.push(word(self.trace.defs.len()))
+                        self.trace.offers.push(word(self.trace.lists.len()))
                     self.again(INSTANCE, row, t.item, t.args)
                     self.trace.lists.push(inst)
                     self.trace.types.push(t.ret)
@@ -787,6 +799,12 @@ tests:
         for (relies, by_value) in [(false, false), (true, false), (false, true), (true, true)]:
             let (p, main) = build(relies, by_value)
             let (made, _) = p.linked(main)
+            # Only the first call offers something, and the trace says to whom.
+            let (p, main) = build(relies, by_value)
+            traces := asked_by(p, main)
+            asked := &traces[0]._1
+            assert_equal(asked.offers.len(), 2)
+            assert_equal(asked.defs[usize(asked.offers[0])], asked.defs[0])
             # `main`, `take`, and the copy that the first call runs.
             assert_equal(made.table.len(), if relies || by_value: 3 else: 2)
             # A copy is scanned with its own body.

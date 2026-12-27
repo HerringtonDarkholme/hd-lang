@@ -372,9 +372,11 @@ impl Env<'_> {
                 Some(())
             }
             "c_copies" => {
-                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
-                w.blob(&self.fact(node, Fact::Takes));
+                while !r.at_end() {
+                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
+                    w.blob(&self.fact(node, Fact::Takes));
+                }
                 Some(())
             }
             "c_lent" => {

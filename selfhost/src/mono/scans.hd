@@ -123,8 +123,9 @@ pub fn write_scans(scans: &List[(u32, Trace)], pool: &Pool, paths: &Paths) -> Li
         w.len(trace.lists.len())
         for l in &trace.lists:
             w.u32(t.list(pool, paths, *l)?)
-        w.len(trace.words.len())
-        w.words(&trace.words)
+        for column in [&trace.offers, &trace.words]:
+            w.len(column.len())
+            w.words(column)
         nodes.len(trace.nodes.len())
         nodes.words(&trace.nodes)
     let mut asks = writer()
@@ -153,6 +154,7 @@ pub fn read_scans(
         trace.defaults = defs(&mut asks, &t)
         trace.types = [for row in column(&mut asks) => t.ty(row).unwrap_or(NONE)]
         trace.lists = [for row in column(&mut asks) => t.list(row).unwrap_or(EMPTY_LIST)]
+        trace.offers = column(&mut asks)
         trace.words = column(&mut asks)
         trace.nodes = column(&mut nodes)
         out.push((sub, trace))
