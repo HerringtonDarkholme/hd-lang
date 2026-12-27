@@ -1,6 +1,6 @@
 ## `hd test [FILE]` (spec/cli/command-line.md, "Test Runs"): the compiler
 ## builds the test programs of what the command line names, the engines run
-## the cases that are chosen here ([`pkg.command.test_jobs`]), and this
+## the cases that are chosen here ([`pkg.command.test_run`]), and this
 ## judges and prints them ([`pkg.command.test_report`]), keeps the records of
 ## `--affected` ([`pkg.command.test_records`]) and rewrites snapshots
 ## ([`pkg.command.test_update`]).
@@ -10,13 +10,16 @@
 use pkg.command.denied.denied
 use pkg.command.compile.{Builds, How, module}
 use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
+use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, one, whose}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
-use pkg.command.test_jobs.{Case, Child, Chosen, Ended, Plan, Run, Selection, Unit}
-use pkg.command.test_jobs.{build, events, hold, start}
+use pkg.command.doc_tests.Doc
+use pkg.command.test_jobs.{Case, Plan, Selection, Unit, hold}
+use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
+use pkg.command.test_plan.plan as planned
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
 use pkg.command.test_update.Updates
@@ -109,12 +112,12 @@ pub fn run!(
     units := match units!(&options.selection):
         .Ok(units) => units
         .Err(why) => return report.reporter.fail(why)
-    match hold!(&options.selection, &units):
-        .Ok(()) => ()
+    hd := match hold!(&options.selection, &units):
+        .Ok(hd) => hd
         .Err(why) => return report.reporter.fail(why)
     let unit: u32 = 0
     while usize(unit) < units.len():
-        match test_unit!(unit, &units[usize(unit)], &options, &mut report):
+        match test_unit!(unit, &units[usize(unit)], &options, hd, &mut report):
             .Ok(()) => ()
             .Err(status) => return status
         unit += 1
@@ -142,11 +145,8 @@ fn units!(
             loaded := load!(members.map(fn(m): m.directory), &selection.builds)?
             return .Ok(
                 [for (package, member) in loaded.into_iter().zip(members) => Unit {
-                    number: package.number,
-                    root: member.directory,
+                    ...of_package(package, member.directory),
                     member: .Some(member.shown),
-                    grants: granted(&package),
-                    package: .Some(package),
                 }],
             )
         .None => ()
@@ -154,8 +154,17 @@ fn units!(
         "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
     )?
     package := one(load!([root], &selection.builds)?)?
-    grants := granted(&package)
-    .Ok([Unit { number: package.number, root, grants, package: .Some(package) }])
+    .Ok([of_package(package, root)])
+
+fn of_package(package: Package, root: string) -> Unit:
+    Unit {
+        number: package.number,
+        basis: package.basis.clone(),
+        root,
+        grants: granted(&package),
+        problems: package.program.problems.clone(),
+        package: .Some(package),
+    }
 
 # The grants of the tests of `package`, and of its tasks.
 fn granted(package: &Package) -> List[(string, Grant)]:
@@ -170,14 +179,14 @@ fn unit_of!(
     match found.package:
         .Some(root) if !found.alone =>
             package := one(load!([root], builds)?)?
-            let (number, grants) = (package.number, granted(&package))
-            file := Option.Some(found.listed)
-            return .Ok(Unit { number, root, file, grants, package: .Some(package) })
+            return .Ok(Unit { ...of_package(package, root), file: .Some(found.listed) })
         _ => ()
     alone := alone!(file, .None, builds)?
     .Ok(
         Unit {
             number: alone.number,
+            basis: alone.basis.clone(),
+            problems: alone.problems,
             root: "${full.parent().unwrap_or(Path("."))}",
             file: full.file_name(),
             alone: true,
@@ -191,9 +200,10 @@ fn test_unit!(
     unit: u32,
     of: &Unit,
     options: &Options,
+    hd: string,
     report: &mut TestReport,
-) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher:
-    let (reports, built) = match build!(unit):
+) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
+    let (reports, built) = match planned!(unit, of, &options.selection, hd):
         .Ok(built) => built
         .Err(why) => return .Err(report.reporter.fail(why))
     _ := report.reporter.reports(&reports)
@@ -384,7 +394,7 @@ fn children!(
     of: &Unit,
     options: &Options,
     report: &mut TestReport,
-) -> Result[List[Child], u8] $ Console + FsRead + Launcher:
+) -> Result[List[Child], u8] $ Console + Env + FsRead + Launcher + Sys:
     let mut children: List[Child] = []
     let .Some(package) = &of.package else:
         return .Ok(children)
@@ -397,7 +407,7 @@ fn children!(
         (&program.tasks, &of.grants),
     ]:
         for runnable in list:
-            let (reports, built) = match module!(of.number, .Some(runnable.file), &how):
+            let (reports, built) = match module!(of.number, &of.basis, .Some(runnable.file), &how):
                 .Ok(built) => built
                 .Err(why) => return .Err(report.reporter.fail(why))
             _ := report.reporter.reports(&reports)
@@ -411,14 +421,11 @@ fn children!(
             providers := match select!(engine, &built.contract, &built.tables, &hosts, &consent):
                 .Ok(providers) => providers
                 .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
+            limits := match limits!(grants, of.root, &[], of.root):
+                .Ok(limits) => limits
+                .Err(why) => return .Err(report.reporter.fail(why))
             children.push(
-                Child {
-                    name: runnable.name,
-                    module: built.number,
-                    engine,
-                    grants: grants.clone(),
-                    providers,
-                },
+                Child { name: runnable.name, module: built, engine, limits, consent, providers },
             )
     .Ok(children)
 
@@ -431,7 +438,7 @@ fn run_cases!(
     order: List[usize],
     tested: &mut Tested,
     report: &mut TestReport,
-) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
+) -> Result[void, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
     seeds := order.map(fn(i): base_seed(&plan.cases[*i], options.settings.seed))
     let mut results = Results { cursor: Cursor::new(order.len()), order, seeds }
     let mut chosen: List[Chosen] = []
@@ -457,23 +464,54 @@ fn run_cases!(
     results.print(plan, tested, report)
     if chosen.is_empty():
         return .Ok(())
+    caps := [for cap in &options.settings.caps => (cap.key, cap.grant.clone())]
+    limits := match limits_of!(of, &caps):
+        .Ok(limits) => limits
+        .Err(why) => return .Err(report.reporter.fail(why))
     run := Run {
         unit,
+        root: of.root,
+        engine: options.selection.engine,
+        jobs: options.selection.builds.jobs.unwrap_or(usize($.use(Launcher).default_jobs())),
         update: options.settings.update,
         shrink_fresh: options.shrink_fresh,
         durable: options.durable,
         time_limit: options.settings.time_limit,
-        caps: options.settings.caps.clone(),
+        limits,
+        consent: Consent::new(&of.grants, &options.settings.caps),
         children: if starts(plan, &chosen): .Some(children!(of, options, report)?) else: .None
     }
-    match start!(&run, &plan.cases, &chosen):
-        .Ok(()) => ()
+    let mut cases = match start!(run, &plan.cases, &chosen):
+        .Ok(cases) => cases
         .Err(why) => return .Err(report.reporter.fail(why))
+    ran := follow!(&mut cases, plan, &places, &mut results, options, tested, report)
+    cases.close!()
+    ran
+
+## What an integration test and a doc test may do. A path of `--cap` is relative
+## to the working directory of `hd`.
+fn limits_of!(
+    of: &Unit,
+    caps: &List[(string, Grant)],
+) -> Result[Limits, string] $ Env + Launcher + Sys:
+    limits!(&of.grants, of.root, caps, "${here()?}")
+
+## Prints the outcome of every case of `cases` as they end. `places` has the
+## place in `results` of each.
+fn follow!(
+    cases: &mut Running,
+    plan: &Plan,
+    places: &List[usize],
+    results: &mut Results,
+    options: &Options,
+    tested: &mut Tested,
+    report: &mut TestReport,
+) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
     let mut updates = Updates::new()
     let failure: string? = .None
     let running = true
     while running:
-        happened := match events!():
+        happened := match cases.events!():
             .Ok(happened) => happened
             .Err(why) => return .Err(report.reporter.fail(failure.unwrap_or(why)))
         for event in happened:
@@ -484,7 +522,11 @@ fn run_cases!(
                     at := places[ended.case]
                     case := &plan.cases[results.order[at]]
                     let mut outcome = outcome(case, &ended)
-                    match updates.record(case.record, &ended.snapshots, &ended.origin):
+                    let doc: Doc? = if ended.snapshots.is_empty():
+                        .None
+                    else:
+                        plan.doc(case.program)
+                    match updates.record(case.record, &ended.snapshots, &doc):
                         .Ok(.Some(why)) if outcome.verdict == .Passed =>
                             outcome.verdict = .Failed(why)
                         .Ok(_) => ()
@@ -509,7 +551,9 @@ fn run_cases!(
     .Ok(())
 
 tests:
+    use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
+    use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
     use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
@@ -528,62 +572,38 @@ tests:
             for text in text:
                 w.str(text)
 
-    fn put_case(
-        w: &mut Writer,
-        case: (u32, string, string, string),
-        line: u32,
-        ignore: string? = .None,
-    ) -> void:
-        let (program, file, name, kind) = case
-        w.u32(program)
-        for text in [file, name, kind]:
-            w.str(text)
-        w.u32(line)
-        put(w, [ignore, .None])
-        # It runs, and has no fixed outcome.
-        w.u8(1)
-        w.u32(0)
-        w.u32(0)
-        w.u8(0)
-        w.str("")
-        w.u32(program)
-        put(w, [if file.starts_with("tests/"): .Some(file) else: .None])
+    fn case(program: usize, file: string, name: string, line: u32, kind: string = "it") -> Case:
+        Case {
+            program,
+            file,
+            name,
+            kind,
+            line,
+            exports: .Some((0, 0)),
+            record: program,
+            here: if file.starts_with("tests/"): .Some(file) else: .None
+        }
 
     ## The tests of `/w`: three unit tests and an integration test that needs
     ## `Http` and `Process`. `only` leaves the table.
-    fn put_plan(w: &mut Writer, only: bool) -> void:
-        w.str("/w")
-        w.u8(0)
-        w.len(1)
-        w.str("src/a.hd")
-        w.hash(Hash128 { lo: 1, hi: 2 })
-        w.len(2)
-        w.str("")
-        w.u8(0)
-        for _ in 0..3:
-            w.len(0)
-        w.str("tests/t.hd")
-        w.u8(0)
-        w.len(2)
-        w.str("Http")
-        w.str("Process")
-        w.len(0)
-        w.len(1)
-        w.str("Http")
-        w.str("tests/joined.hd")
-        w.len(if only: 1 else: 4)
-        if !only:
-            put_case(w, (1, "tests/t.hd", "posts", "it"), 1)
-            put_case(w, (0, "src/b.hd", "adds", "it"), 1)
-        put_case(w, (0, "src/a.hd", "rows", "it_each"), 9)
-        if !only:
-            put_case(w, (0, "src/a.hd", "waits", "it"), 2, .Some("later"))
-        w.len(2)
-        for id in ["lib", "t"]:
-            w.str(id)
-            w.len(0)
-            w.u8(0)
-            w.hash(Hash128 { lo: 3, hi: 4 })
+    fn a_plan(only: bool) -> Planned:
+        table := case(0, "src/a.hd", "rows", 9, kind="it_each")
+        posts := Program {
+            name: "tests/t.hd",
+            needs: Needs { host: ["Http", "Process"] },
+            rows: [("Http", "tests/joined.hd")],
+        }
+        cases := if only:
+            [table]
+        else:
+            [
+                case(1, "tests/t.hd", "posts", 1),
+                case(0, "src/b.hd", "adds", 1),
+                table,
+                Case { ...case(0, "src/a.hd", "waits", 2), ignore: .Some("later") },
+            ]
+        records := [Record { id: "lib" }, Record { id: "t" }]
+        Planned { programs: [Program { name: "" }, posts], cases, records }
 
     ## A finished case that wrote `failed`, or passed.
     fn put_ended(
@@ -608,8 +628,6 @@ tests:
         for text in snapshot:
             w.len(1)
             w.str(text)
-            # Of the package's files.
-            w.u8(1)
             return
         w.len(0)
 
@@ -635,7 +653,19 @@ tests:
             let mut r = reader(bytes)
             let mut w = writer()
             kind := r.str()
-            if kind != "kept":
+            if kind == "found":
+                # An earlier run kept its plan.
+                kept := Before { reads: [], wanted: [], reports: [], planned: a_plan(only) }
+                n := r.count()
+                w.len(n)
+                for _ in 0..n:
+                    _ := (r.hash(), r.hash())
+                    program := r.u8()
+                    w.u8(program)
+                    if program == 1:
+                        w.blob(&kept.bytes())
+                return .Ok(w.bytes)
+            if kind != "compiler":
                 jobs.push(kind)
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
@@ -647,26 +677,22 @@ tests:
                     for _ in 0..r.count():
                         let (number, _root) = (r.u64(), r.str())
                         let (file, member) = (text(&mut r), text(&mut r))
-                        alone := if r.u8() == 1: " alone" else: ""
-                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}$alone")
-                        for _ in 0..r.count():
-                            units.push("${r.str()} ${r.u8()}")
-                "test build" =>
-                    w.u8(0)
-                    write_reports(&mut w, &[])
-                    w.u8(1)
-                    put_plan(&mut w, only)
+                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}")
+                    w.str("/bin/hd")
+                "test kept" => w.u8(1)
                 "test run" =>
                     _ := r.u32()
-                    for _ in 0..4:
-                        _ := r.u8()
-                    # No flag.
+                    # Neither `--durable` nor a time limit.
+                    _ := (r.u8(), r.u8())
+                    # What the grants say of package host traits.
+                    for _ in 0..r.count():
+                        _ := (r.str(), r.u8())
+                    for _ in 0..r.count():
+                        units.push("${r.str()} is module ${r.u64()}")
+                        # No limit, consent or library.
+                        _ := (r.count(), r.count(), r.count())
+                    # None of them runs on Node.
                     _ := r.count()
-                    if r.u8() == 1:
-                        for _ in 0..r.count():
-                            units.push("${r.str()} is module ${r.u64()} on ${r.u8()}")
-                            # No grant, provider or library.
-                            _ := (r.count(), r.count(), r.count())
                     chosen.push(r.count())
                 "tested" =>
                     if only:
@@ -691,8 +717,7 @@ tests:
                     program := r.u64()
                     file := text(&mut r).unwrap_or("-")
                     units.push("$program $file ${[for _ in 0..4 => "${r.u8()}"].join(" ")}")
-                    # It asks nothing, and gives a module without a need.
-                    w.u8(0)
+                    # A module without a need.
                     write_reports(&mut w, &[])
                     w.u8(1)
                     w.u8(0)
@@ -711,10 +736,10 @@ tests:
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
             Console=console,
-            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "USER": "a" }),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "HD_ENGINE": "wasmtime", "USER": "a" }),
             FsRead=disk,
             FsWrite=disk,
-            Launcher=box(FakeLauncher { compiled: compiler }),
+            Launcher=box(FakeLauncher { compiled: compiler, native: true }),
             Machine=FakeMachine::new(),
             Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
         ):
@@ -758,8 +783,8 @@ tests:
     it_each("a FILE is tested in its package, or alone", [
         ("", "0 - -"),
         ("src/a.hd", "0 src/a.hd -"),
-        ("/x/b.hd", "0 b.hd - alone"),
-        ("own/c.hd", "0 c.hd - alone"),
+        ("/x/b.hd", "0 b.hd -"),
+        ("own/c.hd", "0 c.hd -"),
     ], body=fn!(row: (string, string)):
         disk := package!()
         $.with(FsWrite=disk):
@@ -799,7 +824,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs tests test build test run tested tested")
+        assert_equal(did.jobs, "programs tests test kept paths test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -817,8 +842,8 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
     it("no case runs when a program needs what is denied"):
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
-        assert_equal(did.units, ["0 - -", "Http 0"])
-        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test build", ""))
+        assert_equal(did.units, ["0 - -"])
+        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
 
@@ -827,8 +852,8 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
-        # Its options: no release, checked, on Node, by its host traits.
-        built := ["0 - -", "0 tasks/seed.hd 0 1 0 2", "seed is module 7 on 0"]
+        # Its options: no release, checked, on Wasmtime, by its host traits.
+        built := ["0 - -", "0 tasks/seed.hd 0 1 1 2", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
         assert_equal(ran!("--filter rows", disk).units, ["0 - -"])
@@ -851,7 +876,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         )
         did := ran!("--affected", disk, ok=true)
         assert_equal(ended(&did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
-        assert_equal(did.jobs, "programs tests test build")
+        assert_equal(did.jobs, "programs tests test kept")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(

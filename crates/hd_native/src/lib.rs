@@ -78,7 +78,6 @@ impl Made {
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
             Program::Lex
-            | Program::Lint
             | Program::Diag
             | Program::Edit
             | Program::Packages

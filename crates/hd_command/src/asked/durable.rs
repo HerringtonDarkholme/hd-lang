@@ -299,7 +299,7 @@ fn resumed(
         profile: None,
         reporter: Reporter::stderr(json),
         module: Module::wasm(opened.program),
-        providers: Vec::new(),
+        site: None,
         c,
         durable: Some(Held {
             id: runs::id_text(id),

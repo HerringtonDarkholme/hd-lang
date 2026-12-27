@@ -6,6 +6,7 @@
 ## Cost: one walk of Tarjan's algorithm over the policy edges, two
 ## breadth-first searches inside each forbidden group, and the lines shown.
 use std.collections.Set
+use std.ops.Fn
 use pkg.modules.graph.{Edge, Graph}
 use pkg.modules.table.Table
 use pkg.resolve.scc.components
@@ -34,7 +35,7 @@ struct Step:
 ## The forbidden loops of `g`, by the module that the reported use names.
 ## `source` gives a module's text and where each of its `use` lines starts,
 ## past its `pub`, and ends; it is asked only for a loop.
-pub fn loops(t: &Table, g: &Graph, source: fn(usize) -> Source) -> List[Loop]:
+pub fn loops(t: &Table, g: &Graph, source: impl Fn(usize) -> Source) -> List[Loop]:
     edges := [for list in &g.policy => [for e in list => e.to]]
     let mut found: List[(usize, usize, List[Step])] = []
     let mut group_of: List[usize] = List.filled(t.modules.len(), 0)
@@ -50,7 +51,7 @@ pub fn loops(t: &Table, g: &Graph, source: fn(usize) -> Source) -> List[Loop]:
                 found.push((u, groups[c].len(), walk))
             .None => pass
     found.sort_by_key(fn(f): f._0)
-    [for (_, size, walk) in &found => describe(t, source, size, walk)]
+    [for (_, size, walk) in &found => describe(t, &source, size, walk)]
 
 fn parent(path: string) -> string:
     match path.rfind("."):
@@ -135,11 +136,11 @@ fn to_move(t: &Table, walk: &List[Step]) -> usize:
 
 # The loop's diagnostic: each edge shown with its `use` line, the group's size
 # and the declarations to move. The last edge is the one reported.
-fn describe(t: &Table, source: fn(usize) -> Source, size: usize, walk: &List[Step]) -> Loop:
+fn describe[S < Fn(usize) -> Source](t: &Table, source: &S, size: usize, walk: &List[Step]) -> Loop:
     let message = "modules that are not siblings use each other"
     let reported: (usize, usize) = (0, 0)
     for step in walk:
-        read := source(step.from)
+        read := (*source)(step.from)
         let (start, end) = read.lines[step.line]
         # The whole line, `pub` included.
         before := read.text.slice(0, start)

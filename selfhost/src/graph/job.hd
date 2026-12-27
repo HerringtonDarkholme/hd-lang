@@ -1,6 +1,14 @@
-## The loop of a run's front half, one job of the front stage: `graph start`
-## and what the compiler has of the run (`pkg.graph.about`). It ends when the
-## front half does.
+## The jobs of the front stage that open a run and are the loop of its front
+## half, all in one instance:
+##
+## - `graph open` and the packages' files with the settings opens the run
+##   (`pkg.graph.open`). It gives where the file of each module is in the
+##   compiler's lists.
+## - `graph parsed` and the skims of the files that the last such job asked for,
+##   none at first, goes on. It gives 1 and the modules whose files are to be
+##   parsed, or 0 and what the compiler reads of the modules and their graph.
+## - `graph start` and what else the compiler has of the run
+##   (`pkg.graph.about`) is the loop, which ends when the front half does.
 ##
 ## The loop has the graph and decides everything: what is about to run, on which
 ## worker, and what to take from the records (`pkg.graph.run`,
@@ -36,6 +44,7 @@
 ## Cost: beside those of the graph, two requests for each job, and one for all
 ## that is to do between two waits.
 use pkg.graph.about.begun
+use pkg.graph.open.{Opened, Opening, opening}
 use pkg.graph.project.{Project, write_project}
 use pkg.graph.rows.Bytes
 use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
@@ -44,16 +53,28 @@ use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
+let OPEN: string = "graph open\n"
+let PARSED: string = "graph parsed\n"
 let START: string = "graph start\n"
 
 ## Whether `job` is the loop.
 pub fn of_graph(job: &List[u8]) -> bool:
     job.starts_with(&START.to_utf8())
 
+## Whether `job` is of a run that opens.
+pub fn of_opening(job: &List[u8]) -> bool:
+    job.starts_with(&OPEN.to_utf8()) || job.starts_with(&PARSED.to_utf8())
+
 ## The compiler, asked with a line, and with a line and bytes.
 pub struct By:
     pub ask: fn(string) -> List[u8]
     pub tell: fn(string, &List[u8]) -> List[u8]
+
+## A run that opens, and that did, until its loop starts.
+pub enum Opens:
+    Closed
+    Opening(run: Opening)
+    Opened(run: *Opened)
 
 impl Store for By:
     fn claim(&mut self, key: Hash128) -> bool:
@@ -70,6 +91,40 @@ impl Store for By:
 
     fn flow(&mut self, m: usize) -> List[u8]:
         (self.ask)("flow $m")
+
+## Does `job`, `graph open` or `graph parsed`, with the run `held`, and gives the
+## run, for the next job, and its answer. `ask` gives the compiler's answers.
+pub fn open_graph(held: Opens, job: List[u8], ask: fn(string) -> List[u8]) -> (Opens, List[u8]):
+    let mut w = writer()
+    if job.starts_with(&OPEN.to_utf8()):
+        run := opening(job, OPEN.len(), ask).expect("the packages of a run read")
+        run.places(&mut w)
+        return (.Opening(run), w.bytes)
+    match held:
+        .Opening(run) =>
+            let mut run = run
+            if !run.go_on(read_skims(&job)):
+                w.u8(0)
+                run := run.opened()
+                run.write(&mut w)
+                return (.Opened(box(run)), w.bytes)
+            w.u8(1)
+            w.len(run.wanted.len())
+            for m in &run.wanted:
+                w.len(*m)
+            (.Opening(run), w.bytes)
+        _ => panic("a run opens first")
+
+fn read_skims(job: &List[u8]) -> List[List[u8]?]:
+    let mut r = reader(job.clone())
+    r.seek(PARSED.len())
+    let skims: List[List[u8]?] = [for _ in 0..r.count() => if r.u8() == 0:
+        .None
+    else:
+        .Some(r.blob())]
+    if !r.ok() || !r.at_end():
+        panic("the skims of a run's files do not read")
+    skims
 
 ## A run whose loop started.
 pub struct Loop:
@@ -89,10 +144,12 @@ pub struct Loop:
     here: usize = NONE
     stopped: bool = false
 
-## Starts the loop of `job`. `keep` takes what the run is about.
-pub fn new_loop(job: List[u8], keep: fn(*mut Project) -> void, by: By) -> Loop:
+## Starts the loop of `job` over the run `held`, which opened. `keep` takes what the run is about.
+pub fn new_loop(held: Opens, job: List[u8], keep: fn(*mut Project) -> void, by: By) -> Loop:
     by := box(by)
-    let (project, given) = begun(job, START.len()).expect("the start of a run reads")
+    let .Opened(opened) = held else:
+        panic("a run has opened")
+    let (project, given) = begun(job, START.len(), opened).expect("the start of a run reads")
     _ := (by.tell)("project", &write_project(&project))
     keep(box(project))
     let mut asked = reader((by.ask)("workers"))

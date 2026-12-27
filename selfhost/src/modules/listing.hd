@@ -1,0 +1,39 @@
+## The packages of a build as the compiler writes them for the jobs about their
+## modules (`crates/hd_driver/src/modules.rs`).
+use pkg.modules.skims.Listed
+use pkg.modules.table.Package
+use pkg.types.wire.Reader
+
+pub fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+pub fn numbers(r: &mut Reader) -> List[usize]:
+    [for _ in 0..r.count() => usize(r.u32())]
+
+## The packages, each with what its source set says of its files.
+pub fn read_packages(r: &mut Reader) -> (List[Package], List[Listed]):
+    let mut packages: List[Package] = []
+    let mut sets: List[Listed] = []
+    for _ in 0..r.count():
+        package := Package {
+            name: r.str(),
+            identity: r.str(),
+            library: r.u8() != 0,
+            requires: requirements(r),
+            entries: texts(r),
+            dev_requires: requirements(r),
+            files: texts(r),
+        }
+        sets.push(
+            Listed {
+                stamps: [for _ in &package.files => r.hash()],
+                recorded: r.u8() != 0,
+                partial: r.u8() != 0,
+            },
+        )
+        packages.push(package)
+    (packages, sets)
+
+# Each dependency by its key, with the place of its package.
+fn requirements(r: &mut Reader) -> List[(string, usize)]:
+    [for _ in 0..r.count() => (r.str(), usize(r.u32()))]

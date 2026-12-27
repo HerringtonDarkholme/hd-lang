@@ -10,15 +10,12 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use hd_base::wire::{Reader, Writer};
-use hd_diag::Code;
+use hd_base::wire::Writer;
 use hd_driver::diagnostics::{self, Diag};
 use hd_driver::ide::{Ask, Query, analyze};
 use hd_driver::{Goal, Host, Output, Packages};
-use hd_project::{MemorySources, SourceSet as _, module_below};
+use hd_project::{MemorySources, SourceSet as _};
 
-use crate::asked::{self, Question};
-use crate::linter::{Linter, Policy};
 use crate::{Wall, disk, executor, report, stdlib};
 
 /// The files beside the pages, by path below the output directory. The
@@ -102,7 +99,7 @@ static CHECKED: Mutex<Option<disk::Program>> = Mutex::new(None);
 /// Checks `program`, or std, as `hd check` does: its reports, and if none is an
 /// error what the pages need ([`material`]).
 pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, String> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
+    let store = crate::last_store();
     let mut out = Writer::default();
     let (diags, output) = if let Some(program) = &mut program {
         // No test is documented, and no task.
@@ -170,7 +167,7 @@ fn check(
 /// What a check gives the pages of `program`, or of std: the packages, the
 /// executables' modules, the published modules, the scopes and the units'
 /// interfaces.
-fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) {
+pub(crate) fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) {
     let deps: Vec<_> = program.map_or_else(Vec::new, |program| {
         (program.requires.iter())
             .filter_map(|(key, at)| {
@@ -246,8 +243,6 @@ fn package(
 /// name in them refers to. It gives the module of each program, and that
 /// answer (`selfhost/src/ide/wire.hd`).
 pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
-    // This run reads what that one compiled.
-    crate::join_publishing();
     let mut program = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
     let mut alone = MemorySources::default();
     let std;
@@ -267,7 +262,7 @@ pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
             std = stdlib::library()?;
             (&alone, "stddoc", Packages::default())
         };
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
+    let store = crate::last_store();
     let clock = Wall(Instant::now());
     let host = Host {
         std,
@@ -291,72 +286,4 @@ pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     }
     out.blob(&ran.answer);
     Ok(out.bytes)
-}
-
-/// Documentation-link findings for `hd lint`. hd owns link resolution
-/// (`selfhost/src/doc/links.hd`): it gets what a check of `program` said, and
-/// gives the broken links, or why it has none. The linter owns their
-/// diagnostic message and selected level.
-pub(crate) fn lint_broken_links(
-    program: &disk::Program,
-    out: &Output,
-    (linter, policy): (&Linter, &Policy),
-    reached: Option<&[bool]>,
-) -> Vec<Diag> {
-    let mut question = Writer::default();
-    material(Some(program), out, &mut question);
-    let failed = |why: &str| vec![Diag::error(None, why)];
-    let answer = match asked::ask(Question::Links, question.bytes) {
-        Ok(answer) => answer,
-        Err(why) => return failed(&why),
-    };
-    let mut r = Reader::new(&answer);
-    let Some(errors) = diagnostics::decode(r.blob()) else {
-        return failed("a malformed answer about the documentation's links");
-    };
-    if !errors.is_empty() {
-        return errors;
-    }
-    let mut links = Vec::new();
-    let mut sources = Vec::new();
-    for _ in 0..r.count() {
-        let (module, name, private) = (r.str(), r.str(), r.u8() == 1);
-        let Some(source) = broken_link_source(program, module) else {
-            continue;
-        };
-        if reached.is_some_and(|selected| {
-            out.files
-                .iter()
-                .position(|file| file == &source)
-                .is_none_or(|file| !selected.get(file).copied().unwrap_or(false))
-        }) {
-            continue;
-        }
-        links.push((name, private));
-        sources.push(source);
-    }
-    match linter.links(policy, &links) {
-        Ok(found) => (found.into_iter().zip(sources))
-            .filter_map(|(found, source)| {
-                let (severity, message) = found?;
-                let diag = Diag::new(Some(Code::BrokenDocLink), severity, &message);
-                Some(diag.at(&program.sources.display(&source), None))
-            })
-            .collect(),
-        Err(why) => failed(&why),
-    }
-}
-
-/// The root-package source whose documentation owns a broken link in the
-/// module `module`.
-fn broken_link_source(program: &disk::Program, module: &str) -> Option<String> {
-    let root = hd_project::package_ident(&program.package);
-    let module = module
-        .strip_prefix(&root)
-        .map(|m| m.trim_start_matches('.'));
-    program.sources.list().into_iter().find_map(|e| {
-        let path = &e.path;
-        (path.starts_with("src/") && Some(module_below(path).as_str()) == module)
-            .then(|| path.clone())
-    })
 }

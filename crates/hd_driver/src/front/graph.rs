@@ -26,6 +26,9 @@ pub(crate) struct Loop {
     /// Whether the run reads the builds of its units after the loop
     /// ([`Run::doc_scopes`]), so that no unit is said to be settled.
     pub(crate) keeps: bool,
+    /// The instance that the run opened in (`crate::modules`), which the loop
+    /// has, when it is none of the workers'.
+    pub(crate) own: Option<selfhost::Session>,
 }
 
 impl Run<'_> {

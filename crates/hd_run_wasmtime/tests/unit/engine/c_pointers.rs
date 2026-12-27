@@ -9,7 +9,7 @@
 
 use hd_host_abi::c::{Method as CMethod, Num, Param, Ret, Table};
 use hd_host_abi::schema::{Contract, Interface, Method, Value};
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Limits, Outcome};
+use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::internals::Shared;
 use hd_run_wasmtime::native::c::Library;
 use hd_run_wasmtime::{EngineConfig, HostIo};
@@ -191,10 +191,11 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         input: None,
     };
     let setup = HostSetup {
-        grants: Grants::with_consent(Consent::new(
-            &[("dep.sdk.cell.Cell".to_owned(), GrantValue::All)],
-            &[],
-        )),
+        grants: Grants::with_consent(
+            [("dep.sdk.cell.Cell".to_owned(), true)]
+                .into_iter()
+                .collect(),
+        ),
         limits: Limits::default(),
         args: vec![],
         program: "c-pointers".into(),
@@ -306,10 +307,11 @@ fn run_wrapped(
         input: None,
     };
     let setup = HostSetup {
-        grants: Grants::with_consent(Consent::new(
-            &[("dep.sdk.cell.Cell".to_owned(), GrantValue::All)],
-            &[],
-        )),
+        grants: Grants::with_consent(
+            [("dep.sdk.cell.Cell".to_owned(), true)]
+                .into_iter()
+                .collect(),
+        ),
         limits: Limits::default(),
         args: vec![],
         program: "c-pointers".into(),

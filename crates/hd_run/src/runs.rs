@@ -49,7 +49,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::durable::{self, Journal, Sink, Writer};
-use crate::{Consent, GrantValue, Grants, Limit};
+use crate::{Consent, Grants, Limit};
 
 mod sys;
 
@@ -656,21 +656,14 @@ fn parse_config(text: &[u8]) -> Option<(u128, u128, RunConfig)> {
             Some((key.clone(), limit))
         })
         .collect::<Option<Vec<_>>>()?;
-    let table = grants
+    let consent = grants
         .get("consent")?
         .as_object()?
         .iter()
-        .map(|(key, v)| {
-            let value = if v.as_bool()? {
-                GrantValue::All
-            } else {
-                GrantValue::Deny
-            };
-            Some((key.clone(), value))
-        })
-        .collect::<Option<Vec<_>>>()?;
+        .map(|(key, v)| Some((key.clone(), v.as_bool()?)))
+        .collect::<Option<Consent>>()?;
     let mut granted = Grants::with_limits(limits);
-    granted.consent = Consent::new(&table, &[]);
+    granted.consent = consent;
     let config = RunConfig {
         identity: Identity {
             journal: field("journal")?.as_u64()?,

@@ -32,7 +32,7 @@ pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 fn said(program: &Program) -> Result<Vec<u8>, Vec<Diag>> {
-    let store = crate::early_store();
+    let store = crate::last_store();
     let host = hd_driver::Host {
         executor: crate::executor(),
         ..hd_driver::Host::serial(program.std, &program.sources, &store)

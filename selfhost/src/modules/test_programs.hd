@@ -1,0 +1,212 @@
+## The programs that a test run of a package builds
+## (`docs/compiler/engines-and-test-runner.md` §19.1), and the files that each
+## links.
+use std.collections.Set
+use pkg.modules.paths.{is_integration, module_path}
+use pkg.modules.reach.reach
+use pkg.modules.refs.Facts
+use pkg.modules.table.Table
+
+## What a run tests.
+pub struct Wanted:
+    ## The one file of `hd test FILE`.
+    pub only: string? = .None
+    ## The files that hold a doc test each, directly under `tests/`.
+    pub docs: Set[string] = Set::new()
+    ## Whether the integration tests are part of the unit tests' program, as
+    ## in a run of a whole package. A doc test is always a program of its own,
+    ## since one that must not compile fails alone.
+    pub joined: bool = false
+
+## A program. Each file is its place in the package's list.
+pub struct Program:
+    ## The integration test file or the doc test that is a program of its own;
+    ## none for the unit tests' program.
+    pub file: usize? = .None
+    ## The files that it links, in the order of the list
+    ## (`cli.package.file`): those that its file reaches, or all but those
+    ## under `tests/`. The integration tests that join them bring the test
+    ## modules that they reach.
+    pub keep: List[usize]
+    ## The module whose cases it has; none for every module's.
+    pub module: string? = .None
+    ## Whether it has integration tests or a doc test, which run in the
+    ## package's directory (`cli.test.env.cwd`).
+    pub here: bool = false
+
+## The programs of a run of the package of `t`, which has no other. `read` gives
+## the facts of modules. Cost: one walk over the uses of what the programs
+## reach, and one step per file that each links.
+pub fn programs(t: &Table, wanted: &Wanted, read: fn(&List[usize]) -> List[Facts]) -> List[Program]:
+    files := &t.packages[0].files
+    # The files that are programs of their own, or parts of one that is walked.
+    let mut alone: List[usize] = []
+    let mut joined: List[usize] = []
+    let mut keep: List[usize] = []
+    let nested = false
+    let own: usize? = .None
+    for i in 0..files.len():
+        file := files[i]
+        if wanted.only == .Some(file):
+            own = .Some(i)
+        if !file.starts_with("tests/"):
+            keep.push(i)
+        else if !is_integration(file):
+            nested = true
+        else if wanted.docs.contains(&file):
+            alone.push(i)
+        else if wanted.only.is_none_or(fn(only): only == file):
+            if wanted.joined:
+                joined.push(i)
+            else:
+                alone.push(i)
+    if wanted.only.is_some() && own.is_none():
+        return [Program { keep: [] }]
+    # The file of a run may be a test file, which is then its only program.
+    own_test := own.is_some_and(fn(i): is_integration(files[i]))
+    if own_test:
+        alone = [for i in own => i]
+    let mut walked: List[List[usize]] = []
+    unit := own.filter(fn(_i): !own_test)
+    for i in unit:
+        walked.push([i])
+    # Without test modules every file that a joined test may use is there.
+    helped := nested && !joined.is_empty()
+    if helped:
+        walked.push(joined.clone())
+    walked.extend([for i in &alone => [*i]])
+    let mut linked = links(t, &walked, read).into_iter()
+    let mut out: List[Program] = []
+    if !own_test:
+        if unit.is_some():
+            keep = linked.next().unwrap_or([])
+        else:
+            keep.extend(joined.clone())
+            if helped:
+                for i in linked.next().unwrap_or([]):
+                    if files[i].starts_with("tests/") && !is_integration(files[i]):
+                        keep.push(i)
+            keep.sort()
+        module := unit.map(fn(i): module_path(t.roots[0], files[i]))
+        out.push(Program { keep, module, here: !joined.is_empty() })
+    for i in alone:
+        keep := linked.next().unwrap_or([])
+        module := module_path(t.roots[0], files[i])
+        out.push(Program { file: .Some(i), keep, module: .Some(module), here: true })
+    out
+
+## For each of `sets`, those files and the ones that they reach through their
+## `use` lines, deeply. A `tests:` block's uses count, though they make no unit
+## edge: its cases read those modules.
+fn links(
+    t: &Table,
+    sets: &List[List[usize]],
+    read: fn(&List[usize]) -> List[Facts],
+) -> List[List[usize]]:
+    if sets.is_empty():
+        return []
+    let mut modules: List[usize?] = List.filled(t.packages[0].files.len(), .None)
+    for m in 0..t.modules.len():
+        modules[t.modules[m].listed] = .Some(m)
+    let mut starts: List[usize] = []
+    for set in sets:
+        starts.extend([for i in set for m in modules[*i] => m])
+    found := reach(t, &starts, .File, read)
+    let mut out: List[List[usize]] = []
+    for set in sets:
+        reached := found.closure(&[for i in set for m in modules[*i] => m])
+        let mut files = [for m in &reached => t.modules[*m].listed]
+        # A file outside the package's roots is no module.
+        files.extend([for i in set if modules[*i].is_none() => *i])
+        files.sort()
+        out.push(files)
+    out
+
+# The files of the tests, each with the module that it uses.
+let FILES: List[(string, string)] = [
+    ("src/a.hd", ""),
+    ("src/b.hd", "pkg.a"),
+    ("tests/\$doc0.hd", "pkg.b"),
+    ("tests/help/mod.hd", ""),
+    ("tests/spare/mod.hd", ""),
+    ("tests/t.hd", "self.help"),
+    ("tests/u.hd", "pkg.a"),
+]
+
+tests:
+    use pkg.modules.refs.UseLine
+    use pkg.modules.table.{Package, discover}
+    use std.testing.it_each
+
+    ## The programs of a run of files, each with the module that it uses.
+    fn planned(
+        files: List[(string, string)],
+        wanted: Wanted,
+        read: *mut List[usize],
+    ) -> List[string]:
+        package := Package {
+            name: "app",
+            identity: "app",
+            files: [for (file, _) in &files => file],
+        }
+        t := discover([package], fn(parts: &List[string]): parts.clone())
+        let mut uses: Map[string, string] = {}
+        for (file, used) in &files:
+            uses[file] = used
+        found := programs(&t, &wanted, fn(modules):
+            read.push(modules.len())
+            [for m in modules => Facts {
+                uses: [for path in [uses[&t.modules[*m].file]] if path != "" => UseLine { path }],
+            }]
+        )
+        [for p in &found => shown(p, &files)]
+
+    fn shown(p: &Program, files: &List[(string, string)]) -> string:
+        named := p.file.map_or("unit", fn(i): files[i]._0)
+        keep := [for i in &p.keep => files[*i]._0]
+        here := if p.here: " here" else: ""
+        "$named ${p.module.unwrap_or("*")}$here: ${keep.join(" ")}"
+
+    it_each("a run builds the programs of what it tests", [
+        (
+            "",
+            true,
+            [
+                "unit * here: src/a.hd src/b.hd tests/help/mod.hd tests/t.hd tests/u.hd",
+                "tests/\$doc0.hd app.\$tests.\$doc0 here: src/a.hd src/b.hd tests/\$doc0.hd",
+            ],
+        ),
+        (
+            "",
+            false,
+            [
+                "unit *: src/a.hd src/b.hd",
+                "tests/\$doc0.hd app.\$tests.\$doc0 here: src/a.hd src/b.hd tests/\$doc0.hd",
+                "tests/t.hd app.\$tests.t here: tests/help/mod.hd tests/t.hd",
+                "tests/u.hd app.\$tests.u here: src/a.hd tests/u.hd",
+            ],
+        ),
+        (
+            "src/b.hd",
+            false,
+            [
+                "unit app.b: src/a.hd src/b.hd",
+                "tests/\$doc0.hd app.\$tests.\$doc0 here: src/a.hd src/b.hd tests/\$doc0.hd",
+            ],
+        ),
+        ("tests/t.hd", false, ["tests/t.hd app.\$tests.t here: tests/help/mod.hd tests/t.hd"]),
+        ("src/gone.hd", false, ["unit *: "]),
+    ], body=fn!(row: (string, bool, List[string])):
+        let only: string? = if row._0 == "": .None else: .Some(row._0)
+        docs := ["tests/\$doc0.hd"].into_iter().collect()
+        assert_equal(planned(FILES.clone(), Wanted { only, docs, joined: row._1 }, box([])), row._2)
+    )
+
+    it("each file is read once, however many programs link it"):
+        for n in [4, 64]:
+            let mut files = FILES.clone()
+            for i in 0..n:
+                files.push(("tests/v$i.hd", "self.help"))
+            read := box([])
+            _ := planned(files, Wanted {}, read)
+            assert_equal(read.iter().copied().sum(), n + 6)

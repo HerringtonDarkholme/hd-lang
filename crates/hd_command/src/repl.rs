@@ -31,8 +31,6 @@ use hd_driver::{Goal, Host, OptLevel};
 use hd_run::RunEnd;
 use hd_run::journal::End;
 
-#[cfg(not(feature = "wasmtime"))]
-use crate::asked::Question;
 use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
 use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
@@ -94,7 +92,7 @@ impl std::io::Write for Relay {
         let mut say = Writer::default();
         say.u8(self.0);
         say.blob(bytes);
-        crate::asked::ask(Question::Stream, say.bytes).map_err(std::io::Error::other)?;
+        crate::asked::talk::ask(say.bytes).map_err(std::io::Error::other)?;
         Ok(bytes.len())
     }
 
@@ -109,8 +107,7 @@ impl std::io::Read for Relay {
         let mut say = Writer::default();
         say.u8(self.0);
         say.u32(u32::try_from(into.len()).unwrap_or(u32::MAX));
-        let bytes =
-            crate::asked::ask(Question::Stream, say.bytes).map_err(std::io::Error::other)?;
+        let bytes = crate::asked::talk::ask(say.bytes).map_err(std::io::Error::other)?;
         let given = bytes.get(..into.len()).unwrap_or(&bytes);
         into[..given.len()].copy_from_slice(given);
         Ok(given.len())
@@ -203,6 +200,9 @@ impl Desk {
         let (io, cap) = (given.io, given.journal_cap);
         let (jobs, asked) = mpsc::channel::<Asked>();
         let (start, started) = mpsc::channel();
+        // The session has a store of its own, and one of them at a time writes
+        // the record of the run.
+        crate::join_publishing();
         let thread = std::thread::Builder::new()
             .name("hd-repl".into())
             .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))

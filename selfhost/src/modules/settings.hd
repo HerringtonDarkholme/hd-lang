@@ -1,7 +1,7 @@
 ## What a run's settings and its packages decide before any file is checked:
 ## the hashes of them that keys hold, the modules of std that every run has,
-## and how the modules' names print. The graph's job gives it with the graph
-## (`pkg.modules.job`), so a warm run computes none of it.
+## and how the modules' names print. A run makes it when it opens
+## (`pkg.graph.open`).
 ##
 ## Cost: linear in the modules and in the traits that the packages' `[host]`
 ## tables list.
@@ -11,7 +11,7 @@ use pkg.modules.table.Table
 use pkg.resolve.prelude.{PRELUDE, RUNTIME_MODULE}
 use pkg.syntax.columns.{text, word}
 
-## The settings, as the job has them.
+## The settings of a run.
 pub struct Settings:
     ## The root package is a single-file program.
     pub single_file: bool = false

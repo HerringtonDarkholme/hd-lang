@@ -38,7 +38,7 @@ use pkg.graph.given.{
 }
 use pkg.graph.reach.units_read
 use pkg.graph.reaches.{Reaches, no_reaches}
-use pkg.graph.spelled.Spelled
+use pkg.modules.spelled.Spelled
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.Digest
 use pkg.resolve.iface.{deep_hash, finish, tagged}

@@ -23,8 +23,8 @@ use hd_cache::MemoryStore;
 use hd_diag::DiagBuf;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
-    BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, build_packages,
-    test_programs,
+    BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, Tested,
+    build_packages, test_programs,
 };
 use hd_project::{MemorySources, Root, in_program, module_below, repl_file, repl_input};
 
@@ -302,7 +302,7 @@ impl Session {
                 },
             )],
             Goal::Check => vec![(None, self.sources.clone(), hd_driver::Goal::Analyze)],
-            Goal::Test => test_programs(PACKAGE, &self.sources, None, &|_| false, &self.store)
+            Goal::Test => test_programs(PACKAGE, &self.sources, &Tested::default(), &self.store)
                 .into_iter()
                 .map(|t| {
                     let mut sources = self.sources.clone();

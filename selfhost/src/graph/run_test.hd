@@ -17,7 +17,7 @@ use pkg.graph.given.{
     Unit,
 }
 use pkg.graph.rows.Bytes
-use pkg.graph.spelled.Spelled
+use pkg.modules.spelled.Spelled
 use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEMENTS}
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}

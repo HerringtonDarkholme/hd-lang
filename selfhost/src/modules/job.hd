@@ -1,495 +1,77 @@
-## The jobs of the `lex` stage (`src/bin/lex_stage.hd`) about the modules of a
-## build. `crates/hd_driver/src/modules.rs` is the other side. A job is one
-## byte that says what it asks, then the packages, all in words and texts
-## (`pkg.syntax.columns`); each job reads the packages again, so that nothing
-## stays between jobs.
+## The jobs of the `lex` stage (`src/bin/lex_stage.hd`) about the files of one
+## package, which a tool asks before it builds any: `crates/hd_driver/src/modules.rs`
+## is the other side. A build asks the front stage (`pkg.graph.open`).
 ##
-## The stage asks for what it does not know, by one of these requests:
-## `cased` and texts, for each with its case converted
-## (`pkg.modules.table.discover`); `facts` and modules, for the facts of each;
-## `text` and a module, for its text and where its `use` lines are; `source`
-## and a module, for its text alone; `held` and numbers, for what the REPL
-## session keeps of each input; `before` and a number, for the last input below
-## it that the session keeps; `binds` and texts, `needs` and numbers, and
-## `implements`, for what the session keeps of its names (`Names` of
-## `pkg.modules.session`).
-use std.collections.Set
-use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.modules.graph.{Graph, build}
-use pkg.modules.loops.{Source, loops}
-use pkg.modules.packages.{package_cycles, shown_roots}
-use pkg.modules.reach.reach
-use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
-use pkg.modules.session.{Asked, Held, Known, Names, Session, reached, session}
-use pkg.modules.settings.{
-    Host,
-    Keys,
-    Settings,
-    framed,
-    keys,
-    language_modules,
-    printed,
-    runtime_modules,
-}
-use pkg.modules.spelled.{Spelled, spelled}
-use pkg.modules.table.{Package, Table, discover}
-use pkg.resolve.visible.hidden_prefix
-use pkg.syntax.columns.{Cursor, text, word}
+## A job is one byte that says what it asks, then the package
+## (`pkg.modules.listing`). Its answer ends with the record of the package's
+## skims to write, if any. The stage asks for what it does not know, in words:
+## `cased` and parts of paths, with a `/` between them, for each with its case
+## converted (`pkg.modules.table.discover`); `skims 0`, for the package's record;
+## and `text` and a place in its list of files, for the text of a file that the
+## record does not have, whose skim it makes.
+use pkg.modules.listing.{read_packages, texts}
+use pkg.modules.skims.{Skims, new_skims, read_skim}
+use pkg.modules.table.{Table, discover}
+use pkg.modules.test_programs.{Wanted, programs}
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.types.wire.{Writer, reader, writer}
 
-## The module table.
-pub let TABLE: u8 = 0x74
-## The module graph, and what the settings decide (`pkg.modules.settings`),
-## which follow the packages. Every module's facts follow them.
-pub let GRAPH: u8 = 0x67
-## The same of a REPL input's build (`pkg.modules.session.Asked` follows the
-## settings), and the graph of what it reaches: the stage asks for the facts of
-## those modules.
-pub let REACH: u8 = 0x72
-## The files that sets of modules link, which follow the packages.
-pub let FILES: u8 = 0x66
-## The earlier inputs that a REPL input's build reads. The number of the input,
-## those of the inputs that failed, and its text follow; no package does.
-pub let SESSION: u8 = 0x73
+## The programs that a test run of the package builds (`pkg.modules.test_programs`).
+## What it tests follows the package: the one file of the run, the doc tests'
+## files, and whether the integration tests join the unit tests.
+pub let TESTS: u8 = 0x65
+## What each file holds that a tool reads: a `tests:` block, a fence, and
+## documentation that includes a file.
+pub let FLAGS: u8 = 0x66
 
 ## The answer to `job`. `ask` gives the answer to a request.
-pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
-    let mut c = Cursor::new(job)
-    what := c.byte()
-    if what == SESSION:
-        number := u32(c.word())
-        failed := numbers(&mut c)
-        let mut out: List[u8] = []
-        found := reached(number, c.text(), &failed, &Asking { ask })
-        words(&mut out, &[for input in found => usize(input)])
-        return out
-    t := discover(c.list(package), fn(parts): cased(parts, ask))
-    let mut out: List[u8] = []
-    if what == TABLE:
-        table_answer(&t, &mut out)
-    else if what == FILES:
-        sets := c.list(modules)
-        let mut all: List[usize] = []
-        for set in &sets:
-            all.extend(set.clone())
-        found := reach(&t, &all, .File, fn(wanted): asked_facts(wanted, ask))
-        word(&mut out, u32(sets.len()))
-        for set in &sets:
-            words(&mut out, &found.closure(set))
-    else if what == REACH:
-        known := decided(&t, &mut c)
-        repl := session(&t, &.Some(about(&mut c)), &Asking { ask })
-        let mut starts: List[usize] = []
-        match repl.module:
-            # The language's own providers are reached through their real uses.
-            .Some(input) =>
-                starts.push(input)
-                starts.extend(runtime_modules(&t, false, false))
-                starts.extend(known.language.clone())
-            .None => starts.extend(0..t.modules.len())
-        found := reach(&t, &starts, .Build, fn(wanted): used_facts(&t, wanted, &repl, ask))
-        graph_answer(&t, &found.facts, &found.refs, &found.reached, ask, &mut out)
-        decided_answer(&t, &known, &repl, &mut out)
-    else:
-        known := decided(&t, &mut c)
-        repl := session(&t, &.None, &Asking { ask })
-        let mut given = [for _ in &t.modules => facts(&mut c)]
-        for i in &repl.inputs:
-            given[i.module].session = repl.uses(&t, i.module)
-        let mut resolving = Resolving::new(&t)
-        refs := [for m in 0..given.len() => resolving.refs(&t, m, &given[m], true)]
-        graph_answer(&t, &given, &refs, &List.filled(given.len(), true), ask, &mut out)
-        decided_answer(&t, &known, &repl, &mut out)
-    out
-
-fn package(c: &mut Cursor) -> Package:
-    Package {
-        name: c.text(),
-        identity: c.text(),
-        library: c.byte() != 0,
-        requires: c.list(requirement),
-        entries: c.list(fn(c: &mut Cursor): c.text()),
-        dev_requires: c.list(requirement),
-        files: c.list(fn(c: &mut Cursor): c.text())
-    }
-
-fn requirement(c: &mut Cursor) -> (string, usize):
-    key := c.text()
-    (key, c.word())
-
-fn optional(c: &mut Cursor) -> string?:
-    if c.byte() == 0: .None else: .Some(c.text())
-
-# What the settings decide.
-struct Decided:
-    keys: Keys
-    language: List[usize]
-    runtime: List[usize]
-    # How each module prints.
-    printed: List[string]
-
-fn decided(t: &Table, c: &mut Cursor) -> Decided:
-    single_file := c.byte() != 0
-    checked := c.byte() != 0
-    report := c.byte() != 0
-    let profile: List[string]? = if c.byte() == 0:
-        .None
-    else:
-        .Some(c.list(fn(c: &mut Cursor): c.text()))
-    hosts := c.list(fn(c: &mut Cursor):
-        package := c.word()
-        identity := c.text()
-        source := optional(c)
-        traits := c.list(fn(c: &mut Cursor):
-            path := c.text()
-            (path, optional(c))
+pub fn answer_modules(job: List[u8], ask: fn(string) -> List[u8]) -> List[u8]:
+    let mut r = reader(job)
+    what := r.u8()
+    let (packages, sets) = read_packages(&mut r)
+    t := discover(packages, fn(parts): texts(&mut reader(ask("cased ${parts.join("/")}"))))
+    skims := box(new_skims(sets, t.modules.len()))
+    let mut w = writer()
+    if what == TESTS:
+        only := if r.u8() == 0: Option.None else: .Some(r.str())
+        wanted := Wanted { only, docs: texts(&mut r).into_iter().collect(), joined: r.u8() != 0 }
+        found := programs(&t, &wanted, fn(modules):
+            read(skims, &t, modules, ask)
+            [for m in modules => skims.skim(*m).facts.clone()]
         )
-        Host { package, identity, source, traits }
-    )
-    settings := Settings { single_file, profile, hosts }
-    Decided {
-        keys: keys(t, &settings),
-        language: language_modules(t),
-        runtime: runtime_modules(t, checked, report),
-        printed: [for m in 0..t.modules.len() => printed(t, single_file, m)],
-    }
+        w.len(found.len())
+        for program in &found:
+            w.u32(program.file.map_or(0xFFFF_FFFF, fn(i): u32(i)))
+            w.len(program.keep.len())
+            for file in &program.keep:
+                w.len(*file)
+            flag(&mut w, program.module.is_some())
+            w.str(program.module.unwrap_or(""))
+            flag(&mut w, program.here)
+    else:
+        read(skims, &t, &[for m in 0..t.modules.len() => m], ask)
+        w.len(t.modules.len())
+        for (m, module) in t.modules.iter().enumerate():
+            skim := skims.skim(m)
+            w.len(module.listed)
+            for holds in [skim.facts.tests_block, skim.fences, skim.includes]:
+                flag(&mut w, holds)
+    records := skims.written(&t)
+    w.len(records.len())
+    for (_, bytes) in &records:
+        w.blob(bytes)
+    w.bytes
 
-fn modules(c: &mut Cursor) -> List[usize]:
-    c.list(fn(c: &mut Cursor): c.word())
+fn flag(w: &mut Writer, on: bool) -> void:
+    w.u8(if on: 1 else: 0)
 
-fn use_line(c: &mut Cursor) -> UseLine:
-    path := c.text()
-    flags := c.byte()
-    UseLine {
-        path,
-        public: flags & 1 != 0,
-        grouped: flags & 2 != 0,
-        names: c.list(fn(c: &mut Cursor): c.text())
-    }
-
-fn facts(c: &mut Cursor) -> Facts:
-    Facts {
-        uses: c.list(use_line),
-        test_uses: c.list(use_line),
-        tests_block: c.byte() != 0,
-        only_uses: c.byte() != 0,
-    }
-
-fn about(c: &mut Cursor) -> Asked:
-    number := u32(c.word())
-    from := u32(c.word())
-    completing := c.byte() != 0
-    Asked { number, from, completing, failed: numbers(c) }
-
-fn numbers(c: &mut Cursor) -> Set[u32]:
-    let mut out: Set[u32] = Set::new()
-    for number in modules(c):
-        out.insert(u32(number))
-    out
-
-# The compiler's answers about a session.
-struct Asking:
-    ask: fn(&List[u8]) -> List[u8]
-
-impl Known for Asking:
-    fn held(&self, numbers: &List[u32]) -> List[Held?]:
-        let mut asked = request("held")
-        word(&mut asked, u32(numbers.len()))
-        for number in numbers:
-            word(&mut asked, *number)
-        let mut c = Cursor::new((self.ask)(&asked))
-        [for _ in numbers => held(&mut c)]
-
-    fn before(&self, number: u32) -> (u32, bool)?:
-        let mut asked = request("before")
-        word(&mut asked, number)
-        let mut c = Cursor::new((self.ask)(&asked))
-        if c.byte() == 0: .None else: .Some((u32(c.word()), c.byte() != 0))
-
-    fn text(&self, module: usize) -> string:
-        let mut asked = request("source")
-        word(&mut asked, u32(module))
-        Cursor::new((self.ask)(&asked)).text()
-
-impl Names for Asking:
-    fn binds(&self, names: &List[string]) -> List[List[u32]]:
-        let mut asked = request("binds")
-        word(&mut asked, u32(names.len()))
-        for name in names:
-            text(&mut asked, *name)
-        let mut c = Cursor::new((self.ask)(&asked))
-        [for _ in names => inputs(&mut c)]
-
-    fn implements(&self) -> List[u32]:
-        inputs(&mut Cursor::new((self.ask)(&request("implements"))))
-
-    fn needs(&self, of: &List[u32]) -> List[List[u32]]:
-        let mut asked = request("needs")
-        words(&mut asked, &[for input in of => usize(*input)])
-        let mut c = Cursor::new((self.ask)(&asked))
-        [for _ in of => inputs(&mut c)]
-
-fn inputs(c: &mut Cursor) -> List[u32]:
-    c.list(fn(c: &mut Cursor): u32(c.word()))
-
-fn held(c: &mut Cursor) -> Held?:
-    if c.byte() == 0:
-        return .None
-    .Some(Held { library: c.byte() != 0, providers: c.list(fn(c: &mut Cursor): c.text()) })
-
-fn request(what: string) -> List[u8]:
-    what.to_utf8()
-
-fn cased(parts: &List[string], ask: fn(&List[u8]) -> List[u8]) -> List[string]:
-    let mut asked = request("cased")
-    word(&mut asked, u32(parts.len()))
-    for part in parts:
-        text(&mut asked, *part)
-    Cursor::new(ask(&asked)).list(fn(c: &mut Cursor): c.text())
-
-fn asked_facts(wanted: &List[usize], ask: fn(&List[u8]) -> List[u8]) -> List[Facts]:
-    let mut asked = request("facts")
-    words(&mut asked, wanted)
-    let mut c = Cursor::new(ask(&asked))
-    [for _ in wanted => facts(&mut c)]
-
-# The facts of the modules, with what the REPL session makes of them.
-fn used_facts(
-    t: &Table,
-    wanted: &List[usize],
-    repl: &Session,
-    ask: fn(&List[u8]) -> List[u8],
-) -> List[Facts]:
-    let mut out = asked_facts(wanted, ask)
-    for (k, m) in wanted.iter().enumerate():
-        out[k].session = repl.uses(t, *m)
-    out
-
-fn asked_text(m: usize, ask: fn(&List[u8]) -> List[u8]) -> Source:
-    let mut asked = request("text")
-    word(&mut asked, u32(m))
-    let mut c = Cursor::new(ask(&asked))
-    Source {
-        text: c.text(),
-        lines: c.list(fn(c: &mut Cursor):
-            start := c.word()
-            (start, c.word())
-        )
-    }
-
-fn words(out: &mut List[u8], values: &List[usize]) -> void:
-    word(out, u32(values.len()))
-    for value in values:
-        word(out, u32(*value))
-
-fn flag(out: &mut List[u8], on: bool) -> void:
-    out.push(if on: 1 else: 0)
-
-# A module or a unit that may be missing.
-fn maybe(out: &mut List[u8], at: usize?) -> void:
-    word(out, at.map_or(0xFFFF_FFFF, fn(m): u32(m)))
-
-fn table_answer(t: &Table, out: &mut List[u8]) -> void:
-    word(out, u32(t.packages.len()))
-    for p in 0..t.packages.len():
-        uses := t.package_uses(p)
-        text(out, uses.pkg)
-        word(out, u32(uses.deps.len()))
-        for (name, root) in &uses.deps:
-            text(out, name)
-            text(out, root)
-        word(out, u32(uses.dev.len()))
-        for d in &uses.dev:
-            text(out, d.name)
-            text(out, d.root)
-            flag(out, d.cyclic)
-    word(out, u32(t.modules.len()))
-    for m in &t.modules:
-        word(out, u32(m.package))
-        word(out, u32(m.listed))
-        for value in [m.shown, m.path, m.base, m.floor]:
-            text(out, value)
-        out.push(m.role.number())
-        flag(out, m.entry)
-        out.push(m.access)
-    word(out, u32(t.problems.len()))
-    for p in &t.problems:
-        word(out, u32(p.module))
-        text(out, p.code)
-        text(out, p.message)
-    word(out, u32(t.outside.len()))
-    for (package, listed) in &t.outside:
-        word(out, u32(package))
-        word(out, u32(listed))
-    shown := shown_roots(t)
-    word(out, u32(shown.len()))
-    for s in &shown:
-        text(out, s.root)
-        text(out, s.ident)
-        flag(out, s.key.is_some())
-        text(out, s.key.unwrap_or(""))
-    cycles := package_cycles(t)
-    word(out, u32(cycles.len()))
-    for cycle in &cycles:
-        let mut names: List[string] = [for p in cycle => t.packages[*p].name]
-        names.push(names[0])
-        text(out, "packages depend on each other: ${names.join(" -> ")}")
-
-fn graph_answer(
-    t: &Table,
-    facts: &List[Facts],
-    refs: &List[Refs],
-    reached: &List[bool],
-    ask: fn(&List[u8]) -> List[u8],
-    out: &mut List[u8],
-) -> void:
-    declares := [for m in 0..facts.len() => reached[m] && !facts[m].only_uses]
-    g := build(t, refs, &declares)
-    tops := t.top_level()
-    let mut listed: List[usize] = List.filled(t.modules.len(), 0)
-    for m in 0..t.modules.len():
-        flag(out, reached[m])
-        flag(out, g.published[m])
-        flag(out, open(t, &g, t.modules[m].path))
-        flag(out, refs[m].root_error || refs[m].refs.any(fn(r): t.names_nothing(r)))
-        word(out, u32(g.unit_of[m]))
-        maybe(out, t.above(m))
-        paths := [for r in &refs[m].refs => r.path]
-        words(out, &named(t, &paths, 2 * m + 1, &mut listed))
-        in_tests := [for r in &refs[m].test_refs => r.path]
-        used_in_tests := named(t, &in_tests, 2 * m + 2, &mut listed)
-        words(out, &used_in_tests)
-        words(out, &g.deps[m])
-        hash(out, xxh3_128(&publication(t, &g, &tops, m, &refs[m])))
-        # The length of what follows, once it is there.
-        at := out.len()
-        word(out, 0)
-        spells(out, &spelled(t, &refs[m].refs, &g.deps[m]))
-        spells(out, &spelled(t, &refs[m].test_refs, &used_in_tests))
-        size := out.len() - at - 4
-        for k in 0..4:
-            out[at + k] = u8(size >> (8 * k) & 255)
-    word(out, u32(g.units.len()))
-    for u in &g.units:
-        text(out, u.path)
-        word(out, u32(u.package))
-        words(out, &u.uses)
-        word(out, u32(u.height))
-        flag(out, u.namespace)
-    words(out, &g.order)
-    found := loops(t, &g, fn(m): asked_text(m, ask))
-    word(out, u32(found.len()))
-    for l in &found:
-        word(out, u32(l.module))
-        word(out, u32(l.lo))
-        word(out, u32(l.hi))
-        text(out, l.message)
-
-# What `pkg.graph.spelled` reads.
-fn spells(out: &mut List[u8], rows: &List[Spelled]) -> void:
-    word(out, u32(rows.len()))
-    for row in rows:
-        word(out, u32(row.module))
-        flag(out, row.whole)
-        word(out, u32(row.names.len()))
-        for name in &row.names:
-            text(out, *name)
-
-fn hash(out: &mut List[u8], h: Hash128) -> void:
-    for half in [h.lo, h.hi]:
-        word(out, u32(half & 0xFFFFFFFF))
-        word(out, u32(half >> 32))
-
-fn perhaps(out: &mut List[u8], h: Hash128?) -> void:
-    flag(out, h.is_some())
-    for h in h:
-        hash(out, h)
-
-# The compiler reads the first part. Only the front half reads the last
-# (`pkg.graph.about`), as one blob.
-fn decided_answer(t: &Table, known: &Decided, repl: &Session, out: &mut List[u8]) -> void:
-    keys := &known.keys
-    hash(out, keys.package)
-    hash(out, keys.dependencies)
-    perhaps(out, keys.contract)
-    for name in &known.printed:
-        text(out, framed(*name))
-    word(out, u32(repl.inputs.len()))
-    for i in &repl.inputs:
-        word(out, i.number)
-        word(out, u32(i.module))
-        flag(out, i.visible)
-        flag(out, i.library)
-    let mut rest: List[u8] = []
-    hash(&mut rest, keys.root)
-    perhaps(&mut rest, keys.entry)
-    for m in 0..t.modules.len():
-        perhaps(&mut rest, keys.boundaries.get(&m).copied())
-        text(&mut rest, known.printed[m])
-    words(&mut rest, &known.language)
-    words(&mut rest, &known.runtime)
-    maybe(&mut rest, repl.library)
-    maybe(&mut rest, repl.module)
-    word(out, u32(rest.len()))
-    out.extend(rest)
-
-# The modules that `paths` name, each once, in order. `listed` holds, per
-# module, the last list that it was put in, and `list` is this one.
-fn named(t: &Table, paths: &List[string], list: usize, listed: &mut List[usize]) -> List[usize]:
-    let mut out: List[usize] = []
-    for path in paths:
-        for m in t.module_of_use(*path):
-            if listed[m] != list:
-                listed[m] = list
-                out.push(m)
-    out
-
-# Whether code outside every package may name the module at `path`, so its
-# documentation has a page.
-fn open(t: &Table, g: &Graph, path: string) -> bool:
-    segments := [for s in path.split(".") => s]
-    hidden_prefix("", &segments, fn(p):
-        t.module(p).map(fn(m): g.published[m])
-    )
-        .is_none()
-
-# The publication facts that the written uses of module `m` read
-# (`module.vis.parent`): for each module that a use path passes through, or a
-# grouped use names, whether its parent re-exports it. They decide
-# `private-module`, and no interface's hash holds them: the parent's own text
-# does. Cost: a lookup per segment and grouped name.
-fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
-    let mut out: List[u8] = []
-    let mut paths = [for r in &refs.test_refs => r.path]
-    for r in &refs.refs:
-        if r.line.is_none():
-            continue
-        paths.push(r.path)
-        for name in &r.names:
-            published(t, g, "${r.path}.$name", &mut out)
-        # A use of another package's root binds a name through which a body
-        # path reaches that package's top-level modules.
-        match t.module(r.path):
-            .Some(root) =>
-                if (
-                    !r.grouped
-                    && !r.path.contains(".")
-                    && t.modules[root].package != t.modules[m].package
-                ):
-                    for child in &tops[t.modules[root].package]:
-                        published(t, g, t.modules[*child].path, &mut out)
-            .None => pass
-    for path in &paths:
-        let path = *path
-        while true:
-            let .Some(end) = path.rfind(".") else:
-                break
-            published(t, g, path, &mut out)
-            path = path.slice(0, end)
-    out
-
-fn published(t: &Table, g: &Graph, path: string, out: &mut List[u8]) -> void:
-    match t.module(path):
-        .Some(m) =>
-            text(out, path)
-            flag(out, g.published[m])
-        .None => pass
+# Has the skims of `modules`.
+fn read(skims: *mut Skims, t: &Table, modules: &List[usize], ask: fn(string) -> List[u8]) -> void:
+    missing := skims.missing(t, modules, fn(p): ask("skims $p"))
+    if missing.is_empty():
+        return
+    for m in &missing:
+        text := ask("text ${t.modules[*m].listed}")
+        shown := string::from_utf8_lossy(text.clone())
+        skims.take(*m, read_skim(file_skim(&lex(text), shown)))

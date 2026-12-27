@@ -16,16 +16,15 @@ use std::process::ExitCode;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
-use hd_project::Grant;
-use hd_run::{HostSetup, RunEnd};
+use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
 use super::durable;
 use super::{text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
-use crate::node::{CLibrary, HostProvider};
+use crate::level_of;
+use crate::node::CLibrary;
 use crate::report::Reporter;
-use crate::{caps, level_of};
 
 /// How to run a program.
 pub(crate) struct Setup {
@@ -35,14 +34,13 @@ pub(crate) struct Setup {
     pub(crate) engine: EngineKind,
     /// Whether its module is optimized (`cli.profile.pipeline.one`).
     pub(crate) optimized: bool,
-    /// Its package's grants, whose paths are relative to `directory`, and
-    /// those of `--cap`.
-    pub(crate) table: Vec<(String, Grant)>,
-    pub(crate) directory: Option<PathBuf>,
-    pub(crate) flags: Vec<(String, Grant)>,
+    pub(crate) grants: Grants,
     pub(crate) limits: ProgramLimits,
     /// Where `--profile` writes.
     pub(crate) profile: Option<PathBuf>,
+    /// On Node, the directory that the program `hd` made for the run
+    /// (`selfhost/src/command/node.hd`).
+    pub(crate) site: Option<PathBuf>,
     pub(crate) reporter: Reporter,
 }
 
@@ -54,28 +52,44 @@ pub(crate) struct Next {
     pub(crate) profile: Option<PathBuf>,
     pub(crate) reporter: Reporter,
     pub(crate) module: Module,
-    pub(crate) providers: Vec<HostProvider>,
+    pub(crate) site: Option<PathBuf>,
     pub(crate) c: Vec<CLibrary>,
     pub(crate) durable: Option<durable::Held>,
 }
 
-pub(super) fn grants(r: &mut Reader<'_>) -> Result<Vec<(String, Grant)>, String> {
+/// What a program may do, as the program `hd` resolved it
+/// (`selfhost/src/command/limits.hd`), and the package host traits whose
+/// providers its engine may load.
+pub(crate) fn grants(r: &mut Reader<'_>) -> Grants {
+    let limits = limits(r);
+    let mut grants = Grants::with_limits(limits);
+    grants.consent = consent(r);
+    grants
+}
+
+/// The limit of each host trait that has one.
+pub(crate) fn limits(r: &mut Reader<'_>) -> Vec<(String, Limit)> {
     (0..r.count())
         .map(|_| {
             let key = r.str().to_owned();
-            let grant = match r.u8() {
-                0 => Grant::All,
-                1 => Grant::Deny,
-                2 => Grant::Scopes((0..r.count()).map(|_| r.str().to_owned()).collect()),
-                _ => return Err("a malformed grant".to_owned()),
+            let limit = if r.u8() == 0 {
+                Limit::Deny
+            } else {
+                Limit::Entries((0..r.count()).map(|_| r.str().to_owned()).collect())
             };
-            Ok((key, grant))
+            (key, limit)
         })
         .collect()
 }
 
+pub(crate) fn consent(r: &mut Reader<'_>) -> Consent {
+    (0..r.count())
+        .map(|_| (r.str().to_owned(), r.u8() == 1))
+        .collect()
+}
+
 /// The C libraries that the program `hd` chose.
-pub(super) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
+pub(crate) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
     (0..r.count())
         .map(|_| CLibrary {
             module: r.str().to_owned(),
@@ -87,35 +101,18 @@ pub(super) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
         .collect()
 }
 
-/// What it chose to provide a program's package host traits
-/// (`selfhost/src/command/providers.hd`): JavaScript modules on Node, and C
-/// libraries on Wasmtime.
-pub(crate) fn providers(r: &mut Reader<'_>) -> (Vec<HostProvider>, Vec<CLibrary>) {
-    let modules = (0..r.count()).map(|_| provider(r)).collect();
-    (modules, libraries(r))
-}
-
-fn provider(r: &mut Reader<'_>) -> HostProvider {
-    HostProvider {
-        module: r.str().to_owned(),
-        grant_path: r.str().to_owned(),
-        path: r.str().into(),
-    }
-}
-
 impl Setup {
     fn read(r: &mut Reader<'_>) -> Result<Setup, String> {
         let program = r.str().to_owned();
         let args = (0..r.count()).map(|_| r.str().to_owned()).collect();
         let engine = engine(r)?;
         let optimized = r.u8() == 1;
-        let table = grants(r)?;
-        let directory = text(r).map(PathBuf::from);
-        let flags = grants(r)?;
+        let grants = grants(r);
         let limits = ProgramLimits {
             wall_ms: (r.u8() == 1).then(|| r.u64()),
         };
         let profile = text(r).map(PathBuf::from);
+        let site = text(r).map(PathBuf::from);
         let mut reporter = Reporter::stderr(r.u8() == 1);
         reporter.errors = usize::try_from(r.u64()).unwrap_or(usize::MAX);
         reporter.warnings = usize::try_from(r.u64()).unwrap_or(usize::MAX);
@@ -124,25 +121,31 @@ impl Setup {
             args,
             engine,
             optimized,
-            table,
-            directory,
-            flags,
+            grants,
             limits,
             profile,
+            site,
             reporter,
         })
     }
 
-    /// The host that the program gets. A path of `--cap` is relative to the
-    /// directory that the program starts in.
-    pub(crate) fn host(&self) -> HostSetup {
-        let here = std::env::current_dir().unwrap_or_default();
-        let directory = self.directory.as_deref().unwrap_or(&here);
-        HostSetup {
-            grants: caps::grants(&self.table, directory, &self.flags),
-            limits: self.limits.into(),
-            args: self.args.clone(),
-            program: self.program.clone(),
+    /// The program with `module` and the C libraries `c`, ready to run.
+    fn next(self, module: Module, c: Vec<CLibrary>) -> Next {
+        Next {
+            host: HostSetup {
+                grants: self.grants,
+                limits: self.limits.into(),
+                args: self.args,
+                program: self.program,
+            },
+            engine: self.engine,
+            optimized: self.optimized,
+            profile: self.profile,
+            site: self.site,
+            reporter: self.reporter,
+            module,
+            c,
+            durable: None,
         }
     }
 }
@@ -152,7 +155,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let asked = r.blob();
     let setup = Setup::read(&mut Reader::new(asked))?;
     let module = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-    let (providers, c) = providers(r);
+    let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r);
     let entry = (r.u8() == 1).then(|| durable::Entry {
@@ -166,17 +169,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let mut next = Next {
-        host: setup.host(),
-        engine: setup.engine,
-        optimized: setup.optimized,
-        profile: setup.profile,
-        reporter: setup.reporter,
-        module,
-        providers,
-        c,
-        durable: None,
-    };
+    let mut next = setup.next(module, c);
     let mut out = Writer::default();
     out.u8(entry.is_some().into());
     // A durable run is published, and holds its lock, before the program
@@ -216,8 +209,8 @@ pub(crate) fn next() -> Option<Next> {
     NEXT.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
-/// What [`HANDED`] holds: the directory, how to run the program, its
-/// JavaScript providers and its module. No build that needs it has Wasmtime,
+/// What [`HANDED`] holds: the directory, how to run the program and its
+/// module. No build that needs it has Wasmtime,
 /// so there is no image, no C library and no durable run.
 pub(crate) struct Handed;
 
@@ -227,12 +220,6 @@ impl Handed {
         let here = std::env::current_dir().unwrap_or_default();
         out.str(&here.to_string_lossy());
         out.blob(asked);
-        out.len_of(&next.providers);
-        for provider in &next.providers {
-            out.str(&provider.module);
-            out.str(&provider.grant_path);
-            out.str(&provider.path.to_string_lossy());
-        }
         out.blob(&next.module.wasm);
         out.bytes
     }
@@ -252,20 +239,9 @@ impl Handed {
         std::env::set_current_dir(here).map_err(|e| format!("{here}: {e}"))?;
         let mut asked = Reader::new(r.blob());
         let setup = Setup::read(&mut asked)?;
-        let providers = (0..r.count()).map(|_| provider(&mut r)).collect();
         let module = Module::wasm(r.blob().to_vec());
         whole(&r)?;
-        Ok(Some(Next {
-            host: setup.host(),
-            engine: setup.engine,
-            optimized: setup.optimized,
-            profile: setup.profile,
-            reporter: setup.reporter,
-            module,
-            providers,
-            c: Vec::new(),
-            durable: None,
-        }))
+        Ok(Some(setup.next(module, Vec::new())))
     }
 }
 
@@ -285,7 +261,8 @@ impl Next {
                 None => hd_run::artifact::Image::Wasm(&self.module.wasm),
             },
             &self.host,
-            (&self.providers, &self.c),
+            self.site.map(crate::node::Scratch),
+            &self.c,
             self.profile.as_deref(),
             self.durable.as_ref().map(|held| &held.engine),
         );

@@ -5,8 +5,10 @@
 ## (`cli.build.native.*`).
 ##
 ## Cost: the compiler's builds, and the texts that they make.
+use pkg.command.basis.{Basis, Place}
 use pkg.command.compile.{CTables, Features, How, Image, Module, module, native, package, write}
 use pkg.command.engine.{Engine, for_module}
+use pkg.command.keep.{Kept, keep, kept_reports, one, reports_bytes}
 use pkg.command.loaded.{Package, load, no_package, worked_on}
 use pkg.command.options.{Options, options}
 use pkg.command.places.here
@@ -19,6 +21,8 @@ use pkg.host.Launcher
 use pkg.host_abi.c.header
 use pkg.host_abi.javascript.javascript
 use pkg.host_abi.native_rust.native_rust
+use pkg.modules.paths.in_program
+use pkg.mono.stable.stable
 use std.fs.{
     FsError,
     FsRead,
@@ -37,6 +41,8 @@ use std.time.Clock
 ## What `artifact!` makes of a program.
 pub struct Wanted:
     pub program: u64
+    ## None when nothing is kept of it.
+    pub basis: Basis? = .None
     ## The file of its entry module.
     pub entry: string
     pub c_tables: bool = false
@@ -99,7 +105,10 @@ pub fn artifact!(
         c_tables: wanted.c_tables,
         image: if image: .Some(Image { epochs: wanted.epochs, there: .Some(out) }) else: .None
     }
-    found := unless_failed(module!(wanted.program, .Some(wanted.entry), &how), reporter)?
+    found := unless_failed(
+        module!(wanted.program, &wanted.basis, .Some(wanted.entry), &how),
+        reporter,
+    )?
     let (reports, built) = match found:
         (reports, .Some(built)) if built.image =>
             if (
@@ -108,7 +117,10 @@ pub fn artifact!(
             ):
                 return unless_reported(&reports, .Some(built), reporter)
             how.image = .Some(Image { epochs: wanted.epochs })
-            unless_failed(module!(wanted.program, .Some(wanted.entry), &how), reporter)?
+            unless_failed(
+                module!(wanted.program, &wanted.basis, .Some(wanted.entry), &how),
+                reporter,
+            )?
         found => found
     let mut built = unless_reported(&reports, built, reporter)?
     if image && !runs_here(wanted, options, &built):
@@ -212,13 +224,14 @@ fn package_!(
     binds_c := binds_c(program)
     let checked = false
     if program.executables.is_empty():
-        let (reports, c_tables) = unless_failed(package!(found.number, binds_c), reporter)?
+        let (reports, c_tables) = unless_failed(library!(found, binds_c), reporter)?
         if reporter.reports(&reports):
             return .Err(reporter.finish(HD_FAILURE))
         return unless_failed(write_header!(found, c_tables), reporter)
     for executable in &program.executables:
         wanted := Wanted {
             program: found.number,
+            basis: found.basis.clone(),
             entry: executable.file,
             c_tables: binds_c,
             root: found.files.directory,
@@ -231,9 +244,30 @@ fn package_!(
     # build of the same inputs wrote stands. Only a header that is gone needs
     # the package checked again for its tables, whose reports are known.
     if binds_c && !checked && program.problems.is_empty() && !is_file!(header_path(found)):
-        let (_, c_tables) = unless_failed(package!(found.number, true), reporter)?
+        let (_, c_tables) = unless_failed(library!(found, true), reporter)?
         unless_failed(write_header!(found, c_tables), reporter)?
     .Ok(())
+
+## The check of `found` for a build that makes no module of it, and with
+## `c_tables` its C tables. Those are of a run, so only a check without them is
+## kept, and only when the compiler did not fail.
+##
+## Cost: with nothing changed, one lookup.
+fn library!(found: &Package, c_tables: bool) -> Result[(List[Report], CTables?), string] $ Launcher:
+    let mut place: Place? = .None
+    for basis in found.basis.as_ref():
+        if !c_tables:
+            place = .Some(basis.place(stable("package"), fn(file): in_program("", file)))
+    for place in place.as_ref():
+        for bytes in one!(place)?:
+            for reports in kept_reports(bytes):
+                return .Ok((reports, .None))
+    let (reports, tables) = package!(found.number, c_tables)?
+    failed := reports.any(fn(report): report.is_error() && report.code.is_none())
+    for place in place:
+        if !failed:
+            keep!(&[Kept { place, of: .Some(found.number), bytes: reports_bytes(&reports) }])?
+    .Ok((reports, tables))
 
 ## Whether the package's own `[host]` binds a trait to a C library.
 fn binds_c(program: &Program) -> bool:
@@ -281,6 +315,7 @@ fn file!(
     for package in unless_failed(load!([root], &options.builds), reporter)?:
         wanted := Wanted {
             program: package.number,
+            basis: package.basis.clone(),
             entry: found.listed,
             root,
             name: full.file_stem().unwrap_or(""),
@@ -358,6 +393,10 @@ tests:
         world := World::new!([("/work/hd.toml", SHOP), ("/work/src/lib.hd", "pass\n")])
         assert_equal(world.run!(run, ""), (0, "", ""))
         assert_equal(world.compiler.lines()[1], "package 0")
+        # What the first build kept is the report of the second.
+        assert_equal(world.run!(run, ""), (0, "", ""))
+        assert_equal(world.compiler.lines(), ["programs jobs=0 /work"])
+        world.write!("/work/src/lib.hd", "# changed\npass\n")
         world.compiler.reports = [oops()]
         assert_equal(world.run!(run, ""), (101, "", "error: oops\n"))
         broken := shop!("")

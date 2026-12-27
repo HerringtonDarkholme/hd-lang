@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use hd_cache::MemoryStore;
 use hd_host_abi::schema::{Contract, Field, Identity, Interface, Method, Value, Variant};
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError};
+use hd_run::{Grants, HostSetup, Instance, Limits, Outcome, StartError};
 use hd_run_wasmtime::native::{
     self, CallContext, Completion, HostError, HostResult, NativeCall, Serde,
 };
@@ -905,16 +905,16 @@ fn an_aborted_call_runs_its_hook_once_and_ignores_a_late_completion() {
 /// A run whose app manifest consents to both companions' root traits
 /// (`cli.host.package.native-two-keys`).
 fn setup() -> HostSetup {
-    let table: Vec<(String, GrantValue)> = [
+    let consent = [
         "dep.ui_tui.surface.Surface",
         "dep.ui_tui.values.Values",
         "dep.ui_tui.files.Files",
     ]
     .into_iter()
-    .map(|path| (path.to_owned(), GrantValue::All))
+    .map(|path| (path.to_owned(), true))
     .collect();
     HostSetup {
-        grants: Grants::with_consent(Consent::new(&table, &[])),
+        grants: Grants::with_consent(consent),
         limits: Limits::default(),
         args: vec![],
         program: String::new(),

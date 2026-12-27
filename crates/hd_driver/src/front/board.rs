@@ -14,7 +14,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{NotImplemented, Stage};
 
-use crate::selfhost::Session;
 use crate::{Run, UnitJob, lock, u32_of};
 
 /// A job for a worker: its number, and the bytes that say its name and its
@@ -150,8 +149,6 @@ impl Run<'_> {
         #[cfg(feature = "threads")]
         if threads > 1 {
             let board = &Board::new(threads);
-            // The loop's own instance: no long job is ever in its way.
-            let own = Session::holding(1);
             std::thread::scope(|scope| {
                 let started = (0..threads)
                     .map_while(|worker| {
@@ -162,7 +159,7 @@ impl Run<'_> {
                             .ok()
                     })
                     .count();
-                self.run_loop(&own, board, started);
+                self.run_loop(board, started);
                 board.close();
             });
             let panic = lock(&board.boxes).panic.take();
@@ -172,7 +169,7 @@ impl Run<'_> {
             return;
         }
         let _ = threads;
-        self.run_loop(&self.files.stages, &Board::new(0), 0);
+        self.run_loop(&Board::new(0), 0);
     }
 
     /// Does the jobs of `worker` until there are no more.
@@ -258,10 +255,12 @@ impl Run<'_> {
         *c.stage_ns.entry(kind).or_default() += took;
     }
 
-    /// Runs the loop in an instance of `stages`, which has `workers` workers do
-    /// the jobs, or does them itself.
-    fn run_loop(&self, stages: &Session, board: &Board, workers: usize) {
+    /// Runs the loop, which has `workers` workers do the jobs, or does them
+    /// itself. It is in the instance that the run opened in: of its own, when
+    /// there are workers, so that no long job is ever in its way.
+    fn run_loop(&self, board: &Board, workers: usize) {
         let _span = hd_base::trace::span("phase", || "graph".to_owned());
+        let stages = self.looping.own.as_ref().unwrap_or(&self.files.stages);
         let mut instance = match stages.hold() {
             Ok(instance) => instance,
             Err(e) => {

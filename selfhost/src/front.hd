@@ -25,6 +25,8 @@
 ## - `plan` and `needs` and what the checks say of the entry points of the
 ##   root package: the test cases that run, and the capabilities that a manifest
 ##   must grant (`pkg.check.entries`).
+## - `graph open` and `graph parsed`: from the files of the packages to their
+##   modules and the graph of these, for the loop (`pkg.graph.job`).
 ## - `report` and all that the run's jobs found: the rows of each, placed in
 ##   the run's files (`pkg.check.reported`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
@@ -62,6 +64,7 @@
 ## Memory: the trees, texts and builds of the units with a job left, and the
 ## items of every unit it opened.
 use std.collections.Set
+use std.mem.replace
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
@@ -76,7 +79,7 @@ use pkg.check.plans.encode_plans
 use pkg.diag.rows.write_row
 use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
-use pkg.graph.job.{By, new_loop, of_graph}
+use pkg.graph.job.{By, Opens, new_loop, of_graph, of_opening, open_graph}
 use pkg.check.leaves.left
 use pkg.graph.project.Project
 use pkg.graph.rows.{HEADER, INTERFACE}
@@ -171,6 +174,8 @@ pub struct Front:
     asks: *mut Asks
     # What the declarations that a body names say, of every job.
     told: *mut Told
+    # The run that opens in this instance, for its loop.
+    graph: Opens = .Closed
     # The linter, when the program has one.
     lint: Linter?
 
@@ -187,6 +192,13 @@ pub fn new_front(compiler: *mut dyn Compiler, lint: Linter? = .None) -> Front:
 impl Front:
     ## Does `job`, which is not empty.
     pub fn run(&mut self, job: List[u8]) -> void:
+        if of_opening(&job):
+            driver := self.driver
+            ask := fn(what: string) -> List[u8]: driver.raw(what)
+            let (run, answer) = open_graph(replace(&mut self.graph, .Closed), job, ask)
+            self.graph = run
+            self.compiler.bytes(1, &answer)
+            return
         if of_graph(&job):
             driver := self.driver
             keep := fn(project: *mut Project): driver.hold(project)
@@ -194,7 +206,7 @@ impl Front:
                 ask: fn(what: string) -> List[u8]: driver.raw(what),
                 tell: fn(what: string, body: &List[u8]) -> List[u8]: driver.give_it(what, body)
             }
-            let mut held = new_loop(job, keep, by)
+            let mut held = new_loop(replace(&mut self.graph, .Closed), job, keep, by)
             while true:
                 let .Some(line) = held.next() else:
                     break

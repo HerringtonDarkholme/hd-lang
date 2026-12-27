@@ -378,9 +378,6 @@ pub struct ModuleTable {
     pub files: Vec<String>,
     /// Where each file's text comes from: (package index, relative path).
     pub sources: Vec<(u16, String)>,
-    /// Per file, its stamp as its source set listed it
-    /// (`SourceEntry::stamp`).
-    pub stamps: Vec<Hash128>,
     pub modules: Vec<Module>,
     /// The units, once the module graph is made.
     pub units: Vec<Unit>,
@@ -400,11 +397,6 @@ pub struct ModuleTable {
     /// The message of each cycle of the package graph
     /// (`module.cycle.package`).
     pub package_cycles: Vec<String>,
-    /// The packages in the form that the modules' stage reads
-    /// (`selfhost/src/modules/job.hd`).
-    pub listing: Vec<u8>,
-    /// What that stage answered: this table, for the front stage.
-    pub answer: Vec<u8>,
     /// The module at each path: the first, when two files name one.
     pub by_path: HashMap<String, ModuleId>,
 }

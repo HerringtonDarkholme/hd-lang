@@ -1,0 +1,130 @@
+## The jobs of `hd check` and `hd lint` that the compiler does while its driver
+## is in Rust. [`pkg.command.check_plan`] says what is checked, makes the reports
+## of it and keeps them. The other side is `crates/hd_command/src/check_cmd.rs`.
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `check` | the [`Target`]s of a command and the texts of files | the [`Flags`] of the files of each |
+## | `check roles` | [`Role`]s, those of a target together | a [`Ran`] for each |
+##
+## The places in the second are those in the last `check`.
+##
+## Cost: a job's bytes and its answer's, once each way.
+use pkg.command.compile.{asked, job}
+use pkg.command.doc_tests.{Flags, read_flags}
+use pkg.command.material.{Material, read_material}
+use pkg.diag.record.{Report, read_reports}
+use pkg.host.Launcher
+use pkg.types.wire.{Reader, Writer}
+
+## A program to check.
+pub struct Target:
+    ## Its number.
+    pub number: u64
+    ## For each scope of the check, the files that it leaves out, as the package
+    ## lists them.
+    pub scopes: List[List[string]]
+    ## Whether the flags of the files of the last scope are wanted, because the
+    ## check reads documentation.
+    pub documented: bool = false
+
+## One check of a scope.
+pub struct Role:
+    pub target: usize
+    pub scope: usize
+    ## Whether the test code is checked too, in the view that it has.
+    pub test_code: bool = false
+    ## The doc tests, each its path and its text.
+    pub docs: List[(string, string)] = []
+    ## The files whose modules are checked, with what those use; none for all.
+    pub roots: List[string]? = .None
+    ## Whether to find what a lint reports.
+    pub lints: bool = false
+    ## Whether to give the texts of the package's files.
+    pub texts: bool = false
+    ## Whether to give what the links of the documentation need.
+    pub links: bool = false
+
+## What a [`Role`] found.
+pub struct Ran:
+    ## The modules whose bodies were checked.
+    pub modules: List[string] = []
+    pub reports: List[Report] = []
+    ## Its files, and for each those that it uses, when the role has roots.
+    pub files: List[string] = []
+    pub uses: List[List[usize]] = []
+    ## What the lints found, each with its file and its bytes there.
+    pub findings: List[(Finding, Report)] = []
+    pub texts: List[(usize, List[u8])] = []
+    pub material: Material? = .None
+
+pub struct Finding:
+    pub file: usize
+    pub lo: u32
+    pub hi: u32
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+fn put_pairs(w: &mut Writer, pairs: &List[(string, string)]) -> void:
+    w.len(pairs.len())
+    for (name, text) in pairs:
+        w.str(name)
+        w.str(text)
+
+## Has the compiler hold `targets`, and gives for each the flags of its files, if
+## those are wanted. `texts` are what files hold in place of what is on disk, by
+## the path that a package lists them by.
+pub fn hold!(
+    targets: &List[Target],
+    texts: &List[(string, string)],
+) -> Result[List[List[Flags]], string] $ Launcher:
+    let mut w = job("check")
+    w.len(targets.len())
+    for target in targets:
+        w.u64(target.number)
+        w.len(target.scopes.len())
+        for without in &target.scopes:
+            put_texts(&mut w, without)
+        put_flag(&mut w, target.documented)
+    put_pairs(&mut w, texts)
+    asked!(w, fn(r): [for _ in 0..r.count() => [for _ in 0..r.count() => read_flags(r)]])
+
+pub fn ran!(roles: &List[Role]) -> Result[List[Ran], string] $ Launcher:
+    let mut w = job("check roles")
+    w.len(roles.len())
+    for role in roles:
+        w.u32(u32(role.target))
+        w.u32(u32(role.scope))
+        put_pairs(&mut w, &role.docs)
+        put_flag(&mut w, role.roots.is_some())
+        for roots in role.roots.as_ref():
+            put_texts(&mut w, roots)
+        for flag in [role.test_code, role.lints, role.texts, role.links]:
+            put_flag(&mut w, flag)
+    asked!(w, fn(r): [for _ in 0..r.count() => read_ran(r)])
+
+fn read_ran(r: &mut Reader) -> Ran:
+    modules := [for _ in 0..r.count() => r.str()]
+    reports := read_reports(r)
+    files := [for _ in 0..r.count() => r.str()]
+    uses := [for _ in 0..r.count() => [for _ in 0..r.count() => usize(r.u32())]]
+    places := [for _ in 0..r.count() => read_finding(r)]
+    findings := places.into_iter().zip(read_reports(r)).collect()
+    texts := [for _ in 0..r.count() => read_text(r)]
+    let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
+    Ran { modules, reports, files, uses, findings, texts, material }
+
+fn read_finding(r: &mut Reader) -> Finding:
+    file := usize(r.u32())
+    lo := r.u32()
+    Finding { file, lo, hi: r.u32() }
+
+fn read_text(r: &mut Reader) -> (usize, List[u8]):
+    file := usize(r.u32())
+    (file, r.blob())

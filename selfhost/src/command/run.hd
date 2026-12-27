@@ -9,7 +9,9 @@ use pkg.command.compile.{Durable, Features, How, Module, Start, exec, module, pr
 use pkg.command.denied.{Needs, denied}
 use pkg.command.engine.{Choice, chosen, for_module}
 use pkg.command.help
+use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, no_package}
+use pkg.command.node
 use pkg.command.options.{Options, options}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
@@ -44,7 +46,7 @@ pub fn start!(
     ready: Ready,
     options: Options,
     reporter: &mut Reporter,
-) -> u8 $ Console + FsRead + Launcher:
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Sys:
     contract := &ready.module.contract
     needs := Needs {
         host: ready.module.needs.clone(),
@@ -74,6 +76,16 @@ pub fn start!(
     providers := match select!(engine, contract, &ready.module.tables, &ready.hosts, &consent):
         .Ok(providers) => providers
         .Err(report) => return reporter.stop(&[report])
+    limits := match limits_of!(&ready, &options):
+        .Ok(limits) => limits
+        .Err(why) => return reporter.fail(why)
+    let site: string? = .None
+    if engine == .Node:
+        if options.profile.is_some():
+            return reporter.fail("guest profiling requires `--engine wasmtime`")
+        match node.ready!(&ready.module, ready.name, &limits, options.time_limit, &providers):
+            .Ok(made) => site = .Some(made)
+            .Err(why) => return reporter.fail(why)
     started := exec!(
         &Start {
             module: ready.module.number,
@@ -81,10 +93,10 @@ pub fn start!(
             args: options.args,
             engine,
             optimized: ready.optimized,
-            providers,
-            table: ready.table,
-            directory: ready.directory,
-            flags: [for cap in &options.caps => (cap.key, cap.grant.clone())],
+            limits,
+            consent,
+            libraries: providers.libraries,
+            site,
             time_limit: options.time_limit,
             profile: options.profile,
             here: ready.here,
@@ -100,6 +112,19 @@ pub fn start!(
                 eprintln(started_run(id, options.json))
             0
         .Err(why) => reporter.fail(why)
+
+## What the program may do. A path of `--cap` is relative to the directory that
+## the program starts in, and one of a file of its own to that too.
+fn limits_of!(ready: &Ready, options: &Options) -> Result[Limits, string] $ Env + Launcher + Sys:
+    here := match ready.here:
+        .Some(here) => here
+        .None => "${here()?}"
+    limits!(
+        &ready.table,
+        ready.directory.unwrap_or(here),
+        &[for cap in &options.caps => (cap.key, cap.grant.clone())],
+        here,
+    )
 
 ## How a durable run says its id, before its program does anything.
 fn started_run(id: string, json: bool) -> string:
@@ -161,6 +186,7 @@ fn named!(
     built := if image:
         wanted := Wanted {
             program: found.number,
+            basis: found.basis.clone(),
             entry: chosen.file,
             root: found.files.directory,
             name: chosen.name,
@@ -170,7 +196,7 @@ fn named!(
         artifact!(&wanted, &options, reporter)?
     else:
         let (reports, built) = unless_failed(
-            module!(found.number, .Some(chosen.file), &how(&options)),
+            module!(found.number, &found.basis, .Some(chosen.file), &how(&options)),
             reporter,
         )?
         unless_reported(&reports, built, reporter)?
@@ -281,7 +307,7 @@ pub fn file!(
 
 ## Standard input as a program of one file. Only `HD_ENGINE` says anything of
 ## its run.
-pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + Launcher + Sys:
+pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Sys:
     text := match read_all!():
         .Ok(text) => text
         .Err(why) => return fail("standard input: $why")
@@ -296,12 +322,15 @@ fn source!(
     text: string?,
     options: Options,
     reporter: &mut Reporter,
-) -> Result[u8, u8] $ Console + FsRead + Launcher + Sys:
+) -> Result[u8, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
     path := Path(file)
     if path.extension() != .Some("hd"):
         return .Err(reporter.fail("$file: not an .hd file"))
     found := unless_failed(alone!(file, text, &options.builds), reporter)?
-    let (reports, built) = unless_failed(module!(found.number, .None, &how(&options)), reporter)?
+    let (reports, built) = unless_failed(
+        module!(found.number, &found.basis, .None, &how(&options)),
+        reporter,
+    )?
     module := unless_reported(&reports, built, reporter)?
     ready := Ready {
         module,
@@ -403,21 +432,24 @@ tests:
             "",
             [
                 "module 0 entry=src/main.hd node chosen",
-                "exec 7 shop() node in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 shop() node limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 site=/tmp/hd-run-0 0/0",
             ],
         ),
         (
             "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
             [
                 "module 0 entry=src/main.hd node own",
-                "exec 7 shop(a,b) node in=/work table: Clock:all FsRead:a Net:deny caps: Http:x limit=5000 json 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 shop(a,b) node limits: FsRead:/work/a Http:x Net:deny consent: Clock:1 Net:0 limit=5000 site=/tmp/hd-run-0 json 0/0",
             ],
         ),
         (
             "seed --release",
             [
                 "module 0 entry=tasks/seed.hd release node chosen",
-                "exec 7 seed() node optimized here=/work in=/work table: Clock:all FsRead:a,b Net:deny Env:all caps: 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 seed() node optimized here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
             ],
         ),
         (
@@ -425,14 +457,14 @@ tests:
             [
                 "module 0 entry=src/main.hd release wasmtime own image epochs there=/work/build/release/shop.cwasm",
                 "native 7 epochs /work/build/release/shop.cwasm",
-                "exec 7 shop() wasmtime optimized in=/work table: Clock:all FsRead:a Net:deny caps: profile=p 0/0",
+                "exec 7 shop() wasmtime optimized limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
         ),
         (
             "--release --engine wasmtime --durable",
             [
                 "module 0 entry=src/main.hd release wasmtime own",
-                "exec 7 shop() wasmtime optimized durable=/work of=/work:src/main.hd in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+                "exec 7 shop() wasmtime optimized durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -460,7 +492,8 @@ tests:
             [
                 "single jobs=0 file=a.hd holds=",
                 "module 0 node own",
-                "exec 7 a.hd(x) node in=/work table: caps: 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 a.hd(x) node limits: consent: site=/tmp/hd-run-0 0/0",
             ],
         ),
         (
@@ -468,14 +501,15 @@ tests:
             [
                 "single jobs=0 file=a.hd holds=",
                 "module 0 release wasmtime own",
-                "exec 7 a.hd() wasmtime optimized durable=/work:/work/a.hd in=/work table: caps: 0/0",
+                "exec 7 a.hd() wasmtime optimized durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),
         (
             "/tmp/none/x.wasm --engine node",
             [
                 "prebuilt /tmp/none/x.wasm",
-                "exec 7 /tmp/none/x.wasm() node optimized table: caps: 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 /tmp/none/x.wasm() node optimized limits: consent: site=/tmp/hd-run-0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -492,8 +526,8 @@ tests:
         let mut world = shop!(both())
         world.input = ["pass"]
         assert_equal(world.run!(fn!(_words): stdin!(), ""), (0, "", ""))
-        start := world.compiler.lines()[2]
-        assert_equal(start, "exec 7 main.hd() node table: caps: 0/0")
+        start := world.compiler.lines()[3]
+        assert_equal(start, "exec 7 main.hd() node limits: consent: site=/tmp/hd-run-0 0/0")
 
     it_each("what it cannot run is an error", [
         ("a b", "`hd run` takes at most one NAME"),
@@ -541,11 +575,15 @@ tests:
         world.write!("/work/disk.mjs", "")
         world.compiler.with_trait()
         assert_equal(world.run!(file, "x.wasm"), (0, "", ""))
-        start := world.compiler.lines()[2]
+        start := world.compiler.lines()[3]
         assert_equal(
             start,
-            "exec 7 x.wasm() node optimized provider=hd:pkg:disk,pkg.disk.Disk,/work/disk.mjs in=/work table: pkg.disk.Disk:all caps: 0/0",
+            "exec 7 x.wasm() node optimized limits: consent: pkg.disk.Disk:1 site=/tmp/hd-run-0 0/0",
         )
+        config := world.text!("/tmp/hd-run-0/config.json")
+        provider := "{\"module\":\"hd:pkg:disk\",\"grantPath\":\"pkg.disk.Disk\",\"path\":\"/work/disk.mjs\"}"
+        assert(config.contains("\"hostProviders\":[$provider]"), config)
+        assert(world.text!("/tmp/hd-run-0/main.host.mjs").contains("hd:pkg:disk"))
         world.write!("/work/hd.toml", "$SHOP$DISK")
         let (status, _, err) = world.run!(file, "x.wasm")
         assert_equal(status, 101)

@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
+#[cfg(not(feature = "wasmtime"))]
 use hd_stages::host_abi::HostAbi;
 
 use crate::node::exit_unusable;
@@ -125,11 +126,6 @@ pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     hd_stages_wasmtime::write_images(dir, images, crate::default_jobs()).map(|_| ())
 }
 
-/// Starts the linter.
-pub(crate) fn start_linter() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Lint, hd_stages::LINT)
-}
-
 /// Starts the program that words a command's report. Without a Node to run
 /// it on the command goes on.
 pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
@@ -162,6 +158,7 @@ fn tool_runner(
 }
 
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).
+#[cfg(not(feature = "wasmtime"))]
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }
@@ -169,11 +166,6 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
 /// The lexer of texts outside a file's parse, whose module is in the binary
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
-
-/// It, for the documentation of source files (`hd_stages::examples`).
-pub(crate) fn texts() -> &'static hd_stages::Texts {
-    &TEXTS
-}
 
 /// The image of `module`, that of `program` in this `hd`, which its first use
 /// makes.

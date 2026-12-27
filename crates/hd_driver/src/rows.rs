@@ -14,10 +14,11 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_cache::{CacheStore, EntryKind};
+use hd_cache::CacheStore;
 use hd_project::ModuleTable;
 
-use crate::{CacheSection, values};
+use crate::CacheSection;
+use crate::values::CachePlace;
 
 /// The sections of a `check` entry that a row keeps: what a check of a
 /// package reads.
@@ -33,7 +34,7 @@ pub(crate) enum Kind {
 
 /// A record: its key, and the bytes that the store had there, with where
 /// those of its rows start.
-type Set = (values::Place, Option<(Arc<[u8]>, usize)>);
+type Set = (CachePlace, Option<(Arc<[u8]>, usize)>);
 
 pub(crate) struct Rows<'a> {
     store: &'a dyn CacheStore,
@@ -96,12 +97,7 @@ impl<'a> Rows<'a> {
             return Vec::new();
         };
         let (_, old) = set.get_or_init(|| {
-            let kind = EntryKind::Depfiles;
-            let place = values::Place {
-                kind,
-                toolchain,
-                key,
-            };
+            let place = CachePlace::new(toolchain, key, false);
             let old = place.read(self.store).and_then(|bytes| {
                 let mut r = Reader::new(&bytes);
                 r.blob();

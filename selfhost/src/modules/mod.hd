@@ -4,6 +4,7 @@
 pub use self.{
     graph,
     job,
+    listing,
     loops,
     packages,
     paths,
@@ -11,7 +12,7 @@ pub use self.{
     refs,
     session,
     settings,
+    skims,
     spelled,
     table,
-    texts,
 }

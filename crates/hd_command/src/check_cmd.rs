@@ -1,463 +1,314 @@
-//! The checks of `hd check [FILE] [--tests | --all]` and `hd lint`
-//! (`cli.package.whole`, `cli.check.*`, `cli.file.check-test`): the pipeline
-//! through checking and coherence, with no collection or emission. The
-//! program `hd` reads the command line and prints the report
-//! (`selfhost/src/command/check.hd`).
+//! The checks that `hd check` and `hd lint` ask for: a scope of a package
+//! through checking and coherence, with no collection or emission. The program
+//! `hd` reads the command line, says what is checked, and makes and prints the
+//! report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd` there has
+//! what each job holds.
 
-use hd_base::SliceSort as _;
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use hd_cache::{CacheStore, DeferredStore};
-use hd_driver::{Goal, Host, Output, ResultKey};
+use hd_base::wire::{Reader, Writer};
+use hd_cache::CacheStore;
+use hd_driver::{Goal, Host, Output, Reuse};
+use hd_project::SourceSet as _;
 
-use hd_project::{Role, SourceSet, role_of};
-
-use crate::doc_include::Trace;
-use crate::kept::{self, Holds};
-use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag};
-use crate::{Wall, disk, executor};
+use crate::{Wall, asked, disk, doc_job, executor, test_cmd};
 
-/// What the check of each target covers.
-#[derive(Default)]
-pub(crate) struct Options {
-    /// `--tests`: also the test code (`cli.check.tests`).
-    pub(crate) tests: bool,
-    /// `--all`: also the test code and the tasks (`cli.check.all`).
-    pub(crate) all: bool,
-    /// `hd lint`'s, with the levels of its flags.
-    pub(crate) lint: Option<Arc<Linter>>,
-}
+/// The targets of the last `check`, which later jobs name by their places.
+static CHECK: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 
 /// A program to check.
-pub(crate) struct Target {
-    pub(crate) program: disk::Program,
-    /// The package-relative FILE whose module is checked (`cli.package.file`).
-    pub(crate) only: Option<String>,
-    /// In workspace mode, the member's directory below the workspace root,
-    /// which its diagnostics' files start with.
-    pub(crate) member: Option<String>,
+struct Target {
+    program: disk::Program,
+    /// The files that each of its checks covers.
+    scopes: Vec<disk::DiskSources>,
+    /// What its roles share, once other targets have filled their own.
+    reuse: Reuse,
 }
 
-/// Checks one target: its manifest's diagnostics and, unless one is an
-/// error, the compiler's; and the count of modules whose bodies it checked.
-fn check_one(
-    t: Target,
-    o: &Options,
-    store: &dyn CacheStore,
-    reuse: Option<&hd_driver::Reuse>,
-) -> (Vec<Diag>, usize) {
-    match probe(t, o, store) {
-        Ok(work) => compile(work, store, reuse, &|| {}),
-        Err(result) => result,
-    }
-}
-
-pub(crate) type Checked = (Vec<Diag>, usize);
-
-/// A check whose report is not kept, and the key to keep it under.
-struct Work {
-    t: Target,
+/// One check of a scope (`Role` of `check_jobs.hd`).
+struct Role {
+    target: usize,
+    scope: usize,
+    docs: Vec<(String, String)>,
+    roots: Option<Vec<String>>,
     tests: bool,
-    lint: Option<Arc<Linter>>,
-    left_out: Vec<Diag>,
-    key: Option<ResultKey>,
+    lints: bool,
+    texts: bool,
+    links: bool,
 }
 
-fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Checked> {
-    if t.program.problems.iter().any(Diag::is_error) {
-        return Err((t.program.problems, 0));
-    }
-    let lint = o.lint.clone();
-    let (tests, left_out) = scope(&mut t, o, store);
-    // A warm run whose inputs are unchanged replays the report a run over
-    // them kept (#1510), before the doc tests' skims or any build.
-    let key = report_key(&t, &t.program.sources, tests, lint.as_deref());
-    if let Some(mut shown) = kept_report(&t, key, store) {
-        report::relocate(&mut shown, |f| t.program.sources.display(f));
-        let mut diags = t.program.problems;
-        diags.extend(left_out);
-        diags.extend(shown);
-        return Err((diags, 0));
-    }
-    Ok(Work {
-        t,
-        tests,
-        lint,
-        left_out,
-        key,
-    })
-}
-
-fn compile(
-    work: Work,
-    store: &dyn CacheStore,
-    reuse: Option<&hd_driver::Reuse>,
-    library_ready: &dyn Fn(),
-) -> Checked {
-    let Work {
-        mut t,
-        tests,
-        lint,
-        left_out,
-        key,
-    } = work;
-    // The levels, once no kept report answers: an invalid table keeps none,
-    // and its text is part of a report's key.
-    let policy = match lint.as_deref().map(|l| l.policy(t.program.lint.as_ref())) {
-        None => None,
-        Some(Ok(policy)) => Some(policy),
-        Some(Err(error)) => {
-            let mut diag = Diag::error(None, &error.message);
-            if error.line.is_some() {
-                diag = diag.at("hd.toml", error.line);
-            }
-            t.program.problems.push(diag);
-            library_ready();
-            return (t.program.problems, 0);
+impl Target {
+    fn new(program: disk::Program, scopes: Vec<Vec<String>>) -> Target {
+        let scope = |without: Vec<String>| {
+            let without: hd_base::HashSet<String> = without.into_iter().collect();
+            let mut sources = program.sources.clone();
+            sources.retain(|path| !without.contains(path));
+            sources
+        };
+        Target {
+            scopes: scopes.into_iter().map(scope).collect(),
+            program,
+            reuse: Reuse::default(),
         }
-    };
-    let linter = lint.as_deref();
-    let lint = linter.zip(policy.as_ref());
-    // `cli.check.tests.doc`: the doc tests too, but for compile-fail ones.
-    let docs: Vec<crate::test_cmd::Doc> = if tests && t.program.as_written.is_none() {
-        crate::test_cmd::doc_tests(
-            &t.program.sources,
-            &hd_driver::source_flags(&t.program.package, &t.program.sources, store),
-            t.only.as_deref(),
-            hd_stages::examples::Wants::DocTests,
-        )
-        .unwrap_or_else(|errors| {
-            t.program.problems.extend(errors);
-            Vec::new()
+    }
+}
+
+/// `check`: holds the targets that the job names, with the texts that it has in
+/// place of what is on disk, and says the flags of the files of each that is
+/// documented.
+pub(crate) fn targets(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let named: Vec<_> = (0..r.count())
+        .map(|_| {
+            let number = asked::number(r);
+            let scopes = (0..r.count()).map(|_| strings(r));
+            (number, scopes.collect::<Vec<_>>(), r.u8() == 1)
         })
-        .into_iter()
-        .filter(|d| d.test.compile_fail.is_none())
-        .collect()
-    } else {
-        Vec::new()
-    };
-    // `cli.check.tests`: the library role as plain `hd check` checks it,
-    // then the test role over the same sources and the doc tests. The
-    // library role's entries are the ones plain `hd check` caches. A
-    // diagnostic both roles report is shown once.
-    let library;
-    let lib_sources = if tests && t.program.as_written.is_none() {
-        let mut only_library = t.program.sources.clone();
-        only_library.retain(|path| matches!(role_of(path), Role::Lib | Role::Exe));
-        library = only_library;
-        &library
-    } else {
-        &t.program.sources
-    };
-    // Both roles use the same store. Share their validated interfaces
-    // even when this is the only package selected.
-    let local = hd_driver::Reuse::default();
-    let member = reuse
-        .filter(|_| tests)
-        .and_then(hd_driver::Reuse::for_member);
-    let reuse = member
-        .as_ref()
-        .or(reuse)
-        .or_else(|| tests.then_some(&local));
-    // The library's own report, which plain `hd check` keeps too: an edit of
-    // a test leaves it as it was.
-    let library_key = if tests {
-        report_key(&t, lib_sources, false, linter)
-    } else {
-        key
-    };
-    let kept = tests
-        .then(|| kept_report(&t, library_key, store))
-        .flatten()
-        .map(|shown| (shown, Vec::new()));
-    let (mut shown, mut checked) = kept.unwrap_or_else(|| {
-        let role = (lib_sources, &Goal::Analyze);
-        let found = check_role(&t, (store, reuse), role, &[], lint);
-        keep_report(&t, library_key, store, (&found.0, lint.is_some()));
-        found
-    });
-    library_ready();
-    if tests {
-        for d in &docs {
-            t.program.sources.add_synthetic(&d.path, &d.test.program);
+        .collect();
+    let written: Vec<(&str, &str)> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
+    asked::whole(r)?;
+    let store = crate::last_store();
+    let mut out = Writer::default();
+    out.len_of(&named);
+    let mut targets = Vec::with_capacity(named.len());
+    for (number, scopes, documented) in named {
+        let mut program = asked::loaded(number)?;
+        for (listed, text) in &written {
+            program.sources.set_text(listed, text);
         }
-        let (more, names) = check_role(
-            &t,
-            (store, reuse),
-            (&t.program.sources, &Goal::CheckTests),
-            &docs,
-            lint,
-        );
-        merge_role(&mut shown, more);
-        checked.extend(names);
-        checked.sort_stable();
-        checked.dedup();
-        keep_report(&t, key, store, (&shown, true));
+        let target = Target::new(program, scopes);
+        let all = target.scopes.last().filter(|_| documented);
+        let flags = all.map_or_else(Vec::new, |sources| {
+            hd_driver::source_flags(&target.program.package, sources, &store)
+        });
+        test_cmd::put_flags(&mut out, &flags);
+        targets.push(target);
     }
-    report::relocate(&mut shown, |f| t.program.sources.display(f));
-    let mut diags = t.program.problems;
-    diags.extend(left_out);
-    diags.extend(shown);
-    (diags, checked.len())
+    crate::publish_last(store);
+    *held() = targets;
+    Ok(out.bytes)
 }
 
-/// Adds the test role's diagnostics to the library role's, showing a
-/// diagnostic both roles report once (`cli.check.tests`). Two reports are
-/// one when they share code, severity and span: the roles check the same
-/// source, so only what they can see differs, such as the test role's
-/// import hint and fix-it for a name the test prelude's std module
-/// exports. The one with fix-its is kept. A report with no code (no source
-/// causes it) is one only with an equal message. One index over the
-/// library role's reports, so the merge is linear in the two lists.
-fn merge_role(shown: &mut Vec<Diag>, more: Vec<Diag>) {
-    type Key = (
-        Option<u16>,
-        bool,
-        Option<String>,
-        [Option<usize>; 4],
-        Option<String>,
-    );
-    let key = |d: &Diag| -> Key {
-        (
-            d.code.map(|c| c as u16),
-            d.is_error(),
-            d.file.clone(),
-            [d.line, d.column, d.end_line, d.end_column],
-            d.code.is_none().then(|| d.message.clone()),
-        )
+fn held() -> std::sync::MutexGuard<'static, Vec<Target>> {
+    CHECK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn strings(r: &mut Reader<'_>) -> Vec<String> {
+    (0..r.count()).map(|_| r.str().to_owned()).collect()
+}
+
+fn place(at: usize) -> u32 {
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+/// `check roles`: runs the roles that the job names, and answers with what each
+/// found.
+pub(crate) fn roles(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let roles: Vec<Role> = (0..r.count()).map(|_| role(&mut r)).collect();
+    asked::whole(&r)?;
+    let targets = held();
+    let there = |role: &Role| {
+        (targets.get(role.target)).is_some_and(|target| role.scope < target.scopes.len())
     };
-    let mut at: hd_base::HashMap<Key, usize> = hd_base::HashMap::default();
-    for (i, d) in shown.iter().enumerate() {
-        at.entry(key(d)).or_insert(i);
+    if !roles.iter().all(there) {
+        return Err("internal: no such check".to_owned());
     }
-    for x in more {
-        let k = key(&x);
-        if let Some(&i) = at.get(&k) {
-            if shown[i].fixes.is_empty() && !x.fixes.is_empty() {
-                shown[i] = x;
-            }
-        } else {
-            at.insert(k, shown.len());
-            shown.push(x);
-        }
+    let store = crate::last_store();
+    let found = ran(&targets, roles, &store, None);
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+    crate::publish_last(store);
+    let mut out = Writer::default();
+    out.len_of(&found);
+    for found in found {
+        out.bytes.extend(found);
+    }
+    Ok(out.bytes)
+}
+
+fn role(r: &mut Reader<'_>) -> Role {
+    let (target, scope) = (r.u32() as usize, r.u32() as usize);
+    let docs = (0..r.count()).map(|_| (r.str().to_owned(), r.str().to_owned()));
+    let docs = docs.collect();
+    let roots = (r.u8() == 1).then(|| strings(r));
+    let mut flag = || r.u8() == 1;
+    Role {
+        target,
+        scope,
+        docs,
+        roots,
+        // In the order of `Role`'s own fields.
+        tests: flag(),
+        lints: flag(),
+        texts: flag(),
+        links: flag(),
     }
 }
 
-/// The key of the report of a check of `t` over `sources`, which is a function
-/// of these alone: the doc tests come from the sources.
-fn report_key(
-    t: &Target,
-    sources: &disk::DiskSources,
-    tests: bool,
-    lint: Option<&Linter>,
-) -> Option<ResultKey> {
-    let mut job = hd_base::StableHasher::new("check-report");
-    job.u8(u8::from(tests));
-    job.str(t.only.as_deref().unwrap_or(""));
-    job.u8(u8::from(lint.is_some()));
-    if let Some(linter) = lint {
-        linter.tag(&mut job);
-    }
-    t.program.key(sources, job)
-}
-
-fn kept_report(t: &Target, key: Option<ResultKey>, store: &dyn CacheStore) -> Option<Vec<Diag>> {
-    hd_driver::diagnostics::decode(&kept::read(&t.program, key, Holds::Report, store)?)
-}
-
-/// Keeps `report` under `key`, unless a part of it is of no source: a failure
-/// of the compiler may come from a damaged entry. `documented` says whether
-/// the check read what the documentation includes.
-fn keep_report(
-    t: &Target,
-    key: Option<ResultKey>,
-    store: &dyn CacheStore,
-    (report, documented): (&[Diag], bool),
-) {
-    if key.is_none() || report.iter().any(|d| d.code.is_none() && d.is_error()) {
-        return;
-    }
-    let trace = if documented {
-        Trace::of(&t.program, store, t.only.as_deref())
-    } else {
-        Some(Trace::default())
-    };
-    let report = hd_driver::diagnostics::encode(report);
-    kept::write(
-        &t.program,
-        key,
-        Holds::Report,
-        store,
-        trace.as_ref(),
-        &report,
-    );
-}
-
-/// One role's run over `t`'s sources: its diagnostics, with the doc tests'
-/// relocated to their source, and the modules whose bodies it checked.
-fn check_role(
-    t: &Target,
-    (store, reuse): (&dyn CacheStore, Option<&hd_driver::Reuse>),
-    (sources, goal): (&disk::DiskSources, &Goal),
-    docs: &[crate::test_cmd::Doc],
-    lint: Option<(&Linter, &Policy)>,
-) -> (Vec<Diag>, Vec<String>) {
+/// Runs one role: what it found, as `Ran` of `check_jobs.hd` is read.
+fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reuse>) -> Vec<u8> {
     let clock = Wall(Instant::now());
+    let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope]);
+    for (path, text) in &role.docs {
+        sources.to_mut().add_synthetic(path, text);
+    }
+    let sources: &disk::DiskSources = &sources;
+    let program = &target.program;
     let host = Host {
-        std: t.program.std,
+        std: program.std,
         render_tir: &[],
         sources,
         store,
         clock: &clock,
         executor: executor(),
     };
-    // `hd check FILE` checks only FILE's module, its doc tests and what
-    // they use, deeply (crates/hd_command/DESIGN.md §7.2), the modules `shown`
-    // keeps.
-    let mut packages = t.program.packages();
+    let mut packages = program.packages();
     packages.reuse = reuse;
     packages.check_output = hd_driver::CheckOutput::Diagnostics;
-    packages.doc_scopes =
-        matches!(goal, Goal::Analyze) && lint.is_some_and(|(_, policy)| !policy.allows_links);
-    packages.check_roots = t.only.as_ref().map(|only| {
-        std::iter::once(only.clone())
-            .chain(docs.iter().map(|d| d.path.clone()))
-            .collect()
-    });
-    let mut out = hd_driver::build_packages(&host, &t.program.package, &packages, goal);
-    let Some((linter, policy)) = lint else {
-        let mut shown = shown(&out, t, docs);
-        relocate_docs(&mut shown, docs);
-        return (shown, out.counters.modules_checked);
+    packages.doc_scopes = role.links;
+    packages.lints = role.lints;
+    packages.check_roots.clone_from(&role.roots);
+    let goal = if role.tests {
+        Goal::CheckTests
+    } else {
+        Goal::Analyze
     };
-    if shown(&out, t, docs).iter().any(Diag::is_error) {
-        let mut shown = shown(&out, t, docs);
-        relocate_docs(&mut shown, docs);
-        return (shown, out.counters.modules_checked);
-    }
+    let out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
+    found(program, role, sources, out)
+}
 
-    let root_files: BTreeSet<_> = sources.list().into_iter().map(|entry| entry.path).collect();
-    let reached = reached_files(&out, t, docs);
-    let selected: Vec<_> = out
-        .files
-        .iter()
-        .enumerate()
-        .map(|(file, path)| {
-            root_files.contains(path)
-                && reached
-                    .as_ref()
-                    .is_none_or(|reached| reached.get(file).copied().unwrap_or(false))
-        })
+fn found(
+    program: &disk::Program,
+    role: &Role,
+    sources: &disk::DiskSources,
+    mut out: Output,
+) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.len_of(&out.counters.modules_checked);
+    for module in &out.counters.modules_checked {
+        w.str(module);
+    }
+    let as_written = program.as_written.as_deref();
+    let mut reports = report::from_output(&out, as_written);
+    reports.extend(out.ungranted.iter().cloned());
+    let failed = reports.iter().any(Diag::is_error);
+    w.bytes.extend(hd_driver::diagnostics::encode(&reports));
+    w.len_of(&out.files);
+    for file in &out.files {
+        w.str(file);
+    }
+    let uses = role.roots.as_ref().map_or(&[][..], |_| &out.uses);
+    w.len_of(uses);
+    for used in uses {
+        w.len_of(used);
+        for file in used {
+            w.u32(place(*file));
+        }
+    }
+    // The findings, in the order of their reports.
+    out.show_findings();
+    w.len_of(&out.diags.primary);
+    for span in &out.diags.primary {
+        w.u32(span.file.raw());
+        w.u32(span.lo);
+        w.u32(span.hi);
+    }
+    let findings = report::from_output(&out, as_written);
+    w.bytes.extend(hd_driver::diagnostics::encode(&findings));
+    let own: hd_base::HashSet<String> = if role.texts {
+        sources.list().into_iter().map(|entry| entry.path).collect()
+    } else {
+        hd_base::HashSet::default()
+    };
+    let texts: Vec<_> = (0..)
+        .zip(&out.files)
+        .filter(|(_, file)| own.contains(*file))
+        .filter_map(|(at, _)| Some((at, out.texts.get(at)?)))
         .collect();
-    let mut command_findings = Vec::new();
-    if !policy.all_allow {
-        packages.lints = true;
-        out = hd_driver::build_packages(&host, &t.program.package, &packages, goal);
+    w.len_of(&texts);
+    for (at, text) in texts {
+        w.u32(place(at));
+        w.str(text);
     }
-    if !shown(&out, t, docs).iter().any(Diag::is_error) {
-        // Every lint may be allowed, and the comments are still checked.
-        match linter.select(policy, &out, &selected) {
-            Ok(findings) => {
-                out.add(&findings);
-                if matches!(goal, Goal::Analyze) && !policy.allows_links {
-                    command_findings = crate::doc_job::lint_broken_links(
-                        &t.program,
-                        &out,
-                        (linter, policy),
-                        reached.as_deref(),
-                    );
-                }
-            }
-            Err(Refused::Allows(errors)) => {
-                command_findings.extend(errors.into_iter().map(|(file, line, message)| {
-                    Diag::error(None, &message).at(&out.files[file], Some(line))
-                }));
-            }
-            Err(Refused::Stage(why)) => command_findings.push(Diag::error(None, &why)),
-        }
+    let links = role.links && !failed;
+    w.u8(u8::from(links));
+    if links {
+        doc_job::material(Some(program), &out, &mut w);
     }
-    let mut shown = shown(&out, t, docs);
-    shown.extend(command_findings);
-    relocate_docs(&mut shown, docs);
-    (shown, out.counters.modules_checked)
+    w.bytes
 }
 
-fn relocate_docs(shown: &mut [Diag], docs: &[crate::test_cmd::Doc]) {
-    for diagnostic in shown {
-        if let Some(doc) = docs
-            .iter()
-            .find(|doc| diagnostic.file.as_ref() == Some(&doc.path))
+/// What each of `roles` found, those of a target together. A target's roles run
+/// one after the other, and share what they read of other packages.
+///
+/// One snapshot for the command. The first target fills it, and later ones
+/// validate their own keys. Keep the first compilation on its normal pool so a
+/// cold standard library can use the entire job budget.
+fn ran(
+    targets: &[Target],
+    roles: Vec<Role>,
+    store: &dyn CacheStore,
+    jobs: Option<usize>,
+) -> Vec<Vec<u8>> {
+    // cost: one slot for each role. The results are in the order of the roles.
+    let results: Vec<_> = (0..roles.len())
+        .map(|_| std::sync::OnceLock::new())
+        .collect();
+    let mut works: Vec<(usize, Vec<(usize, Role)>)> = Vec::new();
+    for (i, role) in roles.into_iter().enumerate() {
+        match works
+            .last_mut()
+            .filter(|(target, _)| *target == role.target)
         {
-            doc.relocate(diagnostic);
+            Some((_, roles)) => roles.push((i, role)),
+            None => works.push((role.target, vec![(i, role)])),
         }
     }
-}
-
-/// One snapshot for the command. The first miss fills it. Subsequent
-/// members validate their own keys. Keep the first compilation on its
-/// normal pool so a cold standard library can use the entire job budget.
-fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usize) -> Checked {
-    let reuse = (ts.len() > 1).then(hd_driver::Reuse::default);
-    let (mut diags, mut modules_checked) = (Vec::new(), 0);
-    let mut show = |member: Option<String>, (mut ds, n): Checked| {
-        if let Some(m) = member {
-            for d in &mut ds {
-                if let Some(f) = &mut d.file {
-                    *f = format!("{m}/{f}");
-                }
-                for e in d.fixes.iter_mut().flat_map(|f| &mut f.edits) {
-                    e.file = format!("{m}/{}", e.file);
-                }
-            }
-        }
-        diags.extend(ds);
-        modules_checked += n;
+    let Some(Target { reuse: shared, .. }) = targets.first() else {
+        return Vec::new();
     };
-
+    let run = |(target, roles): (usize, Vec<(usize, Role)>), ready: &dyn Fn()| {
+        let target = &targets[target];
+        let member = (targets.len() > 1 && target.scopes.len() > 1)
+            .then(|| shared.for_member())
+            .flatten();
+        let reuse = member.as_ref().or(if targets.len() > 1 {
+            Some(shared)
+        } else {
+            (target.scopes.len() > 1).then_some(&target.reuse)
+        });
+        for (i, role) in roles {
+            if role.tests {
+                ready();
+            }
+            let set = results[i].set(run(target, &role, store, reuse));
+            set.expect("one result for a role");
+        }
+    };
     // One seed and at least two remaining jobs are needed to overlap work.
-    if jobs <= 1 || ts.len() < 3 {
-        for t in ts {
-            let member = t.member.clone();
-            show(member, check_one(t, o, store, reuse.as_ref()));
+    let jobs = jobs.unwrap_or_else(|| {
+        if works.len() < 3 {
+            1
+        } else {
+            crate::default_jobs()
         }
-        return (diags, modules_checked);
-    }
-    // cost: one probe and one result slot per member. All hits bypass the
-    // worker pool. Consume results in request order, including fix edits.
-    let mut pending = Vec::new();
-    let mut results = Vec::with_capacity(ts.len());
-    for (i, t) in ts.into_iter().enumerate() {
-        let member = t.member.clone();
-        let output = std::sync::OnceLock::new();
-        match probe(t, o, store) {
-            Ok(work) => pending.push((i, work)),
-            Err(pair) => {
-                output.set(pair).expect("empty member slot");
-            }
-        }
-        results.push((member, output));
-    }
-
-    let run = |(i, work): (usize, Work), ready: &dyn Fn()| {
-        let pair = compile(work, store, reuse.as_ref(), ready);
-        results[i].1.set(pair).expect("one result per member");
-    };
-    let mut pending = pending.into_iter();
-    if let Some(first) = pending.next() {
+    });
+    let mut works = works.into_iter();
+    if jobs > 1
+        && let Some(first) = works.next()
+    {
         run(first, &|| {});
     }
-    if pending.len() <= 1 {
-        pending.for_each(|job| run(job, &|| {}));
+    if jobs <= 1 || works.len() <= 1 {
+        works.for_each(|work| run(work, &|| {}));
     } else {
-        schedule_members(pending, jobs, run);
+        let works = works.map(|work| (work.0, work));
+        schedule_members(targets, works, jobs, run);
     }
-    for (member, output) in results {
-        show(member, output.into_inner().expect("all members checked"));
-    }
-    (diags, modules_checked)
+    let results = results.into_iter();
+    results
+        .map(|found| found.into_inner().expect("every role ran"))
+        .collect()
 }
 
 /// Like Cargo's `Artifact::Metadata`, make the library available to
@@ -465,10 +316,11 @@ fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usi
 /// remain local to their member. No worker waits for that.
 /// cost: O(members + edges) space and construction, and O(members log
 /// members) time. Keep the same worker limit as whole-member jobs.
-fn schedule_members(
+fn schedule_members<Work: Send>(
+    targets: &[Target],
     pending: impl ExactSizeIterator<Item = (usize, Work)>,
     jobs: usize,
-    run: impl Fn((usize, Work), &dyn Fn()) + Sync,
+    run: impl Fn(Work, &dyn Fn()) + Sync,
 ) {
     use hd_sched::pool::{After, Jobs};
     let mut graph = Jobs::default();
@@ -476,8 +328,10 @@ fn schedule_members(
     let mut owners: hd_base::HashMap<_, (usize, bool)> = hd_base::HashMap::default();
     let mut extended = vec![false; n];
     let mut slots = Vec::with_capacity(n);
-    for (i, job) in pending.enumerate() {
-        let program = &job.1.t.program;
+    for (i, (target, job)) in pending.enumerate() {
+        let Target {
+            program, scopes, ..
+        } = &targets[target];
         let mut chained = false;
         let mut after = Vec::new();
         for dep in &program.deps {
@@ -496,7 +350,7 @@ fn schedule_members(
         }
         graph.add(&after);
         if let Some(key) = program.sources.identity() {
-            owners.insert(key, (i, job.1.tests));
+            owners.insert(key, (i, scopes.len() > 1));
         }
         slots.push(std::sync::Mutex::new(Some(job)));
     }
@@ -519,177 +373,52 @@ fn schedule_members(
     }
 }
 
-/// Checks `targets`: the diagnostics, and how many modules had their bodies
-/// checked.
-pub(crate) fn checked(targets: Vec<Target>, o: &Options) -> Checked {
-    let store = DeferredStore::new(crate::disk_store());
-    let jobs = if targets.len() >= 3 && o.lint.is_none() {
-        crate::default_jobs()
-    } else {
-        1
-    };
-    let checked = check_targets(targets, o, &store, jobs);
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
-    crate::publish_last(store);
-    checked
-}
-
-/// Narrows a package's sources to what this check covers, and says whether
-/// that includes test code. A whole-package check covers the library and
-/// the executables (`cli.check.default`); `--tests` adds the test code, its
-/// `tests:` blocks, test modules and integration test files
-/// (`cli.check.tests`); `--all` adds the tasks too (`cli.check.all`). A
-/// FILE of test code or a task brings in its kind. A single-file program is
-/// its one file. The layout errors of the files left out, such as
-/// `cli.task.beside-directory`, hold whatever the scope, so they are returned.
-fn scope(t: &mut Target, o: &Options, store: &dyn CacheStore) -> (bool, Vec<Diag>) {
-    let only = t.only.as_deref().map(role_of);
-    let tests = o.tests || o.all || only == Some(Role::Test);
-    let tasks = o.all || only == Some(Role::Task);
-    let keep = |path: &str| match role_of(path) {
-        Role::Test => tests,
-        Role::Task => tasks,
-        Role::Lib | Role::Exe => true,
-    };
-    if t.program.as_written.is_some() {
-        return (tests, Vec::new());
-    }
-    // A module path never crosses its root (`src`, the test root, `tasks`),
-    // so the roots that hold a left-out file are all its layout errors
-    // need: one discovery of the whole package is the build's.
-    let root = |path: &str| hd_project::Root::of(path).0;
-    let left = t.program.sources.only(|path| !keep(path));
-    let roots: Vec<_> = left.list().iter().map(|e| root(&e.path)).collect();
-    if roots.is_empty() {
-        return (tests, Vec::new());
-    }
-    let listed = t.program.sources.only(|path| roots.contains(&root(path)));
-    let left_out = hd_driver::layout_problems(&t.program.package, &listed, store)
-        .iter()
-        .filter(|(path, _, _)| !keep(path))
-        .map(|(path, code, message)| Diag::error(Some(*code), message).at(path, Some(1)))
-        .collect();
-    t.program.sources.retain(keep);
-    (tests, left_out)
-}
-
-/// The diagnostics this run reports, in content order. A FILE in a package
-/// narrows them to its module and the modules it uses, deeply
-/// (`cli.package.file`), and the doc tests of its module; a diagnostic of
-/// no file is kept.
-fn shown(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Vec<Diag> {
-    let as_written = t.program.as_written.as_deref();
-    let mut all = report::from_output(out, as_written);
-    all.extend(out.ungranted.iter().cloned());
-    let Some(reached) = reached_files(out, t, docs) else {
-        return all;
-    };
-    all.into_iter()
-        .filter(|d| {
-            d.file.as_ref().is_none_or(|file| {
-                out.files
-                    .iter()
-                    .position(|f| f == file)
-                    .is_some_and(|i| reached[i])
-            })
-        })
-        .collect()
-}
-
-/// FILE checks include its used modules and checked doc-test roots.
-fn reached_files(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Option<Vec<bool>> {
-    let only = t.only.as_ref()?;
-    let mut reached = vec![false; out.files.len()];
-    let mut stack: Vec<usize> = out
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| *f == only || docs.iter().any(|d| d.path == **f))
-        .map(|(i, _)| i)
-        .collect();
-    while let Some(f) = stack.pop() {
-        if !std::mem::replace(&mut reached[f], true) {
-            stack.extend(out.uses.get(f).into_iter().flatten().copied());
-        }
-    }
-    Some(reached)
-}
-
 #[cfg(all(test, unix))]
-mod stored_report_tests {
-    use hd_base::wire::Writer;
-    use hd_driver::diagnostics::encode;
-
-    use super::*;
-    use hd_diag::Code;
+mod tests {
     use std::path::Path;
 
-    #[test]
-    fn adding_and_removing_an_include_invalidates_the_stored_report() {
-        let dir = Scratch::new(
+    use hd_testkit::Scratch;
+
+    use super::*;
+
+    fn scratch(name: &str) -> Scratch {
+        Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-include-source-change",
-        );
-        write(&dir, "hd.toml", "[package]\nname = \"includes\"\n");
-        let plain = "pub fn answer() -> i32: +42\n";
-        write(&dir, "src/lib.hd", plain);
-        let options = Options {
-            tests: true,
-            ..Options::default()
-        };
-        let store = CountingStore::default();
-        assert!(run(&dir, &store, &options, None).0.is_empty());
-        assert!(run(&dir, &store, &options, None).0.is_empty());
-        write(
-            &dir,
-            "src/lib.hd",
-            &format!("## @include(\"missing.md\")\n{plain}"),
-        );
-        assert!(
-            run(&dir, &store, &options, None)
-                .0
-                .iter()
-                .any(|d| d.code == Some(Code::DocInclude))
-        );
-        write(&dir, "src/lib.hd", plain);
-        assert!(run(&dir, &store, &options, None).0.is_empty());
-    }
-    use hd_testkit::{CountingStore, Scratch};
-
-    /// The report of `t`, whose documentation has no broken link.
-    fn checked_one(t: Target, o: &Options, store: &CountingStore) -> Vec<Diag> {
-        let mut unbroken = Writer::default();
-        unbroken.blob(&encode(&[]));
-        unbroken.len_of::<()>(&[]);
-        crate::asked::told(&unbroken.bytes, || check_one(t, o, store, None).0)
+            name,
+        )
     }
 
-    /// `check_one` of the package at `root`, listed now: its report and
-    /// the cache lookups it made.
-    fn run(
-        root: &Path,
-        store: &CountingStore,
-        o: &Options,
-        only: Option<&str>,
-    ) -> (Vec<Diag>, usize) {
-        let t = Target {
-            program: disk::load_package(root).expect("package"),
-            only: only.map(str::to_owned),
-            member: None,
-        };
-        store.reset();
-        let diags = checked_one(t, o, store);
-        (diags, store.gets())
+    fn write(root: &Path, path: &str, text: &str) {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(path, text).expect("write");
     }
 
-    /// Scheduling must leave the same cache entries and diagnostics, even
-    /// when a warm member appears between two members with work.
+    /// The check of all of `program` with its tests, as `hd` asks for it.
+    fn target(program: disk::Program) -> Target {
+        let listed = program.sources.list().into_iter().map(|entry| entry.path);
+        let tests = listed.filter(|path| path.starts_with("tests/")).collect();
+        Target::new(program, vec![tests, Vec::new()])
+    }
+
+    fn role(target: usize, scope: usize, lints: bool) -> Role {
+        Role {
+            target,
+            scope,
+            docs: Vec::new(),
+            roots: None,
+            tests: scope == 1,
+            lints,
+            texts: lints,
+            links: false,
+        }
+    }
+
+    /// Scheduling leaves the same cache entries and results, at every number of
+    /// jobs.
     #[test]
-    fn workspace_checks_preserve_member_order_and_cache_bytes() {
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-workspace-order",
-        );
+    fn workspace_checks_give_the_same_results_and_cache_bytes() {
+        let dir = scratch("check-workspace-order");
         let members = ["seed", "zebra", "apple", "middle", "last"];
         for name in members {
             let root = dir.join(name);
@@ -704,58 +433,46 @@ mod stored_report_tests {
                 &format!("[package]\nname = \"{name}\"\n{dep}"),
             );
             write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
-            write(
-                &root,
-                "src/f0/mod.hd",
-                include_str!(
-                    "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses_2.hd"
-                ),
-            );
+            write(&root, "src/f0/mod.hd", "pub fn zero() -> i32: 0\n");
         }
-        let options = Options {
-            tests: true,
-            ..Options::default()
-        };
         let check = |names: &[&str], store: &hd_cache::MemoryStore, jobs| {
-            let targets = names
-                .iter()
-                .map(|name| Target {
-                    program: disk::load_package(&dir.join(name)).expect("package"),
-                    member: Some((*name).to_owned()),
-                    only: None,
-                })
+            let targets: Vec<Target> = (names.iter())
+                .map(|name| target(disk::load_package(&dir.join(name)).expect("package")))
                 .collect();
-            check_targets(targets, &options, store, jobs)
+            let roles = |lints| {
+                let roles = (0..targets.len()).flat_map(|t| [(t, 0), (t, 1)]);
+                let roles = roles.map(|(t, s)| {
+                    let mut role = role(t, s, lints);
+                    if role.tests {
+                        let doc = "use pkg.f0.{nothing}\n".to_owned();
+                        role.docs.push(("tests/$doc0.hd".to_owned(), doc));
+                    }
+                    role
+                });
+                roles.collect()
+            };
+            let mut found = ran(&targets, roles(false), store, Some(jobs));
+            found.extend(ran(&targets, roles(true), store, Some(jobs)));
+            found
         };
         // The process keeps std's names once it has them, and only the check
         // that finds them stores them.
         check(&["seed"], &hd_cache::MemoryStore::default(), 1);
         let run = |jobs| {
             let store = hd_cache::MemoryStore::default();
-            let check = |names: &[&str]| check(names, &store, jobs);
-            // Leave a hit between the seed and the three scheduled checks.
-            let _ = check(&["zebra"]);
-            let cold = check(&members);
-            let warm = check(&members);
-            assert_eq!(cold.0, warm.0);
-            assert_eq!(warm.1, 0);
-            let mut files = cold.0.iter().filter_map(|d| d.file.as_deref());
-            for name in members {
-                let file = format!("{name}/src/f0/mod.hd");
-                assert!(files.any(|f| f == file), "{file} in its member's place");
-            }
+            let found = check(&members, &store, jobs);
             let entries = store
                 .drain_new()
                 .into_iter()
                 .map(|(kind, key)| ((kind, key), store.get(kind, &key).expect("payload")))
                 .collect::<hd_base::HashMap<_, _>>();
             assert!(!entries.is_empty());
-            (cold, entries)
+            (found, entries)
         };
         let (reference, entries) = run(1);
         for jobs in [2, 8] {
-            let (output, actual) = run(jobs);
-            assert_eq!(output, reference);
+            let (found, actual) = run(jobs);
+            assert!(found == reference, "other results with {jobs} workers");
             assert_eq!(actual.len(), entries.len());
             for (key, bytes) in &entries {
                 assert!(
@@ -769,10 +486,7 @@ mod stored_report_tests {
     #[test]
     fn library_notifications_stay_within_the_workspace_job_budget() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-library-budget",
-        );
+        let dir = scratch("check-library-budget");
         let names = ["base", "left", "right", "leaf", "other"];
         for (i, name) in names.iter().enumerate() {
             let root = dir.join(name);
@@ -790,28 +504,15 @@ mod stored_report_tests {
             );
             write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
         }
+        let targets = names.map(|name| {
+            let program = disk::load_package(&dir.join(name)).expect("package");
+            target(program)
+        });
         for jobs in [2, 3, 8] {
-            let options = Options {
-                tests: true,
-                ..Options::default()
-            };
-            let store = hd_cache::MemoryStore::default();
-            let members: Vec<_> = names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let t = Target {
-                        program: disk::load_package(&dir.join(name)).expect("package"),
-                        member: Some((*name).to_owned()),
-                        only: None,
-                    };
-                    let work = probe(t, &options, &store).expect("cold package");
-                    (i, work)
-                })
-                .collect();
             let active = AtomicUsize::new(0);
             let ready = names.map(|_| AtomicBool::new(false));
-            schedule_members(members.into_iter(), jobs, |(i, _), release| {
+            let works = (0..names.len()).map(|i| (i, i));
+            schedule_members(&targets, works, jobs, |i, release| {
                 assert!(active.fetch_add(1, SeqCst) < jobs);
                 match i {
                     1 | 2 => assert!(ready[0].load(SeqCst)),
@@ -825,251 +526,5 @@ mod stored_report_tests {
             assert!(ready.iter().all(|flag| flag.load(SeqCst)));
             assert_eq!(active.load(SeqCst), 0);
         }
-    }
-
-    fn write(root: &Path, path: &str, text: &str) {
-        let path = root.join(path);
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-        std::fs::write(path, text).expect("write");
-    }
-
-    /// `cli.test.doc.source` (#1710): `hd check --tests` reports a doc
-    /// test's diagnostic in its source file, end included: the end line maps
-    /// through the `##` lines as the start does, and no column names the
-    /// doc program's text. A warm run replays the same position.
-    #[test]
-    fn a_doc_test_diagnostic_ends_in_its_source_file() {
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-doc-end",
-        );
-        let root = dir.join("p");
-        write(&root, "hd.toml", "[package]\nname = \"shop\"\n");
-        write(
-            &root,
-            "src/m.hd",
-            include_str!(
-                "tests/programs/check_cmd/a_doc_test_diagnostic_ends_in_its_source_file.hd"
-            ),
-        );
-        let o = Options {
-            tests: true,
-            ..Options::default()
-        };
-        let store = CountingStore::default();
-        for run_name in ["cold", "warm"] {
-            let (diags, _) = run(&root, &store, &o, None);
-            let found: Vec<_> = diags
-                .iter()
-                .filter(|d| d.message.contains("nothing"))
-                .map(|d| {
-                    (
-                        d.file.as_deref(),
-                        d.line,
-                        d.column,
-                        d.end_line,
-                        d.end_column,
-                    )
-                })
-                .collect();
-            assert_eq!(
-                found,
-                [(Some("src/m.hd"), Some(4), None, Some(4), None)],
-                "{run_name}: {diags:?}"
-            );
-        }
-    }
-
-    /// Cost Model (#1510): a warm `hd check` or `hd lint`, whole or of a
-    /// FILE, with or without `--tests`, replays the stored report with one
-    /// cache lookup: no doc-test skim, no source-allow parse, no rendered
-    /// docs, no build. Its report equals the run that stored it, warnings,
-    /// lint findings, doc-test errors and capability rows included. An
-    /// edit, an added file, a removed file and a manifest edit each miss.
-    #[test]
-    fn a_warm_report_replays_with_one_lookup_and_each_change_misses() {
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-stored-report",
-        );
-        let root = dir.join("p");
-        write(
-            &root,
-            "hd.toml",
-            "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n",
-        );
-        write(
-            &root,
-            "src/main.hd",
-            include_str!(
-                "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses.hd"
-            ),
-        );
-        // f0's doc test fails to check; f1 holds a lint finding.
-        write(
-            &root,
-            "src/f0/mod.hd",
-            include_str!(
-                "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses_2.hd"
-            ),
-        );
-        write(
-            &root,
-            "src/f1/mod.hd",
-            include_str!(
-                "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses_3.hd"
-            ),
-        );
-        for i in 2..12 {
-            write(
-                &root,
-                &format!("src/f{i}/mod.hd"),
-                &format!("pub fn v() -> i32: {i}\n"),
-            );
-        }
-        let lint = Some(Arc::new(Linter::new(Vec::new())));
-        let runs = [
-            Options::default(),
-            Options {
-                tests: true,
-                ..Options::default()
-            },
-            Options {
-                lint: lint.clone(),
-                ..Options::default()
-            },
-            Options {
-                lint,
-                tests: true,
-                ..Options::default()
-            },
-        ];
-        let store = CountingStore::default();
-        let mut reports = Vec::new();
-        for o in &runs {
-            for only in [None, Some("src/f1/mod.hd")] {
-                let (cold, _) = run(&root, &store, o, only);
-                let (warm, gets) = run(&root, &store, o, only);
-                assert_eq!(
-                    warm,
-                    cold,
-                    "tests {}, lint {}, {only:?}",
-                    o.tests,
-                    o.lint.is_some()
-                );
-                assert_eq!(
-                    gets,
-                    1,
-                    "tests {}, lint {}, {only:?}",
-                    o.tests,
-                    o.lint.is_some()
-                );
-                reports.push(cold);
-            }
-        }
-        let codes = |d: &[Diag]| {
-            d.iter()
-                .filter_map(|d| d.code)
-                .map(Code::as_str)
-                .collect::<Vec<_>>()
-        };
-        assert!(
-            codes(&reports[5]).contains(&"unused-local-binding"),
-            "{:?}",
-            reports[5]
-        );
-        assert!(
-            reports[2].iter().any(|d| d.message.contains("nothing")),
-            "{:?}",
-            reports[2]
-        );
-        let lint = &runs[2];
-        let changes: [(&str, &dyn Fn()); 4] = [
-            ("an edit", &|| {
-                write(
-                    &root,
-                    "src/f1/mod.hd",
-                    include_str!(
-                        "tests/programs/check_cmd/a_warm_report_replays_with_one_lookup_and_each_change_misses_4.hd"
-                    ),
-                );
-            }),
-            ("an added file", &|| {
-                write(&root, "src/g/x.hd", "pub fn x() -> i32: y\n");
-            }),
-            // `main` uses the removed module.
-            ("a removed file", &|| {
-                std::fs::remove_file(root.join("src/f1/mod.hd")).expect("remove");
-            }),
-            ("a manifest edit", &|| {
-                write(&root, "hd.toml", "[package]\nname = \"shop\"\n");
-            }),
-        ];
-        let mut last = run(&root, &store, lint, None).0;
-        for (change, apply) in changes {
-            apply();
-            let (report, gets) = run(&root, &store, lint, None);
-            assert!(gets > 1, "{change} misses");
-            assert_ne!(report, last, "{change}");
-            let (again, gets) = run(&root, &store, lint, None);
-            assert_eq!((&again, gets), (&report, 1), "after {change}");
-            last = report;
-        }
-        assert!(
-            last.iter().any(|d| d.message.contains("Console")),
-            "the manifest no longer lists `Console`: {last:?}"
-        );
-    }
-
-    /// Cost Model (#1510): a warm `hd check FILE` or `hd lint FILE` of a
-    /// single-file program replays its report with one lookup, though the file reaches std modules. The report names the file as the command
-    /// line wrote it, so another spelling of it stores its own; an edit
-    /// misses.
-    #[test]
-    fn a_warm_single_file_report_replays_with_one_lookup() {
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "check-stored-single-file",
-        );
-        let file = dir.join("alone.hd");
-        let text = |n: i32| format!("pub fn main() -> void:\n    unread := +{n}\n");
-        std::fs::write(&file, text(1)).expect("file");
-        let store = CountingStore::default();
-        let run = |path: &Path, o: &Options| {
-            let t = Target {
-                program: disk::load_file(path).expect("file"),
-                only: None,
-                member: None,
-            };
-            store.reset();
-            let diags = checked_one(t, o, &store);
-            (diags, store.gets())
-        };
-        let lint = Options {
-            lint: Some(Arc::new(Linter::new(Vec::new()))),
-            ..Options::default()
-        };
-        for o in [&Options::default(), &lint] {
-            let (cold, gets) = run(&file, o);
-            assert!(gets > 3, "cold, {gets} lookups");
-            let (warm, gets) = run(&file, o);
-            assert_eq!((&warm, gets), (&cold, 1), "lint {}", o.lint.is_some());
-        }
-        let (named, _) = run(&file, &lint);
-        assert!(
-            named
-                .iter()
-                .any(|d| d.code == Some(Code::UnusedLocalBinding)),
-            "{named:?}"
-        );
-        let spelled = dir.join(".").join("alone.hd");
-        let (other, gets) = run(&spelled, &lint);
-        assert!(gets > 1, "another spelling stores its own report");
-        let (again, gets) = run(&spelled, &lint);
-        assert_eq!((&again, gets), (&other, 1));
-        std::fs::write(&file, text(2)).expect("edit");
-        let (_, gets) = run(&file, &lint);
-        assert!(gets > 1, "an edit misses");
-        assert_eq!(run(&file, &lint).1, 1, "warm after the edit");
     }
 }

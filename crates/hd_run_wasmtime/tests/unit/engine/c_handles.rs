@@ -10,7 +10,7 @@
 
 use hd_host_abi::c::{Method as CMethod, Ret, Table};
 use hd_host_abi::schema::{Contract, Interface, Method, Value};
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Limits, Outcome};
+use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::internals::Shared;
 use hd_run_wasmtime::internals::native::c_trampoline::{CType, Sig, compiles, refuse};
 use hd_run_wasmtime::native::c::Library;
@@ -241,10 +241,11 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         input: None,
     };
     let setup = HostSetup {
-        grants: Grants::with_consent(Consent::new(
-            &[("dep.sdk.store.Store".to_owned(), GrantValue::All)],
-            &[],
-        )),
+        grants: Grants::with_consent(
+            [("dep.sdk.store.Store".to_owned(), true)]
+                .into_iter()
+                .collect(),
+        ),
         limits: Limits::default(),
         args: vec![],
         program: "c-handles".into(),
@@ -427,13 +428,14 @@ fn refused(wasm: &[u8], libraries: &[Library]) -> (String, Vec<u8>) {
         input: None,
     };
     let setup = HostSetup {
-        grants: Grants::with_consent(Consent::new(
-            &[
-                ("dep.sdk.store.Store".to_owned(), GrantValue::All),
-                ("dep.sdk.shelf.Store".to_owned(), GrantValue::All),
-            ],
-            &[],
-        )),
+        grants: Grants::with_consent(
+            [
+                ("dep.sdk.store.Store".to_owned(), true),
+                ("dep.sdk.shelf.Store".to_owned(), true),
+            ]
+            .into_iter()
+            .collect(),
+        ),
         limits: Limits::default(),
         args: vec![],
         program: "c-handles".into(),

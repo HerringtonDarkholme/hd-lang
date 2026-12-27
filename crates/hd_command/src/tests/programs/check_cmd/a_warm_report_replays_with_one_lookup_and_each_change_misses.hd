@@ -1,4 +1,0 @@
-use pkg.f1.{value}
-
-pub fn main() -> void $ Console:
-    println("{value()}")

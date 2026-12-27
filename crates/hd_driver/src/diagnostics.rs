@@ -290,7 +290,7 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
 pub use hd_diag::quote;
 
 /// `diags` as bytes that [`decode`] reads back equal, for a caller that
-/// stores a report under a [`crate::ResultKey`].
+/// stores a report under a [`crate::CachePlace`].
 #[must_use]
 pub fn encode(diags: &[Diag]) -> Vec<u8> {
     let opt = |w: &mut Writer, v: Option<usize>| match v {

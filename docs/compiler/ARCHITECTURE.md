@@ -48,7 +48,8 @@ Front half:
   skim and the parser give them, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: a manifest's data, and the modules, units and package
-  graph as data, which `selfhost/src/modules` finds in the `lex` stage.
+  graph as data, which `selfhost/src/modules` finds in the front stage as a run opens
+  (`selfhost/src/graph/open.hd`).
   `selfhost/src/project` reads and edits the `hd.toml`
   text, in the program `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
@@ -107,9 +108,9 @@ Tools and front ends:
   the driver what it loaded. `hd_deps` reads that, and loads native std
   sources lazily from their generated manifest. Rust tests, which have no
   program `hd`, load packages with its `testing` stage.
-- `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
-  hd programs that `hd_stages` holds. `hd_driver` gives the linter each
-  checked module with its facts.
+- `selfhost/src/fmt`: the formatter, in the program `hd`.
+- `selfhost/src/lint`: the linter. Its rules run in a module's check, in the
+  front stage; its levels and `# lint-allow:` comments in the program `hd`.
 - `selfhost/src/diag`: the words of what `hd` reports and the rounds of
   `--fix`, another such program.
 - `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an

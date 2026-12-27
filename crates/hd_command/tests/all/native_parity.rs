@@ -25,7 +25,7 @@ use std::path::Path;
 use crate::hd;
 use hd_base::SliceSort as _;
 use hd_host_abi::schema::Contract;
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance as _, Limits, RunEnd};
+use hd_run::{Consent, Grants, HostSetup, Instance as _, Limits, RunEnd};
 use hd_run_wasmtime::native::{self, CallContext, HostError, HostResult, NativeCall};
 use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use hd_testkit::Scratch;
@@ -206,16 +206,15 @@ fn bindings(contract: &Contract, providers: Vec<Provider>) -> native::Bindings {
 /// The root manifest's consent: each quoted `[capabilities]` key set `true`.
 fn consent(root: &Path) -> Consent {
     let manifest = std::fs::read_to_string(root.join("hd.toml")).expect("hd.toml");
-    let table: Vec<(String, GrantValue)> = manifest
+    manifest
         .lines()
         .filter_map(|l| {
             l.strip_suffix(" = true")?
                 .strip_prefix('"')?
                 .strip_suffix('"')
         })
-        .map(|key| (key.to_owned(), GrantValue::All))
-        .collect();
-    Consent::new(&table, &[])
+        .map(|key| (key.to_owned(), true))
+        .collect()
 }
 
 fn wasmtime(built: &Built, providers: Vec<Provider>) -> Run {
