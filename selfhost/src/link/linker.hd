@@ -11,6 +11,7 @@
 ## walk of what is reached visits each function and each vtable once.
 use std.collections.Set
 use std.mem.replace
+use std.meta.inline
 
 use pkg.emit.rt.helper
 use pkg.emit.rt.program.Program
@@ -235,7 +236,11 @@ impl Linker:
             self.edit(edit, &mut r)
         let mut funcs = [for (at, f) in replace(&mut unit.defines, []) => (r.name(at), f)]
         funcs.push((id, replace(&mut unit.main, Func {})))
-        ids := [for (at, _) in &funcs => at]
+        # A packed function has its code here.
+        let ids: List[u32?] = [for (at, f) in &funcs => if f.packed.is_none():
+            .Some(at)
+        else:
+            .None]
         for (at, f) in funcs:
             let mut f = f
             self.merged += f.body.len()
@@ -246,7 +251,13 @@ impl Linker:
             let (key, had): (Hash128?, (usize, usize)) = match kept:
                 .Some((key, had)) => (.Some(key), had)
                 .None => (.None, (0, 0))
-            self.m.bodies.keep(r, ids.into_iter().zip(codes).collect(), key, had)
+            let mut rest: List[(u32, (usize, usize))] = []
+            for (id, code) in ids.into_iter().zip(codes):
+                match id:
+                    .Some(id) => rest.push((id, code))
+                    .None => pass
+            if !rest.is_empty():
+                self.m.bodies.keep(r, rest, key, had)
 
     ## Queues count shim `ask` when it is new.
     pub fn ask(&mut self, ask: &ShimRequest) -> void:
@@ -344,6 +355,7 @@ impl Linker:
         seen
 
     # Adds what `i` names to `work`.
+    @inline(.Always)
     fn follow(
         &self,
         i: &Ins,
@@ -351,17 +363,20 @@ impl Linker:
         tables: &mut List[bool],
         work: &mut List[u32],
     ) -> void:
-        match i:
-            .Op(_) => pass
+        let to: u32 = match i:
+            .Call(to, _) => to
             .VTable(k) =>
                 if !tables[k]:
                     tables[k] = true
                     work.extend(self.m.vtables[k].slots.clone())
                     work.extend(self.m.vtables[k].drives.clone())
+                return
             _ =>
                 match symbol(i):
-                    .Some(to) if !seen[to] => work.push(to)
-                    _ => pass
+                    .Some(to) => to
+                    .None => return
+        if !seen[to]:
+            work.push(to)
 
     ## Takes the code of the functions that the workers kept.
     pub fn take(&mut self, ended: List[Ended]) -> void:

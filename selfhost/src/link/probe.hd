@@ -12,6 +12,7 @@ use pkg.emit.code.I32
 use pkg.emit.sym.{DataAddr, Import, Sym}
 use pkg.emit.unit.{LOCAL, Static, Unit, next_unit}
 use pkg.emit.tables.{Settled, TOOLCHAIN}
+use pkg.link.bulk
 use pkg.link.input.{Input, Inst}
 use pkg.link.link.link
 use pkg.link.linker.{Linker, new_linker}
@@ -30,6 +31,8 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{I32 as I32_TYPE, Pool}
 use pkg.types.wire.{Told, reader, table_writer, writer}
 use pkg.wasm_opt.case.{case, text}
+use pkg.wasm_opt.ends.{lower_counts, read_whole}
+use pkg.wasm_opt.object
 
 ## An empty program, of std's functions as `pkg.emit.rt.probe` numbers them.
 pub fn empty() -> Linker:
@@ -100,6 +103,17 @@ pub fn stored(input: Input) -> Input:
         i.tys = types[k].clone()
         input.insts[k].unit = next_unit(&mut i, true).expect("a unit reads back")
     input.source = i.r.give()
+    input
+
+## `input` with the functions of its instances packed, but those that a link
+## reads, as a build that is not optimized emits them (`pkg.emit.pack`).
+pub fn packed(input: Input) -> Input:
+    let mut input = input
+    for one in &mut input.insts:
+        f := &mut one.unit.main
+        lower_counts(f)
+        if !read_whole(f, false) && bulk.alone(f):
+            object.pack(f)
     input
 
 ## The file of a program of `n` functions `app/main/f$k`, each at a type that

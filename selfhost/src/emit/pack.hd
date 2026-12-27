@@ -1,0 +1,304 @@
+## The final code of a unit's functions, made where they are emitted, in a build
+## that is not optimized. A link only gives the names in most functions their
+## numbers there, so the store keeps the bytes of these with relocations
+## ([`Packed`]), as an object file does, and a link copies and patches them, as
+## wasm-ld does.
+##
+## So what a link would lower in such a function is lowered here: its tail
+## calls, its short copies and fills, and its calls of wide signatures. That
+## rests on what the function calls and never on the whole program. A link still
+## reads the instructions of a function that needs more: one that it may write
+## in place of its calls, one whose own signature is wide, one that copies static
+## data or a length known only when it runs, and one with a marked call that is
+## no jump yet, since what a link drops after the call may make it one.
+##
+## Cost: a fixed number of walks of a function, and a step for each name of the
+## unit.
+##
+## [`Packed`]: pkg.emit.unit.Packed
+use std.mem.replace
+
+use pkg.emit.clean.{environment, helper, runtime}
+use pkg.emit.code.{I32, I64}
+use pkg.emit.emitter.Em
+use pkg.emit.request.{ROW_PARAMS, SUSPENDS, WASM64}
+use pkg.emit.sym.{Global, Sym}
+use pkg.emit.unit.{Func, LOCAL, Unit}
+use pkg.link.bulk
+use pkg.link.bulk.Helpers
+use pkg.link.data.no_data
+use pkg.link.wide
+use pkg.link.wide.{Frames, MAX_LOCALS, Type, lowered}
+use pkg.opt.builds.verifies
+use pkg.wasm_opt.ends.{lower_counts, read_whole}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{NONE, index_of}
+use pkg.wasm_opt.object
+use pkg.wasm_opt.tail
+use pkg.wasm_opt.tail.Results
+use pkg.wasm_opt.verify.Check
+
+## Packs each function of `unit` that a link only patches. Gives the steps it
+## took.
+pub fn unit(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
+    let mut env = environment(em, unit)?
+    let mut called = Called { own: NONE, results: Results { signatures: unit.signatures.clone() } }
+    for k in 0..unit.names.len():
+        name := unit.names[k].clone()
+        match &name:
+            .Inst(key) if key == em.key => called.own = LOCAL | u32(k)
+            .Shim(key, _, _, _) if key == em.key => called.own = LOCAL | u32(k)
+            _ => pass
+        called.results.calls.push(given(em, unit, &name)?)
+        called.wide.push(
+            match env.arity[k]:
+                .Some(of) if wide.counts(of._0, of._1) => .Some(classes(em, &name)?)
+                _ => .None
+        )
+    for (id, f) in &unit.defines:
+        called.results.calls[index_of(id)] = .Some(f.results.clone())
+    let mut check = Check { on: verifies() && em.link.verifies(), jumps: true }
+    let steps: usize = 0
+    for k in 0..unit.defines.len():
+        let (id, f) = replace(&mut unit.defines[k], (0, Func {}))
+        steps += f.body.len()
+        unit.defines[k] = (id, function(f, id, unit, &called, &mut env, &mut check)?)
+    main := replace(&mut unit.main, Func {})
+    steps += main.body.len()
+    unit.main = function(main, called.own, unit, &called, &mut env, &mut check)?
+    match check.failed:
+        .Some(why) => .Err(why)
+        .None => .Ok(u64(steps))
+
+# What the unit's functions call, by the unit's own numbers.
+struct Called:
+    # The unit's main function.
+    own: u32
+    # The classes that each gives, for a call that may be a jump.
+    results: Results
+    # The signature of each wide one, and `.None` in it where the request does
+    # not say.
+    wide: List[(Type?)?] = []
+
+# `f`, function `me`, packed where a link only patches it.
+fn function(
+    f: Func,
+    me: u32,
+    unit: &mut Unit,
+    called: &Called,
+    env: &mut Env,
+    check: &mut Check,
+) -> Result[Func, string]:
+    let .Some(frames) = settled(&f, env, called) else:
+        return .Ok(f)
+    let mut f = f
+    # A wide call is lowered before a jump is made, which may leave `f` to the
+    # link as it was.
+    let was: Func? = if frames: .Some(f.clone()) else: .None
+    lower_counts(&mut f)
+    _ := bulk.run(&mut f, &no_data(), &mut NoHelpers {})
+    if frames:
+        known := wide.names(&mut Named { unit, called, env })
+        wide.calls(&mut Named { unit, called, env }, &mut f, &known)?
+    jumped := f.locals.len() <= MAX_LOCALS && tail.run_all(&mut f, me, &called.results, env)
+    if !jumped:
+        return .Ok(was.unwrap_or(f))
+    if check.on:
+        check.after(&"emission", &f, &lower(env, called, f.memory64))
+    object.pack(&mut f)
+    .Ok(f)
+
+# Whether every step of a link that lowers something in `f` can run here: then
+# whether `f` calls a wide signature, and `.None` when one cannot.
+fn settled(f: &Func, env: &Env, called: &Called) -> bool?:
+    if (
+        !f.coalesced
+        || f.raw.is_some()
+        || read_whole(f, false)
+        || wide.wide(&f.params, &f.results)
+        || !bulk.alone(f)
+    ):
+        return .None
+    let frames = false
+    for i in &f.body:
+        to := match i:
+            .CallIndirect(sig, _) =>
+                let (params, results) = env.signatures[index_of(sig)]
+                frames = frames || wide.counts(params, results)
+                continue
+            .Call(to, _) => index_of(to)
+            .CallCount(count, _) => index_of(count.to)
+            _ => continue
+        if env.arity[to].is_none():
+            return .None
+        match &called.wide[to]:
+            .Some(.None) => return .None
+            .Some(_) => frames = true
+            .None => pass
+    .Some(frames)
+
+# `env` with the signatures that the calls of the wide ones have now.
+fn lower(env: &Env, called: &Called, memory64: bool) -> Env:
+    let mut out = env.clone()
+    v := if memory64: I64 else: I32
+    for k in 0..called.wide.len():
+        match &called.wide[k]:
+            .Some(.Some((params, results))) =>
+                let (params, results) = lowered(params, results, v)
+                out.arity[k] = .Some((u32(params.len()), u32(results.len())))
+            _ => pass
+    out
+
+# The unit's own tables, for the frame of a wide call.
+struct Named['a]:
+    unit: &'a mut Unit
+    called: &'a Called
+    env: &'a mut Env
+
+impl['a] Frames for Named['a]:
+    fn global(&mut self, g: Global) -> u32:
+        at := match self.unit.globals.position(fn(x): *x == g):
+            .Some(at) => at
+            .None =>
+                self.unit.globals.push(g.clone())
+                self.unit.globals.len() - 1
+        id := LOCAL | u32(at)
+        match g:
+            .Stack => self.env.stack = id
+            .StackLimit => self.env.limit = id
+            _ => pass
+        id
+
+    fn name(&mut self, s: Sym) -> u32:
+        at := match self.unit.names.position(fn(x): *x == s):
+            .Some(at) => at
+            .None =>
+                self.unit.names.push(s)
+                # The one that it names says that the stack ran out.
+                self.env.arity.push(.Some((0, 0)))
+                self.unit.names.len() - 1
+        LOCAL | u32(at)
+
+    fn callee(&self, to: u32) -> Result[Type?, string]:
+        .Ok(self.called.wide.get(index_of(to)).flatten().flatten())
+
+    fn signature(&self, sig: u32) -> Type:
+        self.unit.signatures[index_of(sig)].clone()
+
+    fn number(&mut self, of: Type) -> u32:
+        at := match self.unit.signatures.position(fn(x): *x == of):
+            .Some(at) => at
+            .None =>
+                self.env.signatures.push((u32(of._0.len()), u32(of._1.len())))
+                self.unit.signatures.push(of)
+                self.unit.signatures.len() - 1
+        LOCAL | u32(at)
+
+# No operation that a unit lowers calls a helper ([`bulk.alone`]).
+struct NoHelpers:
+    pass
+
+impl Helpers for NoHelpers:
+    fn copy(&mut self, _from: u32, _to: u32) -> u32:
+        panic("a copy of unknown length")
+
+    fn fill(&mut self, _memory: u32) -> u32:
+        panic("a fill of unknown length")
+
+# The classes that function `name` gives; `.None` where the request does not
+# say.
+fn given(em: &mut Em, unit: &Unit, name: &Sym) -> Result[List[u8]?, string]:
+    let nothing: List[u8]? = .Some([])
+    .Ok(
+        match name:
+            .Import(i) => .Some(i.results.clone())
+            .Shim(_, _, _, _) => nothing
+            .CellDrop(_) => nothing
+            .Helper(h) =>
+                match helper(&h):
+                    .Some((_, 0)) => nothing
+                    _ => .None
+            .Inst(key) if key == em.key => .Some(unit.main.results.clone())
+            .Inst(key) =>
+                match em.link.callee_at(key):
+                    .Some(at) => .Some(results_of(em, at)?)
+                    .None =>
+                        match (em.closures.get(&key), runtime(em, key)):
+                            (.Some(of), _) => .Some(of._1.clone())
+                            (_, .Some((_, 0))) => nothing
+                            _ => .None
+            .Part(_, _) => .None
+    )
+
+# The signature of `name`, an instance's own function; `.None` for any other.
+fn classes(em: &mut Em, name: &Sym) -> Result[Type?, string]:
+    let .Inst(key) = name else:
+        return .Ok(.None)
+    let .Some(at) = em.link.callee_at(key) else:
+        return .Ok(em.closures.get(&key).map(fn(of): of.clone()))
+    address := if em.link.on(WASM64): I64 else: I32
+    c := &em.link.callees[usize(at)]
+    # Its providers and its context, as `Em.function` has them.
+    more := 2 * c.row.len() + (if c.flags & ROW_PARAMS != 0: 1 else: 0)
+    let mut params: List[u8] = []
+    for t in c.params.clone():
+        params.extend((*em.classes_of(t)?).clone())
+    params.extend(List::filled(more, address))
+    .Ok(.Some((params, results_of(em, at)?)))
+
+fn results_of(em: &mut Em, at: u32) -> Result[List[u8], string]:
+    c := &em.link.callees[usize(at)]
+    if c.flags & SUSPENDS != 0:
+        return .Ok([if em.link.on(WASM64): I64 else: I32])
+    ret := c.ret
+    .Ok((*em.classes_of(ret)?).clone())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.link.wide.WIDTH
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.rt.probe.{key, runtime as numbered}
+    use pkg.tir.body.{Body, KIND_FN}
+    use pkg.wasm_opt.case.{case, text}
+
+    # The unit of function `body`, whose numbered callees are a function of one
+    # `i32`, one of more than a signature has room for and one that the request
+    # says nothing of, once its functions are packed.
+    fn ran(body: string) -> Unit:
+        let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+        em.link.runtime = numbered(false)
+        em.closures[key(1)] = ([I32], [])
+        em.closures[key(2)] = (List::filled(WIDTH + 1, I32), [])
+        let mut main = case(1, 1, body)
+        main.coalesced = true
+        for k in 0..main.body.len():
+            match main.body[k]:
+                .Call(to, site) => main.body[k] = .Call(LOCAL | to, site)
+                _ => pass
+        let mut of = Unit { names: [.Inst(key(1)), .Inst(key(2)), .Inst(key(99))], main }
+        _ := unit(&mut em, &mut of).unwrap()
+        of
+
+    fn packs(body: string) -> bool:
+        ran(body).main.packed.is_some()
+
+    it("a function whose calls are all known keeps its names, and the rest is bytes"):
+        of := ran("get 0; I32Load 0 2 0; call 0")
+        assert(of.main.packed.is_some())
+        assert_equal(of.main.body.len(), 1)
+
+    it("a call of a wide signature takes its frame there"):
+        of := ran("get 0; ".repeat(WIDTH + 1) + "call 1")
+        assert(of.main.packed.is_some())
+        assert(of.globals.contains(&Global.Stack) && of.main.locals.len() > 1)
+
+    it("one that a link reads or may change has its instructions"):
+        # What it calls is not known; a marked call is no jump yet; and the
+        # length of a copy is known only when it runs.
+        assert(!packs("get 0; set 1; get 1; call 2"))
+        assert(!packs("get 0; jump 0; get 0; call 0"))
+        assert(!packs("get 0; get 0; get 0; MemoryCopy"))
+
+    it("a call in tail position is a jump"):
+        of := ran("get 0; I32Load 0 2 0; jump 0")
+        assert(of.main.packed.is_some() && text(&of.main).contains("tail"))

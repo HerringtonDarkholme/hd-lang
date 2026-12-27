@@ -6,14 +6,20 @@
 ## is each object's bytes with its relocations written in. A relocation is a
 ## whole instruction, since its number's length is not known.
 ##
+## The emitter of a build that is not optimized writes this once and for all
+## ([`pack`]): the unit's store keeps the bytes, and a link makes the object of
+## them with one step for each relocation ([`patched`]).
+##
 ## Cost: one walk of the body, and one copy of the bytes.
 use std.cmp.{max, min}
+use std.mem.replace
 use std.ops.FnMut
 
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.encode.{instruction, locals}
 use pkg.emit.op
-use pkg.emit.unit.{Func, Ins}
+use pkg.emit.unit.{Func, Ins, Packed}
+use pkg.types.bytes_out.{BytesOut, byte_slice}
 use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at, opens}
 
 ## The instruction `ins`, which names what the link numbers, before byte `at`.
@@ -129,18 +135,100 @@ pub fn encode(f: &Func, places: bool) -> Object:
         if note:
             at += 1
             continue
-        slot := match i:
-            .Glue(_) => true
-            .TableSlot(_) => true
-            .Descriptor(_, _) => true
+        o.relocs.push(reloc(&f.body, at, here))
+        at += width(&f.body, at)
+    o
+
+# How many instructions the relocation at `at` of `body` is: a table slot and
+# the constant that the code adds to it are one.
+fn width(body: &List[Ins], at: usize) -> usize:
+    slot := match body[at]:
+        .Glue(_) => true
+        .TableSlot(_) => true
+        .Descriptor(_, _) => true
+        _ => false
+    added := slot && code_at(body, at + 1) == op.I32_CONST && code_at(body, at + 2) == op.I32_ADD
+    if added: 3 else: 1
+
+fn reloc(body: &List[Ins], at: usize, here: u32) -> Reloc:
+    plus := if width(body, at) == 3: arg(&body[at + 1]) else: 0
+    Reloc { at: here, ins: body[at], plus }
+
+## Makes the code of `f` bytes, once and for all: its body keeps only what the
+## link patches or reads ([`Func.packed`]).
+pub fn pack(f: &mut Func) -> void:
+    let mut bytes: List[u8] = []
+    locals(&mut bytes, f)
+    head := u32(bytes.len())
+    let mut body: List[Ins] = []
+    let mut places: List[u32?] = []
+    let at: usize = 0
+    while at < f.body.len():
+        match f.body[at]:
+            .Op(x) =>
+                instruction(&mut bytes, f, &x)
+                at += 1
+            _ =>
+                n := width(&f.body, at)
+                for k in at..at + n:
+                    body.push(f.body[k])
+                    places.push(.Some(u32(bytes.len())))
+                at += n
+    f.packed = .Some(Packed { bytes, head, locals: u32(f.locals.len()) })
+    f.body = body
+    f.origins = .Some(places)
+    f.labels = []
+
+## The object of `f`, which was packed as `code`. An instruction of its body that
+## names nothing is one that a step of the link put in place of one that did,
+## and is written where that one was, as are its locals when a step added some.
+##
+## Cost: a step an instruction of the body, and one copy of the bytes when they
+## change.
+pub fn patched(f: &Func, code: Packed) -> Object:
+    let mut o = Object {}
+    let .Some(places) = &f.origins else:
+        panic("a packed function has the places of its body")
+    # Whether the bytes are not `code`'s own; then how many of those are in them.
+    let changed = f.locals.len() != usize(code.locals)
+    let from: usize = 0
+    if changed:
+        locals(&mut o.bytes, f)
+        from = usize(code.head)
+    let mut last: u32? = .None
+    let at: usize = 0
+    while at < f.body.len():
+        place := usize(places[at].unwrap_or(u32(from)))
+        i := &f.body[at]
+        own := match i:
+            .Op(_) => true
             _ => false
-        let plus: u32 = 0
-        ins := *i
-        at += 1
-        if slot && code_at(&f.body, at) == op.I32_CONST && code_at(&f.body, at + 1) == op.I32_ADD:
-            plus = arg(&f.body[at])
-            at += 2
-        o.relocs.push(Reloc { at: here, ins, plus })
+        if changed || own:
+            o.bytes.append(&mut byte_slice(&code.bytes, from, place))
+            from = place
+            changed = true
+        match i:
+            .Op(x) =>
+                instruction(&mut o.bytes, f, &x)
+                at += 1
+                continue
+            # A note to the link's own passes.
+            .DrainGlue(_) =>
+                at += 1
+                continue
+            _ => pass
+        here := u32(if changed: o.bytes.len() else: place)
+        anchor := call_anchor(i)
+        if anchor.is_some() && anchor != last:
+            last = anchor
+            o.lines.push(Row { at: here, reloc: u32(o.relocs.len()), of: anchor.unwrap() })
+        o.relocs.push(reloc(&f.body, at, here))
+        at += width(&f.body, at)
+    let mut code = code
+    if changed:
+        o.bytes.append(&mut byte_slice(&code.bytes, from, code.bytes.len()))
+    else:
+        o.bytes = replace(&mut code.bytes, [])
     o
 
 impl Object:
@@ -148,26 +236,28 @@ impl Object:
     ## gives the rows their places in it.
     pub fn link(
         &self,
-        out: &mut List[u8],
+        out: &mut BytesOut,
         mut write: impl FnMut(&Reloc, &mut List[u8]) -> void,
     ) -> Placed:
-        start := out.len()
+        start := out.written()
+        let mut number: List[u8] = []
         let mut placed = Placed {}
-        let mut line: usize = 0
-        let mut place: usize = 0
+        let line: usize = 0
+        let place: usize = 0
         let from: usize = 0
         for k in 0..self.relocs.len() + 1:
             upto := if k < self.relocs.len(): usize(self.relocs[k].at) else: self.bytes.len()
             # What comes before this relocation, moved past the ones written.
-            base := u32(out.len() - start) - u32(from)
+            base := u32(out.written() - start) - u32(from)
             line = move_rows(&self.lines, line, k, base, &mut placed.lines)
             place = move_rows(&self.places, place, k, base, &mut placed.places)
-            for at in from..upto:
-                out.push(self.bytes[at])
+            out.bytes(&self.bytes, from, upto)
             from = upto
             if k < self.relocs.len():
-                write(&self.relocs[k], out)
-        out.push(0x0B)
+                number.clear()
+                write(&self.relocs[k], &mut number)
+                out.bytes(&number, 0, number.len())
+        out.u8(0x0B)
         placed
 
 impl Coded for Object:
@@ -213,13 +303,21 @@ tests:
     use std.testing.assert_equal
     use pkg.emit.code.{I32, I64}
     use pkg.emit.unit.Site
+    use pkg.types.bytes_out.bytes_out
     use pkg.wasm_opt.case
+    use pkg.wasm_opt.ins.{call, i32c}
 
     fn number(r: &Reloc, out: &mut List[u8]) -> void:
         # As long as its number says, to move what follows.
         for _ in 0..arg(&r.ins):
             out.push(0xEE)
         out.push(u8(r.plus))
+
+    fn linked(o: &Object) -> List[u8]:
+        let mut out = bytes_out(0)
+        out.u8(9)
+        _ := o.link(&mut out, number)
+        out.done()
 
     it("writes locals as runs, and relocations where they stood"):
         let mut f = case.case(
@@ -230,10 +328,8 @@ tests:
         f.locals = [I32, I32, I64]
         o := encode(&f, false)
         assert_equal(o.relocs.len(), 3)
-        let mut out: List[u8] = [9]
-        _ := o.link(&mut out, number)
         assert_equal(
-            out,
+            linked(&o),
             [9, 2, 2, 0x7F, 1, 0x7E, 0x20, 0, 0xEE, 0xEE, 0, 0x20, 0, 0xEE, 5, 0x1A, 0, 0x0B],
         )
 
@@ -242,10 +338,39 @@ tests:
         site := fn(at: u32) -> Site: Site { at: .Some(at), tail: false }
         f.body = [.Call(3, site(7)), .Call(1, site(7)), .Call(1, site(8)), .Call(1, site(7))]
         o := encode(&f, true)
-        let mut out: List[u8] = []
+        let mut out = bytes_out(0)
         placed := o.link(&mut out, number)
         assert_equal(placed.lines, [(1, 7), (7, 8), (9, 7)])
         assert_equal(placed.places, [(1, 0), (5, 1), (7, 2), (9, 3)])
+
+    # The code of `f` with `to` for each call of `from`, and with more locals:
+    # of its bytes packed before that, and of its instructions.
+    fn twice(f: &Func, from: u32, to: Ins, locals: &List[u8]) -> List[Object]:
+        let mut whole = f.clone()
+        let mut packed = f.clone()
+        pack(&mut packed)
+        for f in [&mut whole, &mut packed]:
+            f.locals.extend(locals.clone())
+            for k in 0..f.body.len():
+                if f.body[k] == call(from):
+                    f.body[k] = to
+        code := replace(&mut packed.packed, .None).unwrap()
+        [encode(&whole, false), patched(&packed, code)]
+
+    it("packed code is that of its instructions, with what a link changes in them"):
+        text := "get 0; call 2; get 0; slot 1; i32 5; I32Add; Drop; global.get 0; call 4"
+        f := case.case(1, 1, text)
+        let none: List[u8] = []
+        for (from, to, locals) in [
+            (9u32, call(9), none.clone()),
+            (2, Ins.GlobalGet(1), none.clone()),
+            (2, i32c(7), none.clone()),
+            (4, Ins.Op(op.plain(op.DROP)), none.clone()),
+            # A wide call's frame takes a local.
+            (4, i32c(7), [I64, I32]),
+        ]:
+            made := [for o in twice(&f, from, to, &locals) => linked(&o)]
+            assert_equal(&made[0], &made[1])
 
     fn weights(body: string) -> List[u8]:
         encode(&case.case(1, 0, body), false).weights

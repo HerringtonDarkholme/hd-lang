@@ -31,6 +31,8 @@ pub struct Asking:
     ## The types whose existing objects the program writes; `.None` when any
     ## may be. It is read when the first type's cycles are.
     pub written: Set[u32]? = .None
+    ## Whether the build checks the code that it writes.
+    pub verify: bool = false
     cycles: Cycles? = .None
 
 ## What answers for the build that `settings` describes
@@ -45,7 +47,7 @@ pub fn asking(asker: *mut dyn Asker, settings: List[u8]) -> Asking?:
     build := new_build(asker, &given, false)
     # The emitter makes no body.
     program := asked(&build, given.pipeline, box(NoFolds {}), .None)?
-    .Some(Asking { build, env: box(program) })
+    .Some(Asking { build, env: box(program), verify: given.verify })
 
 impl Answers for Asking:
     fn row(&mut self, t: u32) -> Row:

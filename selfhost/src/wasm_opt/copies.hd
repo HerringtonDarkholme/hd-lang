@@ -93,6 +93,12 @@ fn noted(f: &mut Func, t: &Tiny, at: usize, wrapper: bool) -> List[u32?]:
     origin := match &f.origins:
         .Some(all) => all[at]
         .None => return []
+    if f.packed.is_some():
+        # These are places in its code.
+        return List::filled(
+            t.enter.len() + t.code.len() + (if t.block.is_some(): 2 else: 0),
+            origin,
+        )
     source := match origin:
         .Some(at) => f.source_origin(at)
         .None => .None
@@ -257,7 +263,7 @@ impl Frames:
             f.frame_paths.push(path.clone())
         k
 
-fn is_tail(i: &Ins) -> bool:
+pub fn is_tail(i: &Ins) -> bool:
     match i:
         .Call(_, site) => site.tail
         .CallIndirect(_, site) => site.tail

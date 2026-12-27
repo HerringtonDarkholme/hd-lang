@@ -36,13 +36,14 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
     for id in order:
         mine[*id] = true
     let mut keys: List[Hash128?] = List::filled(n, .None)
-    let mut like: Map[Class, u32] = {}
+    let mut like: Map[u64, u32] = {}
+    let mut classes: List[u64] = List::filled(n, 0)
     for id in order:
         match &funcs[*id]:
             .Some(f) =>
                 class := class_of(f, &objects[*id])
-                before := like.get(&class).copied().unwrap_or(0)
-                like[class] = before + 1
+                classes[*id] = class
+                *like.get_or_insert(class, 0) += 1
             .None => pass
     let mut open: List[bool] = List::filled(n, false)
     let looked: usize = 0
@@ -73,7 +74,7 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
                 continue
             open[id] = false
             match &funcs[id]:
-                .Some(f) if like.get(&class_of(f, &objects[id])).copied() == .Some(1) =>
+                .Some(_) if like[&classes[id]] == 1 =>
                     keys[id] = .Some(Hash128 { lo: u64(id), hi: 0 })
                 .Some(f) =>
                     hashed += 1
@@ -94,12 +95,20 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
                 out.to.push(*id)
     out
 
-# What two functions that are the same share, in constant time but for a
-# signature: the parameters and results, and the sizes of the code.
-type Class = (List[u8], List[u8], usize, usize)
-
-fn class_of(f: &Func, o: &Object) -> Class:
-    (f.params.clone(), f.results.clone(), o.bytes.len(), o.relocs.len())
+# A number that two functions that are the same share, in constant time but for
+# a signature: the hash (FNV-1a) of the parameters and the results, and of the
+# sizes of the code.
+fn class_of(f: &Func, o: &Object) -> u64:
+    let h: u64 = 0xCBF2_9CE4_8422_2325
+    let mut mix = fn(x: u64) -> void: h = (h ^ x).wrapping_mul(0x100_0000_01B3)
+    for v in &f.params:
+        mix(u64(*v))
+    mix(u64(0xFF))
+    for v in &f.results:
+        mix(u64(*v))
+    mix(u64(o.bytes.len()))
+    mix(u64(o.relocs.len()))
+    h
 
 fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
     let mut out = new_out()
@@ -107,7 +116,7 @@ fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
     f.params.put(&mut out)
     f.results.put(&mut out)
     f.raw.put(&mut out)
-    o.bytes.put(&mut out)
+    out.w.blob(&o.bytes)
     let anchored = false
     for r in &o.relocs:
         r.at.put(&mut out)

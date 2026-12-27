@@ -20,6 +20,7 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.link.data.{Data, Read}
 use pkg.wasm_opt.ins.{
     ABSOLUTE,
+    STATIC,
     arg,
     call,
     code,
@@ -77,6 +78,18 @@ fn length_at(f: &Func, at: usize) -> u64?:
 fn is_bulk(i: &Ins) -> bool:
     c := code(i)
     c == op.MEMORY_COPY || c == op.MEMORY_FILL
+
+## Whether what [`run`] does to `f` is the same in every program: it asks for no
+## helper, and copies no static data that a link may write as constants.
+pub fn alone(f: &Func) -> bool:
+    for k in 0..f.body.len():
+        if !is_bulk(&f.body[k]):
+            continue
+        let .Some(n) = length_at(f, k) else:
+            return false
+        if n <= SMALL && k >= 2 && code(&f.body[k - 2]) == STATIC:
+            return false
+    true
 
 ## Lowers the copies and fills of `f`, whose static data is in `data`; gives
 ## whether there was one to lower.
