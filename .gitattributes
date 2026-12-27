@@ -8,6 +8,9 @@
 # their ref names and data lengths.
 *.fi -text
 
+# Encoded package host contracts are bytes.
+*.contract -text -diff
+
 # A missing import's fix-it in a CRLF file: stored with CRLF bytes and
 # never converted, so every checkout on every platform has them.
 spec/conformance/cli/check-fix-std-import-crlf/src/*.hd -text

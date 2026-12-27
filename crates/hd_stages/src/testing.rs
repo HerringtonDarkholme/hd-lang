@@ -21,6 +21,9 @@ use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Front, Program, StageRunner, Texts};
 
+// `host_binding!`, which `selfhost/src/bin/bindings_files.hd` wrote.
+include!(concat!(env!("OUT_DIR"), "/bindings.files"));
+
 /// The runner of the driver's embedded stages, and each one's key.
 pub struct Embedded {
     pub runner: Arc<dyn StageRunner>,

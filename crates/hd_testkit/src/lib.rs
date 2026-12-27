@@ -30,6 +30,7 @@ pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;
+pub use hd_stages::host_binding;
 pub use hd_stages::testing::install_lexer;
 pub use jobs::{
     BenchmarkCase, Shape, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
@@ -80,6 +81,27 @@ pub fn manifest(text: &str) -> hd_project::Manifest {
 /// The contract is malformed, or Rust cannot name what it holds.
 pub fn native_companion(contract: &[u8]) -> Result<String, String> {
     hd_stages::testing::host_abi().native_rust(contract)
+}
+
+/// Holds the encoded package host `contract` to `contracts/NAME.contract`,
+/// whose companion [`host_binding`] gives, and generates that twice alike.
+/// `HD_BLESS=1` rewrites it, and the stages then need a build.
+///
+/// # Panics
+/// They differ.
+pub fn same_contract(name: &str, contract: &[u8]) {
+    assert_eq!(native_companion(contract), native_companion(contract));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("contracts")
+        .join(format!("{name}.contract"));
+    if std::env::var_os("HD_BLESS").is_some() {
+        std::fs::write(&path, contract).expect("bless");
+    }
+    assert!(
+        std::fs::read(&path).is_ok_and(|kept| kept == contract),
+        "{} is stale; rerun with HD_BLESS=1",
+        path.display()
+    );
 }
 
 /// A store, by default a [`MemoryStore`], that counts its lookups and the
