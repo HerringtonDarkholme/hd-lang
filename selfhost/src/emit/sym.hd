@@ -1529,6 +1529,9 @@ pub enum Sym:
     Part(Hash128, Part)
     Helper(Helper)
     Import(Import)
+    ## A loop that a link moved out of the function of a number, and its place
+    ## among that one's (`pkg.link.loops`). No unit has one.
+    Loop(u32, u32)
 
 ## Stores the symbol of helper `h`.
 fn put_helper(h: &Helper, o: &mut Out) -> void:
@@ -1558,6 +1561,10 @@ impl Coded for Sym:
             .Import(x) =>
                 o.w.u8(5)
                 x.put(o)
+            .Loop(x, y) =>
+                o.w.u8(6)
+                x.put(o)
+                y.put(o)
 
     fn get(i: &mut In) -> Sym?:
         match i.r.u8():
@@ -1567,6 +1574,7 @@ impl Coded for Sym:
             3 => .Some(.Part(read(i)?, read(i)?))
             4 => .Some(.Helper(read(i)?))
             5 => .Some(.Import(read(i)?))
+            6 => .Some(.Loop(read(i)?, read(i)?))
             _ => .None
 
 ## Why the code counts or releases there (`hd_tir::own::Reason`).

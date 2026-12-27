@@ -29,7 +29,7 @@
     call $add
     i64.add
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 6
     call $"scope[u64, main#closure1]"
@@ -51,28 +51,26 @@
     i32.add
     local.set $at
     block
+      i32.const 0
+      local.set $t2
       loop
         local.get $at
+        local.get $remaining
+        local.get $t2
         i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
+        i32.shl
+        i32.const 1
+        i32.or
+        local.tee $t2
+        call $main'2
+        local.set $t3
+        local.set $remaining
+        local.set $at
+        local.get $t3
+        i32.eqz
+        br_if 0
       end
+      br 0
     end
     local.get $t1
     local.get $t0
@@ -206,5 +204,43 @@
     i32.const 736 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     return_call $"impl[T < Send] Handle[T].join[u64]"
+  )
+  (func $main'2 (param $at i32) (param $remaining i64) (param $t0 i32) (result i32 i64 i32)
+    block
+      loop
+        block
+    ;; 38 |     println("$total")
+          local.get $at
+          i32.const 1
+          i32.sub
+          local.tee $at
+          local.get $remaining
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $remaining
+          i64.const 10
+          i64.div_u
+          local.tee $remaining
+          i64.eqz
+          br_if 2
+          br 0
+        end
+    ;; (no span)
+        local.get $t0
+        i32.const 1
+        i32.sub
+        local.tee $t0
+        br_if 0
+      end
+    end
+    local.get $at
+    local.get $remaining
+    local.get $t0
   )
 )

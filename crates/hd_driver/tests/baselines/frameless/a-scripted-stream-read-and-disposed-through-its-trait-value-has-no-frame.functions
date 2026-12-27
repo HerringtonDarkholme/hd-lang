@@ -691,6 +691,13 @@ std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.NetError]
+std/collections.list/impl List[u8].grow_bytes#0
+app/main/main#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, List[string]]
+std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
+std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
+std/net/impl ScriptedNet.queue_connection#0
 rt:dyn_trap#0
 rt:drive#0
 rt:dyn_trap#1

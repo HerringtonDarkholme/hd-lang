@@ -30,6 +30,7 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
+app/main/main#0
 rt:hd:Console/write_sync
 rt:release_ref
 rt:panic_str

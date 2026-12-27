@@ -1,0 +1,711 @@
+## Loops that run in a function of their own, which returns now and then and is
+## called again, so that an engine can go on with them in better code.
+##
+## V8 compiles a function twice: at once, and again once it is hot. A call takes
+## the newer code, but nothing moves a call that already runs (its Wasm has no
+## on-stack replacement), so a loop in a function that the program calls once
+## runs to its end in the slow code. `main` is such a function, and inlining
+## brings most of a small program into it.
+##
+## So a loop
+##
+##     loop
+##       body                  ;; reads `a`, writes `b`, may leave to a label
+##     end
+##
+## becomes a call, again and again, of a function that holds it:
+##
+##     loop                    loop            ;; of the new function
+##       a, b, fuel              block
+##       call                      body        ;; its back edges end the block
+##       code; b                 end
+##       br_if 0 (code == 0)     fuel -= 1; br_if 0 (fuel != 0)
+##     end                     end
+##     .. where `code` says    b, code
+##
+## The first call runs one iteration and each later one twice as many and one
+## more, so `n` iterations take `log2 n` calls, and when better code is ready the
+## loop goes on in it within the time that it has run so far. That is the bound
+## of an array that grows by doubling, and it needs no measure of an iteration.
+##
+## The new function takes the locals that the loop reads from before it, and
+## gives back those that it writes and that something else reads. A way out gives
+## the values that its label takes.
+##
+## Cost: linear in the function, whatever its loops.
+use std.collections.Set
+use std.mem.replace
+use std.ops.FnMut
+
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, Op}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, Site}
+use pkg.tir.body.INLINED
+use pkg.wasm_opt.copies.NOWHERE
+use pkg.wasm_opt.ins.{
+    NONE,
+    arg,
+    call_anchor,
+    class_of,
+    code,
+    counts,
+    edit,
+    get,
+    i32c,
+    ins,
+    ins1,
+    intern_labels,
+    is_call,
+    leaves,
+    names_local,
+    new_local,
+    opens,
+    set,
+    tee,
+    void_of,
+    word,
+    word2,
+    writes_local,
+    zero,
+}
+use pkg.wasm_opt.live.live
+use pkg.wasm_opt.structure.{FUNC, Structure}
+
+let I32: u8 = 0
+
+## Moves each loop of `f` that no loop is around into a function of its own,
+## which `name` numbers, and gives these functions.
+pub fn run(f: &mut Func, mut name: impl FnMut() -> u32) -> List[(u32, Func)]:
+    # No emitter opens a block of a function type.
+    if f.body.any(fn(i): opens(code(i)) && word(i) == BLOCK_FUNCTION):
+        return []
+    let .Some(l) = live(f, .None) else:
+        return []
+    s := &l.g.s
+    let mut loops: List[usize] = []
+    for row in &s.rows:
+        at := usize(row.at)
+        if row.code == op.LOOP && s.inner(at) == FUNC && s.targeted(at):
+            loops.push(at)
+    if loops.is_empty():
+        return []
+    entered := l.entering(f, &loops)
+    let (reads, _) = counts(f)
+    let mut w = Walk {
+        s,
+        to: List::filled(reads.len(), NONE),
+        reads,
+        fuel: new_local(f, I32),
+        code: new_local(f, I32),
+        names: f.local_names.as_ref()
+            .map(fn(names):
+                let mut out: Map[u32, string] = {}
+                for (l, name) in names:
+                    out[l] = name.clone()
+                out
+            )
+    }
+    let mut made: List[(u32, Func)] = []
+    let mut e = edit(f, 64 * loops.len())
+    let from: usize = 0
+    for (k, at) in loops.iter().enumerate():
+        at := *at
+        end := s.end(at)
+        w.stay(&mut e.body, from, at)
+        id := name()
+        let (g, call) = w.moved(f, &mut e.body, at, end, &entered[k], id)
+        e.upto(at)
+        e.put(&call, at, at + 1)
+        e.skip(end + 1)
+        # A call of no anchor shows what the one before it does, which is now
+        # in the other function.
+        w.owed = true
+        from = end + 1
+        made.push((id, g))
+    n := e.body.len()
+    w.stay(&mut e.body, from, n)
+    e.finish(f)
+    made
+
+# A way out of a loop: the label that it leads to, counted from the loop, or
+# [`NONE`] where the loop ends, and the values that it takes along.
+struct Exit:
+    to: u32
+    values: List[u8]
+    # The place of each value among what the moved loop carries out.
+    slots: List[usize] = []
+
+# What a walk over the loops of one function keeps.
+struct Walk['a]:
+    s: &'a Structure
+    # How often the function reads each local.
+    reads: List[u32]
+    # Each local's number in the loop at hand, or [`NONE`].
+    to: List[u32]
+    # The function's own locals: the fuel, the way out, and the values that a
+    # way out takes along, by class.
+    fuel: u32
+    code: u32
+    carries: List[List[u32]] = [[], [], [], [], []]
+    # The anchor that the last call before here shows, and whether the next one
+    # has to name it again.
+    anchor: u32? = .None
+    owed: bool = false
+    # The names of the function's locals, for a tool that asks.
+    names: Map[u32, string]? = .None
+
+impl['a] Walk['a]:
+    # Goes over the calls of `body` from `from` to `to`, which stay.
+    fn stay(&mut self, body: &mut List[Ins], from: usize, to: usize) -> void:
+        for k in from..to:
+            if is_call(code(&body[k])):
+                self.shown(&mut body[k])
+
+    # Call `i` shows what it did where the calls before it still were.
+    fn shown(&mut self, i: &mut Ins) -> void:
+        anchor := call_anchor(i)
+        if anchor.is_some():
+            self.anchor = anchor
+        else if self.owed && self.anchor.is_some():
+            *i = at_site(i, Site { at: self.anchor, tail: jumps(i) })
+        self.owed = false
+
+    # The loop from `at` to `end` of `f`, whose body is `body`, as function
+    # `id`, and what stands in its place. It reads `entered` from before it.
+    fn moved(
+        &mut self,
+        f: &mut Func,
+        body: &mut List[Ins],
+        at: usize,
+        end: usize,
+        entered: &List[u32],
+        id: u32,
+    ) -> (Func, List[Ins]):
+        before := self.anchor
+        let mut g = Func {
+            memory64: f.memory64,
+            name: f.name.clone(),
+            origin_item: f.origin_item.clone(),
+            origin_root: f.origin_root,
+            origin_args: f.origin_args.clone(),
+            count_origin_base: f.count_origin_base,
+            coalesced: true,
+            cleaned: true,
+        }
+        # Its locals: what it takes, the fuel, and the others that it names.
+        for l in entered:
+            self.to[*l] = u32(g.params.len())
+            g.params.push(class_of(f, usize(*l)))
+        let fuel = u32(g.params.len())
+        g.params.push(I32)
+        let mut named: List[u32] = entered.clone()
+        let mut read: Map[u32, u32] = {}
+        let mut given: List[u32] = []
+        for k in at..end:
+            c := code(&body[k])
+            if !names_local(c):
+                continue
+            l := arg(&body[k])
+            if self.to[l] == NONE:
+                self.to[l] = new_local(&mut g, class_of(f, usize(l)))
+                named.push(l)
+            if writes_local(c):
+                if !read.contains_key(&l):
+                    read[l] = 0
+                    given.push(l)
+        for k in at..end:
+            if code(&body[k]) == op.LOCAL_GET:
+                match read.get_mut(&arg(&body[k])):
+                    .Some(n) => *n += 1
+                    .None => pass
+        # A write that only the loop itself reads goes back in the next call.
+        given.retain(fn(l): self.reads[*l] > read[l] || self.to[*l] < fuel)
+        let mut exits = self.exits(f, body, at, end)
+        # The values that the ways out take along share locals, by class.
+        let mut carried: List[u8] = []
+        let mut by: List[List[usize]] = [[], [], [], [], []]
+        for x in &mut exits:
+            let mut used: List[usize] = [0, 0, 0, 0, 0]
+            for v in &x.values:
+                n := used[*v]
+                used[*v] += 1
+                if n == by[*v].len():
+                    by[*v].push(carried.len())
+                    carried.push(*v)
+                x.slots.push(by[*v][n])
+        inside := [for v in &carried => new_local(&mut g, *v)]
+        # Where there is one way out, the fuel left says that it was taken: the
+        # calls end there with some.
+        way := if exits.len() > 1: new_local(&mut g, I32) else: fuel
+        g.results = [for l in &given => class_of(f, usize(*l))]
+        g.results.extend(carried.clone())
+        g.results.push(I32)
+
+        self.fill(&mut g, f, body, (at, end), &exits, &given, &inside, (fuel, way))
+
+        # In the function: call it until it says where to go.
+        let mut nth: List[usize] = [0, 0, 0, 0, 0]
+        let mut outside: List[u32] = []
+        for v in &carried:
+            if nth[*v] == self.carries[*v].len():
+                self.carries[*v].push(new_local(f, *v))
+            outside.push(self.carries[*v][nth[*v]])
+            nth[*v] += 1
+        let mut call = [i32c(0), set(self.fuel), void_of(op.LOOP)]
+        for l in entered:
+            call.push(get(*l))
+        call.extend(
+            [get(self.fuel), i32c(1), ins(op.I32_SHL), i32c(1), ins(op.I32_OR), tee(self.fuel)],
+        )
+        # A trace leaves this frame out: the new function's stands for it.
+        site := Site { at: before.map(fn(_a): NOWHERE), tail: false }
+        call.push(.Call(id, site))
+        call.push(set(self.code))
+        for l in outside.iter().rev():
+            call.push(set(*l))
+        for l in given.iter().rev():
+            call.push(set(*l))
+        call.extend([get(self.code), ins(op.I32_EQZ), ins1(op.BR_IF, 0), ins(op.END)])
+        self.leave(&mut call, &exits, &outside)
+        match &self.names:
+            .Some(names) =>
+                g.local_names = .Some(
+                    [for l in &named if names.contains_key(l) => (self.to[*l], names[l].clone())],
+                )
+            .None => pass
+        for l in &named:
+            self.to[*l] = NONE
+        (g, call)
+
+    # The ways out of the loop from `at` to `end`, each label once, and last
+    # its end if control gets there.
+    fn exits(&self, f: &Func, body: &List[Ins], at: usize, end: usize) -> List[Exit]:
+        around := self.s.depth(at)
+        let mut out: List[Exit] = []
+        let mut known: Set[u32] = Set::new()
+        # Each label, and the block that it names.
+        let mut left: List[(u32, u32)] = []
+        for k in at + 1..end:
+            c := code(&body[k])
+            open := self.s.depth(k) - around
+            if c == op.BR || c == op.BR_IF:
+                if arg(&body[k]) >= open:
+                    left.push((arg(&body[k]) - open, self.s.of(k)))
+            else if c == op.BR_TABLE:
+                table := &self.s.tables[self.s.of(k)]
+                labels := &f.labels[arg(&body[k])]
+                for (label, to) in labels.iter().zip(&table._0):
+                    if *label >= open:
+                        left.push((*label - open, *to))
+                default := u32(word2(&body[k]))
+                if default >= open:
+                    left.push((default - open, table._1))
+            else if c == op.RETURN || jumps(&body[k]):
+                left.push((around, FUNC))
+            while true:
+                let .Some((label, to)) = left.pop() else:
+                    break
+                if !known.insert(label):
+                    continue
+                values := if to == FUNC: f.results.clone() else: given(&body[to])
+                out.push(Exit { to: label, values })
+        if !leaves(code(&body[end - 1])):
+            out.push(Exit { to: NONE, values: given(&body[at]) })
+        out
+
+    # Gives `g` its body: the loop, which leaves the values that it carries out
+    # in `inside` and the number of its way out, from 1, in `way`, or 0 there
+    # when the fuel is gone; and then what the function gives.
+    fn fill(
+        &mut self,
+        g: &mut Func,
+        f: &Func,
+        body: &List[Ins],
+        range: (usize, usize),
+        exits: &List[Exit],
+        given: &List[u32],
+        inside: &List[u32],
+        locals: (u32, u32),
+    ) -> void:
+        let (at, end) = range
+        let (fuel, way) = locals
+        around := self.s.depth(at)
+        # The labels between the loop's own and the function's: the new loop
+        # and a block a way out, the first one innermost.
+        let mut place: Map[u32, u32] = {}
+        for (k, x) in exits.iter().enumerate():
+            place[x.to] = u32(k) + 1
+        let mut o = Out { source: f.origins.as_ref() }
+        numbered := exits.len() > 1
+        if numbered:
+            o.add([void_of(op.BLOCK)])
+        for x in exits.iter().rev():
+            o.add([block(x)])
+        # The old loop's label is a block now, which its back edges end.
+        o.add([void_of(op.LOOP), void_of(op.BLOCK)])
+        let mut frames = Frames {}
+        # Its first call shows what the last one before it does.
+        let mut owed = self.anchor
+        # Holds what a branch tests while its values are taken off the stack.
+        let test = NONE
+        for k in at + 1..end:
+            let i = body[k]
+            let c = code(&i)
+            if names_local(c):
+                o.one(ins1(c, self.to[arg(&i)]), k)
+                continue
+            open := self.s.depth(k) - around
+            if is_call(c):
+                anchor := call_anchor(&i)
+                if anchor.is_some():
+                    self.anchor = anchor
+                shows := if anchor.is_some(): anchor else: replace(&mut owed, .None)
+                owed = .None
+                jumped := jumps(&i)
+                at := shows.map(fn(a): frames.of(g, f, a))
+                o.one(at_site(&i, Site { at, tail: false }), k)
+                if !jumped:
+                    continue
+                i = ins(op.RETURN)
+                c = op.RETURN
+            if c != op.BR && c != op.BR_IF && c != op.BR_TABLE && c != op.RETURN:
+                o.one(i, k)
+                continue
+            # Every label of a branch takes the same values, so one of them
+            # says what these are.
+            label := if c == op.RETURN:
+                around + open
+            else if c == op.BR_TABLE:
+                u32(word2(&i))
+            else:
+                arg(&i)
+            if label >= open:
+                x := &exits[place[&(label - open)] - 1]
+                if x.values.len() > 1:
+                    # A block of the module gives one value at most.
+                    taken := [for n in &x.slots => inside[*n]]
+                    chooses := c == op.BR_IF || c == op.BR_TABLE
+                    if chooses:
+                        if test == NONE:
+                            test = new_local(g, I32)
+                        o.one(set(test), k)
+                    for l in taken.iter().rev():
+                        o.one(set(*l), k)
+                    if chooses:
+                        for l in &taken:
+                            o.one(get(*l), k)
+                        o.one(get(test), k)
+            to := fn(d: u32) -> u32:
+                if d < open: d else: open + place[&(d - open)]
+            if c == op.RETURN:
+                o.one(ins1(op.BR, to(label)), k)
+            else if c == op.BR_TABLE:
+                list := [for d in &f.labels[arg(&i)] => to(*d)]
+                table := intern_labels(g, list)
+                o.one(.Op(Op { code: c, a: u64(table), b: u64(to(label)), simd: 0 }), k)
+            else:
+                o.one(ins1(c, to(label)), k)
+        if exits.last().is_some_and(fn(x): x.to == NONE):
+            o.add([ins1(op.BR, 1 + place[&NONE])])
+        o.add([ins(op.END), get(fuel), i32c(1), ins(op.I32_SUB), tee(fuel), ins1(op.BR_IF, 0)])
+        o.add([ins(op.END)])
+        for (k, x) in exits.iter().enumerate():
+            if numbered:
+                # Out of the blocks of the later ways, and of the one around all.
+                o.add([ins1(op.BR, u32(exits.len() - k))])
+            else if x.values.len() == 1:
+                o.add([zero(x.values[0usize])])
+            o.add([ins(op.END)])
+            if x.values.len() == 1:
+                o.add([set(inside[x.slots[0usize]])])
+            if numbered:
+                o.add([i32c(u32(k) + 1), set(way)])
+        if numbered:
+            o.add([ins(op.END)])
+        o.add([for l in given => get(self.to[*l])])
+        o.add([for l in inside => get(*l)])
+        o.add([get(way)])
+        g.body = o.body
+        if f.origins.is_some():
+            g.origins = .Some(noted(g, f, o.origins))
+
+    # Goes on after the calls to where `code` says, with the values in
+    # `outside`.
+    fn leave(&self, out: &mut List[Ins], exits: &List[Exit], outside: &List[u32]) -> void:
+        for (k, x) in exits.iter().enumerate():
+            last := k + 1 == exits.len()
+            if !last:
+                out.extend([get(self.code), i32c(u32(k) + 1), ins(op.I32_EQ)])
+                if x.values.is_empty():
+                    out.push(ins1(op.BR_IF, x.to))
+                    continue
+                out.push(void_of(op.IF))
+            for n in &x.slots:
+                out.push(get(outside[*n]))
+            if x.to != NONE:
+                out.push(ins1(op.BR, x.to + (if last: 0 else: 1)))
+            if !last:
+                out.push(ins(op.END))
+        if exits.is_empty():
+            out.push(ins(op.UNREACHABLE))
+
+# The classes of the values that the block, loop or `if` that `i` opens gives.
+fn given(i: &Ins) -> List[u8]:
+    if word(i) == BLOCK_RESULT: [u8(word2(i))] else: []
+
+# The block that a way out with the values of `x` branches out of.
+fn block(x: &Exit) -> Ins:
+    if x.values.len() == 1:
+        .Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: u64(x.values[0usize]), simd: 0 })
+    else:
+        void_of(op.BLOCK)
+
+# Whether call `i` is a jump, which returns what it gives.
+fn jumps(i: &Ins) -> bool:
+    match i:
+        .Call(_, site) => site.tail
+        .CallIndirect(_, site) => site.tail
+        _ => false
+
+# Call `i` of the function that it calls, with site `site`.
+fn at_site(i: &Ins, site: Site) -> Ins:
+    match i:
+        .Call(to, _) => .Call(to, site)
+        .CallCount(count, _) => .CallCount(count, site)
+        .CallIndirect(sig, _) => .CallIndirect(sig, site)
+        _ => *i
+
+# A body on its way, with its origins when a tool asks.
+struct Out['a]:
+    source: (&'a List[u32?])?
+    body: List[Ins] = []
+    origins: List[u32?] = []
+
+impl['a] Out['a]:
+    fn one(&mut self, i: Ins, at: usize) -> void:
+        self.body.push(i)
+        match self.source:
+            .Some(source) => self.origins.push(source[at])
+            .None => pass
+
+    # Appends what the source has nothing of.
+    fn add(&mut self, code: List[Ins]) -> void:
+        for i in code:
+            self.body.push(i)
+            if self.source.is_some():
+                self.origins.push(.None)
+
+# The inlined frames of one function that another took over.
+struct Frames:
+    numbers: Map[u32, u32] = {}
+    paths: Map[u32, u32] = {}
+
+impl Frames:
+    # The anchor in `g` of anchor `a` of `f`. A frame moves once, with those
+    # around it.
+    fn of(&mut self, g: &mut Func, f: &Func, a: u32) -> u32:
+        let mut chain: List[u32] = []
+        let at = a
+        while at & INLINED != 0 && !self.numbers.contains_key(&at):
+            chain.push(at)
+            at = f.inlined[at & ~INLINED]._2
+        let done = if at & INLINED != 0: self.numbers[&at] else: at
+        while true:
+            let .Some(k) = chain.pop() else:
+                break
+            let (path, inst, _) = f.inlined[k & ~INLINED]
+            if !self.paths.contains_key(&path):
+                self.paths[path] = u32(g.frame_paths.len())
+                g.frame_paths.push(f.frame_paths[path].clone())
+            g.inlined.push((self.paths[&path], inst, done))
+            done = INLINED | u32(g.inlined.len()) - 1
+            self.numbers[k] = done
+        done
+
+# `origins`, the ones of `g`, with the notes of counts among them moved from `f`
+# to `g`, and the static data that `g` names.
+fn noted(g: &mut Func, f: &Func, origins: List[u32?]) -> List[u32?]:
+    let mut data: List[DataAddr] = []
+    for i in &g.body:
+        match i:
+            .Static(at) => data.push(at)
+            .Static64(at) => data.extend([at._0, at._1])
+            _ => pass
+    g.statics = .Some(data)
+    let mut moved: Map[u32, u32] = {}
+    let mut out: List[u32?] = []
+    for origin in origins:
+        match (origin, f.count_origin_base):
+            (.Some(at), .Some(base)) if at >= base && usize(at - base) < f.count_origins.len() =>
+                if !moved.contains_key(&at):
+                    moved[at] = base + u32(g.count_origins.len())
+                    g.count_origins.push(f.count_origins[at - base].clone())
+                out.push(.Some(moved[&at]))
+            _ => out.push(origin)
+    out
+
+tests:
+    use pkg.emit.unit.CountOrigin
+    use pkg.wasm_opt.case.{case, classes, text}
+    use pkg.wasm_opt.facts.Env
+    use pkg.wasm_opt.verify.Check
+
+    # The body that `f` keeps, and the functions that its loops became, from
+    # symbol 7 on; each of them is valid.
+    fn moved(f: &mut Func) -> List[Func]:
+        let next: u32 = 6
+        made := run(f, fn():
+            next += 1
+            next
+        )
+        let mut env = Env { arity: [for _ in 0..7 => .Some((0, 0))] }
+        for (id, g) in &made:
+            assert_equal(id, u32(env.arity.len()))
+            env.arity.push(.Some((u32(g.params.len()), u32(g.results.len()))))
+        let mut check = Check { on: true }
+        check.after(&"the function", f, &env)
+        for (_, g) in &made:
+            check.after(&"its loop", g, &env)
+        assert_equal(check.failed, .None)
+        [for (_, g) in made => g]
+
+    it("a loop runs in a function that its own calls until it is done"):
+        # Local 1 sums the numbers up to local 0; local 2 is the loop's own.
+        let mut f = case(
+            1,
+            2,
+            "Block; Loop; get 0; I32Eqz; BrIf 1; get 0; tee 2; get 1; I32Add; set 1; get 2; i32 1; I32Sub; set 0; Br 0; End; End; get 1",
+        )
+        f.results = [I32]
+        made := moved(&mut f)
+        assert_equal(made.len(), 1)
+        assert_equal(
+            text(&f),
+            "Block; i32 0; set 3; Loop; get 0; get 1; get 3; i32 1; I32Shl; i32 1; I32Or; tee 3; call 7; set 4; set 0; set 1; get 4; I32Eqz; BrIf 0; End; Br 0; End; get 1",
+        )
+        assert_equal(
+            text(&made[0]),
+            "Block; Loop; Block; get 0; I32Eqz; BrIf 2; get 0; tee 3; get 1; I32Add; set 1; get 3; i32 1; I32Sub; set 0; Br 0; End; get 2; i32 1; I32Sub; tee 2; BrIf 0; End; End; get 1; get 0; get 2",
+        )
+        assert_equal((made[0].params.len(), made[0].results.len()), (3, 3))
+
+    it("each way out has a number, and gives its label's values"):
+        # The loop returns, leaves two blocks, and ends.
+        let mut f = case(
+            1,
+            0,
+            "Block; Block; Loop; get 0; BrIf 1; get 0; BrIf 2; get 0; BrIf 0; get 0; If; i32 5; get 0; Return; End; End; End; End; i32 1; get 0",
+        )
+        f.results = [I32, I32]
+        made := moved(&mut f)
+        assert_equal(
+            text(&f),
+            "Block; Block; i32 0; set 1; Loop; get 0; get 1; i32 1; I32Shl; i32 1; I32Or; tee 1; call 7; set 2; set 4; set 3; get 2; I32Eqz; BrIf 0; End; get 2; i32 1; I32Eq; BrIf 0; get 2; i32 2; I32Eq; BrIf 1; get 2; i32 3; I32Eq; If; get 3; get 4; Br 3; End; End; End; i32 1; get 0",
+        )
+        assert(text(&made[0]).ends_with("i32 4; set 4; End; get 2; get 3; get 4"), text(&made[0]))
+
+    it("a branch takes its values along, whether it is one of a table or may not go"):
+        # The results of the function, an `i64` and an `i32`.
+        for (last, left) in [
+            ("get 1; BrIf 1; Drop; Drop", "get 3; i32 1; I32Eq; If; get 4; get 5; Br 1; End"),
+            ("get 1; table 1 1 1", "get 4; get 5; Br 0"),
+            ("Br 1", "get 4; get 5; Br 0"),
+        ]:
+            let mut f = case(0, 0, "Loop; get 1; BrIf 0; get 0; get 1; $last; End; Unreachable")
+            f.params = classes("Ii")
+            f.results = classes("Ii")
+            made := moved(&mut f)
+            assert(
+                text(&f).ends_with("set 5; set 4; get 3; I32Eqz; BrIf 0; End; $left; Unreachable"),
+                text(&f),
+            )
+            assert_equal(made[0].results.clone(), classes("Iii"))
+        let mut f = case(
+            1,
+            0,
+            "Block result 0; Loop; get 0; BrIf 0; get 0; get 0; table 1 1; End; Unreachable; End; Drop",
+        )
+        # The labels are those of the new blocks.
+        assert_equal(moved(&mut f)[0].labels.clone(), [[2]])
+
+    it("only a loop that repeats and that no loop is around moves"):
+        let mut f = case(
+            1,
+            0,
+            "Loop; get 0; Drop; End; Loop; Loop; get 0; BrIf 0; get 0; BrIf 1; End; End",
+        )
+        made := moved(&mut f)
+        assert_equal(made.len(), 1)
+        assert_equal(made[0].body.iter().filter(fn(i): code(*i) == op.LOOP).count(), 2)
+        let mut endless = case(0, 1, "Loop; call 0; Br 0; End")
+        assert_equal(moved(&mut endless)[0].results.len(), 1)
+        assert(text(&endless).ends_with("End; Unreachable"))
+
+    it("a call that is a jump returns its results"):
+        let mut f = case(1, 0, "Loop; get 0; BrIf 0; jump 0; End; Unreachable")
+        made := moved(&mut f)
+        assert(text(&made[0]).contains("call 0; Br 2"), text(&made[0]))
+
+    it("a panic in a loop shows the frames that it did, once"):
+        site := fn(at: u32?) -> Ins: .Call(0, Site { at, tail: false })
+        let mut f = case(0, 1, "Loop; get 0; BrIf 0; End")
+        f.name = "a"
+        f.inlined = [(0, 8, 4), (1, 9, INLINED), (0, 7, 4)]
+        f.frame_paths = ["b", "c"]
+        f.body.insert(0, site(.Some(3)))
+        # One shows what the call before it does, and one is in two copies.
+        f.body.insert(2, site(.None))
+        f.body.insert(3, site(.Some(INLINED | 1)))
+        f.body.push(site(.None))
+        g := &moved(&mut f)[0]
+        anchors := fn(f: &Func) -> List[u32?]:
+            [for i in &f.body if is_call(code(i)) => call_anchor(i)]
+        assert_equal(anchors(&f), [.Some(3), .Some(NOWHERE), .Some(INLINED | 1)])
+        assert_equal(anchors(g), [.Some(3), .Some(INLINED | 1)])
+        assert_equal(g.name, "a")
+        assert_equal(g.inlined.clone(), [(0, 8, 4), (1, 9, INLINED)])
+        assert_equal(g.frame_paths.clone(), ["b", "c"])
+        # The call has no row of its own where nothing before it has one.
+        let mut quiet = case(0, 1, "Loop; get 0; BrIf 0; End")
+        _ := moved(&mut quiet)
+        assert_equal(anchors(&quiet), [.None])
+
+    it("a tool finds each instruction's source where it went"):
+        let mut f = case(0, 1, "get 0; Drop; Loop; call 0; get 0; BrIf 0; End")
+        f.origins = .Some([.Some(1), .Some(2), .Some(3), .Some(11), .Some(5), .None, .Some(6)])
+        f.local_names = .Some([(0, "n")])
+        f.count_origin_base = .Some(10)
+        note := fn(site: u32) -> CountOrigin:
+            CountOrigin {
+                origin: .None,
+                site,
+                action: .Retain,
+                subject: "",
+                reason: .ByDesign,
+                inlined: false,
+            }
+        f.count_origins = [note(0), note(1)]
+        g := &moved(&mut f)[0]
+        assert_equal(f.origins.as_ref().unwrap().len(), f.body.len())
+        given := g.origins.clone().unwrap()
+        assert_equal(given.len(), g.body.len())
+        assert_equal(given.iter().filter_map(fn(o): *o).collect::[List[u32]](), [10, 5])
+        assert_equal(g.count_origins.len(), 1)
+        assert_equal(g.count_origins[0].site, 1)
+        assert_equal(g.local_names.clone(), .Some([(0, "n")]))
+
+    it("what it writes grows with the function, not with its loops times its locals"):
+        # `n` loops, each with a local and a frame of its own.
+        size := fn(n: usize) -> usize:
+            one := [for k in 0..n => "Loop; get $k; BrIf 0; End"].join("; ")
+            let mut f = case(0, n, one)
+            f.inlined = [for k in 0..n => (u32(k), 0, 0)]
+            f.frame_paths = [for k in 0..n => "p$k"]
+            made := moved(&mut f)
+            assert_equal(made.len(), n)
+            let total = f.body.len()
+            for g in &made:
+                total += g.body.len() + g.locals.len() + g.params.len() + g.inlined.len()
+            total
+        assert(size(400) <= 4 * size(100) + 100, "${size(400)} ${size(100)}")

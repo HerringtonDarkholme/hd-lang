@@ -28,4 +28,5 @@ pub fn main() -> void $ Console:
             total += length(root)
     println(total)
     println(root.len())
+> app/main/main
 >   release *string (last use)

@@ -90,6 +90,7 @@ fn arity(em: &mut Em, unit: &Unit, name: &Sym) -> Result[(u32, u32)?, string]:
                 helper(&h).map(fn(n): (u32(n._0), u32(n._1)))
             .Shim(_, _, width, _) => .Some((width, 0))
             .CellDrop(_) => .Some((1, 0))
+            .Loop(_, _) => .None
             .Inst(key) if key == em.key =>
                 .Some((u32(unit.main.params.len()), u32(unit.main.results.len())))
             .Inst(key) =>

@@ -662,6 +662,8 @@ std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.Split]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [u64, *std.fs.StoredFile]
+app/main/main#0
 rt:dyn_trap#0
 rt:drive#0
 rt:dyn_trap#1

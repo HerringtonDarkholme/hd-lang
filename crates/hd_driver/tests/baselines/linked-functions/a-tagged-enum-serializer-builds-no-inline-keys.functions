@@ -181,6 +181,22 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
+std/collections.list/impl List[u8].grow_bytes#0
+std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
+std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
+std/text/replace_text#0
+std/text/replace_text#0
+std/text/searcher#0
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [(string, *std.meta.Inspectable)]
+std/encoding.serde/lowercase_name#0
+std/encoding.serde/uppercase_name#0
+std/encoding.serde/separated_variant_name#0
+std/text/maximal_suffix#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [(string, *std.meta.Inspectable)]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
+std/encoding.serde/joined_name#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 rt:dyn_slot
 rt:type_id
 rt:hd:Console/write_sync

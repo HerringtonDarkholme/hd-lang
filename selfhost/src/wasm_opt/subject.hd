@@ -293,6 +293,7 @@ impl Link:
         match name:
             .Inst(_) => .None
             .Part(_, _) => .None
+            .Loop(_, _) => .None
             .Shim(_, _, width, _) => .Some(self.fresh(usize(width), 0))
             .CellDrop(_) => .Some(self.fresh(1, 0))
             .Import(i) =>

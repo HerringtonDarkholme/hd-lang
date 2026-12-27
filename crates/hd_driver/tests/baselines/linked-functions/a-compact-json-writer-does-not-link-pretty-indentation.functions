@@ -1001,6 +1001,11 @@ std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
+std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
+std/encoding.json/parse#0
+std/encoding.json/parse#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync

@@ -24,6 +24,7 @@ use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.ends.{Calls, Ended, Ends}
+use pkg.wasm_opt.entered.entered
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.inits
 use pkg.wasm_opt.inits.Inits
@@ -62,6 +63,9 @@ pub struct Settings:
     ## Whether the caller reads no more of most functions, once they are final,
     ## than what they name, and takes their code from [`ends`].
     pub stays: bool = false
+    ## Whether the caller moves the loops of the functions that are entered only
+    ## a few times out of them (`pkg.wasm_opt.reenter`).
+    pub reenters: bool = false
     ## Whether the passes run where an earlier link's results hold too, and
     ## must give the same.
     pub compares: bool = false
@@ -80,6 +84,9 @@ pub struct Module:
     ## that name something are here (`Func.thin`).
     pub away: List[bool] = []
     pub parts: Parts? = .None
+    ## Which functions are entered only a few times and have a loop, by symbol,
+    ## where the settings ask (`pkg.wasm_opt.entered`).
+    pub entered: List[bool] = []
     ## The code of the functions of `funcs` that hold only what [`fold`] and the
     ## steps before it read (`Func.thin`). [`passes`] reads the rest.
     pub bodies: Bodies = bodies([])
@@ -90,6 +97,9 @@ pub struct Module:
     pub signatures: List[(List[u8], List[u8])] = []
     ## The functions that code outside the module calls.
     pub roots: List[u32] = []
+    ## Those among them that no host names, so how often they are called is not
+    ## known.
+    pub kept: List[u32] = []
     pub vtables: List[VTable] = []
     ## The function objects among them, by number: such a one is reached only
     ## through a function that names it.
@@ -188,8 +198,15 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
     m.fixed = fixed(m, settings, &mut facts)
     m.quiet = counts.quiet(&parts.static_counts(&m.fixed))
     # Without the calls of what does nothing, more may go.
-    reached := reached(m, settings, &parts.counts(&m.quiet))
-    given := parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check)
+    edges := parts.counts(&m.quiet)
+    reached := reached(m, settings, &edges)
+    m.entered = if settings.reenters:
+        let mut others = bodies_of(m)
+        others.extend(m.kept.clone())
+        entered(&edges, &reached, &m.vtables, &others)
+    else:
+        List::filled(reached.len(), false)
+    given := parts.rules(&reached, &m.entered, &m.vtables, &mut m.records, &mut m.check)
     for k in 0..reached.len():
         if !reached[k]:
             m.funcs[k] = .None
@@ -229,6 +246,7 @@ fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
             skipped: settings.skipped,
         },
         stays: settings.stays,
+        reenters: settings.reenters,
         compares: settings.compares,
     }
     is_init := if settings.open:
@@ -477,13 +495,20 @@ fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[Lis
     for v in &m.vtables:
         open.extend(v.slots.clone())
         open.extend(v.drives.clone())
-    for k in 0..m.funcs.len():
-        match &m.names[k]:
-            .Part(_, .Body) => open.push(u32(k))
-            _ =>
-                if settings.open:
-                    open.push(u32(k))
+    if settings.open:
+        open.extend(0..u32(m.names.len()))
+    else:
+        open.extend(bodies_of(m))
     static_values.solve(facts, &open)
+
+# The bodies that suspend: each goes on from what its frame holds.
+fn bodies_of(m: &Module) -> List[u32]:
+    let mut out: List[u32] = []
+    for k in 0..m.names.len():
+        match &m.names[k]:
+            .Part(_, .Body) => out.push(u32(k))
+            _ => pass
+    out
 
 tests:
     use pkg.hash.xxh3.Hash128

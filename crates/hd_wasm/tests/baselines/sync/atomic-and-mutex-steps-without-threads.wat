@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i64)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i64) (local $t7 i32) (local $t8 i32)
     ;; 26 |     println("${bump()} ${add(2)}")
     i32.const 32 ;; &HITS
     i32.const 32 ;; &HITS
@@ -49,28 +49,26 @@
     i32.add
     local.set $at
     block
+      i32.const 0
+      local.set $t7
       loop
         local.get $at
+        local.get $remaining'1
+        local.get $t7
         i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining'1
-        i64.const 10
-        i64.div_u
-        local.tee $remaining'1
-        i64.eqz
-        br_if 1
-        br 0
+        i32.shl
+        i32.const 1
+        i32.or
+        local.tee $t7
+        call $main'2
+        local.set $t8
+        local.set $remaining'1
+        local.set $at
+        local.get $t8
+        i32.eqz
+        br_if 0
       end
+      br 0
     end
     local.get $t6
     local.get $t2
@@ -84,28 +82,26 @@
     i32.add
     local.set $at
     block
+      i32.const 0
+      local.set $t7
       loop
         local.get $at
+        local.get $remaining'2
+        local.get $t7
         i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining'2
-        i64.const 10
-        i64.div_u
-        local.tee $remaining'2
-        i64.eqz
-        br_if 1
-        br 0
+        i32.shl
+        i32.const 1
+        i32.or
+        local.tee $t7
+        call $main'2
+        local.set $t8
+        local.set $remaining'2
+        local.set $at
+        local.get $t8
+        i32.eqz
+        br_if 0
       end
+      br 0
     end
     local.get $t5
     local.get $t4
@@ -214,5 +210,43 @@
     ;; 22 |         *t
     local.get $t
     i64.load $heap
+  )
+  (func $main'2 (param $at i32) (param $remaining i64) (param $t0 i32) (result i32 i64 i32)
+    block
+      loop
+        block
+    ;; 26 |     println("${bump()} ${add(2)}")
+          local.get $at
+          i32.const 1
+          i32.sub
+          local.tee $at
+          local.get $remaining
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $remaining
+          i64.const 10
+          i64.div_u
+          local.tee $remaining
+          i64.eqz
+          br_if 2
+          br 0
+        end
+    ;; (no span)
+        local.get $t0
+        i32.const 1
+        i32.sub
+        local.tee $t0
+        br_if 0
+      end
+    end
+    local.get $at
+    local.get $remaining
+    local.get $t0
   )
 )

@@ -36,27 +36,35 @@ use pkg.wasm_opt.static_values.Values
 use pkg.wasm_opt.stored.{Edits, Numbering, Numbers, Stored, local, moved, renumbered}
 
 ## The version of an entry's form.
-let VERSION: u32 = 1
+let VERSION: u32 = 2
 
 ## What a function names: the functions and the vtables.
 pub struct Edges:
     pub symbols: List[u32] = []
     pub vtables: List[u64] = []
+    ## Whether it has a loop, and the functions that it calls in one or names
+    ## other than by a call: where the link asks (`Shared.reenters`).
+    pub loops: bool = false
+    pub again: List[u32] = []
 
 impl Edges:
     fn renumbered[N < Numbering](&self, by: &mut N) -> Edges:
         Edges {
             symbols: [for id in &self.symbols => by.name(*id)],
             vtables: [for id in &self.vtables => by.object(*id)],
+            loops: self.loops,
+            again: [for id in &self.again => by.name(*id)],
         }
 
 impl Coded for Edges:
     fn put(&self, o: &mut Out) -> void:
         self.symbols.put(o)
         self.vtables.put(o)
+        self.loops.put(o)
+        self.again.put(o)
 
     fn get(i: &mut In) -> Edges?:
-        .Some(Edges { symbols: read(i)?, vtables: read(i)? })
+        .Some(Edges { symbols: read(i)?, vtables: read(i)?, loops: read(i)?, again: read(i)? })
 
 ## What the last step made of a function: its code, whether it is final, and
 ## the static data that the rules made, which it names from [`LOCAL`].
@@ -335,6 +343,7 @@ impl Places:
             # In an order that the numbers do not change.
             one.symbols.sort()
             one.vtables.sort()
+            one.again.sort()
             one.put(&mut o)
         self.ends(numbers, o)
 

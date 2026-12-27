@@ -228,6 +228,7 @@ fn given(em: &mut Em, unit: &Unit, name: &Sym) -> Result[List[u8]?, string]:
                             (_, .Some((_, 0))) => nothing
                             _ => .None
             .Part(_, _) => .None
+            .Loop(_, _) => .None
     )
 
 # The signature of `name`, an instance's own function; `.None` for any other.

@@ -53,10 +53,10 @@ pub mod flags {
     /// 64-bit multiply and shift (#2922, Granlund and Montgomery's
     /// method with a 31-bit dividend, as LLVM's `BuildUDIV` narrows the
     /// magic number by the dividend's known leading zeros). Cranelift
-    /// lowers `i32.rem_u` by 1000003 with a 33-bit magic number and its
-    /// add-and-halve fixup; the 31-bit dividend needs a 32-bit one and
-    /// no fixup. V8 ran the 64-bit form 18% slower than its own
-    /// `i32.rem_u` on int-loop, so only the wasmtime pipeline asks.
+    /// and `TurboFan` lower `i32.rem_u` by 1000003 with a 33-bit magic
+    /// number and its add-and-halve fixup; the 31-bit dividend needs a
+    /// 32-bit one and no fixup. V8 runs int-loop 22% faster with it. Only
+    /// Liftoff, which divides, is slower.
     pub const MUL_DIVIDE: u32 = 256;
     /// The inliner admits a release reader of local references whose
     /// result holds a count where each argument lends a local place, and
@@ -82,6 +82,12 @@ pub mod flags {
     pub(crate) const FACT_PROOFS: u32 = 16384;
     /// Emission's optimized forms (`hd_wasm`'s `optimized` input).
     pub const EMIT_OPTIMIZED: u32 = 32768;
+    /// The link moves each loop of a function that is entered only a few
+    /// times into a function of its own, which returns now and then and is
+    /// called again (`pkg.wasm_opt.reenter`). V8 has no on-stack
+    /// replacement for Wasm, so such a loop else runs in Liftoff's code to
+    /// its end. Cranelift compiles once, so only the V8 pipeline asks.
+    pub(crate) const REENTER: u32 = 65536;
 }
 
 /// A pipeline's tuning values.
@@ -154,10 +160,12 @@ pub(crate) static OPTIMIZED: Pipeline = Pipeline {
         | flags::SUMMARIES
         | flags::ARG_PROMOTE
         | flags::SELECT
+        | flags::MUL_DIVIDE
         | flags::RELEASE_PROOFS
         | flags::TAIL_CALLS
         | flags::FACT_PROOFS
-        | flags::EMIT_OPTIMIZED,
+        | flags::EMIT_OPTIMIZED
+        | flags::REENTER,
     // `closure_spec`'s bounds (`crates/hd_opt/DESIGN.md` (known closure
     // calls) §3.1): bodies of at most 64 TIR instructions, and a
     // specialized instance requested from inside a specialized instance
@@ -188,9 +196,8 @@ pub(crate) static DEV_WASMTIME: Pipeline = Pipeline {
 /// carries its fields across a call.
 pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
     name: "optimized",
-    flags: OPTIMIZED.flags
+    flags: (OPTIMIZED.flags & !flags::REENTER)
         | flags::INLINE_COUNTS
-        | flags::MUL_DIVIDE
         | flags::LOCAL_READERS
         | flags::DOUBLE_ADD,
     knobs: Knobs {

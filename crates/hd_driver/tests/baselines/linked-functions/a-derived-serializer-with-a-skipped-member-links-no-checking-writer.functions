@@ -62,6 +62,7 @@ std/rt.cycle/release#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.serde/uppercase_name#0
 std/encoding.json/json_member_name#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -101,6 +102,19 @@ std/text/plain_windows#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
+std/collections.list/impl List[u8].grow_bytes#0
+std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
+std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
+std/encoding.json/push_escaped_from#0
+std/text/replace_text#0
+std/text/replace_text#0
+std/text/searcher#0
+std/text/maximal_suffix#0
+std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
+std/encoding.serde/uppercase_name#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
+std/encoding.serde/joined_name#0
 rt:dyn_slot
 rt:hd:Console/write_sync
 rt:release_ref

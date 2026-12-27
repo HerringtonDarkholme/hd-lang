@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $sum i32) (local $t0 i32) (local $value i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 9 |     xs := [1, 2, 3]
     global.get $stack
     global.get $stack_limit
@@ -72,29 +72,28 @@
     local.set $xs.buffer.ptr
     ;; 12 |     for i in 0..n:
     block
+      i32.const 0
+      local.set $t0
       loop
-        local.get $t0
+        local.get $t1
         local.get $provider1.vtable
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 13 |         sum += xs[i]
         local.get $sum
         local.get $xs.buffer.ptr
-        local.get $value
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
+        local.get $t0
+        i32.const 1
+        i32.shl
+        i32.const 1
+        i32.or
+        local.tee $t0
+        call $main'2
+        local.set $t2
         local.set $sum
-    ;; 12 |     for i in 0..n:
-        br 0
+        local.set $t1
+        local.get $t2
+        i32.eqz
+        br_if 0
       end
+      br 0
     end
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
@@ -111,5 +110,44 @@
     i32.const 24
     i32.add
     global.set $stack
+  )
+  (func $main'2 (param $t0 i32) (param $provider1.vtable i32) (param $sum i32) (param $xs.buffer.ptr i32) (param $t1 i32) (result i32 i32 i32) (local $value i32)
+    block
+      loop
+        block
+    ;; 12 |     for i in 0..n:
+          local.get $t0
+          local.get $provider1.vtable
+          i32.ge_u
+          br_if 2
+          local.get $t0
+          local.tee $value
+          i32.const 1
+          i32.add
+          local.set $t0
+    ;; 13 |         sum += xs[i]
+          local.get $sum
+          local.get $xs.buffer.ptr
+          local.get $value
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $sum
+    ;; 12 |     for i in 0..n:
+          br 0
+        end
+    ;; (no span)
+        local.get $t1
+        i32.const 1
+        i32.sub
+        local.tee $t1
+        br_if 0
+      end
+    end
+    local.get $t0
+    local.get $sum
+    local.get $t1
   )
 )

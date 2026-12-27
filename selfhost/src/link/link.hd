@@ -31,6 +31,7 @@ use pkg.link.inits
 use pkg.link.input.Input
 use pkg.link.leaves
 use pkg.link.linker.{Linker, new_linker}
+use pkg.link.loops
 use pkg.link.origins
 use pkg.link.session
 use pkg.link.tiny
@@ -90,6 +91,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         acyclic: l.p.acyclic,
         skipped,
         double: input.double,
+        reenters: input.reenters && input.session.is_none() && !l.p.checked(),
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
         stays: !l.p.tools && hooks.is_none() && input.session.is_none(),
@@ -120,6 +122,9 @@ pub fn link(input: Input) -> Result[Linked, string]:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
+    if settings.reenters:
+        loops.run(&mut l)?
+        module.verify(&mut l.m, &"loops in functions of their own")
     if settings.stays:
         l.take(module.ends(&mut l.m, calls))
     match replace(&mut l.m.check.failed, .None):
@@ -275,6 +280,7 @@ fn settled(s: &Sym, placed: &List[u32]) -> Sym:
 # constants too, for the bindings that then need no store and no teardown.
 fn optimize(l: &mut Linker, settings: &Settings) -> void:
     l.m.roots = [for (_, id) in &l.exports => id]
+    l.m.kept = l.retained.clone()
     l.m.roots.extend(l.retained.clone())
     inits.settle(l, settings)
     if optimizes() && l.p.optimized:
