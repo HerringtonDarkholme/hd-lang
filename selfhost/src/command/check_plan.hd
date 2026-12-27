@@ -8,7 +8,7 @@
 ## Cost: the compiler's check. Besides it one step for each file of a package and
 ## each report, and a parse of each source with a `# lint-allow:` comment.
 use pkg.command.basis.Place as Where
-use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, hold, ran}
+use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, hold, ran, works}
 use pkg.command.compile.open_std
 use pkg.command.contents.content_hash
 use pkg.command.doc_tests.{Doc, Flags, Read, at_source, documented, put_reads, read_reads}
@@ -98,9 +98,10 @@ pub fn checked!(check: &Check) -> Result[(u64, List[Report]), string] $ FsRead +
             if !plan.over && plan.found[scope].is_none():
                 roles.push(plan.role(at, scope))
                 of.push((held[at], scope))
-    let mut out = if roles.is_empty(): [] else: ran!(&roles)?
+    packages := [for i in &held => plans[*i].target.unit.packages()]
+    let mut out = if roles.is_empty(): [] else: ran!(&works(roles.clone(), &packages))?
     if check.levels.is_some():
-        linted!(&plans, &of, roles, &mut out)?
+        linted!(&plans, &of, roles, &packages, &mut out)?
     let std: Std? = .None
     for (ran, (at, scope)) in out.into_iter().zip(of):
         if ran.material.is_some() && std.is_none():
@@ -478,6 +479,7 @@ fn linted!(
     plans: &List[Plan],
     of: &List[(usize, usize)],
     roles: List[Role],
+    packages: &List[List[string]],
     out: &mut List[Ran],
 ) -> Result[void, string] $ Launcher:
     let mut again: List[Role] = []
@@ -491,7 +493,7 @@ fn linted!(
             again.push(Role { ...roles[i].clone(), lints: true, texts: true, links })
             places.push(i)
     if !again.is_empty():
-        for (ran, i) in ran!(&again)?.into_iter().zip(places):
+        for (ran, i) in ran!(&works(again, packages))?.into_iter().zip(places):
             out[i] = ran
     .Ok(())
 

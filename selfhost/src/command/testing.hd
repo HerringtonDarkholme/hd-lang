@@ -344,9 +344,15 @@ fn check_target(r: &mut Reader) -> string:
         scopes.push(names(r).join(","))
     " $number(${scopes.join(" | ")})${flag(r, "documented")}"
 
-## A role of `check roles` as a line has it.
-fn check_role(r: &mut Reader) -> string:
-    let said = " ${r.u32()}.${r.u32()}"
+## The roles of a work of `check roles`, each as a line has it.
+fn check_work(r: &mut Reader) -> List[string]:
+    target := r.u32()
+    for _ in 0..r.count():
+        _ := (r.u32(), r.u8())
+    [for _ in 0..r.count() => check_role(r, target)]
+
+fn check_role(r: &mut Reader, target: u32) -> string:
+    let said = " $target.${r.u32()}"
     for _ in 0..r.count():
         said += " ${r.str()}"
         _ := r.str()
@@ -536,7 +542,10 @@ impl Compiler:
                         w.u8(flags)
                 "${targets.join("")}${texts.join("")}"
             "check roles" =>
-                roles := [for _ in 0..r.count() => check_role(&mut r)]
+                _ := r.u32()
+                let mut roles: List[string] = []
+                for _ in 0..r.count():
+                    roles.extend(check_work(&mut r))
                 w.len(roles.len())
                 for role in &roles:
                     let mut found = self.found.clone()
