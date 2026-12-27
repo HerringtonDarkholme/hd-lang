@@ -1,0 +1,160 @@
+## What the scans of one body ask for, found where the body is made: the
+## stage's job that owns it scans it too, so the bodies of a program are
+## scanned on every thread, and collection plays what they asked
+## (`pkg.mono.trace`). A closure's code is a sub-body of its creator's, so the
+## scans of a body are of its own code and of each closure that is reached from
+## there.
+##
+## Precedent: rustc collects a body's mentioned items as a pass over its MIR
+## (`mentioned_items`), and its collector reads the lists.
+##
+## Cost: linear in the body.
+use std.mem.replace
+use pkg.mono.cx.new_cx
+use pkg.mono.env.{Held, Planner, ProgramEnv}
+use pkg.mono.links.end_traces
+use pkg.mono.program.Collected
+use pkg.mono.scan.scan_instance
+use pkg.mono.trace.Trace
+use pkg.tir.body.Body
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool}
+use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer, writer}
+
+## A body to scan: that of `item`'s instance at `args`.
+pub struct Scanned:
+    pub item: u32
+    pub args: u32
+    pub body: *Body
+    ## Its own code: 0, or the generic local functions that it is the code of.
+    pub subs: List[usize]
+    ## The depth of the deepest type its item's source body writes closed.
+    pub closed: u32
+    ## Whether the compiler wrote it, which then has no source.
+    pub written: bool
+
+## What the scans of a build's bodies share, which no edit of the program
+## changes: whether each of std's functions tells a `&mut` from a `&`, and
+## types with their permissions shared.
+pub struct Known:
+    pub observed: Map[u32, bool] = {}
+    pub shared: Map[u32, u32] = {}
+
+## What the scan of each sub-body of `of` asks for, by sub-body; nothing for
+## one whose scan has no trace, or stops, which collection then finds.
+pub fn scans(
+    pool: *mut Pool,
+    paths: *mut Paths,
+    env: *dyn ProgramEnv,
+    planner: *dyn Planner,
+    wasm64: bool,
+    known: *mut Known,
+    of: &Scanned,
+) -> List[(u32, Trace)]:
+    let mut cx = new_cx(pool, paths, env, planner, wasm64)
+    cx.asks = true
+    cx.closed[of.item] = of.closed
+    let mut known = known
+    cx.observed = replace(&mut known.observed, {})
+    cx.shared = replace(&mut known.shared, {})
+    if of.written:
+        cx.out.families.insert(Collected::written_at(pool, of.item, of.args))
+    own := cx.adopt(Held { body: of.body })
+    let mut subs = [for s in &of.subs => u16(*s)]
+    if subs.is_empty():
+        subs.push(0)
+    for sub in subs:
+        # ruled out: a limit, which such a scan leaves to its player.
+        _ := cx.push(of.item, .Body(sub), of.args, NONE)
+    let id: u32 = 0
+    while usize(id) < cx.out.table.len():
+        k := usize(id)
+        if (
+            cx.out.table.item[k] == of.item
+            && cx.out.table.args[k] == of.args
+            && cx.out.table.sub[k] != .Adapter
+        ):
+            cx.out.bodies[id] = own
+            _ := scan_instance(&mut cx, id)
+        id += 1
+    known.observed = replace(&mut cx.observed, {})
+    known.shared = replace(&mut cx.shared, {})
+    let mut traces = replace(&mut cx.traces, [])
+    while cx.out.calls.len() < cx.out.table.len():
+        cx.out.calls.push({})
+    made := box(cx.out)
+    if end_traces(pool, env, made, &mut traces).is_err():
+        return []
+    [for (id, trace) in traces => (number(&*made, id), trace)]
+
+# The sub-body that instance `id` runs.
+fn number(c: &Collected, id: u32) -> u32:
+    match c.table.sub[usize(id)]:
+        .Body(k) => u32(k)
+        .Adapter => NONE
+
+## `scans` as a build keeps them, first without the syntax nodes, which a body
+## that only moved in its file has others of, and then those; `.None` where a
+## type has no wire form.
+pub fn write_scans(scans: &List[(u32, Trace)], pool: &Pool, paths: &Paths) -> List[u8]?:
+    let mut t = table_writer()
+    let mut w = writer()
+    let mut nodes = writer()
+    w.len(scans.len())
+    for (sub, trace) in scans:
+        w.u32(sub)
+        w.u32(trace.closed)
+        w.u8(if trace.derived: 1 else: 0)
+        for defs in [&trace.defs, &trace.defaults]:
+            w.len(defs.len())
+            for d in defs:
+                w.u32(if *d == NONE: NONE else: t.def(paths, *d))
+        w.len(trace.types.len())
+        for x in &trace.types:
+            w.u32(t.ty(pool, paths, *x)?)
+        w.len(trace.lists.len())
+        for l in &trace.lists:
+            w.u32(t.list(pool, paths, *l)?)
+        w.len(trace.words.len())
+        w.words(&trace.words)
+        nodes.len(trace.nodes.len())
+        nodes.words(&trace.nodes)
+    let mut asks = writer()
+    t.write(paths, &mut asks)
+    asks.append(w.bytes)
+    let mut out = writer()
+    out.take_blob(asks.bytes)
+    out.take_blob(nodes.bytes)
+    .Some(out.bytes)
+
+## The scans that `r` holds as [`write_scans`] wrote them, and the types that
+## they name; `.None` where they do not read.
+pub fn read_scans(
+    r: &mut Reader,
+    pool: &mut Pool,
+    paths: &mut Paths,
+) -> (List[(u32, Trace)], List[u32])?:
+    let mut asks = reader(r.blob())
+    let mut nodes = reader(r.blob())
+    t := read_tables(&mut asks, pool, paths, &[])?
+    let mut out: List[(u32, Trace)] = []
+    for _ in 0..asks.count():
+        sub := asks.u32()
+        let mut trace = Trace { closed: asks.u32(), derived: asks.u8() != 0 }
+        trace.defs = defs(&mut asks, &t)
+        trace.defaults = defs(&mut asks, &t)
+        trace.types = [for row in column(&mut asks) => t.ty(row).unwrap_or(NONE)]
+        trace.lists = [for row in column(&mut asks) => t.list(row).unwrap_or(EMPTY_LIST)]
+        trace.words = column(&mut asks)
+        trace.nodes = column(&mut nodes)
+        out.push((sub, trace))
+    ok := asks.ok() && asks.at_end() && nodes.ok() && nodes.at_end()
+    if ok: .Some((out, t.made())) else: .None
+
+fn defs(r: &mut Reader, t: &Tables) -> List[u32]:
+    [for row in column(r) => t.def(row).unwrap_or(NONE)]
+
+# A column of rows or words.
+fn column(r: &mut Reader) -> List[u32]:
+    n := r.count()
+    r.words(n)

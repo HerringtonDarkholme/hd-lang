@@ -173,6 +173,13 @@ impl Reader:
                 self.bad = true
                 ""
 
+    # Where the bytes of a text lie that [`Reader.str`] would read, unchecked.
+    fn text(&mut self) -> (usize, usize):
+        n := usize(self.u32())
+        match self.take(n):
+            .Some(at) => (at, at + n)
+            .None => (0, 0)
+
     ## A list length, capped by the bytes left, so a corrupt length cannot
     ## make the caller allocate without bound.
     pub fn count(&mut self) -> usize:
@@ -882,16 +889,17 @@ fn read_in(
     for _ in 0..count:
         parent_row := r.u32()
         kind := r.u8()
-        seg := r.str()
+        let (from, to) = r.text()
         if kind >= KINDS:
             return .None
         parent := if parent_row == NONE: NONE else: t.paths.get(usize(parent_row))?
-        t.paths.push(paths.intern(parent, kind, seg))
+        seg := paths.symbols.intern_bytes(&r.bytes, from, to)?
+        t.paths.push(paths.under(parent, kind, seg))
     syms := r.count()
     t.syms.reserve(syms)
     for _ in 0..syms:
-        text := r.str()
-        t.syms.push(paths.symbols.intern(text))
+        let (from, to) = r.text()
+        t.syms.push(paths.symbols.intern_bytes(&r.bytes, from, to)?)
     rows := r.count()
     t.rows.reserve(rows)
     let mut words: List[u32] = []

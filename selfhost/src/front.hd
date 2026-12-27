@@ -14,6 +14,8 @@
 ##   (`pkg.check.hosts`).
 ## - `owners` and the C tables that the checks made: what the packages say of
 ##   their host traits (`pkg.graph.owners`).
+## - `leaves` and the inputs of a REPL session that the run built: what each
+##   leaves for later ones (`pkg.check.leaves`).
 ## - `plan` and `needs` and what the checks say of the entry points of the
 ##   root package: the test cases that run, and the capabilities that a manifest
 ##   must grant (`pkg.check.entries`).
@@ -30,7 +32,9 @@
 ## this program for each of its threads, and what another made comes in as
 ## bytes: an interface as the store keeps one, a parse as its columns. A
 ## file no instance parsed, as one whose syntax the compiler had cached, is
-## parsed when a job needs it. All of it is freed with the
+## parsed when a job needs it. The files and the build of a unit go when no
+## job of it is left, which the loop says (`Do.Settled`): what the checks of
+## its dependents read is its interface. The rest is freed with the
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##
@@ -46,7 +50,8 @@
 ## module asked for of a reused interface with its bodies, one question per
 ## module or unit asked about, and one read of the tables of each cached
 ## interface it opens; an item of one is decoded when it is asked for.
-## Memory: the trees and texts of the run's files and the items of its units.
+## Memory: the trees, texts and builds of the units with a job left, and the
+## items of every unit it opened.
 use std.collections.Set
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
@@ -60,6 +65,8 @@ use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
 use pkg.graph.job.{of_graph, run_graph}
+use pkg.check.leaves.left
+use pkg.graph.project.Project
 use pkg.graph.run.Run
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
@@ -173,7 +180,8 @@ impl Front:
         if of_graph(&job):
             driver := self.driver
             ask := fn(what: string) -> List[u8]: driver.raw(what)
-            let (run, todo) = run_graph(self.graph, job, driver.project(), ask)
+            keep := fn(project: *mut Project): driver.hold(project)
+            let (run, todo) = run_graph(self.graph, job, keep, ask)
             self.graph = .Some(run)
             self.compiler.bytes(1, &todo)
             return
@@ -188,6 +196,9 @@ impl Front:
             return
         for asked in after("owners\n", &job):
             self.compiler.bytes(1, &owners(asked, self.driver, self.store))
+            return
+        for asked in after("leaves\n", &job):
+            self.compiler.bytes(1, &left(asked, self.driver, self.store))
             return
         for asked in after("plan\n", &job):
             self.compiler.bytes(1, &planned(asked, self.driver))
@@ -219,7 +230,10 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     let (compiler, driver, store) = (front.compiler, front.driver, front.store)
     units := &mut front.built
     job := read_line(string::from_utf8_lossy(job))
-    driver.begin(&job)
+    for path in driver.begin(&job):
+        _ := units.remove(&path)
+        if front.over.is_some_and(fn(held): held.unit.path == path):
+            front.over = .None
     goal := job.goal
     let mut unit = unit_of_job(driver, &job)
     let sources: List[*Src] = [for m in &unit.mods => m.src]

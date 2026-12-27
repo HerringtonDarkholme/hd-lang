@@ -35,6 +35,8 @@ pub use self.{
     rows,
     scalar,
     scan,
+    scanning,
+    scans,
     sccp,
     stable,
     starts,

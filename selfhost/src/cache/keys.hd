@@ -7,7 +7,7 @@ use pkg.mono.stable.{Stable, stable}
 ## The version of the entries' layout (`docs/compiler/data-structures.md`
 ## §3.20). It is a part of every toolchain key, so a change of the layout
 ## misses and never misreads. `crates/hd_cache` reads the number from this line.
-pub let LAYOUT_VERSION: u16 = 57
+pub let LAYOUT_VERSION: u16 = 58
 
 # All but the top byte of a hash, in its high half.
 let REST: u64 = 0x00FF_FFFF_FFFF_FFFF
@@ -35,12 +35,6 @@ pub fn toolchain_key(compiler: string, target: string, options: string) -> Hash1
     k.u16(LAYOUT_VERSION)
     k.str("xxh3-128")
     k.str(options)
-    k.finish()
-
-## A package, by the name in its manifest.
-pub fn package_key(name: string) -> Hash128:
-    let mut k = stable("pkg")
-    k.str(name)
     k.finish()
 
 ## The entry that lists what the header lowering of `unit` last read: what
@@ -160,6 +154,8 @@ pub fn prog_key(
     k.finish()
 
 tests:
+    use pkg.modules.settings.package_key
+
     fn small(n: u64) -> Hash128:
         Hash128 { lo: n, hi: 0 }
 

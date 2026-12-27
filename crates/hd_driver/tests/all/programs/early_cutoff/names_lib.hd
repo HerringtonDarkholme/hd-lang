@@ -1,0 +1,7 @@
+use pkg.other.second
+use pkg.space.fourth
+use pkg.through.third
+use pkg.used.first
+
+pub fn all() -> i64:
+    i64(first()) + second() + i64(third()) + i64(fourth())

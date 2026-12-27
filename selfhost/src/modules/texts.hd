@@ -1,16 +1,11 @@
 ## The jobs of the `lex` stage that `hd` and the playground's page both need
 ## (`src/bin/lex_stage.hd`, `src/bin/page_stage.hd`): each a text, then one
 ## byte that says what to give of it.
-use pkg.doc.fields.Answer
 use pkg.diag.settled.settled
 use pkg.modules.job.answer_modules
-use pkg.syntax.lexer.lex
-use pkg.syntax.names.{functions, names_read, top_level_names}
 
 ## `m`: the text is a job about the modules of a build (`pkg.modules.job`).
 let MODULES: u8 = 0x6D
-## `n`: what a REPL session asks of a text (`names_of`).
-let NAMES: u8 = 0x6E
 ## `r`: the diagnostics of a run, to put in order and to word
 ## (`pkg.diag.settled`).
 let REPORTS: u8 = 0x72
@@ -20,28 +15,5 @@ pub fn answer_text(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
     let mut text = job
     match text.pop():
         .Some(what) if what == MODULES => answer_modules(text, ask)
-        .Some(what) if what == NAMES => names_of(text)
         .Some(what) if what == REPORTS => settled(text, ask)
         what => panic("a text is asked for ${debug(what)}")
-
-# What a REPL session asks of a text: the names it reads, its top-level names
-# and the names of the functions and methods it declares.
-fn names_of(source: List[u8]) -> List[u8]:
-    text := string::from_utf8_lossy(source)
-    lexed := lex(text.to_utf8())
-    let mut out = Answer {}
-    out.texts(&names_read(&lexed, text))
-    out.texts(&top_level_names(&lexed, text))
-    out.texts(&functions(&lexed, text))
-    out.bytes
-
-tests:
-    use pkg.doc.fields.Fields
-
-    it("gives the names of a text, whatever it declares and reads"):
-        none := fn(_request: &List[u8]) -> List[u8]: []
-        said := answer_text("fn f(): g()\nlet a = 1\nn".to_utf8(), none)
-        let mut r = Fields.new(said)
-        assert_equal(r.texts(), ["f", "g", "a"])
-        assert_equal(r.texts(), ["f", "a"])
-        assert_equal(r.texts(), ["f"])

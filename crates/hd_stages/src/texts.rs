@@ -55,20 +55,6 @@ impl Texts {
         self.one(job, b'r', ask)
     }
 
-    /// The names of `text`, which a REPL session asks.
-    ///
-    /// # Errors
-    /// The stage failed.
-    pub fn names(&self, text: &str) -> Result<hd_syntax::Names, String> {
-        let answer = self.one(text.as_bytes(), b'n', &mut |_| Vec::new())?;
-        let mut answer = crate::fields::Answer::new(&answer);
-        Ok(hd_syntax::Names {
-            read: answer.texts()?,
-            top_level: answer.texts()?,
-            functions: answer.texts()?,
-        })
-    }
-
     /// The answer to the job `text` of the kind `what`.
     fn one(
         &self,
@@ -116,7 +102,10 @@ mod tests {
     fn a_stage_that_fails_is_dropped() {
         let texts = Texts::new(|| Ok(Box::new(Ends)));
         for _ in 0..2 {
-            assert_eq!(texts.names("a").unwrap_err(), "it ended");
+            assert_eq!(
+                texts.modules(b"a", &mut |_| Vec::new()).unwrap_err(),
+                "it ended"
+            );
             assert!(texts.running.lock().unwrap().is_none());
         }
     }

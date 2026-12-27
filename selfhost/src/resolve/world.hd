@@ -434,6 +434,18 @@ impl Iface:
         self.keep(it)
         .Some(it)
 
+    ## Whether the unit has an item that is no binding.
+    pub fn declares_code(&mut self) -> bool:
+        let mut defs: List[u32] = [for def in self.items.keys() => *def]
+        for records in self.records.as_ref():
+            defs.extend(records.defs())
+        for def in defs:
+            for it in self.item(def):
+                match &it.data:
+                    .Binding(_) => pass
+                    _ => return true
+        false
+
     ## The types the unit implements the trait `trait_def` for, each by its
     ## head. Cost: the first ask reads each implementation once, and only
     ## when a record names the trait.

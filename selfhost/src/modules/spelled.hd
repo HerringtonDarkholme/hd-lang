@@ -1,0 +1,76 @@
+## The names that the uses of a module spell ([`spelled`]): what a check of it
+## can read of another module by name. A new declaration that no row holds is
+## one that the module cannot tell from none, so no key of its check reads it
+## (`pkg.graph.keys`).
+##
+## Precedent: GHC's interface files list, for each import, the entities that
+## the module used, each with its own fingerprint.
+use pkg.modules.refs.Ref
+use pkg.modules.table.Table
+
+## What a module's uses spell of one module.
+pub struct Spelled:
+    pub module: usize
+    ## Whether a use binds the module, or one that it lies below, as a
+    ## namespace: a path of a body may then name all that it exports.
+    pub whole: bool = false
+    ## The names as the uses have them, whether or not the module exports them.
+    ## Empty for a whole one.
+    pub names: List[string] = []
+
+## What `refs` spell of each module of `edges` that they name, in the order of
+## `edges`. `use a.b` may name the module `a.b` or the declaration `b` of `a`,
+## so it spells both (`module.use.ambiguous`). A module that is no edge has
+## nothing to read: a parent that exports no item, or one that an error is
+## about. Its interface may not be there when the user's check starts. Neither
+## has the prelude, whose modules every key holds whole (`Keys.providers`).
+##
+## Cost: a lookup per use, and with a namespace one per segment of the path of
+## each module that they name.
+pub fn spelled(t: &Table, refs: &List[Ref], edges: &List[usize]) -> List[Spelled]:
+    let mut found: Map[usize, List[string]] = {}
+    let mut spaces: Map[string, bool] = {}
+    for r in refs:
+        if r.prelude:
+            continue
+        if r.grouped:
+            for to in t.module(r.path):
+                match found.get_mut(&to):
+                    .Some(names) => names.extend(r.names.clone())
+                    .None => found[to] = r.names.clone()
+            continue
+        for to in t.module(r.path):
+            spaces[r.path] = true
+            _ := found.get_or_insert(to, [])
+        let .Some(dot) = r.path.rfind(".") else:
+            continue
+        match t.module(r.path.slice(0, dot)):
+            .Some(to) => found.get_or_insert(to, []).push(r.path.slice(dot + 1, r.path.len()))
+            # A path through a declaration, which an error is about.
+            .None =>
+                for to in t.module_of_use(r.path):
+                    spaces[t.modules[to].path] = true
+                    _ := found.get_or_insert(to, [])
+    let mut out: List[Spelled] = []
+    for m in edges:
+        let .Some(names) = found.get(m) else:
+            continue
+        module := *m
+        if below(&spaces, t.modules[module].path):
+            out.push(Spelled { module, whole: true })
+        else:
+            out.push(Spelled { module, names: names.clone() })
+    out
+
+# Whether `path` is one of `spaces` or lies below one.
+fn below(spaces: &Map[string, bool], path: string) -> bool:
+    if spaces.is_empty():
+        return false
+    let path = path
+    while true:
+        if spaces.contains_key(&path):
+            return true
+        let .Some(dot) = path.rfind(".") else:
+            break
+        path = path.slice(0, dot)
+    false

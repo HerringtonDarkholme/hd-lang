@@ -25,9 +25,6 @@ pub enum EntryKind {
     /// A module's uses index, beside its `check` entry under the same key:
     /// what each name it spells refers to, which references read.
     Uses,
-    /// What collection's scans of an instance asked for, beside its owned
-    /// form (#3384).
-    Scans,
     /// The deep hash of each declaration of a program, under the items of its
     /// modules.
     Decls,
@@ -40,7 +37,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 15] = [
+    pub const ALL: [EntryKind; 14] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -52,7 +49,6 @@ impl EntryKind {
         EntryKind::Owned,
         EntryKind::Unit,
         EntryKind::Uses,
-        EntryKind::Scans,
         EntryKind::Decls,
         EntryKind::Effects,
         EntryKind::Linked,
@@ -71,7 +67,6 @@ impl EntryKind {
             EntryKind::Owned => "owned",
             EntryKind::Unit => "unit",
             EntryKind::Uses => "uses",
-            EntryKind::Scans => "scans",
             EntryKind::Decls => "decls",
             EntryKind::Effects => "effects",
             EntryKind::Linked => "linked",
@@ -86,10 +81,13 @@ pub trait CacheStore: Sync {
     fn touch(&self, kind: EntryKind, key: &Hash128);
     /// Publishes one run's pending entries. A store may share publication
     /// work; other implementations preserve the individual put order.
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
+    /// Gives whether it took them all, so that a read finds each from here
+    /// on. One that does not, as on a full disk, leaves them to the caller.
+    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
         for (kind, key, bytes) in entries {
             self.put(*kind, key, bytes);
         }
+        true
     }
     /// Called as an entry is put: whether a store that defers its writes
     /// publishes now, as other runs wait (#1932).
@@ -326,6 +324,12 @@ impl CacheStore for RecentRun<'_> {
     }
 }
 
+/// How many bytes of entries wait in memory before a [`DeferredStore`]
+/// publishes them. Only a cold run of a large program makes more, whose
+/// peak they are part of: a check of the compiler's own sources puts
+/// 106 MB. `RocksDB`'s write buffer has a bound for the same reason.
+const WAITING_BYTES: usize = 16 << 20;
+
 /// A key stays readable after publication. Its queued bit belongs to
 /// this batch only, so another put after a flush schedules it again.
 struct DeferredEntry {
@@ -337,6 +341,8 @@ struct DeferredEntry {
 struct Waiting {
     entries: HashMap<(EntryKind, Hash128), DeferredEntry>,
     order: Vec<(EntryKind, Hash128)>,
+    /// The bytes put since the last batch was taken.
+    bytes: usize,
 }
 
 /// A command's store that prints, then publishes (§5.4): writes wait in
@@ -344,6 +350,8 @@ struct Waiting {
 /// prints its diagnostics before any entry reaches the inner store.
 /// Reads see the waiting entries, so a run's hits never depend on when it
 /// publishes. A run killed before it publishes loses only those entries.
+/// One that puts more than [`WAITING_BYTES`] publishes each time that many
+/// wait, and holds those that the inner store took no longer.
 pub struct DeferredStore<S: CacheStore> {
     inner: S,
     waiting: Mutex<Waiting>,
@@ -375,8 +383,14 @@ impl<S: CacheStore> DeferredStore<S> {
     /// Snapshot the batch under the same lock as put, then release it
     /// before entering the inner store, which may wait for another run.
     pub fn publish(&self) {
+        self.publish_batch();
+    }
+
+    /// As [`Self::publish`], and gives what the inner store took.
+    fn publish_batch(&self) -> Vec<(EntryKind, Hash128, Arc<[u8]>)> {
         let entries = {
             let mut waiting = self.waiting();
+            waiting.bytes = 0;
             // cost: one lookup per distinct pending key. No scan of
             // previous batches when a contested miss forces a flush.
             std::mem::take(&mut waiting.order)
@@ -389,7 +403,26 @@ impl<S: CacheStore> DeferredStore<S> {
                 })
                 .collect::<Vec<_>>()
         };
-        self.inner.put_many(&entries);
+        if self.inner.put_many(&entries) {
+            entries
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Publishes what waits, and forgets it once the inner store has it, so
+    /// a read finds each entry in one or the other. An entry put again
+    /// meanwhile stays. cost: two lookups per entry of the batch.
+    fn spill(&self) {
+        let entries = self.publish_batch();
+        let mut waiting = self.waiting();
+        for (kind, key, bytes) in entries {
+            let id = (kind, key);
+            let taken = |held: &DeferredEntry| !held.queued && Arc::ptr_eq(&held.bytes, &bytes);
+            if waiting.entries.get(&id).is_some_and(taken) {
+                waiting.entries.remove(&id);
+            }
+        }
     }
 
     /// The second read of a miss, after this store published: the first
@@ -466,8 +499,9 @@ impl<S: CacheStore> CacheStore for DeferredStore<S> {
             queued: true,
         };
         let id = (kind, *key);
-        {
+        let full = {
             let mut waiting = self.waiting();
+            waiting.bytes += bytes.len();
             if !waiting
                 .entries
                 .insert(id, entry)
@@ -475,8 +509,11 @@ impl<S: CacheStore> CacheStore for DeferredStore<S> {
             {
                 waiting.order.push(id);
             }
-        }
-        if self.inner.wanted(kind, key) {
+            waiting.bytes >= WAITING_BYTES
+        };
+        if full {
+            self.spill();
+        } else if self.inner.wanted(kind, key) {
             self.publish();
         }
     }
@@ -730,6 +767,56 @@ mod tests {
             inner.get(EntryKind::Link, &Hash128(4)).as_deref(),
             Some(&b"four"[..])
         );
+    }
+
+    #[test]
+    fn deferred_store_holds_no_more_than_its_bound() {
+        let inner = MemoryStore::default();
+        let d = DeferredStore::new(Shared(&inner));
+        let entry = |k: u8| vec![k; super::WAITING_BYTES / 4];
+        for k in 0..3 {
+            d.put(EntryKind::Check, &Hash128(k.into()), &entry(k));
+        }
+        assert!(inner.is_empty(), "three quarters wait");
+        for k in 3..9 {
+            d.put(EntryKind::Check, &Hash128(k.into()), &entry(k));
+        }
+        assert_eq!(inner.len(), 8);
+        assert_eq!(d.waiting().entries.len(), 1);
+        for k in 0..9 {
+            let found = d.get(EntryKind::Check, &Hash128(k.into()));
+            assert_eq!(found.as_deref(), Some(&entry(k)[..]));
+        }
+        drop(d);
+        assert_eq!(inner.len(), 9);
+    }
+
+    /// A store on a full disk.
+    struct Full;
+    impl CacheStore for Full {
+        fn get(&self, _: EntryKind, _: &Hash128) -> Option<Arc<[u8]>> {
+            None
+        }
+        fn put(&self, _: EntryKind, _: &Hash128, _: &[u8]) {}
+        fn put_many(&self, _: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
+            false
+        }
+        fn touch(&self, _: EntryKind, _: &Hash128) {}
+    }
+
+    #[test]
+    fn deferred_store_keeps_what_the_inner_store_does_not_take() {
+        let d = DeferredStore::new(Full);
+        for k in 0..3 {
+            d.put(
+                EntryKind::Check,
+                &Hash128(k),
+                &vec![1; super::WAITING_BYTES],
+            );
+        }
+        for k in 0..3 {
+            assert!(d.get(EntryKind::Check, &Hash128(k)).is_some());
+        }
     }
 
     /// A store that records the claims its callers abandon.

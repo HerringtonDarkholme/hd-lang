@@ -244,7 +244,6 @@ static TEXTS: Texts = Texts::new(|| {
 pub fn install_lexer() {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
-        names: |text| TEXTS.names(text),
         reports: |job, ask| TEXTS.reports(job, ask),
     });
 }

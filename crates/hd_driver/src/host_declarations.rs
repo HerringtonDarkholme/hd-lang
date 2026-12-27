@@ -27,17 +27,20 @@ pub struct HostPackage {
 
 impl HostPackage {
     /// Whether the package's `[host]` table lists a trait.
-    fn lists(&self) -> bool {
-        let declarations = self.declarations.iter();
-        (declarations.flat_map(hd_project::HostDeclarations::trait_paths))
-            .next()
-            .is_some()
+    pub(crate) fn lists(&self) -> bool {
+        !self.listed().is_empty()
+    }
+
+    /// The traits that it lists.
+    pub(crate) fn listed(&self) -> &[hd_project::HostProvider] {
+        let table = self.declarations.as_ref();
+        (table.and_then(|table| table.providers.as_deref())).unwrap_or_default()
     }
 }
 
 impl Run<'_> {
-    /// Runs the job `what` about the packages' hosts, whose input is `job`.
-    fn hosts_job(&self, what: &str, job: Vec<u8>) -> StageResult<Vec<u8>> {
+    /// Runs the front stage's job `what` about the run as a whole.
+    pub(crate) fn package_job(&self, what: &str, job: Vec<u8>) -> StageResult<Vec<u8>> {
         let mut instance = self.files.stages.hold(None, None)?;
         self.answering(&mut instance, |instance, serve| {
             instance.package(what, job, serve)
@@ -60,7 +63,7 @@ impl Run<'_> {
         {
             return;
         }
-        let found = self.hosts_job("hosts", b"hosts\n".to_vec());
+        let found = self.package_job("hosts", b"hosts\n".to_vec());
         let Some(found) = self.stage(Stage::PackageResult, found) else {
             return;
         };
@@ -138,7 +141,7 @@ impl Run<'_> {
             for section in &sections {
                 job.blob(section);
             }
-            let made = self.hosts_job("owners", job.bytes);
+            let made = self.package_job("owners", job.bytes);
             self.stage(Stage::PackageResult, made).unwrap_or_default()
         })
     }

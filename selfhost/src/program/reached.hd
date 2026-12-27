@@ -1,7 +1,8 @@
 ## What a body makes the walk of the program (`pkg.program.walk`) reach
 ## beside the instances that its calls run: the `std.rt.Drop` implementations
 ## that the glue of its values runs, the calls it awaits, the functions it
-## refers to, and the methods in the tables of the trait values it makes.
+## refers to, the bodies that the compiler supplies for its calls, and the
+## methods in the tables of the trait values it makes.
 ##
 ## Collection asks for these where it scans the owned body, after every body
 ## that calls reach is owned. One found only there starts a walk of its own,
@@ -18,13 +19,15 @@
 ## depth, and each table's methods, once a stage.
 use std.cmp.max
 use std.collections.Set
+use pkg.mono.scan.CLONE_EVIDENCE
 use pkg.mono.subst.{enum_variants, product_fields, subst}
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.program.build.{Build, Worked}
 use pkg.program.calls.Calls
 use pkg.program.effects.Effects
-use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Callee}
 use pkg.tir.tag.{AWAIT, CALL, C_REF_TO_TRAIT_VALUE, ITEM_REF}
+use pkg.types.answer.Builtin
 use pkg.types.intern.MEMBER
 use pkg.types.pool.{EMPTY_LIST, POISON}
 
@@ -39,7 +42,8 @@ type Node = (u32, u32)
 ## What a body reaches beside the instances its calls run. The passes over
 ## it read no summary of these.
 pub struct Reached:
-    ## The drops, the awaited calls and the functions referred to.
+    ## The drops, the awaited calls, the functions referred to and the
+    ## supplied bodies.
     pub nodes: List[Node] = []
     ## The trait methods that it calls through a trait value, each with no
     ## arguments.
@@ -60,6 +64,8 @@ pub struct Reaching:
     # `std.rt.Drop` and its method.
     trait_: u32
     method: u32
+    # `std.core.copy_clone`.
+    copy_clone: u32
     glues: *mut Map[u32, Worked[*Glue]]
     # By the value's type, the trait and its arguments.
     tables: *mut Map[(u32, u32, u32), Worked[*List[Node]]]
@@ -75,6 +81,7 @@ pub fn reaching(effects: &Effects, calls: &Calls) -> Reaching:
         calls: calls.clone(),
         trait_,
         method,
+        copy_clone: paths.item("std", "core", "copy_clone"),
         glues: box({}),
         tables: box({}),
         depths: box(depths()),
@@ -122,20 +129,62 @@ impl Reaching:
                     out.dynamic.push((method, EMPTY_LIST))
                 return
             _ => pass
-        if !named:
-            return
-        match self.body(c):
+        match self.body(c, named):
             .Some(node) if seen.insert(node) => out.nodes.push(node)
             _ => pass
 
-    # The instance with a body that a call of `c` runs.
-    fn body(&self, c: &Callee) -> Node?:
+    # The instance with a body that a call of `c` runs; but where it is not
+    # `named`, only one that [`Reaching.runs`] does not have.
+    fn body(&self, c: &Callee, named: bool) -> Node?:
         let .Some(node) = self.calls.of(c).node else:
-            return .None
+            node := self.effects.instance(&self.supplied(c)?)?
+            return if self.near(&node): .Some(node) else: .None
         let (def, args) = node
-        if self.effects.open(args) || self.build.item(def).intrinsic.is_some():
+        if !named || self.effects.open(args) || !self.calls.runs_code(def, args):
             return .None
-        if self.effects.runs_body(def, args) && self.near(&node): .Some(node) else: .None
+        if self.near(&node): .Some(node) else: .None
+
+    # What a trait method's call that no implementation answers runs, as
+    # collection chooses it (`pkg.mono.cx`): std's private template at the
+    # receiver, `copy_clone`, or the method that the compiler writes for the
+    # receiver's structure. `Clone`'s template and `copy_clone` stand only for
+    # a type with no other, which a newtype's base may have.
+    fn supplied(&self, c: &Callee) -> Callee?:
+        build := &self.build
+        known := &build.known
+        let mut pool = build.pool
+        let .TraitMethod(trait_, method, self_ty, targs, choice, value) = c else:
+            return .None
+        own := pool.list(&[self_ty])
+        if (
+            self.effects.open(own)
+            || self.effects.open(targs)
+            || build.through_table(self_ty, trait_)
+        ):
+            return .None
+        template := known.templates.iter()
+            .find(fn(t): t.trait_ == trait_ && t.method == method)
+            .map(fn(t): t.own)
+        if trait_ != known.clone_trait:
+            match template:
+                .Some(def) => return .Some(.Item(def, own))
+                .None => pass
+            all := pool.list(&[self_ty, pool.list_items(targs)...])
+            supplies := choice == CHOICE_BUILTIN && build.generated(method, all).is_some()
+            return if supplies: .Some(.Item(method, all)) else: .None
+        def := template?
+        if choice == CHOICE_BUILTIN && value == CLONE_EVIDENCE:
+            return .Some(.Item(self.copy_clone, own))
+        let mut types = build.types()
+        base := types.strip(self_ty)
+        match build.selected(trait_, self_ty, EMPTY_LIST)?:
+            .Builtin(number) if number != Builtin.StructuralClone.number() =>
+                .Some(.Item(self.copy_clone, own))
+            .Builtin(_) if base == self_ty => .Some(.Item(def, own))
+            .Impl(by, _) if base == self_ty || !build.newtype_impl(by) => .None
+            _ =>
+                let at: Callee = .TraitMethod(trait_, method, base, EMPTY_LIST, CHOICE_BOUND, 0)
+                if self.calls.of(&at).node.is_some(): .Some(at) else: self.supplied(&at)
 
     # The function that reference `i` of `b` calls, a trait's as a bound's
     # call at its `Self`.
@@ -189,7 +238,7 @@ impl Reaching:
                     .is_some_and(fn(s): s.generics.is_empty() && s.wheres.is_empty())
                 if !plain || !build.dispatches(*m):
                     continue
-                match self.body(&.TraitMethod(def, *m, on, given, CHOICE_BOUND, 0)):
+                match self.body(&.TraitMethod(def, *m, on, given, CHOICE_BOUND, 0), true):
                     .Some(node) =>
                         out.push((*m, EMPTY_LIST))
                         out.push(node)
@@ -250,7 +299,7 @@ impl Reaching:
     # What a `Drop` of `t`'s own runs. A generic type's may ask more of its
     # arguments than `t` has.
     fn own(&self, t: u32) -> Node?:
-        self.body(&.TraitMethod(self.trait_, self.method, t, EMPTY_LIST, CHOICE_BOUND, 0))
+        self.body(&.TraitMethod(self.trait_, self.method, t, EMPTY_LIST, CHOICE_BOUND, 0), true)
 
 tests:
     use pkg.mono.instances.MAX_DEPTH
@@ -335,6 +384,44 @@ tests:
         assert_equal(found.slots, rows.clone())
         assert_equal(found.dynamic, [rows[0]])
         assert_equal(found.nodes, [])
+        assert_equal(build.take_declined(), "")
+
+    it("names the bodies that the compiler supplies for a clone"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        let mut paths = build.paths
+        trait_ := build.known.clone_trait
+        method := paths.intern(trait_, MEMBER, "clone")
+        program.declare_method(trait_, method)
+        template := build.known.templates.iter().find(fn(t): t.trait_ == trait_).unwrap().own
+        copied := paths.item("std", "core", "copy_clone")
+        for def in [template, copied]:
+            program.decls[def] = Decl { bounded: [false] }
+        # It writes its own, and what holds it is cloned by its parts.
+        held := program.adt(program.declare("Held", Decl { holds: .Some([]), hooked: true }))
+        made := program.declare("ImplHeld", Decl { has_body: false })
+        run := program.declare("cloneHeld", Decl {})
+        program.implement(Impl { def: made, trait_, self_ty: held, methods: [(method, run)] })
+        plain := program.adt(program.declare("Plain", Decl { holds: .Some([held]) }))
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        let last: u32 = 0
+        for t in [plain, u32(I32), held, plain]:
+            last = b.call(
+                &.TraitMethod(trait_, method, t, EMPTY_LIST, CHOICE_BOUND, 0),
+                &[],
+                &.None,
+                VOID,
+                0,
+            )
+        end := b.close_block(root, last, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        effects := effects(build.clone())
+        cx := reaching(&effects, &calls(&build, &effects))
+        assert_equal(cx.runs(&body), [(run, EMPTY_LIST)])
+        wanted := [(template, pool.list(&[plain])), (copied, pool.list(&[u32(I32)]))]
+        assert_equal(cx.of(&body).nodes, wanted)
         assert_equal(build.take_declined(), "")
 
     it("names no instance past the depth limit"):

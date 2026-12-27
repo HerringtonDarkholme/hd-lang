@@ -24,7 +24,7 @@ use super::opt_stage::Message;
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
 use super::table_stage::{CalleeBody, OfLink};
 use super::unit_decls::Decls;
-use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, Session, lock, own, work};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -144,15 +144,9 @@ impl Run<'_> {
                 // With the entries of the inputs it built, so the next
                 // input's build reads them instead of building them
                 // again (`Run::read_kept`).
-                let mut inputs = std::mem::take(&mut *lock(&self.input_entries));
-                let (names, impls) = self.session_names(&mut inputs);
                 let earlier = session.linked.clone().unwrap_or_default();
-                let _ = self.session_added.set(Session {
-                    linked: Some(earlier.with(made.form, &c.collected.inits)),
-                    inputs,
-                    names,
-                    impls,
-                });
+                let linked = earlier.with(made.form, &c.collected.inits);
+                let _ = self.session_added.set(self.leaves(linked)?);
             }
             if self.map_instructions {
                 let _ = self.instruction_origins.set(made.functions);
