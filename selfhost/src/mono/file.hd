@@ -319,6 +319,16 @@ impl ProgramFile:
         self.s.r.seek(self.parts[6])
         self.s.r.hash()
 
+    ## The instances in the order of the module, by row; and which of the
+    ## bodies that the driver keeps each one runs, by its row, or `NONE` for an
+    ## adapter that forwards its call (`pkg.mono.order`).
+    pub fn order(&mut self) -> (List[u32], List[u32]):
+        self.s.r.seek(self.parts[7])
+        n := self.s.r.count()
+        rows := self.s.r.words(n)
+        bodies := self.s.r.count()
+        (rows, self.s.r.words(bodies))
+
     # Finds where each instance's part of what the units' keys hold starts.
     fn find_units(&mut self) -> void:
         self.s.r.seek(self.parts[6] + 16)
@@ -726,6 +736,9 @@ tests:
         assert_equal((callee.key, callee.promoted, callee.lent), (key(1), 5, 1))
         assert_equal(file.callee(2).unwrap().sub, .Adapter)
         assert(file.instance(3).is_none())
+
+        # The last is an adapter.
+        assert_equal(file.order(), ([0, 1, 2], [0, 1, NONE]))
 
         # What the units' keys hold, of each instance.
         assert_equal((file.count(), file.target_count()), (3, 3))

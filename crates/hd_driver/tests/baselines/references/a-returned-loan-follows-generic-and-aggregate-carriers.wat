@@ -1479,24 +1479,11 @@
     local.get $alias
     local.get $p
   )
-  (func $"impl Slots.get_ref" (param $self i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.get_ref" (param $self i32) (result i32)
     ;; 12 |         if self.items.len() > 0: .Some(&self.items[0]) else: .None
     local.get $self
     i32.load $heap offset=8
-    local.tee $t0
     if (result i32)
-      i32.const 0
-      local.get $t0
-      i32.ge_u
-      if
-        i32.const 448 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 467 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
       local.get $self
       i32.load $heap
     else

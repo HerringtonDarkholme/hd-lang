@@ -424,7 +424,7 @@
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_changed (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $sum i32) (local $t1 i32)
+  (func $probe_changed (param $n i32) (result i32) (local $t2 i32) (local $capacity i32) (local $t0 i32) (local $sum i32) (local $t1 i32)
     ;; ...
     ;; 15 |     for i in 0..n:
     block
@@ -442,6 +442,28 @@
         i32.le_u
         if
           block
+            local.get $t1
+            local.get $n
+            i32.ge_u
+            br_if 0
+            local.get $t1
+            local.tee $t2
+            i32.const 1
+            i32.add
+            local.set $t1
+    ;; 16 |         sum += xs[i]
+            local.get $sum
+            local.get $t0
+            i32.load $heap offset=8
+            local.tee $capacity
+            local.get $t2
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.load $heap
+            i32.add
+            local.set $sum
+    ;; 15 |     for i in 0..n:
             loop
               local.get $t1
               local.get $n
@@ -454,8 +476,7 @@
               local.set $t1
     ;; 16 |         sum += xs[i]
               local.get $sum
-              local.get $t0
-              i32.load $heap offset=8
+              local.get $capacity
               local.get $t2
               i32.const 4
               i32.mul

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $value i32)
+  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32)
     ;; ...
     block
       loop
@@ -16,9 +16,6 @@
             i32.load $heap offset=8
             local.tee $t1
             local.set $t2
-            local.get $xs
-            i32.load $heap
-            local.set $t3
             local.get $n
             local.get $t2
             i32.le_u

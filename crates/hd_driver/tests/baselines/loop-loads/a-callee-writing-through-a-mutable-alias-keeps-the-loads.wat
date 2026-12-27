@@ -23,19 +23,6 @@
     i64.const 1
     i64.add
     local.set $value
-    i32.const 0
-    local.get $ys
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 189 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 208 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
     local.get $ys
     i32.load $heap
     local.get $value

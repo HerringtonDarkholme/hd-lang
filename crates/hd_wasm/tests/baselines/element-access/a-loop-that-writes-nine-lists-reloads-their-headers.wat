@@ -2,24 +2,77 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t0 i32) (local $value i32)
+  (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t9 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $value i32)
     ;; 20 |     for i in 0..n:
+    local.get $a
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $a
+    i32.load $heap
+    local.set $a
+    local.get $b
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $b
+    i32.load $heap
+    local.set $b
+    local.get $c
+    i32.load $heap offset=8
+    local.set $t2
+    local.get $c
+    i32.load $heap
+    local.set $c
+    local.get $d
+    i32.load $heap offset=8
+    local.set $t3
+    local.get $d
+    i32.load $heap
+    local.set $d
+    local.get $e
+    i32.load $heap offset=8
+    local.set $t4
+    local.get $e
+    i32.load $heap
+    local.set $e
+    local.get $f
+    i32.load $heap offset=8
+    local.set $t5
+    local.get $f
+    i32.load $heap
+    local.set $f
+    local.get $g
+    i32.load $heap offset=8
+    local.set $t6
+    local.get $g
+    i32.load $heap
+    local.set $g
+    local.get $h
+    i32.load $heap offset=8
+    local.set $t7
+    local.get $h
+    i32.load $heap
+    local.set $h
+    local.get $k
+    i32.load $heap offset=8
+    local.set $t8
+    local.get $k
+    i32.load $heap
+    local.set $k
     loop
       block
         block
-          local.get $t0
+          local.get $t9
           local.get $n
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t9
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t9
     ;; 21 |         a[i] = 0
           local.get $value
-          local.get $a
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -31,15 +84,13 @@
             unreachable
           end
           local.get $a
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 22 |         b[i] = 0
           local.get $value
-          local.get $b
-          i32.load $heap offset=8
+          local.get $t1
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -51,15 +102,13 @@
             unreachable
           end
           local.get $b
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 23 |         c[i] = 0
           local.get $value
-          local.get $c
-          i32.load $heap offset=8
+          local.get $t2
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -71,15 +120,13 @@
             unreachable
           end
           local.get $c
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 24 |         d[i] = 0
           local.get $value
-          local.get $d
-          i32.load $heap offset=8
+          local.get $t3
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -91,15 +138,13 @@
             unreachable
           end
           local.get $d
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 25 |         e[i] = 0
           local.get $value
-          local.get $e
-          i32.load $heap offset=8
+          local.get $t4
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -111,15 +156,13 @@
             unreachable
           end
           local.get $e
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 26 |         f[i] = 0
           local.get $value
-          local.get $f
-          i32.load $heap offset=8
+          local.get $t5
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -131,15 +174,13 @@
             unreachable
           end
           local.get $f
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 27 |         g[i] = 0
           local.get $value
-          local.get $g
-          i32.load $heap offset=8
+          local.get $t6
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -151,15 +192,13 @@
             unreachable
           end
           local.get $g
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 28 |         h[i] = 0
           local.get $value
-          local.get $h
-          i32.load $heap offset=8
+          local.get $t7
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -171,15 +210,13 @@
             unreachable
           end
           local.get $h
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0
           i32.store8 $heap
     ;; 29 |         k[i] = 0
           local.get $value
-          local.get $k
-          i32.load $heap offset=8
+          local.get $t8
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -191,7 +228,6 @@
             unreachable
           end
           local.get $k
-          i32.load $heap
           local.get $value
           i32.add
           i32.const 0

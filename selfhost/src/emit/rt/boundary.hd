@@ -603,7 +603,7 @@ fn enc_enum(f: &mut Asm, e: &LEnum, given: &List[u32]) -> void:
         if tested:
             f.end()
 
-## ruled out: `hd_mono`'s `note_collection` records the instances of each
+## ruled out: collection's `note_collection` records the instances of each
 ## collection for the direction it crosses in, so no codec is without them.
 fn recorded['a, T](calls: &'a (T?)) -> &'a T:
     match calls:

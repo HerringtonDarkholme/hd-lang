@@ -1054,6 +1054,28 @@
         i32.le_u
         if
           block
+            local.get $t3
+            local.get $n
+            i32.ge_u
+            br_if 0
+            local.get $t3
+            local.tee $t2
+            i32.const 1
+            i32.add
+            local.set $t3
+    ;; 49 |         s = s + xs[i]
+            local.get $s
+            local.get $t0
+            i32.load $heap offset=8
+            local.tee $value'1
+            local.get $t2
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            i64.add
+            local.set $s
+    ;; 48 |     for i in 0..n:
             loop
               local.get $t3
               local.get $n
@@ -1066,8 +1088,7 @@
               local.set $t3
     ;; 49 |         s = s + xs[i]
               local.get $s
-              local.get $t0
-              i32.load $heap offset=8
+              local.get $value'1
               local.get $t2
               i32.const 8
               i32.mul

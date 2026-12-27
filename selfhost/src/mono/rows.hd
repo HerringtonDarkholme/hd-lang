@@ -1,7 +1,7 @@
-## Row parameters: a port of `hd_mono::rows`. A row-polymorphic body is
+## Row parameters. A row-polymorphic body is
 ## compiled once, whatever keys its row argument lists, and takes those
 ## keys' providers in a context (`req.poly.one-body`,
-## `crates/hd_mono/DESIGN.md` §12.4).
+## `docs/compiler/back-half.md` §12.4).
 use std.cmp.min
 use std.collections.Set
 use pkg.mono.env.ProgramEnv

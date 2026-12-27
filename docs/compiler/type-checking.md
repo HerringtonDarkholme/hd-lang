@@ -56,7 +56,7 @@ Section 1.6 states the interface between the two.
 | **Type checker (`selfhost/src/check`, this document)** | name lookup of locals, every expression, statement and pattern in a body; inference variables; coercions; rows used by bodies; suspension checks; exhaustiveness and match decisions; mutability; definite initialization; omitted results and rows; parameter-environment elaboration (`body::add_bound`); normalization of projections; body diagnostics; the header checks that need goals (`header.hd`) | trait impl search, impl matching, TIR encoding, instantiation |
 | Trait solver (`hd_types::solver`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
 | TIR builder (`pkg.tir.builder`, called by the checker) | the instruction encoding, checkpoints | types, names, any decision the checker makes |
-| Collection and emission (`hd_mono`, after) | instances, layout, Wasm | re-deriving anything TIR states |
+| Collection and emission (`selfhost/src/mono`, after) | instances, layout, Wasm | re-deriving anything TIR states |
 
 **Rule TC-1. The checker decides; the builder records.** Every semantic
 choice is made in the checker: which callee, which impl or bound, which
@@ -867,7 +867,7 @@ Collection never re-derives one.
 | `Weaken` | `&mut T` → `&T`, `*mut T` → `*T` | none: a static permission change |
 | `Variance` | `C[A]` → `C[B]` by declared variance | none, by [Representation-Preserving Variance](../../spec/lang/04-type-system.md#representation-preserving-variance) |
 | `WrapSome` | `T` → `T?` | build `.Some` |
-| `RowSubsume` | `fn ... $ R1` → `fn ... $ R2` | none: a context holding `R2`'s keys serves `R1` ([crates/hd_mono/DESIGN.md §12.4](../../crates/hd_mono/DESIGN.md#124-rows-and-providers)) |
+| `RowSubsume` | `fn ... $ R1` → `fn ... $ R2` | none: a context holding `R2`'s keys serves `R1` ([docs/compiler/back-half.md §12.4](back-half.md#124-rows-and-providers)) |
 | `Supertrait` | child trait value → parent trait value, inside the `get` of a trait value reference that widens (`needs.hd`) | load the parent's vtable from the child's |
 | `SuspendFnToCtor` | `fn!` type → constructor type | none, or a thin adapter |
 | `Identity` | `T` → `T` | none: a least-common-type slot whose value needed no conversion (section 4.3), or a conversion accepted while a type in it was open whose types met where the body settled |
@@ -1669,8 +1669,8 @@ fixes, and it refines these sections:
   what the interface records about traits and impls;
 - [§4.13.11 The Typed IR](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir):
   how a choice is recorded;
-- [§13.2 Collection](../../crates/hd_mono/DESIGN.md#132-collection) and
-  [§13.5 Dictionaries](../../crates/hd_mono/DESIGN.md#135-dictionaries-trait-values-and-gadt-evidence):
+- [§13.2 Collection](back-half.md#132-collection) and
+  [§13.5 Dictionaries](back-half.md#135-dictionaries-trait-values-and-gadt-evidence):
   how codegen consumes the choice.
 
 ## How To Read This
@@ -1732,7 +1732,7 @@ signatures below show its shape.
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../../crates/hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`selfhost/src/check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (`selfhost/src/check/coherence.hd`) | overlap across the program graph | goals |
-| Codegen collection (`hd_mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
+| Codegen collection (`selfhost/src/mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
 
 **Rule TS-1. The solver is a pure function of its memo key.** An answer
 depends only on the canonical goal, the parameter environment, the impl
@@ -2155,7 +2155,7 @@ not special cases scattered through matching.
 | `Inspectable` | [inspectable types](../../spec/lang/09-traits.md#inspectable-types): primitives, `string`, module-level declarations with inspectable arguments, `List`, `Map`, tuples, `Inspectable` trait values; trait values and `Any` as arguments only | one per type argument, one level deeper | `Builtin(Inspectable)` |
 | `Tuple` | every tuple type | none | `Builtin(Tuple)` |
 | `Num`, `Integer`, `Float` | the fixed primitive lists of [Numeric Traits](../../spec/lang/09-traits.md#numeric-traits): std writes one impl per type (`lib/std/num.hd`), so the impl tables answer them | the impl's | `Impl` |
-| `Structure` | the target of a template instance, through that instance's environment; and every concrete tuple type, since the compiler generates a tuple's `Structure` while it instantiates a tuple template (`annot.tuple.structure`) | none | `Bound` in a template; `Builtin(Structure)` at a tuple (crates/hd_mono/DESIGN.md §13.6) |
+| `Structure` | the target of a template instance, through that instance's environment; and every concrete tuple type, since the compiler generates a tuple's `Structure` while it instantiates a tuple template (`annot.tuple.structure`) | none | `Bound` in a template; `Builtin(Structure)` at a tuple (docs/compiler/back-half.md §13.6) |
 
 For a parameter or a rigid projection, every row but `Any`, `Marker`, `Remote` and `'static` answers through the environment only
 ([`types.sealed.type-parameter`](../../spec/lang/04-type-system.md#r-types.sealed.type-parameter)).
@@ -2170,7 +2170,7 @@ read declarations through `SolveCx::decls` (the sealed traits' ids, a
 type's declaration kind, a trait's supertraits), the same in every
 context of a run. `select` returns `Selection::Builtin` for them.
 
-The table has no `Suspend` row. `Send`, `Sync` and `Wire` are answered beside their explicit impls, as library markers. The `Fn`, `FnMut`, `Clone` and member-wise clone rows are in `hd_types::solver`. `Inspectable`'s compiler-supplied `runtime_type` body is a panicking vtable slot (crates/hd_mono/DESIGN.md §13.6).
+The table has no `Suspend` row. `Send`, `Sync` and `Wire` are answered beside their explicit impls, as library markers. The `Fn`, `FnMut`, `Clone` and member-wise clone rows are in `hd_types::solver`. `Inspectable`'s compiler-supplied `runtime_type` body is a panicking vtable slot (docs/compiler/back-half.md §13.6).
 
 **Written impls that act like built-ins.** Two kinds live in std's tables
 as ordinary rows with special head keys:
@@ -2588,7 +2588,7 @@ checker, driven by one `Methods` goal:
 5. **Record.** The call keeps a callee record: `Item` for inherent and
    direct callees, `TraitMethod` with the solver's choice otherwise
    (`Impl`, `Bound`, `TraitValue` or `Builtin`). Collection pushes per
-   crates/hd_mono/DESIGN.md §13.2.
+   docs/compiler/back-half.md §13.2.
 
 The `Methods` goal itself is not memoized, since its answer depends on
 the module's trait availability; its `Instantiations` goals are.
@@ -2787,7 +2787,7 @@ program's build context and shared memo, with its own
 `Fuel::BODY_DEFAULT` and the trait-depth limit. `apply_binds_in` resolves
 impl arguments during head matching. An unsuccessful selection is an
 internal error. Mono also caches picks by concrete trait reference for
-the build (crates/hd_mono/DESIGN.md §13.2).
+the build (docs/compiler/back-half.md §13.2).
 
 A default method uses its trait's body with `Self` set to the impl's
 target. Vtable construction selects the concrete impls of the trait
@@ -2824,7 +2824,7 @@ follow the same per-member rule.
 
 ### 9.2 Vtable Shapes
 
-`hd_mono::Cx::vtable` builds the layout from trait declarations and
+`selfhost/src/mono/vtables.hd` builds the layout from trait declarations and
 associated bindings, sharing a node per concrete type and trait
 reference. No `VtableShape` is stored in the trait record.
 

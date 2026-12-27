@@ -142,7 +142,7 @@ pub struct Call:
     pub lends: u64
     pub kind: CallKind
 
-## What collection recorded for one instruction (`hd_mono::Target`).
+## What collection recorded for one instruction (`pkg.mono.program.Target`).
 pub enum Target:
     Call(call: Call)
     CrossingNumber(call: Call, number: u64)

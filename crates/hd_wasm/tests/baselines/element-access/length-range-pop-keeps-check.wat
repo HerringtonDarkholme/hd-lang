@@ -2,23 +2,26 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $size i32)
+  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $size i32)
     ;; 5 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
     ;; 7 |     for i in 0..n:
     local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $t1
     block
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 8 |         _ := xs.pop()
         block
           local.get $xs
@@ -47,8 +50,7 @@
           unreachable
         end
         local.get $sum
-        local.get $xs
-        i32.load $heap
+        local.get $t1
         local.get $value
         i32.const 4
         i32.mul

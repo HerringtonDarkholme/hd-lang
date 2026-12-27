@@ -1,17 +1,17 @@
 # @dump: wat
 # @build: v8 release
-# A shared borrowed parameter is apart from other borrowed formals,
-# not from raw/global/captured writes or callbacks and finalizers.
-# `grow` writes only a list it makes itself, whose room std's
-# `@allocator(.Fresh)` entries make fresh (#3119), so its callers reuse
-# their `h.a` load across it. Each entered trip reads the same value,
-# so even the loop can load it once before the guard (#2909).
-# `share` and releases force later reads to reload.
+# What a `&T` parameter refers to is frozen for the call: a write by
+# another way panics (`ref.excl.alias.conflict`), and std's raw writes
+# never reach it (`module.rt.memory.store.shared`, #2456).
+# So a function reads `h.a` once, across `grow`, across `share`, which
+# counts by an atomic, and across a release.
+# Each entered trip of the loop reads the same value,
+# so it loads once before the guard (#2909).
 # A nested counted reference `&*mut Bag` is no promise about its Bag:
-# pushes may run allocation or release side effects.
-# Its pointer loads stay with the accesses after those effects.
-# Plain uncounted stores through a distinct borrowed mutable formal
-# may still preserve reuse under ref.excl.params.disjoint.
+# the pointer `*b` loads once, but `b.n` and the list's fields load
+# again after each push, which may run allocation or release side
+# effects.
+# The loads of a `&mut` parameter are in a-write-through-the-place.
 use std.meta.inline
 use std.sync.Arc
 

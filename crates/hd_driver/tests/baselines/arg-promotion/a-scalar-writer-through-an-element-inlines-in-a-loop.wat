@@ -3,20 +3,26 @@
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
+  (func $run (param $tape i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 21 |     for i in 0..n:
+    local.get $tape
+    i32.load $heap offset=12
+    local.set $t0
+    local.get $tape
+    i32.load $heap offset=4
+    local.set $t1
     loop
       block
         block
-          local.get $t0
+          local.get $t2
           local.get $n
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t2
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t2
     ;; 22 |         tape.at = i
           local.get $tape
           local.get $value
@@ -25,8 +31,7 @@
           local.get $tape
           i32.load $heap
           local.tee $value
-          local.get $tape
-          i32.load $heap offset=12
+          local.get $t0
           i32.ge_u
           if
             i32.const 231 ;; &"index-out-of-bounds"
@@ -37,8 +42,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $tape
-          i32.load $heap offset=4
+          local.get $t1
           local.get $value
           i32.const 4
           i32.mul

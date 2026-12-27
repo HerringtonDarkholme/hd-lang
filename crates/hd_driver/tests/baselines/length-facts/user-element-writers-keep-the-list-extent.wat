@@ -682,7 +682,7 @@
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $capacity'1 i32) (local $alignment'1 i32) (local $t1 i32) (local $alignment'2 i32) (local $t5 i32) (local $t2 i32) (local $alignment'3 i32) (local $t3 i32) (local $alignment'4 i32) (local $t4 i32) (local $t6 i32) (local $capacity'2 i32) (local $t0 i32) (local $a i32) (local $b i32) (local $c i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $capacity'1 i32) (local $alignment'1 i32) (local $t1 i32) (local $alignment'2 i32) (local $t5 i32) (local $t2 i32) (local $alignment'3 i32) (local $t3 i32) (local $alignment'4 i32) (local $t4 i32) (local $alignment'5 i32) (local $t6 i32) (local $capacity'2 i32) (local $t0 i32) (local $a i32) (local $b i32) (local $c i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.set $t0
@@ -719,6 +719,68 @@
     i32.and
     if
       block
+        local.get $t0
+        local.get $n
+        i32.ge_u
+        br_if 0
+        local.get $t0
+        local.tee $capacity'1
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 57 |         a += user[i]
+        local.get $a
+        local.get $alignment'1
+        local.get $capacity'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $a
+    ;; 58 |         b += standard[i]
+        local.get $b
+        local.get $alignment'2
+        local.get $capacity'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $b
+    ;; 59 |         c += wrapper[i]
+        local.get $c
+        local.get $alignment'3
+        local.get $capacity'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $c
+    ;; 60 |         d += recursive[i]
+        local.get $t6
+        local.get $alignment'4
+        local.get $capacity'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $t6
+    ;; 61 |         e += growing[i]
+        local.get $capacity'2
+        local.get $t5
+        i32.load $heap offset=8
+        local.tee $alignment'5
+        local.get $capacity'1
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $capacity'2
+    ;; 56 |     for i in 0..n:
         loop
           local.get $t0
           local.get $n
@@ -771,8 +833,7 @@
           local.set $t6
     ;; 61 |         e += growing[i]
           local.get $capacity'2
-          local.get $t5
-          i32.load $heap offset=8
+          local.get $alignment'5
           local.get $capacity'1
           i32.const 4
           i32.mul

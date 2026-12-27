@@ -4,6 +4,9 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $field_pointer_reference (param $header i32) (param $holder i32) (param $n i32) (result i32) (local $i i32) (local $total i32)
     ;; 24 |     while i < n:
+    local.get $holder
+    i32.load $heap
+    local.set $holder
     block
       loop
         local.get $i
@@ -13,7 +16,6 @@
         br_if 1
     ;; 25 |         raw := *reference
         local.get $holder
-        i32.load $heap
     ;; 26 |         raw.offset(i).write(i)
         local.get $i
         i32.const 4

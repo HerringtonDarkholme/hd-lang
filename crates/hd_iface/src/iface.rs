@@ -484,7 +484,7 @@ pub enum ImplKind {
     Derived,
     /// `Display`, `Error` or a `From` that `@error` generates for an error
     /// type (spec 14 `annot.error.generates`): an ordinary implementation
-    /// whose method bodies the checker writes (`crates/hd_mono/DESIGN.md` §13.14).
+    /// whose method bodies the checker writes (`docs/compiler/back-half.md` §13.14).
     Error,
     /// An unresolved trait impl: its target survives for error recovery only.
     Poison,
