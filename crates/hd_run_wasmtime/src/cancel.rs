@@ -33,6 +33,14 @@ impl HostInterrupt {
         Self::default()
     }
 
+    /// Whether the run waits on the host now, where a request cancels the
+    /// entry rather than stops the run.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        let waker = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
+        waker.as_ref().is_some_and(Waker::parked)
+    }
+
     /// One request, as one Ctrl-C makes.
     pub fn request(&self) {
         self.flag.store(true, Ordering::Relaxed);
