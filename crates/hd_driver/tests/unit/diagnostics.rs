@@ -7,7 +7,7 @@ mod tests {
 
     #[test]
     fn encoded_diagnostics_decode_equal() {
-        let mut warned = Diag::new(Some(Code::UnknownName), Severity::Warning, "w");
+        let mut warned = Diag::new(Some(Code::named("unknown-name")), Severity::Warning, "w");
         warned.file = Some("src/a.hd".to_owned());
         (
             warned.line,
@@ -68,7 +68,7 @@ mod tests {
             reports,
             [
                 Diag::error(None, &format!("{bug} ({why}); please report it")),
-                Diag::error(Some(Code::Unsupported), "stage Emit: x is not supported"),
+                Diag::error(Some(Code::UNSUPPORTED), "stage Emit: x is not supported"),
             ]
         );
     }
@@ -104,7 +104,7 @@ mod tests {
             lo: 0,
             hi: 3,
         };
-        found.error(Code::TypeMismatch, user, "injected input finding");
+        found.error(Code::named("type-mismatch"), user, "injected input finding");
         found.add_fix("edit", hd_base::diag::FixSafety::Exact, &[(user, "true")]);
         out.add(&found);
         let reported = super::from_output(&out, Some("scratch/param.hd"));

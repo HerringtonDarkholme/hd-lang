@@ -75,7 +75,10 @@ impl Run<'_> {
         }
         // The jobs end in any order.
         entries.sort_stable_by_key(|(what, at, _)| (*what, *at));
-        let Some(placed) = self.stage(Stage::PackageResult, self.placed(&entries, rows)) else {
+        let Some(placed) = self.stage(
+            Stage::PackageResult,
+            self.placed(&entries, |r| Some(rows(r))),
+        ) else {
             return;
         };
         for ((what, at, _), rows) in entries.iter().zip(placed) {
@@ -170,10 +173,10 @@ fn place(r: &mut Reader<'_>) -> Span {
 
 /// Reads the rows of an entry (`write_row` of
 /// `selfhost/src/check/reported.hd`).
-fn rows(r: &mut Reader<'_>) -> Option<DiagBuf> {
+fn rows(r: &mut Reader<'_>) -> DiagBuf {
     let mut buf = DiagBuf::default();
     for _ in 0..r.count() {
-        let code = Code::from_name(r.str())?;
+        let code = Code::named(r.str());
         let severity = if r.u8() == 0 {
             Severity::Error
         } else {
@@ -196,5 +199,5 @@ fn rows(r: &mut Reader<'_>) -> Option<DiagBuf> {
             buf.add_fix(title, safety, &edits);
         }
     }
-    Some(buf)
+    buf
 }

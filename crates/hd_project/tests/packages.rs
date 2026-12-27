@@ -4,7 +4,6 @@
 
 use std::path::Path;
 
-use hd_base::diag::Code;
 use hd_project::{CAPABILITY_KEYS, Grant};
 use hd_testkit::Scratch;
 
@@ -34,9 +33,13 @@ fn a_manifest_comes_with_the_rules_it_breaks() {
     let lint = read.manifest.lint.expect("a lint table");
     assert_eq!(lint.deny.expect("deny").names, Some(vec!["a".to_owned()]));
     let name = read.name_problem.expect("std is reserved");
-    assert_eq!((name.code, name.line), (Code::InvalidManifest, 2));
-    let codes: Vec<_> = read.problems.iter().map(|p| (p.code, p.line)).collect();
-    assert!(codes.contains(&(Code::ToolchainTooOld, 3)), "{codes:?}");
+    assert_eq!((name.code.as_str(), name.line), ("invalid-manifest", 2));
+    let codes: Vec<_> = read
+        .problems
+        .iter()
+        .map(|p| (p.code.as_str(), p.line))
+        .collect();
+    assert!(codes.contains(&("toolchain-too-old", 3)), "{codes:?}");
     let error = hd_project::deps::parse_manifest("a = 1\nb = \n").expect_err("no value");
     assert_eq!(error.line, 2);
 }

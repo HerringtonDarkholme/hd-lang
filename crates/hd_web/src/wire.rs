@@ -512,7 +512,7 @@ fn push_diagnostics(s: &mut String, diagnostics: &[Diag]) {
             s,
             "{{\"path\":{},\"code\":{},\"severity\":\"{}\",\"message\":{},\"line\":{},\"column\":{},\"endLine\":{},\"endColumn\":{}}}",
             opt_str(d.file.as_deref()),
-            opt_str(d.code.map(hd_base::diag::Code::as_str)),
+            opt_str(d.code.as_ref().map(hd_base::diag::Code::as_str)),
             d.severity_word(),
             quote(&d.message),
             opt_num(d.line),

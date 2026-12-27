@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use hd_base::Hash128;
-use hd_base::diag::{Code, DiagBuf};
+use hd_base::diag::DiagBuf;
 use hd_cache::{EntryKind, MemoryStore};
 use hd_driver::sched::SerialOrder;
 use hd_project::{MemorySources, SourceSet};
@@ -298,7 +298,7 @@ mod host_declaration_tests {
             include_str!("programs/lib/marked_trait.hd")
         ));
         let d = declarations(&[&marked], &[metadata(0, &[])]);
-        assert_eq!(d.code, [Code::InvalidManifest]);
+        assert_eq!(d.code, ["invalid-manifest"]);
         assert_eq!(d.primary[0].lo, 1);
         assert!(d.text.contains("server.Marked"));
         assert!(d.text.contains("/sdk-0/hd.toml:7"));
@@ -308,7 +308,7 @@ mod host_declaration_tests {
             include_str!("programs/lib/plain_trait.hd")
         ));
         let d = declarations(&[&plain], &[metadata(0, &["server.Plain"])]);
-        assert_eq!(d.code, [Code::InvalidManifest]);
+        assert_eq!(d.code, ["invalid-manifest"]);
         assert_eq!(d.primary[0].lo, 12, "the actual trait name is highlighted");
         assert!(d.text.contains("server.Plain"));
         assert!(d.text.contains("/sdk-0/hd.toml:7"));
@@ -326,7 +326,7 @@ mod host_declaration_tests {
                 metadata(1, &["server.Server"]),
             ],
         );
-        assert_eq!(d.code, [Code::InvalidManifest]);
+        assert_eq!(d.code, ["invalid-manifest"]);
         assert!(d.text.contains("/sdk-1/hd.toml:7"));
         assert!(!d.text.contains("/sdk-0/hd.toml:7"));
     }
@@ -352,7 +352,7 @@ mod host_declaration_tests {
             ..Packages::default()
         };
         let out = build_packages(&host, "app", &packages, &Goal::Analyze);
-        assert_eq!(out.diags.code, [Code::InvalidManifest], "{}", out.render());
+        assert_eq!(out.diags.code, ["invalid-manifest"], "{}", out.render());
     }
 
     #[test]
@@ -363,7 +363,7 @@ mod host_declaration_tests {
         ] {
             let files = sources(text);
             let d = declarations(&[&files], &[metadata(0, &["server.Server"])]);
-            assert_eq!(d.code, [Code::InvalidManifest], "{text}");
+            assert_eq!(d.code, ["invalid-manifest"], "{text}");
             assert!(d.text.contains("server.Server"));
         }
     }
@@ -384,7 +384,7 @@ mod host_declaration_tests {
         }
         packages.host_packages[0].declarations = None;
         let out = build_packages(&host, "sdk", &packages, &Goal::Analyze);
-        assert_eq!(out.diags.code, [Code::InvalidManifest], "{}", out.render());
+        assert_eq!(out.diags.code, ["invalid-manifest"], "{}", out.render());
         assert!(out.render().contains("server.Server"));
     }
 }
@@ -845,12 +845,7 @@ mod main_capability_tests {
             for warm in [false, true] {
                 let out = build_packages(&host, "app", &packages, &Goal::Analyze);
                 if !main.is_empty() {
-                    assert_eq!(
-                        out.diags.code,
-                        [Code::MissingRequirement],
-                        "{}",
-                        out.render()
-                    );
+                    assert_eq!(out.diags.code, ["missing-requirement"], "{}", out.render());
                     continue;
                 }
                 assert!(!out.diags.has_errors(), "{}", out.render());

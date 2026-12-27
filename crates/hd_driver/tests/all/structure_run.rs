@@ -34,10 +34,7 @@ fn build_by(
     // its package warns, and stays legal (`annot.line.drift.lint.derive`,
     // `annot.line.drift.legal`); nothing else may be reported.
     assert!(
-        out.diags
-            .code
-            .iter()
-            .all(|c| *c == hd_base::diag::Code::DerivationLineDrift),
+        out.diags.code.iter().all(|c| *c == "derivation-line-drift"),
         "{}",
         out.render()
     );

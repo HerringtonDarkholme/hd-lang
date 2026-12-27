@@ -3,7 +3,7 @@
 //! value. A decorator before a data declaration is a type-level fact and stays
 //! clean, and a decorator that is already an error does not also warn.
 
-use hd_base::diag::{Code, Severity};
+use hd_base::diag::Severity;
 use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
@@ -14,17 +14,17 @@ fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
 }
 
 /// Each warning's code and the byte offset where its span starts.
-fn warnings(out: &Output) -> Vec<(Code, u32)> {
+fn warnings(out: &Output) -> Vec<(&str, u32)> {
     (0..out.diags.len())
         .filter(|&i| out.diags.severity[i] == Severity::Warning)
-        .map(|i| (out.diags.code[i], out.diags.primary[i].lo))
+        .map(|i| (out.diags.code[i].as_str(), out.diags.primary[i].lo))
         .collect()
 }
 
-fn errors(out: &Output) -> Vec<Code> {
+fn errors(out: &Output) -> Vec<&str> {
     (0..out.diags.len())
         .filter(|&i| out.diags.severity[i] == Severity::Error)
-        .map(|i| out.diags.code[i])
+        .map(|i| out.diags.code[i].as_str())
         .collect()
 }
 

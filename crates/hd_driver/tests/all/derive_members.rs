@@ -4,7 +4,6 @@
 //! passes is one `member-not-derivable` at the opt-in, naming the member,
 //! however the template obtains its walker.
 
-use hd_base::diag::Code;
 use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
@@ -16,7 +15,7 @@ fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
 
 fn messages(out: &Output) -> Vec<String> {
     (0..out.diags.len())
-        .filter(|&i| out.diags.code[i] == Code::MemberNotDerivable)
+        .filter(|&i| out.diags.code[i] == "member-not-derivable")
         .map(|i| out.diags.get_text(out.diags.message[i]).to_owned())
         .collect()
 }

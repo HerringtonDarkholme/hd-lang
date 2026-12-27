@@ -127,7 +127,7 @@ the shared launcher, using an installed Wasmtime-enabled hd (`HD`, or `hd` on PA
 subcommands run their TypeScript route directly, so the shared launcher
 adds no intermediate hd process.
 
-`diagnostic-codes [--check]` generates or verifies `crates/hd_base/src/diag/codes.rs`
+`diagnostic-codes [--check]` generates or verifies `selfhost/src/syntax/codes.hd`
 from the normative diagnostic table. The website keeps its small TS selector
 for parse diagnostic names; it imports no tooling generator.
 

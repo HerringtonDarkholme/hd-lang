@@ -148,8 +148,8 @@ so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
    File-system access is in `hd_cache`'s `disk` feature, `hd_command`,
    `hd_project::deps`, `hd_run_wasmtime` and `hd_base::path`'s canonicalizing
    helpers. A front-half edit never rebuilds `hd_run_wasmtime`.
-2. **Generated code is checked in.** The diagnostic code enum
-   (`crates/hd_base/src/diag/codes.rs`) is generated from the spec's code list
+2. **Generated code is checked in.** The list of diagnostic codes
+   (`selfhost/src/syntax/codes.hd`) is generated from the spec's code list
    by `tools/tasks/diagnostic-codes.hd`. `hd_driver`'s `build.rs` generates
    an external native std manifest and a separate browser source bundle.
    Std sources are never embedded.

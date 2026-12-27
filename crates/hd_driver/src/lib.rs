@@ -664,6 +664,7 @@ impl Output {
         for (i, report) in self.reports.iter().enumerate() {
             let code = report
                 .code
+                .as_ref()
                 .map_or(String::new(), |c| format!("{}: ", c.as_str()));
             let (severity, place) = (report.severity_word(), at(d.primary[i]));
             let _ = writeln!(out, "{severity}: {place}: {code}{}", report.message);
@@ -1845,7 +1846,7 @@ fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
         "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
     });
     diags.error(
-        Code::InvalidManifest,
+        Code::INVALID_MANIFEST,
         Span {
             file: FileId::NONE,
             lo: 0,
@@ -2277,10 +2278,10 @@ fn run_setup<'r>(
         );
     }
     for (span, message) in &loops {
-        lock(&run.diags).error(Code::ModuleCycle, *span, message);
+        lock(&run.diags).error(Code::MODULE_CYCLE, *span, message);
     }
     for message in &run.table.package_cycles {
-        lock(&run.diags).error(Code::PackageCycle, modules::NOWHERE, message);
+        lock(&run.diags).error(Code::PACKAGE_CYCLE, modules::NOWHERE, message);
     }
     for (file, code, message) in &run.table.problems {
         let span = Span {
@@ -2288,7 +2289,7 @@ fn run_setup<'r>(
             lo: 0,
             hi: 0,
         };
-        lock(&run.diags).error(*code, span, message);
+        lock(&run.diags).error(code.clone(), span, message);
     }
     drop(setup);
     Ok(run)
@@ -2838,7 +2839,7 @@ impl Run<'_> {
     /// derive instance's is its template's ([`Env::source_span`]).
     fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
         let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
-        lock(&self.diags).error(Code::InstantiationTooDeep, span, message);
+        lock(&self.diags).error(Code::INSTANTIATION_TOO_DEEP, span, message);
     }
 
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
@@ -3266,7 +3267,7 @@ impl Run<'_> {
                 hi,
             };
             lock(&self.diags).error(
-                Code::MissingEntryPoint,
+                Code::MISSING_ENTRY_POINT,
                 span,
                 &format!(
                     "`{entry_key}` has a private `main`; make it `pub` to use it as the entry point"
@@ -3419,7 +3420,7 @@ impl Run<'_> {
             Err(Stop::NoEntry) => {
                 let entry = &starts.entry;
                 lock(&self.diags).error(
-                    Code::MissingEntryPoint,
+                    Code::MISSING_ENTRY_POINT,
                     NOWHERE,
                     &format!("`{entry}` has no `fn main` or top-level statements"),
                 );
