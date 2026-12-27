@@ -2819,8 +2819,8 @@ object files.
   Cost: O(1) in the unit, and one table per representation in the link.
 - Key (`selfhost/src/link/keys.hd`): the run's fingerprint (toolchain, pipeline, profile,
   settings; not the program's declarations), the link's
-  program-wide facts (flags, runtime, driven methods, addressed bindings,
-  loan types, coinductive flags), the instance's key and its content: its
+  program-wide facts (flags, runtime, driven methods, loan types,
+  coinductive flags), the instance's key and its content: its
   body without node indices (`hd_tir::body::tir_hash`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
@@ -2830,6 +2830,12 @@ object files.
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
+- Bindings: a unit's key holds the place in static data and the constant of
+  each top-level binding that its body names, by the paths of the body's
+  wire form, and an init's holds all of them. So another value of a constant
+  emits its readers and the inits, and another list the inits alone. The
+  callers of a reader are not emitted again: what they read of it does not
+  say the value. Cost: one hash per binding and one step per name.
 - Declarations (`selfhost/src/program/declared.hd`): the
   content holds the declarations its emission can read, not one hash of
   every declaration, as rustc keys a query on its inputs' fingerprints.

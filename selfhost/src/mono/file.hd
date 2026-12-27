@@ -151,7 +151,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..7:
+    for _ in 0..8:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -328,6 +328,16 @@ impl ProgramFile:
             # Its call targets, then its tables.
             for _ in 0..2:
                 self.s.r.skip(4 * usize(self.s.r.u32()))
+
+    ## What the code that names each of the program's bindings reads of it, by
+    ## its path's hash (`pkg.mono.unit_facts.UnitFacts.bindings`).
+    pub fn places(&mut self) -> Map[Hash128, Hash128]:
+        self.s.r.seek(self.parts[7])
+        let mut out: Map[Hash128, Hash128] = {}
+        for _ in 0..self.s.r.count():
+            key := self.s.r.hash()
+            out[key] = self.s.r.hash()
+        out
 
     ## What the key of instance `row`'s unit holds.
     pub fn named(&mut self, row: u32) -> Named?:

@@ -50,6 +50,9 @@ struct Teller:
     # scenario holds.
     hosted: Set[u32] = Set::new()
     held: (u32, bool)? = .None
+    # The inits, and what each stores before its own code.
+    inits: Set[Hash128] = Set::new()
+    starting: Hash128 = ZERO
     # Whether every type had a wire form.
     ok: bool = true
 
@@ -234,6 +237,8 @@ impl Teller:
                     if active: 2 else: 1
                 _ => 0
         )
+        if self.inits.contains(&t.key[k]):
+            h.hash(self.starting)
         self.facts.closures_in(&mut h, t.args[k])
         # The kept slots of each trait whose table layout its code reads and
         # the final digest of each table it builds: a table keeps only the slots
@@ -458,16 +463,13 @@ impl Teller:
         out: &Collected,
         found: &Whole,
         f: &Linked,
-        slots: &List[Slot],
         merging: &Merging,
         starts: &Starts,
     ) -> void:
-        let mut h = stable("emit-program-v1")
+        let mut h = stable("emit-program-v2")
         h.hash(self.facts.link(found, f, &out.table.key))
         h.u8(if out.threads: 1 else: 0)
-        h.hash(self.facts.bindings(slots, &out.constants, &f.written))
         h.hash(xxh3_128(&called(merging)))
-        h.hash(self.first(out, &merging.marks).unwrap_or(ZERO))
         # A test program's units say which init gives a binding its constant.
         match &starts.entry:
             .Tests(suite) =>
@@ -508,6 +510,12 @@ impl Teller:
             kept_of[usize(f.rows[usize(row)])].push((site, step))
         for k in 0..n:
             self.at[out.table.key[k]] = word(k)
+        places := self.facts.bindings(slots, &out.constants, &f.written)
+        self.inits.extend(out.inits.clone())
+        let mut h = stable("unit-starting")
+        h.hash(self.first(out, &merging.marks).unwrap_or(ZERO))
+        h.hash(self.facts.starting(&places, &out.constants, &f.written, &out.table.key))
+        self.starting = h.finish()
         let mut rows: List[u32] = List::with_capacity(n)
         for k in 0..n:
             rows.push(word(self.out.bytes.len()))
@@ -526,7 +534,12 @@ impl Teller:
         parts.push(self.part())
         self.starts(starts)
         parts.push(self.part())
-        self.keyed(out, found, f, slots, merging, starts)
+        self.keyed(out, found, f, merging, starts)
+        parts.push(self.part())
+        self.out.len(places.len())
+        for (key, of) in &places:
+            self.out.hash(*key)
+            self.out.hash(*of)
         parts.push(self.part())
         let mut w = writer()
         self.tables.write(self.paths, &mut w)
