@@ -24,8 +24,8 @@ use hd_stages::Program;
 #[derive(Clone, Copy)]
 enum Bug {
     None,
-    /// An instance ends at the seventh interface that the run builds, as a trap
-    /// ends it.
+    /// An instance ends at the first interface that starts after six were
+    /// built, as a trap ends it.
     TrapsAt7,
     /// It ends once it was asked to parse a file for other
     /// instances and to build std's import index, which it then holds.

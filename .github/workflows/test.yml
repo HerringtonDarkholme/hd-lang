@@ -504,7 +504,7 @@ jobs:
       # list) and one per Rust test shard with only its test binaries
       # (`ci-tests-<shard>`). A shard fetched the whole 446 MB build for a
       # few of its 64 binaries: 14.3 s a job, 112 runner minutes a day
-      # (2026-12-22). Checks fetches them all.
+      # (2026-12-22).
       # Each test binary holds the same 60 MB of stages, so zstd looks for
       # repeats in the last 128 MB (`--long`), the most that it unpacks
       # without being asked: the largest archive is 125 MB, not 365.

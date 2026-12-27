@@ -1304,7 +1304,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `println` reaches the host through a `&mut dyn Console`. The reference is the host trait
   value itself (a reference to a trait value has that representation), and
   `host_provider` allocates nothing. A bridged key (`Http`, `HttpServer`;
-  `hd_host_abi::PROVIDER_BRIDGES`) gets its std adapter instead, which
+  `BRIDGES` of `selfhost/src/host_abi/table.hd`) gets its std adapter instead, which
   wraps the wire provider in a new object. The entry owns that object
   and releases it once the root's call returns: a plain root has ended,
   and a suspending root's frame holds its own count (§23.21). A script's

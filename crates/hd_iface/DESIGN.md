@@ -5,7 +5,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), and a typed view of a parsed file (`src/view.rs`). It goes when those stages run in hd (#3384).
+(`src/iface.rs`). It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -170,10 +170,10 @@ of every top-level declaration without `pub` (`private_names`), as its
 own cache-entry section outside every hash. A failed export lookup
 checks it: a matching row reports `private-import`; no row reports
 `unknown-import`. Dependents never see private items, and a private
-header edit does not invalidate their checks. It does rebuild the
-interface of a unit whose header lowering opened this one, and rerun
-the `HeaderCheck` of a unit whose closure holds it: their keys take the
-names hash, since a failed lookup reads these names
+header edit does not invalidate their checks. What reported something
+is kept under a key that takes the names hash too, since a failed lookup
+reads these names, so the edit rebuilds or checks again only the units
+and modules in its reach that had a diagnostic
 ([crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
 
 **Paths in types and expressions** resolve through the module scope:
@@ -336,9 +336,9 @@ Its fields are in `api_hash`, so a field change there rechecks dependents.
 The rule covers impls owned through a trait argument too.
 `impl Pick[Product] for Receiver` in `Product`'s module has a nameable
 trait and target, whatever `Product`'s visibility, so its head is in
-`api_hash`. A module's `check` key holds the deep hash of every unit in
-its dependency closure, the same closure that filters the candidate
-directory (§4.12.1). So the deep hashes already cover every
+`api_hash`. A module's `check` key holds the `visible_hash` of every unit
+in its dependency closure, the same closure that filters the candidate
+directory (§4.12.1). So these hashes already cover every
 argument-owned impl a check can see.
 
 **Complexity.** Linear in the unit's header tokens plus the use worklist.
@@ -625,12 +625,16 @@ The driver's jobs, each the answer to `next`:
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
+| `hosts` | whether the manifests' `[host]` tables and the traits marked `@host` agree (`selfhost/src/check/hosts.hd`) |
+| `plan`, `needs`, then the entry points of the root's modules | the test cases that run; the reports of the capabilities that the manifest does not grant, and what each test case needs (`selfhost/src/check/entries.hd`, `ungranted.hd`) |
+| `owners`, then the C tables that the checks made | what the packages say of their host traits: identities, the names a manifest grants each by, C tables (`selfhost/src/graph/owners.hd`). The driver keeps the bytes for the collection, the link and `hd`, and reads none |
 
 **What the run's modules are crosses once.** The first job of an instance
 asks for `project`: every package, module and unit by place, with the
 hash of each text, what each module and each unit uses, and what a module's
-job needs besides (`selfhost/src/graph/project.hd`, written by `hd_driver`'s
-`front/project.rs`). A job then names its unit and modules by place, `goal
+job needs besides (`selfhost/src/graph/project.hd`). The stage makes it
+itself, from the run's packages, what the modules' stage said of them, and
+the settings (`selfhost/src/graph/about.hd`). A job then names its unit and modules by place, `goal
 entry UNIT TESTS MODULE...` (`selfhost/src/resolve/job.hd`), and the stage
 works out the rest from the project: use roots, the scope of a REPL input's
 session (below), what `main` binds, whose interfaces the job may read (those
@@ -645,10 +649,12 @@ flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::write_file`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
+| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::File::write`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `project` | the run's packages, modules and units (above) |
+| `lines M` | the length of module `M`'s file and where its code lines start, which place what a `check` entry holds |
+| `text M`, `sources P`, `left P PATH`, `manifest` | for `hosts` and `needs`: a module's text, the paths of a package's sources, the text of one that the build leaves out, and the text of the root's `hd.toml` |
 | `outside M` | the file outside the source root that would be module `M`, or nothing |
 | `iface U` | whether unit `U` has an interface, for a job of no unit. A unit's job knows: one that its uses lead to has, and it does not read any other, built by now or not |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |

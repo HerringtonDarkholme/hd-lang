@@ -1,0 +1,195 @@
+## The needs of a package's entry points that no table of its `hd.toml` lists
+## (`cli.cap.total.needs`), as the reports of a command: each names the entry
+## point and offers to list all that are missing.
+##
+## A `main` needs a grant of `[capabilities]`; a test or a task may have it from
+## `[dev-capabilities]` too.
+##
+## Cost: linear in the needs times the grants, and for a module with a missing
+## one, in its text.
+use pkg.diag.lines.{LineIndex, line_index}
+use pkg.diag.record.{Edit, Fix, Place, Report}
+use pkg.project.edit.capability_insertion
+use pkg.types.wire.Reader
+
+## The entry point of a need.
+@derive(Eq, Debug)
+pub enum Entry:
+    Main
+    Task
+    Test
+
+## A capability that an entry point needs.
+pub struct Row:
+    pub module: usize
+    ## Its bytes in the module: the row of a `main` that names it, or else the
+    ## entry point.
+    pub lo: u32
+    pub hi: u32
+    ## How a manifest names it.
+    pub selectors: List[string]
+    pub entry: Entry
+    ## The test case.
+    pub test: string = ""
+    ## Whether the row of `main` names it.
+    pub written: bool = false
+
+## The keys of the two tables of an `hd.toml`.
+pub struct Tables:
+    pub production: List[string]
+    pub development: List[string]
+
+## Reads the two lists of keys, `.None` for a run that no manifest is about.
+pub fn read_tables(r: &mut Reader) -> Tables?:
+    if r.u8() == 0:
+        return .None
+    production := [for _ in 0..r.count() => r.str()]
+    .Some(Tables { production, development: [for _ in 0..r.count() => r.str()] })
+
+impl Tables:
+    fn list(&self, row: &Row) -> bool:
+        for name in &row.selectors:
+            if self.production.contains(name):
+                return true
+            if row.entry != .Main && self.development.contains(name):
+                return true
+        false
+
+## The report of each of `rows` that `tables` do not list. `file` gives a
+## module's file and its text, and `manifest` the text of `hd.toml`.
+pub fn ungranted(
+    rows: &List[Row],
+    tables: &Tables,
+    file: fn(usize) -> (string, string),
+    manifest: fn() -> string,
+) -> List[Report]:
+    missing := [for row in rows if !tables.list(row) => row]
+    if missing.is_empty():
+        return []
+    toml := manifest()
+    # The fixes for `main` are the same with the tests and without. When both
+    # tables go at the end of the file, `hd check --fix` lists the needs of the
+    # tests in its next round.
+    production := listing(toml, &missing, false)
+    development := listing(toml, &missing, true)
+    let mut out: List[Report] = []
+    let read: Read? = .None
+    for row in missing:
+        if read.as_ref().is_none_or(fn(r): r.module != row.module):
+            let (name, text) = file(row.module)
+            read = .Some(Read { module: row.module, name, text, lines: line_index(text) })
+        fixes := if row.entry == .Main: &production else: &development
+        out.push(read.as_ref().unwrap().report(row, fixes.clone()))
+    out
+
+# The fix that lists what `missing` has for one of the tables.
+fn listing(toml: string, missing: &List[&Row], development: bool) -> List[Fix]:
+    names := [for row in missing if (row.entry != .Main) == development => row.selectors[0]]
+    let .Some((at, text)) = capability_insertion(toml, &names, development) else:
+        return []
+    message := "list the missing capabilities in hd.toml"
+    edit := Edit { file: "hd.toml", start: u32(at), end: u32(at), text }
+    [Fix { message, exact: true, edits: [edit] }]
+
+# The file of a module.
+struct Read:
+    module: usize
+    name: string
+    text: string
+    lines: LineIndex
+
+impl Read:
+    fn report(&self, row: &Row, fixes: List[Fix]) -> Report:
+        let (lo, hi) = (usize(row.lo), usize(row.hi))
+        who := match row.entry:
+            .Main => "`main`"
+            .Task => "the task"
+            .Test => "test `${row.test}`"
+        written := if row.written:
+            words := self.text.slice(lo, hi).split_whitespace().collect::[List[string]]()
+            " in `${words.join(" ")}`"
+        else:
+            ""
+        tables := if row.entry == .Main:
+            "`[capabilities]` in hd.toml does not list it"
+        else:
+            "neither `[capabilities]` nor `[dev-capabilities]` in hd.toml lists it"
+        let (line, column) = self.lines.line_column(lo)
+        let (end_line, end_column) = self.lines.line_column(hi)
+        Report {
+            code: .Some("missing-capability"),
+            message: "$who requires `${row.selectors[0]}`$written, but $tables",
+            place: Place {
+                file: .Some(self.name),
+                line: .Some(u64(line)),
+                column: .Some(u64(column)),
+                end_line: .Some(u64(end_line)),
+                end_column: .Some(u64(end_column)),
+            },
+            fixes,
+        }
+
+tests:
+    use pkg.diag.record.write_reports
+
+    fn row(selectors: List[string], entry: Entry) -> Row:
+        Row { module: 0, lo: 7, hi: 11, selectors, entry, test: "a b" }
+
+    fn said(rows: List[Row], production: List[string], development: List[string]) -> List[Report]:
+        ungranted(
+            &rows,
+            &Tables { production, development },
+            fn(_m): ("src/main.hd", "pub fn main() -> void $ Console +\n    FsRead: pass\n"),
+            fn(): "[package]\nname = \"a\"\n"
+        )
+
+    fn added(report: &Report) -> List[string]:
+        [for fix in &report.fixes => fix.edits[0].text]
+
+    it("says which entry point lacks which grant, and where"):
+        reports := said(
+            [
+                Row {
+                    module: 0,
+                    lo: 24,
+                    hi: 44,
+                    selectors: ["FsRead"],
+                    entry: .Main,
+                    written: true,
+                },
+                row(["Clock"], .Task),
+                row(["pkg.a.Lamp", "a.Lamp"], .Test),
+            ],
+            [],
+            [],
+        )
+        assert_equal(
+            [for r in &reports => r.message],
+            [
+                "`main` requires `FsRead` in `Console + FsRead`, but `[capabilities]` in hd.toml does not list it",
+                "the task requires `Clock`, but neither `[capabilities]` nor `[dev-capabilities]` in hd.toml lists it",
+                "test `a b` requires `pkg.a.Lamp`, but neither `[capabilities]` nor `[dev-capabilities]` in hd.toml lists it",
+            ],
+        )
+        assert_equal(
+            reports[0].place,
+            Place {
+                file: .Some("src/main.hd"),
+                line: .Some(1),
+                column: .Some(25),
+                end_line: .Some(2),
+                end_column: .Some(11),
+            },
+        )
+        # Each fix lists all that one table lacks.
+        assert_equal(added(&reports[0]), ["\n[capabilities]\nFsRead = true\n"])
+        more := ["\n[dev-capabilities]\nClock = true\n\"pkg.a.Lamp\" = true\n"]
+        assert_equal(added(&reports[1]), more.clone())
+        assert_equal(added(&reports[2]), more)
+
+    it("takes a grant by any of its names, and one for development but for `main`"):
+        rows := fn(entry: Entry) -> List[Row]: [row(["pkg.a.Lamp", "a.Lamp"], entry)]
+        assert_equal(said(rows(.Main), ["a.Lamp"], []), [])
+        assert_equal(said(rows(.Main), [], ["a.Lamp"]).len(), 1)
+        assert_equal(said(rows(.Test), [], ["a.Lamp"]), [])
+        assert_equal(said(rows(.Task), ["pkg.a.Lamp"], []), [])

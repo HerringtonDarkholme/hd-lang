@@ -20,10 +20,8 @@
 ##    writes no result or row has the one that its body gives;
 ## 3. its bodies: a count, and for each its key ([`Whole.key`]) and its bytes
 ##    (`pkg.tir.wire`). None for a module with an error;
-## 4. its test cases, when the job asks for them: a count, and for each its
-##    name, the name of its registration function, the name of its own, its
-##    `ignore`, its `expect_panic` and why it can't run, each text or none, and
-##    where its call starts;
+## 4. its test cases, when the job asks for them, and what the entry points in
+##    it need (`check.starts`);
 ## 5. its flow: how many statements and how many crossing closures it has,
 ##    where each is, and a blob for the jobs that judge several modules
 ##    (`check.together`); the tables (`pkg.types.wire`), and a count and the
@@ -49,7 +47,7 @@ use pkg.check.frames.{Framed, write_frames}
 use pkg.check.header.{Apart, Declared}
 use pkg.check.instance.Derived
 use pkg.check.joined.{MUTABLE, SHORT, WRITTEN}
-use pkg.graph.together.{CHECKED, CROSSING, ERRORS, INITIALIZES, PART, PLACES, STATEMENTS}
+use pkg.graph.together.{CHECKED, CROSSING, ERRORS, INITIALIZES, PART, PLACES, REPORTS, STATEMENTS}
 use pkg.check.joint.{Joint, joint_bytes}
 use pkg.check.part.{
     DEFAULT_PART,
@@ -64,6 +62,7 @@ use pkg.check.part.{
 }
 use pkg.check.passed.passed_of
 use pkg.check.report.in_order
+use pkg.check.starts.{Starts, starts_of}
 use pkg.check.summary.{Summary, summary_of}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.c.encode
@@ -232,7 +231,11 @@ impl Entry:
                     def,
                     bytes,
                     profile,
-                    if b.kind == KIND_DERIVE_INSTANCE: .None else: .Some(b.syn.clone())
+                    if b.kind == KIND_DERIVE_INSTANCE: .None else: .Some(b.syn.clone()),
+                    [for (i, read) in &b.fallback => (
+                        i,
+                        if read == 0: "" else: self.names.text(b.local_name[usize(read) - 1])
+                    )]
                 )
             .None =>
                 at := self.src.span(0)
@@ -243,9 +246,16 @@ impl Entry:
         if self.poison.is_none():
             self.poison = .Some(self.names.path(def))
         if self.writes:
-            self.push(def, [], profile, .Some([]))
+            self.push(def, [], profile, .Some([]), [])
 
-    fn push(&mut self, def: u32, bytes: List[u8], profile: string?, nodes: List[u32]?) -> void:
+    fn push(
+        &mut self,
+        def: u32,
+        bytes: List[u8],
+        profile: string?,
+        nodes: List[u32]?,
+        fallback: List[(u32, string)],
+    ) -> void:
         let key = self.names.paths.hash(def)
         let flag: u8 = 0
         for line in profile:
@@ -254,7 +264,9 @@ impl Entry:
             h.str(profile_name(line))
             key = finish(&h)
             flag = profile_flag(line)
-        self.bodies.push(Whole { key, bytes, framed: Framed { def, profile: flag, nodes } })
+        self.bodies.push(
+            Whole { key, bytes, framed: Framed { def, profile: flag, nodes, fallback } },
+        )
 
 ## Writes what the check gave of the module `m`, the `k`th of the build
 ## `built`, whose bodies are `checked`:
@@ -300,6 +312,7 @@ pub fn write_module(
     writes := !errors || asked.whole
     # They read the bodies before their kinds change.
     summary := summary_of(m, &*checked)
+    starts := starts_of(names, asked, m.cases, &built.heads[k], &*checked)
     passed := passed_of(m, &*checked, &found.derived.bodies)
     let mut e = Entry { names, src, lines, writes, verify: asked.verify }
     let done: usize = found.derived.bodies.len()
@@ -337,7 +350,17 @@ pub fn write_module(
                 e.broken = .Some(
                     "`${asked.path}` holds `${names.path(def)}`, which no lookup finds",
                 )
-    let mut sections = entry_sections(asked, cases, &summary, passed, &items, &mut e, errors, found)
+    let mut sections = entry_sections(
+        asked,
+        starts,
+        &summary,
+        passed,
+        &items,
+        &mut e,
+        errors,
+        errors || rows.count > 0 || parts.use_errors(src.file),
+        found,
+    )
     sections[0] = rows_bytes(rows)
     out.len(sections.len())
     for bytes in sections:
@@ -385,12 +408,13 @@ fn rows_bytes(rows: Rows) -> List[u8]:
 # empty.
 fn entry_sections(
     asked: &ModIn,
-    cases: &Cases,
+    entries: Starts,
     summary: &Summary,
     passed: List[u8],
     items: &List[*Item],
     e: &mut Entry,
     errors: bool,
+    reports: bool,
     found: &Found,
 ) -> List[List[u8]]:
     let mut names = e.names
@@ -414,13 +438,8 @@ fn entry_sections(
     kinds := encode_items(names, items, &[], &[])
     items_hash := hashed("items", &kinds)
     content.hash(items_hash)
-    tested := if asked.binds.is_empty(): no_rows(1) else: case_section(cases, .Some(e.lines))
-    content.hash(
-        hashed(
-            "test-regs",
-            &(if asked.binds.is_empty(): no_rows(1) else: case_section(cases, .None))
-        )
-    )
+    # What an entry point needs is in the items and the bodies.
+    content.hash(hashed("test-regs", &entries.cases_in(.None)))
     tables := c_tables(found)
     content.raw(&tables)
     let mut dbg_rows = writer()
@@ -443,6 +462,7 @@ fn entry_sections(
         (PART, !part.is_empty()),
         (PLACES, placed),
         (INITIALIZES, starts),
+        (REPORTS, reports),
     ]:
         if on:
             what |= bit
@@ -456,7 +476,7 @@ fn entry_sections(
         meta.bytes,
         kinds,
         bodies,
-        tested,
+        entries.section(names, e.lines, items),
         flow,
         dbg_rows.bytes,
         frames,
@@ -490,6 +510,7 @@ fn frame_section(e: &Entry, items: &List[*Item]) -> List[u8]:
         def: b.framed.def,
         profile: b.framed.profile,
         nodes: b.framed.nodes.clone(),
+        fallback: b.framed.fallback.clone(),
     }]
     write_frames(e.names, items, e.src, e.lines, &framed, &mut w)
     w.bytes
@@ -521,21 +542,6 @@ fn flow_section(
     w.blob(&summary.flow)
     tables.write(&names.paths, &mut w)
     w.append(rows.bytes)
-    w.bytes
-
-# The test cases, without the places of their calls when `lines` is `.None`.
-fn case_section(cases: &Cases, lines: (*CodeLines)?) -> List[u8]:
-    let mut w = writer()
-    w.len(cases.found.len())
-    for case in &cases.found:
-        w.str(case.name)
-        w.str(case.kind.name())
-        for option in [Option.Some(case.item), case.ignore, case.expect_panic, .None]:
-            w.u8(if option.is_some(): 1 else: 0)
-            for text in option:
-                w.str(text)
-        for at in lines:
-            at.write(case.at, &mut w)
     w.bytes
 
 fn c_tables(found: &Found) -> List[u8]:

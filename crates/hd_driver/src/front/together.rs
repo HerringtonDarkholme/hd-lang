@@ -15,6 +15,7 @@ use crate::{CheckOut, Run, lock};
 pub(crate) mod is {
     pub(crate) const ERRORS: u8 = 2;
     pub(crate) const INITIALIZES: u8 = 64;
+    pub(crate) const REPORTS: u8 = 128;
 }
 
 /// What a job found: per error the module that its places are in and a row as

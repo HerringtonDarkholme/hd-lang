@@ -19,6 +19,19 @@ use hd_types::{InternPool, Ty, TyList};
 
 pub use crate::layout::Sub;
 
+/// What provides the packages' host traits that a program's entry needs, by
+/// which its engine is chosen (`selfhost/src/mono/starts.hd`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Providers {
+    /// It needs none.
+    #[default]
+    None,
+    /// A C library does, each.
+    Libraries,
+    /// Another does, one at least.
+    Other,
+}
+
 /// The output of `Collect` (`crates/hd_mono/DESIGN.md` §11.3), as the driver
 /// reads it.
 #[derive(Debug, Default)]
@@ -26,8 +39,9 @@ pub struct Collected {
     pub table: InstanceTable,
     /// The init bodies' instances, in initialization order.
     pub inits: Vec<Hash128>,
-    /// The traits of the values that the host gives the functions it runs.
-    pub traits: Vec<DefId>,
+    /// What provides the packages' traits among the values that the host gives
+    /// the functions it runs.
+    pub providers: Providers,
     /// The bodies the compiler writes for an intrinsic at one type that the
     /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,

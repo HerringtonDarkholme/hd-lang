@@ -137,7 +137,7 @@ fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<O
     let sources = &program.sources;
     let output = check(program.std, sources, &program.package, packages, store);
     let mut found = report::from_output(&output, program.as_written.as_deref());
-    found.extend(crate::caps::required(program, &output));
+    found.extend(output.ungranted.iter().cloned());
     report::relocate(&mut found, |f| sources.display(f));
     diags.extend(found);
     (diags, Some(output))
@@ -206,7 +206,7 @@ fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) 
     out.len_of(&output.ifaces);
     for (unit, blob) in &output.ifaces {
         out.str(unit);
-        out.blob(blob);
+        out.blob(blob.as_ref());
     }
 }
 

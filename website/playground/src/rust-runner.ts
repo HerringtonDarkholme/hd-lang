@@ -147,8 +147,7 @@ function reportLines(at: string, name: string, verdict: Verdict, input?: string)
   return [];
 }
 
-const runs = (test: WireTest): boolean =>
-  test.run !== null && test.ignore === null && test.unsupported === null;
+const runs = (test: WireTest): boolean => test.run !== null && test.ignore === null;
 
 /** Loads the property engine's module (std.testing.engine), once. */
 export type EngineLoader = () => Promise<WebAssembly.Module>;
@@ -215,8 +214,6 @@ async function collectRecords({
   return undefined;
 }
 
-const cannotRun = (test: WireTest): boolean => test.unsupported !== null || test.run === null;
-
 function failureSummary(
   name: string,
   verdict: Extract<Verdict, { outcome: "failed" | "panicked" }>,
@@ -240,19 +237,12 @@ function summarizeCases(
   let passed = 0;
   let failed = 0;
   let ignored = 0;
-  let unsupported = 0;
   let first: { status: RunResult["status"]; summary: string } | undefined;
   for (const [at, test] of cases.entries()) {
     const where = `${test.file}:${test.line}`;
-    if (test.unsupported === null && test.ignore !== null) {
+    if (test.ignore !== null) {
       ignored += 1;
       emit(`IGNORED ${where}: ${test.name} (${test.ignore})`);
-      continue;
-    }
-    if (cannotRun(test)) {
-      unsupported += 1;
-      const what = test.unsupported ?? "a case without a checked body";
-      emit(`UNSUPPORTED ${where}: ${test.name} (${what} cannot run yet)`);
       continue;
     }
     for (const record of records[at]!) {
@@ -286,7 +276,7 @@ function summarizeCases(
       first ??= failureSummary(name, verdict);
     }
   }
-  return { passed, failed, ignored, unsupported, first };
+  return { passed, failed, ignored, first };
 }
 
 /**
@@ -321,11 +311,8 @@ async function runTests(
   if (unavailable) {
     return finish("failure", diagnostics, unavailable);
   }
-  const { passed, failed, ignored, unsupported, first } = summarizeCases(cases, records, emit);
-  const others = [
-    ignored > 0 ? `, ${ignored} ignored` : "",
-    unsupported > 0 ? `, ${unsupported} unsupported` : "",
-  ].join("");
+  const { passed, failed, ignored, first } = summarizeCases(cases, records, emit);
+  const others = ignored > 0 ? `, ${ignored} ignored` : "";
   if (first === undefined) {
     return finish("ok", diagnostics, `${tests(passed)} passed${others}`);
   }

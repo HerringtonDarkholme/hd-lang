@@ -16,8 +16,7 @@ use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
 use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
-## `FileSkim::read` takes. The spans of an entry module's `main`, which a
-## parse gives, are not in it.
+## `FileSkim::read` takes.
 pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     skeleton := skim_lexed(lexed)
     tokens := &lexed.tokens
@@ -41,6 +40,8 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     word(&mut out, u32(skeleton.test_uses.len()))
     for line in &skeleton.test_uses:
         put_text(&mut out, written_path(text, *line))
+    for line in &skeleton.test_uses:
+        shape(&mut out, text, tokens, *line)
     flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
     # The file may declare a host trait, which the driver then parses it for.
     flag(&mut out, names_host(tokens, text))
@@ -56,8 +57,6 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     flag(&mut out, cases)
     if cases:
         newlines(&mut out, lexed)
-    # The spans of an entry module.
-    out.push(0)
     out
 
 # Whether a decorator is named `host`. Cost: one look at each token.

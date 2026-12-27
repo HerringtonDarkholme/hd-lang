@@ -1,0 +1,235 @@
+## What a run is about, from the answers of the jobs about its modules and
+## facts written as the compiler writes them.
+use pkg.graph.about.begun
+use pkg.graph.given.Given
+use pkg.graph.project.{
+    ANALYZE,
+    ENTERED,
+    ENTRY,
+    HAS_TESTS,
+    INTEGRATION,
+    MARKED,
+    NARROWED,
+    NONE,
+    PROGRAM,
+    Project,
+    ROOT,
+    SUPPLIED_STD,
+    TEST,
+    TESTS,
+    USABLE,
+    read_project,
+    write_project,
+}
+use pkg.hash.xxh3.xxh3_128
+use pkg.modules.job.{GRAPH, TABLE, answer_modules}
+use pkg.types.wire.{Writer, writer}
+
+# The files of the root package `my-app`, of its dependency `kit` and of std,
+# each with the paths of its `use` lines.
+let APP: List[(string, List[string])] = [
+    ("src/lib.hd", []),
+    ("src/main.hd", ["pkg.shop"]),
+    ("src/shop.hd", ["dep.kit"]),
+    ("tests/buy.hd", ["pkg.shop"]),
+]
+let KIT: List[(string, List[string])] = [("src/lib.hd", ["std.core"])]
+let STD: List[(string, List[string])] = [("core.hd", []), ("rt/mod.hd", []), ("rt/hash.hd", [])]
+
+# A run over them of the goal `what`, which names `modules`. With `library`, a C
+# library provides the trait `Beep` of `kit`.
+struct Case:
+    what: u8
+    modules: List[string] = []
+    profile: List[string]? = .None
+    roots: List[string]? = .None
+    library: string? = .None
+    identity: string = "../kit"
+
+fn texts(w: &mut Writer, of: &List[string]) -> void:
+    w.len(of.len())
+    for text in of:
+        w.str(*text)
+
+fn optional(w: &mut Writer, text: string?) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for text in text:
+        w.str(text)
+
+fn maybe_texts(w: &mut Writer, of: &(List[string]?)) -> void:
+    w.u8(if of.is_some(): 1 else: 0)
+    for of in of.as_ref():
+        texts(w, of)
+
+fn listing() -> List[u8]:
+    let mut w = writer()
+    w.len(3)
+    for (name, files, requires) in [
+        ("my-app", &APP, true),
+        ("kit", &KIT, false),
+        ("std", &STD, false),
+    ]:
+        w.str(name)
+        w.str("id of $name")
+        w.u8(if name == "kit": 1 else: 0)
+        w.len(if requires: 1 else: 0)
+        if requires:
+            w.str("kit")
+            w.u32(1)
+        texts(&mut w, &[])
+        w.len(0)
+        texts(&mut w, &[for (file, _) in files => file])
+    w.bytes
+
+impl Case:
+    fn start(&self) -> (Project, Given):
+        packages := listing()
+        let mut table = writer()
+        table.u8(TABLE)
+        table.raw(&packages)
+        let mut graph = writer()
+        graph.u8(GRAPH)
+        graph.raw(&packages)
+        # The settings that keys hold: a program of several files, unchecked.
+        graph.raw(&[0, 0, 0])
+        maybe_texts(&mut graph, &self.profile)
+        graph.len(1)
+        graph.u32(1)
+        graph.str(self.identity)
+        optional(&mut graph, .None)
+        graph.len(1)
+        graph.str("Beep")
+        optional(&mut graph, self.library)
+        let mut skims = writer()
+        for files in [&APP, &KIT, &STD]:
+            let mut sorted = files.clone()
+            sorted.sort_by(fn(a, b): a._0.cmp(&b._0))
+            for (file, uses) in &sorted:
+                graph.len(uses.len())
+                for path in uses:
+                    graph.str(*path)
+                    graph.u8(0)
+                    graph.len(0)
+                texts(&mut graph, &[])
+                graph.raw(&[0, 0])
+                skims.u32(u32(file.len()))
+                for part in ["source", "tokens", "api", "docs", "templates"]:
+                    skims.hash(xxh3_128(&"$part of $file".to_utf8()))
+                skims.u32(if file == "src/shop.hd": HAS_TESTS | MARKED else: 0)
+                skims.u8(0)
+        ask := fn(_request: &List[u8]) -> List[u8]: [0, 0, 0, 0]
+        let mut w = writer()
+        w.u32(0)
+        w.u8(self.what)
+        texts(&mut w, &self.modules)
+        w.u8(0)
+        maybe_texts(&mut w, &self.roots)
+        w.u8(0)
+        w.u32(0)
+        maybe_texts(&mut w, &self.profile)
+        w.hash(xxh3_128(&[]))
+        w.blob(&packages)
+        w.blob(&answer_modules(table.bytes, ask))
+        w.blob(&answer_modules(graph.bytes, ask))
+        for p in 0..3u32:
+            w.raw(&[0, 0])
+            w.hash(xxh3_128(&[u8(p)]))
+            w.u8(if p == 1: 1 else: 0)
+            if p == 1:
+                w.str(self.identity)
+                optional(&mut w, .None)
+                w.str("kit/hd.toml")
+                w.u32(4)
+                w.len(1)
+                w.str("Beep")
+                w.u32(5)
+                optional(&mut w, self.library)
+        w.raw(&skims.bytes)
+        for _ in 0..2:
+            w.len(0)
+        begun(w.bytes, 0).expect("the start reads")
+
+# The paths of the modules with `flag`.
+fn having(project: &Project, flag: u32) -> List[string]:
+    [for m in &project.modules if m.has(flag) => m.path]
+
+it("a program enters its entry, and a check each entry module without test code"):
+    let (project, given) = Case { what: 0, modules: ["main"] }.start()
+    assert_equal(project.flags, PROGRAM | SUPPLIED_STD)
+    assert_equal(given.entry, project.module("my_app.main").expect("the entry"))
+    assert_equal(having(&project, ENTERED), ["my_app.main"])
+    assert_equal(having(&project, ENTRY), ["my_app.main", "my_app.\$tests.buy"])
+    assert_equal(having(&project, INTEGRATION), having(&project, TEST))
+    assert(!having(&project, USABLE).contains(&"my_app.main"))
+    let (check, given) = Case { what: 5, roots: .Some(["src/shop.hd"]) }.start()
+    assert_equal(check.flags, ANALYZE | NARROWED | SUPPLIED_STD)
+    assert_equal(given.entry, NONE)
+    assert_equal(having(&check, ENTERED), ["my_app.main"])
+    assert_equal(having(&check, ROOT), ["my_app.shop"])
+    let (run, _) = Case { what: 3 }.start()
+    assert_equal(run.flags, TESTS | SUPPLIED_STD)
+    assert_equal(having(&run, ENTERED), [])
+
+it("the modules have the units, the uses and the names that the jobs gave"):
+    let (project, given) = Case { what: 5 }.start()
+    let shop = project.module("my_app.shop").expect("the module")
+    let kit = project.module("kit").expect("the dependency")
+    shown := &project.modules[shop]
+    assert_equal((shown.file, shown.shown), ("src/shop.hd", "src/shop.hd"))
+    assert(shown.uses.contains(&kit))
+    assert_equal(shown.prints, .None)
+    assert_equal(project.units[shown.unit].modules.clone(), [shop])
+    assert_equal(given.modules[shop].source, xxh3_128(&"source of src/shop.hd".to_utf8()))
+    assert_equal(given.packages[0].requires.clone(), [1])
+    assert(given.language.contains(&project.module("std.core").expect("std's root")))
+    runtime := [for m in &given.runtime => project.modules[*m].path]
+    assert_equal(runtime, ["std.rt", "std.rt.hash"])
+    # The other instances read the same.
+    bytes := write_project(&project)
+    again := read_project(bytes.clone()).expect("the project reads")
+    assert_equal(write_project(&again), bytes)
+
+it("a run has the traits of its profile, then those of the packages' tables"):
+    let (project, _) = Case {
+        what: 5,
+        profile: .Some(["std.http.Http", "my_app.shop.Till"]),
+        library: .Some("beep"),
+    }.start()
+    assert_equal(project.host, [("std.http", "Http"), ("my_app.shop", "Till"), ("kit", "Beep")])
+    assert_equal(project.runtime, 2)
+    assert_equal(project.provided, [("kit", "Beep", "beep")])
+    # Only those of modules that the run has are declared.
+    assert_equal(project.declared.get(&"kit"), .Some(&["Beep"]))
+    assert(project.declared.get(&"std.http").is_none())
+    let (project, _) = Case { what: 5 }.start()
+    assert(project.host.contains(&("std.http", "Http")))
+    assert(!project.host.contains(&("std.http", "WireHttp")))
+
+it("a key holds what the check of its module reads of the settings and the tables"):
+    keys := fn(case: Case) -> List[string]:
+        let (project, given) = case.start()
+        kit := project.module("kit").expect("the dependency")
+        [
+            given.packages[0].key.hex(),
+            given.root.hex(),
+            given.settings.hex(),
+            given.hosts.expect("a table").hex(),
+            given.modules[kit].boundary.expect("a table's row").hex(),
+        ]
+    differ := fn(before: Case, after: Case) -> List[bool]:
+        [for (a, b) in keys(before).iter().zip(&keys(after)) => a != b]
+    changed := fn(case: Case): differ(Case { what: 5 }, case)
+    assert_equal(changed(Case { what: 3 }), [false, false, false, false, false])
+    # Which package it is, and whether a C library provides it, are of the
+    # root's link and of the module that declares the trait.
+    row := [true, false, false, false, true]
+    assert_equal(changed(Case { what: 5, identity: "../other" }), row.clone())
+    assert_equal(changed(Case { what: 5, library: .Some("beep") }), row.clone())
+    # A profile is of every check, but for the traits of the root's own modules,
+    # which no dependency can name.
+    of := fn(profile: List[string]): Case { what: 5, profile: .Some(profile) }
+    assert_equal(changed(of(["std.fs.Fs"])), [true, true, true, false, false])
+    assert_equal(
+        differ(of(["std.fs.Fs"]), of(["std.fs.Fs", "my_app.shop.Till"])),
+        [true, true, false, false, false],
+    )
