@@ -58,6 +58,8 @@ type Stub = (...given: Value[]) => Value | Value[] | undefined | void;
 interface Compiled {
   module: WebAssembly.Module;
   shape: Shape;
+  /** The instance that its runs share, and the world that its stubs act on. */
+  shared?: { exports: WebAssembly.Exports; turn: { world: World } };
 }
 /** What one input says of two forms: nothing, that they agree, or `how` not. */
 interface Verdict {
@@ -294,6 +296,29 @@ const kindsOf = (text: string): Kinds => {
   };
 };
 
+/** The stubs of a module's imports, which act on the world of the run. */
+function imported(of: Shape, world: () => World): Record<string, Record<string, Stub>> {
+  const found: Record<string, Record<string, Stub>> = {
+    t: {
+      t: () => {
+        world().tick();
+      },
+    },
+    f: {},
+    i: {},
+  };
+  for (const item of of.imports) {
+    if (item.module !== "t") {
+      found[item.module][item.field] = (...given) => {
+        const now = world();
+        const role = item.module === "f" ? now.kinds.names.get(item.field) : "i";
+        return now.answer(item, role, given);
+      };
+    }
+  }
+  return found;
+}
+
 /** The world of one run: the stubs a module calls, and what they saw. */
 class World {
   readonly kinds: Kinds;
@@ -314,7 +339,7 @@ class World {
     this.kinds = kinds;
     this.seed = seed;
     this.limit = limit;
-    this.instance = new WebAssembly.Instance(compiled.module, this.imports(compiled.shape)).exports;
+    this.instance = this.enter(compiled);
     this.exports = this.instance as unknown as Exports;
     this.classes = new Map(
       [...kinds.globals.keys()].map((name) => [
@@ -329,6 +354,35 @@ class World {
     }
   }
 
+  // The instance of `compiled` for this run. Its runs share one, since a run
+  // writes the whole of both memories and every global before it starts: a new
+  // one for each run mapped 1.1 MB afresh, which took half of the time alone and
+  // most of it beside other work (CI run 52035470493). One whose memory grew,
+  // or that has a global nobody starts, is not used again.
+  enter(compiled: Compiled): WebAssembly.Exports {
+    const last = compiled.shared;
+    if (last !== undefined && this.restarts(last.exports)) {
+      last.turn.world = this;
+      return last.exports;
+    }
+    const turn = { world: this as World };
+    const imports = imported(compiled.shape, () => turn.world);
+    const { exports } = new WebAssembly.Instance(compiled.module, imports);
+    compiled.shared = { exports, turn };
+    return exports;
+  }
+
+  restarts(exports: WebAssembly.Exports): boolean {
+    const { m0, m1 } = exports as unknown as Exports;
+    return (
+      m0.buffer.byteLength === SIZE &&
+      m1.buffer.byteLength === BUFFER_SIZE &&
+      Object.keys(exports).every(
+        (name) => !/^g\d/.test(name) || this.kinds.globals.has(name.slice(1)),
+      )
+    );
+  }
+
   global(name: string): WebAssembly.Global {
     return this.instance[`g${name}`] as WebAssembly.Global;
   }
@@ -339,48 +393,28 @@ class World {
     }
   }
 
-  imports(of: Shape): Record<string, Record<string, Stub>> {
-    const found: Record<string, Record<string, Stub>> = {
-      t: {
-        t: () => {
-          this.tick();
-        },
-      },
-      f: {},
-      i: {},
-    };
-    for (const item of of.imports) {
-      if (item.module !== "t") {
-        found[item.module][item.field] = this.stub(item);
-      }
-    }
-    return found;
-  }
-
-  stub(item: Import): Stub {
-    const role = item.module === "f" ? this.kinds.names.get(item.field) : "i";
+  // What the stub of `item` does.
+  answer(item: Import, role: Role | undefined, given: Value[]): ReturnType<Stub> {
+    this.tick();
     const by = role === "+" || role === "p" ? 1 : -1;
-    return (...given) => {
-      this.tick();
-      switch (role) {
-        case "q":
-          return undefined;
-        case "!":
-          throw new Panic(`${item.field} holding ${this.held}`);
-        case "+":
-        case "-":
-        case "p":
-        case "m":
-          if (COUNTS && given.length === 1) {
-            this.helper(Number(given[0]), by, role === "p" || role === "m");
-          } else {
-            this.count(given, by);
-          }
-          return undefined;
-        default:
-          return this.call(item, given);
-      }
-    };
+    switch (role) {
+      case "q":
+        return undefined;
+      case "!":
+        throw new Panic(`${item.field} holding ${this.held}`);
+      case "+":
+      case "-":
+      case "p":
+      case "m":
+        if (COUNTS && given.length === 1) {
+          this.helper(Number(given[0]), by, role === "p" || role === "m");
+        } else {
+          this.count(given, by);
+        }
+        return undefined;
+      default:
+        return this.call(item, given);
+    }
   }
 
   // Notes a count of each of `given` that is an object.

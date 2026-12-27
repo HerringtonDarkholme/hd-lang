@@ -1,15 +1,23 @@
 //! The checker's cost grows in step with the program (#1531), and that of a
 //! test program's build with its modules (#2063): each shape runs at two sizes,
 //! and the instructions the stages ran (`stage_fuel`) may grow by a quarter
-//! more than the size does. The fuel of the shape at size 2 is taken off first:
+//! more than the size does. The fuel of the shape's least size is taken off first:
 //! it is what a stage costs to start.
 //!
-//! The count belongs to the process, so one thread checks the shapes in turn.
+//! The counts are exact, and equal in every run of one build. But a stage's
+//! allocator walks the blocks freed since it last did (`std.rt.alloc.reclaim`)
+//! whenever the heap wants a page, and one walk more or less was 4 to 7 million
+//! instructions, at sizes that move with each change to the compiler or to std.
+//! So a shape that costs little is checked as many copies in one program,
+//! until its small size costs [`CLEAR`] more than its least.
+//!
+//! The count belongs to the process, so each process checks its shapes in
+//! turn, and one process per core has a part of them.
 //! These checks run the shapes whose names hold a `NAME`, or all of them:
 //! `cargo test -p hd_command --features stage-conformance
 //! --test checker_work -- NAME...`
 
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
@@ -35,11 +43,12 @@ use Says::{Any, Codes, Each, NoError, Nothing};
 struct Shape {
     name: &'static str,
     source: fn(usize) -> MemorySources,
+    /// The size whose cost is taken off the others: what a stage costs to
+    /// start, and what the shape does whatever its size.
+    least: usize,
     small: usize,
     large: usize,
     says: Says,
-    /// The power of the size that the cost may grow with.
-    power: i32,
     what: What,
 }
 
@@ -53,8 +62,16 @@ enum What {
     Tests,
 }
 
-/// The size whose cost is taken off the others.
+/// The least size of most shapes.
 const LEAST: usize = 2;
+
+/// The fewest instructions by which a small size's cost is above the least
+/// size's. A walk of 7 million more or less then moves the ratio by less than
+/// the quarter that it may grow.
+const CLEAR: u64 = 40_000_000;
+
+/// The most copies of a shape in one program.
+const COPIES: usize = 64;
 
 /// `shapes!(name small..large says: |n| text)`.
 macro_rules! shapes {
@@ -62,10 +79,10 @@ macro_rules! shapes {
         [$(Shape {
             name: stringify!($name),
             source: |$n| one_file(&$text),
+            least: LEAST,
             small: $small,
             large: $large,
             says: $says,
-            power: 1,
             what: What::Check,
         }),*]
     };
@@ -115,7 +132,6 @@ fn shapes() -> Vec<Shape> {
         chain_of_moved_newtypes 50..200 NoError, |n| p::declaration_chain(n, true);
         struct_chain_into_a_ring 200..800 Codes(&["recursive-value-type"]), |n| p::chain_into_ring(n);
         comb_of_struct_rings 200..800 Each("recursive-value-type"), |n| p::ring_comb(n);
-        doubled_references 20..80 Codes(&["type-too-large"]), |n| p::doubled_references(n);
         chain_of_list_types 20..80 Nothing, |n| p::doubled_types(false, n);
         doubled_tuple_of_open_literals 20..80 Nothing, |n| p::doubled_types(true, n);
         doubled_tuple_through_a_generic_call 20..80 Nothing, |n| p::passed_doubled("generic", n);
@@ -238,15 +254,27 @@ fn shapes() -> Vec<Shape> {
         views_of_many_enums 200..800 Nothing, |n| p::enum_views(n);
         crossing_closures 100..400 Each("crossing-top-level-binding"), |n| p::crossing_chain(n);
     ]);
-    // Several modules, or a cost that is not in step with the size.
+    // Several modules, another least size, or a text that is not in step with
+    // the size.
     all.extend([
+        // Its type doubles at each level until it is too large, before the
+        // least size.
+        Shape {
+            name: "doubled_references",
+            source: |n| one_file(&p::doubled_references(n)),
+            least: 20,
+            small: 80,
+            large: 320,
+            says: Codes(&["type-too-large"]),
+            what: What::Check,
+        },
         Shape {
             name: "struct_of_many_traits_called_from_modules",
             source: p::struct_of_many_traits_called_from_modules,
+            least: LEAST,
             small: 50,
             large: 200,
             says: Nothing,
-            power: 1,
             what: What::Check,
         },
         modules("modules_that_call_one_type", p::modules_in_many_units_call_one_type),
@@ -268,14 +296,14 @@ fn shapes() -> Vec<Shape> {
             what: What::Lint,
             ..modules("linted_bodies", |n| one_file(&p::linted_bodies(n)))
         },
-        // The text has `n * n` patterns, and each class reads its columns.
+        // The text has `n * n` patterns, and the cost grows as the text does.
         Shape {
             name: "match_of_two_arms_per_column",
             source: |n| one_file(&p::two_arms_per_column(n)),
+            least: LEAST,
             small: 10,
-            large: 20,
+            large: 40,
             says: Any("unreachable-match-arm"),
-            power: 3,
             what: What::Check,
         },
         // Every test module reaches the initializers of all before it.
@@ -293,10 +321,10 @@ fn modules(name: &'static str, source: fn(usize) -> MemorySources) -> Shape {
     Shape {
         name,
         source,
+        least: LEAST,
         small: 50,
         large: 200,
         says: NoError,
-        power: 1,
         what: What::Check,
     }
 }
@@ -329,7 +357,7 @@ fn stage_fuel() -> u64 {
 }
 
 /// What the check of a shape at one size cost.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Cost {
     /// The bytes of its text.
     text: u64,
@@ -354,9 +382,21 @@ impl Shape {
         build_packages(&host, "app", &packages, &goal)
     }
 
-    /// The cost at size `n`, or why its diagnostics are not the expected ones.
-    fn cost(&self, warm: &Warm, n: usize) -> Result<Cost, String> {
-        let src = (self.source)(n);
+    /// `copies` of the program of size `n`, each a module.
+    fn program(&self, n: usize, copies: usize) -> MemorySources {
+        let mut src = (self.source)(n);
+        if copies > 1 {
+            let text = src.text("main.hd").expect("a copied shape's one file");
+            for i in 1..copies {
+                src.insert(&format!("copy_{i}.hd"), &text);
+            }
+        }
+        src
+    }
+
+    /// What `copies` of the program of size `n` cost, and what was said.
+    fn measured(&self, warm: &Warm, n: usize, copies: usize) -> (Cost, Output) {
+        let src = self.program(n, copies);
         let texts = src
             .list()
             .into_iter()
@@ -365,23 +405,49 @@ impl Shape {
         let before = stage_fuel();
         let out = self.run(warm, &src);
         let fuel = stage_fuel() - before;
+        (Cost { text, fuel }, out)
+    }
+
+    /// The cost at size `n`, or why its diagnostics are not the expected ones.
+    fn cost(&self, warm: &Warm, n: usize, copies: usize) -> Result<Cost, String> {
+        let (cost, out) = self.measured(warm, n, copies);
         let codes: Vec<&str> = out.diags.code.iter().map(|code| code.as_str()).collect();
         let expected = match self.says {
             Nothing => out.diags.is_empty(),
             NoError => !out.diags.has_errors(),
-            Codes(all) => codes == all,
-            Each(code) => codes.len() == n && codes.iter().all(|c| *c == code),
+            Codes(all) => codes == all.repeat(copies),
+            Each(code) => codes.len() == n * copies && codes.iter().all(|c| *c == code),
             Any(code) => codes.iter().all(|c| *c == code),
         };
         if expected {
-            Ok(Cost { text, fuel })
+            Ok(cost)
         } else {
             let said: String = out.render().chars().take(400).collect();
             Err(format!(
-                "{}: size {n} reports {} rows: {said}",
+                "{}: size {n}, {copies} times, reports {} rows: {said}",
                 self.name,
                 codes.len()
             ))
+        }
+    }
+
+    /// The cost of the least size and of the small one, and the copies whose
+    /// costs those are: enough that the two are [`CLEAR`] apart. The least
+    /// size may say anything: a program so small lacks some shapes' error.
+    ///
+    /// cost: two checks for each step, of which a shape takes four or fewer.
+    fn base(&self, warm: &Warm) -> Result<(Cost, Cost, usize), String> {
+        let one_file = (self.source)(self.least).list().len() == 1;
+        let mut copies = 1;
+        loop {
+            let (least, _) = self.measured(warm, self.least, copies);
+            let small = self.cost(warm, self.small, copies)?;
+            let apart = small.fuel.saturating_sub(least.fuel);
+            if apart >= CLEAR || !one_file || copies == COPIES {
+                return Ok((least, small, copies));
+            }
+            let more = CLEAR.div_ceil(apart.max(1)).clamp(2, 8);
+            copies = COPIES.min(copies * usize::try_from(more).expect("8 at most"));
         }
     }
 
@@ -390,7 +456,7 @@ impl Shape {
     /// The files differ from a measured size's by one more function, and are
     /// one more, since the store also keeps what a list of files says.
     fn warm_up(&self, warm: &Warm) {
-        let mut src = (self.source)(LEAST);
+        let mut src = (self.source)(self.least);
         for file in src.list() {
             let text = src.text(&file.path).expect("a file of the set");
             src.insert(&file.path, &format!("{text}\nfn warm_up() -> void: pass\n"));
@@ -406,21 +472,19 @@ impl Shape {
     #[expect(clippy::cast_precision_loss, reason = "a ratio, read to two digits")]
     fn judge(&self, warm: &Warm) -> Result<String, String> {
         self.warm_up(warm);
-        // What a stage costs to start, and a text's first lines.
-        let least = self.cost(warm, LEAST).unwrap_or_default();
-        let small = self.cost(warm, self.small)?;
-        let large = self.cost(warm, self.large)?;
+        let (least, small, copies) = self.base(warm)?;
+        let large = self.cost(warm, self.large, copies)?;
         let grown = |of: fn(&Cost) -> u64| {
             let (least, small, large) = (of(&least), of(&small), of(&large));
             large.saturating_sub(least) as f64 / small.saturating_sub(least) as f64
         };
         // Lines inside each other are longer by their indentation.
-        let units = (self.large - LEAST) as f64 / (self.small - LEAST) as f64;
+        let units = (self.large - self.least) as f64 / (self.small - self.least) as f64;
         let size = units.max(grown(|cost| cost.text));
-        let times = grown(|cost| cost.fuel) / size.powi(self.power);
+        let times = grown(|cost| cost.fuel) / size;
         let said = format!(
-            "{}: {} at {}, {} at {}, {times:.2} times per unit",
-            self.name, small.fuel, self.small, large.fuel, self.large
+            "{}: {} at {}, {} at {}, {} at {}, {copies} times over: {times:.2} times per unit",
+            self.name, least.fuel, self.least, small.fuel, self.small, large.fuel, self.large
         );
         if small.fuel > least.fuel && times <= 1.25 {
             Ok(said)
@@ -430,11 +494,57 @@ impl Shape {
     }
 }
 
-fn main() -> ExitCode {
-    let names: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|arg| !arg.starts_with('-'))
-        .collect();
+/// What the command line asks for.
+#[derive(Default)]
+struct Asked {
+    /// The shapes that hold one of these, or all shapes for none.
+    names: Vec<String>,
+    /// But not those that hold one of these.
+    skipped: Vec<String>,
+    /// The part of the shapes that this process checks, of how many.
+    part: Option<(usize, usize)>,
+    list: bool,
+}
+
+impl Asked {
+    /// Reads what `cargo test` and `scripts/ci-tests.sh` pass every test
+    /// binary: the value of an option is no shape's name.
+    fn read(args: impl Iterator<Item = String>) -> Asked {
+        let mut asked = Asked::default();
+        let mut args = args;
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--skip" => asked.skipped.extend(args.next()),
+                "--test-threads" | "--color" | "--format" => {
+                    let _ = args.next();
+                }
+                "--part" => {
+                    let part = args.next().expect("--part K/N");
+                    let (k, n) = part.split_once('/').expect("--part K/N");
+                    asked.part = Some((k.parse().expect("K"), n.parse().expect("N")));
+                }
+                "--list" => asked.list = true,
+                _ if arg.starts_with('-') => {}
+                _ => asked.names.push(arg),
+            }
+        }
+        asked
+    }
+
+    fn shapes(&self) -> Vec<Shape> {
+        let mut all = shapes();
+        let holds = |shape: &Shape, names: &[String]| {
+            names.iter().any(|name| shape.name.contains(name.as_str()))
+        };
+        all.retain(|shape| {
+            (self.names.is_empty() || holds(shape, &self.names)) && !holds(shape, &self.skipped)
+        });
+        all
+    }
+}
+
+/// Checks the shapes of part `k` of `n`, and says how many failed.
+fn check(shapes: &[Shape], (k, n): (usize, usize)) -> usize {
     hd_base::work::start();
     hd_command::install_stages().expect("the ported stages");
     let warm = Warm {
@@ -442,10 +552,7 @@ fn main() -> ExitCode {
         keeps: AtomicBool::new(false),
     };
     let mut failed = 0;
-    for shape in shapes() {
-        if !names.is_empty() && !names.iter().any(|name| shape.name.contains(name.as_str())) {
-            continue;
-        }
+    for shape in shapes.iter().skip(k).step_by(n) {
         match shape.judge(&warm) {
             Ok(said) => println!("ok     {said}"),
             Err(said) => {
@@ -454,6 +561,51 @@ fn main() -> ExitCode {
             }
         }
     }
-    println!("{failed} failed");
+    failed
+}
+
+/// Checks `n` parts, each in a process of its own, and says how many of the
+/// processes failed.
+///
+/// cost: one more check of std for each process; on 4 cores all the shapes
+/// take 23 s and 68 CPU seconds (2026-12-27).
+fn check_apart(n: usize) -> usize {
+    let test = std::env::current_exe().expect("this test's path");
+    let parts: Vec<_> = (0..n)
+        .map(|k| {
+            Command::new(&test)
+                .args(std::env::args_os().skip(1))
+                .args(["--part", &format!("{k}/{n}")])
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("a process of this test")
+        })
+        .collect();
+    let mut failed = 0;
+    for part in parts {
+        let part = part.wait_with_output().expect("the part ends");
+        print!("{}", String::from_utf8_lossy(&part.stdout));
+        failed += usize::from(!part.status.success());
+    }
+    failed
+}
+
+fn main() -> ExitCode {
+    let asked = Asked::read(std::env::args().skip(1));
+    let shapes = asked.shapes();
+    if asked.list {
+        for shape in &shapes {
+            println!("{}: test", shape.name);
+        }
+        return ExitCode::SUCCESS;
+    }
+    let failed = if let Some(part) = asked.part {
+        check(&shapes, part)
+    } else {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let failed = check_apart(cores.min(shapes.len()));
+        println!("{} shapes, {failed} of the processes failed", shapes.len());
+        failed
+    };
     ExitCode::from(u8::from(failed > 0))
 }

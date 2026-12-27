@@ -25,6 +25,15 @@ pub fn byte_slice(from: &List[u8], start: usize, end: usize) -> List[u8]:
     out.bytes(from, start, end)
     out.done()
 
+# How many bytes `n` takes, seven bits a byte.
+fn small_len(n: usize) -> usize:
+    let mut rest = n >> 7
+    let mut out: usize = 1
+    while rest != 0:
+        out += 1
+        rest >>= 7
+    out
+
 impl BytesOut:
     ## How many bytes are written.
     pub fn written(&self) -> usize:
@@ -123,6 +132,30 @@ impl BytesOut:
             k += 16
         self.at += end - start
 
+    ## Leaves room for the length of what comes next, of about `size` bytes,
+    ## and gives where it is, for [`BytesOut.close`].
+    pub fn open(&mut self, size: usize) -> (usize, usize):
+        at := (self.at, small_len(size))
+        self.need(at._1)
+        self.at += at._1
+        at
+
+    ## Writes how many bytes came after the room that [`BytesOut.open`] left,
+    ## seven bits a byte, the lowest first (LEB128), and gives the number. Cost:
+    ## these bytes move when it takes more or less room than that.
+    pub fn close(&mut self, left: (usize, usize)) -> usize:
+        let (at, room) = left
+        size := self.at - at - room
+        if small_len(size) != room:
+            body := byte_slice(&self.bytes, at + room, self.at)
+            self.at = at + small_len(size)
+            self.bytes(&body, 0, size)
+        let rest = size
+        for k in 0..small_len(size):
+            self.bytes[at + k] = u8(rest & 0x7F) | (if rest >= 0x80: 0x80 else: 0)
+            rest >>= 7
+        size
+
     ## The bytes written.
     pub fn done(self) -> List[u8]:
         let mut out = self.bytes
@@ -131,6 +164,8 @@ impl BytesOut:
         out
 
 tests:
+    use std.testing.assert_equal
+
     it("writes what a list of pushes writes, across its growth"):
         let mut out = bytes_out(0)
         let mut want: List[u8] = []
@@ -184,3 +219,23 @@ tests:
         out.u8(5)
         out.set_u32(0, 0x0A0B0C0D)
         assert_equal(out.done(), [13u8, 12, 11, 10, 5])
+
+    it("a length is written once its bytes are, whatever room was left for it"):
+        for (guess, size) in [(5usize, 5usize), (5, 200), (200, 5), (20_000, 127), (0, 16_384)]:
+            let mut out = bytes_out(0)
+            out.u8(9)
+            left := out.open(guess)
+            for k in 0..size:
+                out.u8(u8(k & 0x7F))
+            assert_equal(out.close(left), size)
+            out.u8(8)
+            made := out.done()
+            let mut want: List[u8] = [9]
+            let mut rest = size
+            while rest >= 0x80:
+                want.push(u8(rest & 0x7F) | 0x80)
+                rest >>= 7
+            want.push(u8(rest))
+            want.extend([for k in 0..size => u8(k & 0x7F)])
+            want.push(8)
+            assert_equal(made, want)

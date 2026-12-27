@@ -11,7 +11,8 @@
 //!   callees', and what the scans of it ask for ([`Env::own_alone`]);
 //! - in a release build an instance's inlined body ([`Env::inline_recorded`]),
 //!   and the owned forms of a component of the calls, almost always one body
-//!   ([`Env::own_whole`]), whose passes read the summaries of what they call;
+//!   ([`Env::own_whole`]), whose passes read the summaries of what they call,
+//!   each with its exclusive copy and what the scans of both ask for;
 //! - in a dev build the owned form of a body that the compiler writes and no
 //!   item has (`pkg.program.fact_folds`): one for an intrinsic at one type
 //!   (`is_copy`, a `dbg` body), or that collection builds (a function
@@ -100,10 +101,17 @@ struct Passed {
     exclusive: Option<KeptBody>,
 }
 
-/// What `scans` ask for, without the syntax nodes of a body that may only have
-/// moved in its file.
-fn asks(scans: &[u8]) -> Vec<u8> {
-    Reader::new(scans).blob().to_vec()
+/// What `scans`, of a body and then of its exclusive copy, ask for, without the
+/// syntax nodes after each, which a body that only moved in its file has others
+/// of.
+fn asks(scans: &[u8]) -> Vec<Vec<u8>> {
+    let mut r = Reader::new(scans);
+    let mut out = Vec::new();
+    while r.ok() && !r.at_end() {
+        out.push(r.blob().to_vec());
+        r.blob();
+    }
+    out
 }
 
 /// Where the owned form of a body that the compiler wrote is kept.

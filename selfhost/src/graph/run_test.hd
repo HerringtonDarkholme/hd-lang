@@ -22,12 +22,16 @@ use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEM
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.digest.{Digest, read_digest}
+use pkg.resolve.parts.Parts
+use pkg.syntax.skim.word_of
 use pkg.types.wire.{reader, writer}
 
 # A module of a project, in a unit of its own: the modules it uses, each by
 # its function `f`, the versions of that function, of the function `g` that no
-# module names, of what it exports by no name, of its private names, and of its
-# bodies.
+# module names, of what it exports by no name, of its private names, of its type
+# `T`, of the method `run` that `T` has, and of its bodies. With `links`, `f`
+# names `T`, which names that of each module it uses. With `calls`, a body of it
+# writes `.run`.
 @derive(Clone)
 struct Source:
     uses: List[usize]
@@ -35,6 +39,10 @@ struct Source:
     other: usize = 0
     hidden: usize = 0
     visible: usize = 0
+    shape: usize = 0
+    method: usize = 0
+    links: bool = false
+    calls: bool = false
     body: usize = 0
     broken: bool = false
     # What its check finds of it.
@@ -42,7 +50,7 @@ struct Source:
 
 impl Source:
     fn headers(&self) -> string:
-        "${self.api} ${self.other} ${self.hidden} ${self.visible}"
+        "${self.api} ${self.other} ${self.hidden} ${self.visible} ${self.shape} ${self.method}"
 
     # How long the row of what its uses report is: 8 bytes for nothing.
     fn uses_len(&self) -> usize:
@@ -112,6 +120,7 @@ fn given(sources: &List[Source]) -> Given:
             test_uses: [],
             near: [],
             spelled: [for u in &s.uses => Spelled { module: *u, names: ["f"] }],
+            words: box(if s.calls: [word_of("run")] else: [word_of("other")])
         }],
         units: [for (m, s) in sources.iter().enumerate() => Unit {
             path: "m$m",
@@ -131,6 +140,33 @@ fn given(sources: &List[Source]) -> Given:
         reused: [],
     }
 
+# The parts of `s`, the module `m`: what no name leads to, `T`, `run`, `f` and
+# `g`. The types of the modules that `s` uses are the rows of `outer`.
+fn parts(m: usize, s: &Source) -> Parts:
+    let mut out = Parts {
+        own: [
+            hash("ambient $m ${s.visible}"),
+            hash("T $m ${s.shape}"),
+            hash("run $m ${s.method}"),
+            hash("f $m ${s.api}"),
+            hash("g $m ${s.other}"),
+        ],
+        named: [("m$m", [("T", 1), ("f", 3), ("g", 4)])],
+        told: [(hash("T $m").lo, 1)],
+        methods: [(word_of("run"), 2)],
+        ambient: .Some(0),
+    }
+    if s.links:
+        out.outer = [for u in &s.uses => hash("T $u").lo]
+        out.outer.sort()
+    for k in 0..5usize:
+        if k == 1:
+            out.leads.extend([for at in 0..out.outer.len() => u32(2 * at + 1)])
+        else if k == 2 || k == 3 && s.links:
+            out.leads.push(2)
+        out.ends.push(u32(out.leads.len()))
+    out
+
 fn note(m: usize, s: &Source, templates: List[(string, string)]) -> List[u8]:
     let mut reads = writer()
     reads.len(s.uses.len())
@@ -140,17 +176,16 @@ fn note(m: usize, s: &Source, templates: List[(string, string)]) -> List[u8]:
     let mut w = writer()
     w.blob(&reads.bytes)
     Digest {
-        api: hash("${s.api} ${s.other} ${s.visible}"),
-        heads: hash("${s.api} ${s.other} ${s.visible}"),
-        visible: hash("${s.visible}"),
+        api: hash("${s.api} ${s.other} ${s.visible} ${s.shape} ${s.method}"),
+        heads: hash("${s.api} ${s.other} ${s.visible} ${s.shape} ${s.method}"),
+        visible: hash("${s.visible} ${s.shape} ${s.method}"),
         rest: hash(""),
-        free: [("m$m", [("f", hash("f ${s.api}")), ("g", hash("g ${s.other}"))])],
+        parts: parts(m, s),
         renamed: [],
         names: hash("${s.hidden}"),
         reports: s.found & REPORTS != 0,
         implements: false,
         values: [],
-        visits: [],
         closers: [],
         mentions: [],
         templates,
@@ -350,6 +385,43 @@ it("what no name leads to is read by all that reach it"):
         [for j in &did.jobs if j.starts_with("check") => *j],
         ["check 1", "check 2", "check 3", "check 4"],
     )
+
+it("a type is read by the modules whose names lead to it"):
+    checks := fn(jobs: &List[string]) -> List[string]:
+        [for j in jobs if j.starts_with("check") => *j]
+    for last in [false, true]:
+        kept := disk()
+        let mut sources = chain()
+        for m in 1..5usize:
+            sources[m].links = m != 3
+        _ := play(&sources, kept, last)
+        # The function of 2 names its type, which names that of 1. The one of 3
+        # names no type.
+        sources[1].shape = 1
+        did := play(&sources, kept, last)
+        assert_equal(checks(&did.jobs), ["check 1", "check 2", "check 3"])
+        assert(did.jobs.contains(&"build 3") && !did.jobs.contains(&"build 4"))
+
+it("a method is read by the modules that write its name"):
+    for last in [false, true]:
+        kept := disk()
+        let mut sources = chain()
+        sources[4].calls = true
+        _ := play(&sources, kept, last)
+        sources[1].method = 1
+        assert_equal(
+            &play(&sources, kept, last).jobs,
+            &["build 1", "check 1", "check 4", "parse 1", "write 0", "write 1"],
+        )
+        # 1 does not reach 4.
+        sources[4].method = 1
+        sources[1].calls = true
+        _ := play(&sources, kept, last)
+        sources[4].method = 2
+        assert_equal(
+            &play(&sources, kept, last).jobs,
+            &["build 4", "check 4", "parse 4", "write 0", "write 1"],
+        )
 
 it("a file that does not parse is checked by every run"):
     kept := disk()

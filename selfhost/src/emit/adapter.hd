@@ -52,6 +52,8 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
             em.code.unit.defines.push((id, f))
             made = .Some(key)
         .None => em.start(inst.name)
+    # The unit is the adapter's, though another instance was written before it.
+    em.key = inst.key
     to := callee(em, &inst, made)?
     cx := &mut em.link.cx
     address := if cx.wasm64: 1u8 else: 0u8
@@ -163,3 +165,28 @@ fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:
 fn give(em: &mut Em, held: &List[u32]) -> void:
     for l in held:
         em.code.get(*l)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.request.OPEN_WORLD
+    use pkg.emit.rt.probe.key
+    use pkg.tir.body.{ELABORATED, KIND_FN}
+    use pkg.tir.builder.builder
+    use pkg.types.intern.NONE
+    use pkg.types.pool.VOID
+
+    it("a unit is its adapter's, not that of the function it calls"):
+        let mut t = builder(0, KIND_FN)
+        t.body.sub_root[0] = t.close_block(t.open_block(), NONE, VOID, NONE)
+        t.body.phase = ELABORATED
+        let mut em = em_of_body(t.body)
+        em.link.options = OPEN_WORLD
+        let mut call = Inst.of_body("read", 0, VOID)
+        call.key = key(1)
+        let mut inst = Inst.of_body("read#adapter", 0, VOID)
+        inst.key = key(2)
+        gives := Adapts { params: [], borrowed_result: false, call: .Some(call) }
+        # What asks for the unit's own function finds the adapter's by this.
+        _ := em.instance(inst, .Some(gives)).unwrap()
+        assert_equal(em.key, key(2))

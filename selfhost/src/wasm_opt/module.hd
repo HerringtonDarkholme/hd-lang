@@ -121,19 +121,25 @@ pub fn verify(m: &mut Module, step: &string) -> void:
         env := environment(m)
         check_all(m, step, &env)
 
-# A stored body is checked when it is read, and one that a worker keeps there.
+# A stored body is checked when it is read, one that a worker keeps there, and a
+# packed one where it was packed.
 fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
     if !m.check.on:
         return
     for k in 0..m.funcs.len():
         match &m.funcs[k]:
-            .Some(f) if !m.bodies.holds(u32(k)) && !m.is_away(k) => m.check.after(step, f, env)
+            .Some(f) if !m.bodies.holds(u32(k)) && !m.is_away(k) && f.packed.is_none() =>
+                m.check.after(step, f, env)
             _ => pass
 
 impl Module:
-    ## Whether function `k` is in `final`.
+    ## Whether function `k` is in `final`, or is packed, which only one is that
+    ## the link lowers nothing in.
     pub fn is_final(&self, k: usize) -> bool:
-        k < self.final.len() && self.final[k] || self.is_away(k)
+        k < self.final.len() && self.final[k] || self.is_away(k) || self.is_packed(k)
+
+    fn is_packed(&self, k: usize) -> bool:
+        self.funcs[k].as_ref().is_some_and(fn(f): f.packed.is_some())
 
     ## Whether function `k` is in `away`.
     pub fn is_away(&self, k: usize) -> bool:
@@ -241,8 +247,8 @@ fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
                 unit.names.push(m.funcs[id].as_ref().map(fn(f): f.name.clone()).unwrap_or(""))
     let mut rest: List[Func?] = List::with_capacity(whole.len())
     for k in 0..whole.len():
-        # A finished body stays.
-        gone := m.funcs[k].as_ref().is_some_and(fn(f): f.raw.is_none())
+        # A finished body stays, as does a packed one.
+        gone := m.funcs[k].as_ref().is_some_and(fn(f): f.raw.is_none() && f.packed.is_none())
         rest.push(if gone: replace(&mut m.funcs[k], .None) else: .None)
     items := items(m, &mut rest, &whole, &is_init)
     parts.split(
@@ -323,7 +329,7 @@ pub fn jumps(m: &mut Module) -> void:
     env := environment(m)
     results := results(m)
     for k in 0..m.funcs.len():
-        if m.is_away(k):
+        if m.is_away(k) || m.is_packed(k):
             continue
         match &mut m.funcs[k]:
             .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)

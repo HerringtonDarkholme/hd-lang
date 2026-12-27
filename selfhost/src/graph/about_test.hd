@@ -115,6 +115,9 @@ impl Case:
                 skims.u32(u32(file.len()))
                 for part in ["source", "tokens", "api", "docs", "templates"]:
                     skims.hash(xxh3_128(&"$part of $file".to_utf8()))
+                # The words that may call a method.
+                skims.len(1)
+                skims.u32(u32(file.len()))
                 skims.u32(if file == "src/shop.hd": HAS_TESTS | MARKED else: 0)
                 skims.u8(0)
         ask := fn(_request: &List[u8]) -> List[u8]: [0, 0, 0, 0]

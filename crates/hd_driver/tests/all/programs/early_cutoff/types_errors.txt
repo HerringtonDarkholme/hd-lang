@@ -1,0 +1,87 @@
+@@ # What `wrong` asks for, near what it asks for, and private.
+    fn kept
+==
+    pub fn freshed(&self) -> i64:
+        1
+
+    fn kept
+@@
+    fn kept
+==
+    pub fn freshly(&self) -> i64:
+        1
+
+    fn kept
+@@
+    fn kept
+==
+    fn freshed(&self) -> i64:
+        1
+
+    fn kept
+@@
+pub trait Named:
+==
+pub trait Named:
+    fn freshed(&self) -> i64: 1
+
+@@
+pub trait Named:
+==
+impl Named for Point
+
+pub trait Named:
+    fn freshed(&self) -> i64: 1
+
+@@
+pub x: i64
+==
+pub x: i64
+    y: i64 = 0
+@@ # What others read goes, or is another.
+pub fn moved
+==
+fn moved
+@@
+pub fn moved
+==
+pub fn gone
+@@
+pub x: i64
+==
+x: i64
+@@
+moved(&self, by: i64) -> i64:
+        self.x + by
+==
+moved(&self, by: i32) -> i32:
+        by
+@@ # One that a template of std asks a trait for.
+    fn kept
+==
+    pub fn to_string(&self) -> i32:
+        1
+
+    fn kept
+@@
+    fn kept
+==
+    pub fn debug(&self) -> i32:
+        1
+
+    fn kept
+@@ # A type's own method hides the trait's.
+    fn kept
+==
+    pub fn shifted(&self) -> i32:
+        1
+
+    fn kept
+@@
+impl Shift for Point
+==
+impl[T] Shift for List[T]
+@@
+impl Shift for Point
+==
+impl[T] Shift for T

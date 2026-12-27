@@ -159,6 +159,39 @@ impl Front for BuggyFront {
     }
 }
 
+/// Reads what `Parts.write` in `selfhost/src/resolve/parts.hd` wrote.
+fn parts(r: &mut Reader<'_>) {
+    let count = r.count();
+    for _ in 0..count {
+        r.hash();
+    }
+    let mut leads = 0;
+    for _ in 0..count {
+        leads = r.u32();
+    }
+    for _ in 0..leads {
+        r.u32();
+    }
+    for _ in 0..r.count() {
+        r.u64();
+    }
+    for _ in 0..r.count() {
+        r.str();
+        for _ in 0..r.count() {
+            r.str();
+            r.u32();
+        }
+    }
+    for _ in 0..r.count() {
+        r.u64();
+        r.u32();
+    }
+    for _ in 0..r.count() * 2 {
+        r.u32();
+    }
+    r.u32();
+}
+
 /// The digest of an interface that also names the unit `unit`
 /// (`Digest.write` in `selfhost/src/resolve/digest.hd`).
 fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
@@ -166,22 +199,15 @@ fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
     for _ in 0..4 {
         r.hash();
     }
-    for _ in 0..r.count() {
-        r.str();
-        for _ in 0..r.count() {
-            r.str();
-            r.hash();
-        }
-    }
+    parts(&mut r);
     for _ in 0..r.count() * 5 {
         r.str();
     }
     r.hash();
     r.u8();
     r.u8();
-    // The units of its functions and bindings, those of what is visible of it,
-    // and those of its closures.
-    for _ in 0..3 {
+    // The units of its functions and bindings, and those of its closures.
+    for _ in 0..2 {
         for _ in 0..r.count() {
             r.str();
         }
@@ -340,7 +366,9 @@ fn every_number_of_threads_gives_the_same_bytes() {
 /// A job of a unit whose instance is at work goes to another instance, which
 /// reads the unit's interface. Each instance reads an interface of another's
 /// at most once, and asks once what the run says of its modules.
-/// So the work is linear in the package.
+/// So the work is linear in the package. With a hint, one job builds the index
+/// of std, which the store keeps from then on. It reads the files of std, and
+/// parses those again whose units no job is left of.
 #[test]
 fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
     // The files parsed and the units built.
@@ -370,9 +398,15 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
         // Two files and a unit for each group.
         assert_eq!(large.0 - small.0, 2 * 36);
         assert_eq!(large.1 - small.1, 36);
+        // What is left without the groups and `main.hd`.
+        let again = if hint { small.0 - (2 * 12 + 1) } else { 0 };
         for threads in [2, 4, 8] {
-            assert_eq!(work(12, threads, hint), small, "{threads} threads");
-            assert_eq!(work(48, threads, hint), large, "{threads} threads");
+            for (groups, (parses, built)) in [(12, small), (48, large)] {
+                let many = work(groups, threads, hint);
+                let parsed = parses..=parses + again;
+                assert!(parsed.contains(&many.0), "{threads} threads: {many:?}");
+                assert_eq!(many.1, built, "{threads} threads");
+            }
         }
     }
 }

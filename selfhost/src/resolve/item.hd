@@ -10,7 +10,18 @@ use std.mem.replace
 use pkg.resolve.names.Names
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
-use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Writer,
+    read_tables,
+    reader,
+    table_hashing,
+    table_writer,
+    writer,
+}
 
 ## One generic parameter (`iface::Generic`).
 @derive(Eq, Clone)
@@ -702,6 +713,36 @@ pub fn encode_items(
     out.blob(&body.out.bytes)
     out.append(tail.bytes)
     out.bytes
+
+## The hash of `items`, in which the hash that `hashes` has for a type stands
+## for it ([`hash_type`]), so that it costs what the records hold and not what
+## their types are made of.
+pub fn hash_items(
+    names: *mut Names,
+    items: &List[*Item],
+    hashes: &mut Map[u32, Hash128],
+) -> Hash128:
+    let mut w = ItemWriter::new(names)
+    w.tables = table_hashing(replace(hashes, {}))
+    for it in items:
+        w.out.u8(it.index_tag())
+        w.out.u8(it.index_flags())
+        w.item(*it)
+    *hashes = w.tables.take_hashes()
+    let mut out = writer()
+    w.tables.write(&names.paths, &mut out)
+    out.append(w.out.bytes)
+    xxh3_128(&out.bytes)
+
+## Adds the hash of the type `t` to `hashes`, which has those of its parts.
+pub fn hash_type(names: *mut Names, t: u32, hashes: &mut Map[u32, Hash128]) -> void:
+    let mut w = table_hashing(replace(hashes, {}))
+    row := w.ty(&names.pool, &names.paths, t)
+    *hashes = w.take_hashes()
+    let mut out = writer()
+    w.write(&names.paths, &mut out)
+    out.u32(row.unwrap_or(NONE))
+    hashes[t] = xxh3_128(&out.bytes)
 
 ## A unit's item records, each decoded when it is asked for
 ## (`Items::with_source`), as rustc decodes a crate's metadata by its

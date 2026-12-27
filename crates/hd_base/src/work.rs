@@ -79,33 +79,20 @@ counters! {
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
-/// How many [`uncounted`] windows are open, on any thread.
-static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 static COUNTS: [AtomicU64; Counter::ALL.len()] = [const { AtomicU64::new(0) }; Counter::ALL.len()];
 
 /// Adds `n` units to `counter` while the signal is on.
 #[inline]
 pub fn add(counter: Counter, n: u64) {
-    if ON.load(Ordering::Relaxed) && WINDOWS.load(Ordering::Relaxed) == 0 && !QUIET.get() {
+    if ON.load(Ordering::Relaxed) && !QUIET.get() {
         COUNTS[counter as usize].fetch_add(n, Ordering::Relaxed);
     }
 }
 
 thread_local! {
-    /// Whether this thread's work is left out ([`waiting`]). An allocator
+    /// Whether this thread's work is left out ([`uncounted`]). An allocator
     /// reads it, so it allocates nothing.
     static QUIET: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Runs `f`, which hands this thread's result to another and waits for
-/// more to do, with this thread's work left out: when it starts to wait
-/// depends on the scheduler, so what that costs would fall now inside the
-/// other thread's [`uncounted`], now after it.
-pub fn waiting<R>(f: impl FnOnce() -> R) -> R {
-    let before = QUIET.replace(true);
-    let result = f();
-    QUIET.set(before);
-    result
 }
 
 /// Turns the signal on for the rest of the process, from zero.
@@ -123,22 +110,20 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
-/// Runs `f` with the signal off, then restores it: work that is not a
-/// function of the program, as the disk cache's file names and its
-/// time-bounded maintenance, stays out of the totals. Process-wide, so a
-/// measured run is serial (`HD_JOBS=1`): another thread's work in the
-/// window is not counted either.
+/// Runs `f` with this thread's work left out, whether it returns or panics.
+/// That is work which is not a function of the program: the disk cache's file
+/// names and its time-bounded maintenance, or a wait for another thread, which
+/// starts when the scheduler says. Another thread's work is still counted, so
+/// it does not matter which part of it runs while `f` does.
 pub fn uncounted<R>(f: impl FnOnce() -> R) -> R {
-    struct Window;
+    struct Window(bool);
     impl Drop for Window {
         fn drop(&mut self) {
-            WINDOWS.fetch_sub(1, Ordering::Relaxed);
+            QUIET.set(self.0);
         }
     }
-    // A count, since two threads' windows may overlap: one that restored what
-    // it found would leave the signal off for good.
-    WINDOWS.fetch_add(1, Ordering::Relaxed);
-    let _window = Window;
+    // An outer window stays open after an inner one.
+    let _window = Window(QUIET.replace(true));
     f()
 }
 
@@ -203,25 +188,19 @@ mod tests {
         add(Counter::Hashes, 5);
         start();
         add(Counter::Control, 2);
-        // The first of two overlapping windows closes first.
-        let (opened, open) = std::sync::mpsc::channel();
-        let (closed, close) = std::sync::mpsc::channel::<()>();
-        // cost: one thread, which adds nothing.
-        let other = std::thread::spawn(move || {
-            super::uncounted(|| {
-                opened.send(()).unwrap();
-                close.recv().unwrap();
-            });
-        });
+        // Another thread counts while this one's window is open.
         super::uncounted(|| {
-            open.recv().unwrap();
+            // cost: one thread, which adds once.
+            std::thread::spawn(|| add(Counter::Control, 1))
+                .join()
+                .unwrap();
+            super::uncounted(|| add(Counter::Control, 7));
             add(Counter::Control, 7);
         });
-        add(Counter::Control, 7);
         assert!(super::on());
-        closed.send(()).unwrap();
-        other.join().unwrap();
-        add(Counter::Control, 3);
+        let failed = std::panic::catch_unwind(|| super::uncounted(|| panic!("in a window")));
+        assert!(failed.is_err());
+        add(Counter::Control, 2);
         let mut set = crate::HashSet::default();
         set.insert(1u32);
         let all = totals();

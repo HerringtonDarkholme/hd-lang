@@ -103,6 +103,10 @@ impl Run<'_> {
             ] {
                 w.hash(hash);
             }
+            w.len_of(&file.words);
+            for &word in &file.words {
+                w.u32(word);
+            }
             w.u32(flags(&[
                 (HAS_TESTS, file.has_tests_block),
                 (DERIVES, file.derives),

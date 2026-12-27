@@ -1,0 +1,81 @@
+# test: matching a new variant value moves its payload into the arm, once on each path
+# Spec lang/13 ref.move.pattern: a by-value binding of a payload that is not copied moves it; the parts are read after.
+# expect-stdout: <b> <n1> 1
+# expect-stdout: <n2> 1
+# expect-stdout: kept n3
+# expect-stdout: left
+# expect-stdout: <n5> 1
+# expect-stdout: <c> <n6> 1
+# expect-stdout: <n7> 1
+struct Named:
+    name: string
+    of: List[u64]
+
+enum Shape:
+    Two(string, Named)
+    Rec(name: string, of: Named)
+
+fn made(n: u64) -> Named:
+    Named { name: "n$n", of: [n] }
+fn show(of: Named) -> string:
+    "<${of.name}> ${of.of.len()}"
+fn show_two(name: string, of: Named) -> string:
+    "<$name> ${show(of)}"
+fn pair[T, U](t: T, u: U) -> (T, U):
+    (t, u)
+
+fn part() -> void $ Console:
+    k := pair("a", made(1))
+    match Shape.Two("b", k._1):
+        .Two(x, y) => println(show_two(x, y))
+        _ => pass
+
+fn whole() -> void $ Console:
+    k := made(2)
+    match Option.Some(k):
+        .Some(y) => println(show(y))
+        .None => pass
+
+# The arm takes the payload on one path and drops it on the other.
+fn on_one_path(take: bool, n: u64) -> void $ Console:
+    k := made(n)
+    match Option.Some(k):
+        .Some(y) =>
+            if take:
+                kept := [y]
+                println("kept ${kept[0].name}")
+            else:
+                println("left")
+        .None => pass
+
+fn in_a_loop(n: u64) -> string:
+    for i in 0..10:
+        k := made(n)
+        match Option.Some(k):
+            .Some(y) =>
+                if i == 3:
+                    return show(y)
+            .None => pass
+    "none"
+
+fn nested(n: u64) -> string:
+    k := made(n)
+    match Option.Some(Shape.Rec("c", k)):
+        .Some(s) =>
+            match s:
+                .Rec(x, y) => show_two(x, y)
+                .Two(x, y) => show_two(x, y)
+        .None => ""
+
+fn result(n: u64) -> Result[string, string]:
+    let r: Result[Named, string] = .Ok(made(n))
+    .Ok(show(r?))
+
+pub fn main() -> void $ Console:
+    part()
+    whole()
+    on_one_path(true, 3)
+    on_one_path(false, 4)
+    println(in_a_loop(5))
+    println(nested(6))
+    println(result(7).unwrap_or("none"))

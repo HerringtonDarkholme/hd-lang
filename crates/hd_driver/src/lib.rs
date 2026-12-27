@@ -228,8 +228,6 @@ impl Executor {
 /// ([`Run::unit_answer`]).
 #[derive(Default)]
 struct UnitJob<'a> {
-    /// The instance it runs in.
-    at: usize,
     /// The file it was asked to parse, until it told its parse.
     parsing: Option<skims::Parsing<'a>>,
     /// Std's import index, which it builds.
@@ -859,7 +857,7 @@ struct ProgramTables {
     /// The nodes that the dev ownership walks reached, or probed the store
     /// for (`own::Run::owned_bottom_up`).
     probed: Mutex<HashSet<own::Node>>,
-    /// What the scans of each body owned in dev ask for
+    /// What the scans of each owned body and of its exclusive copy ask for
     /// (`pkg.mono.scans`), which only the stage reads.
     scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
     /// The copies that the optimizer's instances share.

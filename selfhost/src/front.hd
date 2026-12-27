@@ -32,9 +32,11 @@
 ## this program for each of its threads, and what another made comes in as
 ## bytes: an interface as the store keeps one, a parse as its columns. A
 ## file no instance parsed, as one whose syntax the compiler had cached, is
-## parsed when a job needs it. The files and the build of a unit go when no
-## job of it is left, which the loop says (`Do.Settled`): what the checks of
-## its dependents read is its interface. The rest is freed with the
+## parsed when a job needs it. The compiler keeps each parse, so a file goes
+## from an instance once later jobs read others (`pkg.driver`), and comes back
+## when a job asks for it. The build of a unit goes when no job of it is
+## left, which the loop says (`Do.Settled`): what the checks of its
+## dependents read is its interface. The rest is freed with the
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##
@@ -50,9 +52,10 @@
 ## module asked for of a reused interface with its bodies, one question per
 ## module or unit asked about, and one read of the tables of each cached
 ## interface it opens; an item of one is decoded when it is asked for.
-## Memory: the trees, texts and builds of the units with a job left, and the
-## items of every unit it opened.
+## Memory: the trees and texts of the files that the latest jobs read, the
+## builds of the units with a job left, and the items of every unit it opened.
 use std.collections.Set
+use std.mem.replace
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
@@ -82,6 +85,7 @@ use pkg.resolve.module.{Parts, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store}
 use pkg.syntax.columns.give
+use pkg.syntax.parser.{Parse, parse}
 use pkg.types.wire.writer
 
 # A unit this run built, which its modules' jobs read.
@@ -92,8 +96,22 @@ struct Held:
     # a module was asked for.
     at: Map[string, usize] = {}
     parts: Parts? = .None
+    # The modules whose files were let go since a job read them.
+    cold: Set[usize] = Set::new()
 
 impl Held:
+    # Lets the file of module `k` go, until a job reads this again.
+    fn let_go(&mut self, k: usize, none: *Parse) -> void:
+        if self.cold.insert(k):
+            self.unit.mods[k].src.let_go(none)
+
+    # Takes the files again that went. Cost: those files.
+    fn warm(&mut self, driver: *mut Driver) -> void:
+        for k in replace(&mut self.cold, Set::new()):
+            m := &self.unit.mods[k]
+            file := driver.file(driver.key_of(m.path), m.path)
+            m.src.take(file.parse, file.text)
+
     # The modules that the job `asked` for bodies names, with what it asks of
     # each, and what the build has of them. Cost: linear in them.
     fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
@@ -154,6 +172,11 @@ pub struct Front:
     pub driver: *mut Driver
     store: *mut Store
     built: Built = {}
+    # The modules of those builds that read each file, by its key: a unit's
+    # path and the place of the module there.
+    readers: Map[string, List[(string, usize)]] = {}
+    # The parse of an empty text, which stands for one that was let go.
+    none: *Parse
     # The last module lowered over its unit's interface.
     over: (*mut Held)? = .None
     # What the templates of the run's units ask, of every job.
@@ -169,6 +192,7 @@ pub fn new_front(compiler: *mut dyn Compiler, lint: Linter? = .None) -> Front:
     Front {
         compiler,
         lint,
+        none: box(parse([])),
         driver: new_driver(compiler),
         store: new_store(),
         asks: box(no_asks()),
@@ -211,8 +235,8 @@ impl Front:
             self.compiler.bytes(1, &reported(asked, self.driver, self.store))
             return
         match file_key(&job):
-            .Some(key) =>
-                file := self.driver.file(key, "-")
+            .Some(_) =>
+                file := self.driver.parse()
                 give(self.compiler, file.parse, &file.diagnostics, &file.skim)
             .None => resolve(self, job)
 
@@ -231,10 +255,16 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     let (compiler, driver, store) = (front.compiler, front.driver, front.store)
     units := &mut front.built
     job := read_line(string::from_utf8_lossy(job))
-    for path in driver.begin(&job):
-        _ := units.remove(&path)
-        if front.over.is_some_and(fn(held): held.unit.path == path):
+    gone := driver.begin(&job)
+    for path in &gone.settled:
+        _ := units.remove(path)
+        if front.over.is_some_and(fn(held): held.unit.path == *path):
             front.over = .None
+    for key in &gone.files:
+        for readers in front.readers.get(key):
+            for (path, k) in readers:
+                for held in units.get(&path):
+                    held.let_go(k, front.none)
     goal := job.goal
     let mut unit = unit_of_job(driver, &job)
     let sources: List[*Src] = [for m in &unit.mods => m.src]
@@ -265,6 +295,7 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
                 front.over.filter(fn(held): held.is_of(&unit))
         match home:
             .Some(held) =>
+                held.warm(driver)
                 let (asked, built) = held.part(unit)
                 parts := held.parts.as_ref().expect("the build was shared out")
                 compiler.bytes(
@@ -312,6 +343,11 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     compiler.bytes(12, &encode_names(&built.names.broken_names))
     compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
     store.add(unit.path, unit_iface(&unit, &built, &entry))
+    for (k, m) in unit.mods.iter().enumerate():
+        key := driver.key_of(m.path)
+        let mut readers = front.readers.remove(&key).unwrap_or([])
+        readers.push((unit.path, k))
+        front.readers[key] = readers
     units[unit.path] = box(Held { unit, built })
 
 # Whether the build of the unit without its `tests:` blocks has each module of
@@ -356,7 +392,9 @@ fn scope_names(front: &mut Front, asked: UnitIn) -> List[u8]:
 fn held_module(front: &mut Front, asked: UnitIn) -> *mut Held:
     let mut asked = asked
     match front.built.get(&asked.path):
-        .Some(held) if !asked.mods[0].with_tests => *held
+        .Some(held) if !asked.mods[0].with_tests =>
+            held.warm(front.driver)
+            *held
         _ =>
             asked.over = true
             # The one before is freed first.

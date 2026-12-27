@@ -20,6 +20,7 @@ use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason,
 use pkg.emit.indirect
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.provider
+use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
@@ -557,10 +558,13 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
             next = indirect.spread(em, *r, &tys, next)?
     made := provider.pass_to_value(em, i, t)?
     params.push(em.code.ptr())
+    results := em.classes_of(em.ty_of(i))?
     match em.calls.get(&i):
-        .Some(.KnownClosure(key)) => em.code.call(.Inst(key))
+        .Some(.KnownClosure(key)) =>
+            if !em.link.on(OPTIMIZED):
+                em.closures[key] = (params, (*results).clone())
+            em.code.call(.Inst(key))
         _ =>
-            results := em.classes_of(em.ty_of(i))?
             em.comp(callee, 0)?
             em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
             em.code.call_indirect(params, (*results).clone())

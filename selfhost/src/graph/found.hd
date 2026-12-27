@@ -1,0 +1,95 @@
+## The parts of units that a reader finds by reaching the units ([`Found`]):
+## those that it has no name for, or the methods of a name that it writes.
+##
+## Cost: a reader looks once at each block of [`SIDE`] units that has such a
+## part, and at the parts of a block of which it reaches some units and not
+## others.
+use pkg.graph.reaches.{Reaches, SIDE}
+use pkg.hash.xxh3.Hash128
+use pkg.types.few.Few
+
+let NOTHING: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+# The parts of units that are side by side.
+struct Block:
+    at: usize
+    # The units that have one.
+    units: u32 = 0
+    # Each unit's part, and the sum of all.
+    parts: List[(u32, Hash128)] = []
+    whole: Hash128 = NOTHING
+
+# A sum has no order, so that what a run finds does not depend on which unit
+# was done first. Each hash has the paths of what it is of, and is met once.
+fn plus(a: Hash128, b: Hash128) -> Hash128:
+    Hash128 { lo: a.lo.wrapping_add(b.lo), hi: a.hi.wrapping_add(b.hi) }
+
+pub struct Found:
+    blocks: List[Block] = []
+    # Where the block of each number is.
+    places: Few[usize, usize] = Few::new()
+
+impl Found:
+    pub fn new() -> Found:
+        Found {}
+
+    ## Adds the part `part` of unit `u`.
+    pub fn push(&mut self, u: usize, part: Hash128) -> void:
+        at := u / SIDE
+        if self.places.add(at, self.blocks.len()):
+            self.blocks.push(Block { at })
+        k := self.places.get(&at).expect("the block was added")
+        block := &mut self.blocks[k]
+        bit := 1u32 << u32(u % SIDE)
+        block.units |= bit
+        block.parts.push((bit, part))
+        block.whole = plus(block.whole, part)
+
+    ## The hash of the parts of the units that `units` reach, whose sets are
+    ## made. `steps` counts what it looked at.
+    pub fn by(&self, reaches: &Reaches, units: &List[usize], steps: &mut usize) -> Hash128:
+        let out = NOTHING
+        *steps += self.blocks.len()
+        for block in &self.blocks:
+            let met: u32 = 0
+            for u in units:
+                met |= reaches.side(*u, block.at)
+            if met & block.units == block.units:
+                out = plus(out, block.whole)
+            else if met & block.units != 0:
+                *steps += block.parts.len()
+                for (bit, part) in &block.parts:
+                    if met & bit != 0:
+                        out = plus(out, part)
+        out
+
+tests:
+    use pkg.graph.reaches.no_reaches
+
+    it("a reader finds the parts of the units that it reaches, in any order"):
+        let n: usize = 200
+        part := fn(u: usize) -> Hash128: Hash128 { lo: u64(u) * u64(u) + 1, hi: u64(u) }
+        let mut reaches = no_reaches(n)
+        # A unit uses that of half its number, and the one before that.
+        for u in 0..n:
+            reaches.make(u, &(if u < 2: [] else: [u / 2, u / 2 - 1]))
+        let (mut up, mut down) = (Found {}, Found {})
+        for u in 0..n:
+            if u % 3 == 0:
+                up.push(u, part(u))
+            if (n - 1 - u) % 3 == 0:
+                down.push(n - 1 - u, part(n - 1 - u))
+        let mut steps: usize = 0
+        for u in 0..n:
+            let mut sum = NOTHING
+            for v in 0..n:
+                if v % 3 == 0 && reaches.leads(u, v):
+                    sum = plus(sum, part(v))
+            for found in [&up, &down]:
+                assert_equal(found.by(&reaches, &[u], &mut steps).hex(), sum.hex())
+        both := up.by(&reaches, &[90, 141], &mut steps)
+        let mut sum = NOTHING
+        for v in 0..n:
+            if v % 3 == 0 && (reaches.leads(90, v) || reaches.leads(141, v)):
+                sum = plus(sum, part(v))
+        assert_equal(both.hex(), sum.hex())

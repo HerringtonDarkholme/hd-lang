@@ -10,6 +10,7 @@
 ## depth).
 
 use std.cmp.{max, min}
+use std.collections.Set
 use std.simd.Simd
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.lexer.{Lexed, NONE, PLAIN, TokenBuf}
@@ -17,7 +18,9 @@ use pkg.syntax.token.{
     AT,
     ARROW,
     COLON,
+    COLON_COLON,
     DOLLAR,
+    DOT,
     ERROR,
     FAT_ARROW,
     IDENT,
@@ -36,6 +39,7 @@ use pkg.syntax.token.{
     KW_TYPE,
     KW_WHILE,
     L_BRACE,
+    RAW_IDENT,
     R_BRACE,
 }
 use pkg.syntax.layout.{closes, opens}
@@ -59,6 +63,19 @@ pub struct BodyRange:
     pub header_indent: u16
     pub kind: u8
 
+## The function that asks for any remote trait that its argument's type has
+## (`module.remote.handle-call.root`), so that a call of it reads traits which
+## the module may not name.
+pub let HANDLE_CALL: string = "handle_call"
+
+fn hashed(word: &List[u8]) -> u32:
+    u32(xxh3_128(word).lo & 0xFFFF_FFFF)
+
+## What stands for the name `word` among [`HeaderSkeleton.words`]. Two names
+## that have one hash are read as one.
+pub fn word_of(word: string) -> u32:
+    hashed(&word.to_utf8())
+
 ## What [`skim_lexed`] reports of a file.
 pub struct HeaderSkeleton:
     pub source_hash: Hash128
@@ -77,6 +94,8 @@ pub struct HeaderSkeleton:
     pub uses: List[(u32, u32)]
     ## Each `use` line inside a `tests:` block.
     pub test_uses: List[(u32, u32)]
+    ## The words that the file may call a method by ([`words`]).
+    pub words: List[u32]
 
 # A logical line: its physical line, first token and last token.
 struct Logical:
@@ -110,6 +129,7 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
             unread: [],
             uses: [],
             test_uses: [],
+            words: [],
         }
     logical := logical_lines(source, tokens)
     bodies := body_ranges(source, tokens, &logical)
@@ -151,7 +171,29 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         unread,
         uses,
         test_uses,
+        words: words(source, tokens),
     }
+
+# The names after a `.` or a `::`, which may be methods', and `handle_call`,
+# whose call reads what it does not name: each as [`word_of`] has it, in order.
+# Cost: one look at each token.
+fn words(source: &List[u8], tokens: &TokenBuf) -> List[u32]:
+    remote := HANDLE_CALL.to_utf8()
+    let mut met: Set[List[u8]] = Set::new()
+    for k in 0..tokens.len():
+        kind := tokens.kind[k]
+        if kind != IDENT && kind != RAW_IDENT:
+            continue
+        let (mut lo, mut hi) = (usize(tokens.start[k]), usize(tokens.end[k]))
+        if kind == RAW_IDENT:
+            (lo, hi) = (lo + 1, hi - 1)
+        member := k > 0 && (tokens.kind[k - 1] == DOT || tokens.kind[k - 1] == COLON_COLON)
+        if member || hi - lo == remote.len() && source.slice(lo, hi) == remote:
+            _ := met.insert(source.slice(lo, hi))
+    let mut out = [for word in &met => hashed(word)]
+    out.sort()
+    out.dedup()
+    out
 
 # A hash that keys diagnostics covers the line-ending form too: the
 # hash's 16 little-endian bytes, then the CRLF line list.
@@ -748,6 +790,27 @@ tests:
         assert_equal(skeleton.bodies.len(), 2)
         assert_equal(skeleton.bodies[0].kind, FUNCTION)
         assert_equal(skeleton.bodies[1].kind, TESTS)
+
+    it("has the words that may call a method"):
+        words := fn(text: string) -> List[u32]:
+            skim_lexed(&lex("fn f() -> i32:\n    $text\n".to_utf8())).words
+        of := fn(names: List[string]) -> List[u32]:
+            let mut out = [for name in &names => word_of(*name)]
+            out.sort()
+            out
+        assert_equal(words("plain + f(x, y: 1)"), [])
+        assert_equal(
+            words("x.one().two[0].`three`(four)?.five"),
+            of(["one", "two", "three", "five"]),
+        )
+        assert_equal(
+            words("x\n        .one()\n        # .no()\n        .two()"),
+            of(["one", "two"]),
+        )
+        assert_equal(words("Kind::made(.Shape)"), of(["made", "Shape"]))
+        # An interpolation holds code, and a plain string none.
+        assert_equal(words("\"a.b \${x.one(\"\${y.two()}\")} \$x.no\""), of(["one", "two"]))
+        assert_equal(words("handle_call!(x)"), of([HANDLE_CALL]))
 
     it("joins more bytes than it had room for"):
         source := List::filled(100, u8(7))

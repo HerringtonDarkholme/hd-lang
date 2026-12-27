@@ -64,7 +64,7 @@ impl Run<'_> {
             job.u32(u32_of(*m));
             job.blob(section);
         }
-        let mut instance = self.files.stages.hold(None, None)?;
+        let mut instance = self.files.stages.hold(None)?;
         let answer = self.answering(&mut instance, |instance, serve| {
             instance.package("entries", job.bytes, serve)
         })?;

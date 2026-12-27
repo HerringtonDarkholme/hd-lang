@@ -29,6 +29,11 @@ struct Shape:
     n: usize
     builds: bool
 
+# The instructions that one walk of a stage's freed blocks may take
+# (`std.rt.alloc.reclaim`). It runs whenever the heap wants a page, so a size may
+# have one walk more than the next smaller one, whatever the shape costs.
+let WALK: f64 = 7000000.0
+
 struct Growth:
     counter: string
     small: f64
@@ -98,6 +103,7 @@ pub fn judge_shape(
         grown := if texts: copied.unwrap_or(bytes) else: bytes
         limit := (if counter == "alloc_bytes": 10.0 else: 5.0) * grown / 4.0
         floor := if counter == "alloc_bytes": 1000000.0 else: 1000.0
+        walk := if counter == "stage_fuel": WALK else: 0.0
         all.push(
             Growth {
                 counter,
@@ -105,7 +111,7 @@ pub fn judge_shape(
                 large: to,
                 ratio,
                 limit,
-                bad: to >= floor && ratio > limit,
+                bad: to >= floor && ratio > limit && to - walk > limit * from,
             },
         )
     all.sort_by(fn(a, b):
@@ -485,6 +491,21 @@ pub fn run!(
     .Ok(rows)
 
 tests:
+    it("a stage's fuel may hold one walk of its freed blocks more"):
+        let zero: Map[string, f64] = { "stage_fuel": 128000000.0 }
+        judged := fn(small: f64, large: f64):
+            judge_shape(
+                "fuel",
+                &zero,
+                &{ "stage_fuel": 128000000.0 + small },
+                &{ "stage_fuel": 128000000.0 + large },
+            )
+                .status
+        # `tuple-nest check`, whose largest size had one walk more.
+        assert_equal(judged(2206814.0, 12606380.0), "pass")
+        assert_equal(judged(2206814.0, 2206814.0 * 16.0), "fail")
+        assert_equal(judged(100000000.0, 508000000.0), "fail")
+
     it("scale judgments subtract startup and honor byte growth floors"):
         zero := { "work": 100.0 }
         linear := judge_shape("linear", &zero, &{ "work": 200.0 }, &{ "work": 500.0 })

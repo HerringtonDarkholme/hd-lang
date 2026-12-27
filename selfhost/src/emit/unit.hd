@@ -10,7 +10,9 @@
 ## summary beside a module's bitcode. The first has the few instructions of each
 ## that a link's steps on the whole program read ([`Func.thin`]). The code is
 ## after everything else, so a link may leave it stored until it has decided
-## what those steps decide (`pkg.wasm_opt.stored`).
+## what those steps decide (`pkg.wasm_opt.stored`). A build that is not optimized
+## stores the final bytes of most functions there ([`Packed`]), as an object file
+## does: a link patches them, and reads no instruction that names nothing.
 ##
 ## Cost: reading, writing and listing are linear in the unit.
 use std.mem.replace
@@ -23,7 +25,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 36
+pub let VERSION: u32 = 37
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -98,6 +100,18 @@ pub struct CountOrigin:
     pub reason: Reason
     pub inlined: bool
 
+## The code of a function that a link only patches, in Wasm's form: an object
+## file's code, whose relocations are the instructions of [`Func.body`]
+## (`pkg.wasm_opt.object`).
+@derive(Eq)
+pub struct Packed:
+    ## Its entry in the code section from its locals on, without the
+    ## instructions of the body and the `end` that closes it.
+    pub bytes: List[u8]
+    ## How many of the bytes say its locals, and how many locals they say.
+    pub head: u32
+    pub locals: u32
+
 ## One function's code and what it records for the link and the tools.
 @derive(Eq)
 pub struct Func:
@@ -139,6 +153,11 @@ pub struct Func:
     ## Whether the function is as the passes that read it alone leave it
     ## (`pkg.wasm_opt.alone`).
     pub cleaned: bool = false
+    ## Its code, when `body` holds only the instructions that name what the link
+    ## numbers, and the constant and the sum right after a table slot.
+    ## `origins[k]` is then the byte of the code before which `body[k]` comes,
+    ## so that a rewrite of the body carries it along.
+    pub packed: Packed? = .None
 
 ## A block of the unit's static data.
 @derive(Eq, Hash)
@@ -258,7 +277,7 @@ pub struct Unit:
     ## Where the stored code of each function, those of `defines` and then
     ## `main`, stands in the bytes that the unit was read from: its start and
     ## its length. The bodies here are then what [`Func.thin`] keeps of them.
-    ## Empty when they are whole.
+    ## Empty when they are whole. A packed function has its code, and no place.
     pub codes: List[(usize, usize)] = []
 
 impl Unit:
@@ -464,6 +483,9 @@ impl Func:
             "  reason $reason sites ${self.count_sites} data ${self.data_refs.len()} labels ${debug(self.labels.clone())}\n",
         )
         self.list_tools(out)
+        match &self.packed:
+            .Some(packed) => out.push("  packed ${packed.bytes.len()} bytes\n")
+            .None => pass
         let mut depth: usize = 1
         for k in 0..self.body.len():
             text := self.body[k].text()
@@ -574,21 +596,37 @@ pub fn next_unit(i: &mut In, thin: bool) -> Unit?:
         objects,
     }
     for k in 0..unit.defines.len() + 1:
+        f := if k < unit.defines.len(): &mut unit.defines[k]._1 else: &mut unit.main
+        match &mut f.packed:
+            .Some(packed) =>
+                packed.bytes = i.r.blob()
+                unit.codes.push((0, 0))
+                continue
+            .None => pass
         if thin:
             n := i.r.count()
             unit.codes.push((i.r.pos(), n))
             i.r.skip(n)
             continue
         i.r.skip(4)
-        f := if k < unit.defines.len(): &mut unit.defines[k]._1 else: &mut unit.main
         f.take_code(next_code(i)?)
     .Some(unit)
 
 # A function without its code; `thin` says whether to read what is beside it.
 fn next_thin(i: &mut In, thin: bool) -> Func?:
     let mut f: Func = next_rest(i)?
+    if i.r.u8() != 0:
+        f.packed = .Some(Packed { bytes: [], head: read(i)?, locals: read(i)? })
+        f.locals = read(i)?
+        f.coalesced = true
+        let mut places: List[u32?] = []
+        let at: u32 = 0
+        for _ in 0..i.r.count():
+            at += u32(i.r.small() & 0xFFFF_FFFF)
+            places.push(.Some(at))
+        f.origins = .Some(places)
     n := i.r.count()
-    if thin:
+    if thin || f.packed.is_some():
         end := i.r.pos() + n
         f.body = read(i)?
         if i.r.pos() != end:
@@ -679,7 +717,11 @@ impl Func:
     ## read (`pkg.link.choices`, `pkg.link.inits`), in order: each that names a
     ## function, a vtable, a global or static data, and the flags of a
     ## descriptor, the constant and the sum right after its glue.
+    ##
+    ## A packed function's body is these already, with a few more.
     pub fn thin(&self) -> List[Ins]:
+        if self.packed.is_some():
+            return self.body.clone()
         let mut out: List[Ins] = []
         # How much of a descriptor's flags may come next.
         let flags: u8 = 0
@@ -727,6 +769,11 @@ impl Func:
         self.count_origins.put(o)
 
     fn put_code_blob(&self, o: &mut Out) -> void:
+        match &self.packed:
+            .Some(packed) =>
+                o.w.blob(&packed.bytes)
+                return
+            .None => pass
         at := o.w.bytes.len()
         o.w.len(0)
         self.put_code(o)
@@ -786,10 +833,29 @@ impl Func:
         self.at.put(o)
         self.inlined.put(o)
         self.frame_paths.put(o)
+        self.put_places(o)
         at := o.w.bytes.len()
         o.w.len(0)
         self.thin().put(o)
         o.w.close(at)
+
+    # Whether it is packed, and then where each instruction of its body comes in
+    # its bytes.
+    fn put_places(&self, o: &mut Out) -> void:
+        let .Some(packed) = &self.packed else:
+            o.w.u8(0)
+            return
+        o.w.u8(1)
+        packed.head.put(o)
+        packed.locals.put(o)
+        self.locals.put(o)
+        places := self.origins.as_ref().unwrap_or(&[])
+        o.w.len(places.len())
+        let last: u32 = 0
+        for at in places:
+            at := at.unwrap_or(last)
+            o.w.small(u64(at - last))
+            last = at
 
 ## The function whose code [`Func.put_code`] wrote next in `i`, with nothing
 ## beside it.

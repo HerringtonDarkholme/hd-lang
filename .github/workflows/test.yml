@@ -830,12 +830,12 @@ jobs:
       # it writes must be valid and do the same when run, on both heaps.
       - name: Self-host optimizer runs
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 4
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
           HD_JOBS: 2
-        run: timeout 400 node tests/wasm_opt/all.ts --engine wasmtime
+        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
 
       - name: Self-host runtime and std tests
         if: ${{ !cancelled() }}

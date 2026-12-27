@@ -72,6 +72,17 @@ impl Src:
         items := [for c in parsed.tree.children(0) if !holds(&broken, c) => c]
         Src { file, parse: parsed, text, items, broken }
 
+    ## Lets the parse and the text go: until [`Src.take`] gives them again, the
+    ## module reads as `none`, the parse of an empty text.
+    pub fn let_go(&mut self, none: *Parse) -> void:
+        self.parse = none
+        self.text = ""
+
+    ## Takes the parse and the text of the same file again.
+    pub fn take(&mut self, parsed: *Parse, text: string) -> void:
+        self.parse = parsed
+        self.text = text
+
     ## The node's kind.
     pub fn kind(&self, node: usize) -> u16:
         self.parse.tree.kind[node]

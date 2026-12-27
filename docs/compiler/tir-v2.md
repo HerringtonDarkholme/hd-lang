@@ -606,7 +606,10 @@ rewrite read modes in this order (`pkg.own.run`):
    `move`.
 
 Before the passes, `selfhost/src/opt/clone_copy.hd` turns the builtin `clone` of a
-`Copy` type into a read of its place.
+`Copy` type into a read of its place. `own/nested_takes.hd` then gives a value
+that no instance copies, and that a block inside its own takes, a local to own
+it. The folding of a known `match` leaves such a value. A local moves at its
+last read on each path, and a value ends in its own block.
 
 The checker reports a read after a move of a non-`Copy` place as a
 source error (`ref.move.holds`), so the passes never see a second read

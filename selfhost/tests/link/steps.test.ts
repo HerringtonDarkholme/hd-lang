@@ -23,7 +23,7 @@ const PACKAGE = resolve(import.meta.dirname, "../..");
 const PROGRAMS = {
   link_steps: {
     most: 4.2,
-    levels: ["debug", "release", "verified"],
+    levels: ["debug", "packed", "release", "verified"],
     shapes: {
       functions: 1000,
       statements: 2000,

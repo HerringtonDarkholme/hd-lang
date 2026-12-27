@@ -130,6 +130,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
+            "start" => self.rows(w, |rows| {
+                self.start(rows);
+                Some(())
+            })?,
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => {
                 let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);

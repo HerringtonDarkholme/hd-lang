@@ -21,13 +21,14 @@ use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.fold.folds
 use pkg.link.linker.{Linker, is_instance}
-use pkg.wasm_opt.object.{Object, Reloc, encode}
+use pkg.wasm_opt.object.{Object, Reloc, encode, patched}
 use pkg.link.origins
 use pkg.link.origins.{FunctionOrigins, Numbers}
 use pkg.link.place.{outgrows, placed}
 use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.wide.STACK_PAGES
 use pkg.tir.body.INLINED
+use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.wasm_opt.ins.{NONE, symbol}
 
 ## A link's module, and for a tool that asks, what each function holds.
@@ -177,9 +178,12 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
     let mut objects: List[Object] = []
     for (k, object) in ended.into_iter().enumerate():
         objects.push(
-            match &l.m.funcs[k]:
+            match &mut l.m.funcs[k]:
                 .Some(f) =>
-                    if object.is_some(): object.unwrap() else: encode(f, l.p.tools)
+                    match (object, replace(&mut f.packed, .None)):
+                        (.Some(object), _) => object
+                        (_, .Some(code)) => patched(f, code)
+                        _ => encode(f, l.p.tools)
                 .None => Object {}
         )
     let l: &Linker = &*l
@@ -346,14 +350,13 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
                 t := w.type_of(&f.params, &f.results)
                 leb(&mut functions, u64(t))
             .None => pass
-    let mut bodies = replace(&mut code.bytes, [])
     let mut names = replace(&mut code.names, [])
     let functions_len = defined.len()
     if l.p.threads:
         t := w.type_of(&[], &[])
         leb(&mut functions, u64(t))
         functions_len += 1
-        sized(&mut bodies, heap_start(&segments, memory.pages, l.p.memory64))
+        code.body(&heap_start(&segments, memory.pages, l.p.memory64))
         names.push((heap_init, "rt:heap_init"))
 
     w.custom(&"hd.build", [1, if l.p.optimized: 1 else: 0])
@@ -420,7 +423,7 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
         let mut count: List[u8] = []
         leb(&mut count, u64(segments.len()))
         w.section(DATA_COUNT, count)
-    w.counted(CODE, functions_len, bodies)
+    w.counted(CODE, functions_len, replace(&mut code.bytes, bytes_out(0)).done())
     if !segments.is_empty():
         data := if previous.is_some():
             later_data(&w, &layout)
@@ -463,17 +466,16 @@ fn missing(
         if live[k]:
             wanted.extend(l.m.vtables[k].slots.clone())
             wanted.extend(l.m.vtables[k].drives.clone())
+    let mut lost = wanted.find(fn(id): w.index[*id] == NONE)
     for id in order:
         for r in &objects[*id].relocs:
             match symbol(&r.ins):
-                .Some(to) => wanted.push(to)
-                .None => pass
-    for id in wanted:
-        if w.index[id] == NONE:
-            return .Err(
-                "ruled out: the program names an undefined function, ${l.m.names[id].text()}",
-            )
-    .Ok(())
+                .Some(to) if w.index[to] == NONE => lost = .Some(to)
+                _ => pass
+    match lost:
+        .Some(id) =>
+            .Err("ruled out: the program names an undefined function, ${l.m.names[id].text()}")
+        .None => .Ok(())
 
 # The static data in place, with the vtables among it. `words` gets where the
 # vtables hold addresses.
@@ -709,7 +711,7 @@ fn later_data(w: &Writer, layout: &Layout) -> List[u8]:
 # The code section's bodies, and what the tools' sections say of them, by the
 # functions' indexes.
 struct Code:
-    bytes: List[u8] = []
+    bytes: BytesOut
     names: List[(u32, string)] = []
     lines: List[(u32, List[(u32, u32)])] = []
     # The inlined frames that a function's lines reach: a path's number, the
@@ -727,7 +729,10 @@ fn code_of(
     objects: &List[Object],
     layout: &Layout,
 ) -> Code:
-    let mut out = Code {}
+    let room: usize = 0
+    for id in defined:
+        room += objects[*id].bytes.len() + 5 * objects[*id].relocs.len() + 4
+    let mut out = Code { bytes: bytes_out(room) }
     # Helpers of one name, for other arguments, are told apart by a number; an
     # instance keeps its item's name, which a trace reads.
     let mut named: Map[string, u32] = {}
@@ -749,14 +754,14 @@ fn code_of(
         out.names.push((at, name.clone()))
         match &f.raw:
             .Some(raw) =>
-                sized(&mut out.bytes, raw.clone())
+                out.body(raw)
                 continue
             .None => pass
-        let mut body: List[u8] = []
-        placed := objects[*id].link(&mut body, fn(r, to): w.relocation(r, to, l, layout))
+        object := &objects[*id]
+        left := out.bytes.open(object.bytes.len() + 4 * object.relocs.len())
+        placed := object.link(&mut out.bytes, fn(r, to): w.relocation(r, to, l, layout))
         rows := &placed.lines
-        size := u32(body.len()) - 1
-        sized(&mut out.bytes, body)
+        size := u32(out.bytes.close(left)) - 1
         if l.p.tools:
             numbers := Numbers { index: &w.index, global: &w.global, vtable: &w.vtable, layout }
             out.functions.push(origins.of(l, *id, f, name, &placed.places, size, &numbers))
@@ -773,6 +778,12 @@ fn code_of(
     out
 
 impl Code:
+    # Adds a finished body.
+    fn body(&mut self, bytes: &List[u8]) -> void:
+        left := self.bytes.open(bytes.len())
+        self.bytes.bytes(bytes, 0, bytes.len())
+        _ := self.bytes.close(left)
+
     fn path(&mut self, path: &string) -> u32:
         match self.path_at.get(path).copied():
             .Some(k) => k

@@ -364,7 +364,7 @@ tests:
     use pkg.link.input.Inst
     use pkg.wasm_opt.ins.i32c
     use pkg.wasm_opt.case.{case, crew}
-    use pkg.link.probe.{body, function_names, host, request, sections, stored, unit}
+    use pkg.link.probe.{body, function_names, host, packed, request, sections, stored, unit}
     use pkg.tir.body.INLINED
     use std.testing.{assert, assert_equal}
 
@@ -470,6 +470,53 @@ tests:
         code := sections(&whole).find(fn(s): s._0 == "10").unwrap()._1
         assert(code.contains(&0x11))
         assert(!function_names(&whole).contains(&"init"))
+
+    it("a program of packed functions links as one of their instructions does"):
+        let mut main = unit(
+            "main",
+            [.Inst(key(1)), .Inst(key(2)), host("seen"), .Helper(.CanCancel)],
+            [.Literal([5, 6, 7, 8], 0)],
+            "i32 8; I32Load 0 2 0; call #2; call #0; call #3; Drop; slot #1; Drop; static #0 0; call #2; call #1",
+        )
+        for k in 0..main.main.body.len():
+            match main.main.body[k]:
+                .TableSlot(_) =>
+                    main.main.body.insert(k + 1, i32c(1))
+                    main.main.body.insert(k + 2, .Op(op.plain(op.I32_ADD)))
+                    break
+                _ => pass
+        made := fn() -> Input:
+            # The link writes the second one, a leaf, in place of its call.
+            leaf := unit("leaf", [], [], "")
+            long := unit("long", [host("seen")], [], "i32 8; I32Load 0 2 0; call #0")
+            twin := unit("twin", [host("seen")], [], "i32 8; I32Load 0 2 0; call #0")
+            let mut input = request([main.clone(), leaf, long, twin], 4, false)
+            input.verify = true
+            input
+        whole := link(made()).unwrap().wasm
+        assert(link(packed(made())).unwrap().wasm == whole)
+        assert(link(stored(packed(made()))).unwrap().wasm == whole)
+
+    it("a leaf written at a jump of a packed function returns there"):
+        main := unit(
+            "main",
+            [.Inst(key(1)), host("seen")],
+            [],
+            "i32 8; I32Load 0 2 0; call #1; jump #0",
+        )
+        input := request([main, unit("leaf", [], [], "")], 1, false)
+        module := link(packed(input)).unwrap().wasm
+        code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
+        assert_equal(code.slice(2, code.len()), [0, 0x41, 8, 0x28, 2, 0, 0x10, 0, 0x0F, 0x0B])
+
+    # What a link reads of a packed function is the names in it, and it writes
+    # the rest as a block.
+    it("a packed function keeps what names something, however long it is"):
+        kept := fn(times: usize) -> usize:
+            long := unit("a", [host("seen")], [], "i32 1; Drop; ".repeat(times) + "i32 1; call #0")
+            input := stored(packed(request([long], 1, false)))
+            input.insts[0].unit.main.body.len()
+        assert_equal((kept(10), kept(1000)), (1, 1))
 
     # The workers' jobs leave the stored code out, and say where it is. They
     # keep most functions until these are bytes, which a tool's link does not.

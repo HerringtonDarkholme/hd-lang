@@ -6,6 +6,8 @@
 //! rechecks it, as does a module a namespace path reaches. The keys
 //! walk the unit graph once a run.
 
+use std::collections::BTreeSet;
+
 use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
@@ -388,5 +390,100 @@ fn each_edit_of_a_name_reports_what_a_clean_run_does() {
         reported.push(warm.render());
     }
     reported.dedup();
+    assert!(reported.len() > 8, "{reported:#?}");
+}
+
+/// A package whose modules each read the types of `a` in a way of its own: by
+/// name, by a field two uses away, by a method there, and by a trait.
+const TYPES: [(&str, &str); 8] = [
+    ("src/a.hd", program!("types_a")),
+    ("src/alone.hd", program!("types_alone")),
+    ("src/between.hd", program!("types_between")),
+    ("src/calls.hd", program!("types_calls")),
+    ("src/derived.hd", program!("types_derived")),
+    ("src/field.hd", program!("types_field")),
+    ("src/lib.hd", program!("types_lib")),
+    ("src/solves.hd", program!("types_solves")),
+];
+
+/// One edit of `a` in [`TYPES`]: what it replaces, with what, and the modules
+/// besides `a` that it rechecks.
+type Edit = (&'static str, &'static str, Vec<&'static str>);
+
+/// The edits of a file of them: each is a line of `@@` with those modules and,
+/// after a `#`, a note; then what it replaces, a line of `==`, and with what.
+fn edits(text: &'static str) -> Vec<Edit> {
+    let edits = text.split("@@").skip(1).map(|edit| {
+        let (head, edit) = edit.split_once('\n').expect("a head line");
+        let (from, to) = edit.split_once("\n==\n").expect("two texts");
+        let users = head.split('#').next().expect("the first part");
+        let to = to.strip_suffix('\n').expect("a last line");
+        (from, to, users.split_whitespace().collect())
+    });
+    edits.collect()
+}
+
+/// The edits that leave every module without an error.
+fn right_edits() -> Vec<Edit> {
+    edits(include_str!("programs/early_cutoff/types_edits.txt"))
+}
+
+#[test]
+fn an_edit_of_a_type_rechecks_only_the_modules_that_it_leads_to() {
+    for (from, to, users) in right_edits() {
+        let out = edited_run(&TYPES, from, to);
+        assert!(!out.diags.has_errors(), "{to}: {}", out.render());
+        let mut expected = vec!["app.a".to_owned()];
+        expected.extend(users.iter().map(|m| format!("app.{m}")));
+        assert_eq!(out.counters.modules_checked, expected, "{to}");
+    }
+}
+
+/// The `check` entries that builds put, which must agree on every key.
+fn agree(warm: &hd_cache::MemoryStore, clean: &hd_cache::MemoryStore, what: &str) -> usize {
+    let mut shared = 0;
+    for (kind, key) in clean.drain_new() {
+        if kind != hd_cache::EntryKind::Check {
+            continue;
+        }
+        let Some(kept) = warm.get(kind, &key) else {
+            continue;
+        };
+        shared += 1;
+        assert!(
+            Some(kept) == clean.get(kind, &key),
+            "an entry of one key differs from a clean run's: {what}"
+        );
+    }
+    shared
+}
+
+/// Each edit alone, then every edit on top of those before it, over a store
+/// that keeps what each run left: what a run reuses is what a clean run makes.
+#[test]
+fn each_edit_of_a_type_leaves_what_a_clean_run_does() {
+    let mut files = TYPES.to_vec();
+    files.push(("src/wrong.hd", program!("types_wrong")));
+    let base = program!("types_a");
+    let more = edits(include_str!("programs/early_cutoff/types_errors.txt"));
+    let unchanged = ("", "", Vec::new());
+    let edits = std::iter::once(unchanged).chain(right_edits()).chain(more);
+    let store = hd_testkit::warm_std_store();
+    let (mut a, mut shared, mut reported) = (base.to_owned(), 0, BTreeSet::new());
+    for (from, to, _) in edits {
+        let grown = a.replacen(from, to, 1);
+        for text in [base.replacen(from, to, 1), grown.clone()] {
+            let mut now = files.clone();
+            now[0].1 = &text;
+            let warm = check(&store, &now);
+            let empty = hd_testkit::warm_std_store();
+            let clean = check(&empty, &now);
+            assert_eq!(warm.render(), clean.render(), "{text}");
+            shared += agree(store.memory(), empty.memory(), &text);
+            reported.insert(warm.render());
+        }
+        a = grown;
+    }
+    assert!(shared > 100, "{shared}");
     assert!(reported.len() > 8, "{reported:#?}");
 }

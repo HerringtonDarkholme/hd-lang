@@ -75,21 +75,27 @@ impl Program:
             self.method(trait_, *m, &[], u32(I32))
             self.function(own, [self_ty], self_ty, identity(own, self_ty))
 
-    ## What the scans of the bodies of `wanted` ask for, as a build stores them.
-    pub fn scanned(self, wanted: &List[Item]) -> List[List[u8]]:
+    ## What the scans of the bodies of `wanted` ask for, as a build stores them:
+    ## each an item, its arguments, and whether its exclusive copy is meant.
+    pub fn scanned(self, wanted: &List[(u32, u32, bool)]) -> List[List[u8]]:
         pool := box(self.pool)
         paths := box(self.paths)
         env := table_env(paths, &self.defs, self.tables)
         known := box(Known {})
         let mut out: List[List[u8]] = []
-        for (item, args) in wanted:
-            let .Some(body) = env.tables.bodies.get(&item).copied() else:
+        for (item, args, copied) in wanted:
+            let .Some(own) = env.tables.bodies.get(&item).copied() else:
                 out.push([])
                 continue
+            let body = own
+            let relies: u64 = 0
+            if copied:
+                body = env.exclusive_body(pool, item, args).unwrap().body
+                relies = env.tables.relies[&item]
             let closed: u32 = 0
             for t in closed_types(&*pool, &*body):
                 closed = max(closed, depths().of(&*pool, t))
-            of := Scanned { item, args, body, subs: [], closed, written: false }
+            of := Scanned { item, args, body, closed, written: false, relies }
             found := scans(pool, paths, env, env, false, known, &of)
             out.push(write_scans(&found, &*pool, &*paths).unwrap())
         out

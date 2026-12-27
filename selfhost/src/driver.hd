@@ -1,6 +1,7 @@
 ## The compiler's driver as a stage that `hd` runs sees it: the jobs it
 ## gives, and its answers to what the stage asks, through the host trait
 ## (`crates/hd_iface/DESIGN.md` §4.13).
+use std.mem.replace
 use pkg.host.Compiler
 use pkg.resolve.hints.ImportIndex
 use pkg.graph.project.{NONE, PUBLISHED, Project, TEST, USABLE, read_project}
@@ -15,6 +16,80 @@ use pkg.types.wire.reader
 let TEXT: u8 = 0
 let WANTED: u8 = 1
 
+# How many bytes of text the jobs since the last turn read before their files
+# are the older ones (`Files`). A parse takes about five times its text. Most
+# files are read by two or three jobs, and those of a unit often follow each
+# other.
+let ROOM: usize = 1 << 19
+
+# How often a file goes. The next time it is read, it stays, so what is read
+# again is linear in the files however the jobs of large units mix.
+let TURNS: u8 = 2
+
+# The files that this instance holds. The compiler keeps the parse of each that
+# may go, so this holds those of the latest jobs alone, in two generations: a
+# file that a job reads is young, and once the young ones are over [`ROOM`], the
+# old ones go and the young ones are old, as in V8's cache of compiled regular
+# expressions. Cost: O(1) a question, and each file read at most `TURNS` times
+# more.
+struct Files:
+    young: Map[string, *File] = {}
+    old: Map[string, *File] = {}
+    # Those that stay until no job of their unit is left: the compiler does not
+    # keep them, or they went as often as a file may.
+    fixed: Map[string, *File] = {}
+    went: Map[string, u8] = {}
+    # The bytes of text of the young ones.
+    bytes: usize = 0
+    room: usize = ROOM
+
+impl Files:
+    fn get(&mut self, key: string) -> (*File)?:
+        for file in self.young.get(&key):
+            return .Some(*file)
+        for file in self.fixed.get(&key):
+            return .Some(*file)
+        file := self.old.remove(&key)?
+        self.bytes += file.text.len()
+        self.young[key] = file
+        .Some(file)
+
+    # Holds `file`, which the compiler keeps too when `kept`.
+    fn add(&mut self, key: string, file: *File, kept: bool) -> void:
+        if !kept || self.went.get(&key).is_some_and(fn(n): *n >= TURNS):
+            self.fixed[key] = file
+            return
+        self.bytes += file.text.len()
+        self.young[key] = file
+
+    # Drops the file of a module that no job is left of.
+    fn drop(&mut self, key: string) -> void:
+        for file in self.young.remove(&key):
+            self.bytes -= file.text.len()
+        _ := self.old.remove(&key)
+        _ := self.fixed.remove(&key)
+        _ := self.went.remove(&key)
+
+    # Ends a job. Gives the files that went, by key.
+    fn turn(&mut self) -> List[string]:
+        if self.bytes <= self.room:
+            return []
+        gone := [for (key, _) in &self.old => *key]
+        for key in &gone:
+            self.went[*key] = self.went.get(key).copied().unwrap_or(0) + 1
+        self.old = replace(&mut self.young, {})
+        self.bytes = 0
+        gone
+
+## What an instance lets go as a job starts.
+@derive(Eq, Debug)
+pub struct Gone:
+    ## The paths of the units that no job is left of.
+    pub settled: List[string]
+    ## The keys of the files that the compiler gives again when they are asked
+    ## for: what holds a parse of one lets go of it.
+    pub files: List[string]
+
 ## The driver, asked with a line of words. The answer is read back in a
 ## second call, once the list that takes it has its length.
 pub struct Driver:
@@ -22,7 +97,7 @@ pub struct Driver:
     ## The longest chain a file's parser takes.
     pub chain_limit: u32 = MAX_CHAIN_LINKS
     # The run's parsed files, by the driver's key.
-    files: Map[string, *File] = {}
+    files: Files = Files {}
     # Std's import index, once a hint made this run build it.
     index: (*ImportIndex)? = .None
     # What the project said of each path asked about: the same all run, and
@@ -76,10 +151,10 @@ impl Driver:
         self.project = .Some(project)
 
     ## Starts `job`, whose unit's uses say what it reads. Drops the files of
-    ## the units that no job is left of, and gives those units' paths. A later
-    ## question about such a file asks for its parse again. Cost: one request,
-    ## and each unit's modules once a run.
-    pub fn begin(&mut self, job: &Job) -> List[string]:
+    ## the units that no job is left of, and those that no late job read. A
+    ## later question about such a file asks for its parse again. Cost: one
+    ## request, and each unit's modules and each file a few times a run.
+    pub fn begin(&mut self, job: &Job) -> Gone:
         project := self.project()
         let mut settled: List[string] = []
         let mut more = reader(self.read("settled ${self.settled}"))
@@ -88,7 +163,7 @@ impl Driver:
             self.settled += 1
             settled.push(unit.path)
             for m in &unit.modules:
-                _ := self.files.remove(&project.modules[*m].key())
+                self.files.drop(project.modules[*m].key())
         let mut starts = [job.unit]
         if job.tested:
             for m in &job.modules:
@@ -96,7 +171,20 @@ impl Driver:
         self.unit = job.unit
         self.reach = .Some(project.reach_of(&starts, job.checks()))
         self.starts = starts
-        settled
+        Gone { settled, files: self.files.turn() }
+
+    ## What the file of the module at `path`, which the run has, is asked for
+    ## by.
+    pub fn key_of(&mut self, path: string) -> string:
+        project := self.project()
+        project.modules[project.module(path).expect("the run has the module")].key()
+
+    ## Parses the file of a job of its own. The compiler keeps the parse, for
+    ## the unit's job, which may be another instance's: so this does not.
+    pub fn parse(&mut self) -> File:
+        let mut answer = self.read("source -")
+        _ := answer.pop()
+        File::new(answer, self.chain_limit)
 
     # Whether the job may read the interface of the unit at `path`: its
     # unit's, or one it reaches. An import of a test unit from outside never
@@ -136,9 +224,8 @@ impl Driver:
 
 impl Questions for Driver:
     fn file(&mut self, key: string, module: string) -> *File:
-        match self.files.get(&key).copied():
-            .Some(file) => return file
-            .None => pass
+        for file in self.files.get(key):
+            return file
         let mut answer = self.read("source $module")
         form := answer.pop().unwrap_or(TEXT)
         file := if form == TEXT || form == WANTED:
@@ -147,7 +234,7 @@ impl Questions for Driver:
             box(File::read(answer))
         if form == WANTED:
             self.tell("parsed $module", &file.columns())
-        self.files[key] = file
+        self.files.add(key, file, form != TEXT)
         file
 
     fn ask(&mut self, question: string, key: string) -> string:
@@ -203,6 +290,7 @@ impl Questions for Driver:
         self.tell("index", &index.rows().to_utf8())
 
 tests:
+    use std.cmp.max
     use std.testing.{assert, assert_equal}
     use pkg.graph.project.{Module, Package, Unit, new_project}
     use pkg.resolve.job.read_line
@@ -299,14 +387,52 @@ tests:
         taken := box(Taken { loose: [], settled: [4, 1] })
         driver := driver_of(6, taken)
         for k in 0..6:
-            driver.files["app.u$k"] = box(File::new([], MAX_CHAIN_LINKS))
-        assert_equal(driver.begin(&read_line("goal bodies 0 1 0")), ["app.u4", "app.u1"])
-        held := fn() -> List[usize]: [for k in 0..6 if driver.files.contains_key(&"app.u$k") => k]
+            driver.files.add("app.u$k", box(File::new([], MAX_CHAIN_LINKS)), true)
+        assert_equal(driver.begin(&read_line("goal bodies 0 1 0")).settled, ["app.u4", "app.u1"])
+        held := fn() -> List[usize]: [for k in 0..6 if driver.files.get("app.u$k").is_some() => k]
         assert_equal(held(), [0, 2, 3, 5])
         taken.settled.push(0)
-        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")), ["app.u0"])
-        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")), [])
+        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")).settled, ["app.u0"])
+        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")).settled, [])
         assert_equal(held(), [2, 3, 5])
+
+    # Files of ten bytes each, asked for as `Driver.file` does.
+    struct Asked:
+        files: Files = Files { room: 25 }
+        read: usize = 0
+        most: usize = 0
+
+    impl Asked:
+        fn ask(&mut self, key: string, kept: bool) -> void:
+            if self.files.get(key).is_none():
+                self.read += 1
+                text := List::filled(10, u8(32))
+                self.files.add(key, box(File::new(text, MAX_CHAIN_LINKS)), kept)
+            self.most = max(self.most, self.files.young.len() + self.files.old.len())
+
+    it("the files of the latest jobs stay, and those before them go"):
+        let mut asked = Asked {}
+        let mut gone: List[string] = []
+        for k in 0..100:
+            asked.ask("f$k", true)
+            # One that each job reads never goes.
+            asked.ask("each", true)
+            gone.extend(asked.files.turn())
+        assert_equal(asked.read, 101)
+        assert(asked.most <= 6, "${asked.most} files at once")
+        assert(!gone.contains(&"each"))
+        assert_equal(gone.len(), 101 - asked.files.young.len() - asked.files.old.len())
+
+    it("a file is read three times at most, and once when the compiler does not keep it"):
+        for (kept, times) in [(true, 3), (false, 1)]:
+            for n in [40, 80]:
+                let mut asked = Asked {}
+                for _ in 0..20:
+                    for k in 0..n:
+                        asked.ask("f$k", kept)
+                        _ := asked.files.turn()
+                assert(asked.read <= times * n, "${asked.read} reads of $n files")
+                assert(asked.read > (times - 1) * n)
 
     it("the module at a path is what the run says of it"):
         taken := box(Taken { loose: [] })

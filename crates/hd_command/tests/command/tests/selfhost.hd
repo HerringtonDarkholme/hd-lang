@@ -169,7 +169,7 @@ it("asks for what an edit reaches in a release rebuild", timeout=10minutes):
 # makes it anew. The same instance gives each file's columns, and a unit is
 # resolved from the parse it kept. A REPL session sees `src/lib.hd`'s private
 # names and what earlier inputs left, which the stage nests.
-it("parses each file once in a check", timeout=10minutes):
+it("parses each file once in a check, and std's again for a hint", timeout=10minutes):
     shapes := program!("selfhost/shapes.hd")
     at := package!(
         "front",
@@ -196,10 +196,12 @@ it("parses each file once in a check", timeout=10minutes):
     let (errors, units, files) = agrees!()
     for code in ["private-import", "unknown-import", "unknown-type", "syntax-error"]:
         assert(errors.contains(code), errors)
-    # The hint for the unknown type reads all of std, so every file is parsed,
-    # and once: std's, the package's three and the driver's `std.rt.entry`.
+    # The hint for the unknown type reads all of std, so every file is parsed:
+    # std's, the package's three and the driver's `std.rt.entry`. The job that
+    # builds the index for it parses those of std again whose units were done.
     std := walk!(checkout!().join("lib/std")).unwrap()
-    assert_equal(files, u64(std.filter(fn(e): e.name.ends_with(".hd")).len()) + 4)
+    all := u64(std.filter(fn(e): e.name.ends_with(".hd")).len())
+    assert(files >= all + 4 && files <= 2 * all + 4, "$files $all")
     assert(units > 1, "$units")
     # The entries answer a second run.
     let (_, units, parses) = agrees!()

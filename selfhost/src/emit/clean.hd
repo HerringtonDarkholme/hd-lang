@@ -45,8 +45,8 @@ fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
     f.cleaned = true
     was
 
-# What the passes ask of the program, by the unit's own numbers.
-fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:
+## What the passes ask of the program, by the unit's own numbers.
+pub fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:
     let mut env = Env {}
     for name in &unit.names:
         env.arity.push(arity(em, unit, name)?)
@@ -79,7 +79,10 @@ fn arity(em: &mut Em, unit: &Unit, name: &Sym) -> Result[(u32, u32)?, string]:
             .Inst(key) =>
                 match em.link.callee_at(key):
                     .Some(at) => called(em, at, .None)?
-                    .None => runtime(em, key)
+                    .None =>
+                        match em.closures.get(&key):
+                            .Some(of) => .Some((u32(of._0.len()), u32(of._1.len())))
+                            .None => runtime(em, key)
             .Part(key, part) =>
                 match em.link.callee_at(key):
                     .Some(at) => called(em, at, .Some(part))?
@@ -114,8 +117,8 @@ fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
             _ => .None
     )
 
-# The same of a function of std's runtime that emitted code calls.
-fn runtime(em: &Em, key: Hash128) -> (u32, u32)?:
+## The same of a function of std's runtime that emitted code calls.
+pub fn runtime(em: &Em, key: Hash128) -> (u32, u32)?:
     r := &em.link.runtime
     if [
         r.retain,
