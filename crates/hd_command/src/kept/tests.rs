@@ -65,6 +65,7 @@ fn the_next_command_reads_what_one_put() {
         std::thread::scope(|scope| {
             for thread in 0..4 {
                 let store = &store;
+                // cost: a fixed number of threads, for this test.
                 scope.spawn(move || {
                     for n in (thread..400).step_by(4) {
                         assert!(store.get(EntryKind::Check, &key(n)).is_none());
@@ -81,6 +82,7 @@ fn the_next_command_reads_what_one_put() {
     let store = store(&dir);
     std::thread::scope(|scope| {
         for _ in 0..4 {
+            // cost: a fixed number of threads, for this test.
             scope.spawn(|| {
                 for n in 0..400 {
                     let read = store.get(EntryKind::Check, &key(n));
@@ -128,6 +130,7 @@ fn a_wait_for_another_command_holds_up_one_thread() {
     // second at most.
     assert!(one.get(EntryKind::Check, &key(1)).is_none());
     std::thread::scope(|scope| {
+        // cost: a fixed number of threads, for this test.
         let joins = scope.spawn(|| two.get(EntryKind::Check, &key(2)));
         while !joins.is_finished() {
             assert!(one.get(EntryKind::Check, &key(1)).is_none());
@@ -137,6 +140,7 @@ fn a_wait_for_another_command_holds_up_one_thread() {
     assert!(one.claims(EntryKind::Check, &key(3)));
     let went_on = AtomicUsize::new(0);
     std::thread::scope(|scope| {
+        // cost: a fixed number of threads, for this test.
         let waits = scope.spawn(|| two.get(EntryKind::Check, &key(3)));
         scope.spawn(|| {
             std::thread::sleep(Duration::from_millis(30));
