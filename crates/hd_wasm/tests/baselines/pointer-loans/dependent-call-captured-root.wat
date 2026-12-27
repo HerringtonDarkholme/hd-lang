@@ -215,11 +215,10 @@
     ;; 15 |     *d
       local.get $t1
       i32.load $heap
-      local.set $change.1
       local.get $t1
       i32.load $heap offset=4
-      local.set $change.0
-      local.get $change.1
+      local.set $change.1
+      local.tee $change.0
       call $retain
       local.get $t3
       if
@@ -253,12 +252,11 @@
       local.get $t2
       call $rt:release_known
       i32.const 0
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $rt:release_known
     end
-    local.get $change.1
     local.get $change.0
+    local.get $change.1
     local.get $t0
     i32.const 40
     i32.add

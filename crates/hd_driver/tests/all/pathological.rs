@@ -854,7 +854,8 @@ fn wide_enum(n: u32) -> String {
 // variant the default, and `Wide?`'s cell, one value more, is two
 // windows; one variant more makes the tag's two windows as well. The
 // first variant, both sides of the edge and the last each take their own
-// arm on V8. Writing the tables is linear in the variants: a quadratic
+// arm on V8. Writing the tables is linear in the variants, 70 steps each from
+// 65,521 to 131,000 of them, all walks of a dev function counted: a quadratic
 // emitter would be thousands of times the bound.
 #[test]
 fn an_enum_match_wider_than_a_br_table_splits_into_tables() {
@@ -876,7 +877,7 @@ fn an_enum_match_wider_than_a_br_table_splits_into_tables() {
         let full = sizes.iter().filter(|&&s| s == MAX).count();
         assert_eq!(full, 2, "{n} variants: one full table per match, {sizes:?}");
         assert!(
-            (u64::from(n)..=64 * u64::from(n)).contains(&work),
+            (u64::from(n)..=96 * u64::from(n)).contains(&work),
             "switch work for {n} variants: {work}"
         );
         let ran = crate::release_profile_run::run_wasm("wide-enum-match", wasm);

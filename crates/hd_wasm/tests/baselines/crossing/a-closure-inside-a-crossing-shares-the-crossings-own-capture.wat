@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $count#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $n i32) (local $t1 i32)
+  (func $count#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $n i32)
     ;; 16 |     r := run(fn() -> i32: (fn() -> i32: n)())
     global.get $stack
     global.get $stack_limit
@@ -62,7 +62,6 @@
       local.get $t0
       i32.const 0
       call $count#2
-      local.set $t1
       local.get $env
       call $rt:release_known
       i32.const 0
@@ -71,8 +70,9 @@
       local.set $env
       local.get $n
       call $rt:release_known
+      local.set $env
     end
-    local.get $t1
+    local.get $env
     local.get $ctx
     i32.const 16
     i32.add

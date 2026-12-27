@@ -45,7 +45,7 @@
     end
     local.get $env
   )
-  (func $"apply[main#closure2]" (param $f.0 i32) (param $f.1 i32) (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
+  (func $"apply[main#closure2]" (param $f.0 i32) (param $f.1 i32) (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 15 |     f(x) + f(x + 1)
     global.get $stack
     global.get $stack_limit
@@ -71,7 +71,6 @@
     local.get $x
     i32.const 0
     call $main#2
-    local.set $t1
     local.get $x
     i32.const 2147483646
     i32.gt_s
@@ -86,8 +85,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $f.0
-    local.get $f.0
+    local.tee $f.0
     local.get $f.1
     i32.store $heap offset=4
     local.get $f.0
@@ -95,17 +93,11 @@
     i32.const 0
     call $main#2
     local.set $f.0
-    local.get $t1
     i64.extend_i32_s
-    local.set $t2
     local.get $f.0
     i64.extend_i32_s
-    local.set $t3
-    local.get $t2
-    local.get $t3
     i64.add
-    local.set $t2
-    local.get $t2
+    local.tee $t2
     i64.const 2147483647
     i64.gt_s
     local.get $t2
@@ -118,8 +110,6 @@
     end
     local.get $t2
     i32.wrap_i64
-    local.set $f.0
-    local.get $f.0
     local.get $t0
     i32.const 16
     i32.add
