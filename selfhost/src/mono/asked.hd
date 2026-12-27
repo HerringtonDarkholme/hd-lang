@@ -117,6 +117,8 @@ pub struct Asked:
     absent: *Body
     checked: *mut Map[u32, (*Body)?]
     shapes: *mut Map[u32, (*Body)?]
+    # The types whose declarations a body brought ([`Asked.types_of`]).
+    named: *mut Set[u32]
     reprs: *mut Map[u32, u32]
     copies: *mut Map[Item, Copies]
     exclusives: *mut Map[Item, Held?]
@@ -275,6 +277,7 @@ pub fn over(
         absent: box(unsent()),
         checked: box({}),
         shapes: box({}),
+        named: box(Set::new()),
         reprs: box({}),
         copies: box({}),
         exclusives: box({}),
@@ -345,6 +348,7 @@ impl Asked:
         match self.build.read_body(r):
             .Some(body) =>
                 self.callees(&body, called)
+                self.types_of(&body, called)
                 .Some(Held { body: box(body), held: number })
             .None =>
                 self.failed("a body")
@@ -407,6 +411,27 @@ impl Asked:
             .TraitValue(def, _, _) => called.defs.push(def)
             _ => pass
 
+    # Adds the declarations of the types that `b` writes and of their parts.
+    # cost: a look at each column's types, and one visit to each type in the
+    # stage's life.
+    fn types_of(&self, b: &Body, called: &mut Called) -> void:
+        let mut seen = self.named
+        let mut todo: List[u32] = []
+        for column in [&b.ty, &b.local_ty]:
+            for t in column:
+                if seen.insert(*t):
+                    todo.push(*t)
+        let mut parts: List[u32] = []
+        while true:
+            let .Some(t) = todo.pop() else:
+                break
+            self.named_in(t, called)
+            parts.clear()
+            self.build.pool.children(t, &mut parts)
+            for part in &parts:
+                if seen.insert(*part):
+                    todo.push(*part)
+
     # Whether an answer took `at`'s body, or for one to be `scanned`, what the
     # scan starts with: a call may read a body before its instance is scanned.
     fn took(&self, at: &Item, scanned: bool) -> bool:
@@ -445,7 +470,6 @@ impl Asked:
         for (def, args) in &wanted:
             q.def(def)
             q.list(args)
-        before := self.build.told.len()
         let mut r = q.ask("c_nodes")
         let mut nodes = self.nodes
         let mut called = Called {}
@@ -496,9 +520,6 @@ impl Asked:
                 _ => self.failed("a body")
         if !r.ok():
             self.failed("the bodies of instances")
-        # What a layout or a selection reads of the types they brought.
-        for k in before..self.build.told.len():
-            self.named_in(self.build.told.types()[k], &mut called)
         self.meet(called)
         self.learn_copies(&callees)
         if scanned:

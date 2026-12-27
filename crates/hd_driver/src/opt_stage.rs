@@ -31,7 +31,6 @@ use std::cell::Cell;
 use std::sync::{Mutex, PoisonError};
 
 use crate::tir::Body;
-use crate::tir::body::Names;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
@@ -104,11 +103,6 @@ impl<'t> Message<'t> {
         self.told.learn(&made);
     }
 
-    /// Reads a body that the instance tells.
-    pub(super) fn read_body(&mut self, r: &mut Reader<'_>, names: Names<'_>) -> Option<Body> {
-        Body::read_told(r, names, self.told)
-    }
-
     /// Its bytes, for a job, which reads nothing.
     pub(super) fn finish(self) -> Vec<u8> {
         self.words.bytes
@@ -176,9 +170,7 @@ impl Env<'_> {
     /// # Errors
     /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let made = self.instance_job(node, false, |r, told| {
-            Body::read_told(r, self.tables(), told)
-        })?;
+        let made = self.instance_job(node, false, |r, _| Body::of(node.0, r.blob()))?;
         Ok(made.map(|(body, hash, facts, reads)| Expanded {
             body,
             hash,
@@ -251,7 +243,7 @@ impl Env<'_> {
     pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
         let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            self.tell_body(body, w);
+            w.blob(body.bytes());
         };
         self.plain_job("the calls of a body", write, |r| {
             Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
@@ -337,11 +329,6 @@ impl Env<'_> {
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<T> {
         plain(what, self.run_job(write, |r, told, _| read(r, told)))
-    }
-
-    /// Writes `body` into a message.
-    pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) {
-        body.tell(self.tables(), w.told, &mut w.words);
     }
 
     /// Reads the tables of a message from the stage.

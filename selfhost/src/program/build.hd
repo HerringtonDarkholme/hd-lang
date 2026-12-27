@@ -64,7 +64,7 @@ use pkg.tir.edits.{Edits, FOREIGN, INSTEAD, STEP}
 use pkg.tir.opaque.{facts, result_at, reveal}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
-use pkg.tir.wire.{read_body, read_told_body}
+use pkg.tir.wire.read_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
 use pkg.types.wire.{
@@ -378,8 +378,7 @@ impl Build:
     pub fn read_body(&self, r: &mut Reader) -> Body?:
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
-        read_told_body(r, &mut *pool, &mut *paths, &mut *told)
+        read_body(r.blob(), &mut *pool, &mut *paths)
 
     ## The answer to a `kind` question about what `tables` names, by `words`,
     ## and its note.

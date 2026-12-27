@@ -2645,17 +2645,6 @@ impl Run<'_> {
         self.gates.verifies()
     }
 
-    /// A fresh fingerprint must use the same dictionary as a cache hit.
-    /// Release stores whole ownership components with standalone bodies
-    /// (`own::reads`). Only independent dev entries name argument slots.
-    fn fingerprint_args(&self, args: TyList) -> TyList {
-        if self.summarizes() {
-            TyList::EMPTY
-        } else {
-            args
-        }
-    }
-
     /// Whether the ownership summaries are made and read: the summary
     /// step's gate.
     fn summarizes(&self) -> bool {
@@ -3137,8 +3126,8 @@ impl Run<'_> {
         // The function values each call may keep (`Env::kept_args`).
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
-        let bytes = body.write(self.tables());
-        tir_view::text(&self.names(), &bytes, &kept, &|def| {
+        let bytes = body.bytes();
+        tir_view::text(&self.names(), bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
         })
     }
@@ -3147,7 +3136,7 @@ impl Run<'_> {
     fn decode<'p>(&self, b: &'p LazyBody) -> Option<&'p Body> {
         b.body
             .get_or_init(|| {
-                let (mut body, _) = Body::read(b.code()?.1, self.tables(), &[])?;
+                let mut body = Body::read(b.code()?.1, self.tables())?;
                 if let Some(step) = &b.step {
                     body.item = step.item;
                 }
@@ -3765,7 +3754,7 @@ impl Env<'_> {
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
         let b = self.run.kept_body(self.p, owned.as_ref().ok()?)?;
         let mut fields = vec![Ty::I32];
-        for (ty, how) in b.captures(sub)? {
+        for (ty, how) in b.captures(self.run.tables(), sub)? {
             fields.push(match how {
                 Capture::Value => ty,
                 // A frame cell (#1449) is a slot of the creator's frame,

@@ -366,7 +366,7 @@ impl Env<'_> {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
                     Ok(expanded) => {
                         if let Some(expanded) = opt(expanded, w) {
-                            self.tell_body(&expanded.body, w);
+                            w.blob(expanded.body.bytes());
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),
@@ -430,7 +430,7 @@ impl Env<'_> {
         if known {
             return Some(());
         }
-        self.tell_body(self.run.kept_body(self.p, &body)?, w);
+        w.blob(self.run.kept_body(self.p, &body)?.bytes());
         Some(())
     }
 
@@ -458,7 +458,7 @@ impl Env<'_> {
     fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) {
         lock(&self.run.counters).collected_bodies += 1;
         w.u32(number);
-        self.tell_body(body, w);
+        w.blob(body.bytes());
     }
 
     /// Owns `nodes` all at once, so that independent ones are owned on every

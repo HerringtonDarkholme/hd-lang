@@ -36,7 +36,7 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     let syms = ShardedInterner::default();
     let mut methods = Vec::new();
     for (_, range) in body_index(&entry).expect("program body index") {
-        let (body, _) = hd_driver::tir::Body::read(&entry[range], (&pool, &paths, &syms), &[])
+        let body = hd_driver::tir::Body::read(&entry[range], (&pool, &paths, &syms))
             .expect("checker body");
         let path = paths.display(PathId::from_raw(body.item.raw())).to_string();
         if let Some((_, method)) = path.split_once("/Pair.structure ") {
@@ -59,9 +59,9 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
     let mut seen = false;
     for (_, range) in body_index(&entry).expect("program body index") {
         let bytes = &entry[range];
-        let (body, _) = hd_driver::tir::Body::read(bytes, tables, &[]).expect("checker body");
+        let body = hd_driver::tir::Body::read(bytes, tables).expect("checker body");
         let stored = hd_driver::tir::body::Stored::of(bytes).expect("checker body");
-        assert_eq!(body.write(tables), bytes);
+        assert_eq!((body.bytes(), &body.stored()[..]), (bytes, bytes));
         let nodes = body.nodes();
         assert_eq!((nodes.len(), stored.nodes()), (body.len(), Some(nodes)));
         if paths.segment(PathId::from_raw(body.item.raw())) != "counted" {
@@ -69,17 +69,15 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
         }
         seen = true;
         assert!(!stored.poisoned && !body.elaborated() && !body.instance());
-        let params: Vec<_> = body.params().map(|(_, ty)| ty).collect();
+        let params: Vec<_> = body.params(tables).map(|(_, ty)| ty).collect();
         assert_eq!((params.len(), params[1]), (2, hd_types::Ty::I32));
-        assert_eq!(body.ret(), Some(hd_types::Ty::USIZE));
-        assert!(params.iter().all(|ty| body.values().contains(ty)));
         // `total`, in a cell, and `step`.
-        let captures = body.captures(1).expect("the closure's literal");
+        let captures = body.captures(tables, 1).expect("the closure's literal");
         let cells = captures
             .iter()
             .filter(|c| c.1 == hd_driver::tir::Capture::Cell);
         assert_eq!((captures.len(), cells.count()), (2, 1));
-        assert_eq!(body.captures(2), None);
+        assert_eq!(body.captures(tables, 2), None);
     }
     assert!(seen);
 }

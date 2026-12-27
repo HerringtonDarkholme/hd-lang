@@ -433,8 +433,6 @@ impl Teller:
         self.out.len(t.len())
         for k in 0..t.len():
             self.def_of(t.item[k])
-            args := self.list(t.args[k])
-            self.out.u32(args)
             origin := t.origin[k]
             self.def_of(origin.item)
             self.flag(origin.derived)
@@ -605,5 +603,5 @@ pub fn tell(
     w.append(t.part())
     let ok = t.ok
     for b in &t.made:
-        ok = tell_body(b.body, pool, paths, told, w) && ok
+        ok = tell_body(b.body, pool, paths, w) && ok
     ok

@@ -123,7 +123,7 @@ impl Run<'_> {
                 let names = self.names();
                 let bodies = || {
                     let bodies = c.collected.bodies(self, p).unwrap_or_default();
-                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?.0);
+                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?);
                     let of =
                         |of: &Instance| Some((format!("{}#0", names.path(of.item)), body(of)?));
                     c.collected.instances.iter().filter_map(of).collect()
@@ -215,9 +215,8 @@ struct Link<'r, 'a> {
     /// Which part it is of a test program that is split.
     chunk: usize,
     flags: u32,
-    /// The distinct bodies that the instances run, each with the first of
-    /// those.
-    bodies: Vec<(&'r KeptBody, &'r Instance)>,
+    /// The distinct bodies that the instances run.
+    bodies: Vec<&'r KeptBody>,
 }
 
 impl<'r, 'a> Link<'r, 'a> {
@@ -361,14 +360,14 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            crate::sched::par_map(&self.bodies, |&(body, first)| self.body_hash(body, first))
+            crate::sched::par_map(&self.bodies, |body| Self::body_hash(body))
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
         let mut paths: Vec<Hash128> = Vec::new();
         let mut at = HashMap::default();
         w.len_of(&self.bodies);
-        for ((body, _), hash) in self.bodies.iter().zip(hashes) {
+        for (body, hash) in self.bodies.iter().zip(hashes) {
             w.u32(u32_of(body.len));
             w.u8(u8::from(body.kind == BodyKind::Fn));
             if !stores {
@@ -401,21 +400,15 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// The hash of everything `body` holds but its node indices
     /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
-    /// ancestors; `first` is an instance that runs it. An owned form's comes with
-    /// the bytes the store holds or was given (`own::kept::Named`); a body the
-    /// link changed or generated is encoded.
-    fn body_hash<'b>(&self, body: &'b KeptBody, first: &Instance) -> Option<Cow<'b, Named>> {
-        let r = self.run;
-        let encoded = |body: &Body, known| {
-            let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known));
-            Named::of(&bytes, known)
-        };
+    /// ancestors. An owned form's comes with the bytes the store holds or was
+    /// given (`own::kept::Named`); a body that the link generated has them made.
+    fn body_hash(body: &KeptBody) -> Option<Cow<'_, Named>> {
+        let encoded = |body: &Body| Named::of(&body.stored());
         let Some(named) = &body.named else {
-            let known = r.fingerprint_args(first.args);
-            return encoded(body.ready()?, known).map(Cow::Owned);
+            return encoded(body.ready()?).map(Cow::Owned);
         };
         debug_assert!(
-            (body.ready()).is_none_or(|b| encoded(b, named.known).as_ref() == Some(named)),
+            (body.ready()).is_none_or(|b| encoded(b).as_ref() == Some(named)),
             "an owned form's stored hash is not its encoding's"
         );
         Some(Cow::Borrowed(named))
@@ -425,11 +418,11 @@ impl<'r, 'a> Link<'r, 'a> {
     /// with no body of its own, whose signature says it.
     fn callee(&self, row: u32) -> Option<CalleeBody> {
         let of = self.c.collected.instances.get(row as usize)?;
-        let (body, _) = self.bodies.get(of.body as usize)?;
+        let body = self.bodies.get(of.body as usize)?;
         let body = self.run.kept_body(self.p, body)?;
         Some(CalleeBody {
             function: body.kind == BodyKind::Fn,
-            params: body.params().map(|(_, ty)| ty).collect(),
+            params: body.params(self.run.tables()).map(|(_, ty)| ty).collect(),
         })
     }
 
@@ -448,11 +441,11 @@ impl<'r, 'a> Link<'r, 'a> {
         held.len_of(bodies);
         for number in bodies {
             let at = u32::from_le_bytes(*number) as usize;
-            let &(body, _) = self.bodies.get(at).ok_or_else(another_form)?;
+            let body = self.bodies.get(at).ok_or_else(another_form)?;
             let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
             let from = held.bytes.len();
             held.u32(0);
-            body.put(&mut tables, &mut held);
+            body.put(run.tables(), &mut tables, &mut held);
             let size = u32_of(held.bytes.len() - from - 4);
             held.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
         }

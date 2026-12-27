@@ -295,16 +295,11 @@ impl Run<'_> {
     /// The stable hashes of the paths inlined body `form` names: its
     /// stored bytes' tables, or those its encoding writes. `None` when the
     /// bytes do not read.
-    fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
+    fn inlined_paths(form: &walk::Form) -> Option<Vec<Hash128>> {
         match form {
             walk::Form::Stored(wire) => crate::tir::body::path_hashes(wire),
-            walk::Form::Body(body) => Some(self.path_hashes(&body.paths(self.tables()))),
+            walk::Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
         }
-    }
-
-    /// Each path's stable hash.
-    pub(super) fn path_hashes(&self, paths: &[hd_base::PathId]) -> Vec<Hash128> {
-        paths.iter().map(|&p| self.paths.hash(p)).collect()
     }
 
     /// The digest of the declarations checked body `lazy`'s stored tables

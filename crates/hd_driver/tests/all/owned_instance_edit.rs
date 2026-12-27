@@ -380,11 +380,8 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             // A form follows its hash and what it was made from.
             let count = if optimized { sections.len() - 2 } else { 1 };
             for (_, wire) in sections.iter().skip(2).take(count) {
-                // Only inspect the item name. List's single type parameter
-                // needs a slot in dev, but its value lives in the key.
                 let tables = (&pool, &paths, &syms);
-                let known = &[hd_types::Ty::VOID];
-                let Some((body, _)) = hd_driver::tir::Body::read(wire, tables, known) else {
+                let Some(body) = hd_driver::tir::Body::read(wire, tables) else {
                     continue;
                 };
                 let path = hd_base::PathId::from_raw(body.item.raw());

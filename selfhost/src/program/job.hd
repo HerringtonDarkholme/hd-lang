@@ -91,7 +91,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
-use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
+use pkg.tir.wire.{read_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.{declaring, section}
 use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
@@ -622,7 +622,7 @@ impl Stage:
             (takes(&self.build, &made.body), copy)
         pool := &*self.build.pool
         paths := &*self.build.paths
-        if !tell_body(&made.body, pool, paths, self.build.told, out):
+        if !tell_body(&made.body, pool, paths, out):
             return .Some(unwritable(&made.body, pool, paths))
         relies := match &made.exclusive:
             .Some((relies, _)) => relies
@@ -636,7 +636,7 @@ impl Stage:
         out.str(view)
         write_takes(plain, exclusive, out)
         match &made.exclusive:
-            .Some((_, copy)) if !tell_body(copy, pool, paths, self.build.told, out) =>
+            .Some((_, copy)) if !tell_body(copy, pool, paths, out) =>
                 .Some(unwritable(copy, pool, paths))
             _ => .None
 
@@ -1070,7 +1070,7 @@ impl Stage:
                         why := self.component([input], false, [alone.code], &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
-                if !tell_body(&body, pool, paths, self.build.told, &mut out):
+                if !tell_body(&body, pool, paths, &mut out):
                     what := unwritable(&body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
@@ -1131,8 +1131,7 @@ impl Talk:
     fn read_body(&self, r: &mut Reader) -> Body:
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
-        read_told_body(r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        read_body(r.blob(), &mut *pool, &mut *paths).unwrap()
 
     # Whether tables read.
     fn reads(&self, r: &mut Reader) -> bool:
@@ -1142,7 +1141,7 @@ impl Talk:
         read_told(r, &mut *pool, &mut *paths, &mut *told).is_some()
 
     fn body(&self, body: &Body, w: &mut Writer) -> void:
-        assert(tell_body(body, &*self.pool, &*self.paths, self.told, w))
+        assert(tell_body(body, &*self.pool, &*self.paths, w))
 
 fn talk() -> Talk:
     Talk {
