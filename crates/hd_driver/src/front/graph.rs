@@ -170,9 +170,7 @@ impl Run<'_> {
             _ => Arc::default(),
         };
         if let Some(iface) = made.get().and_then(Option::as_ref) {
-            let mut seen = lock(&self.reused_records);
-            seen.0 += iface.items.decoded();
-            seen.1 += iface.items.decoded_other();
+            *lock(&self.reused_records) += iface.items.decoded_other();
         }
         let held = HeldIface {
             sections,

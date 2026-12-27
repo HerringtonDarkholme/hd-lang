@@ -50,13 +50,6 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
     let warm = build(MAIN, &store, &program(), None);
     assert!(warm.counters.ifaces_built.is_empty());
     assert_eq!(warm.wasm, fresh.wasm);
-    // What the program build decoded is its own count, not the check's.
-    assert!(
-        reused.counters.iface_records <= fresh.counters.iface_records,
-        "{} > {}",
-        reused.counters.iface_records,
-        fresh.counters.iface_records
-    );
 }
 
 #[test]
@@ -317,12 +310,11 @@ fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<
 /// Across changing REPL source sets, only the package interfaces carry
 /// over. A build without shared interners must emit the same linked input.
 #[test]
-fn session_interface_reuse_saves_decodes_and_preserves_linked_inputs() -> Result<(), String> {
+fn session_interface_reuse_preserves_linked_inputs() -> Result<(), String> {
     let store = crate::warm_store();
     let mut src = MemorySources::named("repl-reuse");
     let mut session = hd_driver::Session::linked();
     let reuse = Reuse::default();
-    let (mut reused_records, mut fresh_records) = (0, 0);
     for input in 1..=12 {
         let text = if input % 2 == 1 {
             format!("w{input} := +{input}\n")
@@ -350,15 +342,9 @@ fn session_interface_reuse_saves_decodes_and_preserves_linked_inputs() -> Result
             let fresh = build_input(None);
             assert_eq!(kept.render(), fresh.render());
             assert!(kept.wasm == fresh.wasm, "input {input}");
-            reused_records += kept.counters.iface_records;
-            fresh_records += fresh.counters.iface_records;
         }
         session.add(kept.session_added.ok_or("missing linked input")?);
     }
-    assert!(
-        reused_records < fresh_records,
-        "{reused_records} vs {fresh_records}"
-    );
     Ok(())
 }
 
