@@ -7,34 +7,24 @@
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     block
     ;; (no span)
       i32.const 0
       local.set $t0
       block
         loop
+          local.get $t0
           local.get $t1
           i32.load $heap offset=8
-          local.set $t2
-          local.get $t0
-          local.get $t2
           i32.lt_u
-          local.set $t2
-          local.get $t2
           if
             local.get $t1
-            local.set $t2
-            local.get $t2
             local.get $t0
             call $"impl[T] Buffer[T].at[*std.rt_tests.stage_case.Item]"
-            local.set $t3
             i32.const 0
             local.set $t2
-            local.get $t3
             i32.load $heap
-            local.set $t2
-            local.get $t2
             call $rt:release_known
             i32.const 0
             local.set $t2
@@ -57,53 +47,44 @@
       end
     end
   )
-  (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32)
+  (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     block
     ;; (no span)
       i32.const 0
       local.set $t0
       block
         loop
+          local.get $t0
           local.get $t1
           i32.load $heap offset=24
-          local.set $t2
-          local.get $t0
-          local.get $t2
           i32.lt_u
-          local.set $t2
-          local.get $t2
           if
             local.get $t1
-            local.set $t2
-            local.get $t2
             local.get $t0
             call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
-            local.set $t3
             i32.const 0
             local.set $t2
-            local.get $t3
+            local.tee $t2
             i32.load $heap
-            local.get $t3
+            local.get $t2
             i32.load $heap offset=4
-            local.get $t3
+            local.get $t2
             i32.load $heap offset=8
-            local.get $t3
+            local.get $t2
             i32.load $heap offset=12
-            local.get $t3
+            local.get $t2
             i32.load $heap offset=16
             local.set $t2
             local.set $t3
             local.set $t4
             local.set $t5
-            local.set $t6
-            local.get $t6
             local.get $t5
             local.get $t4
             local.get $t3
             local.get $t2
             call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
             i32.const 0
-            local.set $t6
+            local.set $t5
             i32.const 0
             local.set $t5
             i32.const 0

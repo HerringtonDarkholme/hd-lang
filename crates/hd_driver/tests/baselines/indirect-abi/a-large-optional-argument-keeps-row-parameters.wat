@@ -8,40 +8,35 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; ...
     block
       ;; ...
     ;; 27 |     println("${finish(opts)}")
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $finish
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       call $"impl StringBuilder.signed_width"
+      local.tee $t1
       local.set $t2
       i32.const 0
       local.get $t2
       i32.add
-      local.set $t3
-      local.get $t3
       call $"impl StringBuilder.value_new"
-      local.set $t3
-      local.set $t4
-      local.get $t4
+      local.set $t2
+      local.tee $t3
+      local.tee $t4
       call $retain
       local.get $t4
-      local.get $t3
-      call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
-      i32.const 0
-      local.get $t1
       local.get $t2
+      call $"impl StringBuilder.value_at"
+      i32.const 0
+      local.get $t0
+      local.get $t1
       call $"impl StringBuilder.room_signed"
-      local.get $t4
       local.get $t3
+      local.get $t2
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -58,40 +53,35 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; ...
     block
       ;; ...
     ;; 27 |     println("${finish(opts)}")
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $finish
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       call $"impl StringBuilder.signed_width"
+      local.tee $t1
       local.set $t2
       i32.const 0
       local.get $t2
       i32.add
-      local.set $t3
-      local.get $t3
       call $"impl StringBuilder.value_new"
-      local.set $t3
-      local.set $t4
-      local.get $t4
+      local.set $t2
+      local.tee $t3
+      local.tee $t4
       call $retain
       local.get $t4
-      local.get $t3
-      call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
-      i32.const 0
-      local.get $t1
       local.get $t2
+      call $"impl StringBuilder.value_at"
+      i32.const 0
+      local.get $t0
+      local.get $t1
       call $"impl StringBuilder.room_signed"
-      local.get $t4
       local.get $t3
+      local.get $t2
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"

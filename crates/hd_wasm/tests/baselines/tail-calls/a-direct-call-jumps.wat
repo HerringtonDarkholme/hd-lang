@@ -2,13 +2,11 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (func $even (param $n i64) (result i32) (local $t0 i32)
+  (func $even (param $n i64) (result i32)
     ;; 7 |     if n == 0:
     local.get $n
     i64.const 0
     i64.eq
-    local.set $t0
-    local.get $t0
     if
     ;; 8 |         return true
       i32.const 1
@@ -26,20 +24,13 @@
     local.get $n
     i64.const 1
     i64.sub
-    local.set $n
-    local.get $n
     call $odd
-    local.set $t0
-    ;; 7 |     if n == 0:
-    local.get $t0
   )
-  (func $countdown (param $n i64) (local $t0 i32)
+  (func $countdown (param $n i64)
     ;; 17 |     if n > 0:
     local.get $n
     i64.const 0
     i64.gt_s
-    local.set $t0
-    local.get $t0
     if
     ;; 18 |         countdown(n - 1)
       local.get $n
@@ -52,19 +43,15 @@
       local.get $n
       i64.const 1
       i64.sub
-      local.set $n
-      local.get $n
       call $countdown
     ;; 17 |     if n > 0:
     end
   )
-  (func $odd (param $n i64) (result i32) (local $t0 i32)
+  (func $odd (param $n i64) (result i32)
     ;; 12 |     if n == 0:
     local.get $n
     i64.const 0
     i64.eq
-    local.set $t0
-    local.get $t0
     if
     ;; 13 |         return false
       i32.const 0
@@ -82,11 +69,7 @@
     local.get $n
     i64.const 1
     i64.sub
-    local.set $n
-    local.get $n
     call $even
-    local.set $t0
-    local.get $t0
     return
     ;; 12 |     if n == 0:
     unreachable

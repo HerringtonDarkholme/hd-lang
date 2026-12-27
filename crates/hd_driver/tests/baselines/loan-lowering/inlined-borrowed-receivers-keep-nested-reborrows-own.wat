@@ -3,35 +3,28 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64) (local $t1 i32)
     ;; 14 |         self.value += amount
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
       i64.extend_i32_u
-      local.set $t1
       local.get $amount
       i64.extend_i32_u
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic
         unreachable
       end
-      local.get $t1
+      local.get $t0
       i32.wrap_i64
       local.set $amount
       local.get $self
       i32.load $heap
-      local.set $t0
+      local.set $t1
       local.get $self
       local.get $amount
       i32.store $heap
@@ -42,35 +35,28 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64) (local $t1 i32)
     ;; 14 |         self.value += amount
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
       i64.extend_i32_u
-      local.set $t1
       local.get $amount
       i64.extend_i32_u
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic
         unreachable
       end
-      local.get $t1
+      local.get $t0
       i32.wrap_i64
       local.set $amount
       local.get $self
       i32.load $heap
-      local.set $t0
+      local.set $t1
       local.get $self
       local.get $amount
       i32.store $heap

@@ -12,11 +12,11 @@
       local.get $disk.1
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $disk.1
       local.get $disk.0
       call $hd:session:0/hd.session.f.111
+      local.set $disk.0
     end
-    local.get $disk.1
+    local.get $disk.0
   )
   (func $app/$repl2/init.init (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32)
     block

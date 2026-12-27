@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
+  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
@@ -32,34 +32,33 @@
     block
       local.get $env
       i32.load $heap offset=4
-      local.set $ctx
       local.get $env
       i32.load $heap
-      local.set $t1
+      local.set $ctx
+      local.set $ctx
       local.get $value
       local.set $ctx
       i32.const 0
       local.set $value
       local.get $env
       i32.load $heap offset=4
-      local.set $value
       local.get $env
       i32.load $heap
       local.set $env
+      local.set $value
       local.get $t0
       i32.const 8
       i32.add
-      local.set $value
-      local.get $value
+      local.tee $value
       local.get $env
       i32.store $heap offset=4
       local.get $value
       local.get $ctx
       i32.const 0
       call $main#1
-      local.set $env
       i32.const 0
       local.set $ctx
+      local.set $env
     end
     local.get $env
     local.get $t0
@@ -89,8 +88,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $predicate
-    local.get $predicate
+    local.tee $predicate
     local.get $t1
     i32.store $heap offset=4
     local.get $predicate
@@ -100,8 +98,7 @@
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.const 8
       i32.store $heap
       local.get $t1
@@ -111,31 +108,26 @@
       call $rt:retain_fields
       local.get $t1
       call $"apply[forward#closure1]"
-      local.set $t1
       local.get $predicate
       if
         local.get $predicate
         i32.load $heap offset=4
-        local.set $t2
+        local.set $t1
         local.get $predicate
         i32.load $heap
-        local.set $predicate
-        local.get $predicate
         call $rt:release_known
       end
       i32.const 0
-      local.set $predicate
-      local.get $predicate
+      local.tee $predicate
       if
         local.get $predicate
         i32.load $heap offset=4
-        local.set $t2
+        local.set $t1
         local.get $predicate
         i32.load $heap
-        local.set $t2
-        local.get $t2
         call $rt:release_known
       end
+      local.set $t1
     end
     local.get $t1
     local.get $t0
@@ -155,7 +147,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
+  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
@@ -177,34 +169,33 @@
     block
       local.get $env
       i32.load $heap offset=4
-      local.set $ctx
       local.get $env
       i32.load $heap
-      local.set $t1
+      local.set $ctx
+      local.set $ctx
       local.get $value
       local.set $ctx
       i32.const 0
       local.set $value
       local.get $env
       i32.load $heap offset=4
-      local.set $value
       local.get $env
       i32.load $heap
       local.set $env
+      local.set $value
       local.get $t0
       i32.const 8
       i32.add
-      local.set $value
-      local.get $value
+      local.tee $value
       local.get $env
       i32.store $heap offset=4
       local.get $value
       local.get $ctx
       i32.const 0
       call $main#1
-      local.set $env
       i32.const 0
       local.set $ctx
+      local.set $env
     end
     local.get $env
     local.get $t0
@@ -234,8 +225,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $predicate
-    local.get $predicate
+    local.tee $predicate
     local.get $t1
     i32.store $heap offset=4
     local.get $predicate
@@ -245,8 +235,7 @@
       i32.const 8
       i32.const -2147450878
       call $rt:new
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.const 7
       i32.store $heap
       local.get $t1
@@ -256,31 +245,26 @@
       call $rt:retain_fields
       local.get $t1
       call $"apply[forward#closure1]"
-      local.set $t1
       local.get $predicate
       if
         local.get $predicate
         i32.load $heap offset=4
-        local.set $t2
+        local.set $t1
         local.get $predicate
         i32.load $heap
-        local.set $predicate
-        local.get $predicate
         call $rt:release_known
       end
       i32.const 0
-      local.set $predicate
-      local.get $predicate
+      local.tee $predicate
       if
         local.get $predicate
         i32.load $heap offset=4
-        local.set $t2
+        local.set $t1
         local.get $predicate
         i32.load $heap
-        local.set $t2
-        local.get $t2
         call $rt:release_known
       end
+      local.set $t1
     end
     local.get $t1
     local.get $t0

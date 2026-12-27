@@ -6,9 +6,10 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $invoke (param $callback i32) (param $result.1 i32) (result i32) (local $result.0.0.0.0.0.0.0 i32) (local $result.0.0.0.0.0.0.1 i32) (local $result.0.0.0.0.0.1.0 i32) (local $result.0.0.0.0.0.1.1 i32) (local $result.0.0.0.0.1.0.0 i32) (local $result.0.0.0.0.1.0.1 i32) (local $result.0.0.0.0.1.1.0 i32) (local $result.0.0.0.0.1.1.1 i32) (local $result.0.0.0.1.0.0.0 i32) (local $result.0.0.0.1.0.0.1 i32) (local $result.0.0.0.1.0.1.0 i32) (local $result.0.0.0.1.0.1.1 i32) (local $result.0.0.0.1.1.0.0 i32) (local $result.0.0.0.1.1.0.1 i32) (local $result.0.0.0.1.1.1.0 i32) (local $result.0.0.0.1.1.1.1 i32) (local $result.0.0.1.0.0.0.0 i32) (local $result.0.0.1.0.0.0.1 i32) (local $result.0.0.1.0.0.1.0 i32) (local $result.0.0.1.0.0.1.1 i32) (local $result.0.0.1.0.1.0.0 i32) (local $result.0.0.1.0.1.0.1 i32) (local $result.0.0.1.0.1.1.0 i32) (local $result.0.0.1.0.1.1.1 i32) (local $result.0.0.1.1.0.0.0 i32) (local $result.0.0.1.1.0.0.1 i32) (local $result.0.0.1.1.0.1.0 i32) (local $result.0.0.1.1.0.1.1 i32) (local $result.0.0.1.1.1.0.0 i32) (local $result.0.0.1.1.1.0.1 i32) (local $result.0.0.1.1.1.1.0 i32) (local $result.0.0.1.1.1.1.1 i32) (local $result.0.1.0.0.0.0.0 i32) (local $result.0.1.0.0.0.0.1 i32) (local $result.0.1.0.0.0.1.0 i32) (local $result.0.1.0.0.0.1.1 i32) (local $result.0.1.0.0.1.0.0 i32) (local $result.0.1.0.0.1.0.1 i32) (local $result.0.1.0.0.1.1.0 i32) (local $result.0.1.0.0.1.1.1 i32) (local $result.0.1.0.1.0.0.0 i32) (local $result.0.1.0.1.0.0.1 i32) (local $result.0.1.0.1.0.1.0 i32) (local $result.0.1.0.1.0.1.1 i32) (local $result.0.1.0.1.1.0.0 i32) (local $result.0.1.0.1.1.0.1 i32) (local $result.0.1.0.1.1.1.0 i32) (local $result.0.1.0.1.1.1.1 i32) (local $result.0.1.1.0.0.0.0 i32) (local $result.0.1.1.0.0.0.1 i32) (local $result.0.1.1.0.0.1.0 i32) (local $result.0.1.1.0.0.1.1 i32) (local $result.0.1.1.0.1.0.0 i32) (local $result.0.1.1.0.1.0.1 i32) (local $result.0.1.1.0.1.1.0 i32) (local $result.0.1.1.0.1.1.1 i32) (local $result.0.1.1.1.0.0.0 i32) (local $result.0.1.1.1.0.0.1 i32) (local $result.0.1.1.1.0.1.0 i32) (local $result.0.1.1.1.0.1.1 i32) (local $result.0.1.1.1.1.0.0 i32) (local $result.0.1.1.1.1.0.1 i32) (local $result.0.1.1.1.1.1.0 i32) (local $result.0.1.1.1.1.1.1 i32) (local $t0 i32) (local $t1 i32) (local $t68 i32) (local $t67 i32) (local $t66 i32) (local $t65 i32) (local $t64 i32) (local $t63 i32) (local $t62 i32) (local $t61 i32) (local $t60 i32) (local $t59 i32) (local $t58 i32) (local $t57 i32) (local $t56 i32) (local $t55 i32) (local $t54 i32) (local $t53 i32) (local $t52 i32) (local $t51 i32) (local $t50 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t40 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t35 i32) (local $t34 i32) (local $t33 i32) (local $t32 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $invoke (param $callback i32) (param $result.1 i32) (result i32) (local $result.0.0.0.0.0.0.1 i32) (local $result.0.0.0.0.0.1.0 i32) (local $result.0.0.0.0.0.1.1 i32) (local $result.0.0.0.0.1.0.0 i32) (local $result.0.0.0.0.1.0.1 i32) (local $result.0.0.0.0.1.1.0 i32) (local $result.0.0.0.0.1.1.1 i32) (local $result.0.0.0.1.0.0.0 i32) (local $result.0.0.0.1.0.0.1 i32) (local $result.0.0.0.1.0.1.0 i32) (local $result.0.0.0.1.0.1.1 i32) (local $result.0.0.0.1.1.0.0 i32) (local $result.0.0.0.1.1.0.1 i32) (local $result.0.0.0.1.1.1.0 i32) (local $result.0.0.0.1.1.1.1 i32) (local $result.0.0.1.0.0.0.0 i32) (local $result.0.0.1.0.0.0.1 i32) (local $result.0.0.1.0.0.1.0 i32) (local $result.0.0.1.0.0.1.1 i32) (local $result.0.0.1.0.1.0.0 i32) (local $result.0.0.1.0.1.0.1 i32) (local $result.0.0.1.0.1.1.0 i32) (local $result.0.0.1.0.1.1.1 i32) (local $result.0.0.1.1.0.0.0 i32) (local $result.0.0.1.1.0.0.1 i32) (local $result.0.0.1.1.0.1.0 i32) (local $result.0.0.1.1.0.1.1 i32) (local $result.0.0.1.1.1.0.0 i32) (local $result.0.0.1.1.1.0.1 i32) (local $result.0.0.1.1.1.1.0 i32) (local $result.0.0.1.1.1.1.1 i32) (local $result.0.1.0.0.0.0.0 i32) (local $result.0.1.0.0.0.0.1 i32) (local $result.0.1.0.0.0.1.0 i32) (local $result.0.1.0.0.0.1.1 i32) (local $result.0.1.0.0.1.0.0 i32) (local $result.0.1.0.0.1.0.1 i32) (local $result.0.1.0.0.1.1.0 i32) (local $result.0.1.0.0.1.1.1 i32) (local $result.0.1.0.1.0.0.0 i32) (local $result.0.1.0.1.0.0.1 i32) (local $result.0.1.0.1.0.1.0 i32) (local $result.0.1.0.1.0.1.1 i32) (local $result.0.1.0.1.1.0.0 i32) (local $result.0.1.0.1.1.0.1 i32) (local $result.0.1.0.1.1.1.0 i32) (local $result.0.1.0.1.1.1.1 i32) (local $result.0.1.1.0.0.0.0 i32) (local $result.0.1.1.0.0.0.1 i32) (local $result.0.1.1.0.0.1.0 i32) (local $result.0.1.1.0.0.1.1 i32) (local $result.0.1.1.0.1.0.0 i32) (local $result.0.1.1.0.1.0.1 i32) (local $result.0.1.1.0.1.1.0 i32) (local $result.0.1.1.0.1.1.1 i32) (local $result.0.1.1.1.0.0.0 i32) (local $result.0.1.1.1.0.0.1 i32) (local $result.0.1.1.1.0.1.0 i32) (local $result.0.1.1.1.0.1.1 i32) (local $result.0.1.1.1.1.0.0 i32) (local $result.0.1.1.1.1.0.1 i32) (local $result.0.1.1.1.1.1.0 i32) (local $result.0.0.0.0.0.0.0 i32) (local $t0 i32) (local $t1 i32) (local $t68 i32) (local $t67 i32) (local $t66 i32) (local $t65 i32) (local $t64 i32) (local $t63 i32) (local $t62 i32) (local $t61 i32) (local $t60 i32) (local $t59 i32) (local $t58 i32) (local $t57 i32) (local $t56 i32) (local $t55 i32) (local $t54 i32) (local $t53 i32) (local $t52 i32) (local $t51 i32) (local $t50 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t40 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t35 i32) (local $t34 i32) (local $t33 i32) (local $t32 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 17 |     result := callback(value)
     block
+      local.get $callback
       local.get $result.1
       i32.load $heap
       local.get $result.1
@@ -140,7 +141,7 @@
       local.get $result.1
       i32.load $heap offset=256
       local.set $result.1
-      local.set $result.0.1.1.1.1.1.1
+      local.set $result.0.0.0.0.0.0.0
       local.set $result.0.1.1.1.1.1.0
       local.set $result.0.1.1.1.1.0.1
       local.set $result.0.1.1.1.1.0.0
@@ -203,9 +204,6 @@
       local.set $result.0.0.0.0.0.1.1
       local.set $result.0.0.0.0.0.1.0
       local.set $result.0.0.0.0.0.0.1
-      local.set $result.0.0.0.0.0.0.0
-      local.get $callback
-      local.get $result.0.0.0.0.0.0.0
       local.get $result.0.0.0.0.0.0.1
       local.get $result.0.0.0.0.0.1.0
       local.get $result.0.0.0.0.0.1.1
@@ -268,7 +266,7 @@
       local.get $result.0.1.1.1.1.0.0
       local.get $result.0.1.1.1.1.0.1
       local.get $result.0.1.1.1.1.1.0
-      local.get $result.0.1.1.1.1.1.1
+      local.get $result.0.0.0.0.0.0.0
       local.get $result.1
       i32.const 0
       local.get $callback
@@ -694,7 +692,7 @@
       i32.add
       global.set $stack
       local.set $result.1
-      local.set $result.0.1.1.1.1.1.1
+      local.set $result.0.0.0.0.0.0.0
       local.set $result.0.1.1.1.1.1.0
       local.set $result.0.1.1.1.1.0.1
       local.set $result.0.1.1.1.1.0.0
@@ -758,31 +756,31 @@
       local.set $result.0.0.0.0.0.1.0
       local.set $result.0.0.0.0.0.0.1
       local.set $result.0.0.0.0.0.0.0
+    ;; 18 |     result._1
+      local.get $result.1
+    ;; 17 |     result := callback(value)
       local.get $callback
       call $rt:release_known
+      local.set $callback
     end
-    local.get $result.1
+    local.get $callback
   )
-  (func $choose (param $t0 i32) (param $t2 i32) (local $t1 i32)
+  (func $choose (param $t0 i32) (param $t1 i32)
     ;; 12 |     if value._1 > 0:
     local.get $t0
     i32.load $heap offset=256
-    local.set $t1
-    local.get $t1
     i32.const 0
     i32.gt_s
-    local.set $t1
-    local.get $t1
     if
     ;; 13 |         return value
-      local.get $t2
+      local.get $t1
       local.get $t0
       i32.const 260
       memory.copy $heap $heap
       return
     ;; 12 |     if value._1 > 0:
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 260
     memory.copy $heap $heap

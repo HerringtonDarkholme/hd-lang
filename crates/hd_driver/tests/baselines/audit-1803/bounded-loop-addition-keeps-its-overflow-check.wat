@@ -44,8 +44,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -55,27 +54,23 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
       local.get $t0
       i64.const 0
@@ -83,23 +78,20 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t4
-      local.get $t4
-      local.get $t1
+      local.tee $t4
+      local.get $t3
       i32.store $heap
       local.get $t4
       local.get $t2
       i32.store $heap offset=4
       local.get $t4
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       call $count
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $t4
       if
         local.get $t4
@@ -107,27 +99,23 @@
       end
       i32.const 0
       local.set $t4
-      local.get $t2
-      i64.extend_i32_s
-      local.set $t5
-      local.get $t5
-      call $"impl StringBuilder.signed_width"
-      local.set $t1
-      i32.const 0
       local.get $t1
-      i32.add
+      i64.extend_i32_s
+      local.tee $t5
+      call $"impl StringBuilder.signed_width"
+      local.tee $t1
       local.set $t2
+      i32.const 0
       local.get $t2
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t2
-      local.set $t3
-      local.get $t3
+      local.tee $t3
+      local.tee $t4
       call $retain
-      local.get $t3
+      local.get $t4
       local.get $t2
       call $"impl StringBuilder.value_at"
-      local.set $t4
-      local.get $t4
       i32.const 0
       local.get $t5
       local.get $t1
@@ -143,7 +131,7 @@
     i32.add
     global.set $stack
   )
-  (func $count (param $xs i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
+  (func $count (param $xs i32) (result i32) (local $total i32) (local $i i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 9 |     let mut total = 0
     block
       i32.const 0
@@ -154,36 +142,25 @@
     ;; 11 |     while i < xs.len():
       block
         loop
+          local.get $i
           local.get $xs
           call $"impl[T] List[T].len[i32]"
-          local.set $t0
-          local.get $i
-          local.get $t0
           i32.lt_u
-          local.set $t0
-          local.get $t0
           if
     ;; 12 |         total = total + xs[i]
             local.get $xs
             local.get $i
             call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-            local.set $t0
-            local.get $t0
             i32.load $heap
-            local.set $t1
-            i32.const 0
             local.set $t0
+            i32.const 0
+            local.set $t1
             local.get $total
             i64.extend_i32_s
-            local.set $t2
-            local.get $t1
+            local.get $t0
             i64.extend_i32_s
-            local.set $t3
-            local.get $t2
-            local.get $t3
             i64.add
-            local.set $t2
-            local.get $t2
+            local.tee $t2
             i64.const 2147483647
             i64.gt_s
             local.get $t2

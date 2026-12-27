@@ -264,6 +264,7 @@ impl[C < RowCost] Inliner[C]:
         hash: Hash128,
     ) -> Hash128:
         let mut active = stack(b.item, args)
+        active.met = self.memo.met.len()
         self.run(pool, b, hash, &mut active)
 
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
@@ -277,6 +278,9 @@ impl[C < RowCost] Inliner[C]:
             _ := self.call_forwarded(pool, &mut root, .None)
         let mut tasks: List[Task] = []
         let mut reply: (*Hashed)? = .None
+        # The copies made that lead back to one still being made, with the
+        # numbers the build gave them, in the order they ended.
+        let mut held: List[(Instance, u32)] = []
         while true:
             asked := match tasks.last_mut():
                 .Some(task) => self.advance(pool, active, &mut task.into, reply)
@@ -306,7 +310,7 @@ impl[C < RowCost] Inliner[C]:
                 .Made(copy) =>
                     if release:
                         reads := self.closed(&key)
-                        self.share(&key, reads)
+                        self.share(&key, reads, active, &mut held)
                     reply = copy
                 .Known(copy) =>
                     if release:
@@ -321,10 +325,51 @@ impl[C < RowCost] Inliner[C]:
         self.memo.record_reads((key.def, key.args), reads)
         reads
 
-    # Tells the build's other workers the answer for `key` made here.
-    fn share(&self, key: &Key, reads: u32) -> void:
-        match self.memo.inlined.get(&(key.def, key.args)):
-            .Some(found) => self.policy.env.share(key.def, key.args, found, reads)
+    # Tells the build's other workers the answer for `key` made here. One on a
+    # cycle is given to them with the whole cycle, once its first copy ends:
+    # Tarjan's order, whose components end one inside the other.
+    # Cost: each answer is held once.
+    fn share(
+        &self,
+        key: &Key,
+        reads: u32,
+        active: &mut Stack,
+        held: &mut List[(Instance, u32)],
+    ) -> void:
+        let .Some(found) = self.memo.inlined.get(&(key.def, key.args)) else:
+            return
+        let whole: List[u32]? = .None
+        if active.joined(key.def, key.args).is_none():
+            let mut others: List[u32] = []
+            while true:
+                match held.last():
+                    .Some((at, number)) if active.joined(at._0, at._1).is_none() =>
+                        others.push(number)
+                    _ => break
+                _ := held.pop()
+            whole = .Some(others)
+        ended := whole.is_some()
+        number := self.policy.env.share(key.def, key.args, found, reads, whole)
+        if !ended:
+            held.push(((key.def, key.args), number))
+
+    # Marks the cycle that a call of the finished copy `(def, args)` closes. A
+    # copy that another worker made was not on this stack. Which copies here
+    # are on its cycle, the build says, once for each cycle: it gives a cycle
+    # whole, so none is made here after that.
+    fn closes(&mut self, active: &mut Stack, def: u32, args: u32) -> void:
+        match active.joined(def, args):
+            .Some(at) => return self.found_cycle(active, at)
+            .None => pass
+        let .Some(cycle) = self.memo.given.get(&(def, args)).copied() else:
+            return
+        order := self.memo.met.get(&cycle).copied().unwrap_or(0)
+        if order < active.met || !active.asked.insert(cycle):
+            return
+        first := active.copies()
+        copies := [for f in active.frames.iter().skip(first) => (f.def, f.args)]
+        match self.policy.env.on_cycle(cycle, &copies):
+            .Some(at) => self.found_cycle(active, first + at)
             .None => pass
 
     # Moves `t` until a call of it needs a copy no answer is known for, its
@@ -589,9 +634,7 @@ impl[C < RowCost] Inliner[C]:
         if release:
             match self.memo.known((def, args)):
                 .Settled(copy) =>
-                    match active.joined(def, args):
-                        .Some(at) => self.found_cycle(active, at)
-                        .None => pass
+                    self.closes(active, def, args)
                     self.memo.note(self.policy.env, (def, args))
                     return match copy:
                         .Some(copy) => .Take(asking, copy)
@@ -683,10 +726,15 @@ impl[C < RowCost] Inliner[C]:
                     return .Known(copy)
                 .Unsettled => pass
             match self.policy.env.shared(key.def, key.args):
-                .Some(found) =>
+                .Some(made) =>
                     self.work.taken += 1
-                    copy := found.ready()
-                    self.keep(&key, found)
+                    copy := made.found.ready()
+                    self.keep(&key, made.found)
+                    if made.cycle != NONE:
+                        self.memo.given[(key.def, key.args)] = made.cycle
+                        if !self.memo.met.contains_key(&made.cycle):
+                            self.memo.met[made.cycle] = self.memo.met.len()
+                        self.closes(active, key.def, key.args)
                     return .Known(copy)
                 .None => pass
         self.work.preparations += 1
@@ -991,6 +1039,7 @@ impl[C < RowCost] Inliner[C]:
         let mut b = ready.body
         always := self.policy.env.inline_hint(def) == .Always
         let mut active = solving(def, args, always)
+        active.met = self.memo.met.len()
         hash := self.run(pool, &mut b, ready.hash, &mut active)
         if self.fold_flag(pool, &mut b, hash).is_some(): .Some(box(b)) else: .None
 

@@ -7,128 +7,118 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (local $t2 i32) (local $replace.0 i32) (local $source i32) (local $replace.1 i32) (local $replace.2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (local $t1 i32) (local $replace.2 i32) (local $source i32) (local $replace.0 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32)
     block
       ;; ...
     ;; 20 |     _ := source.text(replace)
       local.get $source
       i32.const 4
       i32.sub
-      local.set $t0
       local.get $source
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       call $retain_known
       local.get $source
       call $rt:release_known
       i32.const 0
       local.set $source
-      local.get $t2
+      local.get $t1
       if
-        local.get $t2
+        local.get $t1
         i32.load $heap
-        local.set $t3
-        local.get $t3
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t2
+          local.get $t1
           call $loan_unshare
         else
+          local.get $t1
           local.get $t2
-          local.get $t3
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t4
+        local.get $t3
         i32.const 65536
         i32.sub
-        local.set $t4
+        local.set $t3
       end
-      local.get $t0
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t2
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t2
+        local.get $t1
         call $loan_share
       else
+        local.get $t1
         local.get $t2
-        local.get $t0
         i32.const 65536
         i32.add
         i32.store $heap
       end
-      local.get $t4
+      local.get $t3
       i32.const 65536
       i32.add
-      local.set $t4
-      local.get $replace.0
-      local.get $replace.1
-      local.get $replace.2
-      local.set $t0
       local.set $t3
+      local.get $replace.0
+      local.get $replace.2
+      local.set $t2
+      local.set $t4
       local.set $t5
       i32.const 0
       local.set $replace.0
       i32.const 0
-      local.set $replace.1
+      local.set $replace.0
       i32.const 0
       local.set $replace.2
       i32.const 12
       i32.const -2147450874
       call $rt:new/class-2
-      local.set $replace.0
-      local.get $replace.0
+      local.tee $replace.2
       local.get $t5
       i32.store $heap
-      local.get $replace.0
-      local.get $t3
+      local.get $replace.2
+      local.get $t4
       i32.store $heap offset=4
-      local.get $replace.0
-      local.get $t0
-      i32.store $heap offset=8
-      local.get $t1
-      local.get $replace.0
-      call $"impl Held.text"
-      local.set $replace.0
-      local.set $replace.0
+      local.get $replace.2
       local.get $t2
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $replace.2
+      call $"impl Held.text"
+      local.set $replace.2
+      local.get $t1
       if
-        local.get $t2
+        local.get $t1
         i32.load $heap
-        local.set $replace.2
-        local.get $replace.2
+        local.tee $replace.2
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t2
+          local.get $t1
           call $loan_unshare
         else
-          local.get $t2
+          local.get $t1
           local.get $replace.2
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t4
+        local.get $t3
         i32.const 65536
         i32.sub
-        local.set $t4
+        local.set $t3
         i32.const 0
-        local.set $t2
+        local.set $t1
       end
       ;; ...
     end

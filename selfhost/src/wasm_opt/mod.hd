@@ -170,6 +170,7 @@ pub use self.{
     sets,
     shapes,
     shrink_wrap,
+    stacked,
     static_values,
     stored,
     strides,

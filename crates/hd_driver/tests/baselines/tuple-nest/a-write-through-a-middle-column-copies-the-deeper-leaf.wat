@@ -22,20 +22,13 @@
           local.get $t.0
           i32.const 8
           i32.add
-          local.set $t.0
-          local.get $t.0
           i32.const 8
           i32.add
-          local.set $t.0
-          local.get $t.0
           i32.const 8
           i32.add
-          local.set $t.0
-          local.get $t.0
           i32.const 8
           i32.add
-          local.set $t.0
-          local.get $t.0
+          local.tee $t.0
           i32.load $heap offset=8
           local.get $t.0
           i32.load $heap offset=12

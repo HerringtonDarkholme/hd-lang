@@ -8,7 +8,6 @@
       local.get $values
       i64.const 3
       call $get
-      local.set $values
       ;; ...
     end
     ;; ...

@@ -29,7 +29,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.used i32) (local $initial.size i32) (local $initial.entry_capacity i32) (local $initial.slots.capacity i32) (local $initial.slots.ptr i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.ptr i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
     global.get $stack_limit
@@ -49,63 +49,60 @@
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i64]"
       local.set $initial.seed
-      local.set $initial.slots.ptr
-      local.set $initial.slots.capacity
-      local.set $initial.entry_capacity
-      local.set $initial.size
       local.set $initial.used
+      local.set $initial.size
+      local.set $initial.entry_capacity
+      local.set $initial.slots.capacity
+      local.set $initial.slots.ptr
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
-      local.get $initial.used
+      local.tee $t1
+      local.get $initial.slots.ptr
       i32.store $heap
       local.get $t1
-      local.get $initial.size
+      local.get $initial.slots.capacity
       i32.store $heap offset=4
       local.get $t1
       local.get $initial.entry_capacity
       i32.store $heap offset=16
       local.get $t1
-      local.get $initial.slots.capacity
+      local.get $initial.size
       i32.store $heap offset=20
       local.get $t1
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.store $heap offset=24
       local.get $t1
       local.get $initial.seed
       i64.store $heap offset=8
       local.get $t1
-      local.set $initial.slots.ptr
-      local.get $initial.slots.ptr
       i32.const 680 ;; &"present"
       i32.const 7
       i64.const 3
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
       i32.const 0
-      local.set $initial.slots.ptr
+      local.set $initial.used
       local.get $t1
       i32.load $heap
-      local.set $initial.slots.ptr
       local.get $t1
       i32.load $heap offset=4
-      local.set $initial.slots.capacity
       local.get $t1
       i32.load $heap offset=16
-      local.set $initial.entry_capacity
       local.get $t1
       i32.load $heap offset=20
-      local.set $initial.size
       local.get $t1
       i32.load $heap offset=24
-      local.set $initial.used
       local.get $t1
       i64.load $heap offset=8
       local.set $initial.seed
+      local.set $initial.used
+      local.set $initial.size
+      local.set $initial.entry_capacity
+      local.set $initial.slots.capacity
+      local.set $initial.slots.ptr
     ;; 39 |     let empty: Map[string, i64] = {}
       i32.const 0
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i64]"
@@ -146,61 +143,59 @@
       i32.const 64
       i32.const 1
       call $rt:new
-      local.set $initial.slots.ptr
+      local.tee $initial.used
     ;; 40 |     values := box(initial)
-      local.get $initial.slots.ptr
       local.get $t13
       i32.store $heap
-      local.get $initial.slots.ptr
+      local.get $initial.used
       local.get $t12
       i32.store $heap offset=4
-      local.get $initial.slots.ptr
+      local.get $initial.used
       local.get $t11
       i32.store $heap offset=16
-      local.get $initial.slots.ptr
+      local.get $initial.used
       local.get $t10
       i32.store $heap offset=20
-      local.get $initial.slots.ptr
+      local.get $initial.used
       local.get $t9
       i32.store $heap offset=24
-      local.get $initial.slots.ptr
+      local.get $initial.used
       local.get $t8
       i64.store $heap offset=8
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=32
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=36
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=40
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=44
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=48
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=52
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=56
-      local.get $initial.slots.ptr
+      local.get $initial.used
       i32.const 1
       i32.store $heap offset=60
-      local.get $initial.slots.ptr
-      local.set $initial.slots.capacity
+      local.get $initial.used
       i32.const 0
-      local.set $initial.slots.ptr
+      local.set $initial.used
+      local.set $initial.used
     ;; 41 |     if true:
       i32.const 1
       if
     ;; 42 |         _ := WriteOnDrop { values: values, other: box(empty) }
-        local.get $initial.slots.capacity
-        local.set $initial.slots.ptr
-        local.get $initial.slots.ptr
+        local.get $initial.used
+        local.tee $initial.size
         call $rt:retain_known
         local.get $t6
         local.get $t5
@@ -210,8 +205,8 @@
         local.get $t2
         local.set $initial.seed
         local.set $initial.entry_capacity
-        local.set $initial.size
-        local.set $initial.used
+        local.set $initial.slots.capacity
+        local.set $initial.slots.ptr
         local.set $t9
         local.set $t10
         i32.const 0
@@ -231,18 +226,17 @@
         i32.const 64
         i32.const 1
         call $rt:new
-        local.set $t11
-        local.get $t11
+        local.tee $t11
         local.get $t10
         i32.store $heap
         local.get $t11
         local.get $t9
         i32.store $heap offset=4
         local.get $t11
-        local.get $initial.used
+        local.get $initial.slots.ptr
         i32.store $heap offset=16
         local.get $t11
-        local.get $initial.size
+        local.get $initial.slots.capacity
         i32.store $heap offset=20
         local.get $t11
         local.get $initial.entry_capacity
@@ -279,11 +273,11 @@
         i32.const 0
         local.set $t11
     ;; 41 |     if true:
-        local.get $initial.slots.ptr
+        local.get $initial.size
         local.get $initial.entry_capacity
         call $rt:release_spilled'1
         i32.const 0
-        local.set $initial.slots.ptr
+        local.set $initial.size
         i32.const 0
         local.set $initial.entry_capacity
       end
@@ -314,11 +308,9 @@
       i32.const 0
       local.set $t7
     ;; 43 |     println(values[&"present"])
-      local.get $initial.slots.capacity
+      local.get $initial.used
       i32.const 4
       i32.sub
-      local.set $initial.slots.ptr
-      local.get $initial.slots.ptr
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -330,29 +322,23 @@
         call $rt:panic'2
         unreachable
       end
+      local.get $initial.used
       i32.const 664 ;; &bytes[8]
-      local.set $initial.slots.ptr
-      local.get $initial.slots.capacity
-      local.get $initial.slots.ptr
+      local.set $initial.size
+      local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
-      local.set $initial.entry_capacity
       i32.const 0
-      local.set $initial.slots.ptr
-      local.get $initial.entry_capacity
+      local.set $initial.size
       i64.load $heap
-      local.set $initial.seed
       i32.const 0
-      local.set $initial.entry_capacity
-      local.get $initial.seed
+      local.set $initial.size
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i64]"
     ;; 44 |     println(values[&"other"])
-      local.get $initial.slots.capacity
+      local.get $initial.used
       i32.const 4
       i32.sub
-      local.set $initial.slots.ptr
-      local.get $initial.slots.ptr
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -364,35 +350,31 @@
         call $rt:panic'2
         unreachable
       end
+      local.get $initial.used
       i32.const 672 ;; &bytes[8]
       local.set $t14
-      local.get $initial.slots.capacity
       local.get $t14
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
-      local.set $initial.slots.ptr
       i32.const 0
       local.set $t14
-      local.get $initial.slots.ptr
       i64.load $heap
-      local.set $initial.seed
       i32.const 0
-      local.set $initial.slots.ptr
-      local.get $initial.seed
+      local.set $t14
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i64]"
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
-      local.get $initial.slots.capacity
+      local.get $initial.used
       call $rt:release_known
       i32.const 0
-      local.set $initial.slots.capacity
+      local.set $initial.used
     end
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 20 |         self.record(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -413,12 +395,9 @@
         block
           local.get $self
           call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-          local.set $gmask
           local.get $other
           i32.const 4
           i32.sub
-          local.set $base
-          local.get $base
           i32.load $heap
           i32.const 2097152
           i32.and
@@ -432,12 +411,7 @@
           end
           local.get $other
           call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-          local.set $overwrite
-          local.get $gmask
-          local.get $overwrite
           i32.ne
-          local.set $overwrite
-          local.get $overwrite
           if
             block
               block
@@ -449,34 +423,29 @@
                 local.set $key.0
                 i32.const 0
                 local.set $key.1
+                local.get $value'1
                 local.get $t0
                 i64.const 0
                 i64.store $heap
                 local.get $t0
                 i32.const 8
                 i32.add
-                local.set $key.1
-                local.get $key.1
+                local.tee $key.1
                 local.get $gmask
                 i32.store $heap
                 local.get $key.1
                 local.get $overwrite
                 i32.store $heap offset=4
+                local.set $value'1
                 i32.const 1
                 local.set $overwrite
                 block
                   block
                     local.get $self
                     i32.load $heap offset=24
-                    local.set $gmask
                     local.get $self
                     i32.load $heap offset=16
-                    local.set $base
-                    local.get $gmask
-                    local.get $base
                     i32.eq
-                    local.set $gmask
-                    local.get $gmask
                     if
                       local.get $self
                       call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
@@ -489,17 +458,16 @@
                     local.set $base
                     local.get $self
                     i64.load $heap offset=8
-                    local.set $seed
                     local.get $t0
                     i64.const 0
                     i64.store $heap offset=16
                     local.get $t0
                     i32.const 24
                     i32.add
-                    local.set $value'1
-                    local.get $value'1
+                    local.tee $value'2
                     local.get $key.1
                     i32.store $heap
+                    local.set $seed
                     block
                       block
                         block
@@ -511,7 +479,7 @@
                             local.set $self.bits
                             local.set $seed
                             local.set $self.low
-                            local.set $self.high
+                            local.set $self.accumulator
                             br 0
                           end
                         end
@@ -521,9 +489,8 @@
                         local.get $t0
                         i32.const 40
                         i32.add
-                        local.set $hasher
-                        local.get $hasher
-                        local.get $self.high
+                        local.tee $hasher
+                        local.get $self.accumulator
                         i64.store $heap
                         local.get $hasher
                         local.get $self.low
@@ -534,69 +501,63 @@
                         local.get $hasher
                         local.get $self.bits
                         i32.store $heap offset=24
-                        local.get $value'1
-                        local.set $self.bits
+                        local.get $value'2
                         local.get $hasher
-                        local.set $entry
-                        local.get $self.bits
-                        local.get $entry
                         call $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]"
                         i32.const 0
-                        local.set $entry
+                        local.set $self.bits
                         i32.const 0
                         local.set $self.bits
                         local.get $hasher
                         i64.load $heap
-                        local.set $seed
                         local.get $hasher
                         i64.load $heap offset=8
-                        local.set $self.low
                         local.get $hasher
                         i64.load $heap offset=16
-                        local.set $self.high
                         local.get $hasher
                         i32.load $heap offset=24
                         local.set $self.bits
+                        local.set $seed
+                        local.set $self.low
+                        local.set $self.accumulator
                         block
                           block
                             local.get $self.bits
                             i32.const 0
                             i32.eq
-                            local.set $self.bits
-                            local.get $self.bits
                             if
                             else
                               local.get $self.low
-                              local.get $seed
+                              local.get $self.accumulator
                               i64.xor
-                              local.set $seed
+                              local.get $seed
                               block
                                 block
                                   i64.const -4563226453097033507
-                                  local.set $self.low
+                                  local.set $self.accumulator
                                   br 0
                                 end
                               end
-                              local.get $self.high
-                              local.get $self.low
+                              local.get $self.accumulator
                               i64.xor
-                              local.set $self.low
+                              local.set $self.accumulator
+                              local.set $seed
                               block
                                 block
                                   i64.const 4294967295
-                                  local.set $self.high
+                                  local.tee $self.low
+                                  local.set $lx
                                   local.get $seed
-                                  local.get $self.high
+                                  local.get $lx
                                   i64.and
                                   local.set $lx
+                                  local.get $self.accumulator
                                   local.get $self.low
-                                  local.get $self.high
                                   i64.and
-                                  local.set $self.high
+                                  local.set $self.low
                                   local.get $seed
                                   i32.const 32
-                                  local.set $self.bits
-                                  local.get $self.bits
+                                  local.tee $self.bits
                                   i32.const 64
                                   i32.ge_u
                                   if
@@ -607,10 +568,9 @@
                                   i64.extend_i32_u
                                   i64.shr_u
                                   local.set $seed
-                                  local.get $self.low
+                                  local.get $self.accumulator
                                   i32.const 32
-                                  local.set $self.bits
-                                  local.get $self.bits
+                                  local.tee $self.bits
                                   i32.const 64
                                   i32.ge_u
                                   if
@@ -620,13 +580,13 @@
                                   local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shr_u
-                                  local.set $self.low
+                                  local.set $self.accumulator
                                   local.get $lx
-                                  local.get $self.high
+                                  local.get $self.low
                                   i64.mul
                                   local.set $ll
                                   local.get $lx
-                                  local.get $self.high
+                                  local.get $self.low
                                   i64.or
                                   i64.const 32
                                   i64.shr_u
@@ -640,13 +600,13 @@
                                     i64.eqz
                                     local.set $self.bits
                                     local.get $ll
-                                    local.get $self.high
+                                    local.get $self.low
                                     local.get $lx
                                     local.get $self.bits
                                     select
                                     i64.div_u
                                     local.get $lx
-                                    local.get $self.high
+                                    local.get $self.low
                                     local.get $self.bits
                                     select
                                     i64.ne
@@ -656,11 +616,11 @@
                                     unreachable
                                   end
                                   local.get $lx
-                                  local.get $self.low
+                                  local.get $self.accumulator
                                   i64.mul
-                                  local.set $lh
+                                  local.set $t1
                                   local.get $lx
-                                  local.get $self.low
+                                  local.get $self.accumulator
                                   i64.or
                                   i64.const 32
                                   i64.shr_u
@@ -673,14 +633,14 @@
                                     i64.shr_u
                                     i64.eqz
                                     local.set $self.bits
-                                    local.get $lh
-                                    local.get $self.low
+                                    local.get $t1
+                                    local.get $self.accumulator
                                     local.get $lx
                                     local.get $self.bits
                                     select
                                     i64.div_u
                                     local.get $lx
-                                    local.get $self.low
+                                    local.get $self.accumulator
                                     local.get $self.bits
                                     select
                                     i64.ne
@@ -689,12 +649,13 @@
                                     call $rt:panic'4
                                     unreachable
                                   end
+                                  local.get $t1
                                   local.get $seed
-                                  local.get $self.high
+                                  local.get $self.low
                                   i64.mul
                                   local.set $lx
                                   local.get $seed
-                                  local.get $self.high
+                                  local.get $self.low
                                   i64.or
                                   i64.const 32
                                   i64.shr_u
@@ -708,40 +669,6 @@
                                     i64.eqz
                                     local.set $self.bits
                                     local.get $lx
-                                    local.get $self.high
-                                    local.get $seed
-                                    local.get $self.bits
-                                    select
-                                    i64.div_u
-                                    local.get $seed
-                                    local.get $self.high
-                                    local.get $self.bits
-                                    select
-                                    i64.ne
-                                  end
-                                  if
-                                    call $rt:panic'4
-                                    unreachable
-                                  end
-                                  local.get $seed
-                                  local.get $self.low
-                                  i64.mul
-                                  local.set $self.high
-                                  local.get $seed
-                                  local.get $self.low
-                                  i64.or
-                                  i64.const 32
-                                  i64.shr_u
-                                  i64.eqz
-                                  if (result i32)
-                                    i32.const 0
-                                  else
-                                    local.get $seed
-                                    i64.const 32
-                                    i64.shr_u
-                                    i64.eqz
-                                    local.set $self.bits
-                                    local.get $self.high
                                     local.get $self.low
                                     local.get $seed
                                     local.get $self.bits
@@ -758,17 +685,52 @@
                                     unreachable
                                   end
                                   local.get $lx
-                                  local.get $lh
-                                  i64.xor
-                                  local.set $seed
-                                  local.get $self.high
-                                  local.get $ll
-                                  i64.xor
+                                  local.get $seed
+                                  local.get $self.accumulator
+                                  i64.mul
                                   local.set $self.low
                                   local.get $seed
+                                  local.get $self.accumulator
+                                  i64.or
+                                  i64.const 32
+                                  i64.shr_u
+                                  i64.eqz
+                                  if (result i32)
+                                    i32.const 0
+                                  else
+                                    local.get $seed
+                                    i64.const 32
+                                    i64.shr_u
+                                    i64.eqz
+                                    local.set $self.bits
+                                    local.get $self.low
+                                    local.get $self.accumulator
+                                    local.get $seed
+                                    local.get $self.bits
+                                    select
+                                    i64.div_u
+                                    local.get $seed
+                                    local.get $self.accumulator
+                                    local.get $self.bits
+                                    select
+                                    i64.ne
+                                  end
+                                  if
+                                    call $rt:panic'4
+                                    unreachable
+                                  end
+                                  local.set $self.accumulator
+                                  local.set $seed
+                                  local.get $self.accumulator
+                                  local.get $seed
+                                  i64.xor
+                                  local.tee $self.accumulator
+                                  local.get $self.low
+                                  local.get $ll
+                                  i64.xor
+                                  local.set $seed
                                   i32.const 32
-                                  local.set $self.bits
-                                  local.get $self.bits
+                                  local.tee $self.bits
                                   i32.const 64
                                   i32.ge_u
                                   if
@@ -778,11 +740,9 @@
                                   local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shr_u
-                                  local.set $self.high
-                                  local.get $seed
+                                  local.get $self.accumulator
                                   i32.const 32
-                                  local.set $self.bits
-                                  local.get $self.bits
+                                  local.tee $self.bits
                                   i32.const 64
                                   i32.ge_u
                                   if
@@ -792,15 +752,12 @@
                                   local.get $self.bits
                                   i64.extend_i32_u
                                   i64.shl
-                                  local.set $seed
-                                  local.get $self.high
-                                  local.get $seed
                                   i64.or
-                                  local.set $seed
-                                  local.get $self.low
+                                  local.set $self.accumulator
                                   local.get $seed
+                                  local.get $self.accumulator
                                   i64.xor
-                                  local.set $seed
+                                  local.set $self.accumulator
                                   br 0
                                 end
                               end
@@ -808,28 +765,25 @@
                             br 0
                           end
                         end
-                        local.get $seed
+                        local.get $self.accumulator
                         i32.wrap_i64
                         local.set $self.bits
                         br 0
                       end
                     end
-                    local.get $value'1
+                    local.get $value'2
                     if
-                      local.get $value'1
+                      local.get $value'2
                       i32.load $heap
-                      local.set $value'1
+                      local.set $value'2
                     end
                     i32.const 0
-                    local.set $value'1
+                    local.set $value'2
                     local.get $self.bits
                     i32.const 127
                     i32.and
-                    local.set $value'1
-                    local.get $value'1
                     i64.extend_i32_u
-                    local.set $seed
-                    local.get $seed
+                    local.tee $seed
                     i64.const 255
                     i64.gt_u
                     if
@@ -842,47 +796,39 @@
                     local.set $seed
                     local.get $self.bits
                     i32.const 7
-                    local.set $value'1
-                    local.get $value'1
+                    local.tee $value'2
                     i32.const 32
                     i32.ge_u
                     if
                       call $rt:panic'3
                       unreachable
                     end
-                    local.get $value'1
+                    local.get $value'2
                     i32.shr_u
-                    local.set $value'1
-                    local.get $value'1
                     local.get $gmask
                     i32.and
-                    local.set $value'1
+                    local.set $value'2
                     block
                       loop
                         i32.const 1
                         if
-                          local.get $value'1
+                          local.get $base
+                          local.get $value'2
                           i32.const 107374182
                           i32.gt_u
                           if
                             call $rt:panic'4
                             unreachable
                           end
-                          local.get $value'1
+                          local.get $value'2
                           i32.const 40
                           i32.mul
                           local.set $hasher
-                          local.get $base
                           i64.extend_i32_u
-                          local.set $self.low
                           local.get $hasher
                           i64.extend_i32_u
-                          local.set $self.high
-                          local.get $self.low
-                          local.get $self.high
                           i64.add
-                          local.set $self.low
-                          local.get $self.low
+                          local.tee $self.low
                           i64.const 4294967295
                           i64.gt_u
                           if
@@ -891,37 +837,26 @@
                           end
                           local.get $self.low
                           i32.wrap_i64
-                          local.set $hasher
-                          local.get $hasher
+                          local.tee $hasher
                           i64.load $heap
-                          local.set $self.low
-                          local.get $self.low
+                          local.tee $self.low
                           local.get $seed
                           i64.xor
-                          local.set $self.high
-                          local.get $self.high
+                          local.tee $self.accumulator
                           i64.const 72340172838076673
                           i64.sub
-                          local.set $lx
-                          local.get $self.high
+                          local.get $self.accumulator
                           i64.const -1
                           i64.xor
-                          local.set $self.high
-                          local.get $lx
-                          local.get $self.high
                           i64.and
-                          local.set $self.high
-                          local.get $self.high
                           i64.const -9187201950435737472
                           i64.and
-                          local.set $self.high
+                          local.set $self.accumulator
                           block
                             loop
-                              local.get $self.high
+                              local.get $self.accumulator
                               i64.const 0
                               i64.ne
-                              local.set $entry
-                              local.get $entry
                               if
                                 local.get $hasher
                                 i32.const -9
@@ -933,46 +868,35 @@
                                 local.get $hasher
                                 i32.const 8
                                 i32.add
-                                local.set $entry
-                                local.get $self.high
+                                local.get $self.accumulator
                                 i64.ctz
                                 i32.wrap_i64
-                                local.set $found
-                                local.get $found
                                 i32.const 3
-                                local.set $found
-                                local.get $found
+                                local.tee $entry
                                 i32.const 32
                                 i32.ge_u
                                 if
                                   call $rt:panic'3
                                   unreachable
                                 end
-                                local.get $found
+                                local.get $entry
                                 i32.shr_u
-                                local.set $found
-                                local.get $found
+                                local.tee $entry
                                 i32.const 1073741823
                                 i32.gt_u
                                 if
                                   call $rt:panic'4
                                   unreachable
                                 end
-                                local.get $found
+                                local.get $entry
                                 i32.const 4
                                 i32.mul
-                                local.set $found
+                                local.set $entry
+                                i64.extend_i32_u
                                 local.get $entry
                                 i64.extend_i32_u
-                                local.set $lx
-                                local.get $found
-                                i64.extend_i32_u
-                                local.set $ll
-                                local.get $lx
-                                local.get $ll
                                 i64.add
-                                local.set $lx
-                                local.get $lx
+                                local.tee $lx
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
@@ -981,25 +905,22 @@
                                 end
                                 local.get $lx
                                 i32.wrap_i64
-                                local.set $entry
-                                local.get $entry
                                 i32.load $heap
-                                local.set $entry
+                                local.tee $entry
                                 local.get $self
-                                local.set $found
-                                local.get $found
-                                local.get $entry
-                                call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                                 local.set $found_hash
-                                i32.const 0
                                 local.set $found
+                                local.get $found_hash
+                                local.get $found
+                                call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                                i32.const 0
+                                local.set $found_hash
+                                local.set $found_hash
                                 block
                                   block
                                     block
                                       local.get $found_hash
                                       i32.load $heap
-                                      local.set $found
-                                      local.get $found
                                       i32.eqz
                                       if
                                         br 1
@@ -1024,32 +945,28 @@
                                   local.get $found_hash
                                   local.get $self.bits
                                   i32.eq
-                                  local.set $found_hash
-                                  local.get $found_hash
                                   if
-                                    local.get $key.1
-                                    local.set $found_hash
                                     local.get $found
-                                    local.get $found_hash
+                                    local.get $key.1
                                     call $"impl Eq for string.eq"
-                                    local.set $found
                                     i32.const 0
+                                    local.set $found_hash
                                     local.set $found_hash
                                   else
                                     i32.const 0
-                                    local.set $found
+                                    local.set $found_hash
                                   end
-                                  local.get $found
+                                  local.get $found_hash
                                   if
                                     local.get $overwrite
                                     i32.eqz
-                                    local.set $found_hash
-                                    local.get $found_hash
                                     if
+                                      local.get $entry
                                       i32.const 0
                                       i64.const 0
                                       local.set $lx
                                       local.set $hasher
+                                      local.set $j
                                       i32.const 0
                                       local.set $found_hash
                                       i32.const 0
@@ -1058,23 +975,24 @@
                                       local.set $current
                                       br 9
                                     end
+                                    local.get $entry
                                     block
                                       block
                                         local.get $current
-                                        local.set $hasher
                                         i32.const 0
-                                        local.set $current
-                                        local.get $hasher
+                                        local.set $hasher
+                                        local.tee $hasher
                                         i64.load $heap
-                                        local.set $lx
                                         local.get $hasher
-                                        local.get $value'2
+                                        local.get $value'1
                                         i64.store $heap
+                                        local.set $lx
                                         br 0
                                       end
                                     end
                                     i32.const 1
                                     local.set $hasher
+                                    local.set $j
                                     i32.const 0
                                     local.set $found_hash
                                     i32.const 0
@@ -1091,21 +1009,19 @@
                                 end
                                 i32.const 0
                                 local.set $found_hash
-                                local.get $self.high
+                                local.get $self.accumulator
+                                local.get $self.accumulator
                                 i64.const 1
                                 i64.lt_u
                                 if
                                   call $rt:panic'4
                                   unreachable
                                 end
-                                local.get $self.high
+                                local.get $self.accumulator
                                 i64.const 1
                                 i64.sub
-                                local.set $lx
-                                local.get $self.high
-                                local.get $lx
                                 i64.and
-                                local.set $self.high
+                                local.set $self.accumulator
                               else
                                 br 2
                               end
@@ -1115,47 +1031,42 @@
                           local.get $self.low
                           i64.const -9187201950435737472
                           i64.and
-                          local.set $lx
-                          local.get $lx
+                          local.tee $lx
                           i64.const 0
                           i64.ne
-                          local.set $entry
-                          local.get $entry
                           if
                             local.get $lx
                             i64.ctz
                             i32.wrap_i64
-                            local.set $entry
-                            local.get $entry
                             i32.const 3
-                            local.set $entry
-                            local.get $entry
+                            local.tee $j
                             i32.const 32
                             i32.ge_u
                             if
                               call $rt:panic'3
                               unreachable
                             end
-                            local.get $entry
+                            local.get $j
                             i32.shr_u
-                            local.set $overwrite
+                            local.set $j
                             local.get $self
                             i32.load $heap offset=24
-                            local.set $entry
+                            local.tee $overwrite
                             local.get $self
                             local.set $gmask
+                            local.set $base
                             local.get $gmask
-                            local.get $entry
+                            local.get $base
                             call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                             local.set $base
                             i32.const 0
                             local.set $gmask
                             local.get $key.1
                             i32.load $heap
-                            local.set $gmask
                             local.get $key.1
                             i32.load $heap offset=4
-                            local.set $value'1
+                            local.set $gmask
+                            local.set $value'2
                             local.get $key.1
                             i32.const 0
                             i32.store $heap
@@ -1163,30 +1074,30 @@
                             i32.const 0
                             i32.store $heap offset=4
                             i32.const 1
-                            local.set $found
+                            local.set $entry
                             local.get $base
-                            local.get $found
+                            local.get $entry
                             i32.store $heap
                             local.get $base
                             local.get $self.bits
                             i32.store $heap offset=4
                             local.get $base
-                            local.get $value'2
+                            local.get $value'1
                             i64.store $heap offset=8
                             local.get $base
-                            local.get $gmask
+                            local.get $value'2
                             i32.store $heap offset=16
                             local.get $base
-                            local.get $value'1
+                            local.get $gmask
                             i32.store $heap offset=20
-                            local.get $entry
+                            local.get $overwrite
                             i32.const -2
                             i32.gt_u
                             if
                               call $rt:panic'4
                               unreachable
                             end
-                            local.get $entry
+                            local.get $overwrite
                             i32.const 1
                             i32.add
                             local.set $gmask
@@ -1198,15 +1109,10 @@
                             i32.store $heap offset=24
                             local.get $hasher
                             i64.extend_i32_u
-                            local.set $lx
-                            local.get $overwrite
+                            local.get $j
                             i64.extend_i32_u
-                            local.set $value'2
-                            local.get $lx
-                            local.get $value'2
                             i64.add
-                            local.set $lx
-                            local.get $lx
+                            local.tee $lx
                             i64.const 4294967295
                             i64.gt_u
                             if
@@ -1215,17 +1121,11 @@
                             end
                             local.get $lx
                             i32.wrap_i64
-                            local.set $gmask
                             local.get $self.bits
                             i32.const 127
                             i32.and
-                            local.set $base
-                            local.get $base
                             i32.const 255
                             i32.and
-                            local.set $base
-                            local.get $gmask
-                            local.get $base
                             i32.store8 $heap
                             local.get $hasher
                             i32.const -9
@@ -1237,29 +1137,22 @@
                             local.get $hasher
                             i32.const 8
                             i32.add
-                            local.set $hasher
-                            local.get $overwrite
+                            local.get $j
                             i32.const 1073741823
                             i32.gt_u
                             if
                               call $rt:panic'4
                               unreachable
                             end
-                            local.get $overwrite
+                            local.get $j
                             i32.const 4
                             i32.mul
-                            local.set $overwrite
+                            local.set $hasher
+                            i64.extend_i32_u
                             local.get $hasher
                             i64.extend_i32_u
-                            local.set $lx
-                            local.get $overwrite
-                            i64.extend_i32_u
-                            local.set $value'2
-                            local.get $lx
-                            local.get $value'2
                             i64.add
-                            local.set $lx
-                            local.get $lx
+                            local.tee $lx
                             i64.const 4294967295
                             i64.gt_u
                             if
@@ -1268,14 +1161,11 @@
                             end
                             local.get $lx
                             i32.wrap_i64
-                            local.set $hasher
-                            local.get $hasher
-                            local.get $entry
+                            local.get $overwrite
                             i32.store $heap
                             local.get $self
                             i32.load $heap offset=20
-                            local.set $hasher
-                            local.get $hasher
+                            local.tee $hasher
                             i32.const -2
                             i32.gt_u
                             if
@@ -1288,31 +1178,31 @@
                             local.set $hasher
                             local.get $self
                             i32.load $heap offset=20
-                            local.set $overwrite
+                            local.set $j
                             local.get $self
                             local.get $hasher
                             i32.store $heap offset=20
+                            local.get $overwrite
                             i32.const 0
                             i64.const 0
                             local.set $lx
                             local.set $hasher
+                            local.set $j
                             br 4
                           end
-                          local.get $value'1
+                          local.get $value'2
                           i32.const -2
                           i32.gt_u
                           if
                             call $rt:panic'4
                             unreachable
                           end
-                          local.get $value'1
+                          local.get $value'2
                           i32.const 1
                           i32.add
-                          local.set $value'1
-                          local.get $value'1
                           local.get $gmask
                           i32.and
-                          local.set $value'1
+                          local.set $value'2
                         else
                           br 2
                         end
@@ -1326,11 +1216,9 @@
                 if
                   local.get $key.1
                   i32.load $heap
-                  local.set $self
                   local.get $key.1
                   i32.load $heap offset=4
                   local.set $key.1
-                  local.get $self
                   call $rt:release_ref
                 end
                 i32.const 0
@@ -1356,7 +1244,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 16 |         self.assign(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1379,12 +1267,9 @@
             block
               local.get $self
               call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-              local.set $gmask
               local.get $other
               i32.const 4
               i32.sub
-              local.set $base
-              local.get $base
               i32.load $heap
               i32.const 2097152
               i32.and
@@ -1398,12 +1283,7 @@
               end
               local.get $other
               call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-              local.set $overwrite
-              local.get $gmask
-              local.get $overwrite
               i32.ne
-              local.set $overwrite
-              local.get $overwrite
               if
                 block
                   block
@@ -1415,34 +1295,29 @@
                     local.set $key.0
                     i32.const 0
                     local.set $key.1
+                    local.get $value'1
                     local.get $t0
                     i64.const 0
                     i64.store $heap
                     local.get $t0
                     i32.const 8
                     i32.add
-                    local.set $key.1
-                    local.get $key.1
+                    local.tee $key.1
                     local.get $gmask
                     i32.store $heap
                     local.get $key.1
                     local.get $overwrite
                     i32.store $heap offset=4
+                    local.set $value'1
                     i32.const 1
                     local.set $overwrite
                     block
                       block
                         local.get $self
                         i32.load $heap offset=24
-                        local.set $gmask
                         local.get $self
                         i32.load $heap offset=16
-                        local.set $base
-                        local.get $gmask
-                        local.get $base
                         i32.eq
-                        local.set $gmask
-                        local.get $gmask
                         if
                           local.get $self
                           call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
@@ -1455,17 +1330,16 @@
                         local.set $base
                         local.get $self
                         i64.load $heap offset=8
-                        local.set $seed
                         local.get $t0
                         i64.const 0
                         i64.store $heap offset=16
                         local.get $t0
                         i32.const 24
                         i32.add
-                        local.set $value'1
-                        local.get $value'1
+                        local.tee $value'2
                         local.get $key.1
                         i32.store $heap
+                        local.set $seed
                         block
                           block
                             block
@@ -1477,7 +1351,7 @@
                                 local.set $self.bits
                                 local.set $seed
                                 local.set $self.low
-                                local.set $self.high
+                                local.set $self.accumulator
                                 br 0
                               end
                             end
@@ -1487,9 +1361,8 @@
                             local.get $t0
                             i32.const 40
                             i32.add
-                            local.set $hasher
-                            local.get $hasher
-                            local.get $self.high
+                            local.tee $hasher
+                            local.get $self.accumulator
                             i64.store $heap
                             local.get $hasher
                             local.get $self.low
@@ -1500,69 +1373,63 @@
                             local.get $hasher
                             local.get $self.bits
                             i32.store $heap offset=24
-                            local.get $value'1
-                            local.set $self.bits
+                            local.get $value'2
                             local.get $hasher
-                            local.set $entry
-                            local.get $self.bits
-                            local.get $entry
                             call $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]"
                             i32.const 0
-                            local.set $entry
+                            local.set $self.bits
                             i32.const 0
                             local.set $self.bits
                             local.get $hasher
                             i64.load $heap
-                            local.set $seed
                             local.get $hasher
                             i64.load $heap offset=8
-                            local.set $self.low
                             local.get $hasher
                             i64.load $heap offset=16
-                            local.set $self.high
                             local.get $hasher
                             i32.load $heap offset=24
                             local.set $self.bits
+                            local.set $seed
+                            local.set $self.low
+                            local.set $self.accumulator
                             block
                               block
                                 local.get $self.bits
                                 i32.const 0
                                 i32.eq
-                                local.set $self.bits
-                                local.get $self.bits
                                 if
                                 else
                                   local.get $self.low
-                                  local.get $seed
+                                  local.get $self.accumulator
                                   i64.xor
-                                  local.set $seed
+                                  local.get $seed
                                   block
                                     block
                                       i64.const -4563226453097033507
-                                      local.set $self.low
+                                      local.set $self.accumulator
                                       br 0
                                     end
                                   end
-                                  local.get $self.high
-                                  local.get $self.low
+                                  local.get $self.accumulator
                                   i64.xor
-                                  local.set $self.low
+                                  local.set $self.accumulator
+                                  local.set $seed
                                   block
                                     block
                                       i64.const 4294967295
-                                      local.set $self.high
+                                      local.tee $self.low
+                                      local.set $lx
                                       local.get $seed
-                                      local.get $self.high
+                                      local.get $lx
                                       i64.and
                                       local.set $lx
+                                      local.get $self.accumulator
                                       local.get $self.low
-                                      local.get $self.high
                                       i64.and
-                                      local.set $self.high
+                                      local.set $self.low
                                       local.get $seed
                                       i32.const 32
-                                      local.set $self.bits
-                                      local.get $self.bits
+                                      local.tee $self.bits
                                       i32.const 64
                                       i32.ge_u
                                       if
@@ -1573,10 +1440,9 @@
                                       i64.extend_i32_u
                                       i64.shr_u
                                       local.set $seed
-                                      local.get $self.low
+                                      local.get $self.accumulator
                                       i32.const 32
-                                      local.set $self.bits
-                                      local.get $self.bits
+                                      local.tee $self.bits
                                       i32.const 64
                                       i32.ge_u
                                       if
@@ -1586,13 +1452,13 @@
                                       local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shr_u
-                                      local.set $self.low
+                                      local.set $self.accumulator
                                       local.get $lx
-                                      local.get $self.high
+                                      local.get $self.low
                                       i64.mul
                                       local.set $ll
                                       local.get $lx
-                                      local.get $self.high
+                                      local.get $self.low
                                       i64.or
                                       i64.const 32
                                       i64.shr_u
@@ -1606,13 +1472,13 @@
                                         i64.eqz
                                         local.set $self.bits
                                         local.get $ll
-                                        local.get $self.high
+                                        local.get $self.low
                                         local.get $lx
                                         local.get $self.bits
                                         select
                                         i64.div_u
                                         local.get $lx
-                                        local.get $self.high
+                                        local.get $self.low
                                         local.get $self.bits
                                         select
                                         i64.ne
@@ -1622,11 +1488,11 @@
                                         unreachable
                                       end
                                       local.get $lx
-                                      local.get $self.low
+                                      local.get $self.accumulator
                                       i64.mul
-                                      local.set $lh
+                                      local.set $t1
                                       local.get $lx
-                                      local.get $self.low
+                                      local.get $self.accumulator
                                       i64.or
                                       i64.const 32
                                       i64.shr_u
@@ -1639,14 +1505,14 @@
                                         i64.shr_u
                                         i64.eqz
                                         local.set $self.bits
-                                        local.get $lh
-                                        local.get $self.low
+                                        local.get $t1
+                                        local.get $self.accumulator
                                         local.get $lx
                                         local.get $self.bits
                                         select
                                         i64.div_u
                                         local.get $lx
-                                        local.get $self.low
+                                        local.get $self.accumulator
                                         local.get $self.bits
                                         select
                                         i64.ne
@@ -1655,12 +1521,13 @@
                                         call $rt:panic'4
                                         unreachable
                                       end
+                                      local.get $t1
                                       local.get $seed
-                                      local.get $self.high
+                                      local.get $self.low
                                       i64.mul
                                       local.set $lx
                                       local.get $seed
-                                      local.get $self.high
+                                      local.get $self.low
                                       i64.or
                                       i64.const 32
                                       i64.shr_u
@@ -1674,40 +1541,6 @@
                                         i64.eqz
                                         local.set $self.bits
                                         local.get $lx
-                                        local.get $self.high
-                                        local.get $seed
-                                        local.get $self.bits
-                                        select
-                                        i64.div_u
-                                        local.get $seed
-                                        local.get $self.high
-                                        local.get $self.bits
-                                        select
-                                        i64.ne
-                                      end
-                                      if
-                                        call $rt:panic'4
-                                        unreachable
-                                      end
-                                      local.get $seed
-                                      local.get $self.low
-                                      i64.mul
-                                      local.set $self.high
-                                      local.get $seed
-                                      local.get $self.low
-                                      i64.or
-                                      i64.const 32
-                                      i64.shr_u
-                                      i64.eqz
-                                      if (result i32)
-                                        i32.const 0
-                                      else
-                                        local.get $seed
-                                        i64.const 32
-                                        i64.shr_u
-                                        i64.eqz
-                                        local.set $self.bits
-                                        local.get $self.high
                                         local.get $self.low
                                         local.get $seed
                                         local.get $self.bits
@@ -1724,17 +1557,52 @@
                                         unreachable
                                       end
                                       local.get $lx
-                                      local.get $lh
-                                      i64.xor
-                                      local.set $seed
-                                      local.get $self.high
-                                      local.get $ll
-                                      i64.xor
+                                      local.get $seed
+                                      local.get $self.accumulator
+                                      i64.mul
                                       local.set $self.low
                                       local.get $seed
+                                      local.get $self.accumulator
+                                      i64.or
+                                      i64.const 32
+                                      i64.shr_u
+                                      i64.eqz
+                                      if (result i32)
+                                        i32.const 0
+                                      else
+                                        local.get $seed
+                                        i64.const 32
+                                        i64.shr_u
+                                        i64.eqz
+                                        local.set $self.bits
+                                        local.get $self.low
+                                        local.get $self.accumulator
+                                        local.get $seed
+                                        local.get $self.bits
+                                        select
+                                        i64.div_u
+                                        local.get $seed
+                                        local.get $self.accumulator
+                                        local.get $self.bits
+                                        select
+                                        i64.ne
+                                      end
+                                      if
+                                        call $rt:panic'4
+                                        unreachable
+                                      end
+                                      local.set $self.accumulator
+                                      local.set $seed
+                                      local.get $self.accumulator
+                                      local.get $seed
+                                      i64.xor
+                                      local.tee $self.accumulator
+                                      local.get $self.low
+                                      local.get $ll
+                                      i64.xor
+                                      local.set $seed
                                       i32.const 32
-                                      local.set $self.bits
-                                      local.get $self.bits
+                                      local.tee $self.bits
                                       i32.const 64
                                       i32.ge_u
                                       if
@@ -1744,11 +1612,9 @@
                                       local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shr_u
-                                      local.set $self.high
-                                      local.get $seed
+                                      local.get $self.accumulator
                                       i32.const 32
-                                      local.set $self.bits
-                                      local.get $self.bits
+                                      local.tee $self.bits
                                       i32.const 64
                                       i32.ge_u
                                       if
@@ -1758,15 +1624,12 @@
                                       local.get $self.bits
                                       i64.extend_i32_u
                                       i64.shl
-                                      local.set $seed
-                                      local.get $self.high
-                                      local.get $seed
                                       i64.or
-                                      local.set $seed
-                                      local.get $self.low
+                                      local.set $self.accumulator
                                       local.get $seed
+                                      local.get $self.accumulator
                                       i64.xor
-                                      local.set $seed
+                                      local.set $self.accumulator
                                       br 0
                                     end
                                   end
@@ -1774,28 +1637,25 @@
                                 br 0
                               end
                             end
-                            local.get $seed
+                            local.get $self.accumulator
                             i32.wrap_i64
                             local.set $self.bits
                             br 0
                           end
                         end
-                        local.get $value'1
+                        local.get $value'2
                         if
-                          local.get $value'1
+                          local.get $value'2
                           i32.load $heap
-                          local.set $value'1
+                          local.set $value'2
                         end
                         i32.const 0
-                        local.set $value'1
+                        local.set $value'2
                         local.get $self.bits
                         i32.const 127
                         i32.and
-                        local.set $value'1
-                        local.get $value'1
                         i64.extend_i32_u
-                        local.set $seed
-                        local.get $seed
+                        local.tee $seed
                         i64.const 255
                         i64.gt_u
                         if
@@ -1808,47 +1668,39 @@
                         local.set $seed
                         local.get $self.bits
                         i32.const 7
-                        local.set $value'1
-                        local.get $value'1
+                        local.tee $value'2
                         i32.const 32
                         i32.ge_u
                         if
                           call $rt:panic'3
                           unreachable
                         end
-                        local.get $value'1
+                        local.get $value'2
                         i32.shr_u
-                        local.set $value'1
-                        local.get $value'1
                         local.get $gmask
                         i32.and
-                        local.set $value'1
+                        local.set $value'2
                         block
                           loop
                             i32.const 1
                             if
-                              local.get $value'1
+                              local.get $base
+                              local.get $value'2
                               i32.const 107374182
                               i32.gt_u
                               if
                                 call $rt:panic'4
                                 unreachable
                               end
-                              local.get $value'1
+                              local.get $value'2
                               i32.const 40
                               i32.mul
                               local.set $hasher
-                              local.get $base
                               i64.extend_i32_u
-                              local.set $self.low
                               local.get $hasher
                               i64.extend_i32_u
-                              local.set $self.high
-                              local.get $self.low
-                              local.get $self.high
                               i64.add
-                              local.set $self.low
-                              local.get $self.low
+                              local.tee $self.low
                               i64.const 4294967295
                               i64.gt_u
                               if
@@ -1857,37 +1709,26 @@
                               end
                               local.get $self.low
                               i32.wrap_i64
-                              local.set $hasher
-                              local.get $hasher
+                              local.tee $hasher
                               i64.load $heap
-                              local.set $self.low
-                              local.get $self.low
+                              local.tee $self.low
                               local.get $seed
                               i64.xor
-                              local.set $self.high
-                              local.get $self.high
+                              local.tee $self.accumulator
                               i64.const 72340172838076673
                               i64.sub
-                              local.set $lx
-                              local.get $self.high
+                              local.get $self.accumulator
                               i64.const -1
                               i64.xor
-                              local.set $self.high
-                              local.get $lx
-                              local.get $self.high
                               i64.and
-                              local.set $self.high
-                              local.get $self.high
                               i64.const -9187201950435737472
                               i64.and
-                              local.set $self.high
+                              local.set $self.accumulator
                               block
                                 loop
-                                  local.get $self.high
+                                  local.get $self.accumulator
                                   i64.const 0
                                   i64.ne
-                                  local.set $entry
-                                  local.get $entry
                                   if
                                     local.get $hasher
                                     i32.const -9
@@ -1899,46 +1740,35 @@
                                     local.get $hasher
                                     i32.const 8
                                     i32.add
-                                    local.set $entry
-                                    local.get $self.high
+                                    local.get $self.accumulator
                                     i64.ctz
                                     i32.wrap_i64
-                                    local.set $found
-                                    local.get $found
                                     i32.const 3
-                                    local.set $found
-                                    local.get $found
+                                    local.tee $entry
                                     i32.const 32
                                     i32.ge_u
                                     if
                                       call $rt:panic'3
                                       unreachable
                                     end
-                                    local.get $found
+                                    local.get $entry
                                     i32.shr_u
-                                    local.set $found
-                                    local.get $found
+                                    local.tee $entry
                                     i32.const 1073741823
                                     i32.gt_u
                                     if
                                       call $rt:panic'4
                                       unreachable
                                     end
-                                    local.get $found
+                                    local.get $entry
                                     i32.const 4
                                     i32.mul
-                                    local.set $found
+                                    local.set $entry
+                                    i64.extend_i32_u
                                     local.get $entry
                                     i64.extend_i32_u
-                                    local.set $lx
-                                    local.get $found
-                                    i64.extend_i32_u
-                                    local.set $ll
-                                    local.get $lx
-                                    local.get $ll
                                     i64.add
-                                    local.set $lx
-                                    local.get $lx
+                                    local.tee $lx
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
@@ -1947,25 +1777,22 @@
                                     end
                                     local.get $lx
                                     i32.wrap_i64
-                                    local.set $entry
-                                    local.get $entry
                                     i32.load $heap
-                                    local.set $entry
+                                    local.tee $entry
                                     local.get $self
-                                    local.set $found
-                                    local.get $found
-                                    local.get $entry
-                                    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                                     local.set $found_hash
-                                    i32.const 0
                                     local.set $found
+                                    local.get $found_hash
+                                    local.get $found
+                                    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                                    i32.const 0
+                                    local.set $found_hash
+                                    local.set $found_hash
                                     block
                                       block
                                         block
                                           local.get $found_hash
                                           i32.load $heap
-                                          local.set $found
-                                          local.get $found
                                           i32.eqz
                                           if
                                             br 1
@@ -1990,32 +1817,28 @@
                                       local.get $found_hash
                                       local.get $self.bits
                                       i32.eq
-                                      local.set $found_hash
-                                      local.get $found_hash
                                       if
-                                        local.get $key.1
-                                        local.set $found_hash
                                         local.get $found
-                                        local.get $found_hash
+                                        local.get $key.1
                                         call $"impl Eq for string.eq"
-                                        local.set $found
                                         i32.const 0
+                                        local.set $found_hash
                                         local.set $found_hash
                                       else
                                         i32.const 0
-                                        local.set $found
+                                        local.set $found_hash
                                       end
-                                      local.get $found
+                                      local.get $found_hash
                                       if
                                         local.get $overwrite
                                         i32.eqz
-                                        local.set $found_hash
-                                        local.get $found_hash
                                         if
+                                          local.get $entry
                                           i32.const 0
                                           i64.const 0
                                           local.set $lx
                                           local.set $hasher
+                                          local.set $j
                                           i32.const 0
                                           local.set $found_hash
                                           i32.const 0
@@ -2024,23 +1847,24 @@
                                           local.set $current
                                           br 9
                                         end
+                                        local.get $entry
                                         block
                                           block
                                             local.get $current
-                                            local.set $hasher
                                             i32.const 0
-                                            local.set $current
-                                            local.get $hasher
+                                            local.set $hasher
+                                            local.tee $hasher
                                             i64.load $heap
-                                            local.set $lx
                                             local.get $hasher
-                                            local.get $value'2
+                                            local.get $value'1
                                             i64.store $heap
+                                            local.set $lx
                                             br 0
                                           end
                                         end
                                         i32.const 1
                                         local.set $hasher
+                                        local.set $j
                                         i32.const 0
                                         local.set $found_hash
                                         i32.const 0
@@ -2057,21 +1881,19 @@
                                     end
                                     i32.const 0
                                     local.set $found_hash
-                                    local.get $self.high
+                                    local.get $self.accumulator
+                                    local.get $self.accumulator
                                     i64.const 1
                                     i64.lt_u
                                     if
                                       call $rt:panic'4
                                       unreachable
                                     end
-                                    local.get $self.high
+                                    local.get $self.accumulator
                                     i64.const 1
                                     i64.sub
-                                    local.set $lx
-                                    local.get $self.high
-                                    local.get $lx
                                     i64.and
-                                    local.set $self.high
+                                    local.set $self.accumulator
                                   else
                                     br 2
                                   end
@@ -2081,47 +1903,42 @@
                               local.get $self.low
                               i64.const -9187201950435737472
                               i64.and
-                              local.set $lx
-                              local.get $lx
+                              local.tee $lx
                               i64.const 0
                               i64.ne
-                              local.set $entry
-                              local.get $entry
                               if
                                 local.get $lx
                                 i64.ctz
                                 i32.wrap_i64
-                                local.set $entry
-                                local.get $entry
                                 i32.const 3
-                                local.set $entry
-                                local.get $entry
+                                local.tee $j
                                 i32.const 32
                                 i32.ge_u
                                 if
                                   call $rt:panic'3
                                   unreachable
                                 end
-                                local.get $entry
+                                local.get $j
                                 i32.shr_u
-                                local.set $overwrite
+                                local.set $j
                                 local.get $self
                                 i32.load $heap offset=24
-                                local.set $entry
+                                local.tee $overwrite
                                 local.get $self
                                 local.set $gmask
+                                local.set $base
                                 local.get $gmask
-                                local.get $entry
+                                local.get $base
                                 call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                                 local.set $base
                                 i32.const 0
                                 local.set $gmask
                                 local.get $key.1
                                 i32.load $heap
-                                local.set $gmask
                                 local.get $key.1
                                 i32.load $heap offset=4
-                                local.set $value'1
+                                local.set $gmask
+                                local.set $value'2
                                 local.get $key.1
                                 i32.const 0
                                 i32.store $heap
@@ -2129,30 +1946,30 @@
                                 i32.const 0
                                 i32.store $heap offset=4
                                 i32.const 1
-                                local.set $found
+                                local.set $entry
                                 local.get $base
-                                local.get $found
+                                local.get $entry
                                 i32.store $heap
                                 local.get $base
                                 local.get $self.bits
                                 i32.store $heap offset=4
                                 local.get $base
-                                local.get $value'2
+                                local.get $value'1
                                 i64.store $heap offset=8
                                 local.get $base
-                                local.get $gmask
+                                local.get $value'2
                                 i32.store $heap offset=16
                                 local.get $base
-                                local.get $value'1
+                                local.get $gmask
                                 i32.store $heap offset=20
-                                local.get $entry
+                                local.get $overwrite
                                 i32.const -2
                                 i32.gt_u
                                 if
                                   call $rt:panic'4
                                   unreachable
                                 end
-                                local.get $entry
+                                local.get $overwrite
                                 i32.const 1
                                 i32.add
                                 local.set $gmask
@@ -2164,15 +1981,10 @@
                                 i32.store $heap offset=24
                                 local.get $hasher
                                 i64.extend_i32_u
-                                local.set $lx
-                                local.get $overwrite
+                                local.get $j
                                 i64.extend_i32_u
-                                local.set $value'2
-                                local.get $lx
-                                local.get $value'2
                                 i64.add
-                                local.set $lx
-                                local.get $lx
+                                local.tee $lx
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
@@ -2181,17 +1993,11 @@
                                 end
                                 local.get $lx
                                 i32.wrap_i64
-                                local.set $gmask
                                 local.get $self.bits
                                 i32.const 127
                                 i32.and
-                                local.set $base
-                                local.get $base
                                 i32.const 255
                                 i32.and
-                                local.set $base
-                                local.get $gmask
-                                local.get $base
                                 i32.store8 $heap
                                 local.get $hasher
                                 i32.const -9
@@ -2203,29 +2009,22 @@
                                 local.get $hasher
                                 i32.const 8
                                 i32.add
-                                local.set $hasher
-                                local.get $overwrite
+                                local.get $j
                                 i32.const 1073741823
                                 i32.gt_u
                                 if
                                   call $rt:panic'4
                                   unreachable
                                 end
-                                local.get $overwrite
+                                local.get $j
                                 i32.const 4
                                 i32.mul
-                                local.set $overwrite
+                                local.set $hasher
+                                i64.extend_i32_u
                                 local.get $hasher
                                 i64.extend_i32_u
-                                local.set $lx
-                                local.get $overwrite
-                                i64.extend_i32_u
-                                local.set $value'2
-                                local.get $lx
-                                local.get $value'2
                                 i64.add
-                                local.set $lx
-                                local.get $lx
+                                local.tee $lx
                                 i64.const 4294967295
                                 i64.gt_u
                                 if
@@ -2234,14 +2033,11 @@
                                 end
                                 local.get $lx
                                 i32.wrap_i64
-                                local.set $hasher
-                                local.get $hasher
-                                local.get $entry
+                                local.get $overwrite
                                 i32.store $heap
                                 local.get $self
                                 i32.load $heap offset=20
-                                local.set $hasher
-                                local.get $hasher
+                                local.tee $hasher
                                 i32.const -2
                                 i32.gt_u
                                 if
@@ -2254,31 +2050,31 @@
                                 local.set $hasher
                                 local.get $self
                                 i32.load $heap offset=20
-                                local.set $overwrite
+                                local.set $j
                                 local.get $self
                                 local.get $hasher
                                 i32.store $heap offset=20
+                                local.get $overwrite
                                 i32.const 0
                                 i64.const 0
                                 local.set $lx
                                 local.set $hasher
+                                local.set $j
                                 br 4
                               end
-                              local.get $value'1
+                              local.get $value'2
                               i32.const -2
                               i32.gt_u
                               if
                                 call $rt:panic'4
                                 unreachable
                               end
-                              local.get $value'1
+                              local.get $value'2
                               i32.const 1
                               i32.add
-                              local.set $value'1
-                              local.get $value'1
                               local.get $gmask
                               i32.and
-                              local.set $value'1
+                              local.set $value'2
                             else
                               br 2
                             end
@@ -2292,11 +2088,9 @@
                     if
                       local.get $key.1
                       i32.load $heap
-                      local.set $self
                       local.get $key.1
                       i32.load $heap offset=4
                       local.set $key.1
-                      local.get $self
                       call $rt:release_ref
                     end
                     i32.const 0
@@ -2325,7 +2119,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $key.1 i32) (local $t1 i32) (local $self'2 i32) (local $key.0 i32) (local $value'1 i64) (local $self'3 i32) (local $gmask i32) (local $self'4 i32) (local $t0 i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32)
+  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $self'2 i32) (local $t1 i32) (local $key.0 i32) (local $key.1 i32) (local $value'1 i64) (local $self'3 i32) (local $self'4 i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t4 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 35 |         self.values.put("other", 9, self.other)
     global.get $stack
     global.get $stack_limit
@@ -2344,12 +2138,9 @@
     block
       local.get $self'1
       i32.load $heap
-      local.set $key.1
-      local.get $key.1
       i32.const 4
       i32.sub
-      local.set $key.1
-      local.get $key.1
+      local.tee $self'2
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -2363,7 +2154,6 @@
       end
       local.get $self'1
       i32.load $heap
-      local.set $self'2
       local.get $t2
       if
         local.get $t3
@@ -2381,8 +2171,7 @@
         else
           local.get $t2
           i32.load $heap
-          local.set $t3
-          local.get $t3
+          local.tee $t3
           i32.const 2031616
           i32.and
           i32.const 2031616
@@ -2405,12 +2194,10 @@
         i32.const 0
         local.set $t3
       end
-      local.get $key.1
-      local.set $t2
-      local.get $t2
+      local.get $self'2
+      local.tee $t2
       i32.load $heap
-      local.set $key.1
-      local.get $key.1
+      local.tee $self'2
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -2420,7 +2207,7 @@
         call $loan_share
       else
         local.get $t2
-        local.get $key.1
+        local.get $self'2
         i32.const 65536
         i32.add
         i32.store $heap
@@ -2446,8 +2233,7 @@
         end
         local.get $t2
         i32.load $heap
-        local.set $t3
-        local.get $t3
+        local.tee $t3
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -2465,20 +2251,20 @@
         local.get $t1
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.tee $t1
         local.get $t2
         local.get $t2
         i32.load $heap
         i32.const 2097152
         i32.add
         i32.store $heap
-        local.get $t1
         i32.const 2097152
         i32.add
         local.set $t1
         i32.const 1
         local.set $t3
       end
+      local.set $self'2
       i32.const 687 ;; &"other"
       i32.const 5
       local.set $key.1
@@ -2491,22 +2277,21 @@
             block
               local.get $self'2
               call $rt:retain_known
+              local.get $value'1
               local.get $self'1
               call $rt:retain_known
+              local.set $value'1
               block
                 block
                   local.get $self'2
                   call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-                  local.set $self'3
                   local.get $self'1
                   i32.const 4
                   i32.sub
-                  local.set $gmask
-                  local.get $gmask
                   i32.load $heap
                   i32.const 2097152
                   i32.and
-                  local.get $self'4
+                  local.get $self'3
                   i32.const 2097152
                   i32.and
                   i32.ne
@@ -2516,53 +2301,49 @@
                   end
                   local.get $self'1
                   call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-                  local.set $self'4
-                  local.get $self'3
-                  local.get $self'4
                   i32.ne
-                  local.set $self'4
-                  local.get $self'4
                   if
+                    local.get $value'1
                     local.get $self'2
-                    local.set $self'4
                     i32.const 0
                     local.set $self'2
+                    local.set $self'3
+                    local.set $value'1
                     block
                       block
-                        local.get $self'4
-                        local.set $self'3
-                        i32.const 0
+                        local.get $self'3
                         local.set $self'4
+                        i32.const 0
+                        local.set $self'3
                         local.get $key.0
                         local.get $key.1
-                        local.set $self'4
+                        local.set $self'3
                         local.set $gmask
                         i32.const 0
                         local.set $key.0
                         i32.const 0
                         local.set $key.1
+                        local.get $value'1
                         local.get $t0
                         i64.const 0
                         i64.store $heap
                         local.get $t0
                         i32.const 8
                         i32.add
-                        local.set $key.1
-                        local.get $key.1
+                        local.tee $key.1
                         local.get $gmask
                         i32.store $heap
                         local.get $key.1
-                        local.get $self'4
+                        local.get $self'3
                         i32.store $heap offset=4
+                        local.set $value'1
                         i32.const 1
-                        local.set $self'4
+                        local.set $self'3
                         block
                           block
-                            local.get $self'3
+                            local.get $self'4
                             i32.const 4
                             i32.sub
-                            local.set $gmask
-                            local.get $gmask
                             i32.load $heap
                             i32.const 2097152
                             i32.and
@@ -2574,14 +2355,11 @@
                               call $rt:panic'2
                               unreachable
                             end
-                            local.get $self'3
+                            local.get $self'4
                             i32.load $heap offset=24
-                            local.set $gmask
-                            local.get $self'3
+                            local.get $self'4
                             i32.const 4
                             i32.sub
-                            local.set $base
-                            local.get $base
                             i32.load $heap
                             i32.const 2097152
                             i32.and
@@ -2593,29 +2371,22 @@
                               call $rt:panic'2
                               unreachable
                             end
-                            local.get $self'3
+                            local.get $self'4
                             i32.load $heap offset=16
-                            local.set $base
-                            local.get $gmask
-                            local.get $base
                             i32.eq
-                            local.set $gmask
-                            local.get $gmask
                             if
-                              local.get $self'3
+                              local.get $self'4
                               call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
                             end
-                            local.get $self'3
+                            local.get $self'4
                             call $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]"
                             local.set $gmask
-                            local.get $self'3
+                            local.get $self'4
                             call $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]"
                             local.set $base
-                            local.get $self'3
+                            local.get $self'4
                             i32.const 4
                             i32.sub
-                            local.set $value'2
-                            local.get $value'2
                             i32.load $heap
                             i32.const 2097152
                             i32.and
@@ -2627,19 +2398,18 @@
                               call $rt:panic'2
                               unreachable
                             end
-                            local.get $self'3
+                            local.get $self'4
                             i64.load $heap offset=8
-                            local.set $seed
                             local.get $t0
                             i64.const 0
                             i64.store $heap offset=16
                             local.get $t0
                             i32.const 24
                             i32.add
-                            local.set $value'2
-                            local.get $value'2
+                            local.tee $value'2
                             local.get $key.1
                             i32.store $heap
+                            local.set $seed
                             block
                               block
                                 block
@@ -2651,7 +2421,7 @@
                                     local.set $self.bits
                                     local.set $seed
                                     local.set $self.low
-                                    local.set $self.high
+                                    local.set $self.accumulator
                                     br 0
                                   end
                                 end
@@ -2661,9 +2431,8 @@
                                 local.get $t0
                                 i32.const 40
                                 i32.add
-                                local.set $hasher
-                                local.get $hasher
-                                local.get $self.high
+                                local.tee $hasher
+                                local.get $self.accumulator
                                 i64.store $heap
                                 local.get $hasher
                                 local.get $self.low
@@ -2675,68 +2444,62 @@
                                 local.get $self.bits
                                 i32.store $heap offset=24
                                 local.get $value'2
-                                local.set $self.bits
                                 local.get $hasher
-                                local.set $entry
-                                local.get $self.bits
-                                local.get $entry
                                 call $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]"
                                 i32.const 0
-                                local.set $entry
+                                local.set $self.bits
                                 i32.const 0
                                 local.set $self.bits
                                 local.get $hasher
                                 i64.load $heap
-                                local.set $seed
                                 local.get $hasher
                                 i64.load $heap offset=8
-                                local.set $self.low
                                 local.get $hasher
                                 i64.load $heap offset=16
-                                local.set $self.high
                                 local.get $hasher
                                 i32.load $heap offset=24
                                 local.set $self.bits
+                                local.set $seed
+                                local.set $self.low
+                                local.set $self.accumulator
                                 block
                                   block
                                     local.get $self.bits
                                     i32.const 0
                                     i32.eq
-                                    local.set $self.bits
-                                    local.get $self.bits
                                     if
                                     else
                                       local.get $self.low
-                                      local.get $seed
+                                      local.get $self.accumulator
                                       i64.xor
-                                      local.set $seed
+                                      local.get $seed
                                       block
                                         block
                                           i64.const -4563226453097033507
-                                          local.set $self.low
+                                          local.set $self.accumulator
                                           br 0
                                         end
                                       end
-                                      local.get $self.high
-                                      local.get $self.low
+                                      local.get $self.accumulator
                                       i64.xor
-                                      local.set $self.low
+                                      local.set $self.accumulator
+                                      local.set $seed
                                       block
                                         block
                                           i64.const 4294967295
-                                          local.set $self.high
+                                          local.tee $self.low
+                                          local.set $lx
                                           local.get $seed
-                                          local.get $self.high
+                                          local.get $lx
                                           i64.and
                                           local.set $lx
+                                          local.get $self.accumulator
                                           local.get $self.low
-                                          local.get $self.high
                                           i64.and
-                                          local.set $self.high
+                                          local.set $self.low
                                           local.get $seed
                                           i32.const 32
-                                          local.set $self.bits
-                                          local.get $self.bits
+                                          local.tee $self.bits
                                           i32.const 64
                                           i32.ge_u
                                           if
@@ -2747,10 +2510,9 @@
                                           i64.extend_i32_u
                                           i64.shr_u
                                           local.set $seed
-                                          local.get $self.low
+                                          local.get $self.accumulator
                                           i32.const 32
-                                          local.set $self.bits
-                                          local.get $self.bits
+                                          local.tee $self.bits
                                           i32.const 64
                                           i32.ge_u
                                           if
@@ -2760,13 +2522,13 @@
                                           local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shr_u
-                                          local.set $self.low
+                                          local.set $self.accumulator
                                           local.get $lx
-                                          local.get $self.high
+                                          local.get $self.low
                                           i64.mul
                                           local.set $ll
                                           local.get $lx
-                                          local.get $self.high
+                                          local.get $self.low
                                           i64.or
                                           i64.const 32
                                           i64.shr_u
@@ -2780,13 +2542,13 @@
                                             i64.eqz
                                             local.set $self.bits
                                             local.get $ll
-                                            local.get $self.high
+                                            local.get $self.low
                                             local.get $lx
                                             local.get $self.bits
                                             select
                                             i64.div_u
                                             local.get $lx
-                                            local.get $self.high
+                                            local.get $self.low
                                             local.get $self.bits
                                             select
                                             i64.ne
@@ -2796,11 +2558,11 @@
                                             unreachable
                                           end
                                           local.get $lx
-                                          local.get $self.low
+                                          local.get $self.accumulator
                                           i64.mul
-                                          local.set $lh
+                                          local.set $t4
                                           local.get $lx
-                                          local.get $self.low
+                                          local.get $self.accumulator
                                           i64.or
                                           i64.const 32
                                           i64.shr_u
@@ -2813,14 +2575,14 @@
                                             i64.shr_u
                                             i64.eqz
                                             local.set $self.bits
-                                            local.get $lh
-                                            local.get $self.low
+                                            local.get $t4
+                                            local.get $self.accumulator
                                             local.get $lx
                                             local.get $self.bits
                                             select
                                             i64.div_u
                                             local.get $lx
-                                            local.get $self.low
+                                            local.get $self.accumulator
                                             local.get $self.bits
                                             select
                                             i64.ne
@@ -2829,12 +2591,13 @@
                                             call $rt:panic'4
                                             unreachable
                                           end
+                                          local.get $t4
                                           local.get $seed
-                                          local.get $self.high
+                                          local.get $self.low
                                           i64.mul
                                           local.set $lx
                                           local.get $seed
-                                          local.get $self.high
+                                          local.get $self.low
                                           i64.or
                                           i64.const 32
                                           i64.shr_u
@@ -2848,40 +2611,6 @@
                                             i64.eqz
                                             local.set $self.bits
                                             local.get $lx
-                                            local.get $self.high
-                                            local.get $seed
-                                            local.get $self.bits
-                                            select
-                                            i64.div_u
-                                            local.get $seed
-                                            local.get $self.high
-                                            local.get $self.bits
-                                            select
-                                            i64.ne
-                                          end
-                                          if
-                                            call $rt:panic'4
-                                            unreachable
-                                          end
-                                          local.get $seed
-                                          local.get $self.low
-                                          i64.mul
-                                          local.set $self.high
-                                          local.get $seed
-                                          local.get $self.low
-                                          i64.or
-                                          i64.const 32
-                                          i64.shr_u
-                                          i64.eqz
-                                          if (result i32)
-                                            i32.const 0
-                                          else
-                                            local.get $seed
-                                            i64.const 32
-                                            i64.shr_u
-                                            i64.eqz
-                                            local.set $self.bits
-                                            local.get $self.high
                                             local.get $self.low
                                             local.get $seed
                                             local.get $self.bits
@@ -2898,17 +2627,52 @@
                                             unreachable
                                           end
                                           local.get $lx
-                                          local.get $lh
-                                          i64.xor
-                                          local.set $seed
-                                          local.get $self.high
-                                          local.get $ll
-                                          i64.xor
+                                          local.get $seed
+                                          local.get $self.accumulator
+                                          i64.mul
                                           local.set $self.low
                                           local.get $seed
+                                          local.get $self.accumulator
+                                          i64.or
+                                          i64.const 32
+                                          i64.shr_u
+                                          i64.eqz
+                                          if (result i32)
+                                            i32.const 0
+                                          else
+                                            local.get $seed
+                                            i64.const 32
+                                            i64.shr_u
+                                            i64.eqz
+                                            local.set $self.bits
+                                            local.get $self.low
+                                            local.get $self.accumulator
+                                            local.get $seed
+                                            local.get $self.bits
+                                            select
+                                            i64.div_u
+                                            local.get $seed
+                                            local.get $self.accumulator
+                                            local.get $self.bits
+                                            select
+                                            i64.ne
+                                          end
+                                          if
+                                            call $rt:panic'4
+                                            unreachable
+                                          end
+                                          local.set $self.accumulator
+                                          local.set $seed
+                                          local.get $self.accumulator
+                                          local.get $seed
+                                          i64.xor
+                                          local.tee $self.accumulator
+                                          local.get $self.low
+                                          local.get $ll
+                                          i64.xor
+                                          local.set $seed
                                           i32.const 32
-                                          local.set $self.bits
-                                          local.get $self.bits
+                                          local.tee $self.bits
                                           i32.const 64
                                           i32.ge_u
                                           if
@@ -2918,11 +2682,9 @@
                                           local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shr_u
-                                          local.set $self.high
-                                          local.get $seed
+                                          local.get $self.accumulator
                                           i32.const 32
-                                          local.set $self.bits
-                                          local.get $self.bits
+                                          local.tee $self.bits
                                           i32.const 64
                                           i32.ge_u
                                           if
@@ -2932,15 +2694,12 @@
                                           local.get $self.bits
                                           i64.extend_i32_u
                                           i64.shl
-                                          local.set $seed
-                                          local.get $self.high
-                                          local.get $seed
                                           i64.or
-                                          local.set $seed
-                                          local.get $self.low
+                                          local.set $self.accumulator
                                           local.get $seed
+                                          local.get $self.accumulator
                                           i64.xor
-                                          local.set $seed
+                                          local.set $self.accumulator
                                           br 0
                                         end
                                       end
@@ -2948,7 +2707,7 @@
                                     br 0
                                   end
                                 end
-                                local.get $seed
+                                local.get $self.accumulator
                                 i32.wrap_i64
                                 local.set $self.bits
                                 br 0
@@ -2965,11 +2724,8 @@
                             local.get $self.bits
                             i32.const 127
                             i32.and
-                            local.set $value'2
-                            local.get $value'2
                             i64.extend_i32_u
-                            local.set $seed
-                            local.get $seed
+                            local.tee $seed
                             i64.const 255
                             i64.gt_u
                             if
@@ -2982,8 +2738,7 @@
                             local.set $seed
                             local.get $self.bits
                             i32.const 7
-                            local.set $value'2
-                            local.get $value'2
+                            local.tee $value'2
                             i32.const 32
                             i32.ge_u
                             if
@@ -2992,8 +2747,6 @@
                             end
                             local.get $value'2
                             i32.shr_u
-                            local.set $value'2
-                            local.get $value'2
                             local.get $gmask
                             i32.and
                             local.set $value'2
@@ -3001,6 +2754,7 @@
                               loop
                                 i32.const 1
                                 if
+                                  local.get $base
                                   local.get $value'2
                                   i32.const 107374182
                                   i32.gt_u
@@ -3012,17 +2766,11 @@
                                   i32.const 40
                                   i32.mul
                                   local.set $hasher
-                                  local.get $base
                                   i64.extend_i32_u
-                                  local.set $self.low
                                   local.get $hasher
                                   i64.extend_i32_u
-                                  local.set $self.high
-                                  local.get $self.low
-                                  local.get $self.high
                                   i64.add
-                                  local.set $self.low
-                                  local.get $self.low
+                                  local.tee $self.low
                                   i64.const 4294967295
                                   i64.gt_u
                                   if
@@ -3031,37 +2779,26 @@
                                   end
                                   local.get $self.low
                                   i32.wrap_i64
-                                  local.set $hasher
-                                  local.get $hasher
+                                  local.tee $hasher
                                   i64.load $heap
-                                  local.set $self.low
-                                  local.get $self.low
+                                  local.tee $self.low
                                   local.get $seed
                                   i64.xor
-                                  local.set $self.high
-                                  local.get $self.high
+                                  local.tee $self.accumulator
                                   i64.const 72340172838076673
                                   i64.sub
-                                  local.set $lx
-                                  local.get $self.high
+                                  local.get $self.accumulator
                                   i64.const -1
                                   i64.xor
-                                  local.set $self.high
-                                  local.get $lx
-                                  local.get $self.high
                                   i64.and
-                                  local.set $self.high
-                                  local.get $self.high
                                   i64.const -9187201950435737472
                                   i64.and
-                                  local.set $self.high
+                                  local.set $self.accumulator
                                   block
                                     loop
-                                      local.get $self.high
+                                      local.get $self.accumulator
                                       i64.const 0
                                       i64.ne
-                                      local.set $entry
-                                      local.get $entry
                                       if
                                         local.get $hasher
                                         i32.const -9
@@ -3073,46 +2810,35 @@
                                         local.get $hasher
                                         i32.const 8
                                         i32.add
-                                        local.set $entry
-                                        local.get $self.high
+                                        local.get $self.accumulator
                                         i64.ctz
                                         i32.wrap_i64
-                                        local.set $found
-                                        local.get $found
                                         i32.const 3
-                                        local.set $found
-                                        local.get $found
+                                        local.tee $entry
                                         i32.const 32
                                         i32.ge_u
                                         if
                                           call $rt:panic'3
                                           unreachable
                                         end
-                                        local.get $found
+                                        local.get $entry
                                         i32.shr_u
-                                        local.set $found
-                                        local.get $found
+                                        local.tee $entry
                                         i32.const 1073741823
                                         i32.gt_u
                                         if
                                           call $rt:panic'4
                                           unreachable
                                         end
-                                        local.get $found
+                                        local.get $entry
                                         i32.const 4
                                         i32.mul
-                                        local.set $found
+                                        local.set $entry
+                                        i64.extend_i32_u
                                         local.get $entry
                                         i64.extend_i32_u
-                                        local.set $lx
-                                        local.get $found
-                                        i64.extend_i32_u
-                                        local.set $ll
-                                        local.get $lx
-                                        local.get $ll
                                         i64.add
-                                        local.set $lx
-                                        local.get $lx
+                                        local.tee $lx
                                         i64.const 4294967295
                                         i64.gt_u
                                         if
@@ -3121,15 +2847,11 @@
                                         end
                                         local.get $lx
                                         i32.wrap_i64
-                                        local.set $entry
-                                        local.get $entry
                                         i32.load $heap
-                                        local.set $entry
-                                        local.get $self'3
+                                        local.tee $entry
+                                        local.get $self'4
                                         i32.const 4
                                         i32.sub
-                                        local.set $found
-                                        local.get $found
                                         i32.load $heap
                                         i32.const 2097152
                                         i32.and
@@ -3141,21 +2863,20 @@
                                           call $rt:panic'2
                                           unreachable
                                         end
-                                        local.get $self'3
-                                        local.set $found
-                                        local.get $found
-                                        local.get $entry
-                                        call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                                        local.get $self'4
                                         local.set $found_hash
-                                        i32.const 0
                                         local.set $found
+                                        local.get $found_hash
+                                        local.get $found
+                                        call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                                        i32.const 0
+                                        local.set $found_hash
+                                        local.set $found_hash
                                         block
                                           block
                                             block
                                               local.get $found_hash
                                               i32.load $heap
-                                              local.set $found
-                                              local.get $found
                                               i32.eqz
                                               if
                                                 br 1
@@ -3180,32 +2901,28 @@
                                           local.get $found_hash
                                           local.get $self.bits
                                           i32.eq
-                                          local.set $found_hash
-                                          local.get $found_hash
                                           if
-                                            local.get $key.1
-                                            local.set $found_hash
                                             local.get $found
-                                            local.get $found_hash
+                                            local.get $key.1
                                             call $"impl Eq for string.eq"
-                                            local.set $found
                                             i32.const 0
+                                            local.set $found_hash
                                             local.set $found_hash
                                           else
                                             i32.const 0
-                                            local.set $found
-                                          end
-                                          local.get $found
-                                          if
-                                            local.get $self'4
-                                            i32.eqz
                                             local.set $found_hash
-                                            local.get $found_hash
+                                          end
+                                          local.get $found_hash
+                                          if
+                                            local.get $self'3
+                                            i32.eqz
                                             if
+                                              local.get $entry
                                               i32.const 0
                                               i64.const 0
                                               local.set $lx
                                               local.set $hasher
+                                              local.set $j
                                               i32.const 0
                                               local.set $found_hash
                                               i32.const 0
@@ -3214,23 +2931,24 @@
                                               local.set $current
                                               br 9
                                             end
+                                            local.get $entry
                                             block
                                               block
                                                 local.get $current
-                                                local.set $hasher
                                                 i32.const 0
-                                                local.set $current
-                                                local.get $hasher
+                                                local.set $hasher
+                                                local.tee $hasher
                                                 i64.load $heap
-                                                local.set $lx
                                                 local.get $hasher
                                                 local.get $value'1
                                                 i64.store $heap
+                                                local.set $lx
                                                 br 0
                                               end
                                             end
                                             i32.const 1
                                             local.set $hasher
+                                            local.set $j
                                             i32.const 0
                                             local.set $found_hash
                                             i32.const 0
@@ -3247,21 +2965,19 @@
                                         end
                                         i32.const 0
                                         local.set $found_hash
-                                        local.get $self.high
+                                        local.get $self.accumulator
+                                        local.get $self.accumulator
                                         i64.const 1
                                         i64.lt_u
                                         if
                                           call $rt:panic'4
                                           unreachable
                                         end
-                                        local.get $self.high
+                                        local.get $self.accumulator
                                         i64.const 1
                                         i64.sub
-                                        local.set $lx
-                                        local.get $self.high
-                                        local.get $lx
                                         i64.and
-                                        local.set $self.high
+                                        local.set $self.accumulator
                                       else
                                         br 2
                                       end
@@ -3271,35 +2987,27 @@
                                   local.get $self.low
                                   i64.const -9187201950435737472
                                   i64.and
-                                  local.set $lx
-                                  local.get $lx
+                                  local.tee $lx
                                   i64.const 0
                                   i64.ne
-                                  local.set $entry
-                                  local.get $entry
                                   if
                                     local.get $lx
                                     i64.ctz
                                     i32.wrap_i64
-                                    local.set $entry
-                                    local.get $entry
                                     i32.const 3
-                                    local.set $entry
-                                    local.get $entry
+                                    local.tee $j
                                     i32.const 32
                                     i32.ge_u
                                     if
                                       call $rt:panic'3
                                       unreachable
                                     end
-                                    local.get $entry
+                                    local.get $j
                                     i32.shr_u
-                                    local.set $self'4
-                                    local.get $self'3
+                                    local.set $j
+                                    local.get $self'4
                                     i32.const 4
                                     i32.sub
-                                    local.set $entry
-                                    local.get $entry
                                     i32.load $heap
                                     i32.const 2097152
                                     i32.and
@@ -3311,14 +3019,12 @@
                                       call $rt:panic'2
                                       unreachable
                                     end
-                                    local.get $self'3
+                                    local.get $self'4
                                     i32.load $heap offset=24
-                                    local.set $entry
-                                    local.get $self'3
+                                    local.tee $self'3
+                                    local.get $self'4
                                     i32.const 4
                                     i32.sub
-                                    local.set $gmask
-                                    local.get $gmask
                                     i32.load $heap
                                     i32.const 2097152
                                     i32.and
@@ -3330,19 +3036,20 @@
                                       call $rt:panic'2
                                       unreachable
                                     end
-                                    local.get $self'3
+                                    local.get $self'4
                                     local.set $gmask
+                                    local.set $base
                                     local.get $gmask
-                                    local.get $entry
+                                    local.get $base
                                     call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                                     local.set $base
                                     i32.const 0
                                     local.set $gmask
                                     local.get $key.1
                                     i32.load $heap
-                                    local.set $gmask
                                     local.get $key.1
                                     i32.load $heap offset=4
+                                    local.set $gmask
                                     local.set $value'2
                                     local.get $key.1
                                     i32.const 0
@@ -3351,9 +3058,9 @@
                                     i32.const 0
                                     i32.store $heap offset=4
                                     i32.const 1
-                                    local.set $found
+                                    local.set $entry
                                     local.get $base
-                                    local.get $found
+                                    local.get $entry
                                     i32.store $heap
                                     local.get $base
                                     local.get $self.bits
@@ -3362,27 +3069,24 @@
                                     local.get $value'1
                                     i64.store $heap offset=8
                                     local.get $base
-                                    local.get $gmask
+                                    local.get $value'2
                                     i32.store $heap offset=16
                                     local.get $base
-                                    local.get $value'2
+                                    local.get $gmask
                                     i32.store $heap offset=20
-                                    local.get $entry
+                                    local.get $self'3
                                     i32.const -2
                                     i32.gt_u
                                     if
                                       call $rt:panic'4
                                       unreachable
                                     end
-                                    local.get $entry
+                                    local.get $self'3
                                     i32.const 1
                                     i32.add
-                                    local.set $gmask
-                                    local.get $self'3
+                                    local.get $self'4
                                     i32.const 4
                                     i32.sub
-                                    local.set $base
-                                    local.get $base
                                     i32.load $heap
                                     i32.const 4128768
                                     i32.and
@@ -3392,23 +3096,19 @@
                                       call $rt:panic'6
                                       unreachable
                                     end
-                                    local.get $self'3
+                                    local.set $gmask
+                                    local.get $self'4
                                     i32.load $heap offset=24
                                     local.set $base
-                                    local.get $self'3
+                                    local.get $self'4
                                     local.get $gmask
                                     i32.store $heap offset=24
                                     local.get $hasher
                                     i64.extend_i32_u
-                                    local.set $lx
-                                    local.get $self'4
+                                    local.get $j
                                     i64.extend_i32_u
-                                    local.set $value'1
-                                    local.get $lx
-                                    local.get $value'1
                                     i64.add
-                                    local.set $lx
-                                    local.get $lx
+                                    local.tee $lx
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
@@ -3417,17 +3117,11 @@
                                     end
                                     local.get $lx
                                     i32.wrap_i64
-                                    local.set $gmask
                                     local.get $self.bits
                                     i32.const 127
                                     i32.and
-                                    local.set $base
-                                    local.get $base
                                     i32.const 255
                                     i32.and
-                                    local.set $base
-                                    local.get $gmask
-                                    local.get $base
                                     i32.store8 $heap
                                     local.get $hasher
                                     i32.const -9
@@ -3439,29 +3133,22 @@
                                     local.get $hasher
                                     i32.const 8
                                     i32.add
-                                    local.set $hasher
-                                    local.get $self'4
+                                    local.get $j
                                     i32.const 1073741823
                                     i32.gt_u
                                     if
                                       call $rt:panic'4
                                       unreachable
                                     end
-                                    local.get $self'4
+                                    local.get $j
                                     i32.const 4
                                     i32.mul
-                                    local.set $self'4
+                                    local.set $hasher
+                                    i64.extend_i32_u
                                     local.get $hasher
                                     i64.extend_i32_u
-                                    local.set $lx
-                                    local.get $self'4
-                                    i64.extend_i32_u
-                                    local.set $value'1
-                                    local.get $lx
-                                    local.get $value'1
                                     i64.add
-                                    local.set $lx
-                                    local.get $lx
+                                    local.tee $lx
                                     i64.const 4294967295
                                     i64.gt_u
                                     if
@@ -3470,15 +3157,11 @@
                                     end
                                     local.get $lx
                                     i32.wrap_i64
-                                    local.set $hasher
-                                    local.get $hasher
-                                    local.get $entry
-                                    i32.store $heap
                                     local.get $self'3
+                                    i32.store $heap
+                                    local.get $self'4
                                     i32.const 4
                                     i32.sub
-                                    local.set $hasher
-                                    local.get $hasher
                                     i32.load $heap
                                     i32.const 2097152
                                     i32.and
@@ -3490,10 +3173,9 @@
                                       call $rt:panic'2
                                       unreachable
                                     end
-                                    local.get $self'3
+                                    local.get $self'4
                                     i32.load $heap offset=20
-                                    local.set $hasher
-                                    local.get $hasher
+                                    local.tee $hasher
                                     i32.const -2
                                     i32.gt_u
                                     if
@@ -3503,12 +3185,9 @@
                                     local.get $hasher
                                     i32.const 1
                                     i32.add
-                                    local.set $hasher
-                                    local.get $self'3
+                                    local.get $self'4
                                     i32.const 4
                                     i32.sub
-                                    local.set $self'4
-                                    local.get $self'4
                                     i32.load $heap
                                     i32.const 4128768
                                     i32.and
@@ -3518,16 +3197,19 @@
                                       call $rt:panic'6
                                       unreachable
                                     end
-                                    local.get $self'3
+                                    local.set $hasher
+                                    local.get $self'4
                                     i32.load $heap offset=20
-                                    local.set $self'4
-                                    local.get $self'3
+                                    local.set $j
+                                    local.get $self'4
                                     local.get $hasher
                                     i32.store $heap offset=20
+                                    local.get $self'3
                                     i32.const 0
                                     i64.const 0
                                     local.set $lx
                                     local.set $hasher
+                                    local.set $j
                                     br 4
                                   end
                                   local.get $value'2
@@ -3540,8 +3222,6 @@
                                   local.get $value'2
                                   i32.const 1
                                   i32.add
-                                  local.set $value'2
-                                  local.get $value'2
                                   local.get $gmask
                                   i32.and
                                   local.set $value'2
@@ -3558,19 +3238,17 @@
                         if
                           local.get $key.1
                           i32.load $heap
-                          local.set $self'4
                           local.get $key.1
                           i32.load $heap offset=4
                           local.set $key.1
-                          local.get $self'4
                           call $rt:release_ref
                         end
                         i32.const 0
                         local.set $key.1
-                        local.get $self'3
+                        local.get $self'4
                         call $rt:release_known
                         i32.const 0
-                        local.set $self'3
+                        local.set $self'4
                         br 0
                       end
                     end
@@ -3609,8 +3287,7 @@
         else
           local.get $t2
           i32.load $heap
-          local.set $t3
-          local.get $t3
+          local.tee $t3
           i32.const 2031616
           i32.and
           i32.const 2031616
@@ -3647,7 +3324,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32)
+  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 24 |         if self.len() != other.len():
     global.get $stack
     global.get $stack_limit
@@ -3666,12 +3343,9 @@
     block
       local.get $self
       call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-      local.set $gmask
       local.get $other
       i32.const 4
       i32.sub
-      local.set $base
-      local.get $base
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -3685,12 +3359,7 @@
       end
       local.get $other
       call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
-      local.set $overwrite
-      local.get $gmask
-      local.get $overwrite
       i32.ne
-      local.set $overwrite
-      local.get $overwrite
       if
     ;; 25 |             self[key] = value
         block
@@ -3703,34 +3372,29 @@
             local.set $key.0
             i32.const 0
             local.set $key.1
+            local.get $value'1
             local.get $t0
             i64.const 0
             i64.store $heap
             local.get $t0
             i32.const 8
             i32.add
-            local.set $key.1
-            local.get $key.1
+            local.tee $key.1
             local.get $gmask
             i32.store $heap
             local.get $key.1
             local.get $overwrite
             i32.store $heap offset=4
+            local.set $value'1
             i32.const 1
             local.set $overwrite
             block
               block
                 local.get $self
                 i32.load $heap offset=24
-                local.set $gmask
                 local.get $self
                 i32.load $heap offset=16
-                local.set $base
-                local.get $gmask
-                local.get $base
                 i32.eq
-                local.set $gmask
-                local.get $gmask
                 if
                   local.get $self
                   call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
@@ -3743,17 +3407,16 @@
                 local.set $base
                 local.get $self
                 i64.load $heap offset=8
-                local.set $seed
                 local.get $t0
                 i64.const 0
                 i64.store $heap offset=16
                 local.get $t0
                 i32.const 24
                 i32.add
-                local.set $value'1
-                local.get $value'1
+                local.tee $value'2
                 local.get $key.1
                 i32.store $heap
+                local.set $seed
                 block
                   block
                     block
@@ -3765,7 +3428,7 @@
                         local.set $self.bits
                         local.set $seed
                         local.set $self.low
-                        local.set $self.high
+                        local.set $self.accumulator
                         br 0
                       end
                     end
@@ -3775,9 +3438,8 @@
                     local.get $t0
                     i32.const 40
                     i32.add
-                    local.set $hasher
-                    local.get $hasher
-                    local.get $self.high
+                    local.tee $hasher
+                    local.get $self.accumulator
                     i64.store $heap
                     local.get $hasher
                     local.get $self.low
@@ -3788,69 +3450,63 @@
                     local.get $hasher
                     local.get $self.bits
                     i32.store $heap offset=24
-                    local.get $value'1
-                    local.set $self.bits
+                    local.get $value'2
                     local.get $hasher
-                    local.set $entry
-                    local.get $self.bits
-                    local.get $entry
                     call $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]"
                     i32.const 0
-                    local.set $entry
+                    local.set $self.bits
                     i32.const 0
                     local.set $self.bits
                     local.get $hasher
                     i64.load $heap
-                    local.set $seed
                     local.get $hasher
                     i64.load $heap offset=8
-                    local.set $self.low
                     local.get $hasher
                     i64.load $heap offset=16
-                    local.set $self.high
                     local.get $hasher
                     i32.load $heap offset=24
                     local.set $self.bits
+                    local.set $seed
+                    local.set $self.low
+                    local.set $self.accumulator
                     block
                       block
                         local.get $self.bits
                         i32.const 0
                         i32.eq
-                        local.set $self.bits
-                        local.get $self.bits
                         if
                         else
                           local.get $self.low
-                          local.get $seed
+                          local.get $self.accumulator
                           i64.xor
-                          local.set $seed
+                          local.get $seed
                           block
                             block
                               i64.const -4563226453097033507
-                              local.set $self.low
+                              local.set $self.accumulator
                               br 0
                             end
                           end
-                          local.get $self.high
-                          local.get $self.low
+                          local.get $self.accumulator
                           i64.xor
-                          local.set $self.low
+                          local.set $self.accumulator
+                          local.set $seed
                           block
                             block
                               i64.const 4294967295
-                              local.set $self.high
+                              local.tee $self.low
+                              local.set $lx
                               local.get $seed
-                              local.get $self.high
+                              local.get $lx
                               i64.and
                               local.set $lx
+                              local.get $self.accumulator
                               local.get $self.low
-                              local.get $self.high
                               i64.and
-                              local.set $self.high
+                              local.set $self.low
                               local.get $seed
                               i32.const 32
-                              local.set $self.bits
-                              local.get $self.bits
+                              local.tee $self.bits
                               i32.const 64
                               i32.ge_u
                               if
@@ -3861,10 +3517,9 @@
                               i64.extend_i32_u
                               i64.shr_u
                               local.set $seed
-                              local.get $self.low
+                              local.get $self.accumulator
                               i32.const 32
-                              local.set $self.bits
-                              local.get $self.bits
+                              local.tee $self.bits
                               i32.const 64
                               i32.ge_u
                               if
@@ -3874,13 +3529,13 @@
                               local.get $self.bits
                               i64.extend_i32_u
                               i64.shr_u
-                              local.set $self.low
+                              local.set $self.accumulator
                               local.get $lx
-                              local.get $self.high
+                              local.get $self.low
                               i64.mul
                               local.set $ll
                               local.get $lx
-                              local.get $self.high
+                              local.get $self.low
                               i64.or
                               i64.const 32
                               i64.shr_u
@@ -3894,13 +3549,13 @@
                                 i64.eqz
                                 local.set $self.bits
                                 local.get $ll
-                                local.get $self.high
+                                local.get $self.low
                                 local.get $lx
                                 local.get $self.bits
                                 select
                                 i64.div_u
                                 local.get $lx
-                                local.get $self.high
+                                local.get $self.low
                                 local.get $self.bits
                                 select
                                 i64.ne
@@ -3910,11 +3565,11 @@
                                 unreachable
                               end
                               local.get $lx
-                              local.get $self.low
+                              local.get $self.accumulator
                               i64.mul
-                              local.set $lh
+                              local.set $t1
                               local.get $lx
-                              local.get $self.low
+                              local.get $self.accumulator
                               i64.or
                               i64.const 32
                               i64.shr_u
@@ -3927,14 +3582,14 @@
                                 i64.shr_u
                                 i64.eqz
                                 local.set $self.bits
-                                local.get $lh
-                                local.get $self.low
+                                local.get $t1
+                                local.get $self.accumulator
                                 local.get $lx
                                 local.get $self.bits
                                 select
                                 i64.div_u
                                 local.get $lx
-                                local.get $self.low
+                                local.get $self.accumulator
                                 local.get $self.bits
                                 select
                                 i64.ne
@@ -3943,12 +3598,13 @@
                                 call $rt:panic'4
                                 unreachable
                               end
+                              local.get $t1
                               local.get $seed
-                              local.get $self.high
+                              local.get $self.low
                               i64.mul
                               local.set $lx
                               local.get $seed
-                              local.get $self.high
+                              local.get $self.low
                               i64.or
                               i64.const 32
                               i64.shr_u
@@ -3962,40 +3618,6 @@
                                 i64.eqz
                                 local.set $self.bits
                                 local.get $lx
-                                local.get $self.high
-                                local.get $seed
-                                local.get $self.bits
-                                select
-                                i64.div_u
-                                local.get $seed
-                                local.get $self.high
-                                local.get $self.bits
-                                select
-                                i64.ne
-                              end
-                              if
-                                call $rt:panic'4
-                                unreachable
-                              end
-                              local.get $seed
-                              local.get $self.low
-                              i64.mul
-                              local.set $self.high
-                              local.get $seed
-                              local.get $self.low
-                              i64.or
-                              i64.const 32
-                              i64.shr_u
-                              i64.eqz
-                              if (result i32)
-                                i32.const 0
-                              else
-                                local.get $seed
-                                i64.const 32
-                                i64.shr_u
-                                i64.eqz
-                                local.set $self.bits
-                                local.get $self.high
                                 local.get $self.low
                                 local.get $seed
                                 local.get $self.bits
@@ -4012,17 +3634,52 @@
                                 unreachable
                               end
                               local.get $lx
-                              local.get $lh
-                              i64.xor
-                              local.set $seed
-                              local.get $self.high
-                              local.get $ll
-                              i64.xor
+                              local.get $seed
+                              local.get $self.accumulator
+                              i64.mul
                               local.set $self.low
                               local.get $seed
+                              local.get $self.accumulator
+                              i64.or
+                              i64.const 32
+                              i64.shr_u
+                              i64.eqz
+                              if (result i32)
+                                i32.const 0
+                              else
+                                local.get $seed
+                                i64.const 32
+                                i64.shr_u
+                                i64.eqz
+                                local.set $self.bits
+                                local.get $self.low
+                                local.get $self.accumulator
+                                local.get $seed
+                                local.get $self.bits
+                                select
+                                i64.div_u
+                                local.get $seed
+                                local.get $self.accumulator
+                                local.get $self.bits
+                                select
+                                i64.ne
+                              end
+                              if
+                                call $rt:panic'4
+                                unreachable
+                              end
+                              local.set $self.accumulator
+                              local.set $seed
+                              local.get $self.accumulator
+                              local.get $seed
+                              i64.xor
+                              local.tee $self.accumulator
+                              local.get $self.low
+                              local.get $ll
+                              i64.xor
+                              local.set $seed
                               i32.const 32
-                              local.set $self.bits
-                              local.get $self.bits
+                              local.tee $self.bits
                               i32.const 64
                               i32.ge_u
                               if
@@ -4032,11 +3689,9 @@
                               local.get $self.bits
                               i64.extend_i32_u
                               i64.shr_u
-                              local.set $self.high
-                              local.get $seed
+                              local.get $self.accumulator
                               i32.const 32
-                              local.set $self.bits
-                              local.get $self.bits
+                              local.tee $self.bits
                               i32.const 64
                               i32.ge_u
                               if
@@ -4046,15 +3701,12 @@
                               local.get $self.bits
                               i64.extend_i32_u
                               i64.shl
-                              local.set $seed
-                              local.get $self.high
-                              local.get $seed
                               i64.or
-                              local.set $seed
-                              local.get $self.low
+                              local.set $self.accumulator
                               local.get $seed
+                              local.get $self.accumulator
                               i64.xor
-                              local.set $seed
+                              local.set $self.accumulator
                               br 0
                             end
                           end
@@ -4062,28 +3714,25 @@
                         br 0
                       end
                     end
-                    local.get $seed
+                    local.get $self.accumulator
                     i32.wrap_i64
                     local.set $self.bits
                     br 0
                   end
                 end
-                local.get $value'1
+                local.get $value'2
                 if
-                  local.get $value'1
+                  local.get $value'2
                   i32.load $heap
-                  local.set $value'1
+                  local.set $value'2
                 end
                 i32.const 0
-                local.set $value'1
+                local.set $value'2
                 local.get $self.bits
                 i32.const 127
                 i32.and
-                local.set $value'1
-                local.get $value'1
                 i64.extend_i32_u
-                local.set $seed
-                local.get $seed
+                local.tee $seed
                 i64.const 255
                 i64.gt_u
                 if
@@ -4096,47 +3745,39 @@
                 local.set $seed
                 local.get $self.bits
                 i32.const 7
-                local.set $value'1
-                local.get $value'1
+                local.tee $value'2
                 i32.const 32
                 i32.ge_u
                 if
                   call $rt:panic'3
                   unreachable
                 end
-                local.get $value'1
+                local.get $value'2
                 i32.shr_u
-                local.set $value'1
-                local.get $value'1
                 local.get $gmask
                 i32.and
-                local.set $value'1
+                local.set $value'2
                 block
                   loop
                     i32.const 1
                     if
-                      local.get $value'1
+                      local.get $base
+                      local.get $value'2
                       i32.const 107374182
                       i32.gt_u
                       if
                         call $rt:panic'4
                         unreachable
                       end
-                      local.get $value'1
+                      local.get $value'2
                       i32.const 40
                       i32.mul
                       local.set $hasher
-                      local.get $base
                       i64.extend_i32_u
-                      local.set $self.low
                       local.get $hasher
                       i64.extend_i32_u
-                      local.set $self.high
-                      local.get $self.low
-                      local.get $self.high
                       i64.add
-                      local.set $self.low
-                      local.get $self.low
+                      local.tee $self.low
                       i64.const 4294967295
                       i64.gt_u
                       if
@@ -4145,37 +3786,26 @@
                       end
                       local.get $self.low
                       i32.wrap_i64
-                      local.set $hasher
-                      local.get $hasher
+                      local.tee $hasher
                       i64.load $heap
-                      local.set $self.low
-                      local.get $self.low
+                      local.tee $self.low
                       local.get $seed
                       i64.xor
-                      local.set $self.high
-                      local.get $self.high
+                      local.tee $self.accumulator
                       i64.const 72340172838076673
                       i64.sub
-                      local.set $lx
-                      local.get $self.high
+                      local.get $self.accumulator
                       i64.const -1
                       i64.xor
-                      local.set $self.high
-                      local.get $lx
-                      local.get $self.high
                       i64.and
-                      local.set $self.high
-                      local.get $self.high
                       i64.const -9187201950435737472
                       i64.and
-                      local.set $self.high
+                      local.set $self.accumulator
                       block
                         loop
-                          local.get $self.high
+                          local.get $self.accumulator
                           i64.const 0
                           i64.ne
-                          local.set $entry
-                          local.get $entry
                           if
                             local.get $hasher
                             i32.const -9
@@ -4187,46 +3817,35 @@
                             local.get $hasher
                             i32.const 8
                             i32.add
-                            local.set $entry
-                            local.get $self.high
+                            local.get $self.accumulator
                             i64.ctz
                             i32.wrap_i64
-                            local.set $found
-                            local.get $found
                             i32.const 3
-                            local.set $found
-                            local.get $found
+                            local.tee $entry
                             i32.const 32
                             i32.ge_u
                             if
                               call $rt:panic'3
                               unreachable
                             end
-                            local.get $found
+                            local.get $entry
                             i32.shr_u
-                            local.set $found
-                            local.get $found
+                            local.tee $entry
                             i32.const 1073741823
                             i32.gt_u
                             if
                               call $rt:panic'4
                               unreachable
                             end
-                            local.get $found
+                            local.get $entry
                             i32.const 4
                             i32.mul
-                            local.set $found
+                            local.set $entry
+                            i64.extend_i32_u
                             local.get $entry
                             i64.extend_i32_u
-                            local.set $lx
-                            local.get $found
-                            i64.extend_i32_u
-                            local.set $ll
-                            local.get $lx
-                            local.get $ll
                             i64.add
-                            local.set $lx
-                            local.get $lx
+                            local.tee $lx
                             i64.const 4294967295
                             i64.gt_u
                             if
@@ -4235,25 +3854,22 @@
                             end
                             local.get $lx
                             i32.wrap_i64
-                            local.set $entry
-                            local.get $entry
                             i32.load $heap
-                            local.set $entry
+                            local.tee $entry
                             local.get $self
-                            local.set $found
-                            local.get $found
-                            local.get $entry
-                            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                             local.set $found_hash
-                            i32.const 0
                             local.set $found
+                            local.get $found_hash
+                            local.get $found
+                            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                            i32.const 0
+                            local.set $found_hash
+                            local.set $found_hash
                             block
                               block
                                 block
                                   local.get $found_hash
                                   i32.load $heap
-                                  local.set $found
-                                  local.get $found
                                   i32.eqz
                                   if
                                     br 1
@@ -4278,32 +3894,28 @@
                               local.get $found_hash
                               local.get $self.bits
                               i32.eq
-                              local.set $found_hash
-                              local.get $found_hash
                               if
-                                local.get $key.1
-                                local.set $found_hash
                                 local.get $found
-                                local.get $found_hash
+                                local.get $key.1
                                 call $"impl Eq for string.eq"
-                                local.set $found
                                 i32.const 0
+                                local.set $found_hash
                                 local.set $found_hash
                               else
                                 i32.const 0
-                                local.set $found
+                                local.set $found_hash
                               end
-                              local.get $found
+                              local.get $found_hash
                               if
                                 local.get $overwrite
                                 i32.eqz
-                                local.set $found_hash
-                                local.get $found_hash
                                 if
+                                  local.get $entry
                                   i32.const 0
                                   i64.const 0
                                   local.set $lx
                                   local.set $hasher
+                                  local.set $j
                                   i32.const 0
                                   local.set $found_hash
                                   i32.const 0
@@ -4312,23 +3924,24 @@
                                   local.set $current
                                   br 9
                                 end
+                                local.get $entry
                                 block
                                   block
                                     local.get $current
-                                    local.set $hasher
                                     i32.const 0
-                                    local.set $current
-                                    local.get $hasher
+                                    local.set $hasher
+                                    local.tee $hasher
                                     i64.load $heap
-                                    local.set $lx
                                     local.get $hasher
-                                    local.get $value'2
+                                    local.get $value'1
                                     i64.store $heap
+                                    local.set $lx
                                     br 0
                                   end
                                 end
                                 i32.const 1
                                 local.set $hasher
+                                local.set $j
                                 i32.const 0
                                 local.set $found_hash
                                 i32.const 0
@@ -4345,21 +3958,19 @@
                             end
                             i32.const 0
                             local.set $found_hash
-                            local.get $self.high
+                            local.get $self.accumulator
+                            local.get $self.accumulator
                             i64.const 1
                             i64.lt_u
                             if
                               call $rt:panic'4
                               unreachable
                             end
-                            local.get $self.high
+                            local.get $self.accumulator
                             i64.const 1
                             i64.sub
-                            local.set $lx
-                            local.get $self.high
-                            local.get $lx
                             i64.and
-                            local.set $self.high
+                            local.set $self.accumulator
                           else
                             br 2
                           end
@@ -4369,47 +3980,42 @@
                       local.get $self.low
                       i64.const -9187201950435737472
                       i64.and
-                      local.set $lx
-                      local.get $lx
+                      local.tee $lx
                       i64.const 0
                       i64.ne
-                      local.set $entry
-                      local.get $entry
                       if
                         local.get $lx
                         i64.ctz
                         i32.wrap_i64
-                        local.set $entry
-                        local.get $entry
                         i32.const 3
-                        local.set $entry
-                        local.get $entry
+                        local.tee $j
                         i32.const 32
                         i32.ge_u
                         if
                           call $rt:panic'3
                           unreachable
                         end
-                        local.get $entry
+                        local.get $j
                         i32.shr_u
-                        local.set $overwrite
+                        local.set $j
                         local.get $self
                         i32.load $heap offset=24
-                        local.set $entry
+                        local.tee $overwrite
                         local.get $self
                         local.set $gmask
+                        local.set $base
                         local.get $gmask
-                        local.get $entry
+                        local.get $base
                         call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
                         local.set $base
                         i32.const 0
                         local.set $gmask
                         local.get $key.1
                         i32.load $heap
-                        local.set $gmask
                         local.get $key.1
                         i32.load $heap offset=4
-                        local.set $value'1
+                        local.set $gmask
+                        local.set $value'2
                         local.get $key.1
                         i32.const 0
                         i32.store $heap
@@ -4417,30 +4023,30 @@
                         i32.const 0
                         i32.store $heap offset=4
                         i32.const 1
-                        local.set $found
+                        local.set $entry
                         local.get $base
-                        local.get $found
+                        local.get $entry
                         i32.store $heap
                         local.get $base
                         local.get $self.bits
                         i32.store $heap offset=4
                         local.get $base
-                        local.get $value'2
+                        local.get $value'1
                         i64.store $heap offset=8
                         local.get $base
-                        local.get $gmask
+                        local.get $value'2
                         i32.store $heap offset=16
                         local.get $base
-                        local.get $value'1
+                        local.get $gmask
                         i32.store $heap offset=20
-                        local.get $entry
+                        local.get $overwrite
                         i32.const -2
                         i32.gt_u
                         if
                           call $rt:panic'4
                           unreachable
                         end
-                        local.get $entry
+                        local.get $overwrite
                         i32.const 1
                         i32.add
                         local.set $gmask
@@ -4452,15 +4058,10 @@
                         i32.store $heap offset=24
                         local.get $hasher
                         i64.extend_i32_u
-                        local.set $lx
-                        local.get $overwrite
+                        local.get $j
                         i64.extend_i32_u
-                        local.set $value'2
-                        local.get $lx
-                        local.get $value'2
                         i64.add
-                        local.set $lx
-                        local.get $lx
+                        local.tee $lx
                         i64.const 4294967295
                         i64.gt_u
                         if
@@ -4469,17 +4070,11 @@
                         end
                         local.get $lx
                         i32.wrap_i64
-                        local.set $gmask
                         local.get $self.bits
                         i32.const 127
                         i32.and
-                        local.set $base
-                        local.get $base
                         i32.const 255
                         i32.and
-                        local.set $base
-                        local.get $gmask
-                        local.get $base
                         i32.store8 $heap
                         local.get $hasher
                         i32.const -9
@@ -4491,29 +4086,22 @@
                         local.get $hasher
                         i32.const 8
                         i32.add
-                        local.set $hasher
-                        local.get $overwrite
+                        local.get $j
                         i32.const 1073741823
                         i32.gt_u
                         if
                           call $rt:panic'4
                           unreachable
                         end
-                        local.get $overwrite
+                        local.get $j
                         i32.const 4
                         i32.mul
-                        local.set $overwrite
+                        local.set $hasher
+                        i64.extend_i32_u
                         local.get $hasher
                         i64.extend_i32_u
-                        local.set $lx
-                        local.get $overwrite
-                        i64.extend_i32_u
-                        local.set $value'2
-                        local.get $lx
-                        local.get $value'2
                         i64.add
-                        local.set $lx
-                        local.get $lx
+                        local.tee $lx
                         i64.const 4294967295
                         i64.gt_u
                         if
@@ -4522,14 +4110,11 @@
                         end
                         local.get $lx
                         i32.wrap_i64
-                        local.set $hasher
-                        local.get $hasher
-                        local.get $entry
+                        local.get $overwrite
                         i32.store $heap
                         local.get $self
                         i32.load $heap offset=20
-                        local.set $hasher
-                        local.get $hasher
+                        local.tee $hasher
                         i32.const -2
                         i32.gt_u
                         if
@@ -4542,31 +4127,31 @@
                         local.set $hasher
                         local.get $self
                         i32.load $heap offset=20
-                        local.set $overwrite
+                        local.set $j
                         local.get $self
                         local.get $hasher
                         i32.store $heap offset=20
+                        local.get $overwrite
                         i32.const 0
                         i64.const 0
                         local.set $lx
                         local.set $hasher
+                        local.set $j
                         br 4
                       end
-                      local.get $value'1
+                      local.get $value'2
                       i32.const -2
                       i32.gt_u
                       if
                         call $rt:panic'4
                         unreachable
                       end
-                      local.get $value'1
+                      local.get $value'2
                       i32.const 1
                       i32.add
-                      local.set $value'1
-                      local.get $value'1
                       local.get $gmask
                       i32.and
-                      local.set $value'1
+                      local.set $value'2
                     else
                       br 2
                     end
@@ -4580,11 +4165,9 @@
             if
               local.get $key.1
               i32.load $heap
-              local.set $self
               local.get $key.1
               i32.load $heap offset=4
               local.set $key.1
-              local.get $self
               call $rt:release_ref
             end
             i32.const 0

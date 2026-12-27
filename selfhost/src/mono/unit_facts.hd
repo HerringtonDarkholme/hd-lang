@@ -172,32 +172,66 @@ impl UnitFacts:
             hash_set(&mut h, &[for k in rows => keys[usize(*k)]])
         h.finish()
 
-    ## What every unit's key holds of the program's bindings: the place of each
-    ## of `slots`, and what each init's `constants` give. `written` says which
-    ## bindings some code writes.
+    ## What the code that names each of the program's bindings reads of it, by
+    ## its path's hash: its place among `slots`, and its value, when it is of one
+    ## value that no code writes (`pkg.emit.request.Starting`). `written` says
+    ## which some code writes. The others are not here.
     pub fn bindings(
         &mut self,
         slots: &List[Slot],
         constants: &Map[u32, List[Constant]],
         written: &Set[u32],
-    ) -> Hash128:
-        let mut h = stable("emit-bindings-v1")
-        h.len(slots.len())
-        for s in slots:
-            h.hash(self.paths.hash(s.binding))
+    ) -> Map[Hash128, Hash128]:
+        let mut out: Map[Hash128, Hash128] = {}
+        for k in 0..slots.len():
+            s := &slots[k]
+            let mut h = stable("slot")
+            h.len(k)
             h.hash(self.canon(s.ty))
             h.u8(if s.written: 1 else: 0)
-        let mut all: List[Hash128] = []
+            out[self.paths.hash(s.binding)] = h.finish()
         for (_, of) in constants:
             for c in of:
+                if c.several || written.contains(&c.binding):
+                    continue
+                key := self.paths.hash(c.binding)
+                let mut h = stable("value")
+                h.hash(out.get(&key).copied().unwrap_or(ZERO))
+                self.words(&mut h, c)
+                out[key] = h.finish()
+        out
+
+    fn words(&mut self, h: &mut Stable, c: &Constant) -> void:
+        h.hash(self.canon(c.ty))
+        h.len(c.words.len())
+        for word in &c.words:
+            h.u32(*word)
+
+    ## What an init that stores constants for the program reads: the `places` of
+    ## the bindings ([`UnitFacts.bindings`]), and what each of the inits, by its
+    ## row among `keys`, gives its own.
+    pub fn starting(
+        &mut self,
+        places: &Map[Hash128, Hash128],
+        constants: &Map[u32, List[Constant]],
+        written: &Set[u32],
+        keys: &List[Hash128],
+    ) -> Hash128:
+        let mut all: List[Hash128] = []
+        for (key, of) in places:
+            let mut one = stable("binding")
+            one.hash(*key)
+            one.hash(*of)
+            all.push(one.finish())
+        for (row, of) in constants:
+            for c in of:
                 let mut one = stable("constant")
+                one.hash(keys[usize(*row)])
                 one.hash(self.paths.hash(c.binding))
-                one.hash(self.canon(c.ty))
                 one.u8(if written.contains(&c.binding): 1 else: 0)
-                one.len(c.words.len())
-                for word in &c.words:
-                    one.u32(*word)
+                self.words(&mut one, c)
                 all.push(one.finish())
+        let mut h = stable("emit-starting-v1")
         hash_set(&mut h, &all)
         h.finish()
 
@@ -239,3 +273,46 @@ tests:
                 t = pool.intern_ty(&.Adt(.Declared(wrap), pool.list(&[t, t])))
             _ := c.closures(t)
             assert(c.work <= depth + 8)
+
+    it("a binding's part holds its place and its value, and an init's all of them"):
+        let mut names = Paths::new()
+        of := [for k in 0..4 => names.item("app", "main", "b$k")]
+        keys := [for b in &of => names.hash(*b)]
+        let mut facts = unit_facts(box(new_pool()), box(names), canons(), fn(_t): .None)
+        # The first two are of one value, the third of several; the last two have
+        # an address.
+        let mut read = fn(words: List[u32], written: List[u32]):
+            let mut set: Set[u32] = Set::new()
+            set.extend(written)
+            constants := {
+                0u32: [for k in 0..3 => Constant {
+                    binding: of[k],
+                    ty: u32(I32),
+                    several: k == 2,
+                    words: [words[k], 0],
+                }],
+            }
+            slots := [for k in 2..4 => Slot {
+                binding: of[k],
+                ty: u32(I32),
+                size: 4,
+                align: 4,
+                written: set.contains(&of[k]),
+            }]
+            places := facts.bindings(&slots, &constants, &set)
+            all := facts.starting(&places, &constants, &set, &[Hash128 { lo: 1, hi: 1 }])
+            ([for key in &keys => places.get(key).copied()], all)
+        let (before, whole) = read([1, 2, 3], [])
+        assert(before.all(fn(b): b.is_some()))
+        differ := fn(now: &List[Hash128?]): [for k in 0..4 if now[k] != before[k] => k]
+        # Another value of the first; of the third, which its code reads in memory;
+        # and code that writes the second, or the last.
+        for (words, written, changed) in [
+            ([9, 2, 3], [], [0usize]),
+            ([1, 2, 9], [], []),
+            ([1, 2, 3], [of[1]], [1]),
+            ([1, 2, 3], [of[3]], [3]),
+        ]:
+            let (now, all) = read(words, written)
+            assert_equal(differ(&now), changed)
+            assert(all != whole)

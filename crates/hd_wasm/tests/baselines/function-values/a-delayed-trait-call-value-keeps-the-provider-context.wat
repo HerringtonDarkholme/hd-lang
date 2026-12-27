@@ -12,8 +12,7 @@
     local.get $ctx
     i64.const 6502919983801278103
     call $rt:ctx_find
-    local.set $env
-    local.get $env
+    local.tee $env
     i32.load $heap offset=24
     local.set $ctx
     local.get $env
@@ -22,14 +21,12 @@
     block
       local.get $t0
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $t1
       i32.const 1
       i32.const 0
       call $rt:ctx_new
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 6502919983801278103
       i64.store $heap offset=16
       local.get $t1
@@ -44,27 +41,22 @@
       local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $env
       local.get $t1
       call $rt:release_ref
+      local.set $env
     end
     local.get $env
   )
-  (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
     block
       i32.const 504 ;; &vtable[inferred#1]
-      local.set $t0
       i32.const 516 ;; &vtable[logged#adapter]
-      local.set $t1
-      local.get $t0
-      local.get $t1
       i32.const 15
       i32.const 1
       i32.const 0
       call $rt:ctx_new
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i64.const 6502919983801278103
       i64.store $heap offset=16
       local.get $t0
@@ -77,9 +69,9 @@
       call $retain
       local.get $t0
       call $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]"
-      local.set $provider0
       local.get $t0
       call $rt:release_ref
+      local.set $provider0
     end
     local.get $provider0
   )

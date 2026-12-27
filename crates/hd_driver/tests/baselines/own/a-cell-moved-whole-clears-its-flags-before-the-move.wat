@@ -57,8 +57,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.tee $t3
       i64.const 0
       i64.store $heap offset=8 align=1
@@ -110,8 +109,7 @@
     ;; 35 |     _ := read(&value)
                 local.get $t1
                 i32.load $heap offset=4
-                local.set $t5
-                local.get $t5
+                local.tee $t5
                 call $read
                 local.set $t5
                 i32.const 0
@@ -171,8 +169,7 @@
                       i32.const 1
                       call $rt:frame_ensure
                       drop
-                      local.set $frame
-                      local.get $frame
+                      local.tee $frame
                       i32.const 24
                       i32.add
                       local.set $t1
@@ -205,11 +202,10 @@
                 end
                 local.get $frame
                 call $rt:cancel_child
-                local.set $t5
+                local.tee $t5
                 local.get $frame
                 i32.load $heap offset=16
                 local.set $t4
-                local.get $t5
                 if
                   i32.const 1
                   local.set $t5
@@ -232,7 +228,7 @@
                 br 2
               end
               local.get $t6
-              local.set $early
+              local.tee $early
               i32.const 0
               local.set $t6
               i32.const 1
@@ -240,8 +236,7 @@
     ;; 37 |     _ := read(&value)
               local.get $t1
               i32.load $heap offset=4
-              local.set $t4
-              local.get $t4
+              local.tee $t4
               call $read
               local.set $t4
               i32.const 0
@@ -249,8 +244,7 @@
     ;; 38 |     if early:
               local.get $t1
               i32.load $heap
-              local.set $t4
-              local.get $t4
+              local.tee $t4
               if
     ;; 39 |         return take(value)
                 local.get $t1
@@ -264,12 +258,11 @@
                 local.get $t1
                 i32.load $heap offset=4
                 i32.load $heap
-                local.set $t5
+                local.tee $t5
                 local.get $t1
                 i32.load $heap offset=4
                 i32.const 0
                 i32.store $heap
-                local.get $t5
                 call $take
                 local.set $t4
                 i32.const 0
@@ -286,7 +279,6 @@
               local.get $t5
               i32.store $heap offset=4
     ;; 40 |     other.id
-              local.get $early
               local.set $t4
     ;; 34 |     value := Token { id: 1 }
               local.get $t6
@@ -386,8 +378,7 @@
     i32.const 1
     call $rt:frame_ensure
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -516,8 +507,7 @@
   (func $moved_cell'2 (param $t1 i32) (result i32) (local $t0 i32)
     ;; 34 |     value := Token { id: 1 }
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

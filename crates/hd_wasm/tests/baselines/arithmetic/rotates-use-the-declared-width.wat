@@ -8,21 +8,17 @@
     local.get $count
     i64.extend_i32_u
     i64.rotl
-    local.set $value
-    local.get $value
   )
   (func $right16 (param $value i32) (param $count i32) (result i32)
     ;; 10 |     value.rotate_right(count)
     local.get $value
     i32.const 65535
     i32.and
-    local.set $value
+    local.tee $value
     local.get $count
     i32.const 15
     i32.and
-    local.set $count
-    local.get $value
-    local.get $count
+    local.tee $count
     i32.shr_u
     local.get $value
     i32.const 16
@@ -34,16 +30,12 @@
     i32.or
     i32.const 65535
     i32.and
-    local.set $value
-    local.get $value
   )
   (func $right32 (param $value i32) (param $count i32) (result i32)
     ;; 16 |     value.rotate_right(count)
     local.get $value
     local.get $count
     i32.rotr
-    local.set $value
-    local.get $value
   )
   (func $right64 (param $value i64) (param $count i32) (result i64)
     ;; 22 |     value.rotate_right(count)
@@ -51,8 +43,6 @@
     local.get $count
     i64.extend_i32_u
     i64.rotr
-    local.set $value
-    local.get $value
   )
   (func $ordinary_shift (param $value i32) (param $count i32) (result i32)
     ;; 25 |     value << count
@@ -66,29 +56,23 @@
     end
     local.get $count
     i32.shl
-    local.set $value
-    local.get $value
   )
   (func $left32 (param $value i32) (param $count i32) (result i32)
     ;; 13 |     value.rotate_left(count)
     local.get $value
     local.get $count
     i32.rotl
-    local.set $value
-    local.get $value
   )
   (func $left8 (param $value i32) (param $count i32) (result i32)
     ;; 7 |     value.rotate_left(count)
     local.get $value
     i32.const 255
     i32.and
-    local.set $value
+    local.tee $value
     local.get $count
     i32.const 7
     i32.and
-    local.set $count
-    local.get $value
-    local.get $count
+    local.tee $count
     i32.shl
     local.get $value
     i32.const 8
@@ -99,8 +83,6 @@
     i32.shr_u
     i32.or
     i32.extend8_s
-    local.set $value
-    local.get $value
   )
 )
 == @build: release

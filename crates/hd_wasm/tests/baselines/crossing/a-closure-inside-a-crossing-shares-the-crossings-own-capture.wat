@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $count#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $n i32) (local $t1 i32)
+  (func $count#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $n i32)
     ;; 16 |     r := run(fn() -> i32: (fn() -> i32: n)())
     global.get $stack
     global.get $stack_limit
@@ -30,8 +30,7 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.set $n
-    local.get $n
+    local.tee $n
     local.get $t0
     i32.store $heap
     local.get $env
@@ -57,14 +56,12 @@
       local.get $ctx
       i32.const 8
       i32.add
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $env
       i32.store $heap offset=4
       local.get $t0
       i32.const 0
       call $count#2
-      local.set $t1
       local.get $env
       call $rt:release_known
       i32.const 0
@@ -73,8 +70,9 @@
       local.set $env
       local.get $n
       call $rt:release_known
+      local.set $env
     end
-    local.get $t1
+    local.get $env
     local.get $ctx
     i32.const 16
     i32.add
@@ -92,23 +90,21 @@
     end
     local.get $env
   )
-  (func $count (result i32) (local $n i32) (local $r i32)
+  (func $count (result i32) (local $n i32) (local $t0 i32)
     block
       ;; ...
     ;; 16 |     r := run(fn() -> i32: (fn() -> i32: n)())
       i32.const 8
       i32.const 0
       call $rt:new/class-1
-      local.set $r
-      local.get $r
+      local.tee $t0
       i32.const 2
       i32.store $heap
-      local.get $r
+      local.get $t0
       local.get $n
       i32.store $heap offset=4
-      local.get $r
+      local.get $t0
       call $"run[i32]"
-      local.set $r
       ;; ...
     end
     ;; ...

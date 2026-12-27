@@ -24,7 +24,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $maybe_change (param $alias i32) (param $change i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $maybe_change (param $alias i32) (param $change i32) (local $value.1 i32) (local $value.0 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     if change:
     block
       local.get $change
@@ -33,8 +33,7 @@
         local.get $alias
         i32.const 4
         i32.sub
-        local.set $change
-        local.get $change
+        local.tee $change
         i32.load $heap
         i32.const 2097152
         i32.and
@@ -46,6 +45,7 @@
           call $rt:panic'1
           unreachable
         end
+        local.get $alias
         local.get $change
         if
           local.get $change
@@ -59,7 +59,6 @@
             unreachable
           end
         end
-        local.get $alias
         local.set $change
         i32.const 710 ;; &"alias"
         i32.const 5
@@ -71,47 +70,39 @@
             call $"impl[T] List[T].len[string]"
             local.set $size
             local.get $change
-            local.set $t0
-            local.get $t0
             call $"impl[T] Buffer[T].capacity[string]"
-            local.set $t1
-            i32.const 0
             local.set $t0
-            local.get $t1
+            i32.const 0
+            local.set $t1
+            local.get $t0
             local.get $size
             i32.le_u
-            local.set $t0
-            local.get $t0
             if
+              local.get $change
               local.get $size
               i32.const 1
               call $collection_capacity_sum
-              local.set $t0
-              local.get $change
-              local.get $t0
               call $"impl[T] List[T].reserve_for[string]"
             end
             local.get $change
-            local.set $t0
-            local.get $t0
             local.get $size
             call $"impl[T] Buffer[T].at[string]"
-            local.set $t1
-            i32.const 0
             local.set $t0
+            i32.const 0
+            local.set $t1
             local.get $value.0
             local.get $value.1
-            local.set $t0
+            local.set $t1
             local.set $t2
             i32.const 0
             local.set $value.0
             i32.const 0
             local.set $value.1
-            local.get $t1
+            local.get $t0
             local.get $t2
             i32.store $heap
-            local.get $t1
             local.get $t0
+            local.get $t1
             i32.store $heap offset=4
             local.get $size
             i32.const -2
@@ -141,7 +132,7 @@
       call $rt:release_known
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $value.1 i32) (local $p i32) (local $t1 i32) (local $t0 i32) (local $self i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $value.1 i32) (local $p i32) (local $t1 i32) (local $t0 i32) (local $self i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -169,8 +160,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.get $value.0
       i32.store $heap
       local.get $t1
@@ -180,8 +170,6 @@
       local.get $p
       i32.store $heap offset=8
       local.get $t1
-      local.set $p
-      local.get $p
       i32.const 715 ;; &"held"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
@@ -189,25 +177,24 @@
       local.set $p
       local.get $t1
       i32.load $heap
-      local.set $p
       local.get $t1
       i32.load $heap offset=4
-      local.set $value.1
       local.get $t1
       i32.load $heap offset=8
+      local.set $p
+      local.set $value.1
       local.set $value.0
       i32.const 36
       i32.const 1
       call $rt:new/class-3
-      local.set $t1
-      local.get $t1
-      local.get $p
+      local.tee $t1
+      local.get $value.0
       i32.store $heap
       local.get $t1
       local.get $value.1
       i32.store $heap offset=4
       local.get $t1
-      local.get $value.0
+      local.get $p
       i32.store $heap offset=8
       local.get $t1
       i32.const 1
@@ -228,20 +215,18 @@
       i32.const 1
       i32.store $heap offset=32
       local.get $t1
-      local.set $p
       i32.const 0
       local.set $t1
+      local.tee $p
     ;; 36 |     println(carried(p, p))
-      local.get $p
+      local.tee $value.1
       call $retain_known
       local.get $p
       call $retain_known
       local.get $p
-      local.get $p
+      local.get $value.1
       call $carried
       local.set $value.1
-      local.set $value.0
-      local.get $value.0
       local.get $value.1
       local.get $provider0
       local.get $provider0.vtable
@@ -250,8 +235,7 @@
       local.get $p
       i32.const 4
       i32.sub
-      local.set $value.1
-      local.get $value.1
+      local.tee $value.1
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -263,6 +247,7 @@
         call $rt:panic'1
         unreachable
       end
+      local.get $p
       local.get $value.1
       if
         local.get $value.1
@@ -276,7 +261,6 @@
           unreachable
         end
       end
-      local.get $p
       local.set $self
       i32.const 719 ;; &"after"
       i32.const 5
@@ -288,47 +272,39 @@
           call $"impl[T] List[T].len[string]"
           local.set $t1
           local.get $self
-          local.set $t2
-          local.get $t2
           call $"impl[T] Buffer[T].capacity[string]"
-          local.set $t3
-          i32.const 0
           local.set $t2
-          local.get $t3
+          i32.const 0
+          local.set $t3
+          local.get $t2
           local.get $t1
           i32.le_u
-          local.set $t2
-          local.get $t2
           if
+            local.get $self
             local.get $t1
             i32.const 1
             call $collection_capacity_sum
-            local.set $t2
-            local.get $self
-            local.get $t2
             call $"impl[T] List[T].reserve_for[string]"
           end
           local.get $self
-          local.set $t2
-          local.get $t2
           local.get $t1
           call $"impl[T] Buffer[T].at[string]"
-          local.set $t3
-          i32.const 0
           local.set $t2
+          i32.const 0
+          local.set $t3
           local.get $value.0
           local.get $value.1
-          local.set $t2
+          local.set $t3
           local.set $t4
           i32.const 0
           local.set $value.0
           i32.const 0
           local.set $value.1
-          local.get $t3
+          local.get $t2
           local.get $t4
           i32.store $heap
-          local.get $t3
           local.get $t2
+          local.get $t3
           i32.store $heap offset=4
           local.get $t1
           i32.const -2
@@ -354,17 +330,15 @@
       local.set $self
     ;; 38 |     println(p.items.len())
       local.get $p
-      local.set $self
-      local.get $self
       call $"impl[T] List[T].len[string]"
-      local.set $value.1
-      i32.const 0
       local.set $self
+      i32.const 0
+      local.set $value.1
       local.get $p
       call $rt:release_known
       i32.const 0
       local.set $p
-      local.get $value.1
+      local.get $self
       local.get $provider0
       local.get $provider0.vtable
       call $"println[usize]"
@@ -375,29 +349,27 @@
     i32.add
     global.set $stack
   )
-  (func $"keep[Carrier[&string]]" (param $value i32) (result i32) (local $t0 i32)
+  (func $"keep[Carrier[&string]]" (param $value i32) (result i32)
     ;; 26 |     value
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
+      local.set $value
     end
-    local.get $t0
+    local.get $value
   )
-  (func $"impl Slots.first" (param $self i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.first" (param $self i32) (result i32)
     ;; 11 |         &self.items[0]
     block
       local.get $self
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      local.set $t0
       i32.const 0
       local.set $self
-      local.get $t0
-      local.set $self
       i32.const 0
-      local.set $t0
+      local.set $self
+      local.set $self
     end
     local.get $self
   )
@@ -407,8 +379,7 @@
       local.get $p
       i32.const 4
       i32.sub
-      local.set $held
-      local.get $held
+      local.tee $held
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -420,12 +391,12 @@
         call $rt:panic'1
         unreachable
       end
+      local.get $p
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.set $t2
-        local.get $t2
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -446,11 +417,9 @@
         local.set $t0
       end
       local.get $held
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.load $heap
-      local.set $held
-      local.get $held
+      local.tee $held
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -469,35 +438,27 @@
       i32.const 65536
       i32.add
       local.set $t0
-      local.get $p
       call $"impl Slots.first"
-      local.set $held
-      local.get $held
       call $"keep[Carrier[&string]]"
-      local.set $held
+      local.tee $held
     ;; 31 |     maybe_change(alias, false)
       local.get $alias
-      local.set $t2
       i32.const 0
       local.set $alias
-      local.get $t2
       i32.const 0
       call $maybe_change
     ;; 32 |     *held.value
-      local.get $held
       i32.load $heap
-      local.set $alias
       local.get $held
       i32.load $heap offset=4
-      local.set $t2
-      local.get $alias
+      local.set $alias
+      local.tee $t2
       call $retain
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.set $held
-        local.get $held
+        local.tee $held
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -525,8 +486,8 @@
       local.get $p
       call $rt:release_known
     end
-    local.get $alias
     local.get $t2
+    local.get $alias
   )
 )
 == @build: release

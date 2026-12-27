@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $classify (param $value i32) (result i32) (local $t0 i32)
+  (func $classify (param $value i32) (result i32)
     ;; 4 |     match value:
     block
       block
@@ -12,8 +12,6 @@
             local.get $value
             i32.const 0
             i32.eq
-            local.set $t0
-            local.get $t0
             if
               br 1
             else
@@ -21,8 +19,6 @@
               local.get $value
               i32.const 1
               i32.eq
-              local.set $value
-              local.get $value
               if
                 br 3
               else
@@ -62,12 +58,11 @@
               drop
               local.set $t0
               local.set $t1
-              local.set $t2
+              local.tee $t2
               local.get $t1
               i32.const 5
               i32.eq
               local.set $t1
-              local.get $t2
               local.get $t0
               local.get $t1
               select
@@ -83,8 +78,6 @@
               i32.const 1953722985
               i32.eq
               i32.and
-              local.set $t0
-              local.get $t0
               if
                 br 1
               else
@@ -96,12 +89,11 @@
                 drop
                 local.set $value.1
                 local.set $t0
-                local.set $t1
+                local.tee $t1
                 local.get $t0
                 i32.const 6
                 i32.eq
                 local.set $t0
-                local.get $t1
                 local.get $value.1
                 local.get $t0
                 select
@@ -117,8 +109,6 @@
                 i32.const 1684959075
                 i32.eq
                 i32.and
-                local.set $value.1
-                local.get $value.1
                 if
                   br 3
                 else

@@ -15,8 +15,7 @@
       i32.const 1
       i32.const 0
       call $rt:ctx_new
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i64.const 1312385014722269772
       i64.store $heap offset=16
       local.get $t0

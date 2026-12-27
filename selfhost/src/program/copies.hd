@@ -12,12 +12,18 @@
 ## read and gives a number for that, so a copy inside another is named and not
 ## said again, and a chain of copies costs its links.
 ##
+## The copies of functions that call each other in a cycle are given together,
+## and each names the cycle. Which calls of one stay depends on all of it, so a
+## worker that was given one while it made another must know that the two are on
+## one. rustc's queries make a cycle under one lock for the same reason.
+##
 ## Cost: for a copy taken, one question, and one read of its body; for one
 ## made, one write of its body and of the reads that no copy in it has said. A
 ## build with one worker asks and tells nothing.
-use pkg.inline.program.{Candidate, Hashed}
+use pkg.inline.program.{Candidate, Hashed, Made}
 use pkg.program.build.Build
 use pkg.tir.wire.tell_body
+use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, reader, writer}
 
 # What a call copies, as the wire says it: that there is no answer, then a
@@ -41,7 +47,7 @@ fn read(build: &Build, r: &mut Reader, kind: u8) -> Candidate?:
 
 ## What another worker found that a call of `def`'s instance at `args`
 ## copies, with the reads of that noted.
-pub fn taken(build: &Build, def: u32, args: u32) -> Candidate?:
+pub fn taken(build: &Build, def: u32, args: u32) -> Made?:
     if !build.shares:
         return .None
     let mut tables = build.tables()
@@ -52,21 +58,56 @@ pub fn taken(build: &Build, def: u32, args: u32) -> Candidate?:
     kind := r.u8()
     if r.ok() && kind == NO_ANSWER:
         return .None
-    found := read(build, &mut r, kind)
-    if found.is_none():
+    cycle := r.u32()
+    let .Some(found) = read(build, &mut r, kind) else:
         build.decline("a copy that another worker made")
-    found
+        return .None
+    .Some(Made { found, cycle })
+
+## The first of `instances` that is on cycle `cycle` of a copy taken. Cost: a
+## word or two for each.
+pub fn on_cycle(build: &Build, cycle: u32, instances: &List[(u32, u32)]) -> usize?:
+    let mut tables = build.tables()
+    let mut words = [cycle, 0]
+    # A worker tells no other of arguments that have no wire form, so those
+    # are on no cycle that it is given.
+    let mut places: List[usize] = []
+    for (k, (def, args)) in instances.iter().enumerate():
+        row := tables.def(&*build.paths, def)
+        match tables.list(&*build.pool, &*build.paths, args):
+            .Some(list) =>
+                words.push(row)
+                words.push(list)
+                places.push(k)
+            .None => pass
+    words[1usize] = u32(places.len())
+    let (mut r, _) = build.ask("cycle", &tables, &words)
+    first := r.u32()
+    if !r.ok():
+        build.decline("which copies are on a cycle")
+        return .None
+    places.get(usize(first))
 
 ## Tells the other workers what a call of `def`'s instance at `args` copies,
 ## which this one made from the answers that frame `frame` read. The frame then
-## stands for the driver's number of them.
-pub fn told(build: &Build, def: u32, args: u32, found: &Candidate, frame: u32) -> void:
+## stands for the driver's number of them. Gives the driver's number of the
+## copy, [`NONE`] for one that no other worker can be told. They are given it
+## with `whole`, the numbers of the others on its cycle, and not yet where that
+## is `.None`; a cycle with one that they cannot be told is never given.
+pub fn told(
+    build: &Build,
+    def: u32,
+    args: u32,
+    found: &Candidate,
+    frame: u32,
+    whole: List[u32]?,
+) -> u32:
     if !build.shares:
-        return
+        return NONE
     let mut tables = build.tables()
     row := tables.def(&*build.paths, def)
     let .Some(list) = tables.list(&*build.pool, &*build.paths, args) else:
-        return
+        return NONE
     let mut out = writer()
     let mut said = build.told
     tables.tell(&*build.paths, &mut *said, &mut out)
@@ -74,6 +115,13 @@ pub fn told(build: &Build, def: u32, args: u32, found: &Candidate, frame: u32) -
     out.u32(list)
     let mut reads = build.reads
     build.write_reads(&reads.notes_of(frame), &mut out)
+    match whole:
+        .Some(others) if !others.contains(&NONE) =>
+            out.u8(1)
+            out.len(others.len())
+            for k in others:
+                out.u32(k)
+        _ => out.u8(0)
     at := out.bytes.len()
     let copy: (*Hashed)? = match found:
         .Kept =>
@@ -93,14 +141,19 @@ pub fn told(build: &Build, def: u32, args: u32, found: &Candidate, frame: u32) -
             if !tell_body(&copy.body, &*build.pool, &*build.paths, build.told, &mut out):
                 out.bytes[at] = NO_ANSWER
         .None => pass
+    unsaid := out.bytes[at] == NO_ANSWER
     let mut asker = build.asker
     let mut r = reader(asker.ask("copied", &out.bytes))
     note := build.note_of(&mut r)
-    if r.u8() != 1 || !r.ok():
-        return build.decline("a copy told to the other workers")
+    number := r.u32()
+    if !r.ok():
+        build.decline("a copy told to the other workers")
+        return NONE
     reads.stand(frame, note)
+    if unsaid: NONE else: number
 
 tests:
+    use std.cmp.min
     use std.testing.{assert, assert_equal}
     use pkg.hash.xxh3.Hash128
     use pkg.program.asker.Asker
@@ -109,7 +162,7 @@ tests:
     use pkg.tir.body.Body
     use pkg.tir.builder.builder
     use pkg.tir.wire.read_told_body
-    use pkg.types.intern.{NONE, Paths}
+    use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
     use pkg.types.wire.{Told, read_told}
 
@@ -126,6 +179,8 @@ tests:
         pool: *mut Pool = box(new_pool())
         paths: *mut Paths = box(Paths::new())
         copies: List[((u32, u32), Copy)] = []
+        # The cycle of each that every worker is given.
+        given: Map[u32, u32] = {}
         asked: usize = 0
 
     # One worker's driver: what it told and was told is its own.
@@ -140,10 +195,24 @@ tests:
             held.asked += 1
             let mut r = reader(request.clone())
             t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-            key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
             let mut w = writer()
+            if kind == "cycle":
+                cycle := r.u32()
+                let on = NONE
+                for at in 0..r.u32():
+                    key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
+                    for (k, (of, _)) in held.copies.iter().enumerate():
+                        if of == key && held.given.get(&u32(k)) == .Some(&cycle):
+                            on = min(on, at)
+                w.len(0)
+                w.u32(on)
+                return w.bytes
+            key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
             if kind == "copied":
                 let reads = r.blob()
+                let whole: List[u32]? = .None
+                if r.u8() != 0:
+                    whole = .Some([for _ in 0..r.u32() => r.u32()])
                 let mut copy = Copy {
                     kind: r.u8(),
                     refs: 0,
@@ -158,14 +227,23 @@ tests:
                     copy.body = read_told_body(&mut r, &mut *pool, &mut *paths, &mut *told)
                 assert(r.ok() && r.at_end())
                 # The number of the copy stands for its reads.
-                w.blob(&[u8(100 + held.copies.len())])
+                number := u32(held.copies.len())
+                w.blob(&[u8(100 + number)])
                 held.copies.push((key, copy))
-                w.u8(1)
+                match whole:
+                    .Some(others) =>
+                        cycle := if others.is_empty(): NONE else: number
+                        for k in others:
+                            held.given[k] = cycle
+                        held.given[number] = cycle
+                    .None => pass
+                w.u32(number)
                 return w.bytes
             for (k, (of, copy)) in held.copies.iter().enumerate():
-                if of == key:
+                if of == key && held.given.contains_key(&u32(k)):
                     w.blob(&[u8(100 + k)])
                     w.u8(copy.kind)
+                    w.u32(held.given[&u32(k)])
                     if copy.kind == READER:
                         w.u64(copy.refs)
                     match &copy.body:
@@ -212,10 +290,10 @@ tests:
         let mut reads = a.reads
         reads.begin()
         answered(&a, 5)
-        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), reads.end())
-        let .Some(.Ready(copy)) = taken(&b, f_there, EMPTY_LIST) else:
+        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), reads.end(), .Some([]))
+        let .Some(Made { found: .Ready(copy), cycle }) = taken(&b, f_there, EMPTY_LIST) else:
             return assert(false)
-        assert_equal((copy.hash.lo, copy.body.item), (7, f_there))
+        assert_equal((copy.hash.lo, copy.body.item, cycle), (7, f_there, NONE))
         assert_equal(&copy.body.consts, &[(u32(I32), 7)])
         # Both jobs read what making it did, by the driver's number for that.
         assert_equal((read_by(&a), read_by(&b)), ([100], [100]))
@@ -226,14 +304,40 @@ tests:
         let (a, b) = (worker(held, true), worker(held, true))
         let mut paths = b.paths
         f := giving(&a, "f", 7)
-        told(&a, f.body.item, EMPTY_LIST, &.Kept, NONE)
-        let .Some(.Kept) = taken(&b, paths.item("app", "main", "f"), EMPTY_LIST) else:
+        told(&a, f.body.item, EMPTY_LIST, &.Kept, NONE, .Some([]))
+        let .Some(Made { found: .Kept, cycle: _ }) = taken(
+            &b,
+            paths.item("app", "main", "f"),
+            EMPTY_LIST,
+        ) else:
             return assert(false)
         g := giving(&a, "g", 8)
-        told(&a, g.body.item, EMPTY_LIST, &.Reader(box(g), 6), NONE)
-        let .Some(.Reader(copy, refs)) = taken(&b, paths.item("app", "main", "g"), EMPTY_LIST) else:
+        told(&a, g.body.item, EMPTY_LIST, &.Reader(box(g), 6), NONE, .Some([]))
+        let .Some(Made { found: .Reader(copy, refs), cycle: _ }) = taken(
+            &b,
+            paths.item("app", "main", "g"),
+            EMPTY_LIST,
+        ) else:
             return assert(false)
         assert_equal((copy.hash.lo, refs), (8, 6))
+
+    it("gives the copies of a cycle together, and says which are on it"):
+        held := box(Held {})
+        let (a, b) = (worker(held, true), worker(held, true))
+        let mut paths = b.paths
+        there := [for name in ["f", "g", "h"] => (paths.item("app", "main", name), EMPTY_LIST)]
+        let (f, g) = (giving(&a, "f", 7), giving(&a, "g", 8))
+        let (of_f, of_g) = (f.body.item, g.body.item)
+        inner := told(&a, of_f, EMPTY_LIST, &.Ready(box(f)), NONE, .None)
+        assert(taken(&b, there[0usize]._0, EMPTY_LIST).is_none())
+        _ := told(&a, of_g, EMPTY_LIST, &.Kept, NONE, .Some([inner]))
+        cycles := [for (def, args) in there.iter().take(2) => taken(&b, def, args)
+            .expect("a copy that all are given")
+            .cycle]
+        assert_equal(cycles[0usize], cycles[1usize])
+        assert(cycles[0usize] != NONE)
+        assert_equal(on_cycle(&b, cycles[0usize], &[there[2usize], there[1usize]]), .Some(1))
+        assert_equal(on_cycle(&b, cycles[0usize], &[there[2usize]]), .None)
 
     # Without the driver's numbers, each of `n` would say the reads of every
     # one inside it.
@@ -247,7 +351,7 @@ tests:
         for k in 0..n:
             answered(&a, k)
             f := giving(&a, "f$k", u64(k))
-            told(&a, f.body.item, EMPTY_LIST, &.Kept, reads.end())
+            told(&a, f.body.item, EMPTY_LIST, &.Kept, reads.end(), .Some([]))
         said := [for (_, copy) in &held.copies => copy.reads.clone()]
         assert_equal(&said[0], &[0])
         for k in 1..n:
@@ -259,5 +363,5 @@ tests:
         a := worker(held, false)
         f := giving(&a, "f", 7)
         assert(taken(&a, f.body.item, EMPTY_LIST).is_none())
-        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), NONE)
+        told(&a, f.body.item, EMPTY_LIST, &.Ready(box(f)), NONE, .Some([]))
         assert_equal(held.asked, 0)

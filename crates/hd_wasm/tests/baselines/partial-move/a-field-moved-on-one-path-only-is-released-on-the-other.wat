@@ -59,9 +59,8 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
+      local.tee $t2
     ;; 15 |     for entry in entries:
-      local.get $t2
       local.get $t1
       i32.store $heap
       local.get $t2
@@ -130,6 +129,7 @@
                 local.set $entries.len
               end
     ;; 17 |         total += sizes(child, entry.path)
+              local.get $total
               local.get $entry.path.0
               call $retain
               local.get $entries.len
@@ -137,18 +137,12 @@
               local.get $entry.path.0
               local.get $entry.path.1
               call $sizes
-              local.set $entries.buffer.capacity
+              local.set $total
+              i64.extend_i32_u
               local.get $total
               i64.extend_i32_u
-              local.set $t4
-              local.get $entries.buffer.capacity
-              i64.extend_i32_u
-              local.set $t5
-              local.get $t4
-              local.get $t5
               i64.add
-              local.set $t4
-              local.get $t4
+              local.tee $t4
               i64.const 4294967295
               i64.gt_u
               if
@@ -157,8 +151,9 @@
               end
               local.get $t4
               i32.wrap_i64
-              local.set $total
+              local.tee $total
     ;; 18 |         total += sizes("", entry.path)
+              local.set $total
               local.get $entry.path.0
               local.get $entry.path.1
               local.set $entries.buffer.capacity
@@ -172,18 +167,15 @@
               local.get $entries.len
               local.get $entries.buffer.capacity
               call $sizes
-              local.set $entries.buffer.capacity
               local.get $total
               i64.extend_i32_u
               local.set $t4
-              local.get $entries.buffer.capacity
               i64.extend_i32_u
               local.set $t5
               local.get $t4
               local.get $t5
               i64.add
-              local.set $t4
-              local.get $t4
+              local.tee $t4
               i64.const 4294967295
               i64.gt_u
               if
@@ -232,7 +224,7 @@
     i32.add
     global.set $stack
   )
-  (func $sizes (param $path i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $name i32) (local $t0 i32) (local $t4 i64) (local $t5 i64)
+  (func $sizes (param $path i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $name i32) (local $t0 i32) (local $t4 i64)
     ;; 11 |     name.len() + path.len()
     global.get $stack
     global.get $stack_limit
@@ -254,8 +246,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $name
-    local.get $name
+    local.tee $name
     local.get $path
     i32.store $heap
     local.get $name
@@ -267,8 +258,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.set $path
-    local.get $path
+    local.tee $path
     local.get $t2
     i32.store $heap
     local.get $path
@@ -276,56 +266,43 @@
     i32.store $heap offset=4
     block
       local.get $name
-      local.set $t1
-      local.get $t1
       call $"impl string.len"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $name
       if
         local.get $name
         i32.load $heap
-        local.set $t1
         local.get $name
         i32.load $heap offset=4
         local.set $name
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $name
       local.get $path
-      local.set $t1
-      local.get $t1
       call $"impl string.len"
-      local.set $t3
+      local.set $t2
       i32.const 0
-      local.set $t1
+      local.set $t3
       local.get $path
       if
         local.get $path
         i32.load $heap
-        local.set $t1
         local.get $path
         i32.load $heap offset=4
         local.set $path
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $path
+      local.get $t1
+      i64.extend_i32_u
       local.get $t2
       i64.extend_i32_u
-      local.set $t4
-      local.get $t3
-      i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if

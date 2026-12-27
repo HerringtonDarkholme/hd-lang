@@ -14,8 +14,7 @@
       local.get $page
       i32.load $heap offset=4
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       local.get $page
       call $mark
@@ -64,21 +63,19 @@
       local.set $t0
       local.get $page
       i32.load $heap
-      local.set $t0
       local.get $page
       i32.load $heap offset=4
-      local.set $t1
+      local.set $t0
       local.get $page
       local.get $t5
       i32.store $heap
       local.get $page
       local.get $t4
       i32.store $heap offset=4
-      local.get $t0
       call $rt:release_ref
     end
   )
-  (func $plain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t1 i32) (local $t0 i32)
+  (func $plain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 19 |     page.text += more
     block
       local.get $page
@@ -86,8 +83,6 @@
       local.get $page
       i32.load $heap offset=4
       local.set $t0
-      local.set $t1
-      local.get $t1
       local.get $t0
       local.get $more.0
       local.get $more.1
@@ -115,8 +110,7 @@
     block
       local.get $page
       i32.load $heap offset=8
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 2147483646
       i32.gt_s
       if
@@ -150,13 +144,13 @@
       i32.load $heap offset=4
       local.set $t0
       local.set $t1
+      local.get $more.0
       i32.const 0
       local.get $more.1
       i32.add
       i32.const 1
       i32.add
       local.set $t2
-      local.get $more.0
       local.get $more.1
       local.get $t2
       i32.const 0

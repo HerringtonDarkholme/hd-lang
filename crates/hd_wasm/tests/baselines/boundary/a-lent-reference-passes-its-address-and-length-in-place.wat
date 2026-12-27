@@ -25,7 +25,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t1 i32) (local $n i32) (local $big i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $n i32) (local $t1 i32) (local $big i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t10 i32) (local $t9 i32) (local $t11 i32)
     ;; 18 |     lend := $.use(Lend)
     global.get $stack
     global.get $stack_limit
@@ -46,8 +46,8 @@
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $big
-      local.set $n
       local.set $t1
+      local.set $n
     ;; 18 |     lend := $.use(Lend)
       local.get $t0
       i64.const 0
@@ -55,40 +55,35 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
+      local.tee $t2
     ;; 19 |     let words: List[u32] = [1, 2]
-      local.get $t2
-      local.get $t1
+      local.get $n
       i32.store $heap
       local.get $t2
-      local.get $n
+      local.get $t1
       i32.store $heap offset=4
       local.get $t2
       local.get $big
       i32.store $heap offset=8
       local.get $t2
-      local.set $big
-      local.get $big
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
       i32.const 0
       local.set $big
       local.get $t2
-      local.set $big
-      local.get $big
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
       i32.const 0
       local.set $big
       local.get $t2
       i32.load $heap
-      local.set $big
       local.get $t2
       i32.load $heap offset=4
-      local.set $n
       local.get $t2
       i32.load $heap offset=8
+      local.set $big
       local.set $t1
+      local.set $n
     ;; 18 |     lend := $.use(Lend)
       local.get $t0
       i64.const 0
@@ -96,23 +91,22 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t2
+      local.tee $t2
     ;; 19 |     let words: List[u32] = [1, 2]
-      local.get $t2
-      local.get $big
+      local.get $n
       i32.store $heap
       local.get $t2
-      local.get $n
+      local.get $t1
       i32.store $heap offset=4
       local.get $t2
-      local.get $t1
+      local.get $big
       i32.store $heap offset=8
     ;; 20 |     let mut into: List[i32] = [3]
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $big
-      local.set $n
       local.set $t1
+      local.set $n
     ;; 18 |     lend := $.use(Lend)
       local.get $t0
       i64.const 0
@@ -120,33 +114,30 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $t3
+      local.tee $t3
     ;; 20 |     let mut into: List[i32] = [3]
-      local.get $t3
-      local.get $t1
+      local.get $n
       i32.store $heap
       local.get $t3
-      local.get $n
+      local.get $t1
       i32.store $heap offset=4
       local.get $t3
       local.get $big
       i32.store $heap offset=8
       local.get $t3
-      local.set $big
-      local.get $big
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u32]"
       i32.const 0
       local.set $big
       local.get $t3
       i32.load $heap
-      local.set $big
       local.get $t3
       i32.load $heap offset=4
-      local.set $n
       local.get $t3
       i32.load $heap offset=8
+      local.set $big
       local.set $t1
+      local.set $n
     ;; 18 |     lend := $.use(Lend)
       local.get $t0
       i64.const 0
@@ -154,16 +145,15 @@
       local.get $t0
       i32.const 80
       i32.add
-      local.set $t3
+      local.tee $t3
     ;; 20 |     let mut into: List[i32] = [3]
-      local.get $t3
-      local.get $big
+      local.get $n
       i32.store $heap
       local.get $t3
-      local.get $n
+      local.get $t1
       i32.store $heap offset=4
       local.get $t3
-      local.get $t1
+      local.get $big
       i32.store $heap offset=8
     ;; 18 |     lend := $.use(Lend)
       local.get $t0
@@ -172,16 +162,13 @@
       local.get $t0
       i32.const 104
       i32.add
-      local.set $big
+      local.tee $big
     ;; 21 |     let big: i64 = 4
-      local.get $big
       i64.const 4
       i64.store $heap
     ;; 22 |     n := lend.total(&words)
-      local.get $t2
-      local.set $n
       local.get $provider1
-      local.get $n
+      local.get $t2
       local.get $provider1.vtable
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
@@ -202,16 +189,13 @@
       local.get $t0
       i32.const 120
       i32.add
-      local.set $n
+      local.tee $n
     ;; 22 |     n := lend.total(&words)
-      local.get $n
       local.get $t1
       i32.store $heap
     ;; 23 |     lend.fill(&mut into)
-      local.get $t3
-      local.set $t1
       local.get $provider1
-      local.get $t1
+      local.get $t3
       local.get $provider1.vtable
       i32.load $heap offset=4
       call_indirect $table0 (param i32 i32)
@@ -239,32 +223,26 @@
       local.get $t0
       i32.const 136
       i32.add
-      local.set $provider1
+      local.tee $provider1
     ;; 24 |     m := lend.read(&big)
-      local.get $provider1
       local.get $t4
       i64.store $heap
     ;; 25 |     println("${n} ${into.len()} ${m}")
       local.get $n
       i32.load $heap
-      local.set $provider1.vtable
       i32.const 0
       local.set $n
-      local.get $provider1.vtable
       i64.extend_i32_u
-      local.set $t4
+      local.tee $t4
       i32.const 0
       local.set $n
-      local.get $t4
       call $"impl StringBuilder.unsigned_width"
       local.set $provider1.vtable
       local.get $t3
-      local.set $big
-      local.get $big
       call $"impl[T] List[T].len[u32]"
-      local.set $n
-      i32.const 0
       local.set $big
+      i32.const 0
+      local.set $t1
       local.get $t3
       if
         local.get $t3
@@ -272,27 +250,25 @@
       end
       i32.const 0
       local.set $t3
-      local.get $n
+      local.get $big
       i64.extend_i32_u
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $"impl StringBuilder.unsigned_width"
       local.set $big
       local.get $provider1
       i64.load $heap
-      local.set $t6
       i32.const 0
       local.set $provider1
+      local.tee $t6
       i32.const 0
       local.set $provider1
-      local.get $t6
       call $"impl StringBuilder.signed_width"
-      local.set $provider1
+      local.tee $provider1
       i32.const 0
       local.get $provider1.vtable
       i32.add
-      local.set $n
-      local.get $n
+      local.tee $t1
+      local.tee $n
       i32.const -2
       i32.gt_u
       if
@@ -302,18 +278,12 @@
       local.get $n
       i32.const 1
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $n
       i64.extend_i32_u
-      local.set $t7
       local.get $big
       i64.extend_i32_u
-      local.set $t8
-      local.get $t7
-      local.get $t8
       i64.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i64.const 4294967295
       i64.gt_u
       if
@@ -322,29 +292,26 @@
       end
       local.get $t7
       i32.wrap_i64
-      local.set $t2
-      local.get $t2
+      local.tee $t2
+      local.tee $t3
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t3
       i32.const 1
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.extend_i32_u
       local.set $t7
-      local.get $provider1
       i64.extend_i32_u
       local.set $t8
       local.get $t7
       local.get $t8
       i64.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i64.const 4294967295
       i64.gt_u
       if
@@ -353,29 +320,26 @@
       end
       local.get $t7
       i32.wrap_i64
-      local.set $t9
-      local.get $t9
       call $"impl StringBuilder.value_new"
       local.set $t9
-      local.set $t10
-      local.get $t10
+      local.tee $t10
+      local.tee $t11
       call $retain
-      local.get $t10
+      local.get $t11
       local.get $t9
       call $"impl StringBuilder.value_at"
-      local.set $t11
-      local.get $t11
+      local.tee $t11
       i32.const 0
       local.get $t4
       local.get $provider1.vtable
       call $"impl StringBuilder.room_unsigned"
       local.get $t11
-      local.get $n
+      local.get $t1
       i32.const 608 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
-      local.get $t1
+      local.get $n
       local.get $t5
       local.get $big
       call $"impl StringBuilder.room_unsigned"

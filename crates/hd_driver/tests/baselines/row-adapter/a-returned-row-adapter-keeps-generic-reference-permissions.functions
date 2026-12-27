@@ -8,7 +8,6 @@ app/main/discard#adapter
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
@@ -164,14 +163,12 @@ std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.cycle/length#0
 std/text/impl StringBuilder.text_width#0
 std/text/impl StringBuilder.value_new#0
 std/text/impl StringBuilder.room_text#0
-std/rt.checked/live#0
 app/main/read#0
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]

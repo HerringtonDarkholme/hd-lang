@@ -27,9 +27,9 @@
       i32.const 451 ;; &"s"
       i32.const 1
       local.set $t.1
-      local.set $t.0
+      local.tee $t.0
     ;; 34 |     println(inner((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-      local.get $t.0
+      local.tee $t1
       call $retain
       local.get $t.0
       call $retain
@@ -40,7 +40,7 @@
       local.get $t.1
       i32.store $heap offset=92
       local.get $t0
-      local.get $t.0
+      local.get $t1
       i32.store $heap offset=96
       local.get $t0
       local.get $t.1
@@ -158,8 +158,6 @@
       local.get $t0
       call $inner
       local.set $t.1
-      local.set $t.0
-      local.get $t.0
       local.get $t.1
       local.get $provider0
       local.get $provider0.vtable
@@ -171,7 +169,7 @@
     i32.add
     global.set $stack
   )
-  (func $inner (param $r0 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $a0.0 i32) (local $a0.1 i32) (local $a2.0 i32) (local $r5.0.0 i32) (local $r5.0.1 i32) (local $r5.1.0.0 i32) (local $r5.1.0.1 i32) (local $r5.1.1.0.0 i32) (local $r5.1.1.0.1 i32) (local $r5.1.1.1.0.0 i32) (local $r5.1.1.1.0.1 i32) (local $r5.1.1.1.1.0.0 i32) (local $r5.1.1.1.1.0.1 i32) (local $r5.1.1.1.1.1.0.0 i32) (local $r5.1.1.1.1.1.0.1 i32) (local $r5.1.1.1.1.1.1.0.0 i32)
+  (func $inner (param $r0 i32) (result i32 i32) (local $t0 i32) (local $a0.0 i32) (local $a2.0 i32) (local $r5.0.1 i32) (local $r5.1.0.0 i32) (local $r5.1.0.1 i32) (local $r5.1.1.0.0 i32) (local $r5.1.1.0.1 i32) (local $r5.1.1.1.0.0 i32) (local $r5.1.1.1.0.1 i32) (local $r5.1.1.1.1.0.0 i32) (local $r5.1.1.1.1.0.1 i32) (local $r5.1.1.1.1.1.0.0 i32) (local $r5.1.1.1.1.1.0.1 i32) (local $r5.1.1.1.1.1.1.0.0 i32) (local $r5.1.1.1.1.1.1.0.1 i32) (local $r5.0.0 i32)
     ;; 6 |     match r0:
     global.get $stack
     global.get $stack_limit
@@ -189,7 +187,6 @@
     global.set $stack
     block
       i32.const 1
-      local.set $t1
       block
         block
     ;; 7 |         (a0, r1) =>
@@ -197,14 +194,14 @@
           i32.load $heap
           local.get $r0
           i32.load $heap offset=4
-          local.set $a0.1
+          local.set $a0.0
           local.set $a0.0
           local.get $r0
           i32.const 8
           i32.add
-          local.set $a0.1
+          local.set $a0.0
           local.get $t0
-          local.get $a0.1
+          local.get $a0.0
           i32.const 96
           memory.copy $heap $heap
     ;; 6 |     match r0:
@@ -219,16 +216,16 @@
             i32.load $heap
             local.get $t0
             i32.load $heap offset=4
-            local.set $a0.1
+            local.set $a0.0
             local.set $a0.0
             local.get $t0
             i32.const 8
             i32.add
-            local.set $a0.1
+            local.set $a0.0
             local.get $t0
             i32.const 96
             i32.add
-            local.get $a0.1
+            local.get $a0.0
             i32.const 88
             memory.copy $heap $heap
     ;; 8 |             match r1:
@@ -239,24 +236,24 @@
           local.get $t0
           i32.const 96
           i32.add
-          local.set $a0.1
+          local.set $a0.0
           block
             block
     ;; 11 |                         (a2, r3) =>
-              local.get $a0.1
+              local.get $a0.0
               i32.load $heap
-              local.get $a0.1
+              local.get $a0.0
               i32.load $heap offset=4
-              local.set $a0.0
               local.set $a2.0
-              local.get $a0.1
+              local.set $a2.0
+              local.get $a0.0
               i32.const 8
               i32.add
-              local.set $a0.1
+              local.set $a0.0
               local.get $t0
               i32.const 184
               i32.add
-              local.get $a0.1
+              local.get $a0.0
               i32.const 80
               memory.copy $heap $heap
     ;; 10 |                     match r2:
@@ -267,24 +264,24 @@
             local.get $t0
             i32.const 184
             i32.add
-            local.set $a0.1
+            local.set $a0.0
             block
               block
     ;; 13 |                                 (a3, r4) =>
-                local.get $a0.1
+                local.get $a0.0
                 i32.load $heap
-                local.get $a0.1
+                local.get $a0.0
                 i32.load $heap offset=4
-                local.set $a0.0
                 local.set $a2.0
-                local.get $a0.1
+                local.set $a2.0
+                local.get $a0.0
                 i32.const 8
                 i32.add
-                local.set $a0.1
+                local.set $a0.0
                 local.get $t0
                 i32.const 264
                 i32.add
-                local.get $a0.1
+                local.get $a0.0
                 i32.const 72
                 memory.copy $heap $heap
     ;; 12 |                             match r3:
@@ -295,51 +292,51 @@
               local.get $t0
               i32.const 264
               i32.add
-              local.set $a0.1
+              local.set $a0.0
               block
                 block
     ;; 15 |                                         (a4, r5) =>
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=4
-                  local.set $a0.0
                   local.set $a2.0
-                  local.get $a0.1
+                  local.set $a2.0
+                  local.get $a0.0
                   i32.load $heap offset=8
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=12
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=16
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=20
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=24
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=28
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=32
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=36
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=40
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=44
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=48
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=52
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=56
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=60
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=64
-                  local.get $a0.1
+                  local.get $a0.0
                   i32.load $heap offset=68
-                  local.set $a0.1
                   local.set $a0.0
                   local.set $a2.0
+                  local.set $r5.1.1.1.1.1.1.0.1
                   local.set $r5.1.1.1.1.1.1.0.0
                   local.set $r5.1.1.1.1.1.0.1
                   local.set $r5.1.1.1.1.1.0.0
@@ -400,7 +397,7 @@
                                 unreachable
                               end
     ;; 30 |                                                                                                     z
-                              local.get $a0.0
+                              local.get $a2.0
                               call $retain
     ;; 28 |                                                                                             match r11:
                               br 0
@@ -438,14 +435,13 @@
     ;; 6 |     match r0:
         br 0
       end
-      local.get $t1
       if
         local.get $r0
         call $"release_value[(string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))]"
       end
     end
+    local.get $a2.0
     local.get $a0.0
-    local.get $a0.1
     local.get $t0
     i32.const 336
     i32.add

@@ -18,8 +18,8 @@
     ;; 13 |         .Ref(value) => value.x
         local.get $wrapped
         i32.load $heap
-        local.set $wrapped
     ;; 12 |     match wrapped:
+        local.set $wrapped
         br 0
       end
     end
@@ -45,8 +45,8 @@
     ;; 13 |         .Ref(value) => value.x
         local.get $wrapped
         i32.load $heap
-        local.set $wrapped
     ;; 12 |     match wrapped:
+        local.set $wrapped
         br 0
       end
     end

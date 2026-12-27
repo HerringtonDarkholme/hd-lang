@@ -81,7 +81,7 @@ impl Program:
         pool := box(self.pool)
         paths := box(self.paths)
         env := table_env(paths, &self.defs, self.tables)
-        known := box(Known {})
+        let mut known = box(Known {})
         let mut out: List[List[u8]] = []
         for (item, args, copied) in wanted:
             let .Some(own) = env.tables.bodies.get(&item).copied() else:
@@ -95,9 +95,9 @@ impl Program:
             let closed: u32 = 0
             for t in closed_types(&*pool, &*body):
                 closed = max(closed, depths().of(&*pool, t))
-            of := Scanned { item, args, body, closed, written: false, relies }
+            of := Scanned { item, args, body, closed, written: false, relies, typed: true }
             found := scans(pool, paths, env, env, false, known, &of)
-            out.push(write_scans(&found, &*pool, &*paths).unwrap())
+            out.push(write_scans(&found, &*pool, &*paths, &mut known.digests).unwrap())
         out
 
     ## What collection gives from `entry`.

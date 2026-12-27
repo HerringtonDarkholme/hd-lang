@@ -3,7 +3,6 @@
 std/console/println#0 [string]
 std/rt.alloc/class_of#0
 std/rt.alloc/init_classes#0
-std/rt.alloc/metadata#0
 std/rt.alloc/grown#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/alloc_class#0

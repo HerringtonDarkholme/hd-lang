@@ -74,7 +74,7 @@ fn settled(cx: &mut Cx, bound: &Bindings, session: &(Held?), tools: bool) -> Mad
         if session.is_some():
             out.bindings.push((s.key, at))
     for init in &bound.inits:
-        for (key, ty, bits) in &init.values:
+        for (key, ty, bits, _) in &init.values:
             before := match session:
                 .Some(held) => held.places.contains(&key)
                 .None => false

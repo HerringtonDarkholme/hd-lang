@@ -22,7 +22,7 @@
     end
     local.get $value.0
   )
-  (func $blocking (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t2 i32)
+  (func $blocking (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t3 i32)
     ;; 15 |     match block_on(value.child()):
     global.get $stack
     global.get $stack_limit
@@ -39,33 +39,31 @@
     local.tee $t0
     global.set $stack
     block
+      local.get $value.0
       call $rt:forbid_check
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $value.0
-      local.get $t1
+      local.tee $value.0
       local.get $value.1
       i32.load $heap offset=8
       call_indirect $table0 (param i32 i32) (result i32 i32)
-      local.set $value.0
       local.set $value.1
+      local.tee $t1
+      local.tee $t2
       i32.const 0
-      local.set $t2
-      local.get $value.1
-      i32.eqz
       local.set $t3
+      i32.eqz
+      local.set $t4
       block
         loop
-          local.get $t3
+          local.get $t4
           br_if 1
           i32.const 0
           if
-            local.get $value.1
+            local.get $t2
             i32.load $heap offset=12
-            local.set $t4
-            local.get $t4
+            local.tee $t5
             i32.const 24
             i32.and
             i32.const 8
@@ -81,73 +79,73 @@
             call $rt:wake_mark
           end
           i32.const 1
-          local.set $t2
-          local.get $value.1
-          local.get $value.1
+          local.set $t3
+          local.get $t2
+          local.get $t2
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
-          local.set $value.0
-          local.set $t3
+          local.set $value.1
+          local.set $t4
           br 0
         end
       end
-      local.get $t2
+      local.get $t3
       global.get $rewake
       i32.or
       global.set $rewake
       i32.const 0
       if
-        local.get $t3
+        local.get $t4
         if
           i32.const 0
-          local.set $t2
+          local.set $t3
         else
-          local.get $t4
+          local.get $t5
           i32.const 32
           i32.and
           if
             i32.const 2
             i32.const 0
-            local.set $value.0
-            local.set $t2
+            local.set $value.1
+            local.set $t3
           else
             i32.const 1
             i32.const 0
-            local.set $value.0
-            local.set $t2
+            local.set $value.1
+            local.set $t3
           end
         end
       else
         i32.const 0
-        local.set $t2
+        local.set $t3
       end
-      local.get $value.1
-      local.get $t1
+      local.get $t2
+      local.get $value.0
       i32.eq
       if
-        local.get $value.1
+        local.get $t2
         i32.load $heap offset=20
-        local.tee $t4
+        local.tee $value.0
         i32.const 0
         i32.ge_s
         if
-          local.get $value.1
+          local.get $t2
           i32.const -1
           i32.store $heap offset=20
-          local.get $value.1
-          local.get $t4
+          local.get $t2
+          local.get $value.0
           call_indirect $table0 (param i32)
         end
       end
-      local.get $value.1
+      local.get $t1
       call $rt:release_known
       i32.const 0
-      local.set $value.1
+      local.set $t1
       block
         block
           block
     ;; 16 |         .Completed(n) => n
-            local.get $t2
+            local.get $t3
             i32.eqz
             if
               br 1
@@ -160,11 +158,11 @@
           br 1
         end
         i32.const 0
-        local.set $value.0
+        local.set $value.1
         br 0
       end
     end
-    local.get $value.0
+    local.get $value.1
     local.get $t0
     i32.const 40
     i32.add

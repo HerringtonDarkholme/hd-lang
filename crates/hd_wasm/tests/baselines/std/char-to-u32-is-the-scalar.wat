@@ -6,8 +6,6 @@
     ;; 6 |     c.to_u32()
     local.get $c
     call $"impl char.to_u32"
-    local.set $c
-    local.get $c
   )
 )
 == @build: release

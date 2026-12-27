@@ -42,8 +42,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        local.set $t4
-        local.get $t4
+        local.tee $t4
         local.get $t3
         i32.store $heap
         local.get $t4
@@ -61,32 +60,24 @@
         local.get $x.1.1.1.0
         call $retain
         local.get $t4
-        local.set $t1
-        local.get $t1
         local.get $x.0.0
         local.get $x.0.1
         call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
         i32.const 0
         local.set $t1
         local.get $t4
-        local.set $t1
-        local.get $t1
         local.get $x.1.0.0
         local.get $x.1.0.1
         call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
         i32.const 0
         local.set $t1
         local.get $t4
-        local.set $t1
-        local.get $t1
         local.get $x.1.1.0.0
         local.get $x.1.1.0.1
         call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
         i32.const 0
         local.set $t1
         local.get $t4
-        local.set $t1
-        local.get $t1
         local.get $x.1.1.1.0
         local.get $x.1.1.1.1
         call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
@@ -94,14 +85,14 @@
         local.set $t1
         local.get $t4
         i32.load $heap
-        local.set $t1
         local.get $t4
         i32.load $heap offset=4
-        local.set $t2
         local.get $t4
         i32.load $heap offset=8
-        local.set $t3
+        local.set $t1
+        local.set $t2
     ;; 6 |     match x:
+        local.set $t3
         br 0
       end
       local.get $x.0.0
@@ -114,9 +105,9 @@
       local.get $x.1.1.1.1
       call $"release_value[(string, (string, (string, string)))]"
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl string.repeat" (func $"impl string.repeat" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 10 |     println("ab".repeat(3))
     block
       i32.const 544 ;; &"ab"
@@ -10,8 +10,6 @@
       i32.const 3
       call $"impl string.repeat"
       local.set $t0
-      local.set $t1
-      local.get $t1
       local.get $t0
       local.get $provider0
       local.get $provider0.vtable

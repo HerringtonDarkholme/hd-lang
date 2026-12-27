@@ -68,10 +68,9 @@
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $provider0
+                local.tee $provider0
                 i32.const 1
                 local.set $t1
-                local.get $provider0
                 local.get $provider0
                 i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32)
@@ -89,7 +88,7 @@
                 i32.load $heap offset=4
                 call_indirect $table0 (param i32 i32 i32) (result i32 i32)
                 local.set $provider0.vtable
-                local.set $provider0
+                local.tee $provider0
                 i32.const 0
                 local.set $text.0
                 local.get $t0
@@ -102,7 +101,6 @@
                 i32.store $heap offset=28
                 i32.const 0
                 local.set $t1
-                local.get $provider0
                 i32.eqz
                 local.set $text.1
               end
@@ -120,8 +118,7 @@
                   i32.const 1
                   call $rt:frame_ensure
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $t0
@@ -157,11 +154,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $text.1
+            local.tee $text.1
             local.get $frame
             i32.load $heap offset=16
             local.set $provider0
-            local.get $text.1
             if
               i32.const 1
               local.set $text.1

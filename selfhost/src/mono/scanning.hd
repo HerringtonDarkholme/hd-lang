@@ -9,7 +9,7 @@ use pkg.mono.asked.{Asked, Start, over, std_start}
 use pkg.mono.env.NoFolds
 use pkg.mono.scans.{Known, Scanned, scans, write_scans}
 use pkg.mono.type_depth.{Depths, closed_types, depths}
-use pkg.opt.pipeline.Pipeline
+use pkg.opt.pipeline.{F_EMIT_OPTIMIZED, Pipeline}
 use pkg.program.build.Build
 use pkg.tir.body.Body
 use pkg.types.pool.EMPTY_LIST
@@ -20,15 +20,19 @@ use pkg.types.pool.EMPTY_LIST
 pub struct Scanning:
     build: Build
     pipeline: *Pipeline
+    # Whether the link asks which types bodies name (`pkg.mono.whole`): an
+    # optimized release may.
+    typed: bool
     start: *mut (*Start?)
     known: *mut Known
     depths: *mut Depths
     deepest: *mut Map[u32, u32]
 
-pub fn scanning(build: &Build, pipeline: *Pipeline) -> Scanning:
+pub fn scanning(build: &Build, pipeline: *Pipeline, release: bool) -> Scanning:
     Scanning {
         build: build.clone(),
         pipeline,
+        typed: release && pipeline.has(F_EMIT_OPTIMIZED),
         start: box(.None),
         known: box(Known {}),
         depths: box(depths()),
@@ -42,6 +46,7 @@ impl Scanning:
     pub fn of(&self, code: Scanned, copy: (u64, *Body)?) -> List[u8]:
         let mut code = code
         code.closed = self.closed(code.item, code.args)
+        code.typed = self.typed
         let mut out = self.asked(&code)
         match copy:
             .Some((relies, body)) if !out.is_empty() =>
@@ -58,7 +63,8 @@ impl Scanning:
         found := scans(build.pool, build.paths, env, env, build.wasm64, self.known, code)
         if found.is_empty():
             return []
-        write_scans(&found, &*build.pool, &*build.paths).unwrap_or([])
+        let mut known = self.known
+        write_scans(&found, &*build.pool, &*build.paths, &mut known.digests).unwrap_or([])
 
     fn std(&self) -> *Start:
         match *self.start:

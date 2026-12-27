@@ -42,8 +42,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -53,39 +52,33 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.8p+0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.4p+1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.cp+1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -119,8 +112,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -130,74 +122,58 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 5
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 6
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $value
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
-      local.set $t1
-      local.get $t4
-      i32.load $heap
       local.set $value
       local.get $t4
+      i32.load $heap
+      local.get $t4
       i32.load $heap offset=4
-      local.set $t1
       local.get $t4
       i32.load $heap offset=8
+      local.set $value
+      local.set $t1
       local.set $t2
     end
-    local.get $value
-    local.get $t1
     local.get $t2
+    local.get $t1
+    local.get $value
     local.get $t0
     i32.const 24
     i32.add
@@ -231,8 +207,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -254,15 +229,11 @@
       i32.const 0
       local.set $values.len
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       local.get $t3
       local.get $t2
       local.get $t1
@@ -270,67 +241,53 @@
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 5
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 6
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
       i32.const 7
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4
       i32.load $heap
-      local.set $values.buffer.ptr
       local.get $t4
       i32.load $heap offset=4
-      local.set $values.buffer.capacity
       local.get $t4
       i32.load $heap offset=8
+      local.set $values.buffer.ptr
+      local.set $values.buffer.capacity
       local.set $values.len
     end
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
     local.get $values.len
+    local.get $values.buffer.capacity
+    local.get $values.buffer.ptr
     local.get $t0
     i32.const 24
     i32.add
@@ -364,8 +321,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -375,64 +331,48 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 391 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 392 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 393 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 394 ;; &"d"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 395 ;; &"e"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 396 ;; &"f"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 397 ;; &"g"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 398 ;; &"h"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
@@ -440,17 +380,17 @@
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -484,8 +424,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -495,46 +434,38 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -568,8 +499,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -580,451 +510,323 @@
       i32.store $heap offset=8
     ;; 30 |         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 5
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 6
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 7
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 8
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 9
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 10
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 11
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 12
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 13
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 14
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 15
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 16
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 17
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 18
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 19
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 20
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 21
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 22
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 23
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 24
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 31 |         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 25
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 26
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 27
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 28
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 29
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 30
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 31
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 32
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 33
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 34
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 35
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 36
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 37
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 38
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 39
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 40
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 41
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 42
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 43
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 44
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 45
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 46
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 47
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 32 |         48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 48
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 49
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 50
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 51
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 52
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 53
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 54
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 55
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 56
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 57
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 58
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 59
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 60
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 61
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 62
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 63
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
@@ -1032,17 +834,17 @@
     ;; 29 |     [
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -1076,8 +878,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -1087,46 +888,38 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -1160,8 +953,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -1172,901 +964,645 @@
       i32.store $heap offset=8
     ;; 38 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 39 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 40 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 41 |         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
     ;; 42 |         1, 1, 1, 1,
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
       i32.const 0
@@ -2074,17 +1610,17 @@
     ;; 37 |     [
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -2118,8 +1654,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -2145,32 +1680,24 @@
       local.set $t11
       local.set $t12
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $t6
       local.get $t5
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[(i64, i64)]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $t8
       local.get $t7
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[(i64, i64)]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $t10
       local.get $t9
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[(i64, i64)]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $t12
       local.get $t11
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[(i64, i64)]"
@@ -2178,17 +1705,17 @@
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add

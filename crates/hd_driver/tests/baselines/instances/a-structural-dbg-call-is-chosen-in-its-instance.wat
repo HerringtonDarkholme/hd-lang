@@ -2,18 +2,14 @@
 (module
   (import "fixture" "dbg[(Outer)]" (func $"dbg[(Outer)]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 18 |     dbg(Outer { plain: Plain { x: +7 }, tag: "t" })
     block
       i32.const 7
-      local.set $t0
-      local.get $t0
       i32.const 1708 ;; &"t"
       i32.const 1
       local.set $t0
       local.set $t1
-      local.set $t2
-      local.get $t2
       local.get $t1
       local.get $t0
       i32.const 1709 ;; &"1\u{1f}18\u{1f}5\u{1f}main.hd\u{1f}18\u{1f}9\u{1f}18\u{1f}51\u{1f}\u{1f}Outer { plain: Plain { x: +7 }, tag: \"t\" }\u{1f}"

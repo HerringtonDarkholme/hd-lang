@@ -218,6 +218,13 @@ pub fn link_loans(
     # Per row, what its body says.
     let mut wide: List[*Wide] = []
     let mut written: Set[u32] = Set::new()
+    # The bindings that start with a constant: their init's store of it is no
+    # row, so a store that an init holds is another one, as of a function that
+    # it calls and copied.
+    let mut constant: Set[u32] = Set::new()
+    for (_, all) in &collected.constants:
+        for c in all:
+            constant.insert(c.binding)
     for k in 0..table.len():
         let .Body(sub) = table.sub[k] else:
             continue
@@ -233,7 +240,8 @@ pub fn link_loans(
         # the binding exists (`ref.excl.alias.global`).
         starts := inits.contains(&table.key[k])
         for g in &shared.globals:
-            if g.how & WRITTEN != 0 || g.how & STORED != 0 && !starts:
+            again := !starts || constant.contains(&g.def)
+            if g.how & WRITTEN != 0 || g.how & STORED != 0 && again:
                 _ := written.insert(g.def)
     let mut addressed: List[List[(u32, u32)]] = List::filled(table.len(), [])
     let mut objects: Set[u32] = Set::new()
@@ -355,6 +363,7 @@ impl ProgramCx for Program:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.mono.bindings.Constant
     use pkg.mono.program.{TargetKind, VTable}
     use pkg.own.draft.{Draft, draft}
     use pkg.own.pointer.cases.{begin, close}
@@ -519,8 +528,9 @@ tests:
 
     it("a binding is an object where some body but its init writes it"):
         # What the second body does to the binding that the first refers to:
-        # a store of the whole, as an init and not, and one in place.
-        for (how, object) in [(0, false), (1, false), (2, true), (3, true)]:
+        # a store of the whole, as an init and not, one in place, and an init's
+        # that is not the constant that the binding starts with.
+        for (how, object) in [(0, false), (1, false), (2, true), (3, true), (4, true)]:
             let mut c = case()
             global := PlaceRoot.Global(40, c.types.cell)
             let mut d = draft()
@@ -534,9 +544,12 @@ tests:
                 at := d.b.place(&Place { root: global, proj })
                 _ := d.b.emit(STORE, at, one, NOTHING, 1)
             c.add(d.body(), {})
-            if how == 1:
+            if how == 1 || how == 4:
                 c.collected.inits = [key(1)]
             cell := c.types.cell
+            if how == 4:
+                start := Constant { several: true, binding: 40, ty: cell, words: [] }
+                c.collected.constants = { 1: [start] }
             found := c.linked()
             assert_equal(found.written.contains(&40), object)
             assert_equal(found.addressed, [[(40, cell)], []])

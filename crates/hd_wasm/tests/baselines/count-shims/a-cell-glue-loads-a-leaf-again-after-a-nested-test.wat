@@ -8,32 +8,29 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $show'1 (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $t1 i32)
+  (func $show'1 (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 25 |     let value = make!(name)
     block
       local.get $name.0
       local.get $name.1
-      local.set $value
       local.set $t0
       i32.const 0
       local.tee $name.0
       local.set $name.1
       local.get $t0
-      local.get $value
       call $make'1
       local.set $name.0
       local.set $name.1
       local.set $t1
-      local.set $t2
       i32.const 0
       local.tee $t0
-      local.set $value
+      local.set $t0
+      local.set $t0
       i32.const 16
       i32.const 1
       call $rt:new/class-2
-      local.set $value
-      local.get $value
-      local.get $t2
+      local.tee $value
+      local.get $t0
       i32.store $heap
       local.get $value
       local.get $t1
@@ -45,25 +42,23 @@
       local.get $name.0
       i32.store $heap offset=12
       i32.const 0
-      local.tee $t2
+      local.tee $t0
       local.tee $t1
       local.tee $name.1
       local.set $name.0
     ;; 26 |     describe(&value)
       local.get $value
-      local.set $name.0
-      local.get $name.0
       call $describe
-      local.set $name.1
+      local.set $name.0
     ;; 25 |     let value = make!(name)
       i32.const 0
-      local.set $name.0
+      local.set $name.1
       local.get $value
       call $rt:release_known
       i32.const 0
       local.set $value
     end
-    local.get $name.1
+    local.get $name.0
   )
   (func $show.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     let value = make!(name)
@@ -107,12 +102,8 @@
     i32.store $heap offset=12
     local.get $t0
     i32.load $heap offset=24
-    local.set $t1
-    local.get $t1
     local.get $t0
     i32.load $heap offset=28
-    local.set $t1
-    local.get $t1
     call $show'1
     local.set $t1
     local.get $t0
@@ -141,7 +132,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $show.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $show.drop (param $t0 i32) (local $t1 i32)
     ;; 25 |     let value = make!(name)
     local.get $t0
     i32.load $heap offset=12
@@ -151,16 +142,14 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.set $t1
       local.get $t0
       i32.load $heap offset=28
-      local.set $t2
-      local.get $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=12
@@ -180,8 +169,7 @@
   (func $show'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 25 |     let value = make!(name)
     call $rt:frame'1
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0
@@ -280,12 +268,8 @@
     i32.store $heap offset=12
     local.get $t0
     i32.load $heap offset=24
-    local.set $t1
-    local.get $t1
     local.get $t0
     i32.load $heap offset=28
-    local.set $t1
-    local.get $t1
     call $make'1
     local.set $t1
     local.set $t3
@@ -320,7 +304,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $make.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $make.drop (param $t0 i32) (local $t1 i32)
     ;; 19 |     .Text(name)
     local.get $t0
     i32.load $heap offset=12
@@ -330,16 +314,14 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.set $t1
       local.get $t0
       i32.load $heap offset=28
-      local.set $t2
-      local.get $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=12
@@ -352,8 +334,7 @@
   (func $make'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 19 |     .Text(name)
     call $rt:frame'2
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

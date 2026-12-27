@@ -82,8 +82,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.const 0
       i32.const 56
       memory.fill $heap
@@ -118,8 +117,7 @@
             local.get $t1
             i32.load $heap offset=12
             local.set $provider0
-            local.set $provider0.vtable
-            local.get $provider0.vtable
+            local.tee $provider0.vtable
             local.get $provider0
             local.set $provider1
             local.set $provider1.vtable
@@ -160,8 +158,7 @@
             i32.const 0
             call $rt:frame_ensure
             local.set $t5
-            local.set $frame
-            local.get $frame
+            local.tee $frame
             i32.const 72
             i32.add
             local.set $t1
@@ -171,9 +168,8 @@
             local.get $frame
             i32.const 32
             i32.add
-            local.set $t6
+            local.tee $t6
     ;; 20 |     let data: List[u8] = [1, 2]
-            local.get $t6
             local.get $t4
             i32.store $heap
             local.get $t6
@@ -189,15 +185,13 @@
             i32.const 0
             local.set $provider1
             local.get $t6
-            local.set $provider1
-            local.get $provider1
+            local.tee $provider1
             i32.const 1
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
             i32.const 0
             local.set $provider1
             local.get $t6
-            local.set $provider1
-            local.get $provider1
+            local.tee $provider1
             i32.const 2
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
             i32.const 0
@@ -215,9 +209,8 @@
             i32.const 32
             i32.const 1
             call $rt:new/class-3
-            local.set $t6
+            local.tee $t6
     ;; 20 |     let data: List[u8] = [1, 2]
-            local.get $t6
             local.get $provider1
             i32.store $heap
             local.get $t6
@@ -260,8 +253,7 @@
             i32.const 0
             call $rt:frame_ensure
             local.set $t5
-            local.set $frame
-            local.get $frame
+            local.tee $frame
             i32.const 72
             i32.add
             local.set $t1
@@ -271,9 +263,8 @@
             local.get $frame
             i32.const 56
             i32.add
-            local.set $t7
+            local.tee $t7
     ;; 21 |     let mut into: List[i32] = [3]
-            local.get $t7
             local.get $t4
             i32.store $heap
             local.get $t7
@@ -289,8 +280,7 @@
             i32.const 0
             local.set $provider1
             local.get $t7
-            local.set $provider1
-            local.get $provider1
+            local.tee $provider1
             i32.const 3
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
             i32.const 0
@@ -448,10 +438,9 @@
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $provider1.vtable
+                local.tee $provider1.vtable
                 i32.const 1
                 local.set $t3
-                local.get $provider1.vtable
                 local.get $provider1.vtable
                 i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
@@ -472,10 +461,9 @@
                 local.set $t6
                 local.set $t7
                 local.set $t8
-                local.set $provider1.vtable
+                local.tee $provider1.vtable
                 i32.const 0
                 local.set $t3
-                local.get $provider1.vtable
                 i32.eqz
                 local.set $provider1
               end
@@ -493,8 +481,7 @@
                   i32.const 1
                   call $rt:frame_ensure
                   local.set $t5
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 72
                   i32.add
                   local.set $t1
@@ -530,11 +517,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $provider0
+            local.tee $provider0
             local.get $frame
             i32.load $heap offset=16
             local.set $provider1.vtable
-            local.get $provider0
             if
               i32.const 1
               local.set $provider0
@@ -600,8 +586,7 @@
           i32.const 32
           i32.const 1
           call $rt:new/class-3
-          local.set $provider1
-          local.get $provider1
+          local.tee $provider1
           local.get $t1
           i32.load $heap offset=40
           i32.store $heap
@@ -697,30 +682,24 @@
     ;; 25 |         .Ok(bytes) => println("${n} ${ok} ${bytes.len()} ${at} ${into[0]}")
               local.get $t1
               i32.load $heap offset=24
-              local.set $provider1.vtable
-              local.get $provider1.vtable
+              local.tee $provider1.vtable
               i32.load $heap
-              local.set $provider0.vtable
+              local.tee $provider0.vtable
               i32.const 0
               local.set $provider1.vtable
-              local.get $provider0.vtable
               i64.extend_i32_s
-              local.set $t10
-              local.get $t10
+              local.tee $t10
               call $"impl StringBuilder.signed_width"
               local.set $provider1.vtable
               local.get $t1
               i32.load $heap offset=28
-              local.set $provider0.vtable
-              local.get $provider0.vtable
+              local.tee $provider0.vtable
               call $"impl Display for bool.to_string"
               local.set $t3
-              local.set $t4
-              local.get $t4
+              local.tee $t4
               local.get $t3
               local.set $t6
-              local.set $t7
-              local.get $t7
+              local.tee $t7
               call $retain
               i32.const 0
               local.set $provider0.vtable
@@ -733,56 +712,46 @@
               i32.const 0
               local.set $t6
               local.get $provider1
-              local.set $t6
-              local.get $t6
+              local.tee $t6
               call $"impl[T] List[T].len[u8]"
-              local.set $t7
+              local.tee $t7
               i32.const 0
               local.set $t6
-              local.get $t7
               i64.extend_i32_u
-              local.set $t11
-              local.get $t11
+              local.tee $t11
               call $"impl StringBuilder.unsigned_width"
               local.set $t6
               local.get $t1
               i32.load $heap offset=16
-              local.set $t7
-              local.get $t7
+              local.tee $t7
               i64.load $heap
-              local.set $t12
+              local.tee $t12
               i32.const 0
               local.set $t7
-              local.get $t12
               call $"impl StringBuilder.unsigned_width"
               local.set $t7
               local.get $t1
               i32.load $heap offset=20
-              local.set $t8
-              local.get $t8
+              local.tee $t8
               i32.const 0
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-              local.set $t13
+              local.tee $t13
               i32.const 0
               local.set $t8
-              local.get $t13
               i32.load $heap
-              local.set $t8
+              local.tee $t8
               i32.const 0
               local.set $t13
               i32.const 0
               local.set $t13
-              local.get $t8
               i64.extend_i32_s
-              local.set $t14
-              local.get $t14
+              local.tee $t14
               call $"impl StringBuilder.signed_width"
-              local.set $t8
+              local.tee $t8
               i32.const 0
               local.get $provider1.vtable
               i32.add
-              local.set $t13
-              local.get $t13
+              local.tee $t13
               i32.const -2
               i32.gt_u
               if
@@ -792,18 +761,14 @@
               local.get $t13
               i32.const 1
               i32.add
-              local.set $t15
-              local.get $t15
+              local.tee $t15
               i64.extend_i32_u
-              local.set $t16
+              local.tee $t16
               local.get $provider0.vtable
               i64.extend_i32_u
-              local.set $t17
-              local.get $t16
-              local.get $t17
+              local.tee $t17
               i64.add
-              local.set $t16
-              local.get $t16
+              local.tee $t16
               i64.const 4294967295
               i64.gt_u
               if
@@ -812,8 +777,7 @@
               end
               local.get $t16
               i32.wrap_i64
-              local.set $provider0.vtable
-              local.get $provider0.vtable
+              local.tee $provider0.vtable
               i32.const -2
               i32.gt_u
               if
@@ -823,18 +787,14 @@
               local.get $provider0.vtable
               i32.const 1
               i32.add
-              local.set $t18
-              local.get $t18
+              local.tee $t18
               i64.extend_i32_u
-              local.set $t16
+              local.tee $t16
               local.get $t6
               i64.extend_i32_u
-              local.set $t17
-              local.get $t16
-              local.get $t17
+              local.tee $t17
               i64.add
-              local.set $t16
-              local.get $t16
+              local.tee $t16
               i64.const 4294967295
               i64.gt_u
               if
@@ -843,8 +803,7 @@
               end
               local.get $t16
               i32.wrap_i64
-              local.set $t19
-              local.get $t19
+              local.tee $t19
               i32.const -2
               i32.gt_u
               if
@@ -854,18 +813,14 @@
               local.get $t19
               i32.const 1
               i32.add
-              local.set $t20
-              local.get $t20
+              local.tee $t20
               i64.extend_i32_u
-              local.set $t16
+              local.tee $t16
               local.get $t7
               i64.extend_i32_u
-              local.set $t17
-              local.get $t16
-              local.get $t17
+              local.tee $t17
               i64.add
-              local.set $t16
-              local.get $t16
+              local.tee $t16
               i64.const 4294967295
               i64.gt_u
               if
@@ -874,8 +829,7 @@
               end
               local.get $t16
               i32.wrap_i64
-              local.set $t21
-              local.get $t21
+              local.tee $t21
               i32.const -2
               i32.gt_u
               if
@@ -885,18 +839,15 @@
               local.get $t21
               i32.const 1
               i32.add
-              local.set $t22
-              local.get $t22
+              local.tee $t22
               i64.extend_i32_u
               local.set $t16
-              local.get $t8
               i64.extend_i32_u
               local.set $t17
               local.get $t16
               local.get $t17
               i64.add
-              local.set $t16
-              local.get $t16
+              local.tee $t16
               i64.const 4294967295
               i64.gt_u
               if
@@ -905,16 +856,13 @@
               end
               local.get $t16
               i32.wrap_i64
-              local.set $t23
-              local.get $t23
+              local.tee $t23
               call $"impl StringBuilder.value_new"
               local.set $t23
-              local.set $t24
-              local.get $t24
+              local.tee $t24
               local.get $t23
               local.set $t25
-              local.set $t26
-              local.get $t26
+              local.tee $t26
               call $retain
               local.get $t26
               local.get $t25
@@ -1005,21 +953,17 @@
             end
     ;; 26 |         .Err(code) => println("error ${code}")
             local.get $provider0
-            local.set $provider1.vtable
-            local.get $provider1.vtable
+            local.tee $provider1.vtable
             i32.load $heap
-            local.set $provider0.vtable
+            local.tee $provider0.vtable
             i32.const 0
             local.set $provider1.vtable
-            local.get $provider0.vtable
             i64.extend_i32_s
-            local.set $t10
-            local.get $t10
+            local.tee $t10
             call $"impl StringBuilder.signed_width"
-            local.set $provider1.vtable
+            local.tee $provider1.vtable
             i32.const 0
-            local.set $provider0.vtable
-            local.get $provider0.vtable
+            local.tee $provider0.vtable
             i32.const -7
             i32.gt_u
             if
@@ -1029,18 +973,15 @@
             local.get $provider0.vtable
             i32.const 6
             i32.add
-            local.set $provider0.vtable
-            local.get $provider0.vtable
+            local.tee $provider0.vtable
             i64.extend_i32_u
             local.set $t11
-            local.get $provider1.vtable
             i64.extend_i32_u
             local.set $t12
             local.get $t11
             local.get $t12
             i64.add
-            local.set $t11
-            local.get $t11
+            local.tee $t11
             i64.const 4294967295
             i64.gt_u
             if
@@ -1049,16 +990,13 @@
             end
             local.get $t11
             i32.wrap_i64
-            local.set $t3
-            local.get $t3
+            local.tee $t3
             call $"impl StringBuilder.value_new"
             local.set $t3
-            local.set $t4
-            local.get $t4
+            local.tee $t4
             local.get $t3
             local.set $t6
-            local.set $t7
-            local.get $t7
+            local.tee $t7
             call $retain
             local.get $t7
             local.get $t6
@@ -1223,8 +1161,7 @@
     i32.const 1
     call $rt:frame_ensure
     local.set $t5
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 72
     i32.add
     local.set $t1
@@ -1267,7 +1204,7 @@
     i32.add
     global.set $stack
   )
-  (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
+  (func $main.poll (param $t0 i32) (result i32)
     ;; 18 |     disk := $.use(Disk)
     local.get $t0
     call $rt:poll_check
@@ -1287,14 +1224,12 @@
     i32.const 0
     i32.const 0
     call $main'1
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    local.get $t1
     i32.eqz
     if
       local.get $t0
@@ -1309,7 +1244,7 @@
     i32.const 0
     return
   )
-  (func $main.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 18 |     disk := $.use(Disk)
     call $rt:cancel_enter
     local.set $t0
@@ -1334,8 +1269,6 @@
       i32.const 0
       i32.const 0
       call $main'1
-      local.set $t2
-      local.get $t2
       i32.eqz
       if
         local.get $t1
@@ -1376,8 +1309,7 @@
   (func $main'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 18 |     disk := $.use(Disk)
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=72
     local.get $t0

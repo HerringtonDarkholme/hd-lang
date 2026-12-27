@@ -27,8 +27,6 @@
     local.get $x
     i64.const 9
     i64.add
-    local.set $x
-    local.get $x
     local.get $t0
     call $make
   )
@@ -173,6 +171,7 @@
     ;; 87 |     let w = if c: make(x) else: make(x + 1)
     local.get $c
     if
+      local.get $x
       global.get $stack
       global.get $stack_limit
       i32.sub
@@ -187,7 +186,6 @@
       i32.sub
       local.tee $c
       global.set $stack
-      local.get $x
       local.get $c
       call $make
       local.get $c
@@ -256,7 +254,6 @@
       local.get $x
       i64.const 1
       i64.add
-      local.set $x
       global.get $stack
       global.get $stack_limit
       i32.sub
@@ -271,7 +268,6 @@
       i32.sub
       local.tee $c
       global.set $stack
-      local.get $x
       local.get $c
       call $make
       local.get $c
@@ -330,12 +326,10 @@
       local.set $w.b
       local.set $w.a
     end
-    ;; 88 |     if w.a > 0: w else: make(0)
     local.get $w.a
+    ;; 88 |     if w.a > 0: w else: make(0)
     i64.const 0
     i64.gt_s
-    local.set $c
-    local.get $c
     if
       local.get $t0
       local.get $w.a
@@ -412,8 +406,6 @@
       local.get $x
       i64.const 7
       i64.add
-      local.set $x
-      local.get $x
       local.get $t0
       call $make
     end

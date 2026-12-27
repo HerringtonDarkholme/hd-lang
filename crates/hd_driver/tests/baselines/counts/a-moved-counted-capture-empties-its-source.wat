@@ -6,32 +6,31 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $consume (param $n i32) (result i32) (local $value.0 i32) (local $callback.0 i32) (local $callback.1.0 i32) (local $callback.1.1 i32) (local $t1 i32) (local $t0 i32)
+  (func $consume (param $n i32) (result i32) (local $value.0 i32) (local $t0 i32) (local $callback.0 i32) (local $callback.1.1 i32) (local $t1 i32)
     ;; 19 |     value := make(n)
     block
       local.get $n
       i32.const 0
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $n
-      local.set $value.0
+      local.tee $value.0
     ;; 20 |     callback := fn() -> usize: value.len()
-      local.get $value.0
       call $retain
       i32.const 1
       local.get $value.0
       local.get $n
       local.set $callback.1.1
-      local.set $callback.1.0
       local.set $callback.0
+      local.set $t0
       local.get $value.0
       call $rt:release_ref
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $n
+      local.get $t0
     ;; 21 |     invoke(callback)
       local.get $callback.0
-      local.get $callback.1.0
       local.get $callback.1.1
       local.set $n
       local.set $t0
@@ -39,7 +38,7 @@
       i32.const 0
       local.set $callback.0
       i32.const 0
-      local.set $callback.1.0
+      local.set $callback.0
       i32.const 0
       local.set $callback.1.1
       local.get $t1
@@ -47,10 +46,10 @@
       local.get $n
       i32.const 2
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $n
     ;; 19 |     value := make(n)
       local.get $value.0
       call $rt:release_ref
+      local.set $n
     end
     local.get $n
   )
@@ -58,18 +57,15 @@
     ;; 20 |     callback := fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $value.1
-    local.get $ctx
     call $retain
     block
       local.get $env
       i32.const 4
       i32.add
-      local.set $value.1
-      local.get $value.1
       call $"impl string.len"
       local.set $env
       i32.const 0
@@ -91,32 +87,31 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $consume (param $n i32) (result i32) (local $value.0 i32) (local $callback.0 i32) (local $callback.1.0 i32) (local $callback.1.1 i32) (local $t1 i32) (local $t0 i32)
+  (func $consume (param $n i32) (result i32) (local $value.0 i32) (local $t0 i32) (local $callback.0 i32) (local $callback.1.1 i32) (local $t1 i32)
     ;; 19 |     value := make(n)
     block
       local.get $n
       i32.const 0
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $n
-      local.set $value.0
+      local.tee $value.0
     ;; 20 |     callback := fn() -> usize: value.len()
-      local.get $value.0
       call $retain
       i32.const 1
       local.get $value.0
       local.get $n
       local.set $callback.1.1
-      local.set $callback.1.0
       local.set $callback.0
+      local.set $t0
       local.get $value.0
       call $rt:release_ref
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $n
+      local.get $t0
     ;; 21 |     invoke(callback)
       local.get $callback.0
-      local.get $callback.1.0
       local.get $callback.1.1
       local.set $n
       local.set $t0
@@ -124,7 +119,7 @@
       i32.const 0
       local.set $callback.0
       i32.const 0
-      local.set $callback.1.0
+      local.set $callback.0
       i32.const 0
       local.set $callback.1.1
       local.get $t1
@@ -132,10 +127,10 @@
       local.get $n
       i32.const 2
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $n
     ;; 19 |     value := make(n)
       local.get $value.0
       call $rt:release_ref
+      local.set $n
     end
     local.get $n
   )
@@ -143,18 +138,15 @@
     ;; 20 |     callback := fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $value.1
-    local.get $ctx
     call $retain
     block
       local.get $env
       i32.const 4
       i32.add
-      local.set $value.1
-      local.get $value.1
       call $"impl string.len"
       local.set $env
       i32.const 0

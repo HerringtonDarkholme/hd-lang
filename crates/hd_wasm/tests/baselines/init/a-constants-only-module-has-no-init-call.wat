@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $main (local $total i32) (local $i i32) (local $t0 i64)
     ;; 14 |     let mut total = 0
     i32.const 0
     local.set $total
@@ -12,56 +12,42 @@
     ;; 16 |     while i < LIMIT:
     block
       loop
-        i32.const 40
-        local.set $t0
         local.get $i
-        local.get $t0
+        i32.const 40
         i32.lt_u
-        local.set $t0
-        local.get $t0
         if
     ;; 17 |         total += i
           local.get $total
           i64.extend_i32_u
-          local.set $t1
           local.get $i
           i64.extend_i32_u
-          local.set $t2
-          local.get $t1
-          local.get $t2
           i64.add
-          local.set $t1
-          local.get $t1
+          local.tee $t0
           i64.const 4294967295
           i64.gt_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $t1
+          local.get $t0
           i32.wrap_i64
           local.set $total
     ;; 18 |         i += STEP
+          local.get $i
           i32.const 3
-          local.set $t0
+          local.set $i
+          i64.extend_i32_u
           local.get $i
           i64.extend_i32_u
-          local.set $t1
-          local.get $t0
-          i64.extend_i32_u
-          local.set $t2
-          local.get $t1
-          local.get $t2
           i64.add
-          local.set $t1
-          local.get $t1
+          local.tee $t0
           i64.const 4294967295
           i64.gt_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $t1
+          local.get $t0
           i32.wrap_i64
           local.set $i
     ;; 16 |     while i < LIMIT:
@@ -75,8 +61,6 @@
     local.get $total
     i32.const 273
     i32.ne
-    local.set $total
-    local.get $total
     if
     ;; 20 |         panic("wrong")
       i32.const 281 ;; &"wrong"

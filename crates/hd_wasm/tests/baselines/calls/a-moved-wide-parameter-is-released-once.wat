@@ -37,8 +37,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $holder.keep.0
-      local.get $holder.keep.0
+      local.tee $holder.keep.0
       local.get $t2
       i32.store $heap offset=4
       local.get $holder.keep.0
@@ -46,28 +45,24 @@
       i32.store $heap
     ;; 35 |     poke(&mut own)
       local.get $holder.keep.0
-      local.set $holder.keep.1
-      local.get $holder.keep.1
       call $"poke[main#closure1]"
-      local.set $t1
+      local.set $holder.keep.1
     ;; 34 |     let mut own = holder
       i32.const 0
-      local.set $holder.keep.1
+      local.set $t1
       local.get $holder.keep.0
       if
         local.get $holder.keep.0
         i32.load $heap offset=4
-        local.set $holder.keep.1
+        local.set $t1
         local.get $holder.keep.0
         i32.load $heap
-        local.set $holder.keep.0
-        local.get $holder.keep.0
         call $rt:release_known
       end
       i32.const 0
       local.set $holder.keep.0
     end
-    local.get $t1
+    local.get $holder.keep.1
     local.get $t0
     i32.const 16
     i32.add

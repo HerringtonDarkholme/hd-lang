@@ -6,6 +6,7 @@
     block
       ;; ...
     ;; 6 |     let (a0, (n1, (a2, n3))) = x
+      local.set $s.0
       block
         block
           local.get $x.0.0

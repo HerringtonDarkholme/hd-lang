@@ -35,8 +35,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -46,14 +45,10 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $index
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]"
-      local.set $index
       i32.const 0
-      local.set $t1
-      local.get $index
+      local.set $index
       call $accept
       i32.const 0
       local.set $index

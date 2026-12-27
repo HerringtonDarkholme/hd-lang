@@ -44,7 +44,6 @@ std/collections.list/impl[T < Clone] List[T].last#0 [string]
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
 std/collections.list/impl[T] List[T].with_capacity#0 [(string, *std.meta.Inspectable)]
-std/rt.alloc/metadata#0
 std/meta/Structure.structure tuple.structure handle 0 2#2 [std.fs.StoredFile, std.fs.FileId]
 std/collections.list/impl[T] List[T].len#0 [std.meta.Member]
 std/rt.memory/impl[T] Buffer[T].new#0 [(usize, usize)]
@@ -184,7 +183,6 @@ std/text/impl StringBuilder.unsigned_width#0
 std/meta/Structure.structure tuple.structure handle 0 0#1 [std.fs.StoredFile, List[u8]]
 std/fs/impl MemoryFs.file_at#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/format/impl Display for string.write#0
 std/rt.alloc/class_bytes#0
 std/fs/memory_unescape#0
@@ -304,7 +302,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, u64]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.fs.EntryKind]
 std/rt.hash/impl FoldHasher.write_long_str#0
-std/num/Integer.max_value#0 [usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [u64, *std.fs.StoredFile]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/rt.cycle/drop_root#0

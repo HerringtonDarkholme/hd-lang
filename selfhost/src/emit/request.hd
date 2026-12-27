@@ -203,9 +203,9 @@ pub struct Link:
     callee_at: Map[Hash128, u32]? = .None
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
-    ## The bits of each of them that has one constant value for good: a read of
+    ## The bits of each binding that has one constant value for good: a read of
     ## the binding is the constant, and only a reference to it needs its place
-    ## (LLVM's `GlobalOpt` reads a constant global with an address so).
+    ## (LLVM's `GlobalOpt` reads a constant global so).
     pub constants: Map[Hash128, u64] = {}
     ## Those of them that hold a loan state (`ref.excl.alias.global`).
     pub objects: Set[Hash128] = Set::new()
@@ -621,7 +621,7 @@ struct Starting:
     reruns: bool
     # The bindings that live in memory.
     addressed: Map[Hash128, Address] = {}
-    # Those of them that no code writes, with their one value's bits.
+    # The bindings of one value that no code writes, with its bits.
     constants: Map[Hash128, u64] = {}
 
 # The init that gives each of `bound` its constant, in a program that runs
@@ -680,13 +680,9 @@ fn starting(bound: Bindings, session: Held?, entry: &Entry) -> Starting:
     # this reads (`UnitFacts.bindings`).
     if out.session.is_some():
         return out
-    let mut settled: Set[Hash128] = Set::new()
-    for s in &out.bound.slots:
-        if !s.slot.written:
-            _ := settled.insert(s.key)
     for init in &out.bound.inits:
-        for (key, _, bits) in &init.values:
-            if settled.contains(&key):
+        for (key, _, bits, written) in &init.values:
+            if !written:
                 out.constants[key] = bits
     out
 
@@ -700,7 +696,7 @@ impl Starting:
             return .Some(())
         for k in inits:
             init := &self.bound.inits[*k]
-            for (key, ty, bits) in &init.values:
+            for (key, ty, bits, _) in &init.values:
                 if self.addressed.contains_key(&key) && !self.placed(&key):
                     inst.consts.push((key, ty, bits))
             for v in program.several(init)?:

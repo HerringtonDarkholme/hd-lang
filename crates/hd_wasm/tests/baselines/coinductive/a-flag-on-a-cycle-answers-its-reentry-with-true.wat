@@ -12,8 +12,6 @@
     global.set $"impl Fast for Tree.regular#evaluating"
     block
       i32.const 1
-      local.set $t0
-      local.get $t0
       if
         call $"impl Fast for Tree.regular"
         local.set $t0

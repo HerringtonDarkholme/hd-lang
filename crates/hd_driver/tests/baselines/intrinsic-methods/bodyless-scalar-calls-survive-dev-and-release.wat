@@ -20,10 +20,8 @@
     local.get $left
     local.get $right
     call $"min[i64]"
-    local.set $left
-    local.get $left
   )
-  (func $"min[i64]" (param $t1 i64) (param $t2 i64) (result i64) (local $left i32) (local $t0 i32) (local $right i32) (local $t3 i32) (local $t4 i32)
+  (func $"min[i64]" (param $t1 i64) (param $t2 i64) (result i64) (local $left i32) (local $t0 i32) (local $right i32) (local $t4 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -45,8 +43,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $left
-    local.get $left
+    local.tee $left
     local.get $t1
     i64.store $heap
     local.get $t0
@@ -55,28 +52,25 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.set $right
-    local.get $right
+    local.tee $right
     local.get $t2
     i64.store $heap
     block
     ;; 12 |     match left.cmp(&right):
       local.get $left
-      local.set $t3
       local.get $right
-      local.set $t4
-      local.get $t3
+      local.set $t3
       i64.load $heap
       local.set $t1
       i32.const 0
-      local.set $t3
+      local.set $t4
     ;; 13 |         .Greater => right
-      local.get $t4
+      local.get $t3
       i64.load $heap
       local.set $t2
     ;; 12 |     match left.cmp(&right):
       i32.const 0
-      local.set $t4
+      local.set $t3
     ;; 13 |         .Greater => right
       local.get $t1
       local.get $t2
@@ -95,8 +89,8 @@
     ;; 14 |         _ => left
           local.get $right
           i64.load $heap
-          local.set $t1
     ;; (no span)
+          local.set $t1
           br 1
         end
         local.get $left
@@ -135,8 +129,7 @@
       i64.const -4
       i64.const 3
       call $integer_min
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const -4
       call $"assert_equal.reason[i64]"
       local.set $t2
@@ -151,12 +144,11 @@
       f64.const -0x1.8p+1
       call $float_min
       local.set $nan
-      local.set $t2
+      local.tee $t2
       i32.const 1
       f64.const -0x1.8p+1
       local.set $t4
       local.set $t3
-      local.get $t2
       local.get $nan
       local.get $t3
       local.get $t4
@@ -175,12 +167,11 @@
       f64.const 0x0p+0
       call $float_min
       local.set $nan
-      local.set $t2
+      local.tee $t2
       i32.const 1
       f64.const -0x0p+0
       local.set $t4
       local.set $t3
-      local.get $t2
       local.get $nan
       local.get $t3
       local.get $t4
@@ -197,18 +188,16 @@
     ;; 36 |     nan := f64::from_bits(0x7ff8000000000001)
       i64.const 9221120237041090561
       call $"impl f64.from_bits"
-      local.set $nan
+      local.tee $nan
     ;; 37 |     assert_equal(float_min(nan, 1.0), .None)
-      local.get $nan
       f64.const 0x1p+0
       call $float_min
       local.set $t4
-      local.set $t2
+      local.tee $t2
       i32.const 0
       f64.const 0x0p+0
       local.set $t7
       local.set $t3
-      local.get $t2
       local.get $t4
       local.get $t3
       local.get $t7
@@ -227,12 +216,11 @@
       local.get $nan
       call $float_min
       local.set $t4
-      local.set $t2
+      local.tee $t2
       i32.const 0
       f64.const 0x0p+0
       local.set $t7
       local.set $t3
-      local.get $t2
       local.get $t4
       local.get $t3
       local.get $t7
@@ -251,12 +239,11 @@
       local.get $nan
       call $float_min
       local.set $nan
-      local.set $t2
+      local.tee $t2
       i32.const 0
       f64.const 0x0p+0
       local.set $t4
       local.set $t3
-      local.get $t2
       local.get $nan
       local.get $t3
       local.get $t4
@@ -283,9 +270,8 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t6
+      local.tee $t6
     ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-      local.get $t6
       local.get $t5
       i32.store $heap
       local.get $t6
@@ -295,34 +281,28 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      local.set $t2
-      local.get $t2
       i64.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
-      local.set $t2
-      local.get $t2
       i64.const -4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
-      local.set $t2
-      local.get $t2
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
       i32.const 0
       local.set $t2
       local.get $t6
       i32.load $heap
-      local.set $t2
       local.get $t6
       i32.load $heap offset=4
-      local.set $t3
       local.get $t6
       i32.load $heap offset=8
+      local.set $t2
+      local.set $t3
       local.set $t5
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
       local.get $t0
@@ -331,39 +311,31 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t6
+      local.tee $t6
     ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-      local.get $t6
-      local.get $t2
+      local.get $t5
       i32.store $heap
       local.get $t6
       local.get $t3
       i32.store $heap offset=4
       local.get $t6
-      local.get $t5
+      local.get $t2
       i32.store $heap offset=8
     ;; 41 |     scalar_sort(&mut values)
       local.get $t6
-      local.set $t2
-      local.get $t2
       call $scalar_sort
       i32.const 0
       local.set $t2
     ;; 42 |     assert_equal(values[0], -4i64)
       local.get $t6
-      local.set $t2
-      local.get $t2
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       i64.load $heap
-      local.set $t1
+      local.tee $t1
       i32.const 0
-      local.set $t3
-      local.get $t1
+      local.set $t2
       i64.const -4
       call $"assert_equal.reason[i64]"
       local.set $t2
@@ -375,19 +347,14 @@
       call $"assert_equal[i64]"
     ;; 43 |     assert_equal(values[1], 1i64)
       local.get $t6
-      local.set $t2
-      local.get $t2
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       i64.load $heap
-      local.set $t1
+      local.tee $t1
       i32.const 0
-      local.set $t3
-      local.get $t1
+      local.set $t2
       i64.const 1
       call $"assert_equal.reason[i64]"
       local.set $t2
@@ -399,19 +366,14 @@
       call $"assert_equal[i64]"
     ;; 44 |     assert_equal(values[2], 3i64)
       local.get $t6
-      local.set $t2
-      local.get $t2
       i32.const 2
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       i64.load $heap
-      local.set $t1
+      local.tee $t1
       i32.const 0
-      local.set $t3
-      local.get $t1
+      local.set $t2
       i64.const 3
       call $"assert_equal.reason[i64]"
       local.set $t2
@@ -435,7 +397,7 @@
     i32.add
     global.set $stack
   )
-  (func $"min_partial[f64]" (param $t1 f64) (param $t2 f64) (result i32 f64) (local $left i32) (local $t0 i32) (local $right i32) (local $t3 i32) (local $t4 i32)
+  (func $"min_partial[f64]" (param $t1 f64) (param $t2 f64) (result i32 f64) (local $left i32) (local $t0 i32) (local $right i32) (local $t4 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -457,8 +419,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $left
-    local.get $left
+    local.tee $left
     local.get $t1
     f64.store $heap
     local.get $t0
@@ -467,28 +428,25 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.set $right
-    local.get $right
+    local.tee $right
     local.get $t2
     f64.store $heap
     block
     ;; 18 |     match left.partial_cmp(&right):
       local.get $left
-      local.set $t3
       local.get $right
-      local.set $t4
-      local.get $t3
+      local.set $t3
       f64.load $heap
       local.set $t1
       i32.const 0
-      local.set $t3
+      local.set $t4
     ;; 19 |         .Some(.Greater) => .Some(right)
-      local.get $t4
+      local.get $t3
       f64.load $heap
       local.set $t2
     ;; 18 |     match left.partial_cmp(&right):
       i32.const 0
-      local.set $t4
+      local.set $t3
     ;; 19 |         .Some(.Greater) => .Some(right)
       i32.const 1
       local.get $t1
@@ -499,7 +457,6 @@
       local.get $t2
       f64.lt
       i32.sub
-      local.set $t3
       local.get $t1
       local.get $t1
       f64.eq
@@ -507,10 +464,9 @@
       local.get $t2
       f64.eq
       i32.and
-      local.set $t4
-      local.get $t3
+      local.set $t3
       i32.const 3
-      local.get $t4
+      local.get $t3
       select
       local.set $t3
       block
@@ -529,8 +485,8 @@
             local.set $t1
     ;; 20 |         .Some(_) => .Some(left)
             i32.const 1
-            local.set $t3
     ;; (no span)
+            local.set $t3
             br 2
           end
     ;; 20 |         .Some(_) => .Some(left)
@@ -539,16 +495,16 @@
           local.set $t1
     ;; 21 |         .None => .None
           i32.const 1
-          local.set $t3
     ;; (no span)
+          local.set $t3
           br 1
         end
     ;; 19 |         .Some(.Greater) => .Some(right)
         i32.const 0
         f64.const 0x0p+0
         local.set $t1
-        local.set $t3
     ;; (no span)
+        local.set $t3
         br 0
       end
       i32.const 0
@@ -563,25 +519,21 @@
     i32.add
     global.set $stack
   )
-  (func $scalar_sort (param $values i32) (local $t0 i32)
+  (func $scalar_sort (param $values i32)
     block
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
-      i32.const 4
-      local.set $t0
-    ;; (no span)
       local.get $values
-      local.get $t0
+      i32.const 4
+    ;; (no span)
       call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
     end
   )
-  (func $float_min (param $left f64) (param $right f64) (result i32 f64) (local $t0 i32)
+  (func $float_min (param $left f64) (param $right f64) (result i32 f64)
     ;; 27 |     min_partial(left, right)
     local.get $left
     local.get $right
     call $"min_partial[f64]"
     local.set $left
-    local.set $t0
-    local.get $t0
     local.get $left
   )
   (func $scalar_sort#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)

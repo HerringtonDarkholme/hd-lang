@@ -7,28 +7,28 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 23 |     _ := $.use(Vault).keep(Token { before: +1, alone: Empty {}, pick: Pick.One(Empty {}, +7) })
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
       local.set $provider0
+      local.set $t0
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       i32.const 1
       i32.const 7
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t1
       i32.const 1
       local.set $t2
-      local.get $t1
+      local.get $t0
       local.get $t2
+      local.get $t1
       local.get $provider0.vtable
       local.get $provider0
-      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32)
       local.set $provider0

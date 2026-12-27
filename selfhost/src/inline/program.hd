@@ -8,6 +8,7 @@ use pkg.opt.static_data.env.Constant
 use pkg.own.writes.Writes
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
+use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
 ## A declaration's inlining choice.
@@ -56,6 +57,12 @@ impl Candidate:
         match self:
             .Ready(copy) => .Some(copy)
             _ => .None
+
+## What another worker of the build made: what a call copies, and the number of
+## the cycle of calls that it is on, [`NONE`] where it is on none.
+pub struct Made:
+    pub found: Candidate
+    pub cycle: u32
 
 ## A closure's code as a function body, whose first locals are its
 ## captures, with whether each shares its variable through a cell.
@@ -185,12 +192,25 @@ pub trait Program:
     ## What another worker of the build found that a call of `def`'s instance
     ## at `args` copies, with the reads of that noted; `.None` where none has
     ## said yet, or the build has one worker.
-    fn shared(&self, _def: u32, _args: u32) -> Candidate?:
+    fn shared(&self, _def: u32, _args: u32) -> Made?:
+        .None
+    ## The first of `instances` on cycle `cycle` of [`Program.shared`].
+    fn on_cycle(&self, _cycle: u32, _instances: &List[(u32, u32)]) -> usize?:
         .None
     ## Tells the other workers `found`, which this one made, and which the
-    ## reads that `reads` names went into.
-    fn share(&self, _def: u32, _args: u32, _found: &Candidate, _reads: u32) -> void:
-        pass
+    ## reads that `reads` names went into; its number, [`NONE`] where they
+    ## cannot be told. They are given it at once with `whole`, the numbers of
+    ## the others on its cycle of calls, and are not given it yet for `.None`:
+    ## what is on that cycle is not known.
+    fn share(
+        &self,
+        _def: u32,
+        _args: u32,
+        _found: &Candidate,
+        _reads: u32,
+        _whole: List[u32]?,
+    ) -> u32:
+        NONE
 
 ## The passes the inliner runs on a copy. Each is the pass its own module
 ## holds; the inliner only orders them.

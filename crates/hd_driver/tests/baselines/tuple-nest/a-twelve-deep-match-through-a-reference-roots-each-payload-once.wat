@@ -27,9 +27,9 @@
       i32.const 451 ;; &"s"
       i32.const 1
       local.set $t.1
-      local.set $t.0
+      local.tee $t.0
     ;; 12 |     println(last((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-      local.get $t.0
+      local.tee $t1
       call $retain
       local.get $t.0
       call $retain
@@ -40,7 +40,7 @@
       local.get $t.1
       i32.store $heap offset=92
       local.get $t0
-      local.get $t.0
+      local.get $t1
       i32.store $heap offset=96
       local.get $t0
       local.get $t.1
@@ -158,8 +158,6 @@
       local.get $t0
       call $last
       local.set $t.1
-      local.set $t.0
-      local.get $t.0
       local.get $t.1
       local.get $provider0
       local.get $provider0.vtable
@@ -171,7 +169,7 @@
     i32.add
     global.set $stack
   )
-  (func $last (param $a1.1 i32) (result i32 i32) (local $z.0 i32) (local $z.1 i32) (local $x i32) (local $t0 i32) (local $a2.0 i32) (local $t1 i32) (local $t2 i32) (local $a5.0 i32) (local $a5.1 i32) (local $a6.0 i32) (local $a6.1 i32) (local $a7.0 i32) (local $a7.1 i32) (local $a8.0 i32) (local $a8.1 i32) (local $a9.0 i32) (local $a9.1 i32) (local $a10.0 i32) (local $a10.1 i32) (local $a11.0 i32) (local $a11.1 i32) (local $a0.0 i32) (local $a0.1 i32)
+  (func $last (param $a1.0 i32) (result i32 i32) (local $z.0 i32) (local $z.1 i32) (local $x i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $a5.1 i32) (local $a6.0 i32) (local $a6.1 i32) (local $a7.0 i32) (local $a7.1 i32) (local $a8.0 i32) (local $a8.1 i32) (local $a9.0 i32) (local $a9.1 i32) (local $a10.0 i32) (local $a10.1 i32) (local $a11.0 i32) (local $a11.1 i32) (local $a0.0 i32)
     ;; 7 |     match &x:
     global.get $stack
     global.get $stack_limit
@@ -193,64 +191,58 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $x
-    local.get $x
-    local.get $a1.1
+    local.tee $x
+    local.get $a1.0
     i32.const 104
     memory.copy $heap $heap
     block
       local.get $x
-      local.set $a1.1
+      local.set $a1.0
       block
         block
     ;; 8 |         (a0, (a1, (a2, (a3, (a4, (a5, (a6, (a7, (a8, (a9, (a10, (a11, z)))))))))))) => z
-          local.get $a1.1
+          local.get $a1.0
           i32.const 8
           i32.add
-          local.set $a2.0
-          local.get $a2.0
           i32.const 8
           i32.add
-          local.set $a2.0
-          local.get $a2.0
+          local.tee $t1
           i32.const 8
           i32.add
-          local.set $t1
-          local.get $t1
+          local.tee $t2
           i32.const 8
           i32.add
-          local.set $t2
-          local.get $t2
+          local.tee $t3
           i32.load $heap offset=8
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=12
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=16
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=20
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=24
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=28
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=32
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=36
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=40
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=44
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=48
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=52
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=56
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=60
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=64
-          local.get $t2
+          local.get $t3
           i32.load $heap offset=68
           local.set $z.1
           local.set $z.0
@@ -267,37 +259,37 @@
           local.set $a6.1
           local.set $a6.0
           local.set $a5.1
-          local.set $a5.0
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=4
-          local.set $a0.1
           local.set $a0.0
-          local.get $a1.1
+          local.set $a0.0
+          local.get $a1.0
           i32.load $heap offset=8
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=12
-          local.set $a1.1
-          local.set $a0.1
-          local.get $a2.0
-          i32.load $heap
-          local.get $a2.0
-          i32.load $heap offset=4
-          local.set $a1.1
-          local.set $a2.0
+          local.set $a1.0
+          local.set $a1.0
           local.get $t1
           i32.load $heap
           local.get $t1
           i32.load $heap offset=4
-          local.set $a1.1
-          local.set $a2.0
+          local.set $a1.0
+          local.set $a1.0
           local.get $t2
           i32.load $heap
           local.get $t2
           i32.load $heap offset=4
-          local.set $a1.1
-          local.set $a2.0
+          local.set $a1.0
+          local.set $a1.0
+          local.get $t3
+          i32.load $heap
+          local.get $t3
+          i32.load $heap offset=4
+          local.set $a1.0
+          local.set $a1.0
+          local.set $a1.0
     ;; 7 |     match &x:
           br 0
           unreachable
@@ -309,7 +301,7 @@
         br 0
       end
       i32.const 0
-      local.set $a1.1
+      local.set $a1.0
       local.get $x
       if
         local.get $x

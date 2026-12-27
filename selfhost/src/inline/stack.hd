@@ -2,6 +2,7 @@
 ## `hd_opt::inline`. Ancestors are found by key, never by a walk of the
 ## stack's depth, and each cycle marks each active frame at most once.
 use std.cmp.min
+use std.collections.Set
 use std.testing.{assert, assert_equal}
 use pkg.types.pool.EMPTY_LIST
 
@@ -32,6 +33,10 @@ pub struct Stack:
     low: List[usize] = []
     # Per copy that left the stack on a cycle, the frame its low link named.
     joins: Map[(u32, u32), (u32, u32)] = {}
+    ## How many cycles that other workers found this one had met when the
+    ## stack began, and those met since that the stack asked about.
+    pub met: usize = 0
+    pub asked: Set[u32]
     ## Whether the copies are for a flag solve, where every flag call not
     ## solved yet is one of the solve's members and stays a call.
     pub solving: bool
@@ -42,14 +47,14 @@ pub struct Stack:
 ## and what later bodies copied depended on it. A call of its function asks
 ## for that function's copy, as any other does.
 pub fn stack(def: u32, args: u32) -> Stack:
-    let mut s = Stack { solving: false }
+    let mut s = Stack { asked: Set::new(), solving: false }
     s.frames.push(Frame { def, args })
     s.low.push(0)
     s
 
 ## A stack over flag `(def, args)`, itself a member of the solve.
 pub fn solving(def: u32, args: u32, always: bool) -> Stack:
-    let mut s = Stack { solving: true }
+    let mut s = Stack { asked: Set::new(), solving: true }
     s.push(def, args, always)
     s
 
@@ -96,6 +101,10 @@ impl Stack:
         match self.frames.get(0):
             .Some(f) => f.def == def && f.args == args
             .None => false
+
+    ## The first frame that is a copy's: the body below them is none.
+    pub fn copies(&self) -> usize:
+        if self.solving: 0 else: 1
 
     ## The type arguments of the body the top frame copies into.
     pub fn args(&self) -> u32:
