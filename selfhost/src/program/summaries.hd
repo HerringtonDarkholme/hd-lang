@@ -565,7 +565,7 @@ tests:
             let mut out = summaries(box({}))
             let mut known = out.known
             let asked: usize = 0
-            _ := out.resolve(0, &ring(), fn(round):
+            _ := out.resolve(&[0], &ring(), fn(round):
                 asked += 1
                 for k in round:
                     match other.known.get(k):
