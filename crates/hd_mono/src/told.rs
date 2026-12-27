@@ -25,30 +25,30 @@ pub struct Stores<'a> {
     pub syms: &'a ShardedInterner,
 }
 
-struct Words<'a, 'r> {
+struct Words<'a, 'r, B> {
     r: &'a mut Reader<'r>,
     t: Tables,
     /// The bodies the driver gave, by number, and how many collection made
     /// itself, whose words come last.
-    held: &'a [Arc<Body>],
+    held: &'a [Arc<B>],
     made: usize,
 }
 
 /// The bodies that the words name: those written for an item at a
 /// type, and an instance's own.
-struct Named {
-    supplied: Vec<((DefId, Ty), At)>,
-    bodies: Vec<(InstId, At)>,
+struct Named<B> {
+    supplied: Vec<((DefId, Ty), At<B>)>,
+    bodies: Vec<(InstId, At<B>)>,
 }
 
 /// Where a body named in the words is.
-enum At {
-    Held(Arc<Body>),
+enum At<B> {
+    Held(Arc<B>),
     Made(usize),
 }
 
-impl At {
-    fn body(self, made: &[Arc<Body>]) -> Option<Arc<Body>> {
+impl<B> At<B> {
+    fn body(self, made: &[Arc<B>]) -> Option<Arc<B>> {
         match self {
             At::Held(body) => Some(body),
             At::Made(at) => made.get(at).cloned(),
@@ -56,7 +56,7 @@ impl At {
     }
 }
 
-impl Words<'_, '_> {
+impl<B> Words<'_, '_, B> {
     fn def(&mut self) -> Option<DefId> {
         self.t.def(self.r.u32())
     }
@@ -82,7 +82,7 @@ impl Words<'_, '_> {
         InstId::from_raw(self.r.u32())
     }
 
-    fn body(&mut self) -> Option<At> {
+    fn body(&mut self) -> Option<At<B>> {
         Some(match self.r.u32() {
             NONE => {
                 self.made += 1;
@@ -92,7 +92,7 @@ impl Words<'_, '_> {
         })
     }
 
-    fn instance(&mut self, out: &mut Collected) -> Option<()> {
+    fn instance(&mut self, out: &mut Collected<B>) -> Option<()> {
         let key = self.r.hash();
         let item = self.def()?;
         let sub = match self.r.u32() {
@@ -119,7 +119,7 @@ impl Words<'_, '_> {
     }
 
     /// The program, but the bodies it names, which come later.
-    fn program(&mut self, out: &mut Collected) -> Option<Named> {
+    fn program(&mut self, out: &mut Collected<B>) -> Option<Named<B>> {
         self.all(|w| w.instance(out))?;
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.traits = self.all(Self::def)?;
@@ -132,12 +132,12 @@ impl Words<'_, '_> {
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
 /// number, and how many bodies collection made and owned itself; `None` when the words do not read.
 #[must_use]
-pub fn read_collected(
+pub fn read_collected<B: From<Body>>(
     r: &mut Reader<'_>,
     stores: Stores<'_>,
     told: &mut Told,
-    held: &[Arc<Body>],
-) -> Option<(Collected, usize)> {
+    held: &[Arc<B>],
+) -> Option<(Collected<B>, usize)> {
     let Stores { pool, paths, syms } = stores;
     let mut out = Collected {
         file: r.blob().to_vec(),
@@ -151,8 +151,8 @@ pub fn read_collected(
         made: 0,
     };
     let named = w.program(&mut out)?;
-    let made: Vec<Arc<Body>> = (0..w.made)
-        .map(|_| Body::read_told(r, (pool, paths, syms), told).map(Arc::new))
+    let made: Vec<Arc<B>> = (0..w.made)
+        .map(|_| Body::read_told(r, (pool, paths, syms), told).map(|body| Arc::new(body.into())))
         .collect::<Option<_>>()?;
     for (at, body) in named.supplied {
         out.supplied.insert(at, body.body(&made)?);

@@ -62,7 +62,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{Code, chosen, code_of, list_starts}
 use pkg.program.start.start
-use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source}
+use pkg.program.stored.{Name, Naming, Settings, inlined_key, naming, read_source}
 use pkg.program.promoted.takes
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
@@ -375,16 +375,25 @@ impl Stage:
             self.prepare()
             self.types.effects.keep_by(settings.clone(), self.naming)
         let mut naming = self.naming
-        let mut out = writer()
-        out.u8(MADE)
+        let mut names: List[Name] = []
+        let mut keyed: List[(u32, u32)] = []
         for node in &nodes:
             let (.Some(def), .Some(args), source) = node else:
                 return flagged(FAILED, "the job does not read")
             name := naming.name(build, &settings, def, args, &source)
+            if inlined && name.key.is_some():
+                keyed.push((def, args))
+            names.push(name)
+        # One search for the calls below all of them.
+        let mut below = self.types.effects.digests(&keyed).iter()
+        let mut out = writer()
+        out.u8(MADE)
+        for name in &names:
             out.hash(name.id)
             let form: Hash128? = match name.key:
                 .Some(key) if inlined =>
-                    .Some(inlined_key(key, self.types.effects.digest(def, args)))
+                    # ruled out: each name with a key gave one of `keyed`.
+                    .Some(inlined_key(key, *below.next().unwrap()))
                 _ => .None
             for key in [name.key, form]:
                 match key:
@@ -805,26 +814,20 @@ impl Stage:
     # Cost: one question for all of them.
     fn decide_lending(&self, out: &mut Collected) -> void:
         build := self.build.clone()
-        let mut lends: Map[(u32, u32), u64] = {}
-        if build.whole:
-            out.decide_lending(fn(item: u32, args: u32) -> u64:
-                lends[(item, args)] = 0
-                0
-            )
-        if !lends.is_empty():
+        out.decide_lending(fn(wanted: &List[(u32, u32)]) -> List[u64]:
+            declared := wanted.map(fn(w): build.lends(w._0, w._1))
+            if !build.whole || wanted.is_empty():
+                return declared
             let mut tables = build.tables()
-            let mut words: List[u32] = List::with_capacity(2 * lends.len())
-            for ((item, args), _) in &lends:
+            let mut words: List[u32] = List::with_capacity(2 * wanted.len())
+            for (item, args) in wanted:
                 words.push(tables.def(&*build.paths, item))
                 words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
             let (mut r, _) = build.ask("c_lent", &tables, &words)
-            for (_, mask) in &mut lends:
-                *mask = read_mask(&mut r)
+            masks := declared.map(fn(mask): *mask | read_mask(&mut r))
             if !r.ok():
                 build.decline("what an instance receives lent")
-        out.decide_lending(
-            fn(item: u32, args: u32) -> u64:
-                lends.get(&(item, args)).copied().unwrap_or(0) | build.lends(item, args)
+            masks
         )
 
     # The program as collection reads it.
@@ -1225,6 +1228,8 @@ struct Family:
     calls: Map[u32, List[u32]] = {}
     asked: usize = 0
     told: usize = 0
+    # Questions about summaries.
+    searches: usize = 0
 
 impl Family:
     fn factory(&self, def: u32) -> List[u8]:
@@ -1248,6 +1253,8 @@ impl Asker for Family:
             match nothing_of_std(&self.talk, &tables, &mut r):
                 .Some(absent) => return absent
                 .None => pass
+        if ["summaries", "kept_effects", "summarized"].contains(&kind):
+            self.searches += 1
         let mut w = writer()
         w.len(0)
         match kind:
@@ -1713,7 +1720,28 @@ tests:
         stage := new_stage(driver, settings)
         let mut theirs = stage.build.paths
         found := effects(stage.build.clone())
-        for k in 0..40:
-            assert(found.digest(factory(&mut *theirs, "$k"), EMPTY_LIST) != ZERO)
+        # From the last, which each search below it is a part of.
+        nodes := [for k in 0..40 => (factory(&mut *theirs, "${39 - k}"), EMPTY_LIST)]
+        whole := found.digests(&nodes)
+        assert(whole.all(fn(h): *h != ZERO))
         assert_equal(stage.build.take_declined(), "")
         assert_equal((driver.asked, driver.told), (40, 40))
+        assert_equal(found.digests(&nodes), whole)
+        assert_equal((driver.asked, driver.told), (40, 40))
+
+    it("asks for the summaries of any number of instances in as many questions"):
+        asked := fn(n: usize) -> usize:
+            let mut family = Family {}
+            let mut paths = family.talk.paths
+            for k in 0..n:
+                family.calls[factory(&mut *paths, "$k")] = [factory(&mut *paths, "a$k")]
+                family.calls[factory(&mut *paths, "a$k")] = []
+            driver := box(family)
+            stage := new_stage(driver, plain_settings())
+            let mut theirs = stage.build.paths
+            nodes := [for k in 0..n => (factory(&mut *theirs, "$k"), EMPTY_LIST)]
+            _ := effects(stage.build.clone()).digests(&nodes)
+            assert_equal(stage.build.take_declined(), "")
+            assert_equal(driver.told, 2 * n)
+            driver.searches
+        assert_equal(asked(100), asked(400))

@@ -28,6 +28,7 @@ use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
+use super::own::kept::KeptBody;
 use super::own::reads::Kind;
 use super::own::recorded::Fact;
 use super::starts::Starts;
@@ -37,14 +38,14 @@ use super::{Env, lock};
 /// names by number, and the places of the owned forms it makes.
 #[derive(Default)]
 pub(super) struct Given {
-    held: Vec<Arc<Body>>,
+    held: Vec<Arc<KeptBody>>,
     errors: Vec<NotImplemented>,
     places: Vec<Place>,
 }
 
 impl Given {
     /// The number of `body` in the job's list.
-    fn hold(&mut self, body: Arc<Body>) -> u32 {
+    fn hold(&mut self, body: Arc<KeptBody>) -> u32 {
         self.held.push(body);
         u32_of(self.held.len() - 1)
     }
@@ -156,7 +157,10 @@ impl Env<'_> {
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Stop>> {
+    pub(super) fn collect(
+        &self,
+        starts: &Starts,
+    ) -> StageResult<Result<Collected<KeptBody>, Stop>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
@@ -207,7 +211,7 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-    ) -> Option<StageResult<Result<Collected, Stop>>> {
+    ) -> Option<StageResult<Result<Collected<KeptBody>, Stop>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
         if status == DONE {
@@ -349,7 +353,7 @@ impl Env<'_> {
                 let body = given.held.get(r.u32() as usize)?.clone();
                 w.u8(1);
                 w.u32(1);
-                self.give_body(Some(&body), &body, given, w)
+                self.give_held(&body, given, w)
             }
             "c_closed" => {
                 let types = self.closed_types(t.def(r.u32())?);
@@ -360,7 +364,7 @@ impl Env<'_> {
                 let copy = (self.run.summaries.as_ref()).and_then(|all| all.copy(node));
                 if let Some(copy) = opt(copy, w) {
                     w.u32(1);
-                    self.give_body(Some(&copy), &copy, given, w)?;
+                    self.give_held(&copy, given, w)?;
                 }
                 Some(())
             }
@@ -466,7 +470,7 @@ impl Env<'_> {
         if known {
             return Some(());
         }
-        self.tell_body(&body, w).ok()
+        self.tell_body(self.run.kept_body(self.p, &body)?, w).ok()
     }
 
     /// A byte that is 2, then the error's number.
@@ -476,17 +480,22 @@ impl Env<'_> {
         given.errors.push(error);
     }
 
-    /// The body's number, or [`NONE`] for one the result does not name, and
-    /// its wire form.
-    fn give_body(
+    /// The number of `held` and its wire form.
+    fn give_held(
         &self,
-        held: Option<&Arc<Body>>,
-        body: &Body,
+        held: &Arc<KeptBody>,
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
+        let body = self.run.kept_body(self.p, held)?;
+        self.give_body(given.hold(held.clone()), body, w)
+    }
+
+    /// A body's number, or [`NONE`] for one the result does not name, and its
+    /// wire form.
+    fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) -> Option<()> {
         lock(&self.run.counters).collected_bodies += 1;
-        w.u32(held.map_or(NONE, |held| given.hold(held.clone())));
+        w.u32(number);
         self.tell_body(body, w).ok()
     }
 
@@ -573,14 +582,14 @@ impl Env<'_> {
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {
-                    self.give_body(None, body, given, w)?;
+                    self.give_body(NONE, body, w)?;
                 }
                 continue;
             }
             match self.instance_body(def, args) {
                 Ok(body) => {
                     if let Some(body) = opt(body, w) {
-                        self.give_body(Some(&body), &body, given, w)?;
+                        self.give_held(&body, given, w)?;
                     }
                 }
                 Err(error) => Self::give_error(error, given, w),
