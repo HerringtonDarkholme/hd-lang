@@ -224,6 +224,8 @@ export const syncClient = (
         const { port1, port2 } = new MessageChannel();
         const flag = new Int32Array(new SharedArrayBuffer(4));
         const worker = new Worker(new URL(file, import.meta.url), {
+          // A session's `--input-type` would keep a worker from loading its file.
+          execArgv: [],
           workerData: { port: port2, flag, reactor },
           transferList: [port2],
           // It closes files that the program's thread opened.

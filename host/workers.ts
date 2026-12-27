@@ -40,6 +40,7 @@ export function workersProvider(
     const { port1, port2 } = new MessageChannel();
     const down = new Int32Array(new SharedArrayBuffer(4));
     new Worker(new URL(import.meta.url), {
+      execArgv: [],
       workerData: { hdWorker: { module, port: port2, down, up: reactor } },
       transferList: [port2],
       // Files it opens may be given away (node-fs.ts).
@@ -140,6 +141,7 @@ export function startThread(
     return false;
   }
   new Worker(new URL(import.meta.url), {
+    execArgv: [],
     workerData: { hdThread: { module, heap, block, endFile: threadEndFile } },
     resourceLimits: PROGRAM_STACK,
     trackUnmanagedFds: false,
