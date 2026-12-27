@@ -55,7 +55,7 @@ use pkg.host_abi.c.Table
 use pkg.host_abi.module.{Fault, Said, said}
 use pkg.host_abi.schema.Contract
 use pkg.host_abi.sections.{Section, read_section}
-use pkg.lsp.server.{Ask, File, Query}
+use pkg.lsp.server.{Ask, Query}
 use pkg.modules.paths.in_program
 use pkg.mono.stable.stable
 use pkg.project.manifest.Grant
@@ -180,17 +180,19 @@ pub fn number_of(ask: &Ask) -> u8:
         .Complete => 2
 
 ## The file of the module `module` in the last run of the project `root` that
-## asked for a completion, or for something else.
-pub fn read_by!(root: string, module: string, completed: bool) -> Result[File?, string] $ Launcher:
+## asked for a completion, or for something else, as the compiler lists it, and
+## its text.
+pub fn read_by!(
+    root: string,
+    module: string,
+    completed: bool,
+) -> Result[(string, string)?, string] $ Launcher:
     let mut w = job("source")
     w.str(root)
     w.str(module)
     w.u8(if completed: 1 else: 0)
     asked!(w, fn(r):
-        let found: File? = if r.u8() == 0:
-            .None
-        else:
-            .Some(File { file: r.str(), path: read_text(r), text: r.str() })
+        let found: (string, string)? = if r.u8() == 0: .None else: .Some((r.str(), r.str()))
         found
     )
 

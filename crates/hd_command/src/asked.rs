@@ -74,7 +74,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
             let ask = lsp_job::ask_of(kind)?;
             let mut out = Writer::default();
             out.blob(&lsp_job::run(
-                program,
+                &program,
                 root,
                 Query { file, offset, ask },
                 &open,
