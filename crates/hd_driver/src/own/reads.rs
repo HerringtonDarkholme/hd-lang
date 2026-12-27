@@ -261,11 +261,7 @@ impl Env<'_> {
         }
     }
 
-    pub(crate) fn checked_body(
-        &self,
-        def: DefId,
-        reads: &mut Reads,
-    ) -> Option<&(crate::tir::Body, Hash128)> {
+    pub(crate) fn checked_body(&self, def: DefId, reads: &mut Reads) -> Option<&crate::tir::Body> {
         self.read_body(def, reads);
         self.run.decode(self.run.lazy_body(self.p, def)?)
     }

@@ -95,8 +95,6 @@ pub struct Body {
     ids: Arc<Ids>,
     /// From the form's byte to the last location.
     block: Arc<[u8]>,
-    /// What whoever reads the body changes in it first.
-    edits: Option<Arc<Edits>>,
 }
 
 /// The IDs a body names, each once.
@@ -106,20 +104,6 @@ struct Ids {
     syms: Vec<Symbol>,
     types: Vec<Ty>,
     lists: Vec<TyList>,
-}
-
-/// How a body differs from its bytes (`pkg.tir.edits`, which makes the
-/// changes and says what each is for).
-#[derive(Clone, Debug, Default)]
-pub struct Edits {
-    /// The functions that take a record of their caller's place, in a body of
-    /// a fetched package.
-    pub foreign: hd_base::HashSet<DefId>,
-    /// A function whose calls run another.
-    pub instead: Option<(DefId, DefId)>,
-    /// One step of a module cycle's initialization: its item, and the
-    /// instructions of the root block that it runs.
-    pub step: Option<(DefId, std::ops::Range<u32>)>,
 }
 
 /// Where the block has what the driver reads: the form's byte, the kind's, the
@@ -217,42 +201,6 @@ impl Ids {
             w.u32(t.list(list));
         }
     }
-
-    /// The place of `def`; `None` for one that the body does not name.
-    fn place(&self, def: DefId) -> Option<u32> {
-        self.defs.iter().position(|&d| d == def).map(u32_of)
-    }
-}
-
-impl Edits {
-    /// As `pkg.tir.edits.read_edits` reads them. A function that the body
-    /// does not name changes nothing.
-    fn put(&self, ids: &Ids, t: &mut TableWriter<'_>, w: &mut Writer) {
-        let foreign: Vec<u32> = (0u32..)
-            .zip(&ids.defs)
-            .filter(|(_, def)| self.foreign.contains(*def))
-            .map(|(place, _)| place)
-            .collect();
-        let instead = (self.instead).and_then(|(from, to)| Some((ids.place(from)?, to)));
-        w.u8(u8::from(!foreign.is_empty())
-            | u8::from(instead.is_some()) << 1
-            | u8::from(self.step.is_some()) << 2);
-        if !foreign.is_empty() {
-            w.len_of(&foreign);
-            for &place in &foreign {
-                w.u32(place);
-            }
-        }
-        if let Some((from, to)) = instead {
-            w.u32(from);
-            w.u32(t.def(to));
-        }
-        if let Some((item, run)) = &self.step {
-            w.u32(t.def(*item));
-            w.u32(run.start);
-            w.u32(run.end);
-        }
-    }
 }
 
 impl Body {
@@ -264,11 +212,6 @@ impl Body {
         block: impl FnOnce(&mut Reader<'_>) -> Option<Arc<[u8]>>,
     ) -> Option<Self> {
         let ids = Ids::read(r, t)?;
-        // No stage and no entry has edits: they are of the message that the
-        // driver writes.
-        if r.u8() != 0 {
-            return None;
-        }
         let block = block(r)?;
         let kind = *KINDS.get(usize::from(*block.get(at::KIND)?))?;
         let item = *ids.defs.get(word(&block, 4)? as usize)?;
@@ -280,7 +223,6 @@ impl Body {
             kind,
             ids: Arc::new(ids),
             block,
-            edits: None,
         })
     }
 
@@ -317,16 +259,8 @@ impl Body {
     /// as `pkg.tir.wire.read_body_in` reads it. So a type, a path or a name
     /// that many bodies name is written once.
     pub fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
-        self.put_ids(t, w);
-        w.blob(&self.block);
-    }
-
-    fn put_ids(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
         self.ids.put(t, w);
-        match &self.edits {
-            Some(edits) => edits.put(&self.ids, t, w),
-            None => w.u8(0),
-        }
+        w.blob(&self.block);
     }
 
     /// The body with its own tables, as a view's stage reads it.
@@ -357,7 +291,7 @@ impl Body {
     /// The paths that the body names. Cost: its tables, and no instruction.
     pub fn paths(&self, (pool, paths, syms): Names<'_>) -> Vec<PathId> {
         let mut t = TableWriter::new(pool, paths, syms);
-        self.put_ids(&mut t, &mut Writer::default());
+        self.ids.put(&mut t, &mut Writer::default());
         t.paths().collect()
     }
 
@@ -367,7 +301,7 @@ impl Body {
     fn head(&self, (pool, paths, syms): Names<'_>, known: &[Ty]) -> (Writer, usize, Vec<PathId>) {
         let mut t = TableWriter::new(pool, paths, syms).knowing(known);
         let mut lists = Writer::default();
-        self.put_ids(&mut t, &mut lists);
+        self.ids.put(&mut t, &mut lists);
         let mut w = Writer::default();
         w.bytes.resize(HEADER, 0);
         t.write(&mut w);
@@ -398,30 +332,6 @@ impl Body {
             r.at_end().then(|| plain.into())
         })?;
         Some((body, t.paths))
-    }
-
-    /// The body with what `edit` adds to how whoever reads it changes it.
-    #[must_use]
-    pub fn edited(mut self, edit: impl FnOnce(&mut Edits)) -> Self {
-        let mut edits = self.edits.take().map_or_default(Arc::unwrap_or_clone);
-        edit(&mut edits);
-        if let Some((item, _)) = &edits.step {
-            self.item = *item;
-        }
-        self.edits = Some(Arc::new(edits));
-        self
-    }
-
-    /// Whether the body names `def` anywhere.
-    #[must_use]
-    pub fn names(&self, def: DefId) -> bool {
-        self.ids.place(def).is_some()
-    }
-
-    /// Every definition that the body names.
-    #[must_use]
-    pub fn defs(&self) -> &[DefId] {
-        &self.ids.defs
     }
 
     /// Word `k` of the outline, whose head [`Self::parts`] found.
@@ -707,7 +617,6 @@ mod tests {
             kind: BodyKind::Fn,
             ids: ids.into(),
             block,
-            edits: None,
         }
     }
 

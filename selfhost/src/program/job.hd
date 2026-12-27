@@ -1445,7 +1445,8 @@ fn coded(talk: &Talk, body: &Body) -> List[u8]:
     let mut code = writer()
     code.u8(1)
     code.hash(ZERO)
-    talk.body(body, &mut code)
+    code.u8(0)
+    code.blob(&write_body(body, &*talk.pool, &*talk.paths).unwrap())
     code.bytes
 
 # The answer for a constant that `init` stores.

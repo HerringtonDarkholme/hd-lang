@@ -7,7 +7,7 @@ pub mod body;
 pub mod own;
 mod pack;
 
-pub use body::{Body, BodyKind, Capture, Edits, SourceAt};
+pub use body::{Body, BodyKind, Capture, SourceAt};
 
 /// The absent ID, as the wire forms of the stages write it.
 pub const NONE: u32 = u32::MAX;

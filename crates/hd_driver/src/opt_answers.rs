@@ -12,9 +12,9 @@
 
 use super::own::reads::Reads;
 
-use crate::tir::{Body, NONE};
+use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, SliceSort as _};
+use hd_base::{DefId, SliceSort as _};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -86,12 +86,33 @@ impl Env<'_> {
         w.u32(list);
     }
 
-    /// Whether there is a body, then its hash and wire form.
-    fn write_code(&self, code: Option<(&Body, Hash128)>, w: &mut Message<'_>) {
-        if let Some((body, hash)) = opt(code, w) {
-            w.hash(hash);
-            self.tell_body(body, w);
+    /// Whether `def` has a checked body, then its key, what its reader changes in
+    /// it (`pkg.tir.edits`), and its bytes as the store has them.
+    fn write_code(&self, def: DefId, w: &mut Message<'_>) {
+        let run = self.run;
+        let found = run.lazy_body(self.p, def).and_then(|b| {
+            let (m, bytes) = b.code()?;
+            Some((b, m, bytes, run.code_key(def, b)?))
+        });
+        let Some((b, m, bytes, key)) = opt(found, w) else {
+            return;
+        };
+        run.count_read(b);
+        w.hash(key);
+        let instead = run.checked_room_call(def);
+        w.u8(u8::from(run.foreign(m))
+            | u8::from(instead.is_some()) << 1
+            | u8::from(b.step.is_some()) << 2);
+        if let Some((from, to)) = instead {
+            self.write_def(from, w);
+            self.write_def(to, w);
         }
+        if let Some(step) = &b.step {
+            self.write_def(step.item, w);
+            w.u32(step.insts.start);
+            w.u32(step.insts.end);
+        }
+        w.blob(bytes);
     }
 
     /// The answer to a question of the stage; `None` for one that does not
@@ -191,7 +212,7 @@ impl Env<'_> {
         use crate::tir::BodyKind;
         let item = self.p.items.get(def);
         let unsigned = item.is_none_or(|row| !row.has_sig());
-        let body = (unsigned.then(|| self.checked_body(def, reads)).flatten()).map(|(b, _)| b);
+        let body = unsigned.then(|| self.checked_body(def, reads)).flatten();
         // A declared item's own body is an init, whatever its kind says of
         // the default it may be.
         let typed = body.filter(|body| match body.kind {
@@ -331,8 +352,8 @@ impl Env<'_> {
             return Some(());
         }
         if kind == "body" {
-            let code = self.checked_body(def, &mut w.reads);
-            self.write_code(code.map(|(b, h)| (b, *h)), w);
+            self.read_body(def, &mut w.reads);
+            self.write_code(def, w);
             return Some(());
         }
         let init = self.constant_init(def, &mut w.reads);
