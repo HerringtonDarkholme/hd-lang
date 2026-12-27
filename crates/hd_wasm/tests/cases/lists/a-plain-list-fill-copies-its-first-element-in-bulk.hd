@@ -1,6 +1,8 @@
 # @dump: wat
 # @build: wasmtime release
 # @helper: std/collections.list/impl[T] List[T] #2.fill
+# @helper: std/collections.list/repeat_from
+# A fill of equal bytes is one memory.fill, any other one copies of the first.
 fn clear(counts: &mut List[u8]) -> void:
     counts.fill(0)
 

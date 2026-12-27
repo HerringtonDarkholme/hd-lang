@@ -1031,7 +1031,7 @@
       end
       i32.wrap_i64
       local.tee $hasher.bits
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -1186,7 +1186,7 @@
             local.set $current
             br 1
           end
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 171 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 1
           call_indirect $table0 (param i32 i32)
@@ -1547,7 +1547,7 @@
       end
       i32.wrap_i64
       local.tee $other.0
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -1727,7 +1727,7 @@
           local.get $gmask
           i32.add
           local.get $other.0
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 127
           i32.and
           i32.store8 $heap
           local.get $text.0'2
@@ -2106,7 +2106,7 @@
       end
       i32.wrap_i64
       local.tee $other.0
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -2286,7 +2286,7 @@
           local.get $gmask
           i32.add
           local.get $other.0
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 127
           i32.and
           i32.store8 $heap
           local.get $text.0'2
@@ -2679,7 +2679,7 @@
       end
       i32.wrap_i64
       local.tee $hasher.bits'1
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -2834,7 +2834,7 @@
             local.set $text.0'2
             br 1
           end
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 171 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 1
           call_indirect $table0 (param i32 i32)
@@ -3209,7 +3209,7 @@
       end
       i32.wrap_i64
       local.tee $hasher.bits'2
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -3389,7 +3389,7 @@
           local.get $gmask'1
           i32.add
           local.get $hasher.bits'2
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 127
           i32.and
           i32.store8 $heap
           local.get $text.0'2
@@ -3831,7 +3831,7 @@
       end
       i32.wrap_i64
       local.tee $hasher.bits'1
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -3986,7 +3986,7 @@
             local.set $text.0'2
             br 1
           end
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 171 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 1
           call_indirect $table0 (param i32 i32)
@@ -4359,7 +4359,7 @@
       end
       i32.wrap_i64
       local.tee $hasher.bits'2
-      i32.const 127 ;; &"map found a deleted entry"
+      i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
@@ -4539,7 +4539,7 @@
           local.get $gmask'1
           i32.add
           local.get $hasher.bits'2
-          i32.const 127 ;; &"map found a deleted entry"
+          i32.const 127
           i32.and
           i32.store8 $heap
           local.get $text.0'2

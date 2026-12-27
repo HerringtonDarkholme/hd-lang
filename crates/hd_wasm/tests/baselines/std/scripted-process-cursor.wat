@@ -678,7 +678,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
+        i32.const 223 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -1274,7 +1274,7 @@
             local.set $t42
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
+          i32.const 273 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 8
           call_indirect $table0 (param i32 i32)
@@ -1774,7 +1774,7 @@
                 local.set $t54
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
+              i32.const 273 ;; &"map found a deleted entry"
               i32.const 25
               i32.const 8
               call_indirect $table0 (param i32 i32)
@@ -2409,9 +2409,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
+          i32.const 298 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
+          i32.const 317 ;; &"list index out of bounds"
           i32.const 24
           i32.const 7
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -3710,7 +3710,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
+        i32.const 223 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -4306,7 +4306,7 @@
             local.set $t43
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
+          i32.const 273 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 8
           call_indirect $table0 (param i32 i32)
@@ -4806,7 +4806,7 @@
                 local.set $t55
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
+              i32.const 273 ;; &"map found a deleted entry"
               i32.const 25
               i32.const 8
               call_indirect $table0 (param i32 i32)
@@ -5441,9 +5441,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
+          i32.const 298 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
+          i32.const 317 ;; &"list index out of bounds"
           i32.const 24
           i32.const 7
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -6338,7 +6338,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
+        i32.const 223 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -7183,7 +7183,7 @@
             local.set $t41
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
+          i32.const 273 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 8
           call_indirect $table0 (param i32 i32)
@@ -7932,7 +7932,7 @@
                 local.set $t52
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
+              i32.const 273 ;; &"map found a deleted entry"
               i32.const 25
               i32.const 8
               call_indirect $table0 (param i32 i32)
@@ -8840,9 +8840,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
+          i32.const 298 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
+          i32.const 317 ;; &"list index out of bounds"
           i32.const 24
           i32.const 7
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -10208,7 +10208,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
+        i32.const 223 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -11053,7 +11053,7 @@
             local.set $t43
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
+          i32.const 273 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 8
           call_indirect $table0 (param i32 i32)
@@ -11802,7 +11802,7 @@
                 local.set $t54
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
+              i32.const 273 ;; &"map found a deleted entry"
               i32.const 25
               i32.const 8
               call_indirect $table0 (param i32 i32)
@@ -12710,9 +12710,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
+          i32.const 298 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
+          i32.const 317 ;; &"list index out of bounds"
           i32.const 24
           i32.const 7
           call_indirect $table0 (param i32 i32 i32 i32)
