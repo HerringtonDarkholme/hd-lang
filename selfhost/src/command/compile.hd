@@ -41,7 +41,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place as Where, put_place}
-use pkg.command.engine.Engine
+use pkg.command.engine.{Engine, by_host}
 use pkg.command.limits.Limits
 use pkg.command.providers.Consent
 use pkg.command.material.{Exported, Std, read_exported}
@@ -55,7 +55,7 @@ use pkg.host_abi.c.Table
 use pkg.host_abi.module.{Fault, Said, said}
 use pkg.host_abi.schema.Contract
 use pkg.host_abi.sections.{Section, read_section}
-use pkg.lsp.server.{Ask, File, Query}
+use pkg.lsp.server.{Ask, Query}
 use pkg.modules.paths.in_program
 use pkg.mono.stable.stable
 use pkg.project.manifest.Grant
@@ -180,17 +180,19 @@ pub fn number_of(ask: &Ask) -> u8:
         .Complete => 2
 
 ## The file of the module `module` in the last run of the project `root` that
-## asked for a completion, or for something else.
-pub fn read_by!(root: string, module: string, completed: bool) -> Result[File?, string] $ Launcher:
+## asked for a completion, or for something else, as the compiler lists it, and
+## its text.
+pub fn read_by!(
+    root: string,
+    module: string,
+    completed: bool,
+) -> Result[(string, string)?, string] $ Launcher:
     let mut w = job("source")
     w.str(root)
     w.str(module)
     w.u8(if completed: 1 else: 0)
     asked!(w, fn(r):
-        let found: File? = if r.u8() == 0:
-            .None
-        else:
-            .Some(File { file: r.str(), path: read_text(r), text: r.str() })
+        let found: (string, string)? = if r.u8() == 0: .None else: .Some((r.str(), r.str()))
         found
     )
 
@@ -358,6 +360,22 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
             .Wasmtime => 1
     )
 
+# What the driver is told of a build: whether its overflow and other checks stay,
+# whether it is optimized (`cli.profile.*`), the engine that its code is tuned
+# for, and the engine whose Wasm features it may use for each kind of host.
+fn put_settings(w: &mut Writer, how: &How) -> void $ Launcher:
+    w.u8(if how.checked || !how.release: 1 else: 0)
+    w.u8(if how.release: 1 else: 0)
+    put_engine(w, how.engine)
+    match how.features:
+        .Own => w.u8(0)
+        .Portable => w.u8(1)
+        .Chosen =>
+            w.u8(2)
+            engines := by_host(how.engine)
+            for engine in [engines.none, engines.native, engines.script]:
+                put_engine(w, engine)
+
 ## Where the cache keeps the module of [`module!`].
 ##
 ## Two builds of one program that differ only in how they spell the features of
@@ -392,15 +410,7 @@ pub fn module!(
     let mut w = job("module")
     w.u64(program.number)
     put_text(&mut w, entry)
-    w.u8(if how.release: 1 else: 0)
-    w.u8(if how.checked: 1 else: 0)
-    put_engine(&mut w, how.engine)
-    w.u8(
-        match how.features:
-            .Own => 0
-            .Portable => 1
-            .Chosen => 2
-    )
+    put_settings(&mut w, how)
     w.u8(if how.c_tables: 1 else: 0)
     match &how.image:
         .Some(image) =>

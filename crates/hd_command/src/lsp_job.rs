@@ -11,7 +11,7 @@ use hd_cache::{DeferredStore, Recent};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Host, Packages, Reuse};
 
-use crate::{Wall, disk, executor, stdlib};
+use crate::{Wall, disk, executor};
 
 /// What the runs of a session leave for the next ones.
 #[derive(Default)]
@@ -19,8 +19,6 @@ struct Session {
     /// The cache entries the last two requests read or wrote, so a request
     /// reads from memory what the one before read from disk.
     recent: Recent,
-    /// The project loaded last.
-    program: Option<disk::Program>,
     /// What the runs of each project with an open document decoded.
     reuse: HashMap<String, Reuse>,
     /// The last completion's run, and the last other one, each with its
@@ -49,7 +47,7 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
 /// The front stage's answer to `query` about the project `root`, which is
 /// `program` with the texts of its open documents.
 pub(crate) fn run(
-    program: disk::Program,
+    program: &disk::Program,
     root: &str,
     query: Query,
     open: &[(&str, &str)],
@@ -88,14 +86,13 @@ pub(crate) fn run(
         // work.
         crate::join_publishing();
         crate::publish_behind(store);
-        session.program = Some(program);
         ran
     })
 }
 
 /// The file of the module `module` in the last run of `root` that asked for a
 /// completion, or for something else: a byte that says whether there is one,
-/// its name, its absolute path if it has one, and its text.
+/// its name, and its text.
 pub(crate) fn source(root: &str, module: &str, completed: bool) -> Vec<u8> {
     let mut out = Writer::default();
     session(|session| {
@@ -110,28 +107,9 @@ pub(crate) fn source(root: &str, module: &str, completed: bool) -> Vec<u8> {
         };
         out.u8(1);
         out.str(file);
-        let path = path_of(session.program.as_ref(), file);
-        out.u8(u8::from(path.is_some()));
-        if let Some(path) = path {
-            out.str(&path);
-        }
         out.str(text);
     });
     out.bytes
-}
-
-/// The absolute path of `file` as the project loaded last lists it.
-fn path_of(program: Option<&disk::Program>, file: &str) -> Option<String> {
-    // A std file, as the driver names it, is under std's root.
-    let full = if let Some(rest) = file.strip_prefix("<std>/") {
-        stdlib::root()?.join(rest)
-    } else if file.starts_with('<') {
-        return None;
-    } else {
-        program?.sources.disk_path(file)
-    };
-    full.is_absolute()
-        .then(|| full.to_string_lossy().into_owned())
 }
 
 /// Forgets the project `root`, which has no open document.
