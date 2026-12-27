@@ -1,8 +1,8 @@
 //! A build scans each body in the job that owns it (#3384,
 //! `pkg.mono.scanning`): the collection asks for what the scans asked for,
 //! which the store keeps with the owned forms, and none of those bodies goes
-//! to it. So a rebuild scans only the instances an edit changed. Each warm
-//! module is the cold build's.
+//! to it. So a rebuild scans only the instances an edit changed, and leaves
+//! the other owned forms in their bytes. Each warm module is the cold build's.
 
 use std::fmt::Write as _;
 
@@ -100,7 +100,8 @@ fn a_build_sends_the_same_bodies_at_any_size() {
 /// A release build too, where which copy of its callee a call runs is the
 /// choice of both bodies: a kept scan says what the call offers. Only the
 /// copies are scanned where they are made, so a rebuild sends what a cold
-/// build does.
+/// build does. A dev build of this `hd` decodes each owned form it takes, to
+/// verify it, so only this one counts those.
 #[test]
 fn a_release_edit_scans_what_it_changed() {
     let trust = CacheVerification::TrustValidated;
@@ -115,9 +116,14 @@ fn a_release_edit_scans_what_it_changed() {
             let clean = release(&hd_testkit::warm_std_store(), &program(n, 2), trust);
             assert!(warm.wasm == clean.wasm, "n = {n}: another module");
             let sent = |out: &Output| out.counters.collected_bodies;
-            (sent(&cold), sent(&warm))
+            // The unit of `main` is made again, and reads what the body of each
+            // function it calls says to its callers.
+            let called = |path: &str| ["make", "lend"].iter().any(|f| path[9..].starts_with(f));
+            let mut decoded = warm.counters.owned_decoded.clone();
+            decoded.retain(|path| !path.starts_with("own/main/") || !called(path));
+            (sent(&cold), sent(&warm), decoded)
         });
-        assert_eq!(sent[0], sent[1], "bodies sent");
+        assert_eq!(sent[0], sent[1], "bodies sent, and decoded after one edit");
     }
 }
 

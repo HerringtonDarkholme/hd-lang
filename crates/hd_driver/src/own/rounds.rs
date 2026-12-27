@@ -306,7 +306,6 @@ impl Env<'_> {
                     Owned {
                         node: n,
                         made: Err(error),
-                        named: None,
                     },
                 );
                 Reached::Elsewhere
