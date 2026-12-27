@@ -35,8 +35,8 @@ struct Left:
     scope: List[string] = []
     # The names that make a later input read it.
     names: List[string] = []
-    # Whether it declares an implementation, which a later input reaches
-    # without a name of it.
+    # Whether it declares an implementation or a derive template, which a later
+    # input reaches without a name of it.
     implements: bool = false
 
 struct Leaving:
@@ -124,7 +124,11 @@ impl Leaving:
         out.names = sorted(&names)
         let code = false
         for iface in self.store.units.get_mut(&unit):
-            out.implements = !iface.of_traits.is_empty() || !iface.without_trait.is_empty()
+            out.implements = (
+                !iface.of_traits.is_empty()
+                || !iface.without_trait.is_empty()
+                || !iface.templates.is_empty()
+            )
             if iface.declares_code():
                 code = true
         if code:
