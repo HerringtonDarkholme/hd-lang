@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.16 — 2026-12-27
+
 - A call that takes a boxed collection as `&mut` now counts what it stores
   there as held by the box, as `*b = &c` and a push into a `let mut` list did
   (`ref.dep.scope`, `ref.excl.shared`, #3403). The checker used to lose it, so
