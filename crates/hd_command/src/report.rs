@@ -219,25 +219,3 @@ impl Reporter {
         std::process::ExitCode::from(status)
     }
 }
-
-/// Reads `--format VALUE` or `--format=VALUE` at `args[i]`: `Some(json)` and
-/// how many words it took, or `None` when `args[i]` is another word.
-pub(crate) fn format_flag(
-    args: &[std::ffi::OsString],
-    i: usize,
-) -> Option<Result<(bool, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (value, used) = if text == "--format" {
-        match args.get(i + 1) {
-            Some(v) => (v.to_string_lossy().into_owned(), 2),
-            None => return Some(Err("`--format` needs a value".to_owned())),
-        }
-    } else {
-        (text.strip_prefix("--format=")?.to_owned(), 1)
-    };
-    Some(match value.as_str() {
-        "json" => Ok((true, used)),
-        "text" => Ok((false, used)),
-        _ => Err(format!("`--format` takes `text` or `json`, not `{value}`")),
-    })
-}

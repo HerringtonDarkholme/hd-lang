@@ -1,6 +1,6 @@
 ## The program `hd` (#3384): reads the command line and runs the command it
-## names. `crates/hd_command/src/launcher.rs` starts it; `IN_RUST` there lists
-## the commands that are not here.
+## names. `crates/hd_command/src/launcher.rs` starts it, for all but
+## `hd --version`.
 ##
 ## Cost: its command's.
 use pkg.command.add
@@ -67,6 +67,8 @@ fn named!(
         .Some("clean") => clean.run!(rest)
         .Some("doc") => doc.run!(rest)
         .Some("fetch") => fetch.run!(rest)
+        # Once a command, so the answer is not the list of them alone.
+        .Some("fix") => help.run!(["fix"])
         .Some("fmt") => fmt.run!(rest)
         .Some("help") => help.run!(rest)
         .Some("--help") => help.run!(rest)
@@ -145,6 +147,8 @@ tests:
         (["test", "a.txt"], "101 error: `a.txt` is not an .hd file"),
         (["resume", "--list", "x"], "101 error: `hd resume --list` takes no run ID"),
         (["update", "x"], "101 hd update: "),
+        (["fix", "a.hd"], "101 error: `fix` is no command of hd; `hd help` lists them"),
+        (["--version", "x"], "101 usage: hd COMMAND"),
         (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),
     ], body=fn!(row: (List[string], string)):
         console := MemoryConsole::new()

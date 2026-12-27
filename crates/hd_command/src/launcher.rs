@@ -32,9 +32,6 @@ use crate::{HD_FAILURE, disk, fail};
 #[cfg(feature = "wasmtime")]
 mod native;
 
-/// The commands that are still in Rust. The program has every other one.
-pub(crate) const IN_RUST: [&str; 2] = ["--version", "fix"];
-
 /// Runs the program with the words `args` and its standard streams on `io`, in
 /// a unit test of its REPL, which is at `desk`.
 #[cfg(all(test, feature = "wasmtime"))]

@@ -224,46 +224,23 @@ fn dispatch_command() -> ExitCode {
         }
         _ => {}
     }
-    let arguments = format_after_command(std::env::args_os().skip(1).collect());
-    let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match &arguments[..] {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
-        let terminal = std::io::stdin().is_terminal();
-        let word = if terminal { "--terminal" } else { "--stdin" };
-        return launcher::command(&[word.into()]);
-    };
-    let asks_help = arguments[1..]
-        .iter()
-        .take_while(|a| *a != "--")
-        .any(|a| a == "--help");
-    if !launcher::IN_RUST.contains(&command) || asks_help {
-        return launcher::command(&arguments);
-    }
-    match (command, &arguments[1..]) {
-        ("--version", []) => {
+        [] => {
+            let terminal = std::io::stdin().is_terminal();
+            let word = if terminal { "--terminal" } else { "--stdin" };
+            launcher::command(&[word.into()])
+        }
+        // The one command that needs no engine.
+        [only] if only == "--version" => {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
-        _ => usage(),
+        _ => launcher::command(&arguments),
     }
-}
-
-/// `--format` is a global flag (`hd help`): written before a command's
-/// name, as in `hd --format json test FILE`, it moves after the name,
-/// where the command reads it. The program `hd` moves it for its own
-/// commands.
-fn format_after_command(mut args: Vec<OsString>) -> Vec<OsString> {
-    let Some(Ok((_, used))) = report::format_flag(&args, 0) else {
-        return args;
-    };
-    let command = args.get(used).and_then(|c| c.to_str());
-    if command.is_some_and(|c| matches!(c, "test" | "doc")) {
-        let flag: Vec<OsString> = args.drain(..used).collect();
-        args.splice(1..1, flag);
-    }
-    args
 }
 
 pub(crate) struct Wall(pub(crate) Instant);
@@ -914,30 +891,6 @@ mod warning_tests {
             !lines.iter().any(|l| l.ends_with("after the read")),
             "{lines:?}"
         );
-    }
-}
-
-#[cfg(test)]
-mod limit_tests {
-    use super::format_after_command;
-    use std::ffi::OsString;
-
-    fn args(words: &[&str]) -> Vec<OsString> {
-        words.iter().map(OsString::from).collect()
-    }
-
-    #[test]
-    fn a_leading_format_flag_moves_after_the_command() {
-        assert_eq!(
-            format_after_command(args(&["--format", "json", "doc", "main.hd"])),
-            args(&["doc", "--format", "json", "main.hd"])
-        );
-        assert_eq!(
-            format_after_command(args(&["--format=json", "test"])),
-            args(&["test", "--format=json"])
-        );
-        let file = args(&["--format", "json", "main.hd"]);
-        assert_eq!(format_after_command(file.clone()), file);
     }
 }
 
