@@ -30,69 +30,20 @@
 ##   parses without pretending it validates.
 ##
 ## The build and the text of each instruction come from the suite
-## (`crates/hd_testkit/src/stages/bodies.rs`), whose printer writes functions,
+## (`crates/hd_testkit/src/stages/answers.rs`), whose printer writes functions,
 ## locals and types by their numbers.
 ##
 ## Cost: a pass over the functions of the build, and one over the instructions of
 ## those that the view shows.
+use pkg.cases.build.{Asked, Built, Code, Function, Module, Static, of_case}
 use pkg.cases.case.{Build, Program}
 use pkg.cases.selectors.{Selected, selected, unemitted, unknown}
-use std.encoding.{Deserialize, Serialize}
+use pkg.cases.text.{Lines, quoted}
 use std.text.StringBuilder
 
 # Whether an identifier may have each byte.
 let PLAIN: List[bool] = [for b in 0u8..=255 => b >= 0x21 && b <= 0x7E && !"\"(),;[]{}".to_utf8()
     .contains(&b)]
-
-## A build, as far as a view asks for it before it knows what it shows.
-@derive(Deserialize)
-pub struct Built:
-    ## The printed lines before the first body: the types, imports, tables,
-    ## memories and globals. None when the build has no module.
-    pub lines: List[string]?
-    ## The functions with a body, in the order that the view shows them.
-    pub functions: List[Function]
-    ## Why the case has nothing to build.
-    pub notes: List[string]
-    ## What the build reports, as text.
-    pub report: string
-
-@derive(Deserialize)
-pub struct Function:
-    pub index: u32
-    pub name: string
-    ## The item that it compiles; a runtime helper has none.
-    pub item: string? = .None
-    ## An instance's type arguments, as they print.
-    pub type_args: List[string] = []
-    ## Its first line, `(func (;3;) (type 1) ...`.
-    pub line: string = ""
-
-## The body of a function.
-@derive(Deserialize)
-pub struct Code:
-    ## The line of its locals past the parameters, if it has any.
-    pub own_locals: string
-    ## Each instruction as it prints, and the bytes of the case's text that it
-    ## comes from. The `end` of an empty function is empty: it prints on the
-    ## function's first line.
-    pub instructions: List[(string, (usize, usize)?)]
-    ## What each local is: `$N` for local `N` of the ownership view's body,
-    ## `$N.K` for its `K`th value, or a role.
-    pub locals: List[string?]
-    ## Static data by the address that the body names it by.
-    pub statics: List[(u32, Static)]
-    pub globals: List[(u32, string)]
-    ## The first of the asked bodies that the ownership view has, or none.
-    pub own: string
-
-## What static data holds.
-@derive(Deserialize)
-pub enum Static:
-    Bytes(bytes: List[u8])
-    Named(name: string)
-    ## A vtable, by the function of each slot.
-    Vtable(slots: List[u32])
 
 ## One word of an instruction: text, or something that is named once the whole
 ## view is known.
@@ -120,15 +71,6 @@ struct Excerpt:
     code: Code
     rows: List[(From, List[Word])]
 
-## A function whose body a view asks for.
-@derive(Serialize)
-pub struct Asked:
-    ## Its place in the build's functions.
-    pub place: usize
-    ## Where the ownership view may have its body, the best first: a lifted
-    ## generic local function (`ITEM#K`) has its own.
-    pub bodies: List[string]
-
 ## The functions of `built` that a view of `program` built as `build` shows:
 ## those of the case, and those that a selector names.
 pub fn chosen(program: &Program, build: &Build, built: &Built) -> List[Asked]:
@@ -147,11 +89,6 @@ fn bodies(f: &Function) -> List[string]:
     end := k.to_utf8().position(fn(b): !digit(*b)).unwrap_or(k.len())
     if end == 0: [item] else: ["$item#${k.slice(0, end)}", item]
 
-# Whether the case declares the item that `f` compiles.
-fn of_case(f: &Function, build: &Build) -> bool:
-    prefix := if build.std: "std/rt_tests.stage_case/" else: "app/"
-    f.item.is_some_and(fn(item): item.starts_with(prefix))
-
 ## The selectors of `program` that name no function of `built`.
 pub fn missed(program: &Program, built: &Built) -> List[string]:
     unemitted(&selected(&program.helpers), &built.functions)
@@ -165,24 +102,23 @@ pub fn wrong(missed: &List[string], dev: &Built) -> string?:
         return .None
     .Some(none.map(fn(name): unknown(*name, &dev.functions)).join("\n"))
 
-## The view of `program`: `codes` are the bodies of the functions `asked`, and
-## `missed` the selectors that this build optimized away.
+## The view of `program`: `code` is that of the functions `asked`, none for a
+## build without a module, and `missed` are the selectors that this build
+## optimized away.
 pub fn wat(
     program: &Program,
     built: &Built,
     missed: &List[string],
     asked: &List[Asked],
-    codes: List[Code],
+    code: Module?,
 ) -> string:
     out := StringBuilder::new()
     out.push("(module\n")
-    match &built.lines:
-        .Some(lines) =>
-            for name in missed:
-                out.push("  ;; @helper $name: inlined or removed by this build\n")
-            module(out, program, built, &Module::of(lines, &built.functions), asked, codes)
-        .None => pass
-    for line in built.report.lines():
+    for code in code:
+        for name in missed:
+            out.push("  ;; @helper $name: inlined or removed by this build\n")
+        module(out, program, built, &Header::of(&code, &built.functions), asked, code.codes)
+    for line in built.render().lines():
         out.push("  ;; $line\n")
     out.push(")\n")
     out.build()
@@ -191,7 +127,7 @@ fn module(
     out: *mut StringBuilder,
     program: &Program,
     built: &Built,
-    module: &Module,
+    module: &Header,
     asked: &List[Asked],
     codes: List[Code],
 ) -> void:
@@ -258,7 +194,7 @@ fn by_number[T](pairs: List[(u32, T)]) -> Map[u32, T]:
 fn function(
     out: *mut StringBuilder,
     one: &Excerpt,
-    module: &Module,
+    module: &Header,
     functions: &Names,
     globals: &Names,
     lines: &Lines,
@@ -338,7 +274,7 @@ let OMITTED: string = ";; ..."
 fn focused(
     program: &Program,
     code: &Code,
-    module: &Module,
+    module: &Header,
     whole: bool,
 ) -> List[(From, List[Word])]:
     held := by_number([for (at, data) in &code.statics => (at, static_label(data, module))])
@@ -397,7 +333,7 @@ fn focused(
 # The words of `line`, an instruction as the printer writes it: without labels,
 # and with functions, locals, globals, memories and types named. `held` is what
 # the static data at each address holds.
-fn split(line: string, held: &Map[u32, string], module: &Module) -> List[Word]:
+fn split(line: string, held: &Map[u32, string], module: &Header) -> List[Word]:
     # The printer's own comments: `;; label = @1` and `(;@1;)`.
     let text = line.split_once(";;").map(fn(parts): parts._0).unwrap_or(line)
     while (open := text.split_once("(;")).is_some():
@@ -463,7 +399,7 @@ fn memory_name(at: u32) -> string:
         _ => "memory?"
 
 # What static data holds, as the view names it.
-fn static_label(data: &Static, module: &Module) -> string:
+fn static_label(data: &Static, module: &Header) -> string:
     match data:
         .Bytes(bytes) =>
             match string::from_utf8(bytes.clone()):
@@ -478,10 +414,6 @@ fn static_label(data: &Static, module: &Module) -> string:
 fn id(name: string) -> string:
     plain := !name.is_empty() && name.to_utf8().all(fn(b): PLAIN[usize(*b)])
     if plain: "\$$name" else: "\$${quoted(name)}"
-
-# `text` as a WAT string. hd's escapes are WAT's but for `\$`: each `$` has one.
-fn quoted(text: string) -> string:
-    debug(text).replace("\\\$", "\$")
 
 ## A function's name without what changes with unrelated code or only repeats the
 ## obvious: the case's own module path, an instance body's `#0`, a helper's
@@ -618,7 +550,7 @@ impl Locals:
             .None => self.source.get(&local).copied()
 
 # What the view reads of the module's own lines.
-struct Module:
+struct Header:
     # Each function type's signature: ` (param i32) (result i32)`.
     types: List[string] = []
     # By index: the imports, then those with a body.
@@ -633,10 +565,11 @@ struct Callable:
     # Its number in the module's types.
     type_at: usize
 
-impl Module:
-    fn of(lines: &List[string], functions: &List[Function]) -> Module:
-        let mut module = Module {}
-        for line in lines:
+impl Header:
+    fn of(code: &Module, functions: &List[Function]) -> Header:
+        let mut module = Header {}
+        heads := by_number(code.heads.clone())
+        for line in &code.lines:
             # `(memory (;0;) 1)`, or `(import "env" "m" (memory (;0;) 1))`.
             let .Some((head, rest)) = line.rsplit_once("(;") else:
                 continue
@@ -665,7 +598,7 @@ impl Module:
             module.functions[f.index] = Callable {
                 name: f.name,
                 type_args: f.type_args.clone(),
-                type_at: type_of(f.line),
+                type_at: heads.get(&f.index).copied().map(type_of).unwrap_or(0),
             }
         module
 
@@ -741,26 +674,8 @@ fn parted(text: string) -> List[string]:
         parts.push(text.slice(from, bytes.len()))
     parts
 
-# The lines of a text.
-struct Lines:
-    lines: List[string]
-    starts: List[usize]
-
-impl Lines:
-    fn of(text: string) -> Lines:
-        let mut starts: List[usize] = [0]
-        for (at, _) in text.match_indices("\n"):
-            starts.push(at + 1)
-        Lines { lines: text.lines().collect(), starts }
-
-    # The line of the byte `at`. Cost: a binary search.
-    fn of_byte(&self, at: usize) -> usize:
-        self.starts.partition_point(fn(s): *s <= at) - 1
-
-    fn text(&self, line: usize) -> string:
-        self.lines.get(line).unwrap_or("")
-
 tests:
+    use pkg.cases.build.{At, Report, Span}
     use pkg.cases.case.parse
     use std.testing.it_each
 
@@ -824,19 +739,37 @@ tests:
     # A build whose only function of the case is `f`, and a runtime helper.
     fn build() -> Built:
         Built {
-            lines: .Some(head()),
+            module: true,
             functions: [
-                Function {
-                    index: 2,
-                    name: "app/main/f#0",
-                    item: .Some("app/main/f"),
-                    line: "(func (;2;) (type 1) (param i32 i64) (result i32)",
-                },
-                Function { index: 1, name: "rt:enc#7", line: "(func (;1;) (type 0))" },
+                Function { index: 2, name: "app/main/f#0", item: .Some("app/main/f") },
+                Function { index: 1, name: "rt:enc#7" },
             ],
             notes: ["`app.main.g` is generic"],
-            report: "a warning\n",
+            reports: [report("warning", "a warning")],
         }
+
+    fn report(severity: string, message: string) -> Report:
+        Report {
+            severity,
+            code: .Some("a-code"),
+            message,
+            at: At {},
+            span: Span { file: "main.hd", lo: 13, hi: 14 },
+            labels: [],
+            fixes: [],
+        }
+
+    fn printed(codes: List[Code]) -> Module?:
+        .Some(
+            Module {
+                lines: head(),
+                heads: [
+                    (1, "(func (;1;) (type 0))"),
+                    (2, "(func (;2;) (type 1) (param i32 i64) (result i32)"),
+                ],
+                codes,
+            },
+        )
 
     fn code(instructions: List[(string, (usize, usize)?)]) -> Code:
         Code {
@@ -845,6 +778,7 @@ tests:
             locals: [.Some("\$0"), .None, .Some("\$1"), .None, .Some("ctx")],
             statics: [(64, .Bytes([0x68, 0x69])), (4294967295, .Vtable([2, 0]))],
             globals: [(1, "app/main/total")],
+            counts: [],
             own: "fn f\n  local \$0 a: i32\n  local \$1 \$tmp: i32\n",
         }
 
@@ -854,7 +788,7 @@ tests:
         built := build()
         asked := chosen(&case.program, &case.builds[0]._1, &built)
         codes := [for one in &asked => if one.place == 0: code(lines.clone()) else: code([])]
-        wat(&case.program, &built, &missed(&case.program, &built), &asked, codes)
+        wat(&case.program, &built, &missed(&case.program, &built), &asked, printed(codes))
 
     it("names, types and imports are those of what the instructions name"):
         let at: (usize, usize)? = .Some((13, 14))
@@ -900,7 +834,7 @@ tests:
                 "    local.tee \$ctx",
                 "    local.set \$t1",
                 "  )",
-                "  ;; a warning",
+                "  ;; warning: main.hd:13..14: a-code: a warning",
                 ")",
             ].join("\n")
             + "\n",
@@ -953,7 +887,7 @@ tests:
     it("a function outside the subject is in no excerpt"):
         assert_equal(
             view("x := 1\n#    ^\n", [("nop", .Some((13, 14))), (")", .None)]),
-            "(module\n  ;; no code from the subject\n  ;; `g` is generic\n  ;; a warning\n)\n",
+            "(module\n  ;; no code from the subject\n  ;; `g` is generic\n  ;; warning: main.hd:13..14: a-code: a warning\n)\n",
         )
 
     it("a selected helper prints whole, and one that the build removed has a line"):
@@ -968,7 +902,7 @@ tests:
         # An empty function's `end` prints on its first line.
         empty := code([("", .None)])
         call := code([("nop", .None), (")", .None)])
-        shown := wat(&case.program, &built, &gone, &asked, [empty, call])
+        shown := wat(&case.program, &built, &gone, &asked, printed([empty, call]))
         assert(shown.starts_with("(module\n  ;; @helper gone: inlined or removed by this build\n"))
         assert(shown.contains("  (func \$rt:enc\n    ;; (no span)\n    nop\n  )\n"))
         assert(!shown.contains("(func \$f "))
@@ -985,8 +919,8 @@ tests:
 
     it("a build without a module shows what it reports"):
         case := parse("# @dump: wat\nx := 1\n").expect("a case")
-        built := Built { lines: .None, functions: [], notes: [], report: "error: a\n  b\n" }
+        built := Built { reports: [report("error", "a\n  b")] }
         assert_equal(
-            wat(&case.program, &built, &[], &[], []),
-            "(module\n  ;; error: a\n  ;;   b\n)\n",
+            wat(&case.program, &built, &[], &[], .None),
+            "(module\n  ;; error: main.hd:13..14: a-code: a\n  ;;   b\n)\n",
         )

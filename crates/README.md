@@ -204,9 +204,10 @@ check keys, so it cannot reuse an unchecked result.
   tree), `tests/wasm/` (wat) and `tests/` itself (the rest); run them with
   `cargo test -p hd_driver --test stages`. The runner is hd,
   [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
-  build holds: run `scripts/build-stages.sh` after an edit there. It asks
-  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) for the views that
-  need a stage still in Rust. The header's directives are in
+  build holds: run `scripts/build-stages.sh` after an edit there. It makes
+  every view, from what
+  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) answers of a build
+  and of a run of its program. The header's directives are in
   [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
   case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).

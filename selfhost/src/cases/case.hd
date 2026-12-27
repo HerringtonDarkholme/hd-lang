@@ -28,6 +28,7 @@
 ## A comment below the code may name the subject, the part of the case that
 ## its views show: `#   ^^^^` under it, or `# subject` above it. Without one
 ## it is the whole file, and each view's rows go below their source lines.
+use pkg.conformance.headers.profile_traits
 use std.encoding.Serialize
 use std.text.StringBuilder
 
@@ -90,16 +91,18 @@ pub struct Program:
     pub marked: bool = false
     ## The other modules, by path.
     pub files: List[(string, string)] = []
-    pub profile: string? = .None
+    ## The host traits of the runtime profile.
+    pub profile: List[string]? = .None
     pub helpers: List[string] = []
-    pub hosts: List[string] = []
-    pub c_hosts: List[string] = []
+    ## The package's manifest, which declares its host traits; empty for none.
+    pub manifest: string = ""
     pub repl: u32? = .None
     pub fuel: u64? = .None
-    pub main: string? = .None
+    ## The file of the case's own text.
+    pub main: string = "main.hd"
     pub entries: List[string] = []
     pub filter: string? = .None
-    pub package: string? = .None
+    pub package: string = "app"
     pub single_file: bool = false
     pub wasm_target: string = "wasm32"
     pub std_module: string? = .None
@@ -147,6 +150,8 @@ struct Reading:
     program: Program = Program {}
     dumps: List[string] = []
     builds: List[(string, Build)] = []
+    hosts: List[string] = []
+    c_hosts: List[string] = []
     # Whether no line of code came yet.
     header: bool = true
     # The case's own text, and whether it holds code.
@@ -173,6 +178,10 @@ pub fn parse(text: string) -> Result[Case, string]:
 
 fn words(text: string) -> List[string]:
     text.split_whitespace().collect()
+
+# The file of input `n` of a REPL session, as `hd_project::repl_file` names it.
+fn repl_file(n: u32) -> string:
+    "repl#$n"
 
 fn is_code(line: string) -> bool:
     start := line.trim_start()
@@ -229,11 +238,13 @@ impl Reading:
                     if self.builds.any(fn(b): b._1 == build):
                         return .Err("duplicate build `$spec`")
                     self.builds.push((spec, build))
-            "profile" => self.program.profile = .Some(value)
+            "profile" =>
+                traits := profile_traits(value, "app.main").ok_or("unknown profile `$value`")?
+                self.program.profile = .Some(traits)
             "helpers" => self.program.helpers.extend(words(value))
             "helper" => self.program.helpers.push(value)
-            "host" => self.program.hosts.extend(words(value))
-            "c-host" => self.program.c_hosts.extend(words(value))
+            "host" => self.hosts.extend(words(value))
+            "c-host" => self.c_hosts.extend(words(value))
             "entry" => self.program.entries.extend(words(value))
             "filter" => self.program.filter = .Some(value)
             "repl" =>
@@ -249,18 +260,17 @@ impl Reading:
                 if self.program.repl.is_none_or(fn(n): next >= n) || value != "$next":
                     return .Err("`@input: $value` needs `@repl` before it and inputs numbered 1 up")
                 self.inputs = next
-                # `hd_project::repl_file`.
-                self.begin(0, "repl#$next")?
+                self.begin(0, repl_file(next))?
             "main" =>
                 module_path(value)?
-                self.program.main = .Some(value)
+                self.program.main = value
             "std-module" =>
                 module_path(value)?
                 self.program.std_module = .Some(value)
             "package" =>
                 if words(value).len() != 1:
                     return .Err("invalid package name `$value`")
-                self.program.package = .Some(value)
+                self.program.package = value
             "target" =>
                 if value != "wasm32" && value != "wasm64":
                     return .Err("`@target: $value`; write `wasm32` or `wasm64`")
@@ -333,6 +343,9 @@ impl Reading:
         program.text = own.text
         program.subject = own.subject
         program.marked = own.marked
+        program.manifest = self.manifest()
+        for n in program.repl:
+            program.main = repl_file(n)
         for (package, name, text) in &self.files:
             file := (name.clone(), text.build())
             if package == 0:
@@ -344,6 +357,20 @@ impl Reading:
             self.builds.push(("dev", Build {}))
         .Ok(Case { program, dumps: self.dumps.clone(), builds: self.builds.clone() })
 
+    # The `[host]` of the package's `hd.toml`. A C provider's library is `stage`
+    # by default.
+    fn manifest(&self) -> string:
+        if self.hosts.is_empty() && self.c_hosts.is_empty():
+            return ""
+        out := StringBuilder::new()
+        out.push("[host]\n")
+        for name in &self.hosts:
+            out.push("\"$name\" = \"provider.ts\"\n")
+        for given in &self.c_hosts:
+            let (name, library) = given.split_once("=").unwrap_or((*given, "stage"))
+            out.push("\"$name\" = { c = \"$library\" }\n")
+        out.build()
+
     # What the directives may not say together.
     fn combined(&self) -> Result[void, string]:
         program := &self.program
@@ -351,9 +378,9 @@ impl Reading:
         if session && !self.shows_only(&["tir", "wat"]):
             return .Err("a REPL session case shows only `tir` and `wat` views")
         packaged := (
-            program.main.is_some()
+            program.main != "main.hd"
             || !program.entries.is_empty()
-            || program.package.is_some()
+            || program.package != "app"
             || program.single_file
             || !program.deps.is_empty()
         )
@@ -361,7 +388,7 @@ impl Reading:
             return .Err(
                 "an `@main`, `@entry`, `@package`, `@single-file` or `@dependency` case shows only the `diagnostics`, `fixed`, `spans`, `stdout`, `functions` and `tests` views, with no profile or REPL",
             )
-        if program.main.is_some_and(fn(main): self.names.contains_key(&(0, main))):
+        if program.main != "main.hd" && self.names.contains_key(&(0, program.main)):
             return .Err("`@main` names a module the case also declares with `@file`")
         if program.filter.is_some() && !self.shows_only(&["tests"]):
             return .Err("a `@filter` case shows only the `tests` view")
@@ -473,9 +500,24 @@ tests:
         )
         assert_equal(Build::parse("checked,release"), Build::parse("release checked"))
 
+    it("a profile and a manifest say what the host gives"):
+        given := case(
+            "# @dump: stdout\n# @profile: tick\n# @host: main.A main.B\n# @c-host: main.D=d main.C\n",
+        )
+        assert_equal(given.program.profile, .Some(["std.console.Console", "app.main.Tick"]))
+        assert_equal(
+            given.program.manifest,
+            "[host]\n\"main.A\" = \"provider.ts\"\n\"main.B\" = \"provider.ts\"\n\"main.D\" = { c = \"d\" }\n\"main.C\" = { c = \"stage\" }\n",
+        )
+        assert_equal(case("# @dump: stdout\n").program.manifest, "")
+        assert_equal(
+            parse("# @dump: stdout\n# @profile: none\n").err(),
+            .Some("unknown profile `none`"),
+        )
+
     it("a package has a name, and dependencies with files of their own"):
         found := case("# @dump: stdout\n# @package: acme-shop\n# @single-file: true\n")
-        assert_equal(found.program.package, .Some("acme-shop"))
+        assert_equal(found.program.package, "acme-shop")
         assert(found.program.single_file)
         apart := case(
             "# @dump: stdout\nuse dep.money\n# @dependency: money fetched\n# lib\n# @file: src/lib.hd\npub fn one() -> i32: 1\n# @file: src/two.hd\npub fn two() -> i32: 2\n# @dependency: cash=money\n# @file: src/lib.hd\npub fn three() -> i32: 3\n",
@@ -501,6 +543,7 @@ tests:
         found := case(
             "# @dump: tir\n# @repl: 3\n# @input: 1\nx := 1\n# @input: 2\n# @file: main.hd\nx\n",
         )
+        assert_equal(found.program.main, "repl#3")
         assert_equal(found.program.files.clone(), [("repl#1", "x := 1\n"), ("repl#2", "")])
         assert_equal(
             parse("# @dump: tir\n# @repl: 2\n# @input: 2\n").err(),

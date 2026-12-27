@@ -2561,9 +2561,9 @@ object label (`block` or `counted reference`). Labels describe the counted
 value's type, not dynamic invocation counts or whether a nullable/static
 pointer takes the helper's no-op branch.
 
-`hd_testkit::stages` adds exact `layout` and `counts` views. Layout filters
-source declarations; counts filters final operations with the source
-spans, excluding std/helper bodies and context outside the subject. Topic
+The stage cases (`selfhost/src/cases`) have exact `layout` and `counts`
+views. Layout filters source declarations; counts filters final operations
+with the source spans, excluding std/helper bodies and context outside the subject. Topic
 files in `hd_driver/tests/stages` cover padding, nested/List fields,
 conditional counted leaves, cycle capability, parameters, returns, loops,
 field writes. A backend encoding regression covers direct frees. The WAT

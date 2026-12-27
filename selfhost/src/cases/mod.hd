@@ -3,13 +3,20 @@
 ## `tests/baselines/<topic>/` (#675).
 ##
 ## - `case`: a case's header, and the program that it makes.
+## - `suite`: what the program that runs the cases gives them.
+## - `build`: what it says of a program that it builds.
 ## - `dump`: a view's rows, each below the source line that it is about.
-## - `views`: the views that need only hd.
+## - `views`: the views by name, with those that need only hd.
+## - `bodies`: the `tir` and `own` views.
+## - `counts`, `layout`: the views of those names.
+## - `reports`: the `diagnostics`, `spans` and `fixed` views.
+## - `runs`: the `stdout`, `functions` and `tests` views.
 ## - `wat`: the view of the instructions that a build makes of the subject.
 ## - `selectors`: the functions that a case names for that view.
+## - `text`: the lines of a text, and a text in quotes.
 ## - `diff`: the lines that differ.
 ## - `run`: which cases run, one case, and the baselines that no case has.
 ##
 ## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
 ## Blessing writes baselines, never a case.
-pub use self.{case, run, wat}
+pub use self.{build, case, run, suite, views}

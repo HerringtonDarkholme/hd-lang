@@ -1,10 +1,10 @@
 //! Runs the stage cases on the program that knows them
 //! (`selfhost/src/cases`, `selfhost/src/bin/cases_stage.hd`), each in an
 //! instance of its own, and answers what it asks: the files of a crate's
-//! `tests/`, the views that Rust still makes, and the builds of the `wat` view.
+//! `tests/`, what a build is, and what its program does.
 //!
 //! cost: one instance per case, about 1 ms, on one Node process per thread,
-//! one request per baseline and per view, and two for a `wat` view.
+//! one request per baseline, and one or two per view.
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Build, Case, Program, Views, bodies, inspection};
+use super::{Build, Case, Program, answers, builds};
 use crate::runner;
 
 #[derive(Serialize)]
@@ -45,19 +45,26 @@ enum Job<'a> {
 /// What the program asks beside files while a job runs.
 #[derive(Deserialize)]
 enum Ask {
-    View {
-        name: String,
-        build: Build,
-        program: Box<Program>,
-    },
     Built {
+        goal: builds::Goal,
         build: Build,
         program: Box<Program>,
     },
-    Code {
+    Module {
         build: Build,
         program: Box<Program>,
-        asked: Vec<bodies::Asked>,
+        asked: Vec<answers::Asked>,
+    },
+    Bodies {
+        goal: builds::Goal,
+        build: Build,
+        program: Box<Program>,
+    },
+    Run {
+        goal: builds::Goal,
+        build: Build,
+        program: Box<Program>,
+        chosen: Option<String>,
     },
 }
 
@@ -87,21 +94,19 @@ pub(super) fn program(text: &str) -> Result<Program, String> {
 ///
 /// # Panics
 /// A case fails, or no case is chosen.
-pub fn run_dir(tests: &Path, views: &Views<'_>) {
+pub fn run_dir(tests: &Path) {
     let bless = std::env::var("HD_BLESS").is_ok_and(|bless| bless == "1");
     let only = std::env::var("HD_STAGE_ONLY").ok();
-    let report = run(tests, views, bless, only.as_deref()).unwrap_or_else(|why| why);
+    let report = run(tests, bless, only.as_deref()).unwrap_or_else(|why| why);
     assert!(report.is_empty(), "in {}:\n{report}", tests.display());
 }
 
 /// What is wrong with the suite, empty for nothing. A program that ends
 /// early is an error of the whole run, so no baseline is taken for one that
 /// no case has.
-fn run(tests: &Path, views: &Views<'_>, bless: bool, only: Option<&str>) -> Result<String, String> {
+fn run(tests: &Path, bless: bool, only: Option<&str>) -> Result<String, String> {
     let ask = |asked: &Job<'_>| {
-        runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| {
-            serve(tests, views, request)
-        })?
+        runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| serve(tests, request))?
     };
     let paths: Vec<String> =
         serde_json::from_value(ask(&Job::Plan { only })?).map_err(|e| e.to_string())?;
@@ -110,8 +115,8 @@ fn run(tests: &Path, views: &Views<'_>, bless: bool, only: Option<&str>) -> Resu
     let ran = runner::beside(threads, None, &order, |at| {
         let path = &paths[at];
         let job = Job::Run { path, bless };
-        let did = runner::job(&CASES, &job, &mut |request| serve(tests, views, request));
-        inspection::forget();
+        let did = runner::job(&CASES, &job, &mut |request| serve(tests, request));
+        builds::forget();
         did.map_err(|why| format!("{path}: {why}"))
     });
     let finish = Job::Finish {
@@ -122,22 +127,32 @@ fn run(tests: &Path, views: &Views<'_>, bless: bool, only: Option<&str>) -> Resu
     serde_json::from_value(ask(&finish)?).map_err(|e| e.to_string())
 }
 
-/// The answer to `request`: a file below `tests`, or a view. One that panics
+/// The answer to `request`: a file below `tests`, or a build. One that panics
 /// fails its case, by name, and the run goes on.
-fn serve(tests: &Path, views: &Views<'_>, request: &[u8]) -> Vec<u8> {
+fn serve(tests: &Path, request: &[u8]) -> Vec<u8> {
     runner::serve(tests, request, &mut |ask| {
         runner::caught(|| match ask {
-            Ask::View {
-                name,
+            Ask::Built {
+                goal,
                 build,
                 program,
-            } => views(&name, build, &program).map(String::into_bytes),
-            Ask::Built { build, program } => Some(bodies::built(&program, build)),
-            Ask::Code {
+            } => Some(answers::built(goal, &program, build)),
+            Ask::Module {
                 build,
                 program,
                 asked,
-            } => Some(bodies::code(&program, build, &asked)),
+            } => Some(answers::module(&program, build, &asked)),
+            Ask::Bodies {
+                goal,
+                build,
+                program,
+            } => Some(answers::bodies(goal, &program, build)),
+            Ask::Run {
+                goal,
+                build,
+                program,
+                chosen,
+            } => Some(answers::ran(goal, &program, build, chosen.as_deref())),
         })
     })
 }
@@ -147,18 +162,17 @@ fn serve(tests: &Path, views: &Views<'_>, request: &[u8]) -> Vec<u8> {
 /// # Errors
 /// Why there is none.
 pub fn show(text: &str, view: &str) -> Result<String, String> {
-    let ask = &mut |request: &[u8]| serve(Path::new(""), &super::view, request);
+    let ask = &mut |request: &[u8]| serve(Path::new(""), request);
     let shown = runner::job::<Result<_, String>>(&CASES, &Job::Show { text, view }, ask);
-    inspection::forget();
+    builds::forget();
     shown?
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::node_host::TIMED_OUT;
-    use super::{Build, Program, parse, run};
+    use super::{Build, parse, run};
 
-    /// The program against real files and views that fail: what it does with
+    /// The program against real files and builds: what it does with
     /// them is `selfhost/src/cases/run.hd`'s to test.
     #[test]
     fn a_suite_is_blessed_compared_and_reported() {
@@ -179,38 +193,37 @@ mod tests {
         for case in ["cases/kept/one.hd", "cases/other/one.hd"] {
             write(case, include_str!("programs/one_token_dump.hd"));
         }
-        write("cases/other/two.hd", "# @dump: tir\n# é\n");
-        let fake = |name: &str, _: Build, p: &Program| Some(format!("{name}\n{}", p.text));
-        let run = |views: &super::Views<'_>, bless, only| run(&root, views, bless, only);
-        let missing = run(&fake, false, None).unwrap();
+        write("cases/other/two.hd", "# @dump: fixed\n# é\n");
+        let run = |bless, only| run(&root, bless, only);
+        let missing = run(false, None).unwrap();
         assert!(
-            missing.contains("baselines/other/two.tir does not exist"),
+            missing.contains("baselines/other/two.fixed does not exist"),
             "{missing}"
         );
-        assert_eq!(run(&fake, true, None).unwrap(), "");
+        assert_eq!(run(true, None).unwrap(), "");
         assert_eq!(
-            read("baselines/other/two.tir"),
-            "# Generated by HD_BLESS=1 from other/two.hd; do not edit.\ntir\n# @dump: tir\n# é\n"
+            read("baselines/other/two.fixed"),
+            "# Generated by HD_BLESS=1 from other/two.hd; do not edit.\nno fix-it\n"
         );
-        assert_eq!(run(&fake, false, None).unwrap(), "");
-        write("baselines/other/gone.own", "");
-        assert_eq!(run(&fake, true, Some("kept/")).unwrap(), "");
-        let orphan = run(&fake, false, None).unwrap();
-        assert!(orphan.starts_with("baselines/other/gone.own has no case"));
-        assert_eq!(run(&fake, true, None).unwrap(), "");
-        assert!(!root.join("baselines/other/gone.own").exists());
-        assert!(run(&fake, false, Some("missing/")).is_err());
+        assert_eq!(run(false, None).unwrap(), "");
+        write("baselines/other/gone.fixed", "");
+        assert_eq!(run(true, Some("kept/")).unwrap(), "");
+        let orphan = run(false, None).unwrap();
+        assert!(orphan.starts_with("baselines/other/gone.fixed has no case"));
+        assert_eq!(run(true, None).unwrap(), "");
+        assert!(!root.join("baselines/other/gone.fixed").exists());
+        assert!(run(false, Some("missing/")).is_err());
 
-        write("cases/a.hd", "# @dump: own tir\n");
-        let fails = |name: &str, _: Build, _: &Program| -> Option<String> {
-            assert!(name == "own", "a view failed");
-            Some(format!("host failed: {TIMED_OUT} 60s\n"))
-        };
-        let report = run(&fails, true, None).unwrap();
-        let limit = "cases/a.hd `own` at dev: the program did not end within the host's limit";
-        assert!(report.starts_with(limit), "{report}");
-        assert!(report.contains("cases/a.hd `tir` at dev: a view failed"));
-        assert!(report.contains("cases/other/two.hd `tir` at dev: a view failed"));
+        // A build that panics fails its case, and the run goes on.
+        write(
+            "cases/a.hd",
+            "# @dump: diagnostics\n# @build: std\n# @std-module: none.hd\n",
+        );
+        write("baselines/other/two.fixed", "");
+        let report = run(false, None).unwrap();
+        let panic = "cases/a.hd `diagnostics` at std: no std module `none.hd`";
+        assert!(report.starts_with(panic), "{report}");
+        assert!(report.contains("baselines/other/two.fixed differs"));
     }
 
     #[test]
@@ -255,7 +268,6 @@ mod tests {
                 "app.main.Tick".to_owned()
             ])
         );
-        assert!(parse("# @dump: stdout\n# @profile: none\n").is_err());
         assert!(parse("# @dump: typo\n").is_err());
     }
 }

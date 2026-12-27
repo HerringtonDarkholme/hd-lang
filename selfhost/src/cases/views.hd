@@ -1,17 +1,129 @@
-## The views that need only hd: what the lexer and the parser make of a case.
-use pkg.cases.case.Program
+## The views by name: what the lexer and the parser make of a case, which are
+## here, and those of what the suite builds.
+use pkg.cases.bodies.{own, tir}
+use pkg.cases.build.{Asked, Built, Goal, Module, declared}
+use pkg.cases.case.{Build, Program}
+use pkg.cases.counts.counts
 use pkg.cases.dump.Dump
+use pkg.cases.layout.layout
+use pkg.cases.reports.{alternatives, apply, diagnostics, spans}
+use pkg.cases.runs.{chosen as chosen_tests, functions, plan, refused, results, stdout}
+use pkg.cases.suite.Suite
+use pkg.cases.wat.{chosen, missed, wat, wrong}
 use pkg.syntax.kind.KIND_NAMES
 use pkg.syntax.lexer.{NONE, lex}
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.NAMES
+use std.text.StringBuilder
 
-## The view `name` of `program`, or none when another stage makes it.
-pub fn made(name: string, program: &Program) -> string?:
+## The view `name` of `program` as `build`.
+pub fn view!(name: string, build: Build, program: &Program) -> Result[string, string] $ Suite:
     match name:
-        "tokens" => .Some(tokens(program))
-        "tree" => .Some(tree(program))
-        _ => .None
+        "tokens" => .Ok(tokens(program))
+        "tree" => .Ok(tree(program))
+        "tir" => bodies!(build, program)
+        "own" => owned!(build, program)
+        "wat" => instructions!(build, program)
+        "counts" => operations!(build, program)
+        "layout" => laid_out!(build, program)
+        "diagnostics" =>
+            checked!(build, program).map(fn(built): diagnostics(&built))
+        "spans" =>
+            checked!(build, program).map(fn(built): spans(&built))
+        "fixed" => fixed!(build, program)
+        "stdout" => ran!(build, program)
+        "functions" => linked!(build, program)
+        "tests" => tested!(build, program)
+        _ => .Err("no view `$name`")
+
+fn bodies!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Bodies, build.clone(), program.clone())?
+    bodies := $.use(Suite).bodies!(.Bodies, build, program.clone())?
+    .Ok(tir(program, &built, &bodies))
+
+fn owned!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    # Whatever the case links, this view reads the bodies that it declares.
+    let mut build = build
+    build.program = false
+    built := $.use(Suite).built!(.Emit, build.clone(), program.clone())?
+    bodies := $.use(Suite).bodies!(.Emit, build, program.clone())?
+    .Ok(own(program, &built, &bodies))
+
+fn checked!(build: Build, program: &Program) -> Result[Built, string] $ Suite:
+    $.use(Suite).built!(.Check, build, program.clone())
+
+# The `fixed` view: for each fix-it alternative, from 1 to the most that a
+# diagnostic offers, the case with that fix-it of each diagnostic applied, as the
+# lines that this wrote, and the diagnostics of checking it again.
+#
+# Cost: a check for each alternative.
+fn fixed!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := checked!(build.clone(), program)?
+    count := alternatives(&built)
+    if count == 0:
+        return .Ok("no fix-it\n")
+    out := StringBuilder::new()
+    for k in 0..count:
+        let (after, said) = apply(program, &built, k)?
+        again := diagnostics(&checked!(build.clone(), &after)?)
+        rest := if again.is_empty(): "no diagnostics\n" else: again
+        out.push("-- fix ${k + 1}\n$said-- check\n$rest")
+    .Ok(out.build())
+
+fn ran!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Program, build.clone(), program.clone())?
+    match refused(&built):
+        .Some(why) => .Ok(why)
+        .None => stdout($.use(Suite).run!(.Program, build, program.clone(), .None)?)
+
+fn linked!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Functions, build, program.clone())?
+    .Ok(refused(&built).unwrap_or_else(fn(): functions(&built)))
+
+# The `tests` view: the plan, then for a build without an error what each test
+# case that can run did.
+fn tested!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Tests, build.clone(), program.clone())?
+    said := plan(&built)
+    cases := chosen_tests(&built)
+    if built.failed() || cases.is_empty():
+        return .Ok(said)
+    if !built.module:
+        return .Ok("$said-- no program\n")
+    ran := $.use(Suite).run!(.Tests, build, program.clone(), .Some(cases))?
+    .Ok("$said-- results\n${results(&built, ran)?}")
+
+fn laid_out!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    .Ok(layout(program, &$.use(Suite).built!(.Emit, build, program.clone())?))
+
+fn operations!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Emit, build.clone(), program.clone())?
+    asked := [for place in declared(&build, &built) => Asked { place, bodies: [] }]
+    codes := if asked.is_empty():
+        []
+    else:
+        $.use(Suite).module!(build.clone(), program.clone(), asked)?.codes
+    .Ok(counts(program, &build, &built, &codes))
+
+# The `wat` view. A dev build tells a selector whose function a release build
+# optimized away from one that names none.
+fn instructions!(build: Build, program: &Program) -> Result[string, string] $ Suite:
+    built := $.use(Suite).built!(.Emit, build.clone(), program.clone())?
+    if !built.module:
+        return .Ok(wat(program, &built, &[], &[], .None))
+    gone := missed(program, &built)
+    if !gone.is_empty():
+        why := if build.release:
+            let mut dev = build.clone()
+            dev.release = false
+            wrong(&gone, &$.use(Suite).built!(.Emit, dev, program.clone())?)
+        else:
+            wrong(&gone, &built)
+        for why in why:
+            return .Err(why)
+    asked := chosen(program, &build, &built)
+    module := $.use(Suite).module!(build, program.clone(), asked.clone())?
+    .Ok(wat(program, &built, &gone, &asked, .Some(module)))
 
 # Each token inside the subject: its kind and its text.
 fn tokens(program: &Program) -> string:
@@ -81,7 +193,8 @@ fn span(parsed: &Parse, node: usize) -> (usize, usize)?:
 
 tests:
     fn shown(view: string, text: string) -> string:
-        made(view, &Program::new(text).expect("a program")).expect("a view made here")
+        program := Program::new(text).expect("a program")
+        if view == "tree": tree(&program) else: tokens(&program)
 
     it("tokens go below their lines, or alone for a marked subject"):
         assert_equal(
@@ -105,6 +218,3 @@ tests:
 
     it("an error has a row at its line"):
         assert(shown("tree", "x := 1\nfn (\n").contains("> diagnostic line 2: "))
-
-    it("another stage makes the other views"):
-        assert_equal(made("wat", &Program::new("x := 1\n").expect("a program")), .None)

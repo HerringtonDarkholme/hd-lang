@@ -28,6 +28,10 @@ impl Dump:
     pub fn row(&mut self, row: string) -> void:
         self.rows.push((self.at, row))
 
+    ## Whether it has no row.
+    pub fn is_empty(&self) -> bool:
+        self.rows.is_empty()
+
     ## The view's text. Cost: O(the source, and the rows with their sort).
     pub fn finish(&mut self) -> string:
         out := StringBuilder::new()

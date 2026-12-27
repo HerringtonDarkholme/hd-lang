@@ -1,0 +1,100 @@
+## The `layout` view: the memory of each concrete struct that the subject
+## declares, exactly as the backend lays it out.
+use pkg.cases.build.{Built, Layout, Niche, Place}
+use pkg.cases.case.Program
+use pkg.cases.dump.Dump
+
+## The view of `program`. Cost: a pass over the case's text and the fields.
+pub fn layout(program: &Program, built: &Built) -> string:
+    places := declarations(program)
+    out := box(Dump::new(program))
+    for one in &built.layouts:
+        name := one.item.strip_prefix("app/main/").unwrap_or("")
+        for (lo, hi) in places.get(&name).copied():
+            if program.inside(lo, hi):
+                out.at(lo)
+                rows(out, one)
+    built.finish(out, program, .Some("no concrete struct layouts"))
+
+# Where the case declares each struct, from its first decorator to the end of
+# its first line.
+fn declarations(program: &Program) -> Map[string, (usize, usize)]:
+    let mut places: Map[string, (usize, usize)] = {}
+    let at: usize = 0
+    let decorated: usize? = .None
+    for line in program.text.split_inclusive("\n"):
+        head := line.strip_prefix("pub ").unwrap_or(line)
+        for rest in head.strip_prefix("struct "):
+            let name = ""
+            for c in rest.chars():
+                if !(c.is_alphanumeric() || c == '_'):
+                    break
+                name = "$name$c"
+            _ := places.get_or_insert(name, (decorated.unwrap_or(at), at + line.trim_end().len()))
+        decorated = if line.starts_with("@"): .Some(decorated.unwrap_or(at)) else: .None
+        at += line.len()
+    places
+
+fn rows(out: *mut Dump, one: &Layout) -> void:
+    at := &one.place
+    size := "size=${at.size} align=${at.align}"
+    out.row("${one.name} $size cycle-capable=${one.cycle_capable}${niche(at.niche)}")
+    out.row("  counted: ${counted(at)}")
+    for f in &one.fields:
+        at := &f.place
+        size := "offset=${f.offset} size=${at.size} align=${at.align}"
+        out.row("  ${f.path}: ${f.ty} $size counted=${counted(at)}${niche(at.niche)}")
+
+# The offsets of the counted references, `?` after one that only some variants
+# hold.
+fn counted(at: &Place) -> string:
+    if at.counted.is_empty():
+        return "none"
+    at.counted.map(fn(one):
+        "${one._0}${(if one._1: "?" else: "")}"
+    )
+        .join(", ")
+
+# ` niche=OFFSET:BYTES/START..=END`, empty for none.
+fn niche(of: Niche?) -> string:
+    match of:
+        .Some(n) => " niche=${n.offset}:${n.bytes}/0x${n.start:x}..=0x${n.end:x}"
+        .None => ""
+
+tests:
+    use pkg.cases.build.Field
+
+    fn place(size: u32, counted: List[(u32, bool)], niche: Niche?) -> Place:
+        Place { size, align: 4, counted, niche }
+
+    fn niche_of() -> Niche:
+        Niche { offset: 0, bytes: 4, start: 2, end: 0xFFFF_FFFF_FFFF_FFFF }
+
+    fn view(text: string, items: List[string]) -> string:
+        layouts := [for item in items => Layout {
+            item,
+            name: "app.main.Pair",
+            cycle_capable: false,
+            place: place(8, [(0, false), (4, true)], .None),
+            fields: [
+                Field { path: "a", ty: "T", offset: 4, place: place(4, [], .Some(niche_of())) },
+            ],
+        }]
+        program := Program::new(text).expect("a program")
+        built := Built { module: true, layouts }
+        layout(&program, &built)
+
+    it("a struct's memory goes below its first decorator"):
+        assert_equal(
+            view("x := 1\n@one\n@two\npub struct Pair[T]:\n    a: T\n", ["app/main/Pair"]),
+            "x := 1\n@one\n> app.main.Pair size=8 align=4 cycle-capable=false\n>   counted: 0, 4?\n>   a: T offset=4 size=4 align=4 counted=none niche=0:4/0x2..=0xffffffffffffffff\n@two\npub struct Pair[T]:\n    a: T\n",
+        )
+
+    it("only a struct that the subject declares shows"):
+        text := "struct Pair:\n    a: i32\nstruct Other:\n    a: i32\n"
+        for item in ["app/main/Pai", "app/lib/Pair", "app/main/Pairs"]:
+            shown := view(text, [item])
+            assert(shown.contains("> no concrete struct layouts\n"), reason="$item: $shown")
+        marked := "struct Pair:\n    a: i32\n# subject\nstruct Other:\n    a: i32\n"
+        assert_equal(view(marked, ["app/main/Pair"]), "no concrete struct layouts\n")
+        assert(view(marked, ["app/main/Other"]).starts_with("app.main.Pair size=8"))
