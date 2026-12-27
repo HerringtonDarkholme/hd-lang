@@ -2625,7 +2625,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let mut output = Output {
+    let output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
@@ -2689,6 +2689,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         toolchain: run.toolchain,
         pipeline: run.pipeline,
     };
+    #[cfg(any(feature = "testing", feature = "checked-report"))]
+    let mut output = output;
     #[cfg(feature = "testing")]
     {
         for (ptr, bytes) in linked

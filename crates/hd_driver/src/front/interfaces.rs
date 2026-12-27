@@ -3,8 +3,8 @@
 
 use super::{
     Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
-    ModuleId, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitIface, UnitJob, Writer,
-    graph, lock, rows, selfhost, skims, u32_of, unit_stage,
+    ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitIface, UnitJob,
+    Writer, graph, lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
