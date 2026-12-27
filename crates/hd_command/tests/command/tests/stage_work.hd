@@ -1,8 +1,7 @@
 ## The stages' work on programs of loops, moves, calls and generated code:
 ## linear in each shape (`src/linear.hd`).
 use pkg.linear.{MAIN, each, linear, shape}
-use pkg.{checkout, program, unix}
-use std.fs.{FsRead, read_text}
+use pkg.{program, unix}
 use std.time.minutes
 
 # The last line of a program that sums up into `t`.
@@ -74,8 +73,8 @@ it("does linear work on calls and vectors", timeout=10minutes):
 # unrolled, and lookups through the members' handles.
 it("does linear work on generated walks", timeout=10minutes):
     unix()
-    let (adjacent, scan) = (template!("adjacent"), template!("scan"))
-    lookups := template!("handle_lookups")
+    let (adjacent, scan) = (program!("stage_work/adjacent.hd"), program!("stage_work/scan.hd"))
+    lookups := program!("stage_work/handle_lookups.hd")
     linear!(
         [
             shape("adjacent-members", fn(n): walk(adjacent, n), 24).above(32),
@@ -83,11 +82,6 @@ it("does linear work on generated walks", timeout=10minutes):
             shape("handle-lookups", fn(n): walk(lookups, n), 24).above(32)
         ]
     )
-
-# A template that the driver's tests of generated code build too.
-fn template!(name: string) -> string $ FsRead:
-    folder := checkout!().join("crates/hd_driver/tests/all/programs/structure_specialize")
-    read_text!(folder.join("$name.hd")).expect(name)
 
 # `template` with `n` more fields in each of its records.
 fn walk(template: string, n: usize) -> string:
