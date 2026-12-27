@@ -442,7 +442,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/tools
-          cargo test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
+          cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
           cp target/release/hd target/release/examples/count_ops target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
@@ -611,7 +611,7 @@ jobs:
 
       # Doc tests compile at test time, against the libraries just built.
       - name: Doc tests
-        run: cargo test --release --all-features --workspace --doc
+        run: cargo --config .github/cargo-tests.toml test --release --all-features --workspace --doc
 
       - name: Smoke test the native SDK archive
         shell: bash

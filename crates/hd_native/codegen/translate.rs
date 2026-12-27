@@ -26,13 +26,46 @@ use wasmparser::{
 pub struct Sources {
     /// The globals, the table's name, and the small functions, which each part
     /// has copies of to inline.
-    pub small: String,
+    pub small: Functions,
     /// The others, in parts of about the same size.
-    pub parts: Vec<String>,
+    pub parts: Vec<Functions>,
     /// The table, the data segments and the entries.
     pub root: String,
     /// The data segments' bytes, by the order in which `root` names them.
     pub data: Vec<Vec<u8>>,
+}
+
+/// A crate of functions.
+pub struct Functions {
+    /// What they use, which the crate's own file holds.
+    pub head: String,
+    /// The functions, in files of [`FILE`] bytes or little more, unless one
+    /// function is longer.
+    pub files: Vec<String>,
+}
+
+/// The size of a file of functions. `rustc` copies the whole file that an
+/// expression in needless parentheses is in, twice for each of them, also where
+/// no lint is on (`UnusedDelimLint`, `SourceMap::span_to_prev_source`). A
+/// part's 9 MB in one file took 49 processor seconds, half of them for that,
+/// and 24 in files of this size, with the same machine code.
+const FILE: usize = 64 << 10;
+
+impl Functions {
+    fn new() -> Functions {
+        Functions {
+            head: String::new(),
+            files: Vec::new(),
+        }
+    }
+
+    /// The file that the next function goes into.
+    fn file(&mut self) -> &mut String {
+        if self.files.last().is_none_or(|file| file.len() >= FILE) {
+            self.files.push(String::new());
+        }
+        self.files.last_mut().expect("a file")
+    }
 }
 
 /// The imports a stage may have, which `rt.rs` serves.
@@ -1132,36 +1165,39 @@ pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
     m.stage = stage;
     let first = m.imports.len();
     let numbered = |at: usize| u32::try_from(first + at).map_err(bad);
-    let mut text = String::new();
+    let mut small_ones = Functions::new();
     let (mut small, mut calls, mut total) = (BTreeSet::new(), BTreeSet::new(), 0);
     for (at, body) in m.bodies.iter().enumerate() {
         if body.as_bytes().len() <= SMALL {
             small.insert(numbered(at)?);
-            text.push_str("#[inline] ");
-            calls.append(&mut function(&m, numbered(at)?, body, &mut text)?);
+            let file = small_ones.file();
+            file.push_str("#[inline] ");
+            calls.append(&mut function(&m, numbered(at)?, body, file)?);
         } else {
             total += body.as_bytes().len();
         }
     }
     calls.retain(|f| !small.contains(f));
-    let small_text = globals(&m)? + &externs(&m, calls)? + &text;
+    small_ones.head = globals(&m)? + &externs(&m, calls)?;
     let (mut at, mut done, mut parts) = (0, 0, Vec::new());
     for part in 1..=count {
-        let (mut text, mut calls, start) = (String::new(), BTreeSet::new(), numbered(at)?);
+        let (mut own, mut calls, start) = (Functions::new(), BTreeSet::new(), numbered(at)?);
         while at < m.bodies.len() && (part == count || done * count < total * part) {
             if !small.contains(&numbered(at)?) {
-                text.push_str("#[unsafe(no_mangle)] ");
-                calls.append(&mut function(&m, numbered(at)?, &m.bodies[at], &mut text)?);
+                let file = own.file();
+                file.push_str("#[unsafe(no_mangle)] ");
+                calls.append(&mut function(&m, numbered(at)?, &m.bodies[at], file)?);
                 done += m.bodies[at].as_bytes().len();
             }
             at += 1;
         }
-        let own = start..numbered(at)?;
-        calls.retain(|f| !own.contains(f) && !small.contains(f));
-        parts.push(externs(&m, calls)? + &text);
+        let here = start..numbered(at)?;
+        calls.retain(|f| !here.contains(f) && !small.contains(f));
+        own.head = externs(&m, calls)?;
+        parts.push(own);
     }
     Ok(Sources {
-        small: small_text,
+        small: small_ones,
         parts,
         root: root(&m, &small)?,
         data: m.data.iter().map(|d| d.1.to_vec()).collect(),
