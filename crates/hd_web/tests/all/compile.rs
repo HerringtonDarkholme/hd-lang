@@ -73,7 +73,7 @@ fn a_broken_file_reports_what_hd_check_reports() {
         .iter()
         .map(|d| {
             (
-                d.code.map(hd_diag::Code::as_str),
+                d.code.map(hd_base::diag::Code::as_str),
                 d.file.as_deref(),
                 d.line,
                 d.column,

@@ -746,7 +746,7 @@ pub fn view(name: &str, build: Build, p: &Program) -> Option<String> {
 /// `--release` builds). `std` builds the case as module `std.rt_tests.stage_case`
 /// of the standard library, which may use the runtime modules
 /// (`module.rt.std-only`); every view but `tests` reads it.
-/// `checked` links the checked runtime (`crates/hd_wasm/DESIGN.md`
+/// `checked` links the checked runtime (`docs/compiler/wasm.md`
 /// §23.24), whose walks mark buffers, as checked conformance runs do.
 /// `program` links from `pub fn main`, including the runtime helpers a
 /// fixture build leaves out.

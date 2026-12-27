@@ -9,6 +9,7 @@
 use pkg.resolve.diag.Severity
 use pkg.types.wire.{Reader, Writer}
 use std.encoding.Serialize
+use std.ops.Fn
 
 ## One edit of a fix-it: bytes `start..end` of `file` become `text`.
 @derive(Serialize, Eq, Debug)
@@ -57,6 +58,17 @@ pub struct Report:
 impl Report:
     pub fn is_error(&self) -> bool:
         self.severity == .Error
+
+    ## The report whose files are as `named` names them.
+    pub fn placed[F < Fn(string) -> string](&self, named: F) -> Report:
+        let mut report = self.clone()
+        report.place.file = report.place.file.map(fn(file): named(file))
+        for label in &mut report.labels:
+            label.place.file = label.place.file.map(fn(file): named(file))
+        for fix in &mut report.fixes:
+            for edit in &mut fix.edits:
+                edit.file = named(edit.file)
+        report
 
 ## An error with no code and no place.
 pub fn error(message: string) -> Report:

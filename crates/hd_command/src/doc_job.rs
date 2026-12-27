@@ -4,8 +4,7 @@
 //! `selfhost/src/command/material.hd`); this side checks the package, or std,
 //! and gives what the check said (`crate::asked` has the jobs).
 //!
-//! cost: a job's check, and a copy of the package's sources and of the units'
-//! interfaces.
+//! cost: a job's check, and a copy of the units' interfaces.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
@@ -14,9 +13,9 @@ use hd_base::wire::Writer;
 use hd_driver::diagnostics::{self, Diag};
 use hd_driver::ide::{Ask, Query, analyze};
 use hd_driver::{Goal, Host, Output, Packages};
-use hd_project::{MemorySources, SourceSet as _};
+use hd_project::MemorySources;
 
-use crate::{Wall, disk, executor, report, stdlib};
+use crate::{Wall, disk, executor, stdlib};
 
 /// The files beside the pages, by path below the output directory. The
 /// same bundle and fonts work over file: and HTTP.
@@ -97,7 +96,7 @@ pub(crate) fn std() -> Result<Vec<u8>, String> {
 static CHECKED: Mutex<Option<disk::Program>> = Mutex::new(None);
 
 /// Checks `program`, or std, as `hd check` does: its reports, and if none is an
-/// error what the pages need ([`material`]).
+/// error what the pages need ([`exported`]).
 pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, String> {
     let store = crate::last_store();
     let mut out = Writer::default();
@@ -108,14 +107,14 @@ pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, Str
     } else {
         let std = stdlib::library()?;
         let output = check(std, std, "std", Packages::default(), &store);
-        (report::from_output(&output, None), Some(output))
+        (output.reports.clone(), Some(output))
     };
     let failed = diags.iter().any(Diag::is_error);
     out.bytes.extend(diagnostics::encode(&diags));
     let output = output.filter(|_| !failed);
     out.u8(u8::from(output.is_some()));
     if let Some(output) = &output {
-        material(program.as_ref(), output, &mut out);
+        exported(output, &mut out);
     }
     *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = program;
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
@@ -126,17 +125,11 @@ pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, Str
 type Store = hd_cache::DeferredStore<crate::work::Store>;
 
 fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<Output>) {
-    let mut diags = program.problems.clone();
-    if diags.iter().any(Diag::is_error) {
-        return (diags, None);
-    }
     let packages = program.packages();
     let sources = &program.sources;
     let output = check(program.std, sources, &program.package, packages, store);
-    let mut found = report::from_output(&output, program.as_written.as_deref());
-    found.extend(output.ungranted.iter().cloned());
-    report::relocate(&mut found, |f| sources.display(f));
-    diags.extend(found);
+    let mut diags = output.reports.clone();
+    diags.extend(output.ungranted.iter().cloned());
     (diags, Some(output))
 }
 
@@ -164,37 +157,13 @@ fn check(
     hd_driver::build_packages(&host, name, &packages, &Goal::Analyze)
 }
 
-/// What a check gives the pages of `program`, or of std: the packages, the
-/// executables' modules, the published modules, the scopes and the units'
-/// interfaces.
-pub(crate) fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) {
-    let deps: Vec<_> = program.map_or_else(Vec::new, |program| {
-        (program.requires.iter())
-            .filter_map(|(key, at)| {
-                let at = usize::from(*at);
-                let version = (program.host_packages.get(at))
-                    .and_then(|h| h.versioned_source.as_deref()?.rsplit_once('@'))
-                    .map(|(_, version)| version);
-                Some((key, program.deps.get(at.checked_sub(1)?)?, version))
-            })
-            .collect()
-    });
-    let count = usize::from(program.is_some()) + deps.len();
-    out.u32(u32::try_from(count).unwrap_or(u32::MAX));
-    if let Some(program) = program {
-        package(("", &program.package, None), &program.sources, true, out);
+/// What a check says of the modules, for their pages: those that other packages
+/// see, the scopes and the units' interfaces.
+pub(crate) fn exported(output: &Output, out: &mut Writer) {
+    out.len_of(&output.doc_pages);
+    for page in &output.doc_pages {
+        out.str(page);
     }
-    for (key, dep, version) in deps {
-        package((key, &dep.name, version), &dep.sources, false, out);
-    }
-    let texts = |list: &[String], out: &mut Writer| {
-        out.len_of(list);
-        for text in list {
-            out.str(text);
-        }
-    };
-    texts(&program.map_or_else(Vec::new, disk::Program::entries), out);
-    texts(&output.doc_pages, out);
     out.len_of(&output.scopes);
     for (module, names) in &output.scopes {
         out.str(module);
@@ -204,37 +173,6 @@ pub(crate) fn material(program: Option<&disk::Program>, output: &Output, out: &m
     for (unit, blob) in &output.ifaces {
         out.str(unit);
         out.blob(blob.as_ref());
-    }
-}
-
-fn maybe(text: Option<&str>, out: &mut Writer) {
-    out.u8(u8::from(text.is_some()));
-    if let Some(text) = text {
-        out.str(text);
-    }
-}
-
-/// One package: the key and the version of the requirement that it is for,
-/// and the files below its source root, with the texts of those that the
-/// check read. hd reads the others.
-fn package(
-    (key, name, version): (&str, &str, Option<&str>),
-    sources: &disk::DiskSources,
-    texts: bool,
-    out: &mut Writer,
-) {
-    out.str(key);
-    out.str(name);
-    maybe(version, out);
-    out.str(&sources.directory().to_string_lossy());
-    let mut files = sources.list();
-    files.retain(|file| file.path.starts_with("src/"));
-    out.len_of(&files);
-    for file in files {
-        out.str(&file.path);
-        out.str(&sources.display(&file.path));
-        let text = texts.then(|| sources.text(&file.path)).flatten();
-        maybe(text.as_deref(), out);
     }
 }
 
@@ -282,7 +220,11 @@ pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     let modules: hd_base::HashMap<&str, &str> = ran.modules().collect();
     let mut out = Writer::default();
     for (path, _) in texts {
-        maybe(modules.get(path).copied(), &mut out);
+        let module = modules.get(path);
+        out.u8(u8::from(module.is_some()));
+        if let Some(module) = module {
+            out.str(module);
+        }
     }
     out.blob(&ran.answer);
     Ok(out.bytes)

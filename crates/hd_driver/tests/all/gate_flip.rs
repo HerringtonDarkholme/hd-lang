@@ -1,11 +1,11 @@
 //! A cached body is keyed by every gate input of the pipeline's steps
-//! (#3300, `hd_opt::steps`): two builds that share one store and differ
+//! (#3300, `hd_driver::opt::steps`): two builds that share one store and differ
 //! in one gate never share an owned body, and the second build's module
 //! is the one a build with a store of its own makes.
 
 use hd_cache::CacheStore;
+use hd_driver::opt::passes::{OPTIMIZED_WASMTIME, Pipeline};
 use hd_driver::{BuildProfile, Goal, Output, Packages, build_packages};
-use hd_opt::passes::{OPTIMIZED_WASMTIME, Pipeline};
 use hd_project::MemorySources;
 
 #[derive(Clone, Copy)]

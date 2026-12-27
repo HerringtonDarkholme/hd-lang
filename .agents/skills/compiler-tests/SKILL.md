@@ -28,15 +28,13 @@ Design record:
 
 | Path | Holds |
 | --- | --- |
-| `crates/<crate>/tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
-| `crates/<crate>/tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
+| `crates/hd_driver/tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
+| `crates/hd_driver/tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
 
-The crate is the stage whose view the case uses: `hd_syntax` (tokens,
-tree), `hd_wasm` (wat), `hd_driver` (tir, diagnostics, spans, fixed, own,
-counts, layout, stdout, tests). The runner is `selfhost/src/cases`, which
-`crates/hd_testkit/src/stages.rs` starts and gives the views; every crate
-runs its cases with `cargo test -p <crate> --test stages` (`hd_syntax`:
-`cargo test -p hd_syntax --test all stages::`). Cases are discovered
+Cases of the tokens and tree views are under `tests/syntax/`, most of the wat
+view under `tests/wasm/`, each with its own `cases/` and `baselines/`, and the
+rest under `tests/`. The runner is `selfhost/src/cases`, which
+`crates/hd_testkit/src/stages.rs` starts and gives the views. Cases are discovered
 recursively; no generated output belongs in a source case. A baseline
 starts with a generated/do-not-edit banner.
 
@@ -125,17 +123,16 @@ are the point. Never snapshot a whole module.
 
 ## Running And Blessing
 
-- Run: `cargo test -p <crate> --test stages` (`hd_syntax`: use
-  `cargo test -p hd_syntax --test all stages::`). A mismatch prints a line
+- Run: `cargo test -p hd_driver --test stages`. A mismatch prints a line
   diff (`-` baseline, `+` actual); a missing baseline gives a blessing hint.
-- Bless: `HD_BLESS=1 cargo test -p <crate> --test stages` overwrites the
+- Bless: `HD_BLESS=1 cargo test -p hd_driver --test stages` overwrites the
   baselines and deletes those whose case or dump is gone (a plain run
   fails on them), leaving source cases untouched. A case that lists
   several builds shows them all in each baseline, one header per build. **Read the baseline
   diff before committing**: it is the review of what the compiler now emits. A blessed regression is a bug
   you just recorded as correct.
 - To explore a snippet through every stage, temporarily add a case under
-  a crate's `tests/cases/` with `# @dump: tokens tree tir wat counts`,
+  `crates/hd_driver/tests/cases/` with `# @dump: tokens tree tir wat counts`,
   bless it with that crate's command, and remove the scratch case and its
   baselines afterward.
 

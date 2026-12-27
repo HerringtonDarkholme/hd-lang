@@ -1,6 +1,6 @@
 # @dump: functions
 # A program none of whose objects can be on a reference cycle links no
-# cycle collector (`crates/hd_wasm/DESIGN.md` §23.28, #649): no
+# cycle collector (`docs/compiler/wasm.md` §23.28, #649): no
 # `std/rt.cycle/` or `rt:cycle_` function and no `rt:collect`, but
 # `std/rt.alloc/release_acyclic`.
 pub fn main() -> void $ Console:

@@ -1,4 +1,4 @@
-## A build constant's guards: a port of `crates/hd_tir/src/ir/guard.rs`.
+## A build constant's guards: a port of `crates/hd_driver/src/tir/ir/guard.rs`.
 ## A `bool` value implies the value of `threads_reachable()` through `!`,
 ## `&&` and `||`, and the emitter builds only the arm that runs.
 ##

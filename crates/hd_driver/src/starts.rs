@@ -6,8 +6,8 @@
 //!
 //! Cost: linear in the modules, their uses and the cases.
 
+use crate::tir::NONE;
 use hd_base::{DefId, SliceSort as _};
-use hd_tir::NONE;
 
 use super::collect_stage::Rows;
 use super::{ChunkPrice, Goal, ProgramTables, Run};
@@ -120,7 +120,10 @@ impl Run<'_> {
             rows.words.u32(at[module]);
         }
         let done = self.session.and_then(|s| s.linked.as_ref());
-        let done: Vec<_> = done.into_iter().flat_map(hd_wasm::Session::ran).collect();
+        let done: Vec<_> = done
+            .into_iter()
+            .flat_map(crate::wasm::Session::ran)
+            .collect();
         rows.count(done.len());
         for key in done {
             rows.words.hash(key);

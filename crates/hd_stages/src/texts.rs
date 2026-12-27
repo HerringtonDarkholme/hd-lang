@@ -30,6 +30,7 @@ impl Texts {
 
     /// The answer to `job`, one of documentation, whose requests `ask`
     /// answers.
+    #[cfg(feature = "testing")]
     pub(crate) fn answer(
         &self,
         job: &[u8],
@@ -43,7 +44,7 @@ impl Texts {
     ///
     /// # Errors
     /// The stage failed.
-    pub fn modules(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+    pub fn modules(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
         self.one(job, b'm', ask)
     }
 
@@ -52,7 +53,7 @@ impl Texts {
     ///
     /// # Errors
     /// The stage failed.
-    pub fn reports(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+    pub fn reports(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
         self.one(job, b'r', ask)
     }
 
@@ -61,7 +62,7 @@ impl Texts {
     ///
     /// # Errors
     /// The stage failed.
-    pub fn places(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+    pub fn places(&self, job: &[u8], ask: hd_base::syntax::Ask<'_>) -> Result<Vec<u8>, String> {
         self.one(job, b'p', ask)
     }
 

@@ -4,22 +4,23 @@
 # A job is the function values that calls may keep, a count and a call and a
 # value each, then the body's wire form (`pkg.tir.wire`), and column 1 has its
 # text (`pkg.tir.render`). A field and a type parameter print by their names, which
-# their declarations have, so the program asks for the fields that the text wants
-# and the parameters that its types name: tables, a count, then a type and a
-# field's number each, a count, then an owner and a parameter's number each. The
-# answer is tables, then for each field in that order whether its type names it,
-# its name and its type, then each parameter's name. An empty job ends the
-# program.
+# their declarations have, so the program asks for the declarations of the types
+# whose fields the text wants, and for the names of the parameters that its types
+# name: tables, a count, then a definition each, a count, then an owner and a
+# parameter's number each. The answer is, for each definition in that order, a
+# blob, the section of items that has it (`pkg.resolve.item.encode_items`) or
+# nothing, then each parameter's name. An empty job ends the program.
 #
 # Cost: one text of the body for each step of its deepest place, since a field's
 # type says what the next step names.
 use pkg.host.Compiler
+use pkg.resolve.item.{Field, decode_into}
 use pkg.tir.render.{TYPE_BYTES, render_kept}
 use pkg.tir.wire.read_body
 use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
 use pkg.types.pool.{Pool, new_pool}
 use pkg.types.show.within
-use pkg.types.wire.{read_tables, reader, table_writer, writer}
+use pkg.types.wire.{reader, table_writer, writer}
 
 # Field `k` of the type `t`.
 type Key = (u32, u32)
@@ -51,6 +52,7 @@ fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
     core := paths.intern(std_root, MODULE, "core")
     option := paths.intern(core, ITEM, "Option")
     let known: *mut Map[Key, Named?] = box({})
+    let mut declared: Map[u32, List[Field]] = {}
     let from: u32 = 0
     while true:
         params := pool.params_from(from)
@@ -71,24 +73,37 @@ fn shown(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> string:
             if !known.contains_key(key):
                 known[*key] = .None
                 new.push(*key)
-        fields := named(&new, &params, &mut pool, &mut paths, ask)
-        for (i, key) in new.iter().enumerate():
-            known[*key] = fields[i]
+        let mut defs: List[u32] = []
+        for (t, _) in &new:
+            for (def, _) in pool.adt(t):
+                if !declared.contains_key(&def):
+                    declared[def] = []
+                    defs.push(def)
+        read(&defs, &params, &mut declared, &mut pool, &mut paths, ask)
+        for (t, k) in &new:
+            let .Some((def, args)) = pool.adt(t) else:
+                continue
+            for field in declared.get(&def).and_then(fn(fields): fields.get(usize(k))):
+                args := pool.list_items(args)
+                known[(t, k)] = .Some(
+                    (paths.symbols.resolve(field.name), pool.subst_owner(field.ty, def, &args)),
+                )
 
-# What `ask` says of each field of `keys`. `paths` takes the names of `params`.
-fn named(
-    keys: &List[Key],
+# Asks for the declarations `defs`, of which `declared` takes the structs'
+# fields, and the names of `params`, which `paths` takes.
+fn read(
+    defs: &List[u32],
     params: &List[(u32, u16)],
+    declared: &mut Map[u32, List[Field]],
     pool: &mut Pool,
     paths: &mut Paths,
     ask: fn(&List[u8]) -> List[u8],
-) -> List[Named?]:
+) -> void:
     let mut tables = table_writer()
     let mut rows = writer()
-    rows.len(keys.len())
-    for (t, k) in keys:
-        rows.u32(tables.ty(pool, paths, t).expect("a body's type is written"))
-        rows.u32(k)
+    rows.len(defs.len())
+    for def in defs:
+        rows.u32(tables.def(paths, *def))
     rows.len(params.len())
     for (owner, index) in params:
         rows.u32(tables.def(paths, owner))
@@ -97,16 +112,17 @@ fn named(
     tables.write(paths, &mut asked)
     asked.append(rows.bytes)
     let mut r = reader(ask(&asked.bytes))
-    told := read_tables(&mut r, pool, paths, &[]).expect("the answer's tables read")
-    let fields: List[Named?] = [for _ in keys => (if r.u8() == 0:
-        .None
-    else:
-        name := r.str()
-        .Some((name, told.ty(r.u32()).expect("a field's type is a row")))
-    )]
+    for def in defs:
+        section := r.blob()
+        if section.is_empty():
+            continue
+        let mut section = decode_into(pool, paths, section).expect("a section of items reads")
+        for item in section.records.item(*def):
+            match item.data:
+                .Struct(fields, _) => declared[*def] = fields
+                _ => pass
     for (owner, index) in params:
         paths.set_param_name(owner, index, r.str())
-    fields
 
 tests:
     use std.testing.assert_equal
@@ -114,7 +130,10 @@ tests:
     use pkg.tir.builder.builder
     use pkg.tir.tag.{INTRINSIC, ITEM_REF, I_CELL_FLAG, PROVIDER_GET, READ}
     use pkg.tir.wire.write_body
-    use pkg.types.pool.{BOOL, I32, STRING, VOID}
+    use pkg.resolve.item.{Item, ItemData, TypeAttrs, encode_items}
+    use pkg.resolve.names.new_names
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, VOID}
+    use pkg.types.wire.read_tables
 
     # A body of `f` with a `$0: Outer` that reads `$0 .inner .size` and the
     # same place's second field, and then instructions whose records hold a
@@ -152,36 +171,22 @@ tests:
 
     # The driver's side: `Outer` has `inner: Inner`, and `Inner` `size: i32`.
     fn declared(asked: &List[u8]) -> List[u8]:
-        let mut pool = new_pool()
-        let mut paths = Paths::new()
+        names := new_names()
         let mut r = reader(asked.clone())
-        tables := read_tables(&mut r, &mut pool, &mut paths, &[]).expect("tables")
-        let mut told = table_writer()
-        let mut rows = writer()
-        for _ in 0..r.count():
-            t := tables.ty(r.u32()).expect("a type's row")
-            k := r.u32()
-            let (def, args) = pool.adt_parts(t)
-            module := paths.parent(def)
-            match (paths.display(def), k):
-                ("app/main/Outer", 0) =>
-                    inner := pool.intern_ty(
-                        &.Adt(.Declared(paths.intern(module, ITEM, "Inner")), args),
-                    )
-                    rows.u8(1)
-                    rows.str("inner")
-                    rows.u32(told.ty(&pool, &paths, inner).expect("a row"))
-                ("app/main/Inner", 0) =>
-                    rows.u8(1)
-                    rows.str("size")
-                    rows.u32(told.ty(&pool, &paths, u32(I32)).expect("a row"))
-                _ => rows.u8(0)
-        for _ in 0..r.count():
-            of := paths.display(tables.def(r.u32()).expect("an owner's row"))
-            rows.str("$of's ${r.u32()}")
+        tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[]).expect("tables")
         let mut out = writer()
-        told.write(&paths, &mut out)
-        out.append(rows.bytes)
+        for _ in 0..r.count():
+            def := tables.def(r.u32()).expect("a definition's row")
+            inner := names.item("app.main", "Inner")
+            size := (names.sym("size"), u32(I32))
+            of := names.pool.intern_ty(&.Adt(.Declared(inner), EMPTY_LIST))
+            let (name, ty) = if def == inner: size else: (names.sym("inner"), of)
+            data := ItemData.Struct([Field { name, ty }], TypeAttrs {})
+            item := box(Item { def, name: names.sym(names.paths.segment(def)), public: true, data })
+            out.blob(&encode_items(names, &[item], &[], &[]))
+        for _ in 0..r.count():
+            of := names.paths.display(tables.def(r.u32()).expect("an owner's row"))
+            out.str("$of's ${r.u32()}")
         out.bytes
 
     it("names fields and type parameters by their declarations, and records by what they hold"):

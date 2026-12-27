@@ -1,5 +1,5 @@
 ## The coinductive flag methods (`annot.bound.recursive.flag`): a port of
-## that part of `hd_opt::whole`. A flag method takes no parameters and gives
+## that part of `hd_driver::opt::whole`. A flag method takes no parameters and gives
 ## a `bool`; a call of one made while the same instance evaluates reads
 ## `true`. This solves the flags whose value does not depend on which one
 ## the program asks first.

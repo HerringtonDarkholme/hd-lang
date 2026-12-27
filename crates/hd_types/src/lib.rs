@@ -8,6 +8,7 @@
 pub mod content;
 pub mod impl_wire;
 pub mod impls;
+pub mod intern;
 pub mod part_sets;
 pub mod pool;
 pub mod wire;

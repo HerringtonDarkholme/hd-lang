@@ -1,5 +1,5 @@
 ## What a copy of a body costs: a port of the pricing in
-## `hd_tir::inline`. LLVM's `InlineCost` asks `TargetTransformInfo` what
+## `hd_driver::tir::inline`. LLVM's `InlineCost` asks `TargetTransformInfo` what
 ## each instruction costs on the target; here the backend prices each
 ## instruction of the body ([`RowCost`]), and nothing in this module keeps
 ## a list of prices of its own.

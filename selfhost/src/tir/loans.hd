@@ -1,5 +1,5 @@
 ## Run-time pointer loans, placed as statements in the checker's body: a
-## port of `hd_tir::own::loans::place` (`docs/compiler/ownership.md`,
+## port of `hd_driver::tir::own::loans::place` (`docs/compiler/ownership.md`,
 ## "Pointer Loans (Model A)"). A `LoanBegin` goes right after each site
 ## whose loan a live value holds, and a `LoanClose` wherever the last
 ## value or local holding it dies, on every path.

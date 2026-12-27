@@ -1,5 +1,5 @@
 ## Drops the labels whose blocks a relisting deleted and renumbers the
-## rest: a port of `compact_labels` of `hd_tir::own::splice`.
+## rest: a port of `compact_labels` of `hd_driver::tir::own::splice`.
 use pkg.tir.body.{Body, word}
 use pkg.tir.tag.{OPS_A, OPS_B, OP_LABEL}
 use pkg.types.intern.NONE

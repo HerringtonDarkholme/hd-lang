@@ -1,4 +1,4 @@
-use hd_diag::{Code, Severity};
+use hd_base::diag::{Code, Severity};
 use hd_driver::diagnostics::{Diag, Edit, Files, Fix, Label, decode, encode, from_output};
 use hd_driver::testing::report_stop;
 
@@ -38,8 +38,8 @@ mod tests {
         assert_eq!(super::decode(&[1, 0, 0]), None);
     }
 
+    use hd_base::diag::DiagBuf;
     use hd_base::{NotImplemented, Stage};
-    use hd_diag::DiagBuf;
 
     use super::{Diag, Files, report_stop};
 
@@ -105,7 +105,7 @@ mod tests {
             hi: 3,
         };
         found.error(Code::TypeMismatch, user, "injected input finding");
-        found.add_fix("edit", hd_diag::FixSafety::Exact, &[(user, "true")]);
+        found.add_fix("edit", hd_base::diag::FixSafety::Exact, &[(user, "true")]);
         out.add(&found);
         let reported = super::from_output(&out, Some("scratch/param.hd"));
         let std = reported

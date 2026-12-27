@@ -134,8 +134,8 @@ impl<K: Item> PartSets<K> {
 #[cfg(test)]
 mod tests {
     use super::PartSets;
+    use crate::intern::PathTable;
     use crate::{AdtId, InternPool, Ty, TyData};
-    use hd_intern::PathTable;
 
     fn node(pool: &InternPool, t: Ty, items: &mut Vec<u32>, parts: &mut Vec<Ty>) {
         if let TyData::Adt(AdtId::Declared(d), _) = pool.get(t) {

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `hd_driver`: the one driver (`docs/compiler/design-overview.md` §1, `crates/hd_sched/DESIGN.md` §6.1).
+//! `hd_driver`: the one driver (`docs/compiler/design-overview.md` §1, `docs/compiler/scheduler.md` §6.1).
 //! A run is the task graph of §6.1 over a package: skim, unit graph,
 //! unit interfaces, header checks, module prep, bodies, module finish,
 //! coherence, init order, package result, then `Collect` and
@@ -14,30 +14,30 @@
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
 
+use crate::opt::steps::Step;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
-use hd_opt::steps::Step;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::iface::{Items, Names, Row};
+use crate::sched::SerialOrder;
+use crate::tir::{Body, Capture, SourceAt, u32_of};
+pub use crate::wasm::views::{CountAction, CountOperation};
+pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 use collect_stage::Stop;
 use collected::Collected;
+use hd_base::diag::{Code, DiagBuf};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
-use hd_diag::{Code, DiagBuf};
-use hd_iface::{Item, ItemData, Names, UnitIface};
-use hd_intern::{PathTable, ShardedInterner};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
-use hd_sched::SerialOrder;
-use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{MemberStep, OwnerMap};
+use hd_types::intern::{PathTable, ShardedInterner};
 use hd_types::{InternPool, Ty, TyData, TyList};
-pub use hd_wasm::views::{CountAction, CountOperation};
-pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -58,17 +58,16 @@ mod entries;
 pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
-use front::{
-    HeldIface, Unplaced, body_index, cfg_body_key, configured_body_keys, item_section,
-    split_sections,
-};
+use front::{HeldIface, Unplaced, body_index, item_section, split_sections};
 mod host_declarations;
 pub mod ide;
+pub mod iface;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
 mod lints;
 mod modules;
+pub mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -79,6 +78,7 @@ mod positions;
 mod remote;
 mod report;
 mod rows;
+pub mod sched;
 pub mod selfhost;
 mod session;
 mod skims;
@@ -88,11 +88,13 @@ mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
+pub mod tir;
 mod tir_view;
 mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
 mod values;
+pub mod wasm;
 pub use values::CachePlace;
 pub mod work;
 pub use texts::Texts;
@@ -100,7 +102,7 @@ pub use texts::Texts;
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
-pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
+pub const ENTRY_MODULE: &str = crate::iface::known::ENTRY_MODULE;
 
 /// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
@@ -209,7 +211,7 @@ impl Clock for NoClock {
     }
 }
 
-/// Which executor runs the graph (`crates/hd_sched/DESIGN.md` §6.2).
+/// Which executor runs the graph (`docs/compiler/scheduler.md` §6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Executor {
     Serial(SerialOrder),
@@ -398,7 +400,7 @@ pub enum Goal {
 }
 
 /// The module of the property engine ([`Goal::Engine`]).
-pub const ENGINE_MODULE: &str = hd_iface::known::ENGINE_MODULE;
+pub const ENGINE_MODULE: &str = crate::iface::known::ENGINE_MODULE;
 
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -577,7 +579,7 @@ pub struct Output {
     /// block's included (from the skims this run made; empty for a file it
     /// did not skim).
     pub uses: Vec<Vec<usize>>,
-    /// Per file, the hash of its text (`hd_syntax` skim's `source_hash`),
+    /// Per file, the hash of its text (`hd_base::syntax` skim's `source_hash`),
     /// from the skims this run made or its set's last-run record; `None`
     /// for a file it did not skim. A caller fingerprints sources with it
     /// instead of reading every text.
@@ -647,7 +649,7 @@ pub struct Output {
     /// std sources it built with.
     pub toolchain: Hash128,
     /// The content key of the pipeline that built this output
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.2), for its `target` and `level`.
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §3.2), for its `target` and `level`.
     pub pipeline: Hash128,
 }
 
@@ -696,7 +698,7 @@ impl Output {
     }
 
     /// What says where the built program's code stands in its sources
-    /// (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
+    /// (`docs/compiler/wasm.md` §15.9), its modules kept in `pool`
     /// with those of the command's other programs.
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
@@ -781,8 +783,7 @@ struct ProgramTables {
     decls: OnceLock<unit_decls::Decls>,
 }
 
-/// The items collected for one program, each decoded on first use: a program reads
-/// a small part of std. Declaration IDs share the run's path table, so holes
+/// The declarations of one program, by their sections' indexes. Declaration IDs share the run's path table, so holes
 /// include module paths and declarations outside this program.
 #[derive(Default)]
 struct ProgramItems {
@@ -801,7 +802,7 @@ struct EntryCx {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     build_profile: BuildProfile,
 }
 
@@ -830,7 +831,7 @@ struct StdModule {
 }
 
 struct StdEntry {
-    items: hd_iface::Items,
+    items: Items,
     positions: HashMap<DefId, u32>,
     bodies: HashMap<Hash128, LazyBody>,
 }
@@ -881,25 +882,17 @@ impl StdEntry {
             known: &cx.known,
         };
         let range = item_section(entry)?;
-        let items = hd_iface::decode_lazy_in(&names, entry.clone(), range)?.0;
-        let configured = configured_bodies(&names, &items, cx.build_profile);
+        let items = Items::read(&names, entry.clone(), range)?;
         let mut bodies = HashMap::default();
-        for (mut item, at) in body_index(entry)? {
-            if let Some(selected) = configured.get(&item) {
-                let Some(canonical) = selected else { continue };
-                item = *canonical;
-            }
+        for (item, at) in body_index(entry, cx.build_profile)? {
             let lazy = LazyBody {
                 wire: Some((m, entry.clone(), at)),
                 forms: OnceLock::new(),
             };
             bodies.insert(item, lazy);
         }
-        let positions = items
-            .defs()
-            .iter()
-            .enumerate()
-            .map(|(i, def)| (*def, u32_of(i)))
+        let positions = (items.rows().iter().enumerate())
+            .map(|(i, row)| (row.def, u32_of(i)))
             .collect();
         Some(StdEntry {
             items,
@@ -909,55 +902,41 @@ impl StdEntry {
     }
 }
 
-/// A module's configured bodies: each profile's key, and the canonical key when this
-/// build selects that profile (`annot.cfg.selection`).
-fn configured_bodies(
-    names: &Names<'_>,
-    items: &hd_iface::Items,
-    profile: BuildProfile,
-) -> HashMap<Hash128, Option<Hash128>> {
-    let mut configured = HashMap::default();
-    for it in items.configured() {
-        for canonical in configured_body_keys(names, it) {
-            let debug = cfg_body_key(canonical, BuildProfile::Checked);
-            let release = cfg_body_key(canonical, BuildProfile::Release);
-            configured.insert(
-                debug,
-                (profile == BuildProfile::Checked).then_some(canonical),
-            );
-            configured.insert(
-                release,
-                (profile == BuildProfile::Release).then_some(canonical),
-            );
-        }
-    }
-    configured
-}
-
 /// Where a program's items come from.
 enum ItemSource {
-    Check(Box<hd_iface::Items>),
-    Interface(Arc<UnitIface>),
+    Check(Box<Items>),
+    Interface(Arc<Items>),
 }
 
 impl ItemSource {
-    fn items(&self) -> &hd_iface::Items {
+    fn items(&self) -> &Items {
         match self {
             ItemSource::Check(items) => items,
-            ItemSource::Interface(iface) => &iface.items,
+            ItemSource::Interface(items) => items,
         }
     }
 }
 
 impl ProgramItems {
-    fn get(&self, def: DefId) -> Option<&Item> {
+    /// The section that declares `def`, and its place there.
+    fn place(&self, def: DefId) -> Option<(&Items, usize)> {
         if let Some(entry) = self.std.entry_of(def)
             && let Some(at) = entry.positions.get(&def)
         {
-            return entry.items.get(*at as usize);
+            return Some((&entry.items, *at as usize));
         }
         let (source, at) = (*self.slots.get(def.raw() as usize)?)?;
-        self.sources[source as usize].items().get(at as usize)
+        Some((self.sources[source as usize].items(), at as usize))
+    }
+
+    fn get(&self, def: DefId) -> Option<&Row> {
+        let (items, at) = self.place(def)?;
+        items.rows().get(at)
+    }
+
+    /// The documentation of `def`, as its section has it.
+    fn docs(&self, def: DefId) -> &[u8] {
+        (self.place(def)).map_or(&[0; 4], |(items, at)| items.docs(at))
     }
 
     /// The number of the section that holds the declaration `def`: a source's
@@ -975,7 +954,7 @@ impl ProgramItems {
     fn section(&self, number: u32) -> Option<&[u8]> {
         let at = number as usize;
         match at.checked_sub(self.sources.len()) {
-            None => self.sources[at].items().stored(),
+            None => Some(self.sources[at].items().stored()),
             Some(at) => {
                 let entry = &self.std.modules.get(at)?.entry;
                 entry.get(item_section(entry)?)
@@ -1011,20 +990,15 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
-    /// The impls this program holds whose kind and inherence `want` accepts,
-    /// reading only their records.
-    fn impls(&self, want: fn(hd_iface::ImplKind, bool) -> bool) -> impl Iterator<Item = &Item> {
-        self.sources
-            .iter()
-            .enumerate()
-            .flat_map(move |(s, source)| {
-                let items = source.items();
-                items.defs().iter().enumerate().filter_map(move |(i, def)| {
-                    let (kind, inherent) = items.impl_kind(i)?;
-                    let held = self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i)));
-                    (held && want(kind, inherent)).then(|| items.get(i))?
-                })
+    /// The declarations this program holds, each once.
+    fn rows(&self) -> impl Iterator<Item = &Row> {
+        (self.sources.iter().enumerate()).flat_map(move |(s, source)| {
+            let rows = source.items().rows().iter().enumerate();
+            rows.filter(move |(i, row)| {
+                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(*i)))
             })
+            .map(|(_, row)| row)
+        })
     }
 
     /// The sources of a declaration that this program holds and `ours` takes.
@@ -1032,31 +1006,31 @@ impl ProgramItems {
     /// together.
     fn declaring(&self, ours: impl Fn(DefId) -> bool) -> impl Iterator<Item = &ItemSource> {
         (self.sources.iter().enumerate()).filter_map(move |(s, source)| {
-            let mut defs = source.items().defs().iter().enumerate();
-            defs.any(|(i, def)| {
-                self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(*def)
+            let mut rows = source.items().rows().iter().enumerate();
+            rows.any(|(i, row)| {
+                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(row.def)
             })
             .then_some(source)
         })
     }
 
     /// A checked module's items replace earlier versions of those items.
-    fn add_checked(&mut self, m: usize, items: hd_iface::Items) {
+    fn add_checked(&mut self, m: usize, items: Items) {
         self.checked.insert(m, u32_of(self.sources.len()));
         self.add(ItemSource::Check(Box::new(items)), true);
     }
 
     /// A unit interface's items fill gaps without replacing checked declarations.
-    fn add_interface(&mut self, unit: usize, iface: Arc<UnitIface>) {
+    fn add_interface(&mut self, unit: usize, iface: Arc<Items>) {
         self.interfaces.insert(unit, u32_of(self.sources.len()));
         self.add(ItemSource::Interface(iface), false);
     }
 
     fn add(&mut self, source: ItemSource, replace: bool) {
         let at = u32_of(self.sources.len());
-        for (i, def) in source.items().defs().iter().enumerate() {
-            assert!(def.get().is_some(), "program item has a declaration");
-            let def = def.raw() as usize;
+        for (i, row) in source.items().rows().iter().enumerate() {
+            assert!(row.def.get().is_some(), "program item has a declaration");
+            let def = row.def.raw() as usize;
             if self.slots.len() <= def {
                 self.slots.resize(def + 1, None);
             }
@@ -1118,14 +1092,14 @@ impl std::ops::Deref for LazyBody {
 }
 
 impl LazyBody {
-    /// The TIR hash of the body's stored bytes (`hd_tir::body::tir_hash`),
+    /// The TIR hash of the body's stored bytes (`crate::tir::body::tir_hash`),
     /// once per run: every store key and recorded read that names the body
     /// hashes its bytes once, not once per reader. `None` for a body built
     /// in this run, which has no bytes.
     fn tir_hash(&self) -> Option<Hash128> {
         *self.tir.get_or_init(|| {
             let (_, entry, at) = self.wire.as_ref()?;
-            entry.get(at.clone()).map(hd_tir::body::tir_hash)
+            entry.get(at.clone()).map(crate::tir::body::tir_hash)
         })
     }
 
@@ -1221,7 +1195,7 @@ struct Run<'a> {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     syms: Arc<ShardedInterner>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
@@ -1231,12 +1205,12 @@ struct Run<'a> {
     pipeline: Hash128,
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
-    planner: &'static hd_opt::passes::Pipeline,
+    planner: &'static crate::opt::passes::Pipeline,
     features: HostTargets<WasmFeatures>,
     /// Every gate input of the build, read by step
-    /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
+    /// ([`crate::opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
-    gates: hd_opt::steps::Gates,
+    gates: crate::opt::steps::Gates,
     /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
@@ -1251,7 +1225,7 @@ struct Run<'a> {
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::recorded::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
-    /// (`hd_wasm`'s units): a type shared by many instances'
+    /// (`hd_driver::wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
     type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
@@ -1314,9 +1288,6 @@ struct Run<'a> {
     left: Vec<(Hash128, &'a ReusedIface)>,
     /// What this run leaves in an empty [`Packages::reuse`], by such keys.
     reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
-    /// The item records the reused interfaces had decoded before this run
-    /// took them, which its counters leave out.
-    reused_records: Mutex<usize>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
@@ -1461,7 +1432,7 @@ pub enum CacheVerification {
     TrustValidated,
 }
 
-pub use hd_wasm::WasmFeatures;
+pub use crate::wasm::WasmFeatures;
 
 /// The three outcomes of engine selection (cli.host.package.native-cli-choice).
 /// The CLI supplies engines for execution and their features for codegen.
@@ -1575,8 +1546,8 @@ pub struct Packages<'a> {
     /// show a release build. Every other goal is checked: a test run
     /// keeps the test profile (`cli.profile.test`, `cli.profile.test.release`).
     pub build_profile: BuildProfile,
-    /// The engine the build is tuned for (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5). With
-    /// `level` it selects the pipeline (`hd_opt::passes::pipeline`) and the
+    /// The engine the build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §5). With
+    /// `level` it selects the pipeline (`crate::opt::passes::pipeline`) and the
     /// code generation, whose content, not the target's
     /// name, is part of every code key. The default is the default engine's
     /// target, `V8` (Node).
@@ -1589,8 +1560,8 @@ pub struct Packages<'a> {
     /// checked.
     pub level: OptLevel,
     /// The pipeline, when not `target` and `level`'s
-    /// ([`hd_opt::passes::pipeline`]): a test's one-flag pipeline.
-    pub pipeline: Option<&'static hd_opt::passes::Pipeline>,
+    /// ([`crate::opt::passes::pipeline`]): a test's one-flag pipeline.
+    pub pipeline: Option<&'static crate::opt::passes::Pipeline>,
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
@@ -1665,9 +1636,9 @@ pub struct Packages<'a> {
 impl Packages<'_> {
     /// The pipeline this build runs.
     #[must_use]
-    pub fn planner(&self) -> &'static hd_opt::passes::Pipeline {
+    pub fn planner(&self) -> &'static crate::opt::passes::Pipeline {
         self.pipeline
-            .unwrap_or_else(|| hd_opt::passes::pipeline(self.target, self.level))
+            .unwrap_or_else(|| crate::opt::passes::pipeline(self.target, self.level))
     }
 
     /// A native build and a run of that build name the same artifact
@@ -1747,7 +1718,7 @@ struct Reused {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     ifaces: Arc<HashMap<Hash128, ReusedIface>>,
     member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
 }
@@ -1761,7 +1732,7 @@ struct ReusedIface {
     note: Vec<u8>,
     row: Arc<[u8]>,
     /// Shared by the builds that take it, and decoded once for all.
-    made: Arc<OnceLock<Option<Arc<UnitIface>>>>,
+    made: Arc<OnceLock<Option<Arc<Items>>>>,
     /// The row of what its uses reported, by a stricter key than the
     /// interface's (in particular, body-only uses can change).
     header: Option<(Hash128, Arc<[u8]>)>,
@@ -1958,7 +1929,7 @@ fn par_files<R: Send>(
     if let Executor::Pool(threads) = executor
         && items.len() > 1
     {
-        return hd_sched::pool::run(threads, |_| hd_sched::par_map(items, |&m| f(m)));
+        return crate::sched::pool::run(threads, |_| crate::sched::par_map(items, |&m| f(m)));
     }
     let _ = executor;
     items.iter().map(|&m| f(m)).collect()
@@ -2025,7 +1996,9 @@ fn build_packages_inner(
         match host.executor {
             Executor::Serial(_) => run.goes(1),
             #[cfg(feature = "threads")]
-            Executor::Pool(threads) => hd_sched::pool::run(threads, |threads| run.goes(threads)),
+            Executor::Pool(threads) => {
+                crate::sched::pool::run(threads, |threads| run.goes(threads));
+            }
         }
     }
     let owners = if metadata_only {
@@ -2080,7 +2053,7 @@ fn run_setup<'r>(
     // Whether the ownership passes' output is verified
     // ([`Packages::verify_own`]): always in a debug build, otherwise in a
     // checked or verifying build with the `checked-builds` feature.
-    let gates = hd_opt::steps::Gates::new(
+    let gates = crate::opt::steps::Gates::new(
         planner,
         build_profile,
         cfg!(feature = "checked-builds") && packages.checked,
@@ -2159,7 +2132,7 @@ fn run_setup<'r>(
     } else {
         let paths = PathTable::new();
         let syms = paths.symbols();
-        let known = hd_iface::KnownItems::new(&paths);
+        let known = crate::iface::KnownItems::new(&paths);
         (
             Arc::new(InternPool::for_target(packages.wasm_target)),
             Arc::new(paths),
@@ -2175,11 +2148,11 @@ fn run_setup<'r>(
             let mut segments = module.path.split('.');
             let mut node = paths.intern(
                 PathId::NONE,
-                hd_intern::PathKind::Package,
+                hd_types::intern::PathKind::Package,
                 segments.next().unwrap_or(""),
             );
             for segment in segments {
-                node = paths.intern(node, hd_intern::PathKind::Module, segment);
+                node = paths.intern(node, hd_types::intern::PathKind::Module, segment);
             }
             (node, ModuleId::from_raw(u32_of(i)))
         })
@@ -2275,7 +2248,6 @@ fn run_setup<'r>(
                     && seed.member.as_ref().is_some_and(|m| m.get().is_none())
             }))
         .then(|| Mutex::new(HashMap::default())),
-        reused_records: Mutex::new(0),
         repl_inputs,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
@@ -2373,14 +2345,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     drop(records);
     let _span = phase("output");
     let mut counters = *std::mem::take(&mut *lock(&run.counters));
-    // The interface item records this run decoded from blobs (#213).
-    for held in run.iface.iter().filter_map(|i| i.get()?.as_ref()) {
-        if let Some(Some(iface)) = held.made.get() {
-            counters.iface_other_records += iface.items.decoded_other();
-        }
-    }
-    // A reused interface's records an earlier build decoded are its.
-    counters.iface_other_records -= *lock(&run.reused_records);
     counters.sort();
     let editor = run.editor();
     let diags = std::mem::take(&mut *lock(&run.diags));
@@ -2735,13 +2699,13 @@ impl Run<'_> {
     /// What the prelude names, each with its name, in the prelude's order.
     fn prelude_names(&self) -> Vec<(DefId, &'static str)> {
         let mut out = Vec::new();
-        for &(module, bindings) in hd_iface::PRELUDE {
+        for &(module, bindings) in crate::iface::PRELUDE {
             let unit = self.table.unit_of_module(module);
             let Some(iface) = unit.and_then(|unit| self.iface_of(unit)) else {
                 continue;
             };
             let named = |name| iface.export(module, self.syms.intern(name));
-            out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?.def, name))));
+            out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?, name))));
         }
         out
     }
@@ -2817,7 +2781,7 @@ impl Run<'_> {
     }
 
     /// Poison in a body with no error to explain it is a compiler bug
-    /// (invariant 3, `crates/hd_tir/DESIGN.md` §4.13.11). `PackageResult`
+    /// (invariant 3, `docs/compiler/tir.md` §4.13.11). `PackageResult`
     /// asks: every header check and body of the run has reported by then,
     /// and nothing is lowered yet.
     fn settle_poison(&self) {
@@ -2983,16 +2947,10 @@ impl Run<'_> {
                 continue;
             }
             let range = item_section(entry)?;
-            let decoded = hd_iface::decode_lazy_in(&names, Arc::clone(entry), range)?.0;
-            let configured = configured_bodies(&names, &decoded, self.build_profile);
-            items.add_checked(m, decoded);
+            items.add_checked(m, Items::read(&names, Arc::clone(entry), range)?);
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
-            for (mut item, at) in body_index(entry)? {
-                if let Some(selected) = configured.get(&item) {
-                    let Some(canonical) = selected else { continue };
-                    item = *canonical;
-                }
+            for (item, at) in body_index(entry, self.build_profile)? {
                 let lazy = LazyBody {
                     wire: Some((m, Arc::clone(entry), at)),
                     forms: OnceLock::new(),
@@ -3048,7 +3006,7 @@ impl Run<'_> {
             templates: OnceLock::new(),
             probed: Mutex::default(),
             scans: Mutex::default(),
-            copies: copies::Copies::new(hd_sched::map_width()),
+            copies: copies::Copies::new(crate::sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
@@ -3058,13 +3016,13 @@ impl Run<'_> {
     fn module_node(&self, m: usize) -> PathId {
         let mut segments = self.table.modules[m].path.split('.');
         let package = segments.next().unwrap_or("");
-        let mut node = self
-            .paths
-            .intern(PathId::NONE, hd_intern::PathKind::Package, package);
+        let mut node =
+            self.paths
+                .intern(PathId::NONE, hd_types::intern::PathKind::Package, package);
         for segment in segments {
             node = self
                 .paths
-                .intern(node, hd_intern::PathKind::Module, segment);
+                .intern(node, hd_types::intern::PathKind::Module, segment);
         }
         node
     }
@@ -3152,36 +3110,20 @@ impl Run<'_> {
     }
 
     /// The run's tables, which name the ids of a body.
-    pub(crate) fn tables(&self) -> hd_tir::body::Names<'_> {
+    pub(crate) fn tables(&self) -> crate::tir::body::Names<'_> {
         (&self.pool, &self.paths, &self.syms)
     }
 
     /// Body `body` after the ownership passes, as the `own` view reads it:
     /// locals and fields by name.
     fn render_owned(&self, p: &ProgramTables, body: &Body) -> String {
-        let names = self.names();
-        // A field by name, its type as the program's bodies hold it, with
-        // no dependency map.
-        let fields = |t: Ty, k: u32| -> Option<(String, Ty)> {
-            let pool = names.pool;
-            let (def, types) = pool.adt(t)?;
-            let ItemData::Struct(fs, _) = &p.items.get(def)?.data else {
-                return None;
-            };
-            let f = fs.get(k as usize)?;
-            let argv = pool.list_items(types);
-            let ft = pool.subst(f.ty, &|q: hd_types::ParamRef| {
-                (q.owner == def)
-                    .then(|| argv.get(q.index as usize).copied())
-                    .flatten()
-            });
-            Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
-        };
         // The function values each call may keep (`Env::kept_args`).
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
         let bytes = body.write(self.tables());
-        tir_view::text(&names, &bytes.unwrap_or_default(), &kept, &fields)
+        tir_view::text(&self.names(), &bytes.unwrap_or_default(), &kept, &|def| {
+            p.items.section(p.items.section_of(def)?)
+        })
     }
 
     /// A body, decoding its wire bytes on first use.
@@ -3201,7 +3143,7 @@ impl Run<'_> {
                 let (m, entry, at) = b.wire.as_ref()?;
                 let bytes = entry.get(at.clone())?;
                 let (mut body, _) = Body::read(bytes, self.tables(), &[])?;
-                let mut hash = hd_tir::body::tir_hash(bytes);
+                let mut hash = crate::tir::body::tir_hash(bytes);
                 if let Some(instead) = self.checked_room_call(&body) {
                     hash = checked_rooms::key(hash, self.names().path_hash(instead.1));
                     body = body.edited(|e| e.instead = Some(instead));
@@ -3209,10 +3151,7 @@ impl Run<'_> {
                 if self.fetched[usize::from(self.table.modules[*m].package)]
                     && let Some(items) = items
                 {
-                    let takes_site = |def: &DefId| {
-                        let attrs = items.get(*def).and_then(Item::fn_attrs);
-                        attrs.is_some_and(hd_iface::FnAttrs::takes_site)
-                    };
+                    let takes_site = |def: &DefId| items.get(*def).is_some_and(Row::takes_site);
                     let foreign: hd_base::HashSet<_> =
                         (body.defs().iter().copied()).filter(takes_site).collect();
                     if !foreign.is_empty() {
@@ -3518,7 +3457,7 @@ impl Run<'_> {
                     .chain(std::iter::once(full.starts.cases.len())),
             )
             .collect();
-        let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
+        let collected = crate::sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let starts = Starts {
                     entry: full.starts.entry.clone(),
@@ -3548,9 +3487,7 @@ impl Run<'_> {
                 .filter(|def| module_nodes.contains(&names.module_node(*def)))
                 .collect();
             let structs = declared.iter().copied().filter(|def| {
-                p.items.get(*def).is_some_and(|item| {
-                    matches!(item.data, ItemData::Struct(..)) && item.generics.is_empty()
-                })
+                (p.items.get(*def)).is_some_and(|row| row.is_struct() && !row.has_params())
             });
             let structs: Vec<DefId> = structs.collect();
             let types: Vec<Ty> = (structs.iter())
@@ -3572,10 +3509,10 @@ impl Run<'_> {
             let _ = self.fixture_layouts.set(layouts);
             let mut definitions: Vec<DefId> = (declared.into_iter())
                 .filter(|def| {
-                    p.items.get(*def).is_some_and(|item| item.sig().is_some())
+                    p.items.get(*def).is_some_and(Row::has_sig)
                         && self
                             .body_of(p, *def)
-                            .is_some_and(|b| b.kind == hd_tir::BodyKind::Fn)
+                            .is_some_and(|b| b.kind == crate::tir::BodyKind::Fn)
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
@@ -3680,7 +3617,7 @@ impl Run<'_> {
                     return init;
                 }
                 let run = format!("run{}", r.start);
-                (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
+                (self.names()).member(init, hd_types::intern::PathKind::Hidden, &run)
             })
             .collect()
     }
@@ -3739,10 +3676,6 @@ impl ProgramTables {
 }
 
 impl Env<'_> {
-    fn sig(&self, def: DefId) -> Option<&hd_iface::FnSig> {
-        self.p.items.get(def)?.sig()
-    }
-
     /// The template method whose body the derive instance `instance`
     /// copies (`annot.template.instance`): the method of the same name of
     /// the one template (`annot.template.unique`) of the trait its
@@ -3752,29 +3685,18 @@ impl Env<'_> {
     /// template records.
     fn template_method(&self, instance: DefId) -> Option<DefId> {
         let items = &self.p.items;
-        let item = items.get(instance)?;
-        let ItemData::Method { owner, .. } = item.data else {
-            return None;
-        };
-        let ItemData::Impl { trait_, .. } = items.get(owner)?.data else {
-            return None;
-        };
+        let trait_ = items.get(items.get(instance)?.of)?.of;
         let templates = self.p.templates.get_or_init(|| {
             let mut found = HashMap::default();
-            for template in items.impls(|kind, _| kind == hd_iface::ImplKind::Template) {
-                if let ItemData::Impl { trait_, .. } = template.data {
-                    found.entry(trait_).or_insert(template.def);
-                }
+            for row in items.rows().filter(|row| row.is_template()) {
+                found.entry(row.of).or_insert(row.def);
             }
             found
         });
-        let ItemData::Impl { methods, .. } = &items.get(*templates.get(&trait_)?)?.data else {
-            return None;
-        };
-        methods
-            .iter()
-            .find(|(name, _)| *name == item.name)
-            .map(|&(_, method)| method)
+        let template = PathId::from_raw(templates.get(&trait_)?.raw());
+        let (paths, own) = (&self.run.paths, PathId::from_raw(instance.raw()));
+        let method = paths.find(template, paths.kind(own), paths.segment(own))?;
+        Some(DefId::from_raw(method.raw())).filter(|&method| items.get(method).is_some())
     }
 
     /// Whether a module's `Init` body suspends: a REPL input's top level
@@ -3867,7 +3789,7 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(crate) fn source_span(&self, at: hd_tir::SourceAt) -> Option<Span> {
+    pub(crate) fn source_span(&self, at: crate::tir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
             return self.run.declaration(at.item);
@@ -3884,23 +3806,12 @@ impl Env<'_> {
     /// method inherits its `Self`, and a struct or enum owns its declaration
     /// `Structure`'s hidden methods (`docs/compiler/back-half.md` §12.3).
     pub(crate) fn is_generic(&self, def: DefId) -> bool {
-        let Some(item) = self.p.items.get(def) else {
+        let items = &self.p.items;
+        let Some(row) = items.get(def) else {
             return false;
         };
-        let own = item.sig().map_or(&item.generics, |sig| &sig.generics);
-        if !own.is_empty() {
-            return true;
-        }
-        let ItemData::Method { owner, .. } = item.data else {
-            return false;
-        };
-        (self.p.items.get(owner)).is_some_and(|owner| match owner.data {
-            ItemData::Trait(_) => true,
-            ItemData::Impl { .. } | ItemData::Struct(_, _) | ItemData::Enum { .. } => {
-                !owner.generics.is_empty()
-            }
-            _ => false,
-        })
+        let owned = |owner: &Row| owner.is_trait() || owner.has_params();
+        row.has_params() || (row.has_sig() && items.get(row.of).is_some_and(owned))
     }
 }
 
@@ -3918,16 +3829,10 @@ impl Env<'_> {
     }
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool {
-        match self.sig(def) {
-            Some(s) => s.suspends,
+        match self.p.items.get(def).filter(|row| row.has_sig()) {
+            Some(row) => row.suspends(),
             None => self.init_suspends(def),
         }
-    }
-    /// The compiler's lowering key of a body-less std function
-    /// (`@intrinsic("key")`, or a compiler-supplied item by name).
-    fn intrinsic(&self, def: DefId) -> Option<String> {
-        let k = self.p.items.get(def)?.intrinsic()?;
-        Some(self.run.syms.resolve(k).to_owned())
     }
 }
 

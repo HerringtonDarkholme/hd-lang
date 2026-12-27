@@ -1,11 +1,11 @@
-## The wire form of a body (`crates/hd_tir/DESIGN.md` §4.13.11). Tables
+## The wire form of a body (`docs/compiler/tir.md` §4.13.11). Tables
 ## (`pkg.types.wire`), which several bodies may share, then the body's own
 ## lists of ids as rows of them (`pkg.tir.body_ids`), then a block that names
 ## each run id (item, type, type list, symbol) by its place in those lists:
 ## the form, the kind, the item, what the driver reads of the body, and the
 ## columns: those of the ownership passes last, which a checked body leaves
 ## out, and after all of them the locations, which no hash covers. So a program
-## that passes a body on, as the driver does (`hd_tir::body`), writes the
+## that passes a body on, as the driver does (`hd_driver::tir::body`), writes the
 ## lists against its own tables and copies the block.
 ##
 ## Small indices take one byte, as in rustc's opaque codec: 0 to 252 is
@@ -314,9 +314,9 @@ pub fn map_types(b: &mut Body, pool: &mut Pool, to: fn(&mut Pool, u32) -> u32) -
     _ := map_ids(b, pool, fn(d: u32) -> u32: d, to)
 
 ## Rewrites every id of `b`: its item and the definitions that its records
-## name through `def`, and its types through `to` (`hd_tir::wire::map_ids`).
+## name through `def`, and its types through `to` (`hd_driver::tir::wire::map_ids`).
 ## A derive instance is its template's checked body with the template's
-## parameters replaced this way (`crates/hd_tir/DESIGN.md` §4.13.9). False
+## parameters replaced this way (`docs/compiler/tir.md` §4.13.9). False
 ## for a body with no wire form, whose records stay as they were. Cost: one
 ## call for each value, local and reference.
 pub fn map_ids(
@@ -886,7 +886,7 @@ pub fn read_body_knowing(
     read_block(&mut r, end, &ids, &edits)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
-## (`hd_tir::body::Body::put`). `.None` when it does not end at byte `end`.
+## (`hd_driver::tir::body::Body::put`). `.None` when it does not end at byte `end`.
 pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
     ids := BodyIds::read(r, t)?
     edits := read_edits(r, &ids, t)?

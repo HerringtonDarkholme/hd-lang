@@ -1,12 +1,12 @@
 //! `HeaderCheck(F)` asks its goals through the solver (`docs/compiler/type-checking.md` (trait solver)
-//! §1.1, §3.7; `crates/hd_iface/DESIGN.md` §4.10.1): a supertrait that
+//! §1.1, §3.7; `docs/compiler/resolution.md` §4.10.1): a supertrait that
 //! holds through a bounded blanket impl, one whose blanket impl's bound
 //! fails, and answers that depend on the unit's closure (§3.2).
 
 use hd_cache::CacheStore;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// The rendered diagnostics of one analysis, the lines of `file` only.
 fn analyze(files: &[(&str, &str)], executor: Executor, file: &str) -> Vec<String> {

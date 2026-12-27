@@ -18,9 +18,9 @@
 //! replays repeat its changes (`cli.repl.panic.mutations`); one that did
 //! not run or was stopped is dropped.
 
+use hd_base::diag::DiagBuf;
 use hd_base::{FileId, SliceSort as _, Span};
 use hd_cache::MemoryStore;
-use hd_diag::DiagBuf;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
     BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, Tested,
@@ -47,7 +47,7 @@ pub const PACKAGE: &str = "playground";
 /// is then cold (`crates/hd_web/DESIGN.md` §3.1).
 pub const STORE_CAP_BYTES: usize = 64 << 20;
 
-/// The pipeline of every build (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the playground's
+/// The pipeline of every build (`docs/compiler/optimizer.md` (optimization pipelines) §5): the playground's
 /// programs and REPL modules run in a browser, unoptimized.
 const PIPELINE: (EngineTarget, OptLevel) = (EngineTarget::Browser, OptLevel::Dev);
 
@@ -558,7 +558,7 @@ mod pipeline_tests {
 
     /// Every build of a session, its Run, Check and Test compiles and its
     /// REPL modules, is tuned for the browser, unoptimized
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5).
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
     #[test]
     fn every_build_is_for_the_browser_in_the_dev_pipeline() {
         let browser = (EngineTarget::Browser, OptLevel::Dev);

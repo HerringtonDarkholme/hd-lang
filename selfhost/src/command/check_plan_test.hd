@@ -4,7 +4,7 @@ use pkg.command.check_plan.{Check, Target, checked}
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
 use pkg.command.test_jobs.Unit
-use pkg.command.testing.{Compiler, write_material}
+use pkg.command.testing.{Compiler, write_exported}
 use pkg.deps.program.{Files, Program}
 use pkg.diag.record.{Edit, Fix, Place, Report, error}
 use pkg.host.Launcher
@@ -47,7 +47,7 @@ fn disk!() -> *mut MemoryFs:
     disk := MemoryFs::new()
     std := archive(MANIFEST, "native-std-manifest", &[])
     $.with(FsWrite=disk):
-        for directory in ["/w/lib", "/w/src", "/std"]:
+        for directory in ["/w/lib", "/std"]:
             create_dir_all!(Path(directory)).unwrap()
         write_bytes!(Path("/std/m"), std).unwrap()
         for (path, text) in [
@@ -56,8 +56,6 @@ fn disk!() -> *mut MemoryFs:
             ("/w/g.md", "A guide.\n```hd\nu()\n```\n"),
         ]:
             write_text!(Path(path), text).unwrap()
-            # What a check gives of the links names each file as it lists it.
-            write_text!(Path(path.replace("/lib/", "/src/")), text).unwrap()
     disk
 
 fn at(file: string, line: u64, code: string = "unknown-name") -> Report:
@@ -227,8 +225,8 @@ it("hd lint reports each link of the documentation that leads to nothing"):
     for (file, lines) in cases:
         compiler := compiler()
         let mut w = writer()
-        write_material(&mut w, "w", "/w", &["src/a.hd", "src/b.hd"], &["w.a"], "money", "/m")
-        compiler.material = .Some(w.bytes)
+        write_exported(&mut w, &["w.a"])
+        compiler.exported = .Some(w.bytes)
         assert_equal(
             said!(compiler, Check { targets: [target(file)], levels: .Some([]) })._0,
             lines,

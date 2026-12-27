@@ -1,6 +1,6 @@
 ## A body's capture facts recomputed from what is left of it, once
 ## inlining and dead code elimination have removed closures: a port of
-## `hd_tir::inline::captures`. LLVM promotes an alloca from the uses the
+## `hd_driver::tir::inline::captures`. LLVM promotes an alloca from the uses the
 ## alloca still has, never from a call the inliner removed; here a local's
 ## capture facts come from the live `Closure`s, the `Ref`s and `RefDyn`s
 ## still in the body, and the run-time loans on its cell.

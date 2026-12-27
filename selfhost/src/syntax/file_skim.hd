@@ -1,5 +1,5 @@
 ## What a file's text says before its uses are resolved, which the driver
-## keeps by the text's hash (`hd_syntax::FileSkim`): the skeleton's hashes,
+## keeps by the text's hash (`hd_base::syntax::FileSkim`): the skeleton's hashes,
 ## the code lines, what each `use` line names, and which later passes have
 ## something to read in it. Go's `go list` and Cargo's dep-info likewise keep
 ## a file's imports beside its hash, so a warm run opens no source.

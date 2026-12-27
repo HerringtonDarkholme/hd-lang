@@ -153,7 +153,7 @@ pub fn slot_context(pool: *mut Pool, env: *dyn ProgramEnv, m: u32) -> bool:
     !env.row_keys(pool, m, full).is_empty()
 
 ## Whether a call of `method`, of trait `trait_`, through a trait value may
-## have a slot that also drives it (`crates/hd_wasm/DESIGN.md` §23.39): a
+## have a slot that also drives it (`docs/compiler/wasm.md` §23.39): a
 ## suspending method with no type argument, and only rows on its trait, so the
 ## slot's signature is the method's own.
 pub fn drivable(env: *dyn ProgramEnv, trait_: u32, method: u32) -> bool:

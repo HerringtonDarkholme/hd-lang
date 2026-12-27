@@ -13,11 +13,10 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use crate::opt::steps::{Input, Step};
+use crate::tir::{Body, NONE, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
-use hd_iface::{ImplKind, ItemData};
-use hd_opt::steps::{Input, Step};
-use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::write_plan;
 use hd_types::impls::MemberStep;
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -163,7 +162,7 @@ impl Env<'_> {
             words.ok_or("its roots have no wire form")?;
             // Which types a program writes is asked where the link reads it.
             let gates = &self.run.gates;
-            let optimized = Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED);
+            let optimized = Input::Flag(crate::opt::passes::flags::EMIT_OPTIMIZED);
             let closed = !self.run.open_world()
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
@@ -378,14 +377,9 @@ impl Env<'_> {
             }
             // The traits of the implementations that the program writes.
             "c_implemented" => {
-                let written =
-                    |kind: ImplKind, inherent: bool| kind == ImplKind::Written && !inherent;
                 let mut seen = HashSet::default();
-                let traits: Vec<DefId> = (self.p.items.impls(written))
-                    .filter_map(|item| match item.data {
-                        ItemData::Impl { trait_, .. } => Some(trait_),
-                        _ => None,
-                    })
+                let written = self.p.items.rows().filter(|row| row.is_written());
+                let traits: Vec<DefId> = (written.map(|row| row.of))
                     .filter(|&trait_| seen.insert(trait_))
                     .collect();
                 self.rows(w, |rows| {

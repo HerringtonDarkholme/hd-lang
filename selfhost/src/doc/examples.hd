@@ -1,5 +1,5 @@
 ## Doc tests (spec/lang/10-modules.md "Doc Tests",
-## `crates/hd_tir/DESIGN.md` §4.13.9): each fenced `hd` block in a
+## `docs/compiler/tir.md` §4.13.9): each fenced `hd` block in a
 ## documentation comment of a module under the source root is a test of its
 ## own. A file's comments give the blocks, with the lines of the files that
 ## they include (`cli.doc.include`) in place, and its tokens the declaration

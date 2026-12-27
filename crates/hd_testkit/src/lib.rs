@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::Executor;
+use hd_driver::sched::SerialOrder;
 use hd_features as _;
-use hd_sched::SerialOrder;
 
 pub mod cdylib;
 mod kept;
@@ -35,20 +35,20 @@ pub use hd_stages::testing::install_lexer;
 /// # Panics
 /// The front stage fails.
 #[must_use]
-pub fn file(text: &str) -> hd_syntax::columns::File {
+pub fn file(text: &str) -> hd_base::syntax::columns::File {
     hd_driver::selfhost::file(text).unwrap_or_else(|why| panic!("{why}"))
 }
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
-pub fn file_skim(text: &str) -> hd_syntax::FileSkim {
+pub fn file_skim(text: &str) -> hd_base::syntax::FileSkim {
     Arc::unwrap_or_clone(file(text).skim)
 }
 
-/// Gives `hd_deps` the embedded packages stage, on Node, in a test that calls
+/// Gives `hd_project::deps` the embedded packages stage, on Node, in a test that calls
 /// it.
 pub fn install_packages() {
-    hd_deps::install(hd_stages::testing::packages);
+    hd_project::deps::install(hd_stages::testing::packages);
 }
 
 /// What the `hd.toml` `text` says, for a test's package.
@@ -58,7 +58,7 @@ pub fn install_packages() {
 #[must_use]
 pub fn manifest(text: &str) -> hd_project::Manifest {
     install_packages();
-    hd_deps::parse_manifest(text)
+    hd_project::deps::parse_manifest(text)
         .expect("a test's manifest parses")
         .manifest
 }
@@ -216,8 +216,8 @@ impl Scratch {
     /// Removes everything under the directory and its cache, then the
     /// directory itself.
     pub fn clear(&self) {
-        let _ = hd_deps::cache::remove_tree(&self.path);
-        let _ = hd_deps::cache::remove_tree(&self.cache());
+        let _ = hd_project::deps::cache::remove_tree(&self.path);
+        let _ = hd_project::deps::cache::remove_tree(&self.cache());
     }
 
     /// The directory's path.

@@ -265,7 +265,7 @@ impl Env<'_> {
         &self,
         def: DefId,
         reads: &mut Reads,
-    ) -> Option<&(hd_tir::Body, Hash128)> {
+    ) -> Option<&(crate::tir::Body, Hash128)> {
         self.read_body(def, reads);
         self.run.decode(self.run.lazy_body(self.p, def)?)
     }

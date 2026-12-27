@@ -1324,7 +1324,7 @@ impl Cx:
         depth
 
     ## Specialization at call `at` of `def`
-    ## (`crates/hd_opt/DESIGN.md`, collection rule 2): the instance of
+    ## (`docs/compiler/optimizer.md`, collection rule 2): the instance of
     ## `def` specialized on the known closures the call passes for the
     ## parameters the callee's plan marks. An argument is a known closure
     ## when its source is an instruction whose target is a closure's code

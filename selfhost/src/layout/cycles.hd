@@ -1,4 +1,4 @@
-## Which objects take part in cycle collection (`crates/hd_wasm/DESIGN.md`
+## Which objects take part in cycle collection (`docs/compiler/wasm.md`
 ## §23.28), decided per concrete type where code makes the object. One that
 ## takes part has the cyclic bit in its descriptor word; any other is released
 ## with a plain decrement and never becomes a candidate.

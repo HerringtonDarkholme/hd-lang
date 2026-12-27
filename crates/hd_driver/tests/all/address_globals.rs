@@ -5,9 +5,9 @@
 
 use std::fmt::Write as _;
 
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `n` bindings, each written and read by a function of its own, which
 /// pushes to a list binding every function shares.

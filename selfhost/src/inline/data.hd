@@ -1,5 +1,5 @@
 ## Folds what a body reads of data the program builds once: a port of
-## `fold_static`, `fold_from` and `drop_dead_reads` in `hd_opt::inline`. A
+## `fold_static`, `fold_from` and `drop_dead_reads` in `hd_driver::opt::inline`. A
 ## constant field becomes the constant; an item's function becomes its
 ## reference, which the driver calls directly; and a call through a closure
 ## field becomes a copy of the closure's code. The read a copied call no

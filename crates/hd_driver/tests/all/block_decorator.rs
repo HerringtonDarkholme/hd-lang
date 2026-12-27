@@ -3,8 +3,8 @@
 //! value. A decorator before a data declaration is a type-level fact and stays
 //! clean, and a decorator that is already an error does not also warn.
 
+use hd_base::diag::{Code, Severity};
 use hd_cache::CacheStore;
-use hd_diag::{Code, Severity};
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 

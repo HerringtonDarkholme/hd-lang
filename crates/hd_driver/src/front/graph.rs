@@ -5,8 +5,8 @@
 //! rows still hold.
 
 use super::{
-    Arc, CacheSection, EntryKind, Found, Hash128, Mutex, OnceLock, Reader, ReusedIface, Run, Stage,
-    UnitIface, decode_runs, lock, rows, selfhost, u32_of,
+    Arc, CacheSection, EntryKind, Found, Hash128, Items, Mutex, OnceLock, Reader, ReusedIface, Run,
+    Stage, decode_runs, lock, rows, selfhost, u32_of,
 };
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
@@ -169,9 +169,6 @@ impl Run<'_> {
             From::Kept(k) => Arc::clone(&self.left[*k].1.made),
             _ => Arc::default(),
         };
-        if let Some(iface) = made.get().and_then(Option::as_ref) {
-            *lock(&self.reused_records) += iface.items.decoded_other();
-        }
         let held = HeldIface {
             sections,
             broken: broken.unwrap_or_else(|| NO_ROWS.to_vec()),
@@ -257,7 +254,7 @@ pub(crate) struct HeldIface {
     /// Whether it holds an implementation that neither its trait nor its type
     /// leads to.
     pub(crate) loose: bool,
-    pub(crate) made: Arc<OnceLock<Option<Arc<UnitIface>>>>,
+    pub(crate) made: Arc<OnceLock<Option<Arc<Items>>>>,
 }
 
 /// What a session compares: the same bytes read the same.

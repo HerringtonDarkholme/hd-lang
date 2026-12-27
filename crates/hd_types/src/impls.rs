@@ -2,8 +2,8 @@
 //! declarations (`docs/compiler/type-checking.md` (trait solver) §3.2): which
 //! unit declares a name, and the member steps of a tuple template.
 
+use crate::intern::{PathKind, PathTable};
 use hd_base::{DefId, HashMap, PathId, UnitId};
-use hd_intern::{PathKind, PathTable};
 
 use crate::pool::TyList;
 

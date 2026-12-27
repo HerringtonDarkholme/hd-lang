@@ -23,7 +23,7 @@ impl Given:
         self.env.get(&"HD_CONFORMANCE_$name").copied().filter(fn(v): !v.is_empty())
 
 ## The engines that run a case's programs. Each runs a build made for it
-## (`crates/hd_opt/DESIGN.md` §5, Q3).
+## (`docs/compiler/optimizer.md` §5, Q3).
 @derive(Eq, Debug)
 pub enum Engines:
     Node

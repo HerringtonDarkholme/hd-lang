@@ -19,6 +19,21 @@ fn stage_fixtures_match() {
     );
 }
 
+/// The syntax cases: a text's tokens, its tree and what recovery makes of an
+/// error.
+#[test]
+fn syntax_fixtures_match() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/syntax");
+    hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
+}
+
+/// The cases of the linear-memory backend, most of them the code it emits.
+#[test]
+fn wasm_fixtures_match() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasm");
+    hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
+}
+
 /// The `stdout` view's text of a lone `node host/run.ts` run of `wasm`.
 fn lone_run(wasm: &[u8], name: &str) -> String {
     let path =

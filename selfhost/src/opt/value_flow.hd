@@ -1,11 +1,11 @@
 ## Where a body's function values come from: a port of
-## `hd_opt::value_flow`. It reads only the body's own TIR, so it runs once
+## `hd_driver::opt::value_flow`. It reads only the body's own TIR, so it runs once
 ## per body, never per instance.
 ##
 ## Cost: one pass over the body's instructions and locals, then a walk from
 ## each called parameter to the sub-bodies around the call that stops where an
 ## earlier walk went, so the rest is linear in the lists `called_in` gives.
-## `hd_opt` scans every parameter call for each closure and parameter
+## `hd_driver::opt` scans every parameter call for each closure and parameter
 ## instead, which is quadratic in a body of many closures.
 use std.testing.{assert, assert_equal}
 

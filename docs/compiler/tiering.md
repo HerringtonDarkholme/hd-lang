@@ -1,7 +1,7 @@
 # Tiered Compilation And The Pass Architecture
 
 Part of the [compiler design](ARCHITECTURE.md). The pipelines are
-in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
+in `crates/hd_driver/src/opt` ([docs/compiler/optimizer.md](optimizer.md));
 this file gives the model behind it and the two pipelines.
 
 The owner asks for very fast dev compilation, where poor output is
@@ -23,10 +23,10 @@ Each optimization is preferably a single pass, so that passes compose.
   and selects the optimized pipeline; on `hd build`, `hd run` and
   `hd FILE`, `--release` selects the release profile and the optimized
   pipeline together.
-- **Some passes rewrite TIR.** The `hd_opt` body passes write plans that
+- **Some passes rewrite TIR.** The `hd_driver::opt` body passes write plans that
   collection applies. The inliner and the structure and fact folds copy
-  callee bodies into their callers (`hd_opt::inline`), and the ownership
-  passes splice statements into each body (`hd_tir::own`, `splice`).
+  callee bodies into their callers (`hd_driver::opt::inline`), and the ownership
+  passes splice statements into each body (`hd_driver::tir::own`, `splice`).
 - **Pass count is not where compile time goes; machine code is.** A
   linear pass over TIR is far cheaper than Cranelift on the same program.
 
@@ -55,7 +55,7 @@ an immutable IR, run nested per unit for locality (MLIR, Binaryen), are
 gated so a pass that cannot apply is skipped by one test, and need no
 fixed point.
 
-**For hd:** the `hd_opt` analyses and decisions are separate passes over
+**For hd:** the `hd_driver::opt` analyses and decisions are separate passes over
 immutable TIR, and every pass has a gate. The inliner and the ownership
 passes do rewrite TIR (Summary), and local rewrites run on the emitted
 Wasm (`selfhost/src/wasm_opt/`). That is the shape of Go's and Cranelift's fast paths, not of LLVM's
@@ -73,7 +73,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 
 ### 2.2 What It Runs
 
-- No planned body passes: the dev pipeline (`hd_opt::passes::DEV`) sets
+- No planned body passes: the dev pipeline (`hd_driver::opt::passes::DEV`) sets
   no pass flags, so collection does no plan work.
 - The TIR rewrites every build runs, in release's order: each instance
   is instantiated from its item's checked body, then the generated
@@ -81,7 +81,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   (`Env::fold_and_inline` in `hd_driver/src/own.rs`), then the ownership
   passes. The dev inliner considers hinted functions, including derived
   walks; release considers every ordinary function
-  (`hd_opt::inline`).
+  (`hd_driver::opt::inline`).
 - Only the link passes valid code needs (`selfhost/src/link/link.hd`). The fold of `std.rt` init constants
   runs in every link, because the checked
   report's count audit reads them before the allocator's init runs. So
@@ -100,7 +100,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   (`hd_run_wasmtime::EngineConfig::pipeline`). On V8, Liftoff and tier-up
   already give a fast first tier. V8 tiers a function up at its next call
   only, so a release build moves a loop that would never see one into a
-  function that is called again (`crates/hd_wasm/DESIGN.md` §23.45).
+  function that is called again (`docs/compiler/wasm.md` §23.45).
 - The same layouts as release, so `is`, `TypeId` and output never depend
   on the pipeline.
 
@@ -140,10 +140,10 @@ The optimized pipeline runs:
 | `SUMMARIES` | call-graph component | records parameter borrowing, results and write effects |
 | `ARG_PROMOTE` | instance | passes small read-only referenced arguments by value |
 
-`hd_opt::passes` selects these transformations. Generic-body plans run
+`hd_driver::opt::passes` selects these transformations. Generic-body plans run
 before and during collection; instance transformations run after inlining
 and before ownership. The driver owns release bodies in call-graph order
-for summaries ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md)).
+for summaries ([docs/compiler/optimizer.md](optimizer.md)).
 Link merges byte-identical functions (docs/compiler/back-half.md §13.7).
 Release builds write `hd.names` instead of `name`.
 
@@ -243,11 +243,11 @@ nothing validates an order (owner).
 A `Pipeline` holds a name, `flags` (`PLAN` for the body passes, one flag
 per instance pass the driver runs, and `INLINE_COUNTS` for the link) and
 typed `Knobs` (`max_insts`, `max_depth`, `cold_spill`).
-`hd_opt::passes::pipeline(target, level)` is a total `match` over the
+`hd_driver::opt::passes::pipeline(target, level)` is a total `match` over the
 engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
 `Optimized`). V8 and the browser share two rows, because the knob
 measurements found one best value for both engines
-([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
+([docs/compiler/optimizer.md](optimizer.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
 adds `LOCAL_READERS`
 and `DOUBLE_ADD`, where V8's adds `REENTER`. Keying by target, not by
@@ -256,10 +256,10 @@ field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The gate key** (`hd_opt::steps::Gates::key`) is part of every
+- **The gate key** (`hd_driver::opt::steps::Gates::key`) is part of every
   back-half key: the flags, the knobs, the
   profile, a checked build and the owned verifier
-  ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §3.2). The
+  ([docs/compiler/optimizer.md](optimizer.md) §3.2). The
   pipeline's name, its target and its level are not hashed, so two rows
   with equal content share cache entries. A flag or knob change misses
   only the pipelines that hold it.

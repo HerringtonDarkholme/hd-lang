@@ -23,7 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// The manifest's name in a std tree (`hd_deps::stdlib::MANIFEST`).
+/// The manifest's name in a std tree (`hd_project::deps::stdlib::MANIFEST`).
 const MANIFEST: &str = "hd-std.manifest";
 
 fn main() {

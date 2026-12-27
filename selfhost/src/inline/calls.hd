@@ -1,4 +1,4 @@
-## The inliner's body copy: a port of `hd_tir::inline`. A call of a small
+## The inliner's body copy: a port of `hd_driver::tir::inline`. A call of a small
 ## body becomes a copy, made before the ownership passes so they see the
 ## combined body. The copy's locals, labels, constants, strings and records
 ## move past the caller's; its used parameters are bound by a `Store` of

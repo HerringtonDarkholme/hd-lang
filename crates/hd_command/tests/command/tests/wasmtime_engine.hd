@@ -559,7 +559,7 @@ it("wraps a panic that the host raises in a fact", timeout=5minutes):
     exits(&late, 3)
     assert(late.stderr.contains("$said time-limit: "), late.stderr)
 
-# `hd build --engine wasmtime` builds for Wasmtime (`crates/hd_opt/DESIGN.md`
+# `hd build --engine wasmtime` builds for Wasmtime (`docs/compiler/optimizer.md`
 # (optimization pipelines) §5), and `hd FILE.wasm` runs the module on the
 # engine it was tuned for. A module of one target runs on every engine, so Node
 # runs it too.
@@ -668,7 +668,7 @@ it("starts a test's child in its command's environment and directory", timeout=5
         )
 
 # Host sockets behind trait value references
-# (`std-net.handles.decl-borrowed-address`, `crates/hd_wasm/DESIGN.md` §15.2):
+# (`std-net.handles.decl-borrowed-address`, `docs/compiler/wasm.md` §15.2):
 # the handles `Net` returns are `&mut dyn` references on both engines, so a
 # helper writes through one, a second binding of a handle reaches the same
 # socket, and a `using!` binding of a reference disposes the socket it refers

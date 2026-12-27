@@ -1,4 +1,4 @@
-## The "did you mean" of a misspelt name (`hd_diag::suggest`), as rustc's
+## The "did you mean" of a misspelt name (`hd_base::diag::suggest`), as rustc's
 ## `find_best_match_for_name`: a match that differs only in case, else the
 ## least restricted Damerau-Levenshtein distance within `max(len, 3) / 3`,
 ## else the same `_`-separated words in another order. rustc takes the

@@ -1,7 +1,7 @@
 ## The vtables of trait values: a slot per method that keeps one, which
 ## adapts the trait value's payload to its target, then the supertraits'
 ## tables, then the slots that call and drive at once
-## (`crates/hd_wasm/DESIGN.md` §23.8, §23.19, §23.39).
+## (`docs/compiler/wasm.md` §23.8, §23.19, §23.39).
 ##
 ## Cost: each table of the program's graph once per payload, on an explicit
 ## stack, and a slot once for each of its parameters.

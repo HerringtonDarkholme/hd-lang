@@ -1,5 +1,5 @@
 ## What a call may write, and how those effects spread through a component of
-## the call graph: a port of `hd_tir::own::memory_effects`. A write through a
+## the call graph: a port of `hd_driver::tir::own::memory_effects`. A write through a
 ## parameter past the 64th counts as an external write.
 use std.collections.Deque
 use std.testing.{assert, assert_equal}

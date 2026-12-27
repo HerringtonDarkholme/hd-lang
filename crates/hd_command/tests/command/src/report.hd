@@ -43,7 +43,7 @@ pub fn names!(file: Path) -> List[string] $ FsRead:
     [for event in events!(file) => name(&event)]
 
 ## Whether the command under test makes each stored body again to compare the
-## two (`hd_wasm::UnitStore::verify`), as a build with debug assertions does.
+## two (`hd_driver::wasm::UnitStore::verify`), as a build with debug assertions does.
 ## Its counts of what it asked a stage for then hold those too.
 pub fn verifies() -> bool $ Env:
     env("HD_TESTED_VERIFIES") != .Some("no")

@@ -98,7 +98,7 @@ impl TestEngine {
             // No case runs on a stack of its own.
             .total_stacks(0)
             .total_memories(memories)
-            // See `crates/hd_wasm/DESIGN.md` §23.2.
+            // See `docs/compiler/wasm.md` §23.2.
             .max_memories_per_module(3)
             // As far as the reservation goes, so that a Wasm64 case's heap
             // passes 4 GiB, which is wasmtime's default here.

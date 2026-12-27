@@ -14,10 +14,10 @@
 
 use std::sync::Mutex;
 
+use crate::tir::{Body, NONE};
 use hd_base::append::AppendVec;
 use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap};
-use hd_tir::{Body, NONE};
 use hd_types::wire::Tables;
 
 use super::opt_stage::Message;

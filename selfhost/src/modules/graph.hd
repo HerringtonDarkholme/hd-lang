@@ -1,4 +1,4 @@
-## The module graph (`crates/hd_iface/DESIGN.md` §4.8): two sets of edges over
+## The module graph (`docs/compiler/resolution.md` §4.8): two sets of edges over
 ## the modules, and the units that the first set groups them into.
 ## - The dependency edges go to the module each use names, `pub use`, the
 ##   prelude's rows, the test runtime and a REPL session included. They order
@@ -46,7 +46,7 @@ pub struct Unit:
     ## The units it uses, in order.
     pub uses: List[usize] = []
     ## The longest path to a unit that uses none
-    ## (`crates/hd_sched/DESIGN.md` §6.3).
+    ## (`docs/compiler/scheduler.md` §6.3).
     pub height: usize = 0
     ## Whether it holds a package root that a written use names as a
     ## namespace. Its `uses` then hold every library module of the package,

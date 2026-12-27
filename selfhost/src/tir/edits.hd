@@ -34,7 +34,7 @@ let FOREIGN: u8 = 1
 let INSTEAD: u8 = 2
 let STEP: u8 = 4
 
-## Reads what the driver wrote of them (`hd_tir::body::Edits::put`): the
+## Reads what the driver wrote of them (`hd_driver::tir::body::Edits::put`): the
 ## functions that the body names by their places in `ids`, the others as rows
 ## of `t`. `.None` when they do not read.
 pub fn read_edits(r: &mut Reader, ids: &BodyIds, t: &Tables) -> Edits?:

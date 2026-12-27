@@ -800,7 +800,7 @@ impl Walk:
 
     # At `match` `m`: the variants of its tested place that reach each arm,
     # from the first switch of its decision. Each target block is scanned
-    # once, for all of its cases, where `hd_opt` copies its arms per case.
+    # once, for all of its cases, where `hd_driver::opt` copies its arms per case.
     fn decision(&mut self, b: &Body, t: &Tree, m: u32) -> void:
         blocks := b.record(b.b[usize(m)])
         if blocks.is_empty():

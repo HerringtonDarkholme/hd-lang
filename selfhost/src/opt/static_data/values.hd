@@ -1,5 +1,5 @@
 ## Evaluates the straight-line path of an immutable initializer after scalar
-## replacement: a port of `hd_opt::static_data::values`. Like LLVM
+## replacement: a port of `hd_driver::opt::static_data::values`. Like LLVM
 ## `GlobalOpt`, it follows only decided control flow. A local's address or
 ## capture ends the proof for that storage. An unknown call cannot change
 ## storage whose address it never receives. Only scalar overrides at a whole

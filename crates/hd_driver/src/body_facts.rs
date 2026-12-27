@@ -1,9 +1,9 @@
 //! What the checker tells of a module's bodies beside them, which its `check`
 //! entry holds after the module's flow (`selfhost/src/check/kept.hd`).
 
+use crate::iface::Names;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort};
-use hd_iface::Names;
 
 /// What the checker tells of a module's bodies, by path hash, so that no
 /// pass and no later build decodes them to answer (`pkg.check.passed`).

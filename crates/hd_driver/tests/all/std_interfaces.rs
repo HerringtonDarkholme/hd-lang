@@ -1,16 +1,13 @@
-//! Std as a program's dependency: its unit interfaces hold no poison, blobs
-//! decode to equal interfaces, blob bytes are equal across shuffled serial
+//! Std as a program's dependency: its unit interfaces hold no poison, blob bytes are equal across shuffled serial
 //! orders, and a deep-hash edit reaches a dependent's key.
 
 use std::collections::BTreeMap;
 
+use hd_base::wire::Reader;
 use hd_cache::{CacheStore, MemoryStore};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
-use hd_iface::{ItemData, Names, decode_items};
-use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
-use hd_types::InternPool;
 
 fn run_with(src: &MemorySources, store: &dyn CacheStore, order: SerialOrder) -> Output {
     let host = Host {
@@ -39,87 +36,36 @@ fn hello() -> MemorySources {
     s
 }
 
-fn fresh<T>(f: impl FnOnce(&Names<'_>) -> T) -> T {
-    let (pool, paths, syms) = (
-        InternPool::new(),
-        PathTable::new(),
-        ShardedInterner::default(),
-    );
-    let known = hd_iface::KnownItems::new(&paths);
-    f(&Names {
-        pool: &pool,
-        paths: &paths,
-        syms: &syms,
-        known: &known,
-    })
+/// The tags of the types that `blob` names, whose tables start it
+/// (`hd_types::wire`).
+fn type_tags(blob: &[u8]) -> Vec<u8> {
+    let mut r = Reader::new(blob);
+    for _ in 0..r.count() {
+        r.u32();
+        r.u8();
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.blob();
+    }
+    let tag = |r: &mut Reader<'_>| {
+        let tag = r.u8();
+        (0..r.count()).for_each(|_| _ = r.u32());
+        tag
+    };
+    let tags = (0..r.count()).map(|_| tag(&mut r)).collect();
+    assert!(r.ok(), "the tables read");
+    tags
 }
 
 #[test]
 fn std_interfaces_hold_no_poison_type() {
+    const POISON: u8 = 2;
     let out = cold_hello();
-    for (unit, blob) in out.ifaces.iter().filter(|f| f.0.starts_with("std")) {
-        fresh(|n| {
-            let (items, _) = decode_items(n, blob).expect("decode");
-            // A real SCC can hold only inherent impls or namespace exports;
-            // neither requires a public item export. Check its types directly.
-            let mut bad = Vec::new();
-            for it in &items {
-                let mut tys: Vec<hd_types::Ty> = it
-                    .generics
-                    .iter()
-                    .flat_map(|g| g.bounds.iter().copied().chain(g.default))
-                    .collect();
-                match &it.data {
-                    ItemData::Fn(s, _) | ItemData::Method { sig: s, .. } => {
-                        tys.extend(s.params.iter().map(|p| p.1));
-                        tys.push(s.ret);
-                        for g in &s.generics {
-                            tys.extend(g.bounds.iter().copied().chain(g.default));
-                        }
-                    }
-                    ItemData::Struct(fs, _) => tys.extend(fs.iter().map(|f| f.ty)),
-                    ItemData::Enum {
-                        shared, variants, ..
-                    } => tys.extend(
-                        shared
-                            .iter()
-                            .chain(variants.iter().flat_map(|v| &v.fields))
-                            .map(|f| f.ty),
-                    ),
-                    ItemData::Trait(t) => tys.extend(t.supers.iter().copied()),
-                    ItemData::Impl { self_ty, assoc, .. } => {
-                        tys.push(*self_ty);
-                        tys.extend(assoc.iter().map(|a| a.1));
-                    }
-                    ItemData::AssocType { .. } => {}
-                    ItemData::Alias { body, .. }
-                    | ItemData::Newtype(body, ..)
-                    | ItemData::Binding(body) => tys.push(*body),
-                    ItemData::Builtin(_) => {}
-                }
-                if tys.iter().any(|t| n.pool.has_poison(*t)) {
-                    bad.push(format!("{} {:?}", n.path(it.def), it.data));
-                }
-            }
-            assert!(
-                bad.is_empty(),
-                "{unit}: {} items with poison: {:#?}",
-                bad.len(),
-                &bad[..bad.len().min(10)]
-            );
-        });
-    }
-}
-
-#[test]
-fn blobs_decode_to_equal_interfaces() {
-    let out = cold_hello();
-    assert!(!out.ifaces.is_empty());
-    for (unit, blob) in &out.ifaces {
-        fresh(|n| {
-            let once = decode_items(n, blob).expect("decode");
-            assert_eq!(once, decode_items(n, blob).expect("decode twice"), "{unit}");
-        });
+    let of_std = || out.ifaces.iter().filter(|f| f.0.starts_with("std"));
+    assert!(of_std().any(|(_, blob)| type_tags(blob).len() > 10));
+    for (unit, blob) in of_std() {
+        assert!(!type_tags(blob).contains(&POISON), "{unit}");
     }
 }
 

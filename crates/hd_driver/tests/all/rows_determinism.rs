@@ -1,5 +1,5 @@
 //! A requirement row's canonical encoding is content order, not this run's
-//! interning order (`crates/hd_sched/DESIGN.md` §6.5, `crates/hd_cache/DESIGN.md` determinism): the same
+//! interning order (`docs/compiler/scheduler.md` §6.5, `crates/hd_cache/DESIGN.md` determinism): the same
 //! row-polymorphic program builds to the same Wasm and the same cache
 //! entries under shuffled task orders and both executors, and an unrelated
 //! edit leaves the untouched instances' entries as they were.
@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const KEYS: &str = include_str!("programs/rows_determinism/keys.hd");
 

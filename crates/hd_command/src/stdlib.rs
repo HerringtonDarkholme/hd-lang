@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 struct Installed {
     library: hd_driver::StandardLibrary,
-    source: hd_deps::stdlib::StdSources,
+    source: hd_project::deps::stdlib::StdSources,
 }
 
 static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
@@ -50,7 +50,7 @@ pub(crate) fn place() -> Result<Place, String> {
     }
     let (root, manifest) = match root {
         Some(root) => {
-            let manifest = root.join(hd_deps::stdlib::MANIFEST);
+            let manifest = root.join(hd_project::deps::stdlib::MANIFEST);
             (root, manifest)
         }
         None => (
@@ -72,7 +72,7 @@ fn installed() -> Result<&'static Installed, String> {
             manifest,
             remedy,
         } = place()?;
-        let source = hd_deps::stdlib::StdSources::open(
+        let source = hd_project::deps::stdlib::StdSources::open(
             &root,
             &manifest,
             hd_driver::NATIVE_STD_HASH,

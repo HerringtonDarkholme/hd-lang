@@ -12,9 +12,9 @@
 
 use super::own::reads::Reads;
 
+use crate::tir::{Body, NONE};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, SliceSort as _};
-use hd_tir::{Body, NONE};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -199,9 +199,9 @@ impl Env<'_> {
         w: &mut Writer,
         reads: &mut Reads,
     ) -> Option<()> {
-        use hd_tir::BodyKind;
+        use crate::tir::BodyKind;
         let item = self.p.items.get(def);
-        let unsigned = item.is_none_or(|i| i.sig().is_none());
+        let unsigned = item.is_none_or(|row| !row.has_sig());
         let body = (unsigned.then(|| self.checked_body(def, reads)).flatten()).map(|(b, _)| b);
         // A declared item's own body is an init, whatever its kind says of
         // the default it may be.
@@ -239,15 +239,7 @@ impl Env<'_> {
     /// (`pkg.program.build.Build.record`): a count, then each one's path and
     /// its text.
     fn item_docs(&self, def: DefId, w: &mut Message<'_>) {
-        let docs = self.p.items.get(def).map_or(&[][..], |item| &item.docs);
-        w.len_of(docs);
-        for (path, text) in docs {
-            w.len_of(path);
-            for name in path {
-                w.str(name);
-            }
-            w.str(text);
-        }
+        w.bytes.extend_from_slice(self.p.items.docs(def));
     }
 
     /// What the stages found of the instances' effects, which one stage

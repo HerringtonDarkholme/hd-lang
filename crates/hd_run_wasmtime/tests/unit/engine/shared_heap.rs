@@ -7,7 +7,7 @@ use wasmtime::{Engine, MemoryTypeBuilder, SharedMemory};
 #[test]
 fn a_shared_wasm64_heap_grows_to_all_it_declares() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::new(&wasmtime_config(EngineConfig::default()))?;
-    // `hd_wasm::shared_heap_pages(WasmTarget::Wasm64)`: 16 GiB.
+    // `hd_driver::wasm::shared_heap_pages(WasmTarget::Wasm64)`: 16 GiB.
     let most = 0x40000;
     let ty = MemoryTypeBuilder::new()
         .memory64(true)

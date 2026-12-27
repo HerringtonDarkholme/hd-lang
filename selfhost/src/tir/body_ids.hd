@@ -137,7 +137,7 @@ SEEN_NODES := 10
 SEEN_HEAD := 12
 
 ## What the driver reads of `b` without its columns, as words
-## (`hd_tir::body::seen`): how many instructions it has and how many of its
+## (`hd_driver::tir::body::seen`): how many instructions it has and how many of its
 ## types are those of its values and locals, the type of its result, whether
 ## an instruction of it stands for an error, and then
 ## - its parameters, each a local and a type;

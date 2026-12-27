@@ -11,10 +11,10 @@
 
 use std::sync::Arc;
 
+use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, Stage, UnitId};
 use hd_cache::{CacheStore, EntryKind};
-use hd_diag::Code;
 use hd_project::{
     Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
@@ -674,7 +674,7 @@ impl Tool<'_> {
         job.u8(what);
         write_packages(&mut job, &alone, &files);
         job.bytes.extend_from_slice(rest);
-        let answer = hd_syntax::modules(&job.bytes, &mut |asked| {
+        let answer = hd_base::syntax::modules(&job.bytes, &mut |asked| {
             let asked = String::from_utf8_lossy(asked);
             let (what, of) = asked.split_once(' ').unwrap_or((&asked, ""));
             match what {

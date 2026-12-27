@@ -32,11 +32,9 @@ pub fn compiler!() -> Result[Compiler, string] $ Launcher:
     )
 
 impl Compiler:
-    ## What a build for `target` depends on besides its program
-    ## (`cli.target.select`). A name that is no target is wasm32.
-    pub fn toolchain(&self, target: string?) -> Hash128:
-        name := if target == .Some("wasm64"): "wasm64" else: "wasm32"
-        toolchain_key(self.name, name, "a1=bounded;std=${self.std.hex()}")
+    ## What a build for the Wasm target `target` depends on besides its program.
+    pub fn toolchain(&self, target: string) -> Hash128:
+        toolchain_key(self.name, target, "a1=bounded;std=${self.std.hex()}")
 
 ## What the cache has at `places`.
 pub fn lookup!(places: &List[Place]) -> Result[List[List[u8]?], string] $ Launcher:

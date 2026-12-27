@@ -1,4 +1,4 @@
-## The borrowed result convention: a port of `hd_tir::own::return_loan`.
+## The borrowed result convention: a port of `hd_driver::tir::own::return_loan`.
 use pkg.own.cx.OwnCx
 use std.collections.Set
 use pkg.tir.body.{

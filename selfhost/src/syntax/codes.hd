@@ -1,5 +1,5 @@
-## The diagnostic codes in the order of `hd_diag::Code`
-## (`crates/hd_diag/src/codes.rs`, `#[repr(u16)]`), generated from that
+## The diagnostic codes in the order of `hd_base::diag::Code`
+## (`crates/hd_base/src/diag/codes.rs`, `#[repr(u16)]`), generated from that
 ## enum: a parse sorts its diagnostics by start, then by this rank.
 
 pub let CODES: List[string] = [

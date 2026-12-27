@@ -1,5 +1,5 @@
 ## The TIR instruction catalog and its operator codes, numbered as
-## `hd_tir::ir` numbers them (`crates/hd_tir/src/ir.rs`): the wire form
+## `hd_driver::tir::ir` numbers them (`crates/hd_driver/src/tir/ir.rs`): the wire form
 ## holds these numbers. Generated from that file; [`TAG_NAMES`] and the
 ## other name tables hold each one's `Debug` name. As in LLVM's
 ## `Instruction.def`, a code is explicit and a removed one is not reused.

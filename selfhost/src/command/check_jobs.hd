@@ -5,14 +5,14 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `check` | the [`Target`]s of a command and the texts of files | the [`Flags`] of the files of each |
-## | `check roles` | [`Role`]s, those of a target together | a [`Ran`] for each |
+## | `check roles` | [`Works`] | a [`Ran`] for each role |
 ##
 ## The places in the second are those in the last `check`.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.compile.{asked, job}
 use pkg.command.doc_tests.{Flags, read_flags}
-use pkg.command.material.{Material, read_material}
+use pkg.command.material.{Exported, read_exported}
 use pkg.diag.record.{Report, read_reports}
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
@@ -45,6 +45,66 @@ pub struct Role:
     ## Whether to give what the links of the documentation need.
     pub links: bool = false
 
+## The roles of one target, which run one after the other and share what they
+## read of other packages.
+pub struct Work:
+    pub target: usize
+    pub roles: List[Role]
+    ## The earlier works that it waits for.
+    pub after: List[After] = []
+
+@derive(Eq, Debug)
+pub struct After:
+    ## Its place among the [`Works`].
+    pub work: usize
+    ## Whether it has ended. If not, its library is checked, and what is left is
+    ## its test code, which no other work reads.
+    pub ended: bool
+
+## What a command checks. The first work runs alone, on every core: it fills
+## what the others share, such as a cold std. The rest run beside each other.
+pub struct Works:
+    pub works: List[Work] = []
+    ## How many of the rest can run at once.
+    pub width: usize = 0
+
+## The works of `roles`, those of a target together. `packages` has for each
+## target the directory of its package and of those that it reaches, or nothing
+## for a file of its own.
+##
+## A package waits for the libraries that it reaches, as cargo starts a crate as
+## soon as the metadata of its dependencies is there (`Artifact::Metadata`), and
+## for no test code. A chain of packages that wait for each other needs one
+## thread, so the chains that cover the works are the width.
+##
+## Cost: a step for each package and each that it reaches.
+pub fn works(roles: List[Role], packages: &List[List[string]]) -> Works:
+    let mut works: List[Work] = []
+    for role in roles:
+        if works.last().is_none_or(fn(work): work.target != role.target):
+            works.push(Work { target: role.target, roles: [] })
+        last := works.len() - 1
+        works[last].roles.push(role)
+    let mut owners: Map[string, usize] = {}
+    let mut extended = List.filled(works.len(), false)
+    let mut width: usize = 0
+    for i in 1..works.len():
+        let mut chained = false
+        let .Some(own) = packages[works[i].target].first() else:
+            width += 1
+            continue
+        for directory in packages[works[i].target].iter().skip(1):
+            for work in owners.get(directory).copied():
+                if !chained && !extended[work]:
+                    chained = true
+                    extended[work] = true
+                tested := works[work].roles.any(fn(role): role.test_code)
+                works[i].after.push(After { work, ended: !tested })
+        if !chained:
+            width += 1
+        owners[own] = i
+    Works { works, width }
+
 ## What a [`Role`] found.
 pub struct Ran:
     ## The modules whose bodies were checked.
@@ -56,7 +116,7 @@ pub struct Ran:
     ## What the lints found, each with its file and its bytes there.
     pub findings: List[(Finding, Report)] = []
     pub texts: List[(usize, List[u8])] = []
-    pub material: Material? = .None
+    pub exported: (*Exported)? = .None
 
 pub struct Finding:
     pub file: usize
@@ -95,18 +155,25 @@ pub fn hold!(
     put_pairs(&mut w, texts)
     asked!(w, fn(r): [for _ in 0..r.count() => [for _ in 0..r.count() => read_flags(r)]])
 
-pub fn ran!(roles: &List[Role]) -> Result[List[Ran], string] $ Launcher:
+pub fn ran!(works: &Works) -> Result[List[Ran], string] $ Launcher:
     let mut w = job("check roles")
-    w.len(roles.len())
-    for role in roles:
-        w.u32(u32(role.target))
-        w.u32(u32(role.scope))
-        put_pairs(&mut w, &role.docs)
-        put_flag(&mut w, role.roots.is_some())
-        for roots in role.roots.as_ref():
-            put_texts(&mut w, roots)
-        for flag in [role.test_code, role.lints, role.texts, role.links]:
-            put_flag(&mut w, flag)
+    w.u32(u32(works.width))
+    w.len(works.works.len())
+    for work in &works.works:
+        w.u32(u32(work.target))
+        w.len(work.after.len())
+        for after in &work.after:
+            w.u32(u32(after.work))
+            put_flag(&mut w, after.ended)
+        w.len(work.roles.len())
+        for role in &work.roles:
+            w.u32(u32(role.scope))
+            put_pairs(&mut w, &role.docs)
+            put_flag(&mut w, role.roots.is_some())
+            for roots in role.roots.as_ref():
+                put_texts(&mut w, roots)
+            for flag in [role.test_code, role.lints, role.texts, role.links]:
+                put_flag(&mut w, flag)
     asked!(w, fn(r): [for _ in 0..r.count() => read_ran(r)])
 
 fn read_ran(r: &mut Reader) -> Ran:
@@ -117,8 +184,8 @@ fn read_ran(r: &mut Reader) -> Ran:
     places := [for _ in 0..r.count() => read_finding(r)]
     findings := places.into_iter().zip(read_reports(r)).collect()
     texts := [for _ in 0..r.count() => read_text(r)]
-    let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
-    Ran { modules, reports, files, uses, findings, texts, material }
+    let exported: (*Exported)? = if r.u8() == 1: .Some(box(read_exported(r))) else: .None
+    Ran { modules, reports, files, uses, findings, texts, exported }
 
 fn read_finding(r: &mut Reader) -> Finding:
     file := usize(r.u32())
@@ -128,3 +195,46 @@ fn read_finding(r: &mut Reader) -> Finding:
 fn read_text(r: &mut Reader) -> (usize, List[u8]):
     file := usize(r.u32())
     (file, r.blob())
+
+tests:
+    use std.testing.it_each
+
+    # What the works of packages that reach others wait for, and their width.
+    # A row is a package and what it reaches; `+` says that its tests are
+    # checked too.
+    fn planned(rows: &List[string]) -> string:
+        let mut roles: List[Role] = []
+        let mut packages: List[List[string]] = []
+        for (target, row) in rows.iter().enumerate():
+            roles.push(Role { target, scope: 0 })
+            if row.starts_with("+"):
+                roles.push(Role { target, scope: 1, test_code: true })
+            names := row.strip_prefix("+").unwrap_or(*row)
+            packages.push([for name in names.split(" ") if name != "" => name])
+        found := works(roles, &packages)
+        after := fn(work: &Work) -> string:
+            work.after.map(fn(on):
+                "${on.work}${(if on.ended: "" else: "+")}"
+            )
+                .join(",")
+        "${found.works.map(after).join("|")} ${found.width}"
+
+    it_each(
+        "a package waits for the libraries that it reaches",
+        [
+            ([], " 0"),
+            (["a"], " 0"),
+            (["a", "b"], "| 1"),
+            # The first has ended before the others start.
+            (["a", "b a", "c a"], "|| 2"),
+            (["s", "base", "left base", "right base", "leaf left right base"], "||1|1|2,3,1 2"),
+            (["s", "+base", "left base", "other"], "||1+| 2"),
+            # A file of its own, and a package that comes after one that needs it.
+            (["s", "", "a b", "b"], "||| 3"),
+        ],
+        body=fn!(row: (List[string], string)): assert_equal(planned(&row._0), row._1)
+    )
+
+    it("the roles of a target are one work"):
+        found := works([for target in [0usize, 0, 1] => Role { target, scope: 0 }], &[["a"], ["b"]])
+        assert_equal(found.works.map(fn(work): (work.target, work.roles.len())), [(0, 2), (1, 1)])

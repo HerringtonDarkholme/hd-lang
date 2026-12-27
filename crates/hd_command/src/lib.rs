@@ -69,11 +69,6 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
-/// The end of a command line that names no command: the list of them.
-fn usage() -> ExitCode {
-    launcher::command(&[])
-}
-
 /// Installs the stages, as `hd` does before a command that compiles, for a
 /// test that calls the driver itself.
 ///
@@ -85,7 +80,7 @@ pub fn install_stages() -> Result<(), String> {
 }
 
 /// Runs the command on a thread with a pool worker's stack
-/// (`hd_sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
+/// (`hd_driver::sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
 /// which run on this thread, take the chains a worker takes
 /// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
 /// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
@@ -95,7 +90,7 @@ pub fn main() -> ExitCode {
     let trace = work::start_trace();
     let status = match std::thread::Builder::new()
         .name("main".to_owned())
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         // cost: one thread per `hd` process, whatever the input.
         .spawn(command_main)
     {
@@ -217,53 +212,31 @@ fn dispatch_command() -> ExitCode {
         #[cfg(feature = "wasmtime")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
-                return usage();
+                // The list of commands.
+                return launcher::command(&[]);
             };
             return selfhost::ship(Path::new(&dir))
                 .map_or_else(|error| fail(&error), |()| ExitCode::SUCCESS);
         }
         _ => {}
     }
-    let arguments = format_after_command(std::env::args_os().skip(1).collect());
-    let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match &arguments[..] {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
-        let terminal = std::io::stdin().is_terminal();
-        let word = if terminal { "--terminal" } else { "--stdin" };
-        return launcher::command(&[word.into()]);
-    };
-    let asks_help = arguments[1..]
-        .iter()
-        .take_while(|a| *a != "--")
-        .any(|a| a == "--help");
-    if !launcher::IN_RUST.contains(&command) || asks_help {
-        return launcher::command(&arguments);
-    }
-    match (command, &arguments[1..]) {
-        ("--version", []) => {
+        [] => {
+            let terminal = std::io::stdin().is_terminal();
+            let word = if terminal { "--terminal" } else { "--stdin" };
+            launcher::command(&[word.into()])
+        }
+        // The one command that needs no engine.
+        [only] if only == "--version" => {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
-        _ => usage(),
+        _ => launcher::command(&arguments),
     }
-}
-
-/// `--format` is a global flag (`hd help`): written before a command's
-/// name, as in `hd --format json test FILE`, it moves after the name,
-/// where the command reads it. The program `hd` moves it for its own
-/// commands.
-fn format_after_command(mut args: Vec<OsString>) -> Vec<OsString> {
-    let Some(Ok((_, used))) = report::format_flag(&args, 0) else {
-        return args;
-    };
-    let command = args.get(used).and_then(|c| c.to_str());
-    if command.is_some_and(|c| matches!(c, "test" | "doc")) {
-        let flag: Vec<OsString> = args.drain(..used).collect();
-        args.splice(1..1, flag);
-    }
-    args
 }
 
 pub(crate) struct Wall(pub(crate) Instant);
@@ -469,32 +442,6 @@ pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
 static JOBS_FLAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// `--target NAME` (`cli.target.flag.commands`), one per process as
-/// `--jobs` is: 0 for none, else 1 plus the target's index in
-/// [`hd_driver::WasmTarget::ALL`].
-static TARGET_FLAG: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-/// The target `--target` named, if the command line has one.
-pub(crate) fn target_flag() -> Option<hd_driver::WasmTarget> {
-    let at = TARGET_FLAG.load(std::sync::atomic::Ordering::Relaxed);
-    hd_driver::WasmTarget::ALL
-        .get(usize::from(at).checked_sub(1)?)
-        .copied()
-}
-
-/// Records `--target`'s target for this process's builds.
-pub(crate) fn set_target(target: hd_driver::WasmTarget) {
-    let at = hd_driver::WasmTarget::ALL.iter().position(|x| *x == target);
-    let at = at.map_or(0, |k| u8::try_from(k + 1).unwrap_or(0));
-    TARGET_FLAG.store(at, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The target `--target`'s NAME names (`cli.target.unknown`).
-pub(crate) fn parse_target(name: &str) -> Result<hd_driver::WasmTarget, String> {
-    hd_driver::WasmTarget::parse(name)
-        .ok_or_else(|| format!("`--target {name}`: the Wasm target is wasm32 or wasm64"))
-}
-
 /// Makes `n` the thread count of this run, over `HD_JOBS` and the cores.
 pub(crate) fn set_jobs(n: usize) {
     JOBS_FLAG.store(n, std::sync::atomic::Ordering::Relaxed);
@@ -555,7 +502,7 @@ pub(crate) fn executor_of(threads: usize) -> Executor {
     if threads > 1 {
         Executor::Pool(threads)
     } else {
-        Executor::Serial(hd_sched::SerialOrder::Priority)
+        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
     }
 }
 
@@ -578,7 +525,7 @@ pub(crate) const fn level_of(release: bool) -> OptLevel {
     }
 }
 
-/// The pipeline a build runs (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the engine target it is
+/// The pipeline a build runs (`docs/compiler/optimizer.md` (optimization pipelines) §5): the engine target it is
 /// tuned for and the optimization level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pipeline {
@@ -644,24 +591,18 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// What a build of `goal` reports, its manifest's diagnostics first, and what
-/// it gives; none when one of them is an error.
+/// What a build of `goal` reports, and what it gives; none when one of them is
+/// an error.
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
     store: &dyn hd_cache::CacheStore,
 ) -> (Vec<report::Diag>, Option<Output>) {
-    let mut diags = program.problems.clone();
-    if diags.iter().any(report::Diag::is_error) {
-        return (diags, None);
-    }
     let out = build_output(program, goal, settings, store);
-    let mut found = report::from_output(&out, program.as_written.as_deref());
-    found.extend(out.ungranted.iter().cloned());
-    report::relocate(&mut found, |f| program.sources.display(f));
-    let failed = found.iter().any(report::Diag::is_error);
-    diags.extend(found);
+    let mut diags = out.reports.clone();
+    diags.extend(out.ungranted.iter().cloned());
+    let failed = diags.iter().any(report::Diag::is_error);
     (diags, (!failed).then_some(out))
 }
 
@@ -773,14 +714,10 @@ mod stored_artifact_tests {
     }
 
     #[test]
-    fn host_selection_reports_a_package_warning_once() {
+    fn host_selection_builds_once() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../spec/conformance/cli/widening-product-portable-host");
-        let mut program = load(&root);
-        program.problems.push(
-            report::Diag::new(None, hd_diag::Severity::Warning, "provider warning")
-                .at("hd.toml", Some(1)),
-        );
+        let program = load(&root);
         let store = CountingStore::default();
         let pipeline = Pipeline::for_run(
             engine::Choice {
@@ -792,7 +729,7 @@ mod stored_artifact_tests {
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);
         assert_eq!(take_built(), [pipeline]);
-        assert_eq!(diags.len(), 1);
+        assert_eq!(diags.len(), 0);
     }
 
     /// A run of `wasm`'s trap frames.
@@ -950,30 +887,6 @@ mod warning_tests {
             !lines.iter().any(|l| l.ends_with("after the read")),
             "{lines:?}"
         );
-    }
-}
-
-#[cfg(test)]
-mod limit_tests {
-    use super::format_after_command;
-    use std::ffi::OsString;
-
-    fn args(words: &[&str]) -> Vec<OsString> {
-        words.iter().map(OsString::from).collect()
-    }
-
-    #[test]
-    fn a_leading_format_flag_moves_after_the_command() {
-        assert_eq!(
-            format_after_command(args(&["--format", "json", "doc", "main.hd"])),
-            args(&["doc", "--format", "json", "main.hd"])
-        );
-        assert_eq!(
-            format_after_command(args(&["--format=json", "test"])),
-            args(&["test", "--format=json"])
-        );
-        let file = args(&["--format", "json", "main.hd"]);
-        assert_eq!(format_after_command(file.clone()), file);
     }
 }
 

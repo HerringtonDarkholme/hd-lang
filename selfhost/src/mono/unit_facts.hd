@@ -1,5 +1,5 @@
 ## What an instance's unit key holds of the collected program
-## (`crates/hd_wasm/DESIGN.md` §23.41), hashed by content: where its calls go,
+## (`docs/compiler/wasm.md` §23.41), hashed by content: where its calls go,
 ## the closures its types reach, its loans, and what the link decided for the
 ## whole program. The driver adds what it alone knows, as the body's hash and
 ## those of the declarations it names.

@@ -1,5 +1,5 @@
 ## Opens opaque results from body facts, outside head-only checking: a port
-## of `hd_tir::opaque`.
+## of `hd_driver::tir::opaque`.
 ##
 ## Cost: [`facts`] visits each declared part once, whatever the hidden type
 ## repeats. [`reveal`] opens each distinct opaque type once, on an explicit

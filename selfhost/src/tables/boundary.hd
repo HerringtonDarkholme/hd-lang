@@ -1,5 +1,5 @@
 ## How each type that crosses to or from a host is laid out for its codec
-## (`crates/hd_wasm/DESIGN.md` §23.23). The codecs
+## (`docs/compiler/wasm.md` §23.23). The codecs
 ## themselves are the linker's (`pkg.emit.rt.boundary`).
 ##
 ## Cost: one step per part of a type. A recursive type is described once for

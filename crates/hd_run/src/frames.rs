@@ -1,4 +1,4 @@
-//! A panic's frames (`crates/hd_wasm/DESIGN.md` §15.9): the engine's
+//! A panic's frames (`docs/compiler/wasm.md` §15.9): the engine's
 //! backtrace, as function index and module byte offset per frame, mapped
 //! through the module's `hd.lines` rows to the file, line and printed function
 //! name that its section `hd.positions` gives each row. The compiler writes

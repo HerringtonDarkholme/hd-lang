@@ -1,5 +1,5 @@
 ## The cleanup an inlined copy and a final instance share: a port of
-## `hd_opt::cleanup`. The order of the passes, and the hash of each fact a
+## `hd_driver::opt::cleanup`. The order of the passes, and the hash of each fact a
 ## rewrite reads, stay together.
 ##
 ## Cost: each pass once, with the initializer fold's one repeat of the fold

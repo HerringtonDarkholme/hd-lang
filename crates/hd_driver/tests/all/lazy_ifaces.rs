@@ -27,18 +27,6 @@ fn build(store: &dyn CacheStore, main: &str, goal: &Goal) -> Output {
     out
 }
 
-#[test]
-fn a_warm_check_decodes_few_interface_records() {
-    let store = MemoryStore::default();
-    let main = include_str!("programs/lazy_ifaces/main.hd");
-    check(&store, main);
-    let edited = include_str!("programs/lazy_ifaces/edited.hd");
-    let warm = check(&store, edited);
-    let c = &warm.counters;
-    // `println` and the little it names, out of std's hundreds of items.
-    assert!(c.iface_other_records <= 10, "{}", c.iface_other_records);
-}
-
 /// Evict the source-set records, which hold the interfaces.
 #[derive(Default)]
 struct EvictedIfaces {

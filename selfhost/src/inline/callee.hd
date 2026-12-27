@@ -1,6 +1,6 @@
 ## The body a call copies, at the call's types: a port of `instance`,
 ## `inline_callee`, `lifted_call`, `closure_call`, `closure_code` and
-## `constant_intrinsic` of `hd_opt::inline`.
+## `constant_intrinsic` of `hd_driver::opt::inline`.
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{in_frame, known_value}

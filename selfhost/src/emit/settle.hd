@@ -3,7 +3,7 @@
 ## passes give each local that a reference reaches a frame slot or a cell,
 ## and the instance's calls change some of these rows.
 ##
-## An argument that a call takes by value (`crates/hd_wasm/DESIGN.md` §23.40)
+## An argument that a call takes by value (`docs/compiler/wasm.md` §23.40)
 ## is a read of its place: a parameter of its callee's promoted copy, one
 ## that a builtin only reads, or the list that an intrinsic changes in place.
 ## A local that only such references reach needs no memory, as rustc's

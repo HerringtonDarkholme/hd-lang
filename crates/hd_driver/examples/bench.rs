@@ -4,8 +4,8 @@
 
 use std::time::Instant;
 
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Clock, Executor};
-use hd_sched::SerialOrder;
 
 struct Wall(Instant);
 

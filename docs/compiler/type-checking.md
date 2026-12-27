@@ -10,16 +10,16 @@ these sections of the [compiler design overview](design-overview.md):
 
 - [§3 Core Data Structures](data-structures.md#3-core-data-structures):
   IDs, interners, types, arenas, the poison type, diagnostics;
-- [§4.9 Name Resolution](../../crates/hd_iface/DESIGN.md#49-name-resolution) and
-  [§4.10 Unit Interface Construction](../../crates/hd_iface/DESIGN.md#410-unit-interface-construction):
+- [§4.9 Name Resolution](resolution.md#49-name-resolution) and
+  [§4.10 Unit Interface Construction](resolution.md#410-unit-interface-construction):
   what the checker receives;
-- [§4.12 Traits, Impls And Coherence](../../crates/hd_iface/DESIGN.md#412-traits-impls-and-coherence):
+- [§4.12 Traits, Impls And Coherence](resolution.md#412-traits-impls-and-coherence):
   what the checker asks the trait solver;
-- [§4.13 Body Checking](../../crates/hd_tir/DESIGN.md#413-body-checking): the
+- [§4.13 Body Checking](tir.md#413-body-checking): the
   per-module phases;
-- [§4.14 Diagnostics](../../crates/hd_tir/DESIGN.md#414-diagnostics) and
-  [§4.15 Limits](../../crates/hd_tir/DESIGN.md#415-limits);
-- [§6 Scheduler](../../crates/hd_sched/DESIGN.md#6-scheduler-and-task-graph) and
+- [§4.14 Diagnostics](tir.md#414-diagnostics) and
+  [§4.15 Limits](tir.md#415-limits);
+- [§6 Scheduler](scheduler.md#6-scheduler-and-task-graph) and
   [§8 Determinism And Soundness Tests](testing-the-compiler.md#8-determinism-and-soundness-tests).
 
 The trait solver has its own design, [The Trait Solver](#the-trait-solver).
@@ -40,7 +40,7 @@ Section 1.6 states the interface between the two.
    suspension points and structured control flow. A generic instance is a TIR body with concrete types,
    which `pkg.mono.instance.instantiate` makes from the checked one. The instruction
    catalog, builder and invariants are
-   [crates/hd_tir/DESIGN.md §4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir).
+   [docs/compiler/tir.md §4.13.11](tir.md#41311-the-typed-ir-tir).
 2. **Data-oriented storage.** Types live in an InternPool; TIR is
    columns; a trial's rollback is truncation of append-only columns plus
    the inference trail
@@ -90,7 +90,7 @@ normalized.
 
 ### 1.3 Outputs
 
-`check_fn(cx, def, node, diags) -> StageResult<hd_tir::Body>` checks one
+`check_fn(cx, def, node, diags) -> StageResult<hd_driver::tir::Body>` checks one
 body: diagnostics go to the module's `DiagBuf`, and the TIR body is
 returned with every type resolved. A body that stops on a construct the
 compiler does not carry yet returns a structured "not implemented".
@@ -101,7 +101,7 @@ rooted at its value (`%h = Read [$0]`, `Read [%h .x]`): its own
 walkers read those values while it checks (the writable check, the
 conflicting-access paths). The end of the body then roots every such chain at its
 local before the verifier runs (`selfhost/src/tir/root.hd`;
-crates/hd_tir/DESIGN.md, "Places rooted at the local"), so the ownership
+docs/compiler/tir.md, "Places rooted at the local"), so the ownership
 passes and the backend see `Read [*$0 .pos .x]`. The checker leaves the
 ownership statements to the passes (docs/compiler/tir-v2.md,
 "Insertion"). `List` and `Map` are std structs: `xs[i]` and `m[k]` are
@@ -346,7 +346,7 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 
 One `ModulePrep(m)` task asks the check stage for its module, which goes
 through the phases of
-[crates/hd_tir/DESIGN.md §4.13.1](../../crates/hd_tir/DESIGN.md#4131-stages-per-module):
+[docs/compiler/tir.md §4.13.1](tir.md#4131-stages-per-module):
 the declarations, the top-level statements, every other body (functions and
 methods, impl members, derived ones, `@error` bodies, test bodies, defaults
 and facts), and the finish. Modules run in parallel.
@@ -1005,7 +1005,7 @@ A non-public function or inherent method without a `$` clause has an
 inferred row
 ([`req.row.omitted.inferred-private`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private)).
 Rows are solved callees first, before the module's items are written:
-[crates/hd_tir/DESIGN.md §4.13.1 "Omitted rows"](../../crates/hd_tir/DESIGN.md#4131-stages-per-module)
+[docs/compiler/tir.md §4.13.1 "Omitted rows"](tir.md#4131-stages-per-module)
 is the reference. In short:
 
 1. The body's `Inferred` frame collects its own keys. A call of a
@@ -1279,7 +1279,7 @@ graph and reports `top-level-read-before-initialization`
 ([`module.init.definite`](../../spec/lang/10-modules.md#r-module.init.definite)).
 Across a module cycle, one job per unit orders statements from the
 summaries
-([§4.13.10](../../crates/hd_tir/DESIGN.md#41310-module-initialization)).
+([§4.13.10](tir.md#41310-module-initialization)).
 
 ## 9. Omitted Result Types
 
@@ -1336,7 +1336,7 @@ returns a poisoned result, and checking goes on. `StageResult`'s error is
 reserved for constructs the compiler does not carry yet ("not
 implemented"), which stop the body. A Rust panic in the checker is a
 compiler bug, caught at the task boundary
-([§6.4](../../crates/hd_sched/DESIGN.md#64-budgets-cancellation-and-the-memory-cap)).
+([§6.4](scheduler.md#64-budgets-cancellation-and-the-memory-cap)).
 
 ### 10.2 Poison
 
@@ -1473,7 +1473,7 @@ Other limits:
 
 | Case | Danger | Design answer |
 | --- | --- | --- |
-| a method chain of 10,000 calls, `a.b().c()...` | the syntax tree is 10,000 deep on its left spine | the parser rejects a chain past 10,000 links (`grammar.limit.chain`), and below it the walks recurse on a 32 MiB worker stack (`hd_sched::pool::WORKER_STACK`); a method chain's receivers are checked in a loop |
+| a method chain of 10,000 calls, `a.b().c()...` | the syntax tree is 10,000 deep on its left spine | the parser rejects a chain past 10,000 links (`grammar.limit.chain`), and below it the walks recurse on a 32 MiB worker stack (`hd_driver::sched::pool::WORKER_STACK`); a method chain's receivers are checked in a loop |
 | deep nesting of brackets, blocks and closures | stack overflow | the nesting limit of 160 bounds native recursion |
 | a list literal of 100,000 elements | quadratic LCT or literal grouping | the join compares a value only when the site's type changes, a bounded number of times per site; literal classes are union-find |
 | a 10,000-arm literal, tuple or struct match | quadratic usefulness | one usefulness pass over the matrix (section 7.2) |
@@ -1560,7 +1560,7 @@ Each spec section maps to one checker module:
 | driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
 | unit tests | `hd_types` unifier, pool and solver tests |
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
-| TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
+| TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |
 
 `HD_WORK=1` prints the fuel that each stage spent, and
 the scale check (`tools/src/metrics_scale_checks.hd`) holds each program
@@ -1663,11 +1663,11 @@ This document details the trait solver of the new compiler. It implements
 the interface that [docs/compiler/type-checking.md (type checking) §1.6](#16-the-trait-solver-interface)
 fixes, and it refines these sections:
 
-- [§4.12 Traits, Impls And Coherence](../../crates/hd_iface/DESIGN.md#412-traits-impls-and-coherence):
+- [§4.12 Traits, Impls And Coherence](resolution.md#412-traits-impls-and-coherence):
   owner-unit impl tables, solving and coherence;
-- [§4.10 Unit Interface Construction](../../crates/hd_iface/DESIGN.md#410-unit-interface-construction):
+- [§4.10 Unit Interface Construction](resolution.md#410-unit-interface-construction):
   what the interface records about traits and impls;
-- [§4.13.11 The Typed IR](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir):
+- [§4.13.11 The Typed IR](tir.md#41311-the-typed-ir-tir):
   how a choice is recorded;
 - [§13.2 Collection](back-half.md#132-collection) and
   [§13.5 Dictionaries](back-half.md#135-dictionaries-trait-values-and-gadt-evidence):
@@ -1729,7 +1729,7 @@ signatures below show its shape.
 | Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
 | **Trait solver (`pkg.types.solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
 | Candidate lookup (`pkg.types.impls`) | owner units, unowned rows, the candidate directory, impl universes | answers |
-| Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../../crates/hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
+| Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([docs/compiler/resolution.md §4.10.1](resolution.md#4101-header-validation-stages)) | the answers |
 | Type checker (`selfhost/src/check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (`selfhost/src/check/coherence.hd`) | overlap across the program graph | goals |
 | Codegen collection (`selfhost/src/mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
@@ -1807,7 +1807,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
 
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
-  (`hd_iface::fill_trait_args`), so `impl Add for Money` and the goal
+  (`hd_driver::iface::fill_trait_args`), so `impl Add for Money` and the goal
   `Money: Add[Money]` agree
   ([`expr.op.trait.rhs-self`](../../spec/lang/05-expressions.md#r-expr.op.trait.rhs-self)).
   `Self::X` inside a trait keeps its trait arguments implicit; each use
@@ -1930,7 +1930,7 @@ the outer constructor of `Target`, or the outer constructor of one of
 `Args` ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
 Each unit's interface holds one impl table, and lookup reads the tables
 of the owner units
-([§4.12.1](../../crates/hd_iface/DESIGN.md#4121-owner-module-impl-tables)).
+([§4.12.1](resolution.md#4121-owner-module-impl-tables)).
 `Impls::candidates` finds the owners through an `OwnerMap` (module path
 to unit) and reads the asking module's own table first.
 
@@ -1961,7 +1961,7 @@ its target head key.
 as a section in the interface: nothing persists the directory, and the unit's `api_hash` already covers the
 impl's head, so the `check` key changes when an argument-owned impl is
 added in a unit of the closure
-([crates/hd_iface/DESIGN.md §4.10](../../crates/hd_iface/DESIGN.md#410-unit-interface-construction)).
+([docs/compiler/resolution.md §4.10](resolution.md#410-unit-interface-construction)).
 
 **The impl universe.** The directory makes an answer depend on which
 units the asking context sees. Two units may both ask
@@ -1975,7 +1975,7 @@ units the asking context sees. Two units may both ask
 - The contexts are a module's bodies, a unit's header checks (the
   unit's closure universe, with no own table), and a program build.
   A module's bodies in the test role use `test_closure(m)`, which adds
-  the units its `tests:` block uses (crates/hd_sched/DESIGN.md §6.1).
+  the units its `tests:` block uses (docs/compiler/scheduler.md §6.1).
 - **The id is part of the key of every goal that may read the
   directory**: `Instantiations`, including those
   asked by `Methods`, and an `Implements` goal with an open argument.
@@ -2207,7 +2207,7 @@ The solver never reads a template body. It sees only heads.
 
 | Source | Head in the target unit's table | Bounds | Body checked by |
 | --- | --- | --- | --- |
-| `@derive(X)` on `struct Box[T]` | `impl[T < X] X for Box[T]`, origin `Derived { template }` | `T < X` per walked parameter ([Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds)) | the derive instance, checked with the module's bodies ([§4.13.9](../../crates/hd_tir/DESIGN.md#4139-derive-instances-templates-facts-and-test-overlays)) |
+| `@derive(X)` on `struct Box[T]` | `impl[T < X] X for Box[T]`, origin `Derived { template }` | `T < X` per walked parameter ([Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds)) | the derive instance, checked with the module's bodies ([§4.13.9](tir.md#4139-derive-instances-templates-facts-and-test-overlays)) |
 | a derivation block with a header | the header as written | the header's bounds | same |
 | `@derive(X)` on a newtype | `impl X for Mile` | none at the head; the base type's impl is a header-check goal | the header check |
 | `impl Tr for C by E` | as written | as written | generated forwarders (`delegate.hd`; [Generated Methods](../../spec/lang/09-traits.md#generated-methods)) |
@@ -2413,7 +2413,7 @@ reports content-ordered witnesses, and detects written tuple impls beside
 a tuple template directly. Constructor-disjoint heads avoid pairwise
 unification; wildcard heads compare with compatible earlier heads. What a
 unit's own check compares, and what one job compares for the program, is in
-[crates/hd_iface/DESIGN.md §4.12.3](../../crates/hd_iface/DESIGN.md#4123-coherence).
+[docs/compiler/resolution.md §4.12.3](resolution.md#4123-coherence).
 
 ### 5.3 Why No Global Index
 
@@ -2972,7 +2972,7 @@ What bounds each case:
 | Spec area | Component |
 | --- | --- |
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
-| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization; `hd_iface::assoc` |
+| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization; `hd_driver::iface::assoc` |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `hd_types::lookup` |
 | [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |

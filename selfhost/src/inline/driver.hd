@@ -1,4 +1,4 @@
-## The inliner: a port of `inline_calls` in `hd_opt::inline`. It copies
+## The inliner: a port of `inline_calls` in `hd_driver::opt::inline`. It copies
 ## into a body each call of a small function, before the ownership passes,
 ## each parameter bound by its pass mode. A copy is built bottom-up, its own
 ## calls copied first, as LLVM's CGSCC inliner visits callees before

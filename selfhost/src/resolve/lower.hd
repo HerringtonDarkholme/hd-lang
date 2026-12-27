@@ -1,5 +1,5 @@
 ## Written types lowered to pool types: names, arguments, aliases, rows,
-## lifetimes and generic parameter lists, as `crates/hd_iface/src/written.rs`
+## lifetimes and generic parameter lists, as `crates/hd_driver/src/iface/written.rs`
 ## lowers those a body writes.
 ##
 ## rustc splits this between late resolution and `HirTyLowerer`; as in Go's

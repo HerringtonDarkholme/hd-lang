@@ -9,9 +9,9 @@ use std::borrow::Cow;
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 
+use crate::intern::{PathKind, PathTable, ShardedInterner};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, NotImplemented, PathId, Stage, StageResult, Symbol};
-use hd_intern::{PathKind, PathTable, ShardedInterner};
 
 use crate::pool::{
     ConstValue, FnDeps, Inputs, InternPool, ParamRef, Prim, RowData, RowId, RowParamRef, Ty,
@@ -395,7 +395,7 @@ impl<'a> TableWriter<'a> {
             return Ok(x);
         }
         let mut d = self.pool.row_data(r);
-        // Content order (`crates/hd_sched/DESIGN.md` §6.5): the pool lists keys by this
+        // Content order (`docs/compiler/scheduler.md` §6.5): the pool lists keys by this
         // run's interning order, which must not reach a cache entry. Each
         // key sorts by its own encoding in a fresh table, which holds only
         // stable paths and content.
@@ -1293,10 +1293,10 @@ mod tests {
     }
 
     use super::{TableWriter, Tables};
+    use crate::intern::{PathKind, PathTable, ShardedInterner};
     use crate::pool::{InternPool, ParamRef, RowData, Ty, TyData};
     use hd_base::PathId;
     use hd_base::wire::{Reader, Writer};
-    use hd_intern::{PathKind, PathTable, ShardedInterner};
 
     /// A row of two trait keys, written after interning the traits in the
     /// given order: the bytes depend on content only.
@@ -1339,9 +1339,9 @@ mod tests {
 
     #[test]
     fn nested_rows_match_the_shared_adt_wire_format() {
+        use crate::intern::PathKind;
         use crate::pool::{Inputs, RowParamRef, TyList};
         use hd_base::{DefId, PathId};
-        use hd_intern::PathKind;
 
         let (pool, paths, syms) = (
             InternPool::new(),

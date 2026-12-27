@@ -1,5 +1,5 @@
 ## Which instructions of a body may write memory its caller can reach: a
-## port of `hd_tir::own::effect_places` and of `WriteEffects::in_range`.
+## port of `hd_driver::tir::own::effect_places` and of `WriteEffects::in_range`.
 ## The summaries' half, which names the storage each write reaches, is not
 ## here.
 ##

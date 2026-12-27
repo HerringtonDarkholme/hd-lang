@@ -1,6 +1,6 @@
 ## What a call site tells its copy: a port of `substitute_constants` and
-## `substitute_fields` in `hd_tir::inline`, and of the site facts in
-## `hd_opt::inline`. As LLVM's inliner prices a callee under the call's
+## `substitute_fields` in `hd_driver::tir::inline`, and of the site facts in
+## `hd_driver::opt::inline`. As LLVM's inliner prices a callee under the call's
 ## constant arguments, a constant the site passes, or that a slot it lends
 ## holds, replaces the copy's reads of it.
 use std.ops.Fn

@@ -5,9 +5,9 @@
 //! Messages name test and task code by file
 //! (`module.test.integration.no-path`, `cli.task.no-path`).
 
+use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_base::wire::Writer;
 use hd_base::{FileId, NotImplemented, Span, Stage};
-use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 
 use crate::Output;
 
@@ -20,7 +20,7 @@ pub struct Edit {
     pub text: String,
 }
 
-/// One fix-it. `exact` is [`hd_diag::FixSafety::Exact`]: the compiler
+/// One fix-it. `exact` is [`hd_base::diag::FixSafety::Exact`]: the compiler
 /// offers it as the whole fix, so `hd check --fix` tries it
 /// (`cli.check.fix.safe`); a
 /// suggestion is only shown. JSON exposes uncertainty as `guess`.
@@ -165,7 +165,7 @@ impl Files<'_> {
         if diags.is_empty() {
             return Vec::new();
         }
-        let answer = hd_syntax::reports(&self.job(diags), &mut |ask| {
+        let answer = hd_base::syntax::reports(&self.job(diags), &mut |ask| {
             let file = std::str::from_utf8(ask).ok();
             let file = file.and_then(|ask| ask.strip_prefix("text ")?.parse().ok());
             file.map_or_else(Vec::new, |file| (self.text)(file).as_bytes().to_vec())
@@ -287,7 +287,7 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
     }
 }
 
-pub use hd_diag::quote;
+pub use hd_base::diag::quote;
 
 /// `diags` as bytes that [`decode`] reads back equal, for a caller that
 /// stores a report under a [`crate::CachePlace`].

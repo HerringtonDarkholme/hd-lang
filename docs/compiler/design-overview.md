@@ -16,7 +16,7 @@ Part of the [compiler design](ARCHITECTURE.md).
 | interface blob | a unit's serialized interface |
 | deep hash | a unit's interface hash folded with the deep hashes of every unit its blob mentions |
 | key | a 128-bit content hash naming a cache entry |
-| TIR | the one typed IR per body ([`crates/hd_tir/DESIGN.md`](../../crates/hd_tir/DESIGN.md)) |
+| TIR | the one typed IR per body ([`docs/compiler/tir.md`](tir.md)) |
 
 ## 1. Overview
 
@@ -74,7 +74,7 @@ A warm `hd check` with no change reads the report that it kept
 
 A unit's own check finds its overlaps with the impls its heads can name.
 One job compares the rest (`apart` of `selfhost/src/check/coherence.hd`),
-again when any interface changes (`crates/hd_iface/DESIGN.md` §4.12.3).
+again when any interface changes (`docs/compiler/resolution.md` §4.12.3).
 
 Under `hd test` and `hd check --tests`, the package's modules are checked
 with their `tests:` blocks into `check` entries of role `test`.
@@ -98,7 +98,7 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
   closure, then checks and publishes the module on a cache miss.
 - The driver interns one impl universe per solving context: the
   module's bodies, its test overlay, each `HeaderCheck(F)` and each
-  derive instance ([crates/hd_sched/DESIGN.md §6.1](../../crates/hd_sched/DESIGN.md)).
+  derive instance ([docs/compiler/scheduler.md §6.1](scheduler.md)).
   It adds no edge to the graph.
 - Bodies never wait on each other, with one exception: a private
   function with an omitted result type, which `ModulePrep` infers first.
@@ -137,20 +137,19 @@ information. Work that correctness needs is never skipped to meet it.
 
 The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
-in its `Cargo.toml`. Small crates in a strict layer order mean most
-compiler edits rebuild one crate. `hd_base` and `hd_sched` are leaf
-crates, and the back half (`hd_opt`, `hd_wasm`) depends on
-`hd_tir` and `hd_types`, never on the front half.
+in its `Cargo.toml`. The compiler proper is hd (`selfhost/`),
+so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
+`hd_driver` runs the stages, and the engines and commands are above it.
 
 ### 2.2 Rules
 
 1. **Leaf crates off the hot path.** `wasmtime` and Cranelift sit only in
-   `hd_run_wasmtime`; `rayon` only behind `hd_sched`'s `threads` feature.
+   `hd_run_wasmtime`; `rayon` only behind `hd_driver`'s `threads` feature.
    File-system access is in `hd_cache`'s `disk` feature, `hd_command`,
-   `hd_deps`, `hd_run_wasmtime` and `hd_base::path`'s canonicalizing
+   `hd_project::deps`, `hd_run_wasmtime` and `hd_base::path`'s canonicalizing
    helpers. A front-half edit never rebuilds `hd_run_wasmtime`.
 2. **Generated code is checked in.** The diagnostic code enum
-   (`crates/hd_diag/src/codes.rs`) is generated from the spec's code list
+   (`crates/hd_base/src/diag/codes.rs`) is generated from the spec's code list
    by `tools/tasks/diagnostic-codes.hd`. `hd_driver`'s `build.rs` generates
    an external native std manifest and a separate browser source bundle.
    Std sources are never embedded.
@@ -162,6 +161,6 @@ crates, and the back half (`hd_opt`, `hd_wasm`) depends on
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
    derive `serde` just for what the program `hd` says of packages;
-   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run` and `hd_run_wasmtime`.
+   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_project::deps`, `hd_run` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
-   `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.
+   `cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown`.

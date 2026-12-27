@@ -1,5 +1,5 @@
 ## The parameters a cold frame or its fresh body receives lent: a port of
-## `hd_tir::own::cold`. The ABI may supply the count instead, as for a
+## `hd_driver::tir::own::cold`. The ABI may supply the count instead, as for a
 ## concrete `Drop` value; the declaration then lowers no copy.
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.tir.body.{Body, word}
