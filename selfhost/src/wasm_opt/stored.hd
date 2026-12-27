@@ -17,7 +17,7 @@ use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins, LOCAL, code_len, next_code}
 use pkg.hash.xxh3.Hash128
-use pkg.wasm_opt.ins.{ABSOLUTE, arg, code_at, edit, i32c}
+use pkg.wasm_opt.ins.{ABSOLUTE, arg, code_at, edit, i32c, ins}
 
 ## The module's numbers of one unit's entries.
 pub struct Numbers:
@@ -171,11 +171,17 @@ impl Edits:
                         continue
                     e.upto(k)
                     e.skip(k + 1)
+                    # A packed function's marked call is a jump already.
+                    let returns = site.tail && f.packed.is_some()
                     for i in way:
                         let one: Ins = match i:
-                            .CallIndirect(sig, _) => .CallIndirect(sig, site)
+                            .CallIndirect(sig, _) =>
+                                returns = false
+                                .CallIndirect(sig, site)
                             _ => *i
                         e.one(one, k)
+                    if returns:
+                        e.one(ins(op.RETURN), k)
                 _ => pass
         e.finish(f)
 

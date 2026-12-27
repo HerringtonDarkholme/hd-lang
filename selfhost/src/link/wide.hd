@@ -16,6 +16,7 @@ use std.cmp.max
 use pkg.emit.code.{F32, F64, HEAP, I32, I64, V128, vector_load, vector_store}
 use pkg.emit.op
 use pkg.emit.op.mem
+use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins, Site}
 use pkg.link.linker.Linker
 use pkg.wasm_opt.coalesce.renumber
@@ -54,11 +55,15 @@ pub let MAX_LOCALS: usize = 50_000
 pub let STACK_PAGES: u32 = 128
 let EXHAUSTED: string = "stack-exhausted: the call stack ran out; check for recursion that never ends"
 
-type Type = (List[u8], List[u8])
+pub type Type = (List[u8], List[u8])
 
 ## Whether a signature passes through the local stack.
 pub fn wide(params: &List[u8], results: &List[u8]) -> bool:
-    params.len() > WIDTH || results.len() > WIDTH
+    counts(u32(params.len()), u32(results.len()))
+
+## The same of so many of them.
+pub fn counts(params: u32, results: u32) -> bool:
+    usize(max(params, results)) > WIDTH
 
 # Where a frame holds each value: 8 bytes apiece, or 16 for a vector.
 struct Slots:
@@ -98,24 +103,65 @@ fn frame_of(params: &List[u8], results: &List[u8]) -> Frame:
 fn fits(bytes: u64) -> bool:
     bytes <= u64(STACK_PAGES) << 16
 
-# The signature that a wide one becomes, on addresses of class `address`.
-fn lowered(params: &List[u8], results: &List[u8], address: u8) -> Type:
+## The signature that a wide one becomes, on addresses of class `address`.
+pub fn lowered(params: &List[u8], results: &List[u8], address: u8) -> Type:
     let mut p: List[u8] = if params.len() > WIDTH: [] else: params.clone()
     p.push(address)
     (p, if results.len() > WIDTH: [] else: results.clone())
 
-# The symbols that a frame's code names.
-struct Names:
+## The tables that number what a frame's code names, and say what each call
+## takes and gives: the program's, or one unit's.
+pub trait Frames:
+    fn global(&mut self, g: Global) -> u32
+    fn name(&mut self, s: Sym) -> u32
+    ## The signature of function `to`, when it is wide.
+    fn callee(&self, to: u32) -> Result[Type?, string]
+    ## Signature `sig`.
+    fn signature(&self, sig: u32) -> Type
+    fn number(&mut self, of: Type) -> u32
+
+## The symbols that a frame's code names.
+pub struct Names:
     stack: u32
     limit: u32
     panic: u32
 
-fn names(l: &mut Linker) -> Names:
+pub fn names[F < Frames](of: &mut F) -> Names:
     Names {
-        stack: l.global(&.Stack),
-        limit: l.global(&.StackLimit),
-        panic: l.name(&.Helper(.Panic(EXHAUSTED))),
+        stack: of.global(.Stack),
+        limit: of.global(.StackLimit),
+        panic: of.name(.Helper(.Panic(EXHAUSTED))),
     }
+
+# A program, and the signature of each of its wide functions, by symbol.
+struct Linked['a]:
+    l: &'a mut Linker
+    types: &'a List[Type?]
+
+impl['a] Frames for Linked['a]:
+    fn global(&mut self, g: Global) -> u32:
+        self.l.global(&g)
+
+    fn name(&mut self, s: Sym) -> u32:
+        self.l.name(&s)
+
+    fn callee(&self, to: u32) -> Result[Type?, string]:
+        # A symbol that the lowering named is no wide function.
+        match self.types.get_ref(usize(to)):
+            .Some(.Some(of)) => return .Ok(.Some(of.clone()))
+            _ => pass
+        match &self.l.m.names[to]:
+            .Import(i) if wide(&i.params, &i.results) =>
+                .Err(
+                    "the import `${i.module}/${i.name}` has too many parameters or results for a host",
+                )
+            _ => .Ok(.None)
+
+    fn signature(&self, sig: u32) -> Type:
+        self.l.m.signatures[sig].clone()
+
+    fn number(&mut self, of: Type) -> u32:
+        self.l.signature(&of)
 
 ## Lowers every wide signature, and every call of one, and gives functions of
 ## too many locals a frame. A host calls by the Wasm signature, so a wide
@@ -139,7 +185,7 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
     any = any || l.m.signatures.any(fn(s): wide(&s._0, &s._1))
     if !any:
         return .Ok(())
-    known := names(l)
+    known := names(&mut Linked { l, types: &types })
     for k in 0..l.m.funcs.len():
         if l.m.is_final(k):
             continue
@@ -163,7 +209,7 @@ fn function(
         return .Ok(())
     if wide(&f.params, &f.results):
         callee(f, known)?
-    calls(l, f, types, known)?
+    calls(&mut Linked { l, types }, f, known)?
     storage(f, known)
     .Ok(())
 
@@ -365,26 +411,20 @@ fn targets(f: &Func, i: &Ins, depth: u32) -> bool:
     else:
         false
 
-# Lowers each call of a wide signature: the caller makes the frame, stores the
-# arguments, calls, reads the results and gives the frame back.
-fn calls(l: &mut Linker, f: &mut Func, types: &List[Type?], known: &Names) -> Result[void, string]:
+## Lowers each call of a wide signature: the caller makes the frame, stores the
+## arguments, calls, reads the results and gives the frame back.
+pub fn calls[F < Frames](of: &mut F, f: &mut Func, known: &Names) -> Result[void, string]:
     let mut at: List[(usize, Type)] = []
     for k in 0..f.body.len():
         match f.body[k]:
             .Call(to, _) =>
-                match &types[to]:
-                    .Some(type_) => at.push((k, type_.clone()))
-                    .None =>
-                        match &l.m.names[to]:
-                            .Import(i) if wide(&i.params, &i.results) =>
-                                return .Err(
-                                    "the import `${i.module}/${i.name}` has too many parameters or results for a host",
-                                )
-                            _ => pass
+                match of.callee(to)?:
+                    .Some(type_) => at.push((k, type_))
+                    .None => pass
             .CallIndirect(sig, _) =>
-                type_ := &l.m.signatures[sig]
+                type_ := of.signature(sig)
                 if wide(&type_._0, &type_._1):
-                    at.push((k, type_.clone()))
+                    at.push((k, type_))
             _ => pass
     if at.is_empty():
         return .Ok(())
@@ -418,7 +458,7 @@ fn calls(l: &mut Linker, f: &mut Func, types: &List[Type?], known: &Names) -> Re
         match slot:
             .Some(slot) =>
                 out.push(get(slot))
-                out.push(.CallIndirect(l.signature(&lowered(params, results, v)), site))
+                out.push(.CallIndirect(of.number(lowered(params, results, v)), site))
             .None => out.push(.Call(arg(&i), site))
         for j in 0..frame.results.classes.len():
             out.push(get(base))

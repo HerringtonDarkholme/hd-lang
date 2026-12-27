@@ -55,7 +55,13 @@ fn found(l: &Linker) -> Calls:
 
 fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
     n := closed(&f.body)
-    if f.raw.is_some() || !f.locals.is_empty() || n != f.results.len() || l.action(id).is_some():
+    if (
+        f.raw.is_some()
+        || f.packed.is_some()
+        || !f.locals.is_empty()
+        || n != f.results.len()
+        || l.action(id).is_some()
+    ):
         return .None
     match &l.m.names[id]:
         .Inst(key) if l.never.contains(&key) => return .None
@@ -75,7 +81,13 @@ fn forward(l: &Linker, id: u32, f: &Func, leaves: &List[Leaf?]) -> u32?:
         .Shim(_, _, _, _) => true
         .CellDrop(_) => true
         _ => false
-    if !glue || f.raw.is_some() || !f.locals.is_empty() || leaves[id].is_some():
+    if (
+        !glue
+        || f.raw.is_some()
+        || f.packed.is_some()
+        || !f.locals.is_empty()
+        || leaves[id].is_some()
+    ):
         return .None
     n := f.params.len()
     # The arguments pushed so far, and the last call.
