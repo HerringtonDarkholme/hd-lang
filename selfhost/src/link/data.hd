@@ -10,11 +10,17 @@
 ## As Binaryen's memory packing, a range that no code reaches is left out of the
 ## module's segments and keeps its addresses, so nothing moves.
 ##
+## In a build whose machine code is kept by function, the symbols lie apart in
+## the order of their content ([`Data.spread_out`]), so an edit moves few.
+##
 ## Cost: a symbol is one hash of its bytes; the layout sorts the symbols and
 ## is linear in the data; marking visits each symbol and each address word once.
 use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
 use pkg.emit.tables.{ROOT, TOOLCHAIN}
+use pkg.hash.xxh3.xxh3_128
+use pkg.link.spread.{Thing, spread}
+use pkg.types.wire.writer
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
 
 ## The first address of static data: addresses below it are never used, so 0
@@ -32,6 +38,9 @@ struct Datum:
     # request at that rank.
     rank: u8 = ROOT
     seq: u32 = NONE
+    # What tells data that no other use shares from other data: its owner's key
+    # and its number among the owner's.
+    of: (u64, u32) = (0, 0)
 
 # The literal of a top-level binding, which gets a symbol once code still
 # uses it: its bytes, the offset of the pointer that code pushes, its rank,
@@ -48,6 +57,10 @@ pub struct Data:
     ## The rank of the code whose requests come now.
     pub rank: u8 = TOOLCHAIN
     requests: u32 = 0
+    ## What asks now, by a key that an edit elsewhere keeps, and how many
+    ## symbols it has that no other use shares.
+    owner: u64 = 0
+    owned: u32 = 0
     # The symbols of plain bytes and of records, by content: one a content.
     bytes_at: Map[List[u8], u32] = {}
     record_at: Map[(List[u8], List[(u32, DataAddr)]), u32] = {}
@@ -77,6 +90,8 @@ pub struct Layout:
     pub pointers: List[u32] = []
     ## The address of the gap that [`Data.lay_out`] was asked for.
     pub gap: u32 = STATIC_BASE
+    ## The address of each table that [`Data.spread_out`] was given.
+    pub tables: List[u32] = []
     # The addresses that marking looked up, for the test of its cost.
     looked: usize = 0
 
@@ -91,6 +106,16 @@ impl Data:
     ## How many symbols there are.
     pub fn len(&self) -> u32:
         u32(self.data.len())
+
+    ## The symbols from here on are asked for by what `key` says.
+    pub fn own(&mut self, key: u64) -> void:
+        self.owner = key
+        self.owned = 0
+
+    # What tells the next symbol that its owner shares with nothing.
+    fn next_owned(&mut self) -> (u64, u32):
+        self.owned += 1
+        (self.owner, self.owned)
 
     fn add(&mut self, datum: Datum) -> u32:
         id := u32(self.data.len())
@@ -158,19 +183,22 @@ impl Data:
 
     ## A symbol of `size` zero bytes that no other use shares.
     pub fn slot(&mut self, size: u32, align: u32) -> u32:
+        of := self.next_owned()
         self.add(
             Datum {
                 bytes: [],
                 pointers: [],
                 slot: .Some(at_least_one(size)),
                 align: at_least_one(align),
+                of,
             },
         )
 
     ## A copy of `bytes` that no other use shares, for values the program
     ## writes in place.
     pub fn room(&mut self, bytes: List[u8], align: u32) -> u32:
-        self.add(Datum { bytes, pointers: [], slot: .None, align: at_least_one(align) })
+        of := self.next_owned()
+        self.add(Datum { bytes, pointers: [], slot: .None, align: at_least_one(align), of })
 
     ## The pending symbol of a top-level binding's literal, whose code pushes
     ## the address `offset` bytes in: [`Data.place_literals`] gives it data when
@@ -273,23 +301,61 @@ impl Data:
             if !gone && d.rank == ROOT:
                 out.gap = out.zeros(gap, 4)
                 gone = true
-            match d.slot:
-                .Some(size) => out.at[*k] = out.zeros(size, d.align)
-                .None =>
-                    at := out.zeros(0, d.align)
-                    out.at[*k] = at
-                    if !d.bytes.is_empty():
-                        from := usize(at - STATIC_BASE)
-                        out.bytes.extend(d.bytes.clone())
-                        out.chunks.push(Chunk { from, to: out.bytes.len() })
+            out.at[*k] = out.put(d)
         if !gone:
             out.gap = out.zeros(gap, 4)
-        for k in &order:
+        self.point(&order, &mut out)
+        out
+
+    ## Places every symbol, and `tables` among them, where an edit of other data
+    ## leaves them ([`spread`]).
+    pub fn spread_out(&self, tables: List[Thing]) -> Layout:
+        n := self.data.len()
+        let mut things = [for d in &self.data => Thing {
+            key: self.key(d),
+            size: d.slot.unwrap_or(u32(d.bytes.len())),
+            align: d.align,
+        }]
+        things.extend(tables)
+        places := spread(&things)
+        let mut out = Layout { at: List::filled(n, NONE) }
+        let mut order: List[usize] = []
+        for k in &places.order:
+            out.reserve(places.at[*k])
+            if usize(*k) < n:
+                order.push(usize(*k))
+                out.at[*k] = out.put(&self.data[*k])
+            else:
+                _ := out.zeros(things[*k].size, 1)
+        out.reserve(places.end)
+        out.tables = [for k in n..things.len() => STATIC_BASE + places.at[k]]
+        self.point(&order, &mut out)
+        out
+
+    # What `d` is, whatever else the program has: its content, or its owner. Two
+    # records may differ only in what the data they name holds further on, and
+    # stand side by side then.
+    fn key(&self, d: &Datum) -> u64:
+        if d.of._1 == 0 && d.pointers.is_empty():
+            return xxh3_128(&d.bytes).lo
+        let mut w = writer()
+        w.u64(d.of._0)
+        w.u32(d.of._1)
+        w.bytes.extend(d.bytes.clone())
+        for (at, target) in &d.pointers:
+            w.u32(at)
+            w.u32(target.offset)
+            if target.data != ABSOLUTE:
+                w.hash(xxh3_128(&self.data[target.data].bytes))
+        xxh3_128(&w.bytes).lo
+
+    # Writes the address words of the symbols `order`, which have their places.
+    fn point(&self, order: &List[usize], out: &mut Layout) -> void:
+        for k in order:
             for (offset, target) in &self.data[*k].pointers:
                 word := out.at[*k] - STATIC_BASE + offset
                 out.write(word, out.resolve(&target))
                 out.pointers.push(word)
-        out
 
 fn at_least_one(x: u32) -> u32:
     if x == 0: 1 else: x
@@ -306,6 +372,23 @@ impl Layout:
     ## Whether `at` has a place.
     pub fn holds(&self, at: &DataAddr) -> bool:
         at.data == ABSOLUTE || self.at[at.data] != NONE
+
+    # Appends symbol `d` at its alignment, and gives its address.
+    fn put(&mut self, d: &Datum) -> u32:
+        match d.slot:
+            .Some(size) => self.zeros(size, d.align)
+            .None =>
+                at := self.zeros(0, d.align)
+                if !d.bytes.is_empty():
+                    from := usize(at - STATIC_BASE)
+                    self.bytes.extend(d.bytes.clone())
+                    self.chunks.push(Chunk { from, to: self.bytes.len() })
+                at
+
+    # Appends zeros up to offset `end`.
+    fn reserve(&mut self, end: u32) -> void:
+        if usize(end) > self.bytes.len():
+            _ := self.zeros(end - u32(self.bytes.len()), 1)
 
     # Appends `size` zeros at alignment `align`, and gives their address.
     fn zeros(&mut self, size: u32, align: u32) -> u32:
@@ -512,3 +595,40 @@ tests:
         l.mark(&[zero(a)])
         assert_equal(l.segments(), [(0, 13)])
         assert_equal(Data {}.lay_out(0).segments(), [])
+
+    it("data that is spread out stands where other data leaves it"):
+        texts := fn(d: &mut Data, new: bool) -> List[u32]:
+            let mut ids: List[u32] = []
+            for k in 0u32..2000:
+                if new && k == 3:
+                    _ := d.bytes(List::filled(10, u8(200)), 1)
+                ids.push(d.bytes([u8(k & 255), u8(k >> 8), 1, 2, 3, 4, 5, 6, 7, 8], 4))
+            ids
+        let mut old = Data {}
+        let mut new = Data {}
+        a := texts(&mut old, false)
+        b := texts(&mut new, true)
+        table := fn() -> List[Thing]: [Thing { key: 1 << 63, size: 12, align: 4 }]
+        p := old.spread_out(table())
+        q := new.spread_out(table())
+        moved := [for k in 0..a.len() if p.resolve(&zero(a[k])) != q.resolve(&zero(b[k])) => k]
+        assert(moved.len() < 40)
+        assert_equal(p.bytes.len(), q.bytes.len())
+        assert_equal(p.tables[0] % 4, 0)
+
+    it("data that is spread out has its bytes, its address words and its owner's key"):
+        let mut d = Data {}
+        d.own(5)
+        s := d.slot(8, 8)
+        u := d.room([7], 1)
+        v := d.room([7], 1)
+        t := d.bytes([1, 2, 3], 1)
+        r := d.record([0, 0, 0, 0, 9], 4, [(0, DataAddr { data: t, offset: 1 })])
+        l := d.spread_out([])
+        at := [for id in [s, u, v, t, r] => l.resolve(&zero(id))]
+        assert_equal(at[0] % 8, 0)
+        assert(at[1] != at[2])
+        assert_equal(text(&l, at[3], 3), [1, 2, 3])
+        assert_equal(l.word(at[4] - STATIC_BASE), at[3] + 1)
+        assert_equal(l.pointers, [at[4] - STATIC_BASE])
+        assert(d.key(&d.data[u]) != d.key(&d.data[v]))
