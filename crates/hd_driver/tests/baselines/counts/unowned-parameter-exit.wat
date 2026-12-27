@@ -28,8 +28,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $parts
-    local.get $parts
+    local.tee $parts
     local.get $t1
     i32.store $heap
     local.get $parts
@@ -43,10 +42,7 @@
       if
     ;; 5 |         return parts.len()
         local.get $parts
-        local.set $t1
-        local.get $t1
         call $"impl[T] List[T].len[string]"
-        local.set $t2
         i32.const 0
         local.set $t1
     ;; 4 |     if early:
@@ -56,18 +52,17 @@
           call $"release_value[List[string]]"
         end
     ;; 5 |         return parts.len()
+        local.set $t1
         br 1
     ;; 4 |     if early:
       end
     ;; 6 |     parts.len()
       local.get $parts
-      local.set $t1
-      local.get $t1
       call $"impl[T] List[T].len[string]"
-      local.set $t2
+      local.set $t1
     ;; 4 |     if early:
       i32.const 0
-      local.set $t1
+      local.set $t2
       local.get $parts
       if
         local.get $parts
@@ -76,7 +71,7 @@
       i32.const 0
       local.set $parts
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add

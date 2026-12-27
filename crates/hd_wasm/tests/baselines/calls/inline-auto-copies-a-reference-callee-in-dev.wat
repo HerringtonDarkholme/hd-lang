@@ -19,8 +19,6 @@
               i32.const 0
               local.get $t0
               i32.ge_u
-              local.set $t0
-              local.get $t0
               if
                 i32.const 0
                 i32.const 0
@@ -30,10 +28,8 @@
                 local.get $values
                 i32.const 0
                 call $"impl[T] Buffer[T].at[i32]"
-                local.set $index
                 i32.const 0
-                local.set $values
-                local.get $index
+                local.set $t0
                 call $"copy_clone[i32]"
                 local.set $t0
                 i32.const 0

@@ -23,7 +23,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
     global.get $stack_limit
@@ -46,8 +46,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $escaped
-      local.get $escaped
+      local.tee $escaped
       i32.const 544 ;; &"ab%01"
       i32.store $heap
       local.get $escaped
@@ -59,9 +58,8 @@
       local.get $t0
       i32.const 24
       i32.add
-      local.set $short
+      local.tee $short
     ;; 34 |     short := "x%"
-      local.get $short
       i32.const 549 ;; &"x%"
       i32.store $heap
       local.get $short
@@ -74,9 +72,8 @@
       local.get $t0
       i32.const 40
       i32.add
-      local.set $plain
+      local.tee $plain
     ;; 35 |     plain := "abc"
-      local.get $plain
       i32.const 551 ;; &"abc"
       i32.store $heap
       local.get $plain
@@ -84,23 +81,19 @@
       i32.store $heap offset=4
     ;; 36 |     decoded := decode(&escaped)
       local.get $escaped
-      local.set $t1
-      local.get $t1
       call $decode
+      local.set $t1
       local.set $t2
       local.set $t3
-      local.set $t4
       i32.const 0
-      local.set $t1
+      local.set $t4
       local.get $escaped
       if
         local.get $escaped
         i32.load $heap
-        local.set $t1
         local.get $escaped
         i32.load $heap offset=4
         local.set $escaped
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
@@ -112,40 +105,30 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $escaped
+      local.tee $escaped
     ;; 36 |     decoded := decode(&escaped)
-      local.get $escaped
-      local.get $t4
+      local.get $t3
       i32.store $heap
       local.get $escaped
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=4
       local.get $escaped
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=8
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
-      local.set $t1
-      local.get $t1
       call $"impl[T] List[T].len[u8]"
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       i64.extend_i32_u
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $"impl StringBuilder.unsigned_width"
       local.set $t1
       local.get $escaped
-      local.set $t2
-      local.get $t2
       i32.const 2
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       i32.load8_u $heap
       local.set $t2
       i32.const 0
@@ -154,7 +137,7 @@
       local.set $t3
       local.get $t2
       i64.extend_i32_u
-      local.set $t6
+      local.tee $t6
       local.get $escaped
       if
         local.get $escaped
@@ -162,35 +145,31 @@
       end
       i32.const 0
       local.set $escaped
-      local.get $t6
       call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
+      local.tee $escaped
       i32.const 0
       local.get $t1
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
+      local.tee $t3
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t3
       i32.const 1
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.extend_i32_u
       local.set $t7
-      local.get $escaped
       i64.extend_i32_u
       local.set $t8
       local.get $t7
       local.get $t8
       i64.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i64.const 4294967295
       i64.gt_u
       if
@@ -199,18 +178,15 @@
       end
       local.get $t7
       i32.wrap_i64
-      local.set $t4
-      local.get $t4
       call $"impl StringBuilder.value_new"
       local.set $t4
-      local.set $t9
-      local.get $t9
+      local.tee $t9
+      local.tee $t10
       call $retain
-      local.get $t9
+      local.get $t10
       local.get $t4
       call $"impl StringBuilder.value_at"
-      local.set $t10
-      local.get $t10
+      local.tee $t10
       i32.const 0
       local.get $t5
       local.get $t1
@@ -232,23 +208,19 @@
       call $"println[string]"
     ;; 38 |     println("${decode(&short)[1]}")
       local.get $short
-      local.set $escaped
-      local.get $escaped
       call $decode
+      local.set $escaped
       local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
-      local.set $escaped
+      local.set $t3
       local.get $short
       if
         local.get $short
         i32.load $heap
-        local.set $escaped
         local.get $short
         i32.load $heap offset=4
         local.set $short
-        local.get $escaped
         call $rt:release_ref
       end
       i32.const 0
@@ -260,58 +232,47 @@
       local.get $t0
       i32.const 80
       i32.add
-      local.set $escaped
+      local.tee $short
     ;; 38 |     println("${decode(&short)[1]}")
-      local.get $escaped
-      local.get $t3
-      i32.store $heap
-      local.get $escaped
       local.get $t2
-      i32.store $heap offset=4
-      local.get $escaped
+      i32.store $heap
+      local.get $short
       local.get $t1
-      i32.store $heap offset=8
+      i32.store $heap offset=4
+      local.get $short
       local.get $escaped
-      local.set $short
+      i32.store $heap offset=8
       local.get $short
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $t1
       i32.const 0
-      local.set $short
-      local.get $t1
+      local.set $escaped
       i32.load8_u $heap
-      local.set $short
       i32.const 0
-      local.set $t1
-      local.get $short
+      local.set $escaped
       i64.extend_i32_u
-      local.set $t5
-      local.get $escaped
+      local.tee $t5
+      local.get $short
       if
-        local.get $escaped
+        local.get $short
         call $"release_value[List[u8]]"
       end
       i32.const 0
-      local.set $escaped
-      local.get $t5
-      call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
-      i32.const 0
-      local.get $escaped
-      i32.add
       local.set $short
+      call $"impl StringBuilder.unsigned_width"
+      local.tee $escaped
+      local.set $short
+      i32.const 0
       local.get $short
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $short
-      local.set $t1
-      local.get $t1
+      local.tee $t1
+      local.tee $t2
       call $retain
-      local.get $t1
+      local.get $t2
       local.get $short
       call $"impl StringBuilder.value_at"
-      local.set $t2
-      local.get $t2
       i32.const 0
       local.get $t5
       local.get $escaped
@@ -323,46 +284,38 @@
       call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
       local.get $plain
-      local.set $escaped
-      local.get $escaped
       call $past
-      local.set $short
-      i32.const 0
       local.set $escaped
+      i32.const 0
+      local.set $short
       local.get $plain
       if
         local.get $plain
         i32.load $heap
-        local.set $escaped
         local.get $plain
         i32.load $heap offset=4
         local.set $plain
-        local.get $escaped
         call $rt:release_ref
       end
       i32.const 0
       local.set $plain
-      local.get $short
-      i64.extend_i32_u
-      local.set $t5
-      local.get $t5
-      call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
-      i32.const 0
       local.get $escaped
-      i32.add
+      i64.extend_i32_u
+      local.tee $t5
+      call $"impl StringBuilder.unsigned_width"
+      local.tee $escaped
       local.set $short
+      i32.const 0
       local.get $short
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $short
-      local.set $plain
-      local.get $plain
+      local.tee $plain
+      local.tee $t1
       call $retain
-      local.get $plain
+      local.get $t1
       local.get $short
       call $"impl StringBuilder.value_at"
-      local.set $t1
-      local.get $t1
       i32.const 0
       local.get $t5
       local.get $escaped
@@ -398,10 +351,10 @@
     block
       local.get $text
       i32.load $heap
-      local.set $self.0
       local.get $text
       i32.load $heap offset=4
       local.set $text
+      local.set $self.0
       block
         block
           local.get $self.0
@@ -421,8 +374,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $bytes
-      local.get $bytes
+      local.tee $bytes
       local.get $t1
       i32.store $heap
       local.get $bytes
@@ -437,18 +389,12 @@
     ;; 28 |     while at < bytes.len():
       block
         loop
+          local.get $text
           local.get $bytes
-          local.set $self.0
-          local.get $self.0
           call $"impl[T] List[T].len[u8]"
-          local.set $t1
           i32.const 0
           local.set $self.0
-          local.get $text
-          local.get $t1
           i32.lt_u
-          local.set $self.0
-          local.get $self.0
           if
     ;; 29 |         at += 1
             local.get $text
@@ -471,19 +417,15 @@
       end
     ;; 30 |     bytes[at]
       local.get $bytes
-      local.set $self.0
-      local.get $self.0
       local.get $text
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $text
       i32.const 0
-      local.set $self.0
-      local.get $text
+      local.set $text
       i32.load8_u $heap
-      local.set $self.0
+      local.set $text
     ;; 26 |     bytes := text.to_utf8()
       i32.const 0
-      local.set $text
+      local.set $self.0
       local.get $bytes
       if
         local.get $bytes
@@ -492,13 +434,13 @@
       i32.const 0
       local.set $bytes
     end
-    local.get $self.0
+    local.get $text
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t2 i32) (local $t1 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -517,10 +459,10 @@
     block
       local.get $text
       i32.load $heap
-      local.set $self.0
       local.get $text
       i32.load $heap offset=4
       local.set $text
+      local.set $self.0
       block
         block
           local.get $self.0
@@ -540,8 +482,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $bytes
-      local.get $bytes
+      local.tee $bytes
       local.get $self
       i32.store $heap
       local.get $bytes
@@ -563,9 +504,8 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $out
+      local.tee $out
     ;; 13 |     let mut out: List[u8] = []
-      local.get $out
       local.get $self
       i32.store $heap
       local.get $out
@@ -580,39 +520,26 @@
     ;; 15 |     while at < bytes.len():
       block
         loop
+          local.get $text
           local.get $bytes
-          local.set $self.0
-          local.get $self.0
           call $"impl[T] List[T].len[u8]"
-          local.set $self
           i32.const 0
           local.set $self.0
-          local.get $text
-          local.get $self
           i32.lt_u
-          local.set $self.0
-          local.get $self.0
           if
     ;; 16 |         byte := bytes[at]
             local.get $bytes
-            local.set $self.0
-            local.get $self.0
             local.get $text
             call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-            local.set $self
             i32.const 0
             local.set $self.0
-            local.get $self
             i32.load8_u $heap
-            local.set $self.0
             i32.const 0
-            local.set $self
+            local.set $self.0
+            local.tee $self.0
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-            local.get $self.0
             i32.const 37
             i32.eq
-            local.set $self
-            local.get $self
             if
               local.get $text
               i32.const -3
@@ -624,16 +551,10 @@
               local.get $text
               i32.const 2
               i32.add
-              local.set $self
               local.get $bytes
-              local.set $size
-              local.get $size
               call $"impl[T] List[T].len[u8]"
-              local.set $t1
               i32.const 0
-              local.set $size
-              local.get $self
-              local.get $t1
+              local.set $self
               i32.lt_u
               local.set $self
             else
@@ -644,7 +565,6 @@
             if
     ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
               local.get $bytes
-              local.set $self.0
               local.get $text
               i32.const -2
               i32.gt_u
@@ -655,20 +575,14 @@
               local.get $text
               i32.const 1
               i32.add
-              local.set $self
-              local.get $self.0
-              local.get $self
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-              local.set $self
               i32.const 0
               local.set $self.0
-              local.get $self
               i32.load8_u $heap
               local.set $self.0
               i32.const 0
               local.set $self
               local.get $bytes
-              local.set $self
               local.get $text
               i32.const -3
               i32.gt_u
@@ -679,14 +593,9 @@
               local.get $text
               i32.const 2
               i32.add
-              local.set $size
-              local.get $self
-              local.get $size
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-              local.set $size
               i32.const 0
               local.set $self
-              local.get $size
               i32.load8_u $heap
               local.set $self
               i32.const 0
@@ -694,8 +603,7 @@
               local.get $self.0
               local.get $self
               i32.add
-              local.set $self.0
-              local.get $self.0
+              local.tee $self.0
               i32.const 255
               i32.gt_u
               if
@@ -710,35 +618,27 @@
                   call $"impl[T] List[T].len[u8]"
                   local.set $size
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   call $"impl[T] Buffer[T].capacity[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $size
                   i32.le_u
-                  local.set $t1
-                  local.get $t1
                   if
+                    local.get $self
                     local.get $size
                     i32.const 1
                     call $collection_capacity_sum
-                    local.set $t1
-                    local.get $self
-                    local.get $t1
                     call $"impl[T] List[T].reserve_for[u8]"
                   end
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   local.get $size
                   call $"impl[T] Buffer[T].at[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $self.0
                   i32.store8 $heap
                   local.get $size
@@ -786,35 +686,27 @@
                   call $"impl[T] List[T].len[u8]"
                   local.set $size
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   call $"impl[T] Buffer[T].capacity[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $size
                   i32.le_u
-                  local.set $t1
-                  local.get $t1
                   if
+                    local.get $self
                     local.get $size
                     i32.const 1
                     call $collection_capacity_sum
-                    local.set $t1
-                    local.get $self
-                    local.get $t1
                     call $"impl[T] List[T].reserve_for[u8]"
                   end
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   local.get $size
                   call $"impl[T] Buffer[T].at[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $self.0
                   i32.store8 $heap
                   local.get $size
@@ -870,18 +762,18 @@
     ;; 23 |     out
       local.get $out
       i32.load $heap
-      local.set $text
       local.get $out
       i32.load $heap offset=4
-      local.set $self.0
       local.get $out
       i32.load $heap offset=8
-      local.set $self
+      local.set $text
+      local.set $self.0
     ;; 12 |     bytes := text.to_utf8()
+      local.set $self
     end
-    local.get $text
-    local.get $self.0
     local.get $self
+    local.get $self.0
+    local.get $text
     local.get $t0
     i32.const 48
     i32.add
@@ -912,7 +804,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $escaped i32) (local $t0 i32) (local $short i32) (local $plain i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32)
     ;; 33 |     escaped := "ab%01"
     global.get $stack
     global.get $stack_limit
@@ -935,8 +827,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $escaped
-      local.get $escaped
+      local.tee $escaped
       i32.const 978 ;; &"ab%01"
       i32.store $heap
       local.get $escaped
@@ -948,9 +839,8 @@
       local.get $t0
       i32.const 24
       i32.add
-      local.set $short
+      local.tee $short
     ;; 34 |     short := "x%"
-      local.get $short
       i32.const 983 ;; &"x%"
       i32.store $heap
       local.get $short
@@ -963,9 +853,8 @@
       local.get $t0
       i32.const 40
       i32.add
-      local.set $plain
+      local.tee $plain
     ;; 35 |     plain := "abc"
-      local.get $plain
       i32.const 985 ;; &"abc"
       i32.store $heap
       local.get $plain
@@ -973,23 +862,19 @@
       i32.store $heap offset=4
     ;; 36 |     decoded := decode(&escaped)
       local.get $escaped
-      local.set $t1
-      local.get $t1
       call $decode
+      local.set $t1
       local.set $t2
       local.set $t3
-      local.set $t4
       i32.const 0
-      local.set $t1
+      local.set $t4
       local.get $escaped
       if
         local.get $escaped
         i32.load $heap
-        local.set $t1
         local.get $escaped
         i32.load $heap offset=4
         local.set $escaped
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
@@ -1001,40 +886,30 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $escaped
+      local.tee $escaped
     ;; 36 |     decoded := decode(&escaped)
-      local.get $escaped
-      local.get $t4
+      local.get $t3
       i32.store $heap
       local.get $escaped
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=4
       local.get $escaped
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=8
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
-      local.set $t1
-      local.get $t1
       call $"impl[T] List[T].len[u8]"
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       i64.extend_i32_u
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $"impl StringBuilder.unsigned_width"
       local.set $t1
       local.get $escaped
-      local.set $t2
-      local.get $t2
       i32.const 2
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       i32.load8_u $heap
       local.set $t2
       i32.const 0
@@ -1043,7 +918,7 @@
       local.set $t3
       local.get $t2
       i64.extend_i32_u
-      local.set $t6
+      local.tee $t6
       local.get $escaped
       if
         local.get $escaped
@@ -1051,35 +926,31 @@
       end
       i32.const 0
       local.set $escaped
-      local.get $t6
       call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
+      local.tee $escaped
       i32.const 0
       local.get $t1
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
+      local.tee $t3
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t3
       i32.const 1
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.extend_i32_u
       local.set $t7
-      local.get $escaped
       i64.extend_i32_u
       local.set $t8
       local.get $t7
       local.get $t8
       i64.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i64.const 4294967295
       i64.gt_u
       if
@@ -1088,18 +959,15 @@
       end
       local.get $t7
       i32.wrap_i64
-      local.set $t4
-      local.get $t4
       call $"impl StringBuilder.value_new"
       local.set $t4
-      local.set $t9
-      local.get $t9
+      local.tee $t9
+      local.tee $t10
       call $retain
-      local.get $t9
+      local.get $t10
       local.get $t4
       call $"impl StringBuilder.value_at"
-      local.set $t10
-      local.get $t10
+      local.tee $t10
       i32.const 0
       local.get $t5
       local.get $t1
@@ -1121,23 +989,19 @@
       call $"println[string]"
     ;; 38 |     println("${decode(&short)[1]}")
       local.get $short
-      local.set $escaped
-      local.get $escaped
       call $decode
+      local.set $escaped
       local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
-      local.set $escaped
+      local.set $t3
       local.get $short
       if
         local.get $short
         i32.load $heap
-        local.set $escaped
         local.get $short
         i32.load $heap offset=4
         local.set $short
-        local.get $escaped
         call $rt:release_ref
       end
       i32.const 0
@@ -1149,58 +1013,47 @@
       local.get $t0
       i32.const 80
       i32.add
-      local.set $escaped
+      local.tee $short
     ;; 38 |     println("${decode(&short)[1]}")
-      local.get $escaped
-      local.get $t3
-      i32.store $heap
-      local.get $escaped
       local.get $t2
-      i32.store $heap offset=4
-      local.get $escaped
+      i32.store $heap
+      local.get $short
       local.get $t1
-      i32.store $heap offset=8
+      i32.store $heap offset=4
+      local.get $short
       local.get $escaped
-      local.set $short
+      i32.store $heap offset=8
       local.get $short
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $t1
       i32.const 0
-      local.set $short
-      local.get $t1
+      local.set $escaped
       i32.load8_u $heap
-      local.set $short
       i32.const 0
-      local.set $t1
-      local.get $short
+      local.set $escaped
       i64.extend_i32_u
-      local.set $t5
-      local.get $escaped
+      local.tee $t5
+      local.get $short
       if
-        local.get $escaped
+        local.get $short
         call $"release_value[List[u8]]"
       end
       i32.const 0
-      local.set $escaped
-      local.get $t5
-      call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
-      i32.const 0
-      local.get $escaped
-      i32.add
       local.set $short
+      call $"impl StringBuilder.unsigned_width"
+      local.tee $escaped
+      local.set $short
+      i32.const 0
       local.get $short
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $short
-      local.set $t1
-      local.get $t1
+      local.tee $t1
+      local.tee $t2
       call $retain
-      local.get $t1
+      local.get $t2
       local.get $short
       call $"impl StringBuilder.value_at"
-      local.set $t2
-      local.get $t2
       i32.const 0
       local.get $t5
       local.get $escaped
@@ -1212,46 +1065,38 @@
       call $"println[string]"
     ;; 39 |     println("${past(&plain)}")
       local.get $plain
-      local.set $escaped
-      local.get $escaped
       call $past
-      local.set $short
-      i32.const 0
       local.set $escaped
+      i32.const 0
+      local.set $short
       local.get $plain
       if
         local.get $plain
         i32.load $heap
-        local.set $escaped
         local.get $plain
         i32.load $heap offset=4
         local.set $plain
-        local.get $escaped
         call $rt:release_ref
       end
       i32.const 0
       local.set $plain
-      local.get $short
-      i64.extend_i32_u
-      local.set $t5
-      local.get $t5
-      call $"impl StringBuilder.unsigned_width"
-      local.set $escaped
-      i32.const 0
       local.get $escaped
-      i32.add
+      i64.extend_i32_u
+      local.tee $t5
+      call $"impl StringBuilder.unsigned_width"
+      local.tee $escaped
       local.set $short
+      i32.const 0
       local.get $short
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $short
-      local.set $plain
-      local.get $plain
+      local.tee $plain
+      local.tee $t1
       call $retain
-      local.get $plain
+      local.get $t1
       local.get $short
       call $"impl StringBuilder.value_at"
-      local.set $t1
-      local.get $t1
       i32.const 0
       local.get $t5
       local.get $escaped
@@ -1287,10 +1132,10 @@
     block
       local.get $text
       i32.load $heap
-      local.set $self.0
       local.get $text
       i32.load $heap offset=4
       local.set $text
+      local.set $self.0
       block
         block
           local.get $self.0
@@ -1310,8 +1155,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $bytes
-      local.get $bytes
+      local.tee $bytes
       local.get $t1
       i32.store $heap
       local.get $bytes
@@ -1326,18 +1170,12 @@
     ;; 28 |     while at < bytes.len():
       block
         loop
+          local.get $text
           local.get $bytes
-          local.set $self.0
-          local.get $self.0
           call $"impl[T] List[T].len[u8]"
-          local.set $t1
           i32.const 0
           local.set $self.0
-          local.get $text
-          local.get $t1
           i32.lt_u
-          local.set $self.0
-          local.get $self.0
           if
     ;; 29 |         at += 1
             local.get $text
@@ -1360,19 +1198,15 @@
       end
     ;; 30 |     bytes[at]
       local.get $bytes
-      local.set $self.0
-      local.get $self.0
       local.get $text
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-      local.set $text
       i32.const 0
-      local.set $self.0
-      local.get $text
+      local.set $text
       i32.load8_u $heap
-      local.set $self.0
+      local.set $text
     ;; 26 |     bytes := text.to_utf8()
       i32.const 0
-      local.set $text
+      local.set $self.0
       local.get $bytes
       if
         local.get $bytes
@@ -1381,13 +1215,13 @@
       i32.const 0
       local.set $bytes
     end
-    local.get $self.0
+    local.get $text
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t2 i32) (local $t1 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -1406,10 +1240,10 @@
     block
       local.get $text
       i32.load $heap
-      local.set $self.0
       local.get $text
       i32.load $heap offset=4
       local.set $text
+      local.set $self.0
       block
         block
           local.get $self.0
@@ -1429,8 +1263,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $bytes
-      local.get $bytes
+      local.tee $bytes
       local.get $self
       i32.store $heap
       local.get $bytes
@@ -1452,9 +1285,8 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $out
+      local.tee $out
     ;; 13 |     let mut out: List[u8] = []
-      local.get $out
       local.get $self
       i32.store $heap
       local.get $out
@@ -1469,39 +1301,26 @@
     ;; 15 |     while at < bytes.len():
       block
         loop
+          local.get $text
           local.get $bytes
-          local.set $self.0
-          local.get $self.0
           call $"impl[T] List[T].len[u8]"
-          local.set $self
           i32.const 0
           local.set $self.0
-          local.get $text
-          local.get $self
           i32.lt_u
-          local.set $self.0
-          local.get $self.0
           if
     ;; 16 |         byte := bytes[at]
             local.get $bytes
-            local.set $self.0
-            local.get $self.0
             local.get $text
             call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-            local.set $self
             i32.const 0
             local.set $self.0
-            local.get $self
             i32.load8_u $heap
-            local.set $self.0
             i32.const 0
-            local.set $self
+            local.set $self.0
+            local.tee $self.0
     ;; 17 |         if byte == 37 && at + 2 < bytes.len():
-            local.get $self.0
             i32.const 37
             i32.eq
-            local.set $self
-            local.get $self
             if
               local.get $text
               i32.const -3
@@ -1513,16 +1332,10 @@
               local.get $text
               i32.const 2
               i32.add
-              local.set $self
               local.get $bytes
-              local.set $size
-              local.get $size
               call $"impl[T] List[T].len[u8]"
-              local.set $t1
               i32.const 0
-              local.set $size
-              local.get $self
-              local.get $t1
+              local.set $self
               i32.lt_u
               local.set $self
             else
@@ -1533,7 +1346,6 @@
             if
     ;; 18 |             out.push(bytes[at + 1] + bytes[at + 2])
               local.get $bytes
-              local.set $self.0
               local.get $text
               i32.const -2
               i32.gt_u
@@ -1544,20 +1356,14 @@
               local.get $text
               i32.const 1
               i32.add
-              local.set $self
-              local.get $self.0
-              local.get $self
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-              local.set $self
               i32.const 0
               local.set $self.0
-              local.get $self
               i32.load8_u $heap
               local.set $self.0
               i32.const 0
               local.set $self
               local.get $bytes
-              local.set $self
               local.get $text
               i32.const -3
               i32.gt_u
@@ -1568,14 +1374,9 @@
               local.get $text
               i32.const 2
               i32.add
-              local.set $size
-              local.get $self
-              local.get $size
               call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
-              local.set $size
               i32.const 0
               local.set $self
-              local.get $size
               i32.load8_u $heap
               local.set $self
               i32.const 0
@@ -1583,8 +1384,7 @@
               local.get $self.0
               local.get $self
               i32.add
-              local.set $self.0
-              local.get $self.0
+              local.tee $self.0
               i32.const 255
               i32.gt_u
               if
@@ -1599,35 +1399,27 @@
                   call $"impl[T] List[T].len[u8]"
                   local.set $size
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   call $"impl[T] Buffer[T].capacity[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $size
                   i32.le_u
-                  local.set $t1
-                  local.get $t1
                   if
+                    local.get $self
                     local.get $size
                     i32.const 1
                     call $collection_capacity_sum
-                    local.set $t1
-                    local.get $self
-                    local.get $t1
                     call $"impl[T] List[T].reserve_for[u8]"
                   end
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   local.get $size
                   call $"impl[T] Buffer[T].at[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $self.0
                   i32.store8 $heap
                   local.get $size
@@ -1675,35 +1467,27 @@
                   call $"impl[T] List[T].len[u8]"
                   local.set $size
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   call $"impl[T] Buffer[T].capacity[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $size
                   i32.le_u
-                  local.set $t1
-                  local.get $t1
                   if
+                    local.get $self
                     local.get $size
                     i32.const 1
                     call $collection_capacity_sum
-                    local.set $t1
-                    local.get $self
-                    local.get $t1
                     call $"impl[T] List[T].reserve_for[u8]"
                   end
                   local.get $self
-                  local.set $t1
-                  local.get $t1
                   local.get $size
                   call $"impl[T] Buffer[T].at[u8]"
-                  local.set $t2
-                  i32.const 0
                   local.set $t1
-                  local.get $t2
+                  i32.const 0
+                  local.set $t2
+                  local.get $t1
                   local.get $self.0
                   i32.store8 $heap
                   local.get $size
@@ -1759,18 +1543,18 @@
     ;; 23 |     out
       local.get $out
       i32.load $heap
-      local.set $text
       local.get $out
       i32.load $heap offset=4
-      local.set $self.0
       local.get $out
       i32.load $heap offset=8
-      local.set $self
+      local.set $text
+      local.set $self.0
     ;; 12 |     bytes := text.to_utf8()
+      local.set $self
     end
-    local.get $text
-    local.get $self.0
     local.get $self
+    local.get $self.0
+    local.get $text
     local.get $t0
     i32.const 48
     i32.add

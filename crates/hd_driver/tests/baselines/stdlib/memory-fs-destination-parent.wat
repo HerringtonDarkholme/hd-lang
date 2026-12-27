@@ -17,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $files i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $files i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
     ;; 9 |     files := MemoryFs::new()
     global.get $stack
     global.get $stack_limit
@@ -35,21 +35,16 @@
     global.set $stack
     block
       call $"impl MemoryFs.new"
-      local.set $t1
-      local.get $t1
-      local.set $files
       i32.const 0
       local.set $t1
     ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
-      local.get $files
-      local.set $t1
+      local.tee $t1
       i32.const 0
       local.set $files
       i32.const 4172 ;; &"missing/f"
       i32.const 9
       local.set $files
       local.set $files
-      local.get $t1
       i32.const 4172 ;; &"missing/f"
       i32.const 9
       i32.const 4181 ;; &"value"
@@ -57,9 +52,9 @@
       call $"impl FsWrite for MemoryFs.write_text"
       local.set $t2
       local.set $t3
-      local.set $t4
       i32.const 0
       local.tee $files
+      local.set $files
       local.set $files
       local.get $t1
       call $rt:release_known
@@ -72,10 +67,9 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
+      local.tee $t1
     ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
-      local.get $t1
-      local.get $t4
+      local.get $files
       i32.store $heap
       local.get $t1
       local.get $t3
@@ -84,32 +78,30 @@
       local.get $t2
       i32.store $heap offset=8
       i32.const 0
-      local.tee $t4
+      local.tee $files
       local.tee $t3
       local.set $t2
       local.get $t1
-      local.set $files
-      local.get $files
       call $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]"
-      local.set $t2
-      i32.const 0
       local.set $files
+      i32.const 0
+      local.set $t2
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.set $files
+        local.set $t2
         local.get $t1
         i32.load $heap offset=4
         local.set $t3
         local.get $t1
         i32.load $heap offset=8
         local.set $t1
-        local.get $files
+        local.get $t2
         i32.const 8
         i32.lt_u
         if
-          local.get $files
+          local.get $t2
           local.get $t3
           local.get $t1
           call $"release_value[Result[(), std.fs.FsError]]"
@@ -117,7 +109,7 @@
       end
       i32.const 0
       local.set $t1
-      local.get $t2
+      local.get $files
       local.get $provider0
       local.get $provider0.vtable
       call $"println[bool]"
@@ -171,12 +163,8 @@
     i32.store $heap offset=12
     local.get $t0
     i32.load $heap offset=24
-    local.set $t1
-    local.get $t1
     local.get $t0
     i32.load $heap offset=28
-    local.set $t1
-    local.get $t1
     call $main'1
     local.get $t0
     local.get $t0
@@ -233,8 +221,7 @@
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 9 |     files := MemoryFs::new()
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0
@@ -298,11 +285,7 @@
           local.get $t1
           local.get $t0
           call $"impl MemoryFs.dir_at"
-          local.set $t4
-          local.get $t4
           i32.eqz
-          local.set $t4
-          local.get $t4
           if
             local.get $t5
             local.get $t6

@@ -6,9 +6,10 @@
 ## A unit's key holds the run and the program's part of the link, its
 ## instance and that instance's content: its body, what collection found of it
 ## (`pkg.mono.unit_facts`), and each declaration that these name, by its
-## fingerprint. So adding or changing a declaration that no unit reaches
-## emits none again. The other instances whose rows the emission read are its
-## reads, each with its content then.
+## fingerprint, with the place and the value of a binding. So adding or
+## changing a declaration that no unit reaches emits none again, and another
+## value of a constant emits the units that name it alone. The other instances
+## whose rows the emission read are its reads, each with its content then.
 ##
 ## Cost: one hash for each distinct declaration, type, call target, body and
 ## instance that a unit's key or a read names, over the direct parts of each:
@@ -43,6 +44,9 @@ pub struct Keys:
     decls: Map[Hash128, Hash128]
     # The fingerprint of each declaration that a body names, `ZERO` for std's.
     named: List[Hash128]
+    # The place and the value of each binding among them
+    # (`pkg.mono.unit_facts.UnitFacts.bindings`).
+    places: List[Hash128?]
     bodies: *List[BodyFacts]
     # Each instance's body, by row, or `NONE`; and the row of each instance
     # that the link has.
@@ -82,7 +86,8 @@ pub fn keys(
     let mut at: Map[Hash128, u32] = {}
     for row in rows:
         at[file.key_of(*row)] = *row
-    let mut h = stable("emit-unit-link-v5")
+    places := file.places()
+    let mut h = stable("emit-unit-link-v6")
     h.hash(run)
     h.hash(file.program_hash())
     Keys {
@@ -90,6 +95,7 @@ pub fn keys(
         paths,
         file,
         link: h.finish(),
+        places: [for path in named => places.get(path).copied()],
         named: [for path in named => decls.get(path).copied().unwrap_or(ZERO)],
         decls,
         body_hashes: List::filled(bodies.len(), .None),
@@ -271,10 +277,19 @@ impl Keys:
     ## The key of the unit of instance `row`; `.None` when it is not stored.
     pub fn unit(&mut self, row: u32) -> Hash128?:
         let mut file = self.file
-        let mut h = stable("emit-unit-v2")
+        let mut h = stable("emit-unit-v3")
         h.hash(self.link)
         h.hash(file.key_of(row))
         h.hash(self.content(row)?)
+        # No other unit reads these: what a caller reads of a body is the same
+        # for each value of a binding.
+        at := self.body_of[usize(row)]
+        if at != NONE:
+            bodies := self.bodies
+            for name in &bodies[usize(at)].names:
+                match self.places[usize(*name)]:
+                    .Some(place) => h.hash(place)
+                    .None => pass
         .Some(h.finish())
 
     ## The key of the unit of the count shim keyed `shim`, of type `t`. The

@@ -151,7 +151,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..8:
+    for _ in 0..9:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -323,7 +323,7 @@ impl ProgramFile:
     ## bodies that the driver keeps each one runs, by its row, or `NONE` for an
     ## adapter that forwards its call (`pkg.mono.order`).
     pub fn order(&mut self) -> (List[u32], List[u32]):
-        self.s.r.seek(self.parts[7])
+        self.s.r.seek(self.parts[8])
         n := self.s.r.count()
         rows := self.s.r.words(n)
         bodies := self.s.r.count()
@@ -338,6 +338,16 @@ impl ProgramFile:
             # Its call targets, then its tables.
             for _ in 0..2:
                 self.s.r.skip(4 * usize(self.s.r.u32()))
+
+    ## What the code that names each of the program's bindings reads of it, by
+    ## its path's hash (`pkg.mono.unit_facts.UnitFacts.bindings`).
+    pub fn places(&mut self) -> Map[Hash128, Hash128]:
+        self.s.r.seek(self.parts[7])
+        let mut out: Map[Hash128, Hash128] = {}
+        for _ in 0..self.s.r.count():
+            key := self.s.r.hash()
+            out[key] = self.s.r.hash()
+        out
 
     ## What the key of instance `row`'s unit holds.
     pub fn named(&mut self, row: u32) -> Named?:
@@ -514,7 +524,7 @@ impl ProgramFile:
             for _ in 0..self.s.r.count():
                 key := self.s.r.hash()
                 ty := self.ty()?
-                init.values.push((key, ty, self.s.r.u64()))
+                init.values.push((key, ty, self.s.r.u64(), self.flag()))
             out.inits.push(init)
         base := self.s.r.pos() + 4
         for init in &mut out.inits:
@@ -781,7 +791,7 @@ tests:
         assert_equal((bindings.inits.len(), init.row, init.runtime), (1, 0, true))
         assert_equal((init.key, bindings.first), (key(0), .None))
         assert_equal(file.marks(), merging.marks)
-        assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7)])
+        assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7, false)])
         several := file.several(init).unwrap()
         assert_equal(several.len(), 1)
         assert_equal((several[0].key, several[0].ty), (paths.hash(table), there))

@@ -67,6 +67,11 @@ pub struct Memo:
     pub flags: Map[Instance, Solved] = {}
     ## Per `inlined` entry and solved flag, what making it read.
     pub reads: Map[Instance, u32] = {}
+    ## Per `inlined` entry that another worker made and that is on a cycle, the
+    ## number of that cycle; and each such cycle's place in the order in which
+    ## this worker met them.
+    pub given: Map[Instance, u32] = {}
+    pub met: Map[u32, usize] = {}
     # Per `recursive` entry, the items of the cycle it was found on.
     cycles: Map[Instance, *List[u32]] = {}
     ## The initializers evaluated for their loads.

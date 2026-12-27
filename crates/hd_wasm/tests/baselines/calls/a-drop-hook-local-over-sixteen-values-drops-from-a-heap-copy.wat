@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64)
+  (func $local (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64)
     ;; 65 |     let b = mk(x)
     global.get $stack
     global.get $stack_limit
@@ -47,15 +47,10 @@
       local.set $x
       local.get $t1
       i64.extend_i32_s
-      local.set $t3
       local.get $t2
       i64.extend_i32_s
-      local.set $t4
-      local.get $t3
-      local.get $t4
       i64.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.const 2147483647
       i64.gt_s
       local.get $t3
@@ -68,8 +63,8 @@
       end
       local.get $t3
       i32.wrap_i64
-      local.set $x
     ;; 65 |     let b = mk(x)
+      local.set $x
     end
     local.get $x
     local.get $t0

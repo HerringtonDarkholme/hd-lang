@@ -19,57 +19,52 @@
     block
       i32.const -1
       i64.extend_i32_u
-      local.set $t0
-      local.get $t0
       call $next
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       call $"impl StringBuilder.unsigned_width"
-      local.set $t1
+      local.tee $t1
       i64.const 451
       i64.const 5
       call $length
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $"impl StringBuilder.unsigned_width"
       local.set $t3
-      i64.const 0
-      local.get $t1
-      i64.add
       local.set $t4
+      i64.const 0
       local.get $t4
+      i64.add
+      local.tee $t4
+      local.tee $t5
       i64.const -2
       i64.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t4
+      local.get $t5
       i64.const 1
       i64.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
+      local.tee $t6
       local.get $t3
       i64.add
-      local.set $t6
+      local.tee $t7
       local.get $t6
-      local.get $t5
       i64.lt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t6
+      local.get $t7
       call $"impl StringBuilder.value_new"
       local.set $t6
-      local.set $t7
-      local.get $t7
+      local.tee $t7
+      local.tee $t8
       call $retain
-      local.get $t7
+      local.get $t8
       local.get $t6
       call $"impl StringBuilder.value_at"
-      local.set $t8
-      local.get $t8
+      local.tee $t8
       i64.const 0
       local.get $t0
       local.get $t1
@@ -103,8 +98,6 @@
     local.get $size
     i64.const 1
     i64.add
-    local.set $size
-    local.get $size
   )
   (func $length (param $t1 i64) (param $t2 i64) (result i64) (local $text i64) (local $t0 i64)
     ;; 14 |     text.len()
@@ -128,8 +121,7 @@
     local.get $t0
     i64.const 8
     i64.add
-    local.set $text
-    local.get $text
+    local.tee $text
     local.get $t1
     i64.store $heap
     local.get $text
@@ -137,29 +129,25 @@
     i64.store $heap offset=8
     block
       local.get $text
-      local.set $t1
-      local.get $t1
       call $"impl string.len"
-      local.set $t2
-      i64.const 0
       local.set $t1
+      i64.const 0
+      local.set $t2
       local.get $text
       i64.const 0
       i64.ne
       if
         local.get $text
         i64.load $heap
-        local.set $t1
         local.get $text
         i64.load $heap offset=8
         local.set $text
-        local.get $t1
         call $rt:release_ref
       end
       i64.const 0
       local.set $text
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i64.const 24
     i64.add

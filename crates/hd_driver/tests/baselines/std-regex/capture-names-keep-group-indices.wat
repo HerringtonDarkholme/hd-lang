@@ -36,8 +36,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       local.get $t2
       i32.store $heap
       local.get $t3
@@ -47,12 +46,10 @@
       local.get $regex
       i32.store $heap offset=8
       local.get $t3
-      local.set $regex
-      local.get $regex
       call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
-      local.set $t1
-      i32.const 0
       local.set $regex
+      i32.const 0
+      local.set $t1
       local.get $t3
       if
         local.get $t3
@@ -61,7 +58,7 @@
       i32.const 0
       local.set $t3
     end
-    local.get $t1
+    local.get $regex
     local.get $t0
     i32.const 24
     i32.add
@@ -105,8 +102,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       local.get $t2
       i32.store $heap
       local.get $t3
@@ -116,12 +112,10 @@
       local.get $regex
       i32.store $heap offset=8
       local.get $t3
-      local.set $regex
-      local.get $regex
       call $"impl[T] List[T].len[std.collections.sort.DriftRun]"
-      local.set $t1
-      i32.const 0
       local.set $regex
+      i32.const 0
+      local.set $t1
       local.get $t3
       if
         local.get $t3
@@ -130,7 +124,7 @@
       i32.const 0
       local.set $t3
     end
-    local.get $t1
+    local.get $regex
     local.get $t0
     i32.const 24
     i32.add

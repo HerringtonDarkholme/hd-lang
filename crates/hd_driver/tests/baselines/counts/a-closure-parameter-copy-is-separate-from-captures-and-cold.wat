@@ -16,8 +16,7 @@
       i32.const 12
       i32.const 1
       call $rt:new/class-2
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 5
       i32.store $heap
       local.get $t0
@@ -30,10 +29,12 @@
       local.set $captured.0
       i32.const 0
       local.set $captured.1
+      local.get $t0
       local.get $captured.0
       call $rt:release_ref
+      local.set $captured.0
     end
-    local.get $t0
+    local.get $captured.0
   )
   (func $cold_capture (param $captured.0 i32) (param $captured.1 i32) (result i32) (local $t0 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
@@ -41,8 +42,7 @@
       i32.const 12
       i32.const 1
       call $rt:new/class-2
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 7
       i32.store $heap
       local.get $t0
@@ -55,20 +55,21 @@
       local.set $captured.0
       i32.const 0
       local.set $captured.1
+      local.get $t0
       local.get $captured.0
       call $rt:release_ref
+      local.set $captured.0
     end
-    local.get $t0
+    local.get $captured.0
   )
   (func $plain#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     fn(value: string) -> (string, string): (captured, value)
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $env
-    local.get $ctx
     call $retain
     local.get $value.0
     call $retain
@@ -345,7 +346,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $cold_capture#1.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $cold_capture#1.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
     local.get $t0
     i32.load $heap offset=12
@@ -355,28 +356,26 @@
     if
       local.get $t0
       i32.load $heap offset=40
-      local.set $t1
       local.get $t0
       i32.load $heap offset=44
-      local.set $t2
+      local.set $t1
       local.get $t0
       i32.load $heap offset=28
-      local.set $t3
+      local.set $t2
       local.get $t0
       i32.load $heap offset=32
-      local.set $t2
-      local.get $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
-      local.get $t3
+      local.set $t1
+      local.get $t2
       call $rt:release_ref
       i32.const 0
-      local.set $t3
-      i32.const 0
       local.set $t2
+      i32.const 0
+      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=36
@@ -385,10 +384,9 @@
   (func $cold_capture#1'2 (param $t2 i32) (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
     call $rt:frame
-    local.set $t0
+    local.tee $t0
     local.get $t1
     call $retain
-    local.get $t0
     local.get $t2
     i32.store $heap offset=24
     local.get $t0
@@ -404,11 +402,10 @@
     call $retain
     local.get $t2
     i32.load $heap offset=4
-    local.set $t1
+    local.tee $t1
     local.get $t2
     i32.load $heap offset=8
     local.set $t2
-    local.get $t1
     call $retain
     local.get $t0
     local.get $t1

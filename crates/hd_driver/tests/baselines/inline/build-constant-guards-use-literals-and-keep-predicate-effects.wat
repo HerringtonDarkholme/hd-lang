@@ -3,19 +3,15 @@
 (module
   (import "fixture" "tick" (func $tick (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32) (local $left i32) (local $omitted i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32) (local $left i32)
     ;; ...
     block
       ;; ...
     ;; 33 |     left := tick(&mut counter) && threaded()
       local.get $counter
-      local.set $left
-      local.get $left
       call $tick
-      local.set $omitted
       i32.const 0
       local.set $left
-      local.get $omitted
       if
         i32.const 0
         local.set $left
@@ -24,7 +20,6 @@
         local.set $left
       end
       ;; ...
-      local.get $left
       i32.const 0
       i32.store8 $heap
       ;; ...

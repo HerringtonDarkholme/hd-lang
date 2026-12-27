@@ -17,9 +17,9 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i64 i32 i32 i32 i64 i32 i32) (result i64)
-      local.set $pair.0
       local.get $callback
       call $rt:release_known
+      local.set $pair.0
     end
     local.get $pair.0
   )

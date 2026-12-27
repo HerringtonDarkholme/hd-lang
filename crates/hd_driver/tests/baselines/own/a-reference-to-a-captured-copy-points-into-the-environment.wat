@@ -20,8 +20,7 @@
       i32.const 16
       i32.const 1
       call $rt:new/class-2
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 2
       i32.store $heap
       local.get $t0
@@ -35,57 +34,50 @@
       i32.store $heap offset=8
       local.get $t0
       call $rt:retain_fields
+      local.get $t0
       local.get $p.name.0
       call $rt:release_ref
       i32.const 0
       local.set $p.x
       i32.const 0
-      local.set $p.name.0
+      local.tee $p.name.0
       i32.const 0
       local.set $p.name.1
-      local.get $p.name.0
       call $rt:release_ref
+      local.set $p.x
     end
-    local.get $t0
+    local.get $p.x
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $t6 i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t7 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32)
     ;; 18 |     fn() -> string: "${peek(&p)} ${first(&p.name)}"
     local.get $env
     i32.load $heap offset=12
     local.set $ctx
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $p.name.1
-    local.get $ctx
     call $retain
     block
       local.get $env
       i32.const 4
       i32.add
-      local.set $p.name.1
-      local.get $p.name.1
       call $peek
-      local.set $t0
       i32.const 0
       local.set $p.name.1
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       call $"impl StringBuilder.signed_width"
-      local.set $t0
+      local.set $t1
       local.get $env
       i32.const 4
       i32.add
-      local.set $p.name.1
-      local.get $p.name.1
       call $first
       local.set $env
-      local.set $t2
-      local.get $t2
+      local.tee $t2
+      local.tee $t3
       call $retain
       i32.const 0
       local.set $p.name.1
@@ -97,15 +89,14 @@
       local.set $ctx
       i32.const 0
       local.set $p.name.1
-      local.get $t2
+      local.get $t3
       local.get $env
       call $"impl StringBuilder.text_width"
-      local.set $ctx
       i32.const 0
-      local.get $t0
+      local.get $t1
       i32.add
-      local.set $p.name.1
-      local.get $p.name.1
+      local.tee $ctx
+      local.tee $p.name.1
       i32.const -2
       i32.gt_u
       if
@@ -115,18 +106,15 @@
       local.get $p.name.1
       i32.const 1
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $p.name.1
       i64.extend_i32_u
       local.set $t4
-      local.get $ctx
       i64.extend_i32_u
       local.set $t5
       local.get $t4
       local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -135,34 +123,33 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $ctx
-      local.get $ctx
       call $"impl StringBuilder.value_new"
-      local.set $ctx
-      local.set $t6
-      local.get $t6
+      local.set $t3
+      local.tee $t6
+      local.tee $t7
       call $retain
-      local.get $t6
-      local.get $ctx
-      call $"impl StringBuilder.value_at"
-      local.set $t7
       local.get $t7
+      local.get $t3
+      call $"impl StringBuilder.value_at"
+      local.tee $t7
       i32.const 0
-      local.get $t1
       local.get $t0
+      local.get $t1
       call $"impl StringBuilder.room_signed"
       local.get $t7
-      local.get $p.name.1
+      local.get $ctx
       i32.const 313 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7
-      local.get $t3
+      local.get $p.name.1
       local.get $t2
       local.get $env
       call $"impl StringBuilder.room_text"
+      local.get $t6
+      local.set $env
     end
-    local.get $t6
-    local.get $ctx
+    local.get $env
+    local.get $t3
   )
 )

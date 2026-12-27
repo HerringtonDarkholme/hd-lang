@@ -85,37 +85,36 @@
     end
     local.get $env
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; ...
     block
     ;; 15 |         run(fn() -> i32: n + 1)
       i32.const 944 ;; &vtable[make#2]
-      local.set $ctx
-      local.get $ctx
+      local.tee $ctx
+      local.tee $t0
       call $retain_known
       i64.const 0
-      local.get $ctx
+      local.get $t0
       call $"crossing_number[fn((i32)) -> i32]"
-      local.set $t0
+      local.set $t1
       i32.const 24
       i32.const -2147450878
       call $rt:new/class-2
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i32.const 13
       i32.store $heap
-      local.get $t1
+      local.get $t0
       local.get $ctx
       i32.store $heap offset=4
-      local.get $t1
+      local.get $t0
       local.get $env
       i32.store $heap offset=8
-      local.get $t1
       local.get $t0
+      local.get $t1
       i64.store $heap offset=16
       i32.const 0
-      local.set $ctx
-      local.get $t1
+      local.tee $ctx
+      local.get $t0
       call $"run[i32]"
       local.set $env
       ;; ...
@@ -209,37 +208,36 @@
     end
     local.get $env
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; ...
     block
     ;; 15 |         run(fn() -> i32: n + 1)
       i32.const 1376 ;; &vtable[make#2]
-      local.set $ctx
-      local.get $ctx
+      local.tee $ctx
+      local.tee $t0
       call $rt:retain_known
       i64.const 0
-      local.get $ctx
+      local.get $t0
       call $"crossing_number[fn((i32)) -> i32]"
-      local.set $t0
+      local.set $t1
       i32.const 24
       i32.const -2147450878
       call $rt:new
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i32.const 12
       i32.store $heap
-      local.get $t1
+      local.get $t0
       local.get $ctx
       i32.store $heap offset=4
-      local.get $t1
+      local.get $t0
       local.get $env
       i32.store $heap offset=8
-      local.get $t1
       local.get $t0
+      local.get $t1
       i64.store $heap offset=16
       i32.const 0
-      local.set $ctx
-      local.get $t1
+      local.tee $ctx
+      local.get $t0
       call $"run[i32]"
       local.set $env
       ;; ...

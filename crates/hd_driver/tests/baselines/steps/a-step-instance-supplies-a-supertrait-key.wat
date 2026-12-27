@@ -52,8 +52,7 @@
     local.get $ctx
     i64.const -4690949040037987696
     call $rt:ctx_find
-    local.set $env
-    local.get $env
+    local.tee $env
     i32.load $heap offset=24
     local.set $ctx
     local.get $env
@@ -74,8 +73,7 @@
         i32.const 1
         i32.const 0
         call $rt:ctx_new
-        local.set $t2
-        local.get $t2
+        local.tee $t2
         i64.const -4690949040037987696
         i64.store $heap offset=16
         local.get $t2
@@ -152,8 +150,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.tee $t3
       i64.const 0
       i64.store $heap offset=16 align=1
@@ -195,8 +192,7 @@
             local.set $provider0
             local.get $t1
             i32.load $heap offset=8
-            local.set $provider0
-            local.get $provider0
+            local.tee $provider0
             call $retain_known
             i64.const 0
             local.get $provider0
@@ -207,8 +203,7 @@
             i32.const 16
             i32.const -2147450878
             call $rt:new/class-2
-            local.set $provider0.vtable
-            local.get $provider0.vtable
+            local.tee $provider0.vtable
             i32.const 46
             i32.store $heap
             local.get $provider0.vtable
@@ -233,8 +228,7 @@
             local.get $t1
             i32.load $heap offset=4
             local.set $provider0
-            local.set $provider0.vtable
-            local.get $provider0.vtable
+            local.tee $provider0.vtable
             local.get $provider0
             local.set $t6
             local.set $t7
@@ -262,8 +256,7 @@
             i32.const 0
             local.set $provider0.vtable
             local.get $t7
-            local.set $t8
-            local.get $t8
+            local.tee $t8
             call $retain
             local.get $t8
             local.get $t6
@@ -337,8 +330,7 @@
               i32.const 1
               i32.const 0
               call $rt:ctx_new
-              local.set $t6
-              local.get $t6
+              local.tee $t6
               i64.const -4690949040037987696
               i64.store $heap offset=16
               local.get $t6
@@ -373,8 +365,7 @@
                   i32.const 1
                   call $rt:frame_ensure
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $t1
@@ -407,11 +398,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $t6
+            local.tee $t6
             local.get $frame
             i32.load $heap offset=16
             local.set $t7
-            local.get $t6
             if
               i32.const 1
               local.set $t6
@@ -538,8 +528,7 @@
     i32.const 1
     call $rt:frame_ensure
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -582,7 +571,7 @@
     i32.add
     global.set $stack
   )
-  (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
+  (func $main.poll (param $t0 i32) (result i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     local.get $t0
     call $rt:poll_check
@@ -600,14 +589,12 @@
     i32.const 0
     i32.const 0
     call $main'1
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    local.get $t1
     i32.eqz
     if
       local.get $t0
@@ -622,7 +609,7 @@
     i32.const 0
     return
   )
-  (func $main.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     call $rt:cancel_enter
     local.set $t0
@@ -645,8 +632,6 @@
       i32.const 0
       i32.const 0
       call $main'1
-      local.set $t2
-      local.get $t2
       i32.eqz
       if
         local.get $t1
@@ -671,8 +656,6 @@
     if
       local.get $t0
       i32.load $heap offset=32
-      local.set $t1
-      local.get $t1
       call $rt:release_known
       i32.const 0
       local.set $t1
@@ -691,8 +674,7 @@
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     call $rt:frame'1
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0
@@ -738,8 +720,7 @@
     local.get $ctx
     i64.const -4690949040037987696
     call $rt:ctx_find
-    local.set $env
-    local.get $env
+    local.tee $env
     i32.load $heap offset=24
     local.set $ctx
     local.get $env
@@ -885,8 +866,7 @@
   (func $main#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     call $rt:frame'2
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

@@ -16,7 +16,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $fixed (param $t1 f64) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $x i32) (local $t0 i32)
+  (func $fixed (param $t1 f64) (result i32 i32) (local $t2 i32) (local $x i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; 11 |     "${x:.2}"
     global.get $stack
     global.get $stack_limit
@@ -38,31 +38,30 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $x
-    local.get $x
+    local.tee $x
     local.get $t1
     f64.store $heap
     block
       local.get $x
       f64.load $heap
-      local.set $t1
       i32.const 0
       local.set $x
-      local.get $t1
       i32.const 2
       call $"impl StringBuilder #2.fixed_text"
       local.set $t2
-      local.set $t3
-      local.get $t3
+      local.tee $t3
+      local.tee $t4
       call $retain
       i32.const 0
       local.set $x
-      local.get $t3
+      local.get $t4
       local.get $t2
       call $"impl StringBuilder.text_width"
       local.set $x
+      local.get $t3
+      local.set $x
     end
-    local.get $t3
+    local.get $x
     local.get $t2
     local.get $t0
     i32.const 16
@@ -85,10 +84,10 @@
       i32.const 3
       call $"impl StringBuilder #2.char_prefix"
       local.set $s.0
-      local.set $s.1
-      local.get $s.1
+      local.tee $s.1
+      local.tee $t0
       call $retain
-      local.get $s.1
+      local.get $t0
       local.get $s.0
       call $"impl StringBuilder.text_width"
       local.set $t0
@@ -96,7 +95,7 @@
     local.get $s.1
     local.get $s.0
   )
-  (func $padded (param $t1 i32) (result i32 i32) (local $t7 i32) (local $n i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t8 i32)
+  (func $padded (param $t1 i32) (result i32 i32) (local $t5 i32) (local $n i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t6 i32) (local $t7 i32)
     ;; 8 |     "${n:>8}"
     global.get $stack
     global.get $stack_limit
@@ -118,22 +117,18 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $n
-    local.get $n
+    local.tee $n
     local.get $t1
     i32.store $heap
     block
       local.get $n
       i32.load $heap
-      local.set $t1
       i32.const 0
       local.set $n
-      local.get $t1
       i64.extend_i32_s
-      local.set $t2
+      local.tee $t2
       i32.const 0
       local.set $n
-      local.get $t2
       i32.const 10
       i32.const 0
       i32.const 0
@@ -142,22 +137,17 @@
       i32.const 8
       local.get $t1
       call $"impl StringBuilder #2.pad_len"
-      local.set $n
-      i32.const 0
-      local.get $n
-      i32.add
+      local.tee $n
       local.set $t3
+      i32.const 0
       local.get $t3
+      i32.add
+      local.tee $t3
       i64.extend_i32_u
-      local.set $t4
       local.get $t1
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -166,32 +156,31 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $t6
-      local.get $t6
       call $"impl StringBuilder.value_new"
-      local.set $t6
-      local.set $t7
-      local.get $t7
+      local.set $t5
+      local.tee $t6
+      local.tee $t7
       call $retain
       local.get $t7
-      local.get $t6
+      local.get $t5
       call $"impl StringBuilder.value_at"
-      local.set $t8
-      local.get $t8
+      local.tee $t7
       i32.const 0
       i32.const 32
       local.get $n
       call $"impl StringBuilder #2.room_fill"
-      local.get $t8
+      local.get $t7
       local.get $t3
       local.get $t2
       i32.const 10
       i32.const 0
       local.get $t1
       call $"impl StringBuilder #2.room_int"
+      local.get $t6
+      local.set $t1
     end
-    local.get $t7
-    local.get $t6
+    local.get $t1
+    local.get $t5
     local.get $t0
     i32.const 16
     i32.add

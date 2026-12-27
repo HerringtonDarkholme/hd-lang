@@ -52,13 +52,11 @@ std/rt.alloc/head#0
 std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.hash/impl HashBytes for string.word8#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
-std/rt.checked/live_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, string]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -67,7 +65,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, string
 std/text/impl StringBuilder.value_new#0
 std/text/impl StringBuilder.room_text#0
 std/rt.memory/impl[T] Buffer[T].new#0 [std.collections.map.MapSlot[string, string]]
-std/rt.checked/live#0
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -105,7 +102,6 @@ std/rt.checked/skipped_tests#0
 std/host/cache_dir#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].group_mask#0 [string, string]
 std/rt.hash/impl FoldHasher.write_long_str#0
-std/num/Integer.max_value#0 [usize]
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
 std/rt.tail/text_after#0

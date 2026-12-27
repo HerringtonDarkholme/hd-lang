@@ -3,26 +3,19 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Counter.add" (param $self i32) (param $k i32) (param $other i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $"impl Counter.add" (param $self i32) (param $k i32) (param $other i32) (local $t0 i64) (local $t1 i32)
     ;; 12 |         self.n += k
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
       local.get $k
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i64.const 2147483647
       i64.gt_s
-      local.get $t1
+      local.get $t0
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -30,20 +23,19 @@
         call $rt:panic
         unreachable
       end
-      local.get $t1
+      local.get $t0
       i32.wrap_i64
       local.set $k
       local.get $self
       i32.load $heap
-      local.set $t0
+      local.set $t1
       local.get $self
       local.get $k
       i32.store $heap
     ;; 13 |         other.n += 1
       local.get $other
       i32.load $heap
-      local.set $self
-      local.get $self
+      local.tee $self
       i32.const 2147483646
       i32.gt_s
       if

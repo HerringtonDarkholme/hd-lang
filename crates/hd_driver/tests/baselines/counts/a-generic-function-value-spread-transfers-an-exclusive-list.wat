@@ -37,8 +37,6 @@
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
       local.set $arguments.0.buffer.ptr
       i32.const 1
-      local.set $arguments.1
-      local.get $arguments.1
       if
       else
         local.get $t3
@@ -101,8 +99,6 @@
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
       local.set $arguments.0.buffer.ptr
       i32.const 1
-      local.set $arguments.1
-      local.get $arguments.1
       if
       else
         local.get $t3

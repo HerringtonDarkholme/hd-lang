@@ -9,7 +9,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     block
       i32.const 7
@@ -17,52 +17,44 @@
       i32.const 4
       i32.const 0
       call $rt:new/class-1
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.get $t0
       i32.store $heap
       local.get $t1
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       call $retain_known
       local.get $t1
       call $rt:release_known
       i32.const 0
       local.set $t1
       local.get $t0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       i32.const 540 ;; &vtable[rt:dyn_trap, rt:drive]
       local.set $t0
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       local.get $t0
       local.set $t1
-      local.set $t3
-      i32.const 0
       local.set $t2
+      i32.const 0
+      local.set $t0
       i32.const 0
       local.set $t0
       block
     ;; 23 |         println(read!())
-        local.get $t3
+        local.get $t2
         local.get $t1
         call $read
-        local.set $t1
-        local.get $t1
         local.get $provider0
         local.get $provider0.vtable
         call $"println[i32]"
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
       end
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
       i32.const 0
-      local.set $t3
+      local.set $t2
       i32.const 0
       local.set $t1
     end
@@ -78,38 +70,37 @@
     call $rt:release_ref
     local.get $self
   )
-  (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 19 |     $.use(Read).read!()
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.tee $provider0
-      local.set $provider0.vtable
-      local.get $t1
-      local.get $t0
       local.set $provider0
-      local.set $provider0.vtable
-      local.get $provider0.vtable
-      call $retain
-      i32.const 0
-      local.tee $t1
-      local.set $t0
-      local.get $provider0.vtable
-      local.get $provider0
-      i32.load $heap offset=4
-      call_indirect $table0 (param i32) (result i32 i32)
-      local.set $t0
-      drop
-      local.get $provider0.vtable
-      call $rt:release_ref
       i32.const 0
       local.tee $provider0.vtable
+      local.set $provider0.vtable
+      local.get $provider0
+      local.set $provider0.vtable
+      local.tee $t0
+      call $retain
+      i32.const 0
+      local.tee $provider0
+      local.set $provider0
+      local.get $t0
+      local.get $provider0.vtable
+      i32.load $heap offset=4
+      call_indirect $table0 (param i32) (result i32 i32)
+      local.set $provider0.vtable
+      drop
+      local.get $provider0.vtable
+      local.get $t0
+      call $rt:release_ref
+      i32.const 0
+      local.tee $t0
+      local.set $provider0.vtable
       local.set $provider0
     end
-    local.get $t0
+    local.get $provider0
   )
 )
 == @build: release program

@@ -19,7 +19,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
     ;; 16 |     _ := $.use(Vault).keep(Token.Node([Token.Leaf(+1)]))
     global.get $stack
     global.get $stack_limit
@@ -38,16 +38,16 @@
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t1
-      local.set $t2
-      i32.const 0
       local.set $provider0
+      local.set $t1
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Token]"
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t2
       local.set $t3
       local.get $t0
       i64.const 0
@@ -55,64 +55,59 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
-      local.get $provider0.vtable
+      local.get $t2
       i32.store $heap offset=4
       local.get $t4
-      local.get $provider0
+      local.get $provider0.vtable
       i32.store $heap offset=8
       i32.const 0
       i32.const 1
       i32.const 0
       i32.const 0
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t2
       local.set $t3
       local.set $t5
       local.get $t4
-      local.set $t6
-      local.get $t6
       local.get $t5
       local.get $t3
+      local.get $t2
       local.get $provider0.vtable
-      local.get $provider0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[Token]"
       i32.const 0
-      local.set $t6
-      local.get $t4
-      i32.load $heap
-      local.set $provider0
-      local.get $t4
-      i32.load $heap offset=4
       local.set $provider0.vtable
       local.get $t4
+      i32.load $heap
+      local.get $t4
+      i32.load $heap offset=4
+      local.get $t4
       i32.load $heap offset=8
+      local.set $provider0.vtable
+      local.set $t2
       local.set $t3
       i32.const 1
       local.set $t4
-      local.get $t2
-      local.get $t4
-      local.get $provider0
-      local.get $provider0.vtable
-      local.get $t3
       local.get $t1
+      local.get $t4
+      local.get $t3
+      local.get $t2
+      local.get $provider0.vtable
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
       local.set $provider0
       local.set $provider0.vtable
       local.set $t1
-      local.set $t2
-      local.get $t2
       local.get $t1
       local.get $provider0.vtable
       local.get $provider0
       call $rt:release_spilled
       i32.const 0
-      local.set $t2
+      local.set $t1
       i32.const 0
       local.set $t1
       i32.const 0

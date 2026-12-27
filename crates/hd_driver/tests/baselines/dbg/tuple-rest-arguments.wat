@@ -54,9 +54,7 @@
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     block
       i32.const 768 ;; &vtable[function_value#1]
-      local.set $show
     ;; 9 |     show(values)
-      local.get $show
       local.set $t0
       i32.const 0
       local.set $show

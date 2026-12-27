@@ -48,23 +48,22 @@
       i32.load $heap offset=4
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
       local.set $s.0
-      local.set $s.1
+      local.tee $s.1
     ;; 12 |     match block_on(call):
+      local.tee $text.1
       i32.const 0
-      local.set $text.1
-      local.get $s.1
-      i32.eqz
       local.set $t1
+      i32.eqz
+      local.set $t2
       block
         loop
-          local.get $t1
+          local.get $t2
           br_if 1
           i32.const 0
           if
-            local.get $s.1
+            local.get $text.1
             i32.load $heap offset=12
-            local.set $t3
-            local.get $t3
+            local.tee $t3
             i32.const 24
             i32.and
             i32.const 8
@@ -80,26 +79,26 @@
             call $rt:wake_mark
           end
           i32.const 1
-          local.set $text.1
-          local.get $s.1
-          local.get $s.1
+          local.set $t1
+          local.get $text.1
+          local.get $text.1
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
           local.set $s.0
-          local.set $t1
+          local.set $t2
           br 0
         end
       end
-      local.get $text.1
+      local.get $t1
       global.get $rewake
       i32.or
       global.set $rewake
       i32.const 0
       if
-        local.get $t1
+        local.get $t2
         if
           i32.const 0
-          local.set $text.1
+          local.set $t1
         else
           local.get $t3
           i32.const 32
@@ -108,32 +107,32 @@
             i32.const 2
             i32.const 0
             local.set $s.0
-            local.set $text.1
+            local.set $t1
           else
             i32.const 1
             i32.const 0
             local.set $s.0
-            local.set $text.1
+            local.set $t1
           end
         end
       else
         i32.const 0
-        local.set $text.1
+        local.set $t1
       end
-      local.get $s.1
+      local.get $text.1
       local.get $text.0
       i32.eq
       if
-        local.get $s.1
+        local.get $text.1
         i32.load $heap offset=20
         local.tee $text.0
         i32.const 0
         i32.ge_s
         if
-          local.get $s.1
+          local.get $text.1
           i32.const -1
           i32.store $heap offset=20
-          local.get $s.1
+          local.get $text.1
           local.get $text.0
           call_indirect $table0 (param i32)
         end
@@ -149,10 +148,10 @@
     ;; 13 |         .Completed(n) => n
               block
                 block
-                  local.get $text.1
+                  local.get $t1
                   i32.eqz
                   br_if 0
-                  local.get $text.1
+                  local.get $t1
                   i32.const 1
                   i32.eq
                   br_if 3

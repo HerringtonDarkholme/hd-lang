@@ -18,6 +18,7 @@ use pkg.emit.unit.{Func, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.wasm_opt.alone
 use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.stacked
 
 ## Runs the passes on each function of `unit` whose callees are all known;
 ## `double` is what [`alone.run`] takes. Gives the steps it took.
@@ -44,6 +45,21 @@ fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
     alone.run(f, env, double)
     f.cleaned = true
     was
+
+## Leaves the values that wait for one read on the stack, in a unit that no
+## other pass changes, so its code is smaller for the link and the engine to
+## read.
+pub fn stack(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
+    env := environment(em, unit)?
+    let steps: usize = 0
+    for (_, f) in &mut unit.defines:
+        if f.raw.is_none():
+            steps += f.body.len()
+            stacked.run(f, &env)
+    if unit.main.raw.is_none():
+        steps += unit.main.body.len()
+        stacked.run(&mut unit.main, &env)
+    .Ok(u64(steps))
 
 # What the passes ask of the program, by the unit's own numbers.
 fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:

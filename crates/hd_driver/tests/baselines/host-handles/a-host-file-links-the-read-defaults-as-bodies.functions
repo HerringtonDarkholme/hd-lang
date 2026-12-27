@@ -17,7 +17,6 @@ std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/drain#0
-std/rt.alloc/metadata#0
 std/io/read_to_string#0 [std.fs.File]
 std/io/read_to_string#0.poll
 std/io/read_to_string#0.cancel
@@ -77,7 +76,6 @@ std/rt.cycle/sweep#0
 std/text/impl StringBuilder.room_first#0
 std/rt.scan/utf8_vector_start#2
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
@@ -130,7 +128,6 @@ std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
@@ -378,14 +375,12 @@ std/text/impl StringBuilder.room_first#0
 std/rt.scan/utf8_vector_start#2
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.cycle/paint#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.bytes/collection_capacity_sum#0
@@ -398,7 +393,6 @@ std/text/impl StringBuilder.value_new#0
 std/rt.entry/host_provider#0 [std.fs.File]
 std/text/impl StringBuilder.room_text#0
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
-std/rt.checked/live#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
 std/rt.checked/freed#0
 std/rt.memory/impl[T] Buffer[T].capacity#0 [u8]
@@ -446,7 +440,6 @@ std/rt.scan/utf8_vector_start#6
 std/rt.checked/stale#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.checked/hold#0

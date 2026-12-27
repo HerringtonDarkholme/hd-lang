@@ -9,7 +9,7 @@
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (result i32) (local $expected i32) (local $same i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
+  (func $main (result i32) (local $expected i32) (local $same i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 13 |     expected := dialect()
     global.get $stack
     global.get $stack_limit
@@ -60,9 +60,8 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
+      local.tee $t2
     ;; 15 |     for _ in 0..1000:
-      local.get $t2
       local.get $self.start
       i32.store $heap
       local.get $t2
@@ -80,23 +79,13 @@
             block
               local.get $t2
               i32.load8_u $heap offset=8
-              local.set $self.inclusive
-              local.get $self.inclusive
               i32.eqz
-              local.set $self.inclusive
-              local.get $self.inclusive
               if
                 local.get $t2
                 i32.load $heap
-                local.set $self.inclusive
                 local.get $t2
                 i32.load $heap offset=4
-                local.set $self.end
-                local.get $self.inclusive
-                local.get $self.end
                 i32.ge_u
-                local.set $self.inclusive
-                local.get $self.inclusive
                 if
                   i32.const 0
                   i32.const 0
@@ -106,20 +95,14 @@
                 end
                 local.get $t2
                 i32.load $heap
-                local.set $self.inclusive
+                local.tee $self.inclusive
                 i32.const 1
                 local.set $self.end
-                local.get $self.inclusive
                 i64.extend_i32_u
-                local.set $t3
                 local.get $self.end
                 i64.extend_i32_u
-                local.set $t4
-                local.get $t3
-                local.get $t4
                 i64.add
-                local.set $t3
-                local.get $t3
+                local.tee $t3
                 i64.const 4294967295
                 i64.gt_u
                 if
@@ -141,8 +124,6 @@
               end
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.inclusive
-              local.get $self.inclusive
               if
                 i32.const 0
                 i32.const 0
@@ -152,12 +133,9 @@
               end
               local.get $t2
               i32.load $heap
-              local.set $self.inclusive
+              local.tee $self.inclusive
               local.get $t2
               i32.load $heap offset=4
-              local.set $self.end
-              local.get $self.inclusive
-              local.get $self.end
               i32.eq
               local.set $self.end
               local.get $t2
@@ -166,10 +144,9 @@
               local.get $t2
               local.get $self.end
               i32.store8 $heap offset=9
+              local.get $self.inclusive
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.end
-              local.get $self.end
               if
                 i32.const 0
                 local.set $self.end
@@ -177,17 +154,11 @@
                 i32.const 1
                 local.set $self.end
               end
-              local.get $self.inclusive
               i64.extend_i32_u
-              local.set $t3
               local.get $self.end
               i64.extend_i32_u
-              local.set $t4
-              local.get $t3
-              local.get $t4
               i64.add
-              local.set $t3
-              local.get $t3
+              local.tee $t3
               i64.const 4294967295
               i64.gt_u
               if
@@ -220,8 +191,6 @@
               local.get $same
               if
                 call $dialect
-                local.set $same
-                local.get $same
                 local.get $expected
                 i32.eq
                 local.set $same
@@ -245,8 +214,6 @@
     ;; 17 |     if !same:
       local.get $same
       i32.eqz
-      local.set $same
-      local.get $same
       if
     ;; 18 |         panic("immutable host fact changed")
         i32.const 281 ;; &"immutable host fact changed"
@@ -273,11 +240,9 @@
     i32.add
     global.set $stack
   )
-  (func $dialect (result i32) (local $t0 i32)
+  (func $dialect (result i32)
     ;; 10 |     path_is_windows()
     call $rt:path_is_windows
-    local.set $t0
-    local.get $t0
   )
   (func $rt:path_is_windows (result i32)
     ;; (no span)

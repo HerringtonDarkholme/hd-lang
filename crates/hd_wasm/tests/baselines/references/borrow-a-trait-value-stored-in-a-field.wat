@@ -13,7 +13,7 @@
     end
     local.get $self
   )
-  (func $read (param $holder i32) (result i32) (local $borrowed.0 i32) (local $t1 i32) (local $t0 i32)
+  (func $read (param $holder i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 19 |     let borrowed: &dyn Reader = &*holder.value
     block
       local.get $holder
@@ -21,16 +21,13 @@
       local.get $holder
       i32.load $heap offset=4
       local.set $holder
-      local.set $borrowed.0
     ;; 20 |     borrowed.read()
-      local.get $borrowed.0
       local.get $holder
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       i32.const 0
-      local.set $borrowed.0
+      local.set $holder
       i32.const 0
       local.set $holder
       local.get $t1

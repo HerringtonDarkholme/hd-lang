@@ -23,8 +23,8 @@
     ;; 10 |         .Some(item) => *item
           local.get $value
           i32.load $heap
-          local.set $value
     ;; 9 |     match value:
+          local.set $value
           br 1
         end
         i32.const -1
@@ -34,32 +34,29 @@
     end
     local.get $value
   )
-  (func $call (result i32) (local $t2 i32) (local $t0 i32) (local $owner i32) (local $t1 i32)
+  (func $call (result i32) (local $t2 i32) (local $t0 i32) (local $callback i32) (local $t1 i32)
     ;; 14 |     let owner: *i32 = box(+7)
     block
       i32.const 4
       i32.const 0
       call $rt:new/class-1
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 7
       i32.store $heap
       local.get $t0
-      local.set $owner
       i32.const 0
+      local.set $t0
       local.set $t0
     ;; 15 |     let callback: fn((&i32)?) -> i32 = read
       i32.const 276 ;; &vtable[read#adapter]
-      local.set $t0
     ;; 16 |     callback(.Some(owner))
-      local.get $t0
       local.set $t1
       i32.const 0
-      local.set $t0
-      local.get $owner
-      local.set $t0
-      local.get $t1
+      local.set $callback
       local.get $t0
+      local.set $callback
+      local.get $t1
+      local.get $callback
       i32.const 0
       local.get $t1
       i32.load $heap
@@ -67,15 +64,15 @@
       local.set $t2
     ;; 14 |     let owner: *i32 = box(+7)
       i32.const 0
-      local.set $t0
+      local.set $callback
       local.get $t1
       call $rt:release_known
       i32.const 0
       local.set $t1
-      local.get $owner
+      local.get $t0
       call $rt:release_known
       i32.const 0
-      local.set $owner
+      local.set $t0
     end
     local.get $t2
   )

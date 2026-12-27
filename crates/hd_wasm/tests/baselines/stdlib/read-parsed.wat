@@ -7,30 +7,33 @@
   (import "fixture" "impl Parse for Leaf.parse" (func $"impl Parse for Leaf.parse" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i32 i32 i64 f64) (result i32 i32 i32 i32 i32)))
-  (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t1 i32) (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32)
     block
     ;; (no span)
       local.get $t0
+      local.get $t1
       call $retain
       local.get $t1
-      local.get $t0
       local.get $t2
       call $"impl Deserializer for JsonReader.text"
       local.set $t3
       local.set $t4
       local.set $t5
       local.set $t6
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i32.const 11
       i32.eq
       if
+        local.get $t6
+        local.set $t7
       else
-        local.get $t0
+        local.get $t7
+        local.get $t1
         call $rt:release_ref
+        local.set $t7
         br 1
       end
-      local.get $t6
+      local.get $t7
       local.get $t5
       call $"impl Parse for Leaf.parse"
       local.set $t3
@@ -77,15 +80,13 @@
           br 1
         end
         local.get $t0
+        local.get $t1
         local.get $t2
         local.set $t3
-        local.set $t4
         i32.const 0
-        local.set $t0
+        local.set $t1
         i32.const 0
         local.set $t2
-        local.get $t1
-        local.get $t4
         local.get $t3
         call $"impl Deserializer for JsonReader.invalid"
         local.set $t3
@@ -95,10 +96,10 @@
         local.set $t7
         br 0
       end
-      local.get $t0
+      local.get $t1
       call $rt:release_ref
       i32.const 0
-      local.set $t0
+      local.set $t1
       i32.const 0
       local.set $t2
     end
@@ -168,30 +169,33 @@
   (import "fixture" "impl Parse for Leaf.parse" (func $"impl Parse for Leaf.parse" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i32 i32 i64 f64) (result i32 i32 i32 i32 i32)))
-  (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t1 i32) (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32)
     block
     ;; (no span)
       local.get $t0
+      local.get $t1
       call $retain
       local.get $t1
-      local.get $t0
       local.get $t2
       call $"impl Deserializer for JsonReader.text"
       local.set $t3
       local.set $t4
       local.set $t5
       local.set $t6
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i32.const 11
       i32.eq
       if
+        local.get $t6
+        local.set $t7
       else
-        local.get $t0
+        local.get $t7
+        local.get $t1
         call $rt:release_ref
+        local.set $t7
         br 1
       end
-      local.get $t6
+      local.get $t7
       local.get $t5
       call $"impl Parse for Leaf.parse"
       local.set $t3
@@ -238,15 +242,13 @@
           br 1
         end
         local.get $t0
+        local.get $t1
         local.get $t2
         local.set $t3
-        local.set $t4
         i32.const 0
-        local.set $t0
+        local.set $t1
         i32.const 0
         local.set $t2
-        local.get $t1
-        local.get $t4
         local.get $t3
         call $"impl Deserializer for JsonReader.invalid"
         local.set $t3
@@ -256,10 +258,10 @@
         local.set $t7
         br 0
       end
-      local.get $t0
+      local.get $t1
       call $rt:release_ref
       i32.const 0
-      local.set $t0
+      local.set $t1
       i32.const 0
       local.set $t2
     end

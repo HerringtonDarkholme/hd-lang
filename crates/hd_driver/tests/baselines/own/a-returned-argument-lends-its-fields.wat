@@ -4,31 +4,26 @@
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+  (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $announce
-      local.set $value
-      local.get $value
-      local.set $provider0
-      local.get $provider0
+      local.tee $value
       call $"impl string.len"
-      local.set $provider0.vtable
-      i32.const 0
       local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
       local.get $value
       call $rt:release_known
       i32.const 0
       local.set $value
     end
-    local.get $provider0.vtable
+    local.get $provider0
   )
 )
 == @build: checked
@@ -36,31 +31,26 @@
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+  (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $announce
-      local.set $value
-      local.get $value
-      local.set $provider0
-      local.get $provider0
+      local.tee $value
       call $"impl string.len"
-      local.set $provider0.vtable
-      i32.const 0
       local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
       local.get $value
       call $rt:release_known
       i32.const 0
       local.set $value
     end
-    local.get $provider0.vtable
+    local.get $provider0
   )
 )
 == @build: release

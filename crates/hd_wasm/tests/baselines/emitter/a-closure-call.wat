@@ -12,10 +12,10 @@
       local.get $f
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $x
       local.get $f
       call $rt:release_known
+      local.set $f
     end
-    local.get $x
+    local.get $f
   )
 )

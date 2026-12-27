@@ -11,27 +11,20 @@
   (import "fixture" "growth_capacity" (func $growth_capacity (param i32 i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[T] Buffer[T].grow[()]" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T] Buffer[T].grow[()]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     block
     ;; (no span)
       local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
-      local.get $t2
-      local.get $t1
       i32.le_u
-      local.set $t1
-      local.get $t1
       if
         br 1
       end
       i32.const 0
-      local.set $t1
-      local.get $t1
+      local.tee $t2
       i32.const 0
       i32.eq
-      local.set $t3
-      local.get $t3
       if
         i32.const 1
         local.set $t3
@@ -39,21 +32,17 @@
         i32.const 1
         local.set $t3
       end
+      local.get $t0
       local.get $t2
-      local.get $t1
       local.get $t3
       call $room
       local.set $t3
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t4
-      local.get $t4
       i32.const 0
       i32.gt_u
-      local.set $t4
-      local.get $t4
       if
-        local.get $t1
+        local.get $t2
         i32.const 0
         i32.gt_u
         local.set $t4
@@ -63,49 +52,37 @@
       end
       local.get $t4
       if
-        local.get $t0
-        i32.load $heap
-        local.set $t4
-        local.get $t0
-        i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
-        i32.mul
-        local.set $t5
         local.get $t3
-        local.get $t4
-        local.get $t5
-        call $rt:memory_copy/0/0
-        local.get $t0
+        local.get $t1
         i32.load $heap
-        local.set $t4
-        local.get $t0
+        local.get $t1
         i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
+        local.get $t2
         i32.mul
-        local.set $t1
-        local.get $t4
+        call $rt:memory_copy/0/0
         local.get $t1
+        i32.load $heap
+        local.get $t1
+        i32.load $heap offset=4
+        local.get $t2
+        i32.mul
         call $free_room
       end
-      local.get $t0
+      local.get $t1
       i32.load $heap
-      local.set $t1
-      local.get $t0
+      local.set $t2
+      local.get $t1
       local.get $t3
       i32.store $heap
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
+      local.set $t2
+      local.get $t1
       local.get $t0
-      local.get $t2
       i32.store $heap offset=4
     end
   )
-  (func $push_void (param $values i32) (local $size i32) (local $t0 i32) (local $t1 i32)
+  (func $push_void (param $values i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     values.push(())
     block
       block
@@ -114,33 +91,25 @@
           call $"impl[T] List[T].len[i32]"
           local.set $size
           local.get $values
-          local.set $t0
-          local.get $t0
           call $"impl[T] Buffer[T].capacity[()]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $size
           i32.le_u
-          local.set $t0
-          local.get $t0
           if
+            local.get $values
             local.get $size
             i32.const 1
             call $collection_capacity_sum
-            local.set $t0
-            local.get $values
-            local.get $t0
             call $"impl[T] List[T].reserve_for[()]"
           end
           local.get $values
-          local.set $t0
-          local.get $t0
           local.get $size
           call $"impl[T] Buffer[T].at[()]"
-          local.set $t1
           i32.const 0
+          local.set $t0
           local.set $t0
           local.get $size
           i32.const -2
@@ -164,56 +133,44 @@
       end
     end
   )
-  (func $"impl[T] List[T].reserve_for[i32]" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl[T] List[T].reserve_for[i32]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
     block
     ;; (no span)
       local.get $t0
-      local.set $t1
-      local.get $t1
       call $"impl[T] Buffer[T].capacity[()]"
-      local.set $t2
       i32.const 0
       local.set $t1
+      local.tee $t1
       local.get $t2
-      local.get $t3
       i32.ge_u
-      local.set $t1
-      local.get $t1
       if
         br 1
       end
+      local.get $t1
       local.get $t2
-      local.get $t3
       call $growth_capacity
-      local.set $t3
+      local.set $t2
       local.get $t0
-      local.get $t3
+      local.get $t2
       call $"impl[T] Buffer[T].grow[i32]"
       i32.const 0
       local.set $t0
     end
   )
-  (func $"impl[T] Buffer[T].grow[i32]" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T] Buffer[T].grow[i32]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     block
     ;; (no span)
       local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
-      local.get $t2
-      local.get $t1
       i32.le_u
-      local.set $t1
-      local.get $t1
       if
         br 1
       end
       i32.const 4
-      local.set $t1
-      local.get $t1
+      local.tee $t2
       i32.const 0
       i32.eq
-      local.set $t3
-      local.get $t3
       if
         i32.const 4
         local.set $t3
@@ -221,21 +178,17 @@
         i32.const 1
         local.set $t3
       end
+      local.get $t0
       local.get $t2
-      local.get $t1
       local.get $t3
       call $room
       local.set $t3
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t4
-      local.get $t4
       i32.const 0
       i32.gt_u
-      local.set $t4
-      local.get $t4
       if
-        local.get $t1
+        local.get $t2
         i32.const 0
         i32.gt_u
         local.set $t4
@@ -245,78 +198,61 @@
       end
       local.get $t4
       if
-        local.get $t0
-        i32.load $heap
-        local.set $t4
-        local.get $t0
-        i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
-        i32.mul
-        local.set $t5
         local.get $t3
-        local.get $t4
-        local.get $t5
-        call $rt:memory_copy/0/0
-        local.get $t0
+        local.get $t1
         i32.load $heap
-        local.set $t4
-        local.get $t0
+        local.get $t1
         i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
+        local.get $t2
         i32.mul
-        local.set $t1
-        local.get $t4
+        call $rt:memory_copy/0/0
         local.get $t1
+        i32.load $heap
+        local.get $t1
+        i32.load $heap offset=4
+        local.get $t2
+        i32.mul
         call $free_room
       end
-      local.get $t0
+      local.get $t1
       i32.load $heap
-      local.set $t1
-      local.get $t0
+      local.set $t2
+      local.get $t1
       local.get $t3
       i32.store $heap
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
+      local.set $t2
+      local.get $t1
       local.get $t0
-      local.get $t2
       i32.store $heap offset=4
     end
   )
-  (func $"impl[T] List[T].reserve_for[()]" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl[T] List[T].reserve_for[()]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
     block
     ;; (no span)
       local.get $t0
-      local.set $t1
-      local.get $t1
       call $"impl[T] Buffer[T].capacity[()]"
-      local.set $t2
       i32.const 0
       local.set $t1
+      local.tee $t1
       local.get $t2
-      local.get $t3
       i32.ge_u
-      local.set $t1
-      local.get $t1
       if
         br 1
       end
+      local.get $t1
       local.get $t2
-      local.get $t3
       call $growth_capacity
-      local.set $t3
+      local.set $t2
       local.get $t0
-      local.get $t3
+      local.get $t2
       call $"impl[T] Buffer[T].grow[()]"
       i32.const 0
       local.set $t0
     end
   )
-  (func $push_i32 (param $values i32) (param $value i32) (local $size i32) (local $t0 i32) (local $t1 i32)
+  (func $push_i32 (param $values i32) (param $value i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     values.push(value)
     block
       block
@@ -325,35 +261,27 @@
           call $"impl[T] List[T].len[i32]"
           local.set $size
           local.get $values
-          local.set $t0
-          local.get $t0
           call $"impl[T] Buffer[T].capacity[()]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $size
           i32.le_u
-          local.set $t0
-          local.get $t0
           if
+            local.get $values
             local.get $size
             i32.const 1
             call $collection_capacity_sum
-            local.set $t0
-            local.get $values
-            local.get $t0
             call $"impl[T] List[T].reserve_for[i32]"
           end
           local.get $values
-          local.set $t0
-          local.get $t0
           local.get $size
           call $"impl[T] Buffer[T].at[i32]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $value
           i32.store $heap
           local.get $size

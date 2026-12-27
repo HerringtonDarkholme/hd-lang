@@ -44,8 +44,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
+      local.tee $values.buffer.ptr
       local.get $t3
       i32.store $heap
       local.get $values.buffer.ptr
@@ -56,40 +55,35 @@
       i32.store $heap offset=8
     ;; 20 |     items[at].left = 11
       local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      local.get $values.buffer.capacity
       local.get $at
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Pair, usize]"
-      local.set $values.len
-      i32.const 0
       local.set $values.buffer.capacity
+      i32.const 0
+      local.set $values.len
       i64.const 11
       local.set $t4
-      local.get $values.len
+      local.get $values.buffer.capacity
       i64.load $heap
       local.set $t5
-      local.get $values.len
+      local.get $values.buffer.capacity
       local.get $t4
       i64.store $heap
       i32.const 0
-      local.set $values.len
+      local.set $values.buffer.capacity
     ;; 21 |     copied := items[at]
       local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      local.get $values.buffer.capacity
       local.get $at
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      local.set $values.len
       i32.const 0
       local.set $values.buffer.capacity
-      local.get $values.len
+      local.tee $values.buffer.capacity
       i64.load $heap
-      local.set $t4
-      local.get $values.len
+      local.get $values.buffer.capacity
       i64.load $heap offset=8
+      local.set $t4
       local.set $t5
       i32.const 0
-      local.set $values.len
+      local.set $values.buffer.capacity
     ;; 19 |     let mut items = values
       local.get $t0
       i64.const 0
@@ -97,13 +91,12 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $values.buffer.capacity
+      local.tee $values.buffer.capacity
     ;; 21 |     copied := items[at]
-      local.get $values.buffer.capacity
-      local.get $t4
+      local.get $t5
       i64.store $heap
       local.get $values.buffer.capacity
-      local.get $t5
+      local.get $t4
       i64.store $heap offset=8
     ;; 22 |     inspect(&copied)
       local.get $values.buffer.capacity
@@ -174,8 +167,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $values.buffer.ptr
-      local.get $values.buffer.ptr
+      local.tee $values.buffer.ptr
       local.get $t3
       i32.store $heap
       local.get $values.buffer.ptr
@@ -186,40 +178,35 @@
       i32.store $heap offset=8
     ;; 20 |     items[at].left = 11
       local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      local.get $values.buffer.capacity
       local.get $at
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Pair, usize]"
-      local.set $values.len
-      i32.const 0
       local.set $values.buffer.capacity
+      i32.const 0
+      local.set $values.len
       i64.const 11
       local.set $t4
-      local.get $values.len
+      local.get $values.buffer.capacity
       i64.load $heap
       local.set $t5
-      local.get $values.len
+      local.get $values.buffer.capacity
       local.get $t4
       i64.store $heap
       i32.const 0
-      local.set $values.len
+      local.set $values.buffer.capacity
     ;; 21 |     copied := items[at]
       local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      local.get $values.buffer.capacity
       local.get $at
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      local.set $values.len
       i32.const 0
       local.set $values.buffer.capacity
-      local.get $values.len
+      local.tee $values.buffer.capacity
       i64.load $heap
-      local.set $t4
-      local.get $values.len
+      local.get $values.buffer.capacity
       i64.load $heap offset=8
+      local.set $t4
       local.set $t5
       i32.const 0
-      local.set $values.len
+      local.set $values.buffer.capacity
     ;; 19 |     let mut items = values
       local.get $t0
       i64.const 0
@@ -227,13 +214,12 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $values.buffer.capacity
+      local.tee $values.buffer.capacity
     ;; 21 |     copied := items[at]
-      local.get $values.buffer.capacity
-      local.get $t4
+      local.get $t5
       i64.store $heap
       local.get $values.buffer.capacity
-      local.get $t5
+      local.get $t4
       i64.store $heap offset=8
     ;; 22 |     inspect(&copied)
       local.get $values.buffer.capacity

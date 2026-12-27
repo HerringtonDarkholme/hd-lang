@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
+  (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $self.end i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 38 |     for i in 0..rounds:
     global.get $stack
     global.get $stack_limit
@@ -51,8 +51,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       local.get $self.start
       i32.store $heap
       local.get $t2
@@ -70,23 +69,13 @@
             block
               local.get $t2
               i32.load8_u $heap offset=8
-              local.set $rounds
-              local.get $rounds
               i32.eqz
-              local.set $rounds
-              local.get $rounds
               if
                 local.get $t2
                 i32.load $heap
-                local.set $rounds
                 local.get $t2
                 i32.load $heap offset=4
-                local.set $self.end
-                local.get $rounds
-                local.get $self.end
                 i32.ge_u
-                local.set $rounds
-                local.get $rounds
                 if
                   i32.const 0
                   i32.const 0
@@ -96,20 +85,14 @@
                 end
                 local.get $t2
                 i32.load $heap
-                local.set $rounds
+                local.tee $rounds
                 i32.const 1
                 local.set $self.end
-                local.get $rounds
                 i64.extend_i32_u
-                local.set $t3
                 local.get $self.end
                 i64.extend_i32_u
-                local.set $t4
-                local.get $t3
-                local.get $t4
                 i64.add
-                local.set $t3
-                local.get $t3
+                local.tee $t3
                 i64.const 4294967295
                 i64.gt_u
                 if
@@ -131,8 +114,6 @@
               end
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $rounds
-              local.get $rounds
               if
                 i32.const 0
                 i32.const 0
@@ -142,12 +123,9 @@
               end
               local.get $t2
               i32.load $heap
-              local.set $rounds
+              local.tee $rounds
               local.get $t2
               i32.load $heap offset=4
-              local.set $self.end
-              local.get $rounds
-              local.get $self.end
               i32.eq
               local.set $self.end
               local.get $t2
@@ -156,10 +134,9 @@
               local.get $t2
               local.get $self.end
               i32.store8 $heap offset=9
+              local.get $rounds
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.end
-              local.get $self.end
               if
                 i32.const 0
                 local.set $self.end
@@ -167,17 +144,11 @@
                 i32.const 1
                 local.set $self.end
               end
-              local.get $rounds
               i64.extend_i32_u
-              local.set $t3
               local.get $self.end
               i64.extend_i32_u
-              local.set $t4
-              local.get $t3
-              local.get $t4
               i64.add
-              local.set $t3
-              local.get $t3
+              local.tee $t3
               i64.const 4294967295
               i64.gt_u
               if
@@ -220,18 +191,11 @@
                         block
                           local.get $value
                           i32.load $heap
-                          local.set $self.end
-                          local.get $self.end
                           i64.extend_i32_u
-                          local.set $t3
                           local.get $rounds
                           i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
                           i64.add
-                          local.set $t3
-                          local.get $t3
+                          local.tee $t3
                           i64.const 4294967295
                           i64.gt_u
                           if
@@ -269,18 +233,11 @@
                         block
                           local.get $rounds
                           i32.load $heap
-                          local.set $self.start
-                          local.get $self.start
                           i64.extend_i32_u
-                          local.set $t3
                           local.get $self.end
                           i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
                           i64.add
-                          local.set $t3
-                          local.get $t3
+                          local.tee $t3
                           i64.const 4294967295
                           i64.gt_u
                           if
@@ -323,21 +280,14 @@
     ;; 41 |     value.value + holder.a.value
       local.get $value
       i32.load $heap
-      local.set $rounds
       local.get $holder
       i32.load $heap
-      local.set $self.end
+      local.set $rounds
+      i64.extend_i32_u
       local.get $rounds
       i64.extend_i32_u
-      local.set $t3
-      local.get $self.end
-      i64.extend_i32_u
-      local.set $t4
-      local.get $t3
-      local.get $t4
       i64.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.const 4294967295
       i64.gt_u
       if
@@ -346,14 +296,14 @@
       end
       local.get $t3
       i32.wrap_i64
-      local.set $rounds
     ;; 38 |     for i in 0..rounds:
       local.get $value
       call $rt:release_known
       local.get $holder
       call $rt:release_known
+      local.set $value
     end
-    local.get $rounds
+    local.get $value
     local.get $t0
     i32.const 24
     i32.add
@@ -368,7 +318,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
+  (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $self.end i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 38 |     for i in 0..rounds:
     global.get $stack
     global.get $stack_limit
@@ -412,8 +362,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       local.get $self.start
       i32.store $heap
       local.get $t2
@@ -431,23 +380,13 @@
             block
               local.get $t2
               i32.load8_u $heap offset=8
-              local.set $rounds
-              local.get $rounds
               i32.eqz
-              local.set $rounds
-              local.get $rounds
               if
                 local.get $t2
                 i32.load $heap
-                local.set $rounds
                 local.get $t2
                 i32.load $heap offset=4
-                local.set $self.end
-                local.get $rounds
-                local.get $self.end
                 i32.ge_u
-                local.set $rounds
-                local.get $rounds
                 if
                   i32.const 0
                   i32.const 0
@@ -457,20 +396,14 @@
                 end
                 local.get $t2
                 i32.load $heap
-                local.set $rounds
+                local.tee $rounds
                 i32.const 1
                 local.set $self.end
-                local.get $rounds
                 i64.extend_i32_u
-                local.set $t3
                 local.get $self.end
                 i64.extend_i32_u
-                local.set $t4
-                local.get $t3
-                local.get $t4
                 i64.add
-                local.set $t3
-                local.get $t3
+                local.tee $t3
                 i64.const 4294967295
                 i64.gt_u
                 if
@@ -492,8 +425,6 @@
               end
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $rounds
-              local.get $rounds
               if
                 i32.const 0
                 i32.const 0
@@ -503,12 +434,9 @@
               end
               local.get $t2
               i32.load $heap
-              local.set $rounds
+              local.tee $rounds
               local.get $t2
               i32.load $heap offset=4
-              local.set $self.end
-              local.get $rounds
-              local.get $self.end
               i32.eq
               local.set $self.end
               local.get $t2
@@ -517,10 +445,9 @@
               local.get $t2
               local.get $self.end
               i32.store8 $heap offset=9
+              local.get $rounds
               local.get $t2
               i32.load8_u $heap offset=9
-              local.set $self.end
-              local.get $self.end
               if
                 i32.const 0
                 local.set $self.end
@@ -528,17 +455,11 @@
                 i32.const 1
                 local.set $self.end
               end
-              local.get $rounds
               i64.extend_i32_u
-              local.set $t3
               local.get $self.end
               i64.extend_i32_u
-              local.set $t4
-              local.get $t3
-              local.get $t4
               i64.add
-              local.set $t3
-              local.get $t3
+              local.tee $t3
               i64.const 4294967295
               i64.gt_u
               if
@@ -581,18 +502,11 @@
                         block
                           local.get $value
                           i32.load $heap
-                          local.set $self.end
-                          local.get $self.end
                           i64.extend_i32_u
-                          local.set $t3
                           local.get $rounds
                           i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
                           i64.add
-                          local.set $t3
-                          local.get $t3
+                          local.tee $t3
                           i64.const 4294967295
                           i64.gt_u
                           if
@@ -630,18 +544,11 @@
                         block
                           local.get $rounds
                           i32.load $heap
-                          local.set $self.start
-                          local.get $self.start
                           i64.extend_i32_u
-                          local.set $t3
                           local.get $self.end
                           i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
                           i64.add
-                          local.set $t3
-                          local.get $t3
+                          local.tee $t3
                           i64.const 4294967295
                           i64.gt_u
                           if
@@ -684,21 +591,14 @@
     ;; 41 |     value.value + holder.a.value
       local.get $value
       i32.load $heap
-      local.set $rounds
       local.get $holder
       i32.load $heap
-      local.set $self.end
+      local.set $rounds
+      i64.extend_i32_u
       local.get $rounds
       i64.extend_i32_u
-      local.set $t3
-      local.get $self.end
-      i64.extend_i32_u
-      local.set $t4
-      local.get $t3
-      local.get $t4
       i64.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       i64.const 4294967295
       i64.gt_u
       if
@@ -707,14 +607,14 @@
       end
       local.get $t3
       i32.wrap_i64
-      local.set $rounds
     ;; 38 |     for i in 0..rounds:
       local.get $value
       call $rt:release_known
       local.get $holder
       call $rt:release_known
+      local.set $value
     end
-    local.get $rounds
+    local.get $value
     local.get $t0
     i32.const 24
     i32.add

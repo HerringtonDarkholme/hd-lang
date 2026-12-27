@@ -91,28 +91,22 @@
       i32.const 72
       i32.add
       global.set $stack
-      local.set $t0
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $"impl StringBuilder.signed_width"
-      local.set $t0
-      i32.const 0
-      local.get $t0
-      i32.add
+      local.tee $t0
       local.set $t2
+      i32.const 0
       local.get $t2
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t2
-      local.set $t3
-      local.get $t3
+      local.tee $t3
+      local.tee $t4
       call $retain
-      local.get $t3
+      local.get $t4
       local.get $t2
       call $"impl StringBuilder.value_at"
-      local.set $t4
-      local.get $t4
       i32.const 0
       local.get $t1
       local.get $t0
@@ -124,28 +118,21 @@
       call $"println[string]"
     end
   )
-  (func $sum (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64)
+  (func $sum (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i64)
     ;; 34 | fn sum(t: Outer) -> i32: t.inner.a + t.inner.q + t.v
     local.get $t0
     i32.load $heap
-    local.set $t1
     local.get $t0
     i32.load $heap offset=64
-    local.set $t2
+    local.set $t1
+    i64.extend_i32_s
     local.get $t1
     i64.extend_i32_s
-    local.set $t3
-    local.get $t2
-    i64.extend_i32_s
-    local.set $t4
-    local.get $t3
-    local.get $t4
     i64.add
-    local.set $t3
-    local.get $t3
+    local.tee $t2
     i64.const 2147483647
     i64.gt_s
-    local.get $t3
+    local.get $t2
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -153,26 +140,19 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t3
+    local.get $t2
     i32.wrap_i64
-    local.set $t1
     local.get $t0
     i32.load $heap offset=68
     local.set $t0
-    local.get $t1
     i64.extend_i32_s
-    local.set $t3
     local.get $t0
     i64.extend_i32_s
-    local.set $t4
-    local.get $t3
-    local.get $t4
     i64.add
-    local.set $t3
-    local.get $t3
+    local.tee $t2
     i64.const 2147483647
     i64.gt_s
-    local.get $t3
+    local.get $t2
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -180,10 +160,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t3
+    local.get $t2
     i32.wrap_i64
-    local.set $t0
-    local.get $t0
   )
   (func $mk_outer (param $x i32) (param $t0 i32)
     ;; 32 | fn mk_outer(x: i32) -> Outer: Outer { inner: mk_inner(x), v: +100 }

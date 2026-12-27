@@ -54,8 +54,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.tee $t3
       i64.const 0
       i64.store $heap offset=16 align=1
@@ -176,8 +175,7 @@
                   i32.const 1
                   call $rt:frame_ensure
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $t1
@@ -210,11 +208,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $path.0
+            local.tee $path.0
             local.get $frame
             i32.load $heap offset=16
             local.set $provider0
-            local.get $path.0
             if
               i32.const 1
               local.set $path.0
@@ -333,8 +330,7 @@
     i32.const 1
     call $rt:frame_ensure
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -487,7 +483,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $make.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $make.drop (param $t0 i32) (local $t1 i32)
     ;; 8 |     create_dir!(path)
     local.get $t0
     i32.load $heap offset=12
@@ -497,16 +493,14 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.set $t1
       local.get $t0
       i32.load $heap offset=28
-      local.set $t2
-      local.get $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=32
@@ -522,8 +516,7 @@
   (func $make'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 8 |     create_dir!(path)
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

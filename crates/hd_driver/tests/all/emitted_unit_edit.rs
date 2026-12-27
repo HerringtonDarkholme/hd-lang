@@ -155,6 +155,61 @@ fn an_edit_of_one_default_emits_its_readers_alone() {
     }
 }
 
+/// `n` functions that each read a binding of one value and a list of their
+/// own, `first` and `list` the first one's, and a `main` that calls each.
+fn bindings_program(n: usize, first: &str, list: &str) -> Vec<(String, String)> {
+    let mut main = String::from("use std.meta.inline\n\n");
+    for i in 0..n {
+        let (one, some) = if i == 0 {
+            (first, list)
+        } else {
+            ("1", "[1, 2]")
+        };
+        let _ = write!(
+            main,
+            "let limit{i}: i64 = {one}\nlet table{i}: List[i64] = {some}\n\n\
+             @inline(.Never)\nfn step{i}(x: i64) -> List[i64]:\n    [x, limit{i}]\n\n\
+             @inline(.Never)\nfn read{i}(k: usize) -> i64:\n    table{i}[k]\n\n"
+        );
+    }
+    main += "pub fn main() -> void $ Console:\n    let mut s: i64 = 0\n";
+    for i in 0..n {
+        let _ = writeln!(main, "    s = s + step{i}({i})[1] + read{i}(1)");
+    }
+    main += "    println(\"$s\")\n";
+    vec![("main.hd".into(), main)]
+}
+
+/// Another value of a top-level constant emits the functions that read it and
+/// the init that stores it, at any number of bindings, and another list the
+/// init alone, as its readers find it in memory.
+#[test]
+fn an_edit_of_one_constant_emits_its_readers_alone() {
+    for level in OptLevel::ALL {
+        for n in [4, 16] {
+            let store = hd_testkit::warm_std_store();
+            let cold = build_at(&store, &bindings_program(n, "1", "[1, 2]"), level);
+            assert!(own_emitted(&cold).len() > 2 * n, "{level:?}, n = {n}");
+            for (first, list, reads) in [("3", "[1, 2]", true), ("3", "[1, 5]", false)] {
+                let edited = bindings_program(n, first, list);
+                let warm = build_at(&store, &edited, level);
+                let emitted = own_emitted(&warm);
+                let steps: Vec<_> = (emitted.iter().copied())
+                    .filter(|p| {
+                        p.contains("/step") || p.contains("/read") || p.ends_with("/main/main")
+                    })
+                    .collect();
+                let expected: &[&str] = if reads { &["own/main/step0"] } else { &[] };
+                assert_eq!(steps, expected, "{level:?}, n = {n}: {emitted:?}");
+                assert_eq!(
+                    warm.wasm,
+                    build_at(&hd_testkit::warm_std_store(), &edited, level).wasm
+                );
+            }
+        }
+    }
+}
+
 /// `n` functions `step0` .. and `note`, whose body is `note`, none of them
 /// inlined, and a `main` that calls each.
 fn release_program(n: usize, note: &str) -> Vec<(String, String)> {

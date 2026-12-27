@@ -11,11 +11,11 @@
       local.get $text.1
       local.get $start
       call $rt:bytes_index_set'1
-      local.set $text.1
       local.get $text.0
       call $rt:release_ref
+      local.set $text.0
     end
-    local.get $text.1
+    local.get $text.0
   )
   (func $comma (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32)
     ;; 10 |     bytes_index_set(text, start, 0x0000_1000_0000_0000, 0, 0, 0)
@@ -24,11 +24,11 @@
       local.get $text.1
       local.get $start
       call $rt:bytes_index_set'2
-      local.set $text.1
       local.get $text.0
       call $rt:release_ref
+      local.set $text.0
     end
-    local.get $text.1
+    local.get $text.0
   )
 )
 == @build: std checked
@@ -43,11 +43,11 @@
       local.get $text.1
       local.get $start
       call $rt:bytes_index_set'1
-      local.set $text.1
       local.get $text.0
       call $rt:release_ref
+      local.set $text.0
     end
-    local.get $text.1
+    local.get $text.0
   )
   (func $comma (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32)
     ;; 10 |     bytes_index_set(text, start, 0x0000_1000_0000_0000, 0, 0, 0)
@@ -56,11 +56,11 @@
       local.get $text.1
       local.get $start
       call $rt:bytes_index_set'2
-      local.set $text.1
       local.get $text.0
       call $rt:release_ref
+      local.set $text.0
     end
-    local.get $text.1
+    local.get $text.0
   )
 )
 == @build: std release checked

@@ -3,17 +3,16 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    local.set $t0
     block
       block
         local.get $x
         i32.const 2
         i32.xor
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
@@ -22,7 +21,7 @@
         local.get $x
         i32.const 4
         i32.xor
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
@@ -31,7 +30,6 @@
     local.set $x
     local.get $t0
     local.get $t1
-    local.get $t2
     local.get $x
   )
 )
@@ -39,17 +37,16 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    local.set $t0
     block
       block
         local.get $x
         i32.const 2
         i32.xor
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
@@ -58,7 +55,7 @@
         local.get $x
         i32.const 4
         i32.xor
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
@@ -67,7 +64,6 @@
     local.set $x
     local.get $t0
     local.get $t1
-    local.get $t2
     local.get $x
   )
 )
@@ -129,17 +125,16 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    local.set $t0
     block
       block
         local.get $x
         i32.const 2
         i32.xor
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
@@ -148,7 +143,7 @@
         local.get $x
         i32.const 4
         i32.xor
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
@@ -157,7 +152,6 @@
     local.set $x
     local.get $t0
     local.get $t1
-    local.get $t2
     local.get $x
   )
 )
@@ -165,17 +159,16 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    local.set $t0
     block
       block
         local.get $x
         i32.const 2
         i32.xor
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
@@ -184,7 +177,7 @@
         local.get $x
         i32.const 4
         i32.xor
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
@@ -193,7 +186,6 @@
     local.set $x
     local.get $t0
     local.get $t1
-    local.get $t2
     local.get $x
   )
 )

@@ -10,56 +10,46 @@
       i32.const 1
       if
     ;; 25 |         disk.bytes(&mut a)
-        local.get $t0
-        local.set $t1
         local.get $provider1
-        local.get $t1
+        local.get $t0
         local.get $provider1.vtable
         i32.load $heap
         call_indirect $table0 (param i32 i32)
         i32.const 0
         local.set $t1
     ;; 26 |         disk.longs(&mut b)
-        local.get $t2
-        local.set $t1
         local.get $provider1
-        local.get $t1
+        local.get $t2
         local.get $provider1.vtable
         i32.load $heap offset=4
         call_indirect $table0 (param i32 i32)
         i32.const 0
         local.set $t1
     ;; 27 |         disk.wides(&mut c)
-        local.get $t3
-        local.set $t1
         local.get $provider1
-        local.get $t1
+        local.get $t3
         local.get $provider1.vtable
         i32.load $heap offset=8
         call_indirect $table0 (param i32 i32)
         i32.const 0
         local.set $t1
     ;; 28 |         disk.floats(&mut d)
-        local.get $t4
-        local.set $t1
         local.get $provider1
-        local.get $t1
+        local.get $t4
         local.get $provider1.vtable
         i32.load $heap offset=12
         call_indirect $table0 (param i32 i32)
         i32.const 0
         local.set $t1
     ;; 29 |         disk.doubles(&mut e)
-        local.get $t5
-        local.set $t1
         local.get $provider1
-        local.get $t1
+        local.get $t5
         local.get $provider1.vtable
         i32.load $heap offset=16
         call_indirect $table0 (param i32 i32)
     ;; 24 |     if true:
         i32.const 0
-        local.set $t1
+        local.set $provider1
       end
       i32.const 0
       local.set $provider1

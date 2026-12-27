@@ -40,8 +40,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -51,31 +50,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t1
+      local.set $t1
+      local.set $t2
       local.get $t2
-      local.get $t3
+      local.get $t1
       i32.const 1
       i32.const 3
       call $add
@@ -88,8 +81,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -99,19 +91,13 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       i32.load $heap
-      local.set $t1
       i32.const 0
-      local.set $t2
-      local.get $t1
+      local.set $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
@@ -163,8 +149,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $cells.buffer.ptr
-      local.get $cells.buffer.ptr
+      local.tee $cells.buffer.ptr
       local.get $t3
       i32.store $heap
       local.get $cells.buffer.ptr
@@ -174,28 +159,22 @@
       local.get $t1
       i32.store $heap offset=8
     ;; 9 |     cells[at] += amount
+      local.get $amount
       local.get $cells.buffer.ptr
-      local.set $cells.buffer.capacity
-      local.get $cells.buffer.capacity
       local.get $at
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
-      local.set $cells.len
+      local.tee $cells.buffer.capacity
       i32.const 0
-      local.set $cells.buffer.capacity
-      local.get $cells.len
+      local.set $cells.len
       i32.load $heap
-      local.set $cells.buffer.capacity
-      local.get $cells.buffer.capacity
       i64.extend_i32_s
       local.set $t4
-      local.get $amount
       i64.extend_i32_s
       local.set $t5
       local.get $t4
       local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 2147483647
       i64.gt_s
       local.get $t4
@@ -208,29 +187,29 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $cells.buffer.capacity
-      local.get $cells.len
+      local.set $cells.len
+      local.get $cells.buffer.capacity
       i32.load $heap
       local.set $at
-      local.get $cells.len
       local.get $cells.buffer.capacity
+      local.get $cells.len
       i32.store $heap
       i32.const 0
-      local.set $cells.len
+      local.set $cells.buffer.capacity
     ;; 10 |     cells
       local.get $cells.buffer.ptr
       i32.load $heap
-      local.set $cells.buffer.capacity
       local.get $cells.buffer.ptr
       i32.load $heap offset=4
-      local.set $cells.len
       local.get $cells.buffer.ptr
       i32.load $heap offset=8
       local.set $cells.buffer.ptr
+      local.set $cells.buffer.capacity
     ;; 8 |     let mut cells = cells
+      local.set $cells.len
     end
-    local.get $cells.buffer.capacity
     local.get $cells.len
+    local.get $cells.buffer.capacity
     local.get $cells.buffer.ptr
     local.get $t0
     i32.const 24

@@ -13,8 +13,6 @@
     ;; 14 |         .Full(value) => value.bump()
             local.get $slot
             i32.load $heap offset=4
-            local.set $t0
-            local.get $t0
             if
               br 1
             else
@@ -29,8 +27,7 @@
           local.get $slot
           i32.load $heap offset=4
           local.set $slot
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           call $retain
           local.get $t0
           local.get $slot

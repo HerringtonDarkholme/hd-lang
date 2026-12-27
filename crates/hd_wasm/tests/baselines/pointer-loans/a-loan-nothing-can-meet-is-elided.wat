@@ -15,26 +15,22 @@
       call $rt:release_known
     end
   )
-  (func $greet (param $p i32) (result i32) (local $n i32) (local $t0 i32)
+  (func $greet (param $p i32) (result i32) (local $n i32)
     ;; 13 |     n := &p.name
     block
       local.get $p
-      local.set $n
     ;; 14 |     n.len()
-      local.get $n
-      local.set $t0
       i32.const 0
       local.set $n
-      local.get $t0
       call $"impl string.len"
-      local.set $n
     ;; 13 |     n := &p.name
       i32.const 0
-      local.set $t0
+      local.set $n
       local.get $p
       call $rt:release_known
+      local.set $p
     end
-    local.get $n
+    local.get $p
   )
   (func $"impl Named.set" (param $self i32) (param $name.0 i32) (param $name.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |         self.name = name
@@ -49,17 +45,15 @@
       local.set $name.1
       local.get $self
       i32.load $heap
-      local.set $name.0
       local.get $self
       i32.load $heap offset=4
-      local.set $name.1
+      local.set $name.0
       local.get $self
       local.get $t1
       i32.store $heap
       local.get $self
       local.get $t0
       i32.store $heap offset=4
-      local.get $name.0
       call $rt:release_ref
     end
   )

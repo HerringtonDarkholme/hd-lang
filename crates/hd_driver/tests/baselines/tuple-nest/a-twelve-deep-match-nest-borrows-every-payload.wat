@@ -13,79 +13,66 @@
       i32.const 451 ;; &"s"
       i32.const 1
       local.set $t.1
-      local.set $t.0
+      local.tee $t.0
     ;; 34 |     println(inner((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-      local.get $t.0
       local.get $t.1
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t2
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t4
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t6
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t8
-      local.set $t9
-      local.get $t9
+      local.tee $t9
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t10
-      local.set $t11
-      local.get $t11
+      local.tee $t11
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t12
-      local.set $t13
-      local.get $t13
+      local.tee $t13
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t14
-      local.set $t15
-      local.get $t15
+      local.tee $t15
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t16
-      local.set $t17
-      local.get $t17
+      local.tee $t17
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t18
-      local.set $t19
-      local.get $t19
+      local.tee $t19
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t20
-      local.set $t21
-      local.get $t21
+      local.tee $t21
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t22
-      local.set $t23
-      local.get $t23
+      local.tee $t23
       call $retain
       local.get $t.0
       local.get $t.1
@@ -194,8 +181,6 @@
       i32.add
       global.set $stack
       local.set $t.1
-      local.set $t.0
-      local.get $t.0
       local.get $t.1
       local.get $provider0
       local.get $provider0.vtable
@@ -203,62 +188,61 @@
     ;; 33 |     t := "s"
     end
   )
-  (func $inner (param $t1 i32) (result i32 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.1.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.1.1 i32) (local $t0 i32) (local $a0.0 i32) (local $a0.1 i32) (local $r1.0.0 i32) (local $r1.0.1 i32) (local $r1.1.0.0 i32) (local $r1.1.0.1 i32) (local $r1.1.1.0.0 i32) (local $r1.1.1.0.1 i32) (local $r1.1.1.1.0.0 i32) (local $r1.1.1.1.0.1 i32) (local $r1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.0.1 i32)
+  (func $inner (param $t0 i32) (result i32 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.1.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.1.1 i32) (local $a0.0 i32) (local $a0.1 i32) (local $r1.0.0 i32) (local $r1.0.1 i32) (local $r1.1.0.0 i32) (local $r1.1.0.1 i32) (local $r1.1.1.0.0 i32) (local $r1.1.1.0.1 i32) (local $r1.1.1.1.0.0 i32) (local $r1.1.1.1.0.1 i32) (local $r1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.0.1 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.0.0 i32) (local $r1.1.1.1.1.1.1.1.1.1.1.0.1 i32)
     ;; 6 |     match r0:
     block
       i32.const 1
-      local.set $t0
-      local.get $t1
+      local.get $t0
       i32.load $heap
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=4
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=8
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=12
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=16
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=20
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=24
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=28
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=32
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=36
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=40
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=44
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=48
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=52
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=56
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=60
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=64
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=68
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=72
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=76
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=80
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=84
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=88
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=92
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=96
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=100
       local.set $r1.1.1.1.1.1.1.1.1.1.1.1.1
       local.set $r1.1.1.1.1.1.1.1.1.1.1.1.0
@@ -396,9 +380,8 @@
     ;; 6 |     match r0:
         br 0
       end
-      local.get $t0
       if
-        local.get $t1
+        local.get $t0
         call $rt:drop
       end
     end

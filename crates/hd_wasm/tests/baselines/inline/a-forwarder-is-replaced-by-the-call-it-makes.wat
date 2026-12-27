@@ -4,35 +4,33 @@
   (import "fixture" "whole" (func $whole (param i32 i32) (result i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $use_whole (param $t1 i64) (param $t2 i64) (result i64) (local $t3 i64) (local $pair i32) (local $out i32) (local $t0 i32)
+  (func $use_whole (param $t0 i64) (param $t1 i64) (result i64) (local $t2 i64) (local $pair i32) (local $out i32)
     ;; ...
     block
       ;; ...
     ;; 22 |     whole(&pair, &mut out) + out
-      local.get $out
-      local.set $t0
       local.get $pair
-      local.get $t0
+      local.get $out
       call $whole
-      local.set $t1
-      i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $pair
       i32.const 0
       local.set $pair
       i32.const 0
       local.set $pair
       local.get $out
       i64.load $heap
-      local.set $t2
+      local.set $t1
+      local.get $t0
       local.get $t1
-      local.get $t2
       i64.add
-      local.set $t3
-      local.get $t1
-      local.get $t3
-      i64.xor
+      local.set $t2
+      local.get $t0
       local.get $t2
-      local.get $t3
+      i64.xor
+      local.get $t1
+      local.get $t2
       i64.xor
       i64.and
       i64.const 0
