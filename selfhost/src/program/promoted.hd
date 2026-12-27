@@ -19,16 +19,7 @@ use pkg.tir.facts.params
 ## where it is `held` too: the passes keep that argument's local alive over
 ## the call, as the copy reads the part with no count of its own.
 pub fn promoted_copy(build: &Build, b: &Body, want: u64, held: u64) -> (u64, Body)?:
-    own := params(b)
-    let mut candidates: u64 = 0
-    for k in 0..min(own.len(), 64):
-        bit := u64(1) << u64(k)
-        if want & bit == 0:
-            continue
-        let (small, counted) = build.types().by_value(b.local_ty[usize(own[k])])
-        if small && (!counted || held & bit != 0):
-            candidates |= bit
-    mask := read_only_params(b, candidates, fn(c: &Callee) -> u64?: build.call_reads(c))
+    mask := taken(build, b, want, held)
     if mask == 0:
         return .None
     pool := build.pool
@@ -38,6 +29,23 @@ pub fn promoted_copy(build: &Build, b: &Body, want: u64, held: u64) -> (u64, Bod
             _ => t
     )
     .Some((mask, copy))
+
+## The parameters of `b` that some call's copy takes by value.
+pub fn takes(build: &Build, b: &Body) -> u64:
+    all := ~u64(0)
+    taken(build, b, all, all)
+
+fn taken(build: &Build, b: &Body, want: u64, held: u64) -> u64:
+    own := params(b)
+    let mut candidates: u64 = 0
+    for k in 0..min(own.len(), 64):
+        bit := u64(1) << u64(k)
+        if want & bit == 0:
+            continue
+        let (small, counted) = build.types().by_value(b.local_ty[usize(own[k])])
+        if small && (!counted || held & bit != 0):
+            candidates |= bit
+    read_only_params(b, candidates, fn(c: &Callee) -> u64?: build.call_reads(c))
 
 tests:
     use std.testing.assert_equal
@@ -79,6 +87,7 @@ tests:
             (12, 15, 0),
             (0, 15, 0),
         ]
+        assert_equal(takes(&build, &b), 3)
         for (want, held, mask) in cases:
             match promoted_copy(&build, &b, want, held):
                 .Some((taken, copy)) =>

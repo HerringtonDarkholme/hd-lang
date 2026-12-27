@@ -64,6 +64,19 @@ pub fn write_mask(mask: u64, out: &mut Writer) -> void:
 pub fn read_mask(r: &mut Reader) -> u64:
     if r.count() == 0: 0 else: r.u64()
 
+## The parameters that a body can take by value, and those that its exclusive
+## copy can.
+pub fn write_takes(plain: u64, exclusive: u64, out: &mut Writer) -> void:
+    if plain | exclusive == 0:
+        out.len(0)
+    else:
+        out.len(16)
+        out.u64(plain)
+        out.u64(exclusive)
+
+pub fn read_takes(r: &mut Reader) -> (u64, u64):
+    if r.count() == 0: (0, 0) else: (r.u64(), r.u64())
+
 ## A transfer's words after their count: how many references it has, then
 ## each reference and each handle.
 pub fn write_transfer(t: &Transfer, out: &mut Writer) -> void:
