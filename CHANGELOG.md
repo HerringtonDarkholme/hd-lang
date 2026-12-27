@@ -1,5 +1,693 @@
 # Changelog
 
+## v0.0.16 — 2026-12-27
+
+Changes since v0.0.15.
+
+### Breaking
+
+No specification rule IDs retired.
+
+### [#3403](https://github.com/HerringtonDarkholme/hd-lang/issues/3403) A push of a local reference into a boxed list keeps the list borrowed
+
+- Merge #3405 0ed02da8: a call's loan of a boxed list stays out of what the list holds (`2a3164188`).
+
+### [#3396](https://github.com/HerringtonDarkholme/hd-lang/issues/3396) The compiled cache grows to gigabytes per folder
+
+- Merge #3404 c6c9b99b: the cache removes what an edit or a rebuilt hd replaces (`51c9731c1`).
+
+### [#3397](https://github.com/HerringtonDarkholme/hd-lang/issues/3397) Appending to a string in a struct field copies the whole string
+
+- Merge #3406 c833773a: an append to a string in any place grows its buffer there (`3908847ff`).
+
+### Other changes
+
+- The language server and the REPL's rules run in hd (#3384) [skip ci] (`1d5a4d476`).
+- A place of a list literal shows its value at the REPL (#3384) [skip ci] (`d9ed23ab5`).
+- Only a decorator named `host` marks a file for host traits (#3384) [skip ci] (`17af54c0d`).
+- Merge a222h5 48d29c69 into the language server's branch (#3384) [skip ci] (`2a35ccf23`).
+- Merge lane A db03474e: doc tests, include lines and file skims in hd (#3384) [skip ci] (`3223fcff3`).
+- The checker asks each thing once and copies fewer lists (#3384) [skip ci] (`fb4d89e18`).
+- Merge remote-tracking branch 'origin/claude/checker-delete' into claude/project-thread-rcc56t (`11641c917`).
+- The checker makes fewer lists (#3384) [skip ci] (`dd9c148c8`).
+- A wrong argument of a local function names the function (#3384) [skip ci] (`2a2fea9c1`).
+- A token's symbol is asked beside the names, not of the file (#3384) [skip ci] (`def8bec49`).
+- Read a file in fewer walks (#3384) [skip ci] (`2f69e1dcc`).
+- A variable that an assignment changes has a name for an editor (#3384) [skip ci] (`84d7c3330`).
+- Merge a222h5 a43b90b5 (#3384) [skip ci] (`cefbce6a4`).
+- Merge claude/checker-delete 4402c581 (#3384) [skip ci] (`724d15e95`).
+- Merge claude/checker-delete 90814538 into lane A (#3384) [skip ci] (`b448eba86`).
+- A build's modules and their graph are found in hd (#3384) [skip ci] (`b711a0d60`).
+- Merge claude/project-thread-7d3e54 0c07db89: the speed thread's third batch (#3384) [skip ci] (`af8e1e0ca`).
+- Merge claude/checker-delete c1360ddc (#3384) [skip ci] (`5eabbda46`).
+- A frame slot keeps drop flags only where a part of it leaves (#3384) [skip ci] (`6abc92e16`).
+- Merge remote-tracking branch 'origin/cloud/ready' into claude/project-thread-209r09 (`f4acadd62`).
+- A derivation lends no names while it asks for an item (#3384) [skip ci] (`1f4c5aca3`).
+- Merge a222h5 4dc380c7: cloud/ready ac76cb49 and the checker's 8221f3e9 (#3384) [skip ci] (`f734cf672`).
+- Merge a222h5 08b16514: a generated function's result reaches the code stage (#3384) [skip ci] (`bc57bb1b5`).
+- Ask a trait's own unit for its template once (#3384) [skip ci] (`4d6be6f27`).
+- wip: tables whose rows are read when asked for (`78be469bf`).
+- wip: log (`0dde0d216`).
+- wip: log (`dd48f733e`).
+- wasm_opt: a local rule runs again only after an edit that gives it work (#3384) [skip ci] (`96f759349`).
+- Merge claude/project-thread-bohy43 285ba4e9 (#3384) [skip ci] (`b2cb5e8ec`).
+- Ask a trait's own unit for its template once (#3384) [skip ci] (`efe8afd28`).
+- Run the front stage as machine code in the shipped hd (#3384) [skip ci] (`09cd13d0d`).
+- Add hd_native's build script, from a directory that git keeps (#3384) [skip ci] (`c75b42aef`).
+- Only a decorator named `host` marks a file for host traits (#3384) [skip ci] (`7d3b4f463`).
+- An edit inside a body keeps the unit's interface (#3384) [skip ci] (`05327077e`).
+- Merge claude/project-thread-rbprhw e98d55cb into wip/program [skip ci] (`07fb9004d`).
+- Merge remote-tracking branch 'origin/claude/project-thread-bohy43' into wip/program (`77f4b06b2`).
+- A fault of a native stage is an internal error that names it (#3384) [skip ci] (`1962e6e91`).
+- A link's jobs read one file of the program (#3384) [skip ci] (`ea1574dfe`).
+- The walk that schedules the ownership jobs moves to hd (#3384) [skip ci] (`7d446c270`).
+- What a body's callers read of it is bytes that the driver does not read (#3384) [skip ci] (`c98b250f5`).
+- Merge checker-delete 86567370: the finished checker, over lane/batch 22f82a61 (#3384) [skip ci] (`0f86bda30`).
+- Merge lane/batch 4e76ce01 into the checker's branch (#3384) [skip ci] (`39d6bb7e0`).
+- Merge claude/project-thread-rcc56t 9d3aa997: less work in the checker (#3384) [skip ci] (`f41506726`).
+- Merge the trait solver's deletion eb5d82a4 into the ownership driver (#3384) [skip ci] (`b931770c5`).
+- List what hd's checker refuses and v0.0.14 accepted (#3384) [skip ci] (`d2fdd0a5e`).
+- Merge origin/lane/batch b50717b16 (now main) into claude/project-thread-tctp8k (#3384) [skip ci] (`bfca45b45`).
+- Merge lane/batch into the ownership driver (#3384) [skip ci] (`dfd72a2ee`).
+- Merge claude/project-thread-bohy43 into the ownership driver (#3384) [skip ci] (`62d703f92`).
+- wasm_opt: an edit of the drops wakes the exits, and one of zeros the folds (#3384) [skip ci] (`3bf90579b`).
+- Merge lane/batch 4e76ce01 into the emitted code's branch (#3384) [skip ci] (`b20d3ee17`).
+- Merge origin/lane/batch 4e76ce01c into claude/project-thread-tctp8k (#3384) [skip ci] (`79925931f`).
+- Merge origin/cloud/ready 755333a67 into claude/project-thread-tctp8k (#3384) [skip ci] (`55206aa38`).
+- Run the optimizer's and the code stage as machine code too (#3384) [skip ci] (`12ffca8de`).
+- The code stage works out what a body's calls do with counts itself (#3384) [skip ci] (`94aba369c`).
+- The checker tells what the passes ask of checked bodies (#3384) [skip ci] (`44a006a6b`).
+- Collection hashes what a unit's key holds of the program (#3384) [skip ci] (`79988614c`).
+- Merge claude/project-thread-rbprhw f84f020d into wip/program (#3384) [skip ci] (`c7a801bc4`).
+- Read a pair of words as one (#3384) [skip ci] (`38809fa61`).
+- Merge claude/project-thread-bohy43 34349e50 into the collector's next piece (#3384) [skip ci] (`f672f538b`).
+- The link copies functions of a few instructions into their callers (#3384) [skip ci] (`613c6613f`).
+- Merge the leftovers, checker, collector, lane/batch and cloud/ready work into the facts piece (#3384) [skip ci] (`6e16019b4`).
+- Merge claude/project-thread-bohy43 f81a1280 into the collector's next piece (#3384) [skip ci] (`29aa217eb`).
+- The slots and constants of top-level bindings are made in hd (#3384) [skip ci] (`77c5aac5f`).
+- Merge claude/checker-delete 00144fc1 into claude/project-thread-7d3e54 (#3384) [skip ci] (`db2caec86`).
+- Merge cloud/ready cd29fc056 into the ownership driver (#3384) [skip ci] (`8e7a6a32a`).
+- wasm_opt: control flow, constants and forwarding look only where an edit can be (#3384) [skip ci] (`59f8e8bf3`).
+- The link's test of function names expects the copy of a small one (#3384) [skip ci] (`dffde6281`).
+- A browser build of the driver has no unused import (#3384) [skip ci] (`8a0d10bfa`).
+- Merge origin/lane/batch f2cbba924 into claude/project-thread-tctp8k (#3384) [skip ci] (`212778045`).
+- What a link knows of its instances and of the runtime is made in hd (#3384) [skip ci] (`20d434298`).
+- Merge remote-tracking branch 'origin/claude/project-thread-bohy43' into wip/program (`58bac91a5`).
+- Collection splits a test program into chunks in hd (#3384) [skip ci] (`f156fffcd`).
+- Merge claude/project-thread-bohy43 cf95e885 (lane/batch f2cbba92) (#3384) [skip ci] (`be34e1f03`).
+- The driver builds without its test fixtures again (#3384) [skip ci] (`d0acf6d26`).
+- Merge claude/project-thread-rbprhw d0acf6d2 into wip/program (#3384) [skip ci] (`49cbd1a54`).
+- Merge claude/project-thread-a222h5 73291ab2 into the collector's next pieces (#3384) [skip ci] (`d6c7e5dba`).
+- wasm_opt: a jump cleanup reads a body only up to its last jump, tested (#3384) [skip ci] (`654b52bb2`).
+- Run the package stage and the host bindings' as machine code too (#3384) [skip ci] (`5e9e46b21`).
+- A session's functions are numbered without two unrooted hooks (#3384) [skip ci] (`1a9f758fa`).
+- What a session's link is asked has a name, not a nested option [skip ci] (`4ec1ae373`).
+- A release builds `hd` with a profile (#3384) [skip ci] (`07a1f8283`).
+- Merge lane/batch f1e2cc2b into claude/project-thread-7d3e54 (#3384) [skip ci] (`cc1cd641f`).
+-  (#3384) [skip ci] (`a2aa8131c`).
+- A body stays as its bytes in the driver (#3384) [skip ci] (`62becdf3b`).
+- Merge lane/batch f1e2cc2b8a: the finished checker and the fixes of its red run (#3384) [skip ci] (`43c1f2ac5`).
+- The collector's requests pass CI's lints [skip ci] (`ece2818f5`).
+- What a link knows of its instances and of the runtime is made in hd (#3384) [skip ci] (`74e53e796`).
+- Merge remote-tracking branch 'origin/claude/project-thread-bohy43' into wip/program (`3dca0ebc2`).
+- Collection splits a test program into chunks in hd (#3384) [skip ci] (`55872395a`).
+- Merge claude/project-thread-rbprhw d0acf6d2 into wip/program (#3384) [skip ci] (`805ebf47a`).
+- Merge claude/project-thread-a222h5 73291ab2 into the collector's next pieces (#3384) [skip ci] (`33cdffabc`).
+- A session's functions are numbered without two unrooted hooks (#3384) [skip ci] (`48dccaa93`).
+- What a session's link is asked has a name, not a nested option [skip ci] (`d905ae87c`).
+- The collector's requests pass CI's lints [skip ci] (`7eb60375a`).
+- Join the clean history of pieces 4 and 5, which is the one to land (#3384) [skip ci] (`7942f85b5`).
+- hd works out what a program starts from, and its Rust is deleted (#3384) [skip ci] (`82c78efb3`).
+- A type's key in the driver's stores is the hash of its wire form (#3384) [skip ci] (`81574eb23`).
+- Merge lane/batch 0a5187f0 into the collector's next pieces (#3384) [skip ci] (`3a55cfdc8`).
+- Merge claude/project-thread-a222h5 ec029ff3 into the collector's next pieces (#3384) [skip ci] (`a19892ba9`).
+- The editor's names in a file with an error, with bodies as bytes (#3384) [skip ci] (`9e7347bc9`).
+- Merge 7eb60375a: what a link reads of its program, with bodies as bytes [skip ci] (`9b551e54f`).
+- Merge 2461bfa8a: no ownership walk for a body past the depth limit [skip ci] (`d4383286e`).
+- Merge claude/project-thread-a222h5 2461bfa8 into the collector's next pieces (#3384) [skip ci] (`c6d58b112`).
+- What runs of a program is told without a loan of the paths it adds to (#3384) [skip ci] (`f76e63bf6`).
+- Merge 3a6cefbe9: the checker's Rust is gone, with bodies as bytes [skip ci] (`2b9e24c54`).
+- Baselines of a program that also starts std.rt.loan (#3384) [skip ci] (`8f00fcc73`).
+- Merge lane/batch 0a5187f0f (#3384) [skip ci] (`feccd081d`).
+- Merge 3a6cefbe9 (#3384) [skip ci] (`ba2cfd589`).
+- Merge claude/project-thread-dcr2k6 0f86bda3: the language server and the REPL's rules in hd (#3384) [skip ci] (`824a62284`).
+- hd lists a package's sources (#3384) [skip ci] (`a6664d38d`).
+- Which package or workspace a command works on, in hd (#3384) [skip ci] (`194ffbd9f`).
+- Which package or workspace a command works on, in hd (#3384) [skip ci] (`986a6b1bf`).
+- Move the front half of the driver's run into files of its own (#3384) [skip ci] (`d997167c6`).
+- Merge claude/project-thread-9x4mys b711a0d6: a build's modules and their graph in hd (#3384) [skip ci] (`4b79d5f65`).
+- Baselines of the merged checker, with bodies as bytes [skip ci] (`284db3d7f`).
+- The compile cache's file format in hd (#3384) [skip ci] (`1f111274c`).
+- Merge a6664d38d: hd lists a package's sources (#3384) [skip ci] (`e26ebc690`).
+- Merge 284db3d7f: a checked body stays as its bytes, in the driver's front half too (#3384) [skip ci] (`60a240ce2`).
+- hd help and hd fmt, and what every command reads and reports, in hd (#3384) [skip ci] (`96a2b25ba`).
+- A program's packages, problems and native libraries, in hd (#3384) [skip ci] (`a5297a645`).
+- fix(hd doc): a stored body says what `x` in `&x` names (#3384) [skip ci] (`7fd6b7c95`).
+- What the program hd needs that std lacks: Launcher and its lock files (#3384) [skip ci] (`a4b0c36a1`).
+- Merge claude/project-thread-awt0ex 96a2b25b: hd help and hd fmt in hd (#3384) [skip ci] (`118b942f8`).
+- The program hd, with help, fmt and release (#3384) [skip ci] (`4fbd9866e`).
+- hd new, clean, add, update, remove and fetch, in hd (#3384) [skip ci] (`d7ef46db3`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`ea7acb157`).
+- Merge claude/project-thread-1yqv8o 60a240ce into the collector's pieces (#3384) [skip ci] (`414ee0b69`).
+- The compile cache's store in hd, with its collection (#3384) [skip ci] (`dc7278303`).
+- Merge claude/project-thread-hnxc3o 4fbd9866e: the program hd and its lock files (#3384) [skip ci] (`6c573050b`).
+- fix(hd_tir): the web compiler builds again (#3384) [skip ci] (`0997a35e8`).
+- Merge claude/project-thread-a222h5 7fd6b7c9 into the collector's pieces (#3384) [skip ci] (`3768b7720`).
+- hd cache gc in the program hd (#3384) [skip ci] (`c7f91dc4a`).
+- An error at a line of hd.toml names its column in JSON, as before (#3384) [skip ci] (`ec18b2ee2`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`07a9a63f9`).
+- perf(inline): the inliner asks each question once, and a pass looks before it computes (#3384) [skip ci] (`272ece282`).
+- Merge lane/batch 36db7a5f: the walk that owns bodies in hd, scripts' trait calls (#3384) [skip ci] (`b8872d513`).
+- hd starts the program hd, which has help, fmt and release (#3384) [skip ci] (`45729cbf0`).
+- The commands of hd can download a release's file (#3384) [skip ci] (`1676d680f`).
+- Merge claude/project-thread-hnxc3o 45729cbf0: hd starts the program hd (#3384) [skip ci] (`2f1c2418d`).
+- A module's check entry is hd's, whole (#3384) [skip ci] (`c031ac364`).
+- Commands beside each other share the compile cache's work, in hd (#3384) [skip ci] (`b8013e8ca`).
+- hd lists a package's sources one way, now that hd fmt lists its own (#3384) [skip ci] (`7db326d5e`).
+- Merge claude/project-thread-hnxc3o 4fbd9866e: the module graph and the editor's answers in hd (#3384) [skip ci] (`aa82dce79`).
+- hd new, clean, add, update, remove and fetch run in hd (#3384) [skip ci] (`bc24b1024`).
+- The cache's keys, its entries' framing and its stores in memory, in hd (#3384) [skip ci] (`73f64734a`).
+- Merge claude/project-thread-hnxc3o 7db326d5e: hd starts the program hd (#3384) [skip ci] (`15eb5d7b3`).
+- Merge claude/project-thread-rbprhw 07a9a63f9: collection and the starts of a program in hd (#3384) [skip ci] (`e0b016bc6`).
+- Merge lane/batch 36db7a5f into claude/project-thread-7d3e54 (#3384) [skip ci] (`1c5f36792`).
+- Merge claude/project-thread-hnxc3o: module discovery and the language server in hd (#3384) [skip ci] (`3d2744f61`).
+- The commands load their packages through the package stage (#3384) [skip ci] (`79d1371f6`).
+- hd clean --cache leaves no image in the cache on Node either (#3384) [skip ci] (`b6da286ca`).
+- Merge lane/batch 36db7a5f into the program hd (#3384) [skip ci] (`1e80aa609`).
+- Merge claude/project-thread-hnxc3o 1e80aa609: the program hd and the walk that owns bodies (#3384) [skip ci] (`e0833ec7d`).
+- hd cache gc is the program hd's, and its Rust is gone (#3384) [skip ci] (`0b8d22f4a`).
+- Merge claude/project-thread-hnxc3o 1e80aa609 (#3384) [skip ci] (`5c27e429a`).
+- The package stage's program is formatted (#3384) [skip ci] (`05179d44e`).
+- Merge lane/batch 17c357fd: hd builds without the website's stage (#3384) [skip ci] (`2cc58c046`).
+- What was wrong at first in the package loading's hd (#3384) [skip ci] (`77abcac9b`).
+- Merge claude/project-thread-mzya0w 79d1371f6: hd add, update, remove and fetch get a release's C libraries (#3384) [skip ci] (`5c62e2cc3`).
+- Merge lane/batch 36db7a5f into the ownership driver (#3384) [skip ci] (`5d80359aa`).
+- Merge the web build's fix 0997a35e into the ownership driver (#3384) [skip ci] (`b82ef26da`).
+- hd fmt formats files on several cores (#3384) [skip ci] (`b68b4aa44`).
+- Merge lane/batch 17c357fdc (#3384) [skip ci] (`d6212e64c`).
+- Merge claude/project-thread-hnxc3o 1e80aa609 (#3384) [skip ci] (`bffd8f497`).
+- A stall's line in the cache ends (#3384) [skip ci] (`9bd188d3f`).
+- The installed std and the files that documentation includes, in hd (#3384) [skip ci] (`3d2843624`).
+- The design names what the launcher answers of C libraries, and where hd clean runs from (#3384) [skip ci] (`ef38dcf0e`).
+- Merge claude/project-thread-awt0ex bffd8f497: the dependency commands in hd, on the lanes' base (#3384) [skip ci] (`af6a9b485`).
+- Merge claude/project-thread-awt0ex: its latest (#3384) [skip ci] (`24f1c9295`).
+- The deep hashes of a program's declarations are made in hd (#3384) [skip ci] (`d3a825795`).
+- The program hd's workers, tested on both engines (#3384) [skip ci] (`c62fbeb32`).
+- Merge claude/project-thread-1yqv8o e0833ec7 into the ownership driver (#3384) [skip ci] (`596894546`).
+- Merge lane/batch 17c357fd into the ownership driver (#3384) [skip ci] (`5cf118616`).
+- Merge claude/project-thread-awt0ex ef38dcf0e: new, clean, add, update, remove and fetch run in hd (#3384) [skip ci] (`d039346ee`).
+- Merge the declaration hashes d3a82579 onto the lanes' base (#3384) [skip ci] (`e23d37744`).
+- The workers finish and encode the functions that a link only follows (#3384) [skip ci] (`46bf38280`).
+- Merge lane/batch 91038770 into claude/project-thread-7d3e54: v0.0.15, and hd_check is gone (#3384) [skip ci] (`4c51bf0aa`).
+- Merge claude/project-thread-6cb3jd 9bd188d3f: hd cache gc runs in hd, and workers on Node (#3384) [skip ci] (`ff0b2c940`).
+- The workers' design, and the launcher's types (#3384) [skip ci] (`5f0e4cae9`).
+- Merge lane/batch 910387701, v0.0.15 (#3384) [skip ci] (`0dfc56065`).
+- Merge claude/project-thread-rbprhw 07a9a63f: collection and what it starts from, in hd (#3384) (`ac957e9c5`).
+- Merge claude/project-thread-mzya0w 24f1c9295: the installed std and included files in hd (#3384) [skip ci] (`8f2681812`).
+- Package loop in hd: module graph, unit interfaces and checks (#3384) [skip ci] (`13121f990`).
+- The names, host bridges and runtime roots of a collection are read in hd (#3384) [skip ci] (`343ebe679`).
+- What a stored body was made from is recorded in hd (#3384) [skip ci] (`08d60e63a`).
+- Merge claude/project-thread-a222h5 d3a82579: the hashes of a program's declarations, in hd (#3384) (`9a49e1284`).
+- Merge claude/project-thread-tctp8k 2cc58c04: the inliner asks each question once (#3384) (`c9c877a10`).
+- What the link's last steps taught about writing hd (#3384) [skip ci] (`92fce66e7`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`f0d2038bc`).
+- Merge cloud/ready 2cc58c04 into claude/project-thread-7d3e54: inlining asks less (#3384) [skip ci] (`ee20e0019`).
+- Merge lane/batch 91038770, hd v0.0.15, into the ownership driver (#3384) [skip ci] (`09d117a73`).
+- Merge cloud/ready 2cc58c046 into the ownership driver (#3384) [skip ci] (`f748322bd`).
+- Merge claude/project-thread-rbprhw 343ebe67 into the ownership driver (#3384) [skip ci] (`4b741aed5`).
+- hd check, hd lint and --fix are in the program hd, which asks the driver for a whole compile (#3384) [skip ci] (`5bbcc8a7e`).
+- Merge claude/project-thread-1yqv8o e0833ec7d: a module's whole check entry, written in hd (#3384) [skip ci] (`1f0158f0c`).
+- Merge lane/batch c9c877a10 (#3384) [skip ci] (`58e75c1a7`).
+- Merge claude/project-thread-hnxc3o 8f2681812: lanes A, B and D, v0.0.15 and workers (#3384) [skip ci] (`ab2a0bfaf`).
+- Merge lane/batch c9c877a1 into the ownership driver (#3384) [skip ci] (`09eec217f`).
+- Merge claude/project-thread-rbprhw f0d2038b into the ownership driver (#3384) [skip ci] (`6dea76be2`).
+- Costs stated where the review check asks for them (#3384) [skip ci] (`782ee285b`).
+- Merge claude/project-thread-1yqv8o e0833ec7: a module's check entry, the module graph, the language server and the program hd, in hd (#3384) (`204fabf5a`).
+- Merge claude/project-thread-hnxc3o 8f268181: the package commands, package loading and the compile cache, in hd (#3384) (`d4a6bd319`).
+- Merge 7d3e54 92fce66e7: workers encode a link's functions (#3384) [skip ci] (`b1773e55c`).
+- Merge claude/project-thread-a222h5 4b741aed5: what a unit read is recorded in hd (#3384) [skip ci] (`e46cc7004`).
+- The program hd reads --engine, --time-limit, --cap and --profile (#3384) [skip ci] (`aa0a88e39`).
+- The merged link reads the audit's hooks by their new name (#3384) [skip ci] (`20794e1dc`).
+- Port the rule of KNOWN_FAILURES.tsv to hd (#3384) [skip ci] (`edc6ddfb5`).
+- Merge claude/project-thread-a222h5 4b741aed5 into the package loop (#3384) [skip ci] (`45e36becf`).
+- The link's half of the driver in a file of its own (#3384) [skip ci] (`50091b294`).
+- The stage cases' runner is hd: headers, tokens and tree, diff, bless (#3384) [skip ci] (`9f93d18c7`).
+- hd fmt looks at each folder once, and a symbol's hash is counted on a hit (#3384) (`bbfb145ae`).
+- The store keys, and what an instance starts from, are found in hd (#3384) [skip ci] (`903f0640e`).
+- Merge claude/project-thread-7f4xvr 9f93d18c7: the stage cases' runner in hd (#3384) [skip ci] (`2b146ed15`).
+- Port the rule of KNOWN_FAILURES.tsv to hd (#3384) [skip ci] (`543d93fb4`).
+- The ownership passes visit only what can matter (#3384) [skip ci] (`f16bd354c`).
+- The program hd finds the capability that a total deny refuses (#3384) [skip ci] (`89738d2ea`).
+- Merge claude/project-thread-209r09 dffde628: drop flags only where read, and small functions copied at the link (#3384) [skip ci] (`a8e6ddb1e`).
+- Merge lane/batch into the ownership passes (#3384) [skip ci] (`53a6a8764`).
+- Merge claude/project-thread-hnxc3o aa0a88e39 into the package loop (#3384) [skip ci] (`b74dcfd93`).
+- Merge claude/project-thread-rbprhw 343ebe67: the names, host bridges and runtime roots of a collection, in hd (#3384) (`a89ea3787`).
+- Merge claude/project-thread-a222h5 903f0640: the store keys, and what an instance starts from, in hd (#3384) (`8cefe3ced`).
+- A build without the tests' feature compiles again (#3384) [skip ci] (`397449a81`).
+- Merge claude/project-thread-7d3e54 92fce66e7: the workers copy the small functions into the bodies that they keep (#3384) [skip ci] (`7cbaffc50`).
+- A command that meets another one claims its misses in one pass (#3384) (`db3750b58`).
+- Merge lane/batch bbfb145ae into claude/project-thread-bkthff (#3384) [skip ci] (`bc80ee334`).
+- This repository is built by hd 0.0.15 (#3384) (`56b510ed9`).
+- Cost checks warm with the least size, so nothing measured is cached (#3384) [skip ci] (`52044d642`).
+- A constant that some reference takes is read as itself, not from its place in memory (#3384) [skip ci] (`2cff5c50e`).
+- A call of a function that usually ends after its test is that test (#3384) [skip ci] (`da5c0bc92`).
+- Merge cloud/ready into the ownership passes (#3384) [skip ci] (`2c5509e7e`).
+- What a binding's place and a copied test cost, in the link's design (#3384) [skip ci] (`4206fe75d`).
+- Run the command-line conformance cases from hd (#3384) [skip ci] (`cf7421e67`).
+- hd build, run, resume, install and the installed programs are in the program hd (#3384) [skip ci] (`b60789533`).
+- Build the conformance runner with this commit's hd too (#3384) [skip ci] (`a280851e9`).
+- Merge lane/batch bbfb145ae: the front half in hd, package loading and hd fmt's folders (#3384) [skip ci] (`3259092af`).
+- A count's null test is no copied test (#3384) [skip ci] (`84d048e4e`).
+- A test that an argument is null or 0 is no copied test: few are (#3384) [skip ci] (`a134388f4`).
+- conformance: delete the run that compared ported stages with Rust ones (#3384) [skip ci] (`cdaf9ab10`).
+- conformance: the suite's runner is hd (#3384) [skip ci] (`11f22dc0a`).
+- The bodies the compiler writes are written and owned where they are asked for (#3384) [skip ci] (`d819b294b`).
+- runner: state the cost of a folder's listing (#3384) [skip ci] (`ba933e463`).
+- Merge cloud/ready into the ownership passes (#3384) [skip ci] (`1f9df3344`).
+- What the copied tests change in the link's fixtures (#3384) [skip ci] (`c2a92e23c`).
+- Merge claude/project-thread-vqn1xe ba933e463: one known-failures rule in hd (#3384) [skip ci] (`45eda1200`).
+- Merge cloud/ready into the ownership passes (#3384) [skip ci] (`b29b9700c`).
+- A build of hd without Wasmtime has the image key's answer again (#3384) [skip ci] (`feebff6f6`).
+- The program hd runs hd test, and its Rust is gone (#3384) [skip ci] (`15b69671a`).
+- hd fmt keeps the comma after a match that is an element on a line of its own (#3384) [skip ci] (`6b0220327`).
+- A dev build inlines and owns a body in one job (#3384) [skip ci] (`23137cea8`).
+- Port hd doc, the REPL and the language server to hd [skip ci] (`68076a3b4`).
+- Merge cloud/ready b29b9700c into the ownership driver (#3384) [skip ci] (`464fc1f91`).
+- What the copied tests and the constants change in the driver's fixtures (#3384) [skip ci] (`53763ad87`).
+- What a program starts from, and which arguments each call lends, are decided in hd (#3384) [skip ci] (`78f05ca25`).
+- A collection of the cache removes no entry in use (#3384) (`0cad8897a`).
+- The commands of the program hd work on Windows (#3384) (`3d9a16fcb`).
+- Merge claude/project-thread-hnxc3o 6b0220327: hd build, run, resume and install are in the program hd (#3384) [skip ci] (`60662a068`).
+- The stored-report tests of hd lint answer its question about links (#3384) [skip ci] (`1ba6b7d77`).
+- hd check, hd lint and --fix load their packages in the program hd (#3384) [skip ci] (`ecebdcfe0`).
+- Merge claude/project-thread-a222h5 23137cea: the ownership passes visit only what can matter, and a dev build owns a body where it is made (#3384) (`9a7b502c7`).
+- Merge claude/project-thread-hnxc3o: hd build, run and install beside hd test (#3384) [skip ci] (`8931e3355`).
+- The test of an unreadable cache folder is for Unix alone (#3384) (`9932e8abb`).
+- Merge main 9932e8ab: the test's Unix guard (#3384) (`6e15b6beb`).
+- Merge claude/project-thread-hnxc3o 6b022032: hd build, run, resume, install and the installed programs in hd (#3384) (`81db1f17f`).
+- Merge lane/batch 3d9a16fcb: hd 0.0.15 builds this repository (#3384) [skip ci] (`bd3fddc69`).
+- A build of hd without Wasmtime has no warning in hd test (#3384) [skip ci] (`6dc55c697`).
+- Merge lane/batch 9932e8abb (#3384) [skip ci] (`6b14b3d6c`).
+- Merge lane F 6dc55c697: hd test in the program hd (#3384) [skip ci] (`3302eec12`).
+- An optimized module's functions stand beside the callers that call them most (#3384) (`ab29c579a`).
+- Merge claude/project-thread-bkthff 84d048e4e into claude/project-thread-6x2337: the call weights cross with the code of a function (#3384) [skip ci] (`07d1d1e7d`).
+- Merge lane/batch 3d9a16fcb: hd 0.0.15 builds this repository (#3384) [skip ci] (`ecaf397b4`).
+- A stage's state lies right before its heap (#3384) [skip ci] (`58a9a15ae`).
+- HD_PROFILE asks about the user's program, not about the program hd (#3384) (`55c1616d4`).
+- Merge cloud/ready b29b9700 into claude/project-thread-7d3e54 (#3384) [skip ci] (`cdab6e5c2`).
+- One call links a program in hd, and asks the compiler only for entries (#3384) [skip ci] (`382a28d46`).
+- Merge claude/project-thread-a222h5 23137cea into the link's port (#3384) [skip ci] (`ad24efdf2`).
+- The optimizer's stage finds std's names and an ownership job's facts itself (#3384) [skip ci] (`f0aa6d1f5`).
+- The walk of the program takes drops, awaited calls, references and trait tables too (#3384) [skip ci] (`862672637`).
+- Merge lane/batch 9932e8abb into the function order (#3384) [skip ci] (`e4374c778`).
+- No copied tests at the link: they take off 0.3 to 2% (#3384) [skip ci] (`91af7fcb5`).
+- Cleanup: design docs no longer name code that the port deleted; 26 branches swept (`39c9e65b8`).
+- Merge claude/project-thread-hnxc3o bd3fddc6, with lane/batch 3d9a16fc, into the link's port (#3384) [skip ci] (`aeb680fe5`).
+- The tests of a link's stage calls say what one call makes (#3384) [skip ci] (`2080e5cf9`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`350b71302`).
+- Merge cloud/ready f0aa6d1f into the instance collector (#3384) [skip ci] (`86b81819b`).
+- Lint modules in their checks, and check overlap in linear work (#3384) [skip ci] (`7edee6a1d`).
+- Merge claude/project-thread-hnxc3o at bd3fddc69 into the `hd test` port (#3384) [skip ci] (`e9fbf2386`).
+- `hd test` loads its packages in hd (#3384) [skip ci] (`1b6e318e1`).
+- Merge lane H 1ba6b7d77; every command loads its package and its C libraries in hd (#3384) [skip ci] (`f32702eb6`).
+- Merge lane F 1b6e318e1: its cases of the packages that hd test loads (#3384) [skip ci] (`c5486cc36`).
+- Merge cloud/ready f0aa6d1f into the link's port (#3384) [skip ci] (`f0246fc4f`).
+- Publishing to crates.io gives the stage builds 30 minutes (#3384) (`b9f0fb872`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`24c825e93`).
+- Merge claude/project-thread-bkthff 91af7fcb5 into the function order (#3384) [skip ci] (`762dd74c0`).
+- Naming an instance asks nothing of its body, and hd writes the passes' errors (#3384) [skip ci] (`9bb32b73e`).
+- Calls share their callee's copy, and returns are looked at first (#3384) [skip ci] (`4b27aa33a`).
+- Merge lane/batch 39c9e65b8 into the function order (#3384) [skip ci] (`129a0c92a`).
+- The page's compiler is built with dev builds alone again (#3384) [skip ci] (`af68200e3`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`8a730113b`).
+- Merge claude/project-thread-rbprhw 350b7130 into the link's port (#3384) [skip ci] (`6ef605347`).
+- Merge cloud/ready af68200e into the link's port (#3384) [skip ci] (`51da1da3d`).
+- Merge lane/batch into the inlining work (#3384) [skip ci] (`d3856000a`).
+- Merge cloud/ready af68200e3 into the ownership driver (#3384) [skip ci] (`6a5a6b65e`).
+- Merge cloud/ready into the inlining work (#3384) [skip ci] (`442496130`).
+- Merge lane/batch 39c9e65b8 into the package loading (#3384) [skip ci] (`38d522956`).
+- Merge remote-tracking branch 'origin/claude/project-thread-7d3e54' into claude/project-thread-usj5wt-work (`cb59f96f1`).
+- Merge lane/batch 9932e8ab into claude/project-thread-7d3e54 (#3384) [skip ci] (`5960316b5`).
+- Merge lane/batch 39c9e65b into claude/project-thread-7d3e54 (#3384) [skip ci] (`abbf62309`).
+- Merge cloud/ready af68200e into claude/project-thread-7d3e54 (#3384) [skip ci] (`f25a6e02b`).
+- Merge claude/project-thread-tug8i3 51da1da3d into the ownership driver: one job links a program in hd (#3384) [skip ci] (`ee780eefc`).
+- Every command loads its package and its C libraries in the program hd (#3384) [skip ci] (`35fdcf0ff`).
+- Merge main 39c9e65b8 into the ownership driver, with the link in hd (#3384) [skip ci] (`c02d516b7`).
+- Write the front stage's jobs and answers in hd (#3384) [skip ci] (`491d558b8`).
+- Merge claude/project-thread-1yqv8o 7edee6a1: the package graph in hd, the linter inside a module's check, overlap in linear work (#3384) (`00254498d`).
+- Merge claude/project-thread-mabsos 1b6e318e: hd test, hd check, hd lint and --fix in hd, each on packages that hd loaded (#3384) (`252d7851b`).
+- Merge claude/project-thread-4kq97w 45eda120: the runners of the conformance suite, the CLI cases and the stage cases in hd (#3384) (`017072df6`).
+- Merge cloud/ready 6a5a6b65: what a program starts from, its walk and std's names are decided in hd; the ownership passes visit only what can matter (#3384) (`ffd24026f`).
+- Merge cloud/ready into the inlining work (#3384) [skip ci] (`dcd842b3b`).
+- Judge several modules together in jobs beside the checks (#3384) [skip ci] (`69824a8aa`).
+- Place every diagnostic of a run in one hd job (#3384) [skip ci] (`8453d2c07`).
+- A release holds the machine code of the compiler's stages (#3384) [skip ci] (`9e0a0371f`).
+- Merge lane/batch into the images of a release (#3384) [skip ci] (`c77759b0b`).
+- Merge cloud/ready 6a5a6b65 into claude/project-thread-7d3e54 (#3384) [skip ci] (`02600d6b4`).
+- Merge claude/project-thread-tug8i3 51da1da3: one call links a program in hd; the shipped hd holds its stages as machine code (#3384) (`637a7218f`).
+- A release's images leave out the programs of the tests' runners (#3384) [skip ci] (`354ffdcd5`).
+- Merge commit '6a5a6b65e' into HEAD (`c12060994`).
+- Merge lane/batch 017072df: the test, check, lint, build and run commands and the conformance runners in hd (#3384) [skip ci] (`2326647b7`).
+- Every build compiles the list of stages that have machine code (#3384) (`3a92af2a7`).
+- Merge lane/batch 017072df6 and cloud/ready 02600d6b4 into the ownership driver (#3384) [skip ci] (`a3f935440`).
+- The views of the function order, and what it saves (#3384) (`af783ad3e`).
+- The web build's test has the package that the tools require (#3384) (`94af4f7e4`).
+- Merge cloud/ready into the inlining work (#3384) [skip ci] (`c5094b92c`).
+- Merge claude/project-thread-m883dw 354ffdcd: a release holds the machine code of the compiler's programs, so the first run compiles none (#3384) (`ff3a0c2f5`).
+- Merge cloud/ready 02600d6b4 into the link's port (#3384) [skip ci] (`3ce644441`).
+- A stage that HD_SELFHOST builds runs in place of the machine code (#3384) [skip ci] (`501d79e48`).
+- Merge claude/project-thread-7d3e54 58a9a15a: a stage's state lies right before its heap, so its machine code is about 4% faster (#3384) (`e2b65c0a2`).
+- Merge claude/project-thread-hnxc3o 35fdcf0f: every command loads its package in the program hd (#3384) [skip ci] (`dbe341f03`).
+- The docs name the folder of a release's stage images as no path of this repository (#3384) (`ca6739bbd`).
+- hd fmt on the page's stage (#3384) (`4960afc0e`).
+- Merge claude/project-thread-tctp8k 4b27aa33: calls share their callee's copy, and returns are looked at first (#3384) (`8b086a6b3`).
+- Only a program that outgrows the TLB has its functions placed (#3384) (`41f3ccca1`).
+- Merge lane/batch 94af4f7e4 into the function order (#3384) [skip ci] (`1ee16c683`).
+- Merge lane/batch 94af4f7e: one call links a program in hd, and the shipped hd holds its stages as machine code (#3384) [skip ci] (`73f171c27`).
+- Run a release unit's own passes where it is emitted, not in every link (#3384) [skip ci] (`f0a3e8238`).
+- Merge claude/project-thread-1yqv8o 2326647b: the front stage's jobs, the errors of several modules and the place of every diagnostic are hd (#3384) (`2467edd65`).
+- Merge lane/batch into the inlining work (#3384) [skip ci] (`e384629e1`).
+- Merge claude/project-thread-6x2337 1ee16c68: functions stand beside their callers, small ones are copied into them, and fewer slots keep drop flags (#3384) (`5e36d7c91`).
+- The search for useful facts leaves out values that can hold none (#3384) [skip ci] (`6d0958716`).
+- Merge claude/project-thread-7d3e54 501d79e48 (#3384) [skip ci] (`2ab9923c2`).
+- Merge cloud/ready c5094b92c (#3384) [skip ci] (`51b84a1c6`).
+- test: port 32 files of hd's own tests to hd [skip ci] (`3bfb08e38`).
+- A stored owned body has one form, and its key is made in hd (#3384) [skip ci] (`5855c1d75`).
+- A body with no closure is not walked to name each row's sub-body (#3384) [skip ci] (`ef2d32e66`).
+- Merge lane/batch 94af4f7e4 and cloud/ready c5094b92c into the ownership driver (#3384) [skip ci] (`fb99ecadf`).
+- Merge cloud/ready c5094b92 into claude/project-thread-7d3e54 (#3384) [skip ci] (`cb4c1899b`).
+- Merge lane/batch 4960afc0e into the function order (#3384) (`e9b2db83f`).
+- test: port hd's dependency, install, doc data and run tests to hd [skip ci] (`685b9dd2a`).
+- A release holds the image of every program that its hd does not hold as machine code (#3384) (`61c45ef7a`).
+- Merge lane/batch 4960afc0: the front half, the conformance runners, the native stages and the shipped images (#3384) [skip ci] (`16b603862`).
+- Merge lane/batch 61c45ef7: the images of a release (#3384) (`225549848`).
+- Merge claude/project-thread-1yqv8o 2326647b: the front stage's jobs and answers in hd, and errors of several modules beside the checks (#3384) [skip ci] (`9a6ce3a54`).
+- Merge claude/project-thread-tctp8k 4b27aa33: inlining, second round (#3384) [skip ci] (`cb27b0562`).
+- Merge the batch before it, 22554984 (#3384) (`af56aa3f0`).
+- Merge cloud/ready cb4c1899b and lane/batch 61c45ef7a into the ownership driver (#3384) [skip ci] (`450b4b264`).
+- selfhost tests: no input of a stage is a program any more, and hd_iface's tests name their crates (#3384) [skip ci] (`e09ab880d`).
+- Merge lane/batch 61c45ef7: a release holds the image of every program that its hd does not hold (#3384) [skip ci] (`ff809f188`).
+- Merge claude/project-thread-6x2337 1ee16c68: functions stand beside their callers, and a link's copies keep their frames (#3384) [skip ci] (`13706266a`).
+- A debug build scans each body in the job that owns it (#3384) [skip ci] (`187083d78`).
+- Merge lane/batch 61c45ef7 into the collector's port (#3384) [skip ci] (`3a798b526`).
+- Merge claude/project-thread-a222h5 450b4b26: a stored owned body has one form, and a stage that HD_SELFHOST builds runs (#3384) (`840229411`).
+- test: port hd's cache, check, host trait and durable run tests to hd [skip ci] (`3ac36698d`).
+- Merge lane N1 685b9dd2a into N2: its ports of deps, install, doc_data and run (#3384) [skip ci] (`201c6e438`).
+- A release build keeps what calls do for the next one (#3384) [skip ci] (`a3479bf0c`).
+- test: port the engine, native and stage tests of hd to hd (#3384) [skip ci] (`d537a2b8b`).
+- Cache: an edit removes what it replaces, and a rebuilt hd its old builds (#3396) (`452bad1ab`).
+- Merge cloud/ready into the inlining work (#3384) [skip ci] (`6877060b1`).
+- Say what a job over several modules costs, and lock hd_iface's test crates (#3384) [skip ci] (`545b9d1c0`).
+- Merge claude/project-thread-a222h5 a3479bf0: a release build keeps what calls do for the next one (#3384) (`4036a8668`).
+- Merge claude/project-thread-ly0ens 201c6e43: the cache, check, host trait and durable run tests in hd (#3384) [skip ci] (`f65e0810b`).
+- Merge claude/project-thread-ws9jno d537a2b8: the engine, native and stage tests in hd (#3384) [skip ci] (`ea1da26e9`).
+- Merge cloud/ready 450b4b26: a stored owned body has one form, and hd makes its key (#3384) [skip ci] (`24957784b`).
+- Loads say what files hold, and commands keep their answers (#3384) [skip ci] (`30f53b422`).
+- hd_command tests: drop a helper that nothing uses (#3384) [skip ci] (`fdc66624e`).
+- Merge claude/project-thread-a222h5 a3479bf0: a release build keeps what calls do for the next one (#3384) [skip ci] (`f34d5f170`).
+- A stage's question goes as its bytes, not their hexadecimal digits (#3384) [skip ci] (`3723fc9de`).
+- Merge cloud/ready cb4c1899b (#3384) [skip ci] (`38178f976`).
+- Merge claude/project-thread-hnxc3o 545b9d1c: hd's tests in hd, the function order and the shipped images (#3384) [skip ci] (`92ffe4277`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`03272346c`).
+- Merge lane/batch 225549848 into the ownership driver (#3384) [skip ci] (`4ee170746`).
+- Merge cloud/ready 450b4b26 into the collector's port (#3384) [skip ci] (`e8c3d9135`).
+- Merge lane/batch 225549848 into the function order (#3384) (`626ab7159`).
+- Merge lane/batch 22554984 into the collector's port (#3384) [skip ci] (`f9e9eede5`).
+- test: the command's tests in hd run on every core [skip ci] (`0954d22a1`).
+- Merge claude/project-thread-a222h5 3723fc9d: a stage's question goes as its bytes, not their hexadecimal digits (#3384) (`cd47d9e8e`).
+- Merge claude/project-thread-usj5wt 38178f97: the passes that read one function alone run where it is emitted (#3384) (`eaa9d057a`).
+- What jobs find of an instance is bytes that the driver does not read (#3384) [skip ci] (`3b21416ef`).
+- A source that cannot be read ends the load [skip ci] (`52553586d`).
+- Workers share the copies they make for inlining (#3384) [skip ci] (`b9bb01fa7`).
+- Merge origin/main 61c45ef7 into claude/project-thread-yas2hk (#3396) (`b1890efb3`).
+- Cache: say what listing the compilers of a cache costs (#3396) (`c6c9b99b6`).
+- fix: an hd without Wasmtime finds the record of its last run (#3384) [skip ci] (`a55fa6e3a`).
+- Merge cloud/ready into the inlining work (#3384) [skip ci] (`7beedea7a`).
+- A function that takes a module constant has its own passes again at the link (#3384) (`598abce65`).
+- A call's loan of a boxed list stays out of what the list holds (#3403) (`0ed02da8a`).
+- wip: the check says what each entry point needs (#3384) [skip ci] (`249d52d64`).
+- Merge branch 'claude/project-thread-1yqv8o' into next17 [skip ci] (`2d6f4cfc9`).
+- Merge the entry points' needs [skip ci] (`ae06b502b`).
+- Merge claude/project-thread-usj5wt 38178f976 into the ownership driver (#3384) [skip ci] (`860dfdf67`).
+- Jobs that end together are read to the last one (#3384) (`8b8593469`).
+- A module's entry says the line of each instruction [skip ci] (`6ecab5227`).
+- The shared copies' test reads its program from a file (#3384) [skip ci] (`898205d85`).
+- refactor: the check says what each entry point needs, and hd makes the test plan (#3384) [skip ci] (`45af4b863`).
+- Merge claude/project-thread-6x2337 626ab7159 into the ownership driver (#3384) [skip ci] (`9d6fa44bc`).
+- Merge the ownership driver 3b21416e into the collector's port (#3384) [skip ci] (`0ce793b3b`).
+- refactor: hd says what the packages know of their host traits, and which C libraries are granted (#3384) [skip ci] (`0cda6ef94`).
+- Appending to a string in any place grows its buffer there; a chain of string additions makes one buffer (#3397) (`c833773a4`).
+- test: which C libraries a program fetches; docs: the front stage's jobs about packages (#3384) [skip ci] (`0da26475d`).
+- cache_gc: the record of stamps may differ in length (#3396) (`f79b2d04c`).
+- Collection plans for closures only where one is passed (#3384) [skip ci] (`a58cc0c96`).
+- Merge lane/batch f79b2d04: #3404, #3405 and the loop's list (#3384) (`b8693ccd5`).
+- A release link takes what an earlier one made of each unchanged unit (#3384) [skip ci] (`ca9d7421d`).
+- fix: a warm test build reads no file for a module without test cases (#3384) [skip ci] (`be4c0c690`).
+- test: the renamed registration function's program is a file (#3384) [skip ci] (`8fbe54849`).
+- A run keeps a file's syntax as the bytes the stage gave [skip ci] (`18f684741`).
+- Merge lane/batch f79b2d04c into the port (#3384) [skip ci] (`330e48789`).
+- Merge cloud/ready 898205d8: workers share the copies they make for inlining (#3384) (`41181ed84`).
+- Merge cloud/ready 898205d85 into the ownership driver (#3384) [skip ci] (`c5b8694d2`).
+- Merge cloud/ready 898205d8 into the collector's port (#3384) [skip ci] (`a7f3944b9`).
+- Merge lane/batch f79b2d04c into the collection work (#3384) [skip ci] (`19a869aa0`).
+- Merge the port with lane/batch f79b2d04c (330e48789) (#3384) [skip ci] (`52e68d423`).
+- fix: the job that checks a package says what it keeps (#3384) [skip ci] (`70f797c83`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`d2099e47c`).
+- Merge cloud/ready 19a869aa into the collector's port (#3384) [skip ci] (`7f4432e77`).
+- fix: the web compiler's test cases have no reason that they cannot run (#3384) [skip ci] (`fa162ff0f`).
+- An append behind a parameter compares nothing (#3397) (`3003aef69`).
+- Merge claude/project-thread-hnxc3o 8fbe54849, and the names of a REPL input as a job of hd [skip ci] (`220bf827c`).
+- CI builds the stages once a run, and main repeats no job that passed (#3384) (`fc6c49385`).
+- Merge cloud/ready 19a869aa0 into the ownership driver (#3384) [skip ci] (`ba7ef4477`).
+- A cycle's summary does not depend on who finds it first (#3384) (`9ac0c6970`).
+- Merge cloud/ready ba7ef447 into the collector's port (#3384) [skip ci] (`d20b64887`).
+- Merge claude/project-thread-hnxc3o 70f797c83 [skip ci] (`1d278b3ad`).
+- Merge cloud/ready ba7ef447: a release link takes what an earlier one made of each unchanged unit (#3384) (`eeae5a541`).
+- Merge lane/batch 9ac0c6970 into the port (#3384) [skip ci] (`7c15dc248`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`3ae83d8b2`).
+- refactor: hd says which capabilities a manifest does not grant (#3384) [skip ci] (`895a553e6`).
+- Merge the port with lane/batch 9ac0c6970 (7c15dc248) (#3384) [skip ci] (`ed7e40cb3`).
+- Merge claude/project-thread-1yqv8o 1d278b3ad (#3384) [skip ci] (`8a3d1d108`).
+- Checks runs its long steps side by side, and the scale check shares its images (#3384) (`ea004c15d`).
+- Merge claude/project-thread-k80n3n fc6c4938: CI builds the stages once a run (#3384) (`2a058cb04`).
+- Merge the port 7c15dc24: hd's command and the driver's front half in hd (#3384) (`73afb3741`).
+- A string that starts with another one takes the room after it (#3397) (`c65aa7a36`).
+- Merge remote-tracking branch 'origin/claude/project-thread-u4y3ms' into claude/project-thread-44pnd8 (`489cb5a30`).
+- refactor: a file's syntax crosses to Rust as bytes, and Rust has no parser types (#3384) [skip ci] (`c32511c04`).
+- The driver's CI jobs end together, and its stage comparison uses every core (#3384) (`8c973a3e5`).
+- A table's names are looked up from the bytes that hold them (#3384) [skip ci] (`512b77dd2`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`98b480468`).
+- A few allocations more or less do not fail a test of equal work (#3384) (`2c2b020c4`).
+- hd chooses the provider and the engine for the host traits of packages (#3384) [skip ci] (`20cf86447`).
+- Merge lane/batch 2c2b020c4 into the host providers (#3384) [skip ci] (`a5ab9991a`).
+- The cache's layout has one number, which Rust reads from hd's source (#3384) [skip ci] (`77f8dcd2c`).
+- Merge cloud/ready 512b77dd: a debug build scans each body in the job that owns it (#3384) (`0a6830dfb`).
+- Merge lane/batch 2c2b020c4 into the link's work (#3384) [skip ci] (`94ab3032f`).
+- A cold check holds what its later jobs read, and no more (#3384) (`f370607d0`).
+- Merge lane/batch 2c2b020c4: the port of the driver's front half (#3384) (`ed6cc92eb`).
+- The notes of two string cases name the shared buffer (#3397) (`fc4190321`).
+- Merge claude/project-thread-u4y3ms 3003aef6: an append behind a parameter compares nothing (#3397) (`01895d993`).
+- CI compiles Cranelift once, builds without ThinLTO in each crate, and takes one Mac (#3384) (`a3e702594`).
+- What Clippy says of the host providers (#3384) [skip ci] (`869637523`).
+- Merge the providers with lane/batch 2c2b020c4 (#3384) [skip ci] (`79d17e8d7`).
+- Conformance's double builds check each cached result once (#3384) (`3759a994b`).
+- Merge claude/project-thread-8kf5g6 8c973a3e: the driver's CI jobs end together (PR #3407, #3384) (`e67eaf16c`).
+- Clearing the read-only flag of a cached package passes the lint on Windows (#3384) (`eaea62acd`).
+- A test of the cache's keys holds at every layout (#3384) [skip ci] (`4f1109be6`).
+- A release build keeps what the scans of its instances find (#3384) [skip ci] (`26bddc690`).
+- Two test helpers that only Unix tests use are built only there (#3384) (`2091c486c`).
+- Merge claude/project-thread-4nz4im a3e70259: CI compiles Cranelift once, builds without ThinLTO in each crate, and takes one Mac (#3384) (`c27235d4c`).
+- Two conformance shards a mode, and the checked room audit in the checked job (#3384) (`bdd78977d`).
+- hd makes the description of a run that its stages read [skip ci] (`624826797`).
+- Merge claude/project-thread-8kf5g6 bdd78977: conformance checks each cached result once, in two shards a mode (PR #3407, #3384) (`59b3c4e7f`).
+- Merge the description of a run in hd (#3384) [skip ci] (`d5143bfc6`).
+- cargo install: the stages' speed profile and hd's own programs as machine code (#3384) (`e8953282f`).
+- Merge claude/project-thread-8k9sdq ed6cc92e: a cold check holds what its later jobs read, and no more (PR #3408, #3384) (`6b80ff393`).
+- An interface edit rechecks only the modules that name what it changes (#3384) [skip ci] (`ad4eecbda`).
+- Merge lane/batch 2c2b020c into claude/project-thread-y1e59t (#3384) (`a9a6c0179`).
+- Checks starts the self-host tests during its setup and ends with the scale check (#3384) (`15cd63abb`).
+- Merge claude/project-thread-hnxc3o 4f1109be6 into the interface keys (#3384) [skip ci] (`0834f4106`).
+- hd decides which inputs of a REPL session see the library, and what each uses (#3384) [skip ci] (`157e387a8`).
+- hd orders a program's instances, and the crate hd_mono is gone (#3384) [skip ci] (`da6e80e72`).
+- Merge lane/batch 6b80ff393 into the collector's port (#3384) [skip ci] (`a3331e698`).
+- A host reply takes one allocation, whatever its numbers (#3384) [skip ci] (`24fffd9da`).
+- A program larger than a cache entry is stored in parts (#3384) [skip ci] (`42dea3a00`).
+- The cache's collection keeps a large program's machine code (#3384) [skip ci] (`cc4aaeb0e`).
+- Merge claude/project-thread-rrgrgj cc4aaeb0: a large test program and its machine code stay in the cache (#3384) (`ad8aa159b`).
+- Merge claude/project-thread-hnxc3o 8a3d1d108, and the page answers the names of a REPL input (#3384) [skip ci] (`fb0ae8dff`).
+- hd says what a REPL input leaves for later ones, and which ones an input reads (#3384) [skip ci] (`7cc8710fe`).
+- Merge what hd says of a REPL session (#3384) [skip ci] (`5d6e3fa42`).
+- Merge lane/batch 6b80ff393 into the interface keys (#3384) [skip ci] (`168c9fe0b`).
+- Merge cloud/ready 26bddc69: a release build keeps what the scans of its instances find (#3384) (`19d33e78d`).
+- Merge claude/project-thread-y1284g 24fffd9d: a host reply takes one allocation, whatever its numbers (#3384) (`9dd91dc29`).
+- Merge claude/project-thread-y1e59t a9a6c017: an hd from cargo install starts with its programs compiled (#3384) (`3d633602e`).
+- An import that nothing uses is gone, and a row of the hd log (#3384) [skip ci] (`89cfb1011`).
+- Merge claude/project-thread-ivvovu 168c9fe0b: an interface edit rechecks only the modules that name what it changes, and lane/batch 6b80ff393 (#3384) [skip ci] (`f444eae2f`).
+- Merge branch 'claude/project-thread-hnxc3o' into HEAD (`6995840d4`).
+- Merge cloud/ready 26bddc690: a release build keeps its scans (#3384) [skip ci] (`69cf85fd6`).
+- The merged tree builds without its test features (#3384) [skip ci] (`854e1c53b`).
+- A cycle's inlined copies are shared whole; values wait on the stack (#3384) [skip ci] (`61df5b49f`).
+- Merge lane/batch 6b80ff393 into the link's work (#3384) [skip ci] (`8ccde3852`).
+- Merge lane/batch 6b80ff393 into claude/project-thread-zv9mmy (#3384) [skip ci] (`11205f933`).
+- lane/batch keeps the stages' compiled objects too (#3384) [skip ci] (`47e4fc295`).
+- Merge cloud/ready 26bddc690 into the link's work (#3384) [skip ci] (`c0d1d02dc`).
+- Merge claude/project-thread-hnxc3o 4f1109be6 (#3384) [skip ci] (`2bcd30a6f`).
+- One hd job orders a run's diagnostics and makes their reports (#3384) [skip ci] (`0b619ee9c`).
+- A stored body's hash says which instructions share a node, and a job reads plain functions itself (#3384) (`a810fce2a`).
+- Merge claude/project-thread-zv9mmy 11205f93: Checks, Website and the crate packages run their long steps side by side (#3384) (`c0e72c1f6`).
+- Merge claude/project-thread-hnxc3o 854e1c53: hd loads what files hold, says what a run is about and plans its tests, and an interface edit rechecks only what names it (#3384) (`1143c1b68`).
+- Merge lane/batch a810fce2a into the collector's port (#3384) [skip ci] (`7b57a73d6`).
+- An edit reads the kept bodies that it needs, and finds all summaries in one search (#3384) [skip ci] (`4bd50c0c7`).
+- Three tests read what the front and owning stages write now (#3384) (`958483d21`).
+- The scale check's derived structs go from 500 to 250, and 1,000 at most (#3384) [skip ci] (`6c290d4d7`).
+- Merge lane/batch a810fce2 into the CI work (#3384) (`51c86d636`).
+- Merge lane/batch a810fce2 into claude/project-thread-zv9mmy (#3384) (`cb6939153`).
+- A store that an init copied from a function makes its binding a variable (#3384) [skip ci] (`a09bb7092`).
+- Merge lane/batch a810fce2a into the link's work (#3384) [skip ci] (`d3ab39202`).
+- Merge lane/batch a810fce2 into the ownership driver (#3384) [skip ci] (`0fc759f5b`).
+- docs: crates/README.md names no path that a checkout lacks (#3384) (`081eed102`).
+- Merge claude/project-thread-hnxc3o 854e1c53b (#3384) [skip ci] (`30c98d3fb`).
+- hd plans the test programs of `hd test` (#3384) [skip ci] (`72eb96251`).
+- Merge lane/batch a810fce2a (#3384) [skip ci] (`c501560a2`).
+- Merge main 081eed10 into the next batch (#3384) (`0ee6848d3`).
+- Merge claude/project-thread-zv9mmy cb693915: the scale check's derived structs go from 500 to 250 (#3384) (`f1e84f9ab`).
+- The stages' machine code builds in half the processor time (#3384) [skip ci] (`471be9b42`).
+- CI's Linux tests run the stages as the shipped hd does, for a quarter less processor time (#3384) [skip ci] (`e7b087cb2`).
+- Merge main 081eed102 into the link's work (#3384) [skip ci] (`d1b88492b`).
+- Merge main 081eed102 (#3384) [skip ci] (`617909b99`).
+- Merge main 081eed10 into the ownership driver (#3384) [skip ci] (`b24dfe6ee`).
+- Merge main 081eed10 into the CI work (#3384) (`ec3b066b4`).
+- Merge origin/main 081eed102 (#3384) [skip ci] (`8eaf23e7c`).
+- Merge main 081eed102 into the collector's port (#3384) [skip ci] (`78ded7a8f`).
+- CI on GitHub runs for lane/batch and main alone (#3384) (`9c09640d1`).
+- Merge lane/batch f1e84f9ab into the collector's port (#3384) [skip ci] (`8dbbfb6f0`).
+- Merge main 081eed10 into claude/project-thread-zv9mmy (#3384) [skip ci] (`52576c29d`).
+- The cache crate holds its layout number itself (#3384) (`34fe8ef98`).
+- The host tests make std and the compiler's images once a job (#3384) (`6114d7817`).
+- A driver test reads the digest of an interface as it is now [skip ci] (`0bb7fb854`).
+- A REPL input that declares a derive template reaches later inputs (#3384) (`0a956ff12`).
+- hd plans `hd check` and `hd lint`, and the linter program goes [skip ci] (`ee6ea2fb3`).
+- What a run starts at reads the statements of its module once (#3384) (`6b4e98874`).
+- Merge the CI trigger change into the batch (#3384) (`f220236af`).
+- A REPL input that declares only a derive template is read by later inputs [skip ci] (`dd9c04ebf`).
+- The plan of `hd check` in the words that Clippy wants [skip ci] (`4299baff2`).
+- Merge lane/batch f1e84f9ab (#3384) [skip ci] (`ce43686b1`).
+- hd_iface no longer depends on hd_diag [skip ci] (`bc7d07ed2`).
+- The test of two searches at once gives a list of roots (#3384) [skip ci] (`a949640ee`).
+- Merge #3409: a string built piece by piece costs its length in every form (#3384) (`5a13defad`).
+- Merge the fixed batch f220236af8 (#3384) (`ee0ad6ea6`).
+- A copied part is read before a later operand moves its whole (#3384) [skip ci] (`1f5c50276`).
+- Another value of a top-level constant emits its readers alone (#3384) [skip ci] (`f9fa11b95`).
+- Merge claude/project-thread-kcyt1c 1f5c5027: a copied part is read before a later operand moves its whole (#3384) (`a11aeb79c`).
+- Equal runs may differ by a few allocations, and the optimizer runs have 400 s (#3384) (`8ee356798`).
+- Merge lane/batch f220236af (#3384) [skip ci] (`d856e9670`).
+- Merge lane/batch f220236af into the collector's port (#3384) [skip ci] (`c1095b8db`).
+- Merge claude/project-thread-9222yc e7b087cb: CI runs its Linux tests on the machine code of the stages (PR #3411, #3384) (`852ba62d1`).
+- A shape over the limit is measured again at larger sizes (#3384) [skip ci] (`ba2cbe35e`).
+- Merge lane/batch 8ee356798 (#3384) [skip ci] (`d4d06a4a5`).
+- hd places the frames of a panic and the functions of a module (#3384) [skip ci] (`8cbb059e0`).
+- A run opens in hd, from the list of files to the module graph (#3384) [skip ci] (`bd127ff55`).
+- [skip ci] Key a check by the declarations it can come to (#3384) (`45a10f1b0`).
+- A changed stage gives `hd_native` another key in the compiler cache (#3384) (`ee173d33f`).
+- A load behind a `&T` parameter lasts for the whole call (#3384) (`f323c8e6b`).
+- Loop peeling sees an exit that takes two jumps (#3384) (`039a68560`).
+- Tests of edits to a scan start from the shared checked std (#3384) [skip ci] (`c37b47c81`).
+- The driver keeps no count of how far a package gets (#3384) [skip ci] (`89d67766d`).
+- Merge claude/project-thread-8kf5g6 c37b47c8: the tests of edits to a scan start from the checked std that the others share (#3384) (`7bccefeea`).
+- Merge lane/batch 8ee356798 (#3384) [skip ci] (`71be04cce`).
+- Merge claude/project-thread-k80n3n 47e4fc29: lane/batch keeps the compiled objects of the stages too (#3384) (`332fda07a`).
+- Merge claude/project-thread-9oes21 6114d781: the host tests make std and the images of the compiler once a job (#3384) (`0a46cf1c4`).
+- The job that makes an exclusive copy keeps its scan (#3384) [skip ci] (`67efa5bd1`).
+- The runtime's test finds std's `metadata` where a link wrote it in place (#3384) [skip ci] (`e4da957c8`).
+- main runs nothing that lane/batch passed, not even Build (#3384) [skip ci] (`b38a24c7a`).
+- Merge claude/project-thread-k80n3n b38a24c7: a landing on main runs no job that its lane/batch run passed (#3384) (`7f1869ef3`).
+- The optimizer check runs a form's inputs on one instance (#3384) [skip ci] (`4e95ba0e1`).
+- Merge main 8ee35679 into claude/project-thread-zv9mmy (#3384) [skip ci] (`dcb537e2c`).
+- The optimizer runs have their 200 s back (#3384) [skip ci] (`3b4961870`).
+- Equal runs count the same work, whichever thread is first (#3384) [skip ci] (`68e805ab0`).
+- Merge lane/batch ee173d33f into the search for summaries (#3384) [skip ci] (`5a4d5906a`).
+- Merge main 8ee356798 into the collector's port (#3384) [skip ci] (`3d4b63693`).
+- Merge the merged search for summaries into the scans of exclusive copies (#3384) [skip ci] (`5f0658fce`).
+- A comparison that an earlier one decides goes (#3384) [skip ci] (`e1f86d4c3`).
+- The front stage lets go of a file between the jobs that read it (#3384) [skip ci] (`6445d31a6`).
+- [skip ci] Hash each type of an interface once (#3384) (`49d15eb1a`).
+- Merge lane/batch ee173d33f (#3384) [skip ci] (`cab4ba4aa`).
+- Modules: two plainer loops, as Clippy asks [skip ci] (`c09e0520e`).
+- A test of linear work has a cache of its own, and one of a cut read says nothing of its helper (#3384) (`7769d476a`).
+- Merge claude/project-thread-thkjto e1f86d4c: loads behind a shared parameter last for the call, and a comparison that an earlier one decides goes (#3384) (`4a3f4e313`).
+- The optimizer check compiles wasm-opt once (#3384) [skip ci] (`78ed1b95b`).
+- hd says what a command keeps of whole results, and under which key (#3384) [skip ci] (`ae6053b7c`).
+- Merge the Clippy fixes of the piece before [skip ci] (`7c5f9afc7`).
+- Merge parts E and F on lane/batch f220236af (#3384) [skip ci] (`0b0ea7846`).
+- Merge lane/batch 7769d476a (#3384) [skip ci] (`26afe01c8`).
+- LAYOUT_VERSION is 60 on both sides (#3384) [skip ci] (`7dc5a9e53`).
+- Join the pushed branch with its clean history (#3384) [skip ci] (`d0955d075`).
+- Keep a function's final code in its stored unit [skip ci] (`58a0d56fb`).
+- Merge claude/project-thread-a222h5 5a4d5906: an edit reads only the kept bodies it needs, and one search finds all summaries (#3384) (`e905f1d71`).
+- Merge lane/batch 8ee356798 into the link's work, its outputs made anew (#3384) [skip ci] (`9c535d700`).
+- Merge claude/project-thread-rbprhw d0955d07: hd orders the instances of a program, and the crate hd_mono goes (#3384) (`810bccf59`).
+- Merge the runtime test's fix (#3384) [skip ci] (`780ff8cd4`).
+- Merge origin/main 7769d476a into the link's work (#3384) [skip ci] (`21f45fe63`).
+- Merge claude/project-thread-1yqv8o 8cbb059e0: hd orders and words a run's diagnostics, and places frames (#3384) [skip ci] (`49d5f6725`).
+- Merge main 7769d476 into claude/project-thread-zv9mmy (#3384) [skip ci] (`126a1ea6b`).
+- Merge cloud/ready 5a4d5906a into the link's work (#3384) [skip ci] (`a2d700218`).
+- One question asks what the copies of all callees rely on (#3384) [skip ci] (`d1325e6e4`).
+- Merge lane/batch 7769d476a into the scans of exclusive copies (#3384) [skip ci] (`50ef6761a`).
+- Merge cloud/ready 5a4d5906a: what the driver keeps of a program holds its stored bodies unread (#3384) [skip ci] (`0ac41e246`).
+- Merge lane/batch 810bccf59 into the scans of exclusive copies (#3384) [skip ci] (`4603973e0`).
+- Merge claude/project-thread-zv9mmy 126a1ea6: the optimizer check compiles wasm-opt once (#3384) (`77808990f`).
+- V8 runs a loop of a function that is entered once in optimized code (#3384) (`d29bcc339`).
+- V8 divides by a constant with the 64-bit multiply too (#3384) [skip ci] (`96a62e67e`).
+- Merge lane/batch 810bccf59 into the link's work (#3384) [skip ci] (`5d47f9f9b`).
+- Merge lane/batch 810bccf59 into V8's loops (#3384) [skip ci] (`b71bdfc7d`).
+- Merge lane/batch 810bccf5 into the store's keys (#3384) [skip ci] (`0d217b32e`).
+- The checker's cost test runs its shapes in CI, and one allocator walk fails none (#3384) (`a02f0d771`).
+- The front half of a run is one job of the front stage (#3384) [skip ci] (`93b079033`).
+- Merge main 7769d476a into the front half (#3384) [skip ci] (`c90bd23a3`).
+- Merge claude/project-thread-8kf5g6 a02f0d77: the checker's cost test runs its shapes in CI (#3384) (`128e2a423`).
+- Merge claude/project-thread-1ggr7c cab4ba4a: a check is keyed by the declarations it can come to (#3384) (`a8def1222`).
+- The program's file has nine parts after two branches each added one (#3384) [skip ci] (`f1842a5ea`).
+- A value that a nested block takes moves once (#3384) [skip ci] (`212e74221`).
+- A test counts the questions of an edit, and a program has exclusive copies (#3384) [skip ci] (`367cebca6`).
+- hd names the records of a source set and claims their units (#3384) [skip ci] (`ae6806643`).
+- Merge cloud/ready 0ac41e246 into the fix of nested takes (#3384) [skip ci] (`16125cba1`).
+- hd decides what a program may do and how Node runs it (#3384) [skip ci] (`c9207e365`).
+- Merge what a program may do, decided in hd (#3384) [skip ci] (`729109d83`).
+- A type of more than 16 scalars is one block of memory (#3394) (`6d919d95f`).
+- Merge lane/batch 810bccf59 (#3384) [skip ci] (`0c1da360e`).
+- Merge main 810bccf59 into the front half (#3384) [skip ci] (`c3a70d491`).
+- The scale check allows a stage one walk of its freed blocks (#3384) (`c288e9c15`).
+- Merge cloud/ready 16125cba1 into the link's work (#3384) [skip ci] (`83f818c4a`).
+- [skip ci] The cache layout has one number, 60 (#3384) (`3399d075d`).
+- A wide value that a function leaves early is tested in place (#3394) (`31a21d185`).
+- Merge claude/project-thread-051lr5 58a0d56f: a function's final code is kept in its stored unit (#3384) (`efb06387f`).
+- A kept scan names what it asks for by hash, and leaves out types that ask for nothing (#3384) (`c74db22de`).
+- A run looks up once what a module's names lead to (#3384) [skip ci] (`24553b354`).
+- Merge the lookups of a run's keys into the front half (#3384) [skip ci] (`99334dd4f`).
+- Merge cloud/ready 83f818c4a into the names of kept scans (#3384) [skip ci] (`014eabc9a`).
+- Merge claude/project-thread-y1284g 68e805ab0b: equal runs count the same work, whichever thread is first (#3384) (`5ccdfade5`).
+- Merge claude/project-thread-1ggr7c 3399d075dc: the cache layout has one number (#3384) (`042ba9d9a`).
+- Merge claude/project-thread-a222h5 16125cba1f: a value that a nested block takes moves once (#3384) (`bc19412fb`).
+- Merge claude/project-thread-l7rcu1 6445d31a69: the front stage lets go of a file between the jobs that read it (#3384) (`1e7844542`).
+- Merge claude/project-thread-hnxc3o 729109d83: hd opens a run, from the files of its packages to the graph of its modules (#3384) [skip ci] (`bb4530a33`).
+- Format the conformance case of a payload that moves into an arm (#3384) (`e0a403157`).
+- Merge cloud/ready 014eabc9: a unit is keyed by the constants it names, and collection reads less after an edit (#3384) (`02cd04398`).
+- The backend's cases and the bound of a wide match follow the values that wait on the stack (#3384) (`136f82f0c`).
+- Merge main e0a403157 into claude/project-thread-68olwz (#3394) (`f6eee9cf2`).
+- Merge claude/project-thread-68olwz f6eee9cf: a type of more than 16 scalars is one block of memory (#3394, #3401) (`98241354a`).
+- A dev build's numbers stay where an edit elsewhere leaves them (#3384) (`623cc4fcd`).
+- The tests that count the compiler's work run on Linux alone (#3384) (`9568eb3b5`).
+- Merge claude/project-thread-wsnidw b71bdfc7: V8 goes on with a loop in optimized code (#3384) (`136bdbab6`).
+- A wide local whose parts move out keeps its slot (#3394, #3384) (`f809a2450`).
+- Merge claude/project-thread-1yqv8o bb4530a33e: the front half of a run is one hd job (#3384) (`ebe0b409f`).
+- The skims that open a run are one allocation of their size (#3384) (`cc6f2fd0b`).
+- The playground's Test builds each integration test file alone again (#3384) (`8b425464b`).
+- A dev build copies the functions that cost no more than their call (#3384) (`5d13bd6a0`).
+- A copy after a table slot keeps its first constant (#3384) (`13691fc1b`).
+- The runtime's std test runs the programs that hd builds (#3384) (`af051a8aa`).
+- A release's stages fit crates.io, as two packages (#3384) (`d556d88c1`).
+- BREAKING.md: what v0.0.16 breaks (#3384) (`a9ce2b18b`).
+
 ## v0.0.15 — 2026-12-26
 
 Changes since v0.0.14.
