@@ -15,18 +15,14 @@ fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
 
 /// Each warning's code and the byte offset where its span starts.
 fn warnings(out: &Output) -> Vec<(Code, u32)> {
-    out.diags
-        .content_order()
-        .into_iter()
+    (0..out.diags.len())
         .filter(|&i| out.diags.severity[i] == Severity::Warning)
         .map(|i| (out.diags.code[i], out.diags.primary[i].lo))
         .collect()
 }
 
 fn errors(out: &Output) -> Vec<Code> {
-    out.diags
-        .content_order()
-        .into_iter()
+    (0..out.diags.len())
         .filter(|&i| out.diags.severity[i] == Severity::Error)
         .map(|i| out.diags.code[i])
         .collect()

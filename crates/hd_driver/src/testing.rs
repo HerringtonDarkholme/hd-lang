@@ -16,11 +16,6 @@ pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;
 
-/// The line, frame-name and module tables behind `Positions`.
-pub mod positions {
-    pub use crate::positions::{ModuleSource, Positions, quoted};
-}
-
 /// The modules of `packages` as a run finds them when it opens.
 ///
 /// # Errors

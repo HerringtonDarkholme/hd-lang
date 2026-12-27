@@ -10,8 +10,6 @@
 //! ask(&mut self, request: &List[u8]) -> usize
 //! answer(&mut self, into: &mut List[u8]) -> void
 //! bytes(&mut self, tag: u32, column: &List[u8]) -> void
-//! halves(&mut self, tag: u32, column: &List[u16]) -> void
-//! words(&mut self, tag: u32, column: &List[u32]) -> void
 //! ```
 //!
 //! A contract lists only the methods a stage calls, so the provider maps
@@ -20,7 +18,7 @@
 //! (`module.host.package.native-references`): `answer` writes it
 //! into the guest's list with one copy, and each column call copies its
 //! column once, from the guest heap into the Rust stage's own vector
-//! (`hd_syntax::columns::Columns::put`).
+//! (`hd_stages::columns::put`).
 //!
 //! Prior art: the component model's canonical ABI passes a `list<u8>` as
 //! its address and length, and the callee's side copies it once; a lent
@@ -45,8 +43,6 @@ mod front;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
     Bytes,
-    Halves,
-    Words,
     Ask,
     Answer,
 }
@@ -54,17 +50,20 @@ enum Op {
 impl Op {
     /// The method `name` of the stage trait, and its parameters.
     fn named(name: &str) -> Option<(Op, Vec<Value>)> {
-        let lent = |num, mutable| Value::Lent(Param::List { num, mutable });
+        let lent = |mutable| {
+            Value::Lent(Param::List {
+                num: Num::U8,
+                mutable,
+            })
+        };
         let tag = || Value::Int {
             bits: 32,
             signed: false,
         };
         Some(match name {
-            "bytes" => (Op::Bytes, vec![tag(), lent(Num::U8, false)]),
-            "halves" => (Op::Halves, vec![tag(), lent(Num::U16, false)]),
-            "words" => (Op::Words, vec![tag(), lent(Num::U32, false)]),
-            "ask" => (Op::Ask, vec![lent(Num::U8, false)]),
-            "answer" => (Op::Answer, vec![lent(Num::U8, true)]),
+            "bytes" => (Op::Bytes, vec![tag(), lent(false)]),
+            "ask" => (Op::Ask, vec![lent(false)]),
+            "answer" => (Op::Answer, vec![lent(true)]),
             _ => return None,
         })
     }

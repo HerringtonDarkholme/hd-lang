@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
-use hd_stages::{Given, Program, packed};
+use hd_stages::{Program, UnitColumns, packed};
 
 /// What answers a stage's requests while its job runs.
 pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
@@ -17,6 +17,7 @@ const FRONT: u8 = 1;
 const CODE: u8 = 2;
 /// The optimizer's settings follow.
 const OPT: u8 = 3;
+const TEXTS: u8 = 4;
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -36,9 +37,8 @@ pub struct Page {
 /// A stage is selected already.
 pub fn install(page: Page) -> Result<(), String> {
     edit_with(move |job, serve| {
-        let none = Given::Unit(Box::default());
         let job = [b"lsp ", &*job].concat();
-        answered("lsp", page.front()?.run(job, none, serve)?)
+        answered("lsp", page.front()?.run(job, serve)?)
     });
     // One key for all: the frame holds them.
     let key = hd_base::hash128(packed::FRAME);
@@ -80,7 +80,7 @@ impl Page {
             instance: (self.start)(packed::PAGE),
             failed: None,
         };
-        stage.run(first, Given::Unit(Box::default()), &mut |_| Vec::new())?;
+        stage.run(first, &mut |_| Vec::new())?;
         Ok(Box::new(stage))
     }
 }
@@ -101,8 +101,26 @@ impl StageRunner for Page {
         self.resident(settings)
     }
 
+    /// Of the `lex` stage, the part that a build uses: its reports.
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
-        Err(absent(program.name()))
+        match program {
+            Program::Lex => Ok(Box::new(Texts(*self))),
+            _ => Err(absent(program.name())),
+        }
+    }
+}
+
+/// What puts a run's diagnostics in order and words them. Each job has an
+/// instance that ends with it, so it does not add to a page's memory.
+struct Texts(Page);
+
+impl Front for Texts {
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
+        self.0.resident(vec![TEXTS])?.run(job, serve)
     }
 }
 
@@ -118,14 +136,13 @@ impl Front for Resident {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
+    ) -> Result<UnitColumns, String> {
         if let Some(why) = &self.failed {
             return Err(why.clone());
         }
         let answer = (self.page.job)(self.instance, &job, serve);
-        taken(given, &answer).inspect_err(|why| self.failed = Some(why.clone()))
+        taken(&answer).inspect_err(|why| self.failed = Some(why.clone()))
     }
 }
 
@@ -140,61 +157,52 @@ fn absent(stage: &str) -> String {
 }
 
 /// The one column of the answer of `stage`, which gives no other.
-fn answered(stage: &str, given: Given) -> Result<Vec<u8>, String> {
-    match given {
-        Given::Unit(columns) if columns[1..].iter().all(Option::is_none) => {
-            let [answer, ..] = *columns;
-            answer.ok_or_else(|| format!("the {stage} stage gave no answer"))
-        }
-        _ => Err(format!("the {stage} stage gave another column")),
+fn answered(stage: &str, given: UnitColumns) -> Result<Vec<u8>, String> {
+    let [answer, rest @ ..] = given;
+    if rest.iter().any(Option::is_some) {
+        return Err(format!("the {stage} stage gave another column"));
     }
+    answer.ok_or_else(|| format!("the {stage} stage gave no answer"))
 }
 
-/// `given` with the columns of an answer (the form of `Answers` in
-/// `compiler-host.ts`), or why the stage failed.
+/// The columns of an answer (the form of `Answers` in `compiler-host.ts`), or
+/// why the stage failed.
 /// cost: one pass over the answer and one copy of each column.
-fn taken(given: Given, answer: &[u8]) -> Result<Given, String> {
-    let mut given = Ok(given);
+fn taken(answer: &[u8]) -> Result<UnitColumns, String> {
+    let mut given = Ok(UnitColumns::default());
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
     while !rest.is_empty() {
-        let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
-        let (words, _) = head.as_chunks::<4>();
-        let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
-        let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
+        let (tag, after) = rest.split_first_chunk::<4>().ok_or_else(cut)?;
+        let (len, after) = after.split_first_chunk::<4>().ok_or_else(cut)?;
+        let len = u32::from_le_bytes(*len) as usize;
+        let (bytes, after) = after.split_at_checked(len).ok_or_else(cut)?;
         rest = after;
-        // No column is 255 bytes wide, so `take` refuses it.
-        let width = u8::try_from(width).unwrap_or(u8::MAX);
-        hd_stages::columns::take(&mut given, tag, width, bytes);
+        hd_stages::columns::put(&mut given, u32::from_le_bytes(*tag), bytes);
     }
     given
 }
 
 #[cfg(test)]
 mod tests {
-    use hd_stages::Given;
-    use hd_syntax::columns::Columns;
-
     use super::taken;
 
     #[test]
     fn an_answer_the_page_cut_or_a_stage_that_failed_is_an_error() {
-        let of = |answer: &[u8]| taken(Given::Syntax(Box::new(Columns::new(b""))), answer);
-        let why = |answer: &[u8]| of(answer).err().expect("an error");
+        let why = |answer: &[u8]| taken(answer).expect_err("an error");
         assert_eq!(why(b"\x01out of memory"), "out of memory");
         assert!(why(b"").contains("cut"));
         assert!(why(b"\0abc").contains("cut"));
-        let head = |words: [u32; 3]| {
+        let head = |words: [u32; 2]| {
             let mut answer = vec![0];
             answer.extend(words.iter().flat_map(|w| w.to_le_bytes()));
             answer
         };
-        assert!(why(&head([1, 1, 5])).contains("cut"));
-        assert!(why(&head([99, 1, 0])).contains("tag 99"));
-        assert!(why(&head([1, 3, 0])).contains("width 3"));
-        assert!(of(&[0]).is_ok());
+        assert!(why(&head([1, 5])).contains("cut"));
+        assert!(why(&head([99, 0])).contains("tag 99"));
+        assert!(taken(&[0]).is_ok());
     }
 }

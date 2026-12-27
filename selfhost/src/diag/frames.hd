@@ -1,0 +1,636 @@
+## Where a linked module's code stands in the sources
+## (`crates/hd_mono/DESIGN.md` "Positions"). The module names an instruction
+## by an anchor: an item's stable path and an index in that item's body. The
+## body's row in its module's `check` entry has the code line of each index
+## ([`pkg.check.frames`]), and the text of today says on which line that is.
+## So an edit of a comment moves the lines and nothing compiled, and no body
+## is read and no file parsed (#2423).
+##
+## A frame names its function as hd does: the module's path as its
+## declarations print, then the item, a method after its type
+## (`std.collections.List.remove`), and a test case's body as `test "NAME"`
+## (`cli.test.report.frame`).
+##
+## Precedent: rustc keeps a span relative to the item around it, so that an
+## edit above the item changes nothing that is cached
+## (`-Zincremental-relative-spans`).
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.mem.take
+use std.ops.Default
+
+## What a job wants of a module: `hd.positions`, the resolved line table that
+## a panic's report reads (`crates/hd_run/src/frames.rs`).
+let POSITIONS: u8 = 1
+## A letter for each function, by which a property's failure finds its origin
+## (`std-testing.prop.origin`).
+let CLASSES: u8 = 2
+## `hd.count.sites`, the lines of a checked build's count sites.
+let SITES: u8 = 3
+
+# The bit of an anchor that names an inlined frame (`pkg.tir.body.INLINED`).
+let INLINED: u32 = 1 << 31
+# The flags of a body's row: its frames are left out (`fn.caller.frames`), and
+# it is one of a configured pair, for either profile.
+let HIDDEN: u8 = 1
+let PROFILES: u8 = 6
+
+## The answer to `job`: what it wants, the profile's flag (2 for a checked
+## build, 4 for a release one), the name that a count site gives the file
+## `main.hd`, or "", the test cases as the path of each one's body and its
+## name, then the module.
+##
+## `ask` answers `module` and a path with that module's printed path, its
+## file, its bodies' rows and the line of each of its code lines, or with
+## nothing where the build has no such module.
+##
+## Cost: one pass over the module's tables. A module of the build is asked for
+## once, when the first anchor names it, and a body's row is read once.
+pub fn placed(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
+    let mut r = reader(job)
+    let (what, profile, label) = (r.u8(), r.u8(), r.str())
+    let mut places = Places { ask, profile }
+    for _ in 0..r.count():
+        body := r.str()
+        _ := places.cases.get_or_insert(body, r.str())
+    if !r.ok():
+        panic("a module to place does not read")
+    let mut module = tables(&mut r)
+    match what:
+        _ if what == POSITIONS => positions(&module, &mut places)
+        _ if what == CLASSES => classes(&module, &mut places)
+        _ if what == SITES => sites(take(&mut module.sites), label, &mut places)
+        _ => panic("$what is asked of a module's places")
+
+# The tables of a linked module, as `pkg.link.write` writes them.
+@derive(Default)
+struct Tables:
+    # By function; "" for one with no name.
+    names: List[string]
+    # Of each function with rows, in order, the anchor of each row.
+    rows: List[(u32, List[u32])]
+    paths: List[string]
+    # Of a function, its inlined frames: a path, an instruction, and the
+    # anchor of the call.
+    inlined: Map[u32, List[(usize, u32, u32)]]
+    sites: List[u8]
+
+fn number(r: &mut Reader) -> u32:
+    u32(r.small() & 0xFFFFFFFF)
+
+fn text(r: &mut Reader) -> string:
+    n := usize(r.small())
+    string::from_utf8_lossy(r.raw(n))
+
+fn tables(r: &mut Reader) -> Tables:
+    let mut out = Tables::default()
+    r.skip(8)
+    while !r.at_end():
+        id := r.u8()
+        size := usize(r.small())
+        end := r.pos() + size
+        if id == 0:
+            match text(r):
+                "name" =>
+                    while r.pos() < end:
+                        part := r.u8()
+                        length := usize(r.small())
+                        next := r.pos() + length
+                        if part == 1:
+                            out.names = names(r)
+                        r.seek(next)
+                "hd.names" => out.names = names(r)
+                "hd.lines" =>
+                    for _ in 0..r.small():
+                        f := number(r)
+                        let mut rows: List[u32] = []
+                        for _ in 0..r.small():
+                            _ := r.small()
+                            rows.push(number(r))
+                        out.rows.push((f, rows))
+                "hd.inlined" =>
+                    out.paths = [for _ in 0..r.small() => text(r)]
+                    for _ in 0..r.small():
+                        f := number(r)
+                        frames := [for _ in 0..r.small() => (
+                            usize(r.small()),
+                            number(r),
+                            number(r),
+                        )]
+                        out.inlined[f] = frames
+                "hd.count.anchors" => out.sites = r.raw(end - r.pos())
+                _ => pass
+        r.seek(end)
+    if !r.ok():
+        panic("the tables of a module do not read")
+    out
+
+fn names(r: &mut Reader) -> List[string]:
+    let mut out: List[string] = []
+    for _ in 0..r.small():
+        f := usize(r.small())
+        while out.len() < f:
+            out.push("")
+        out.push(text(r))
+    out
+
+impl Tables:
+    # The item that function `f` compiles: its name without what follows `#`;
+    # "" for one without a name.
+    fn item(&self, f: u32) -> string:
+        name := self.names.get(usize(f)).unwrap_or("")
+        name.rsplit_once("#").map(fn(parts): parts._0).unwrap_or(name)
+
+# How the frames of one body are named and where they stand.
+@derive(Default)
+struct Body:
+    file: string
+    name: string
+    hidden: bool
+    # Its operations whose `usize` type is a literal's default, by
+    # instruction, each with the name of the local that it reads, or "".
+    fallback: Map[u32, string] = {}
+    # The first instruction of each run on one line, and that line; 0 for
+    # what no source writes.
+    starts: List[u32] = []
+    lines: List[u32] = []
+
+impl Body:
+    fn line(&self, inst: u32) -> u32:
+        k := self.starts.partition_point(fn(start): *start <= inst)
+        if k == 0: 0 else: self.lines[k - 1]
+
+# A module of the build: where the row of each of its bodies is.
+struct Module:
+    printed: string
+    file: string
+    rows: Reader
+    bodies: Map[string, usize]
+    code_lines: List[u32]
+
+struct Places:
+    ask: fn(&List[u8]) -> List[u8]
+    profile: u8
+    cases: Map[string, string] = {}
+    modules: Map[string, (*mut Module)?] = {}
+    bodies: Map[string, *Body] = {}
+
+impl Places:
+    # What is known of the body of `item`; one the build did not check has no
+    # name and no line.
+    fn body(&mut self, item: string) -> *Body:
+        match self.bodies.get(&item):
+            .Some(known) => return *known
+            .None => pass
+        found := box(self.read(item).unwrap_or(Body::default()))
+        self.bodies[item] = found
+        found
+
+    fn read(&mut self, item: string) -> Body?:
+        let mut module = self.module_of(item)?
+        module.rows.seek(*module.bodies.get(&item)?)
+        _ := module.rows.str()
+        name := module.rows.str()
+        hidden := module.rows.u8() & HIDDEN != 0
+        let mut body = Body { file: module.file, name, hidden }
+        for _ in 0..module.rows.count():
+            inst := module.rows.u32()
+            body.fallback[inst] = module.rows.str()
+        let mut runs = reader(module.rows.blob())
+        let from: u32 = 0
+        while !runs.at_end():
+            let (n, code_line, newlines) = (number(&mut runs), runs.small(), number(&mut runs))
+            if !runs.ok():
+                break
+            line := match code_line:
+                0 => 0
+                1 => newlines + 1
+                k =>
+                    module.code_lines.get(usize(k) - 2).map(fn(l): l + newlines + 1).unwrap_or(0)
+            body.starts.push(from)
+            body.lines.push(line)
+            from += n
+        body.starts.push(from)
+        body.lines.push(0)
+        body.name = match self.cases.get(&item):
+            .Some(case) => "test ${quoted(*case)}"
+            .None if module.printed == "" => name
+            .None => "${module.printed}.$name"
+        .Some(body)
+
+    # The module that declares an item: the package, then the module's
+    # segments, then the item. A package's root module has no segment.
+    fn module_of(&mut self, item: string) -> (*mut Module)?:
+        let (package, rest) = item.split_once("/")?
+        match rest.split_once("/"):
+            .Some((inner, _)) =>
+                match self.module("$package.$inner"):
+                    .Some(found) => return .Some(found)
+                    .None => pass
+            .None => pass
+        self.module(package)
+
+    fn module(&mut self, path: string) -> (*mut Module)?:
+        match self.modules.get(&path):
+            .Some(known) => return *known
+            .None => pass
+        ask := self.ask
+        answer := ask(&"module $path".to_utf8())
+        let found: (*mut Module)? = .None
+        if !answer.is_empty():
+            found = .Some(box(module(answer, self.profile)))
+        self.modules[path] = found
+        found
+
+fn module(answer: List[u8], profile: u8) -> Module:
+    let mut r = reader(answer)
+    let (printed, file) = (r.str(), r.str())
+    let mut rows = reader(r.blob())
+    n := r.count()
+    code_lines := r.words(n)
+    let mut bodies: Map[string, usize] = {}
+    for _ in 0..rows.count():
+        at := rows.pos()
+        path := rows.str()
+        rows.skip_blob()
+        of := rows.u8() & PROFILES
+        for _ in 0..rows.count():
+            rows.skip(4)
+            rows.skip_blob()
+        rows.skip_blob()
+        if !rows.ok():
+            break
+        if of == 0 || of == profile:
+            _ := bodies.get_or_insert(path, at)
+    if !r.ok() || !r.at_end():
+        panic("the rows of a module do not read")
+    Module { printed, file, rows, bodies, code_lines }
+
+# A test case's name as an hd string literal writes it.
+fn quoted(name: string) -> string:
+    "\"${name.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+# Rows, how many there are and the bytes of them.
+struct Rows:
+    count: u64 = 0
+    w: Writer = writer()
+
+# The file paths and names of the frames, each once.
+@derive(Default)
+struct Strings:
+    places: Map[string, u64]
+    w: List[u8]
+
+impl Strings:
+    fn at(&mut self, s: string) -> u64:
+        next := u64(self.places.len())
+        at := *self.places.get_or_insert(s, next)
+        if at == next:
+            let mut w = Writer { bytes: take(&mut self.w) }
+            put_text(&mut w, s)
+            self.w = w.bytes
+        at
+
+fn put_text(w: &mut Writer, s: string) -> void:
+    bytes := s.to_utf8()
+    w.small(u64(bytes.len()))
+    w.append(bytes)
+
+# The custom section `name` of `data`.
+fn custom(name: string, data: List[u8]) -> List[u8]:
+    let mut body = writer()
+    put_text(&mut body, name)
+    body.append(data)
+    let mut out = writer()
+    out.u8(0)
+    out.small(u64(body.bytes.len()))
+    out.append(body.bytes)
+    out.bytes
+
+# The section `hd.positions`: the texts that it names, then for each function
+# with a line its file, its name and the line of each of its rows, as zigzag
+# deltas, where 0 is one that nothing resolves. Then for each row that stands
+# for inlined frames those before its own, the innermost first, and last each
+# row of an operation at a literal's default type, with the local's place plus
+# one (`flow.panic.report.fallback`). A list at the end that is empty is left
+# out. A `@track_caller` function's own frames and those with no line are left
+# out as well.
+fn positions(module: &Tables, places: &mut Places) -> List[u8]:
+    let mut strings = Strings::default()
+    let (mut functions, mut inlined, mut fallback) = (Rows {}, Rows {}, Rows {})
+    callees := [for path in &module.paths => places.body(*path)]
+    for (f, anchors) in &module.rows:
+        item := module.item(f)
+        if item == "":
+            continue
+        own := places.body(item)
+        frames := module.inlined.get(&f)
+        let mut lines = writer()
+        let last: i64 = 0
+        let any = false
+        for (k, anchor) in anchors.iter().copied().enumerate():
+            let at = anchor
+            let mut before: List[(u64, u64, u32)] = []
+            let local: string? = if own.hidden: .None else: own.fallback.get(&anchor).copied()
+            while at & INLINED != 0:
+                let .Some((path, inst, call)) = frames.and_then(
+                    fn(all): all.get(usize(at & ~INLINED))
+                ) else:
+                    break
+                callee := callees[path]
+                # What panics is the innermost frame.
+                if at == anchor:
+                    local = callee.fallback.get(&inst).copied()
+                line := callee.line(inst)
+                if !callee.hidden && line != 0:
+                    before.push((strings.at(callee.file), strings.at(callee.name), line))
+                at = call
+            match local:
+                .Some(name) =>
+                    fallback.count += 1
+                    fallback.w.small(u64(f))
+                    fallback.w.small(u64(k))
+                    fallback.w.small(if name == "": 0 else: strings.at(name) + 1)
+                .None => pass
+            if !before.is_empty():
+                inlined.count += 1
+                inlined.w.small(u64(f))
+                inlined.w.small(u64(k))
+                inlined.w.small(u64(before.len()))
+                for (file, name, line) in before:
+                    inlined.w.small(file)
+                    inlined.w.small(name)
+                    inlined.w.small(u64(line))
+            line := i64(own.line(at))
+            any = any || line != 0
+            delta := line - last
+            lines.small(u64(if delta >= 0: 2 * delta else: -2 * delta - 1))
+            last = line
+        if any && !own.hidden:
+            functions.count += 1
+            functions.w.small(u64(f))
+            functions.w.small(strings.at(own.file))
+            functions.w.small(strings.at(own.name))
+            functions.w.small(u64(anchors.len()))
+            functions.w.append(lines.bytes)
+    let mut out = writer()
+    out.small(u64(strings.places.len()))
+    out.append(strings.w)
+    out.small(functions.count)
+    out.append(functions.w.bytes)
+    if inlined.count + fallback.count > 0:
+        out.small(inlined.count)
+        out.append(inlined.w.bytes)
+    if fallback.count > 0:
+        out.small(fallback.count)
+        out.append(fallback.w.bytes)
+    custom("hd.positions", out.bytes)
+
+# By function: `h` for one whose frames a report leaves out, which has no rows,
+# as a runtime helper, or a hidden body; `p` for std's body of a property case;
+# `s` for any other of std's, and `u` for any other.
+fn classes(module: &Tables, places: &mut Places) -> List[u8]:
+    let mut out: List[u8] = List::filled(module.names.len(), 0x68)
+    for (f, _) in &module.rows:
+        item := module.item(f)
+        if item != "" && !places.body(item).hidden:
+            out[usize(f)] = match item:
+                "std/testing/prop_case" => 0x70
+                "std/testing/prop_with_case" => 0x70
+                _ if item.starts_with("std/") => 0x73
+                _ => 0x75
+    out
+
+# The section `hd.count.sites` of `anchors`, which `pkg.link.audit` writes. A
+# count that a function's entry makes has no expression: it stands at the first
+# line of the body, as a prologue does.
+fn sites(anchors: List[u8], label: string, places: &mut Places) -> List[u8]:
+    if anchors.is_empty():
+        return []
+    let mut r = reader(anchors)
+    let mut w = writer()
+    w.u8(r.u8())
+    while !r.at_end():
+        w.u32(r.u32())
+        w.str(r.str())
+        body := places.body(r.str())
+        let line = body.line(r.u32())
+        if line == 0:
+            line = body.lines.iter().copied().filter(fn(l): *l != 0).min().unwrap_or(0)
+        named := line != 0 && (label == "" || body.file != "main.hd")
+        w.str(if named: body.file else if label == "": "<generated>" else: label)
+        w.u32(line)
+        w.str(r.str())
+    if !r.ok():
+        panic("the count sites of a module do not read")
+    custom("hd.count.sites", w.bytes)
+
+tests:
+    use std.testing.assert_equal
+
+    # A row of a module's bodies: a path, a flag, and the runs.
+    type Row = (string, u8, List[u8])
+
+    # What a build answers of the module `shop`, whose file is `lib.hd` and
+    # whose code lines are the fifth and the tenth.
+    fn shop(rows: &List[Row]) -> List[u8]:
+        let mut frames = writer()
+        frames.len(rows.len())
+        for (name, flags, runs) in rows:
+            frames.str("pkg/$name")
+            frames.str(name)
+            frames.u8(flags)
+            frames.len(2)
+            frames.u32(1)
+            frames.str("")
+            frames.u32(2)
+            frames.str("n")
+            frames.blob(runs)
+        let mut w = writer()
+        w.str("shop")
+        w.str("lib.hd")
+        w.take_blob(frames.bytes)
+        w.len(2)
+        w.words(&[4, 9])
+        w.bytes
+
+    # A linked module whose function `k + 1` is `names[k]`, with a row for each
+    # of `anchors`. `inlined` is of the first function.
+    fn linked(
+        names: &List[string],
+        anchors: &List[u32],
+        inlined: &List[(string, u32, u32)],
+    ) -> List[u8]:
+        let mut all = writer()
+        all.small(u64(names.len()))
+        let mut lines = writer()
+        lines.small(u64(names.len()))
+        for (k, name) in names.iter().enumerate():
+            all.small(u64(k + 1))
+            put_text(&mut all, *name)
+            lines.small(u64(k + 1))
+            lines.small(u64(anchors.len()))
+            for anchor in anchors:
+                lines.small(7)
+                lines.small(u64(*anchor))
+        let mut calls = writer()
+        calls.small(u64(inlined.len()))
+        for (path, _, _) in inlined:
+            put_text(&mut calls, path)
+        calls.small(1)
+        calls.small(1)
+        calls.small(u64(inlined.len()))
+        for (k, (_, inst, call)) in inlined.iter().enumerate():
+            calls.small(u64(k))
+            calls.small(u64(inst))
+            calls.small(u64(call))
+        let mut out = writer()
+        out.raw(&[0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+        out.append(custom("hd.names", all.bytes))
+        out.append(custom("hd.lines", lines.bytes))
+        out.append(custom("hd.inlined", calls.bytes))
+        out.bytes
+
+    # What `placed` gives for `what` of `module` in a build of `rows`, and how
+    # often it asked.
+    fn of(what: u8, profile: u8, rows: &List[Row], module: &List[u8]) -> (List[u8], usize):
+        let mut w = writer()
+        w.u8(what)
+        w.u8(profile)
+        w.str("")
+        w.len(1)
+        w.str("pkg/case")
+        w.str("adds \"b\" \\")
+        w.raw(module)
+        known := shop(rows)
+        let asked: *mut usize = box(0)
+        ask := fn(request: &List[u8]) -> List[u8]:
+            *asked += 1
+            if *request == "module pkg".to_utf8(): known.clone() else: []
+        found := placed(w.bytes, ask)
+        (found, *asked)
+
+    # The section `hd.positions` in words: a line for each function, each row
+    # with inlined frames and each row at a literal's default type.
+    fn told(section: &List[u8]) -> List[string]:
+        let mut r = reader(section.clone())
+        assert_equal(r.u8(), 0)
+        assert_equal(usize(r.small()), r.left())
+        assert_equal(text(&mut r), "hd.positions")
+        texts := [for _ in 0..r.small() => text(&mut r)]
+        let mut out: List[string] = []
+        for _ in 0..r.small():
+            let (f, file, name) = (r.small(), usize(r.small()), usize(r.small()))
+            let line: i64 = 0
+            let mut lines: List[i64] = []
+            for _ in 0..r.small():
+                delta := i64(r.small())
+                line += if delta % 2 == 0: delta / 2 else: -(delta + 1) / 2
+                lines.push(line)
+            out.push("$f ${texts[file]} ${texts[name]} ${debug(lines)}")
+        if !r.at_end():
+            for _ in 0..r.small():
+                let (f, row) = (r.small(), r.small())
+                frames := [for _ in 0..r.small(
+                ) => "${texts[usize(r.small())]} ${texts[usize(r.small())]} ${r.small()}"]
+                out.push("inlined $f $row ${frames.join(", ")}")
+        if !r.at_end():
+            for _ in 0..r.small():
+                let (f, row, local) = (r.small(), r.small(), usize(r.small()))
+                out.push("default $f $row ${(if local == 0: "" else: texts[local - 1])}")
+        assert(r.ok() && r.at_end())
+        out
+
+    it("puts a run on the line of its code line and the newlines after it"):
+        # Two instructions on the second code line, one that no source writes,
+        # one two lines below the first code line, and one before it.
+        runs := [2, 3, 0, 1, 0, 0, 1, 2, 2, 1, 1, 3]
+        module := linked(&["pkg/f#0", "pkg/case#1", "pkg/missing", "glue"], &[0, 3, 4, 5, 9], &[])
+        let (found, asked) = of(POSITIONS, 2, &[("f", 0, runs), ("case", 0, [1, 2, 0])], &module)
+        assert_equal(
+            told(&found),
+            [
+                "1 lib.hd shop.f [10, 7, 4, 0, 0]",
+                "2 lib.hd test \"adds \\\"b\\\" \\\\\" [5, 0, 0, 0, 0]",
+            ],
+        )
+        assert_equal(asked, 1)
+
+    it("finds a module in one request, however many items name it"):
+        for n in [8, 32]:
+            let rows: List[Row] = [for k in 0..n => ("f$k", 0, [1, 2, 0])]
+            module := linked(&[for k in 0..4 * n => "pkg/f${k % n}#$k"], &[0], &[])
+            let (found, asked) = of(POSITIONS, 2, &rows, &module)
+            assert_equal((told(&found).len(), asked), (4 * n, 1))
+            # The texts of the section: the file, and each name once.
+            let mut r = reader(found)
+            r.skip(1)
+            _ := r.small()
+            _ := text(&mut r)
+            assert_equal(usize(r.small()), n + 1)
+
+    it("passes a bad or a second row of a path by"):
+        at := [1, 2, 2]
+        # No such code line, and a number that never ends.
+        let rows: List[Row] = [
+            ("first", 0, at.clone()),
+            ("first", 0, [1, 2, 5]),
+            ("empty", 0, []),
+            ("bad", 0, [1, 9, 0, 0xFF]),
+            ("last", HIDDEN, at),
+        ]
+        module := linked(&["pkg/first", "pkg/empty", "pkg/bad", "pkg/last"], &[0], &[])
+        assert_equal(told(&of(POSITIONS, 2, &rows, &module)._0), ["1 lib.hd shop.first [7]"])
+        classes := string::from_utf8_lossy(of(CLASSES, 2, &rows, &module)._0)
+        assert_equal(classes, "huuuh")
+
+    it("takes the body of a configured pair that the profile has"):
+        let rows: List[Row] = [("f", 2, [1, 2, 0]), ("f", 4, [1, 3, 0])]
+        for (profile, line) in [(2, 5), (4, 10)]:
+            found := of(POSITIONS, profile, &rows, &linked(&["pkg/f"], &[0], &[]))._0
+            assert_equal(told(&found), ["1 lib.hd shop.f [$line]"])
+
+    it("gives an inlined call's frames before those of its caller"):
+        let rows: List[Row] = [
+            ("main", 0, [9, 2, 0]),
+            ("twice", 0, [9, 2, 1]),
+            ("hidden", HIDDEN, [9, 2, 1]),
+            ("add", 0, [9, 3, 1]),
+        ]
+        inlined := [("pkg/twice", 3, 4), ("pkg/hidden", 0, INLINED), ("pkg/add", 2, INLINED | 1)]
+        module := linked(&["pkg/main"], &[1, INLINED | 2], &inlined)
+        assert_equal(
+            told(&of(POSITIONS, 2, &rows, &module)._0),
+            [
+                "1 lib.hd shop.main [5, 5]",
+                "inlined 1 1 lib.hd shop.add 11, lib.hd shop.twice 6",
+                "default 1 0 ",
+                "default 1 1 n",
+            ],
+        )
+
+    it("gives std's functions and its property cases classes of their own"):
+        names := ["std/testing/prop_case#0", "std/testing/assert", "", "stdish/f"]
+        found := of(CLASSES, 2, &[], &linked(&names, &[0], &[]))._0
+        assert_equal(string::from_utf8_lossy(found), "hpshu")
+
+    it("puts a count of a function's entry at the first line of its body"):
+        let mut w = writer()
+        w.u8(1)
+        for (item, inst) in [("pkg/f", 1), ("pkg/f", 0), ("glue", 0)]:
+            w.u32(7)
+            w.str("name")
+            w.str(item)
+            w.u32(inst)
+            w.str("why")
+        let mut module = linked(&[], &[], &[])
+        module.extend(custom("hd.count.anchors", w.bytes))
+        found := of(SITES, 2, &[("f", 0, [1, 0, 0, 1, 3, 0, 1, 2, 0])], &module)._0
+        let mut r = reader(found)
+        r.skip(2)
+        assert_equal(text(&mut r), "hd.count.sites")
+        assert_equal(r.u8(), 1)
+        let mut lines: List[string] = []
+        while !r.at_end():
+            assert_equal((r.u32(), r.str()), (7, "name"))
+            lines.push("${r.str()} ${r.u32()} ${r.str()}")
+        assert_equal(lines, ["lib.hd 10 why", "lib.hd 5 why", "<generated> 0 why"])

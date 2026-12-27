@@ -124,7 +124,7 @@ Library" states the tier test and where each kind of rule goes.
 - Keep examples short: the smallest code that shows the point.
 - Write hd examples in `text` fences and check each one with the compiler's
   parser: `scripts/hd-conformance.sh parse FILE` from the repo root (it
-  builds the parser when missing). A line that uses syntax no chapter specifies ends in
+  builds hd when missing). A line that uses syntax no chapter specifies ends in
   `# hypothetical syntax`. Record every result in a Parse Log.
 - The compiler lags the spec in places. When it rejects syntax that a
   chapter specifies, cite the chapter and say so in the Parse Log.

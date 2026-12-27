@@ -52,7 +52,7 @@ pub const VALUE_SIZE: u32 = 0x7fff_ffff;
 /// few rows per arm; the largest of std's 560 matches costs 239.
 pub const MATCH_WORK: u32 = 1 << 22;
 
-/// Bytes in one source file (`lex.limit.file-size`). `hd_syntax::lex`
+/// Bytes in one source file (`lex.limit.file-size`). The lexer
 /// reports a larger file as `file-too-large` and lexes none of it, so
 /// every offset, span and token index a stage keeps fits its `u32`, with
 /// room to spare for the browser build's memory. The largest file in std

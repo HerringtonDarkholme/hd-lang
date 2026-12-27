@@ -1,6 +1,5 @@
-## One parsed module as name resolution reads it, as
-## `crates/hd_iface/src/view.rs`'s `Src`: its tokens, text and spans
-## over the green tree, and the tree walks `hd_syntax::NodeRef` gives.
+## One parsed module as name resolution reads it: its tokens, text and
+## spans over the green tree, and the walks of the tree.
 ## A node is its preorder index; its descendants are the run of indices
 ## after it, so every walk here is a loop, never a recursion.
 use pkg.syntax.green.Direct
@@ -174,7 +173,7 @@ impl Src:
             if self.parse.tokens.kind[usize(t)] == kind:
                 return .Some(t)
 
-    ## The first direct identifier token (`NodeRef::name`).
+    ## The first direct identifier token.
     pub fn name(&self, node: usize) -> u32?:
         tree := &self.parse.tree
         let mut walk = tree.direct(node)

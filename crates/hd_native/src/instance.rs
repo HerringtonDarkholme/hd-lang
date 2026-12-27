@@ -14,7 +14,7 @@ use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 #[cfg(unix)]
 use super::fault::bounds;
 use super::fault::{Watched, watch};
-use super::{Column, Host, Made};
+use super::{Host, Made};
 
 /// What a resumed instance is told: to go on, or to end now.
 enum Turn {
@@ -102,12 +102,7 @@ impl rt::Host for Calls {
         self.host.answer(into)
     }
 
-    fn give(&mut self, tag: u32, column: rt::Column<'_>) -> Result<(), String> {
-        let column = match column {
-            rt::Column::Bytes(list) => Column::Bytes(list),
-            rt::Column::Halves(list) => Column::Halves(list),
-            rt::Column::Words(list) => Column::Words(list),
-        };
+    fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String> {
         self.host.give(tag, column)
     }
 

@@ -17,7 +17,7 @@ in each crate's `Cargo.toml`.
 | `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
-| `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
+| `hd_syntax` | A parsed file's columns, diagnostics and skim; the design of the lexer, layout, parser and green tree | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, and the modules, units and package graph as data | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, rows, impl tables | [Types](../docs/compiler/data-structures.md#34-types), [type checking](../docs/compiler/type-checking.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
@@ -188,8 +188,8 @@ cargo run -p hd_driver --example tir -- examples/package/src main app/main/main
 
 # Parse a file or directory; add --tree to print the green tree. It prints
 # each diagnostic as hd check does and exits 101 when any file has one.
-cargo run -p hd_syntax --example parse_check -- examples/package/src
-cargo run -p hd_syntax --example parse_check -- --tree examples/contracts.hd
+scripts/hd-conformance.sh parse examples/package/src
+scripts/hd-conformance.sh parse --tree examples/contracts.hd
 ```
 
 ## Tests And Stage Cases
@@ -223,8 +223,8 @@ check keys, so it cannot reuse an unchecked result.
   [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
   case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
-- Parser corpus, fuzz, and tree snapshots are under
-  `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
+- The parser's corpus and cases are under `crates/hd_syntax/tests/`; the
+  tests that run over them are `selfhost/tests/{lexer,parser,syntax,skim}.hd`.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
 - The self-hosted compiler's stages are the `selfhost/` hd package
@@ -369,12 +369,9 @@ the optimizer stage and the code stage. To try an edit of one, run
   its verifier and the SIMD legalization run in the optimizer stage
   (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
   they replaced is gone, so they have no feature.
-- **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests) call
-  `hd_syntax::parse`, which runs the installed stage.
-- **Tests** parse with the embedded syntax stage, in one Node process per
-  test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
-  a test that parses without the driver calls `hd_testkit::parse`, or
-  `install_parser` before what it tests.
+- **Tests** that parse without a run call `hd_testkit::file`, which asks the
+  front stage; one that only reads names calls `install_lexer` before what it
+  tests (`hd_stages/src/testing.rs`).
 - **The driver's tests with `--features wasmtime`**, as CI runs them, have the
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they

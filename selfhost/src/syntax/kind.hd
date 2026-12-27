@@ -1,6 +1,4 @@
-## The syntax node kinds, numbered as `hd_syntax::SyntaxKind`
-## (`crates/hd_syntax/src/green.rs`, `#[repr(u16)]`, in declaration order).
-## Generated from that enum; [`KIND_NAMES`] holds each one's `Debug` name.
+## The syntax node kinds, by number. [`KIND_NAMES`] holds each one's name.
 
 pub let ROOT: u16 = 0
 pub let USE_DECL: u16 = 1
@@ -126,7 +124,7 @@ pub let REQUIREMENT_ROW: u16 = 120
 pub let MARKER_BOUND: u16 = 121
 pub let ERROR_NODE: u16 = 122
 
-## Each kind's `Debug` name, by number.
+## Each kind's name, by number.
 pub let KIND_NAMES: List[string] = [
     "Root",
     "UseDecl",

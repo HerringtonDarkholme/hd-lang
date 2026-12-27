@@ -225,9 +225,7 @@ fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<
     type Fix = (String, FixSafety, Vec<(Span, String)>);
     fn snapshot(out: &Output) -> (String, Vec<Fix>) {
         let d = &out.diags;
-        let fixes = d
-            .content_order()
-            .into_iter()
+        let fixes = (0..d.len())
             .flat_map(|row| {
                 let range = d.fixes[row];
                 (range.start..range.start + range.len).map(|fix| {

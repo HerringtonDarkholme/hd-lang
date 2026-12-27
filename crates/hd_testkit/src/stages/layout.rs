@@ -11,14 +11,38 @@ fn niche(n: Option<hd_driver::Niche>) -> String {
     })
 }
 
+/// Where the subject declares the struct `name`, from its first decorator.
+/// An interface has no place for a private one.
+// cost: one pass over the case's text per struct of the case.
+fn declared(p: &super::Program, name: &str) -> Option<usize> {
+    let mut at = 0;
+    let mut decorated = None;
+    for line in p.text.split_inclusive('\n') {
+        let head = line.strip_prefix("pub ").unwrap_or(line);
+        if let Some(rest) = head
+            .strip_prefix("struct ")
+            .and_then(|r| r.strip_prefix(name))
+            && !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        {
+            let lo = decorated.unwrap_or(at);
+            return p.inside(lo, at + line.trim_end().len()).then_some(lo);
+        }
+        decorated = line.starts_with('@').then(|| decorated.unwrap_or(at));
+        at += line.len();
+    }
+    None
+}
+
 /// Exact memory layouts of the concrete declarations inside the subject.
 pub(super) fn view(p: &super::Program, at: super::Build) -> String {
     let built = super::inspection::build(p, at);
-    let spans = super::spans::Spans::of(&built, "main.hd");
     let mut out = super::Dump::new(p);
     for ty in &built.fixture_layouts {
-        let at = spans.structure(&ty.item);
-        let Some((lo, _)) = at.filter(|(lo, hi)| p.inside(*lo, *hi)) else {
+        let Some(lo) = ty
+            .item
+            .strip_prefix("app/main/")
+            .and_then(|n| declared(p, n))
+        else {
             continue;
         };
         out.at(lo);

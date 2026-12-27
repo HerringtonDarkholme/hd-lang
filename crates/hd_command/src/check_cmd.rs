@@ -206,11 +206,9 @@ fn found(
         }
     }
     // The findings, in the order of their reports.
-    std::mem::swap(&mut out.diags, &mut out.analysis_diags);
-    let order = out.diags.content_order();
-    w.len_of(&order);
-    for row in order {
-        let span = out.diags.primary[row];
+    out.show_findings();
+    w.len_of(&out.diags.primary);
+    for span in &out.diags.primary {
         w.u32(span.file.raw());
         w.u32(span.lo);
         w.u32(span.hi);

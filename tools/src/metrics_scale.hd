@@ -11,9 +11,11 @@ use pkg.metrics_template.Engine
 use pkg.spec_rules.{pattern, group}
 use pkg.json_decode.fixed_two
 use pkg.metrics_json.number_text
+use dep.selfhost.parse_check.{KIND_NAMES, node_kinds}
+use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{decode, from_json, parse}
-use std.fs.{FsRead, FsWrite, read_text, stat, symlink}
+use std.fs.{FsRead, FsWrite, read_text, symlink}
 use std.host.{Sys, Env, env}
 use std.path.Path
 use std.process.Process
@@ -153,19 +155,6 @@ pub fn judge_shape(
         status,
         note: .Some(detail),
     }
-
-pub fn syntax_kinds(green: string) -> Result[List[string], ToolError]:
-    start := green.find("pub enum SyntaxKind {").unwrap_or(0)
-    tail := green.slice(start, green.len())
-    end := tail.find("\n}").unwrap_or(tail.len())
-    parser := pattern(r"(?m)^\s+([A-Z]\w*),")?
-    .Ok([for found in parser.captures_all(tail.slice(0, end)) => group(&found, 1)])
-
-pub fn tree_kinds(dump: string) -> Result[List[string], ToolError]:
-    let mut seen: Map[string, bool] = {}
-    for found in pattern(r"(?m)^\s*([A-Z]\w*) ")?.captures_all(dump):
-        seen[group(&found, 1)] = true
-    .Ok([for key in seen.keys() => *key])
 
 fn first_lines(out: string, err: string) -> string:
     text := Engine::new().expect("engine").trim(out + err)
@@ -354,52 +343,25 @@ fn verdicts!(
                     rows[row] = next
     rows
 
-fn coverage!(
-    root: Path,
-    hd: &HdCommand,
-    shapes: List[Shape],
-    keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Env:
-    all := syntax_kinds(
-        read_text!(root.join("crates/hd_syntax/src/green.rs"))
-            .map_err(fn(error): ToolError.Host("$error"))?
-    )?
-        .filter(fn(kind): *kind != "Error")
-    target := "${all.len()}/${all.len()}"
-    parser := env("HD_SCALE_PARSER")
-        .unwrap_or(string(root.join("target/release/examples/parse_check")))
-    if stat!(Path(parser)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
-        return .Ok(
-            [
-                failed(
-                    "scale",
-                    "coverage: node kinds",
-                    target,
-                    "no $parser: cargo build --release -p hd_syntax --example parse_check",
-                ),
-            ],
-        )
-    let mut kinds: List[List[string]] = []
+# How many of the syntax tree's kinds the shapes hold, each at k = 1.
+# cost: one parse of each shape's files.
+fn coverage!(root: Path, shapes: List[Shape]) -> Result[List[Target], ToolError] $ FsRead:
+    all := [for kind in &KIND_NAMES if *kind != "Error" => *kind]
     let mut catalog = Catalog::new(root)?
+    let mut kinds: List[Set[string]] = []
     for item in &shapes:
-        using! dirs = Directories::new(keep)
-        dir := dirs.create!("scale-kinds")?
-        write_tree!(dir, &scale_package!(&mut catalog, item.name, 1)?)?
-        dump := capture!(
-            &HdCommand { argv: [parser], display: parser },
-            &["--tree", string(dir)],
-            dir,
-            seconds=120,
-        )?
-        kinds.push(tree_kinds(dump.stdout)?)
+        let mut held: Set[string] = Set::new()
+        for (path, text) in scale_package!(&mut catalog, item.name, 1)?:
+            if path.ends_with(".hd"):
+                held.extend(node_kinds(text))
+        kinds.push(held)
     let mut rows: List[Target] = []
     for form in ["any", "repeat", "nest"]:
-        let mut seen: Map[string, bool] = {}
+        let mut seen: Set[string] = Set::new()
         for i in 0..shapes.len():
             if form == "any" || shapes[i].form == form:
-                for kind in &kinds[i]:
-                    seen[*kind] = true
-        missing := all.filter(fn(kind): !seen.contains_key(&*kind))
+                seen.extend(kinds[i].clone())
+        missing := all.filter(fn(kind): !seen.contains(&*kind))
         location := if form == "any": "shape" else: "$form shape"
         suffix := if form == "any": "" else if form == "repeat": " repeated" else: " nested"
         note := (
@@ -411,7 +373,7 @@ fn coverage!(
                 metric: "scale",
                 name: "coverage: node kinds$suffix",
                 value: "${all.len() - missing.len()}/${all.len()}",
-                target: if form == "any": target else: "reported",
+                target: if form == "any": "${all.len()}/${all.len()}" else: "reported",
                 status: if form == "any" && !missing.is_empty(): "fail" else: "pass",
                 note: .Some(note),
             }
@@ -482,7 +444,7 @@ pub fn run!(
             )
     found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep)
     let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep)
-    rows.extend(coverage!(root, hd, shapes, keep)?)
+    rows.extend(coverage!(root, shapes)?)
     .Ok(rows)
 
 tests:
@@ -502,14 +464,6 @@ tests:
             judge_shape("fixed", &zero, &{ "work": 200.0 }, &{ "work": 500.0 }, known=.Some("#1"))
                 .status,
             "fail",
-        )
-        assert_equal(
-            syntax_kinds("pub enum SyntaxKind {\n    Name,\n    Error,\n}\n").expect("kinds"),
-            ["Name", "Error"],
-        )
-        assert_equal(
-            tree_kinds(" Root 0..1\n  Name 0..1\n").expect("tree").sorted(),
-            ["Name", "Root"],
         )
 
     it("a formatter's copies are judged against its source and its text"):

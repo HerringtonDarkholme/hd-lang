@@ -41,12 +41,6 @@ tests:
         sent: *mut List[u8]
 
     impl Compiler for Echo:
-        fn source_len(&mut self) -> usize:
-            0
-
-        fn source(&mut self, _into: &mut List[u8]) -> void:
-            pass
-
         fn ask(&mut self, request: &List[u8]) -> usize:
             let mut sent = self.sent
             *sent = request.clone()
@@ -56,12 +50,6 @@ tests:
             pass
 
         fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
-            pass
-
-        fn halves(&mut self, _tag: u32, _column: &List[u16]) -> void:
-            pass
-
-        fn words(&mut self, _tag: u32, _column: &List[u32]) -> void:
             pass
 
     it("sends each byte of a question once, whatever it is"):

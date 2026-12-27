@@ -16,10 +16,10 @@ contract. §3.11 to §3.23 describe each structure.
 | strings and symbols | §3.3 | `hd_intern::ShardedInterner` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `hd_types::pool` |
 | diagnostics and fix-its | §3.8 | `hd_diag::buf::DiagBuf` |
-| tokens and line tables | §3.11 | `hd_syntax::TokenBuf` |
+| tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
-| green tree and its wire form | §3.13 | `hd_syntax::GreenTree` |
-| file skim, item index | §3.14 | `hd_syntax::FileSkim`, `Parse::items` |
+| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_syntax::columns::File` |
+| file skim, item index | §3.14 | `hd_syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::impls::ImplTable` |
@@ -246,8 +246,10 @@ their positions as anchors and code lines (§3.7). At the end of a run one
 job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
 unit and module, built and stored alike, and places all of them in the
 files. The Rust passes report through a `DiagBuf`, which also holds the
-placed rows. `selfhost/src/diag/buf.hd` orders them all, keeps one of each,
-and gives each its file, line and column. The renderer reads them at output;
+placed rows. One more job of the run (`selfhost/src/diag/settled.hd`) orders
+them all, keeps one of each, gives each its file, line and column, and words
+its texts for the user: a package by its name, test code by its file. The
+renderer reads its reports at output;
 `hd check --fix` and `hd lint --fix` read fix-its.
 
 **Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,
@@ -479,7 +481,7 @@ diagnostic.
 
 | IR | Verifier checks | Where |
 | --- | --- | --- |
-| tokens and tree | text round-trips byte for byte | `GreenTree::reconstruct`, `hd_syntax` tests |
+| tokens and tree | tokens and comments in order inside the text; every subtree inside its parent's | `selfhost/tests/syntax.hd` |
 | TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
 | cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
@@ -536,7 +538,6 @@ token columns, and parse errors go to the diagnostics.
 - **Preorder with subtree sizes.** The first child is `i + 1`, the next
   sibling `j + subtree_len[j]`. Skipping a subtree is one addition. A
   node's tokens not covered by its children are its own tokens.
-- **Parent links** are built on demand (`parent_links`) in one pass.
 - **Recovery by truncation.** The parser's event vector is append-only
   and truncated to a checkpoint after a failed attempt. The tree is built
   from the events in one pass after parsing.
@@ -551,13 +552,13 @@ keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
 shapes, the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
-**The item index** comes from the full parse (`Parse::items`): the
+**The item index** comes from the full parse (`Parse.items`): the
 header node of each top-level item except `use` and error nodes, in
 source order. It is sorted by node index, so a binary search finds the
 item that holds a node.
 
 An interface cache miss fully parses every file of the unit
-(`hd_driver::Run::unit_iface`). The syntax stage gives a file's tokens, its
+(`hd_driver::Run::unit_iface`). The parse gives a file's tokens, its
 skim and its tree from one lexing.
 
 That full parse is rarely wasted. The interface key holds

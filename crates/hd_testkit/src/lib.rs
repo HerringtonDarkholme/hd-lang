@@ -28,12 +28,21 @@ pub mod programs;
 pub use hd_node as node;
 pub mod runner;
 pub mod stages;
-pub use hd_stages::testing::{install_parser, lex, parse, syntax};
+pub use hd_stages::testing::install_lexer;
+
+/// What the driver keeps of the file `text`.
+///
+/// # Panics
+/// The front stage fails.
+#[must_use]
+pub fn file(text: &str) -> hd_syntax::columns::File {
+    hd_driver::selfhost::file(text).unwrap_or_else(|why| panic!("{why}"))
+}
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
 pub fn file_skim(text: &str) -> hd_syntax::FileSkim {
-    Arc::unwrap_or_clone(syntax(text).skim)
+    Arc::unwrap_or_clone(file(text).skim)
 }
 
 /// Gives `hd_deps` the embedded packages stage, on Node, in a test that calls

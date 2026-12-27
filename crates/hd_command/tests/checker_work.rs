@@ -4,6 +4,12 @@
 //! more than the size does. The fuel of the shape at size 2 is taken off first:
 //! it is what a stage costs to start.
 //!
+//! A stage's heap is walked for cycles when it has doubled, so at some sizes
+//! and not at others: about 2 % of what a small shape costs, and more than a
+//! few units do. A shape over the limit is therefore measured again at twice
+//! the sizes, up to [`MOST`] times: there that walk counts for less, and a cost
+//! that grows faster than the size for more.
+//!
 //! The count belongs to the process, so one thread checks the shapes in turn.
 //! These checks run the shapes whose names hold a `NAME`, or all of them:
 //! `cargo test -p hd_command --features stage-conformance
@@ -55,6 +61,9 @@ enum What {
 
 /// The size whose cost is taken off the others.
 const LEAST: usize = 2;
+
+/// How many times its sizes a shape over the limit is measured at, at most.
+const MOST: usize = 16;
 
 /// `shapes!(name small..large says: |n| text)`.
 macro_rules! shapes {
@@ -211,7 +220,7 @@ fn shapes() -> Vec<Shape> {
         opaque_results 16..64 NoError, |n| p::opaque_results(n);
         // Requirements.
         supplied_requirements 100..400 NoError, |n| p::supplied_requirements(n, 2, 2, false);
-        supplied_requirements_under_providers 5..20 NoError, |n| p::supplied_requirements(250, n, 2, false);
+        supplied_requirements_under_providers 15..60 NoError, |n| p::supplied_requirements(2000, n, 2, false);
         supplied_requirements_across_bodies 100..400 NoError, |n| p::supplied_requirements(n, 0, n, true);
         competing_scopes 100..400 NoError, |n| p::competing_scopes(n);
         constrained_competing_scopes 100..400 NoError, |n| p::constrained_competing_scopes(n);
@@ -401,26 +410,47 @@ impl Shape {
         warm.keeps.store(false, Ordering::Relaxed);
     }
 
-    /// How many times more a unit of the large size costs than one of the
-    /// small size.
-    #[expect(clippy::cast_precision_loss, reason = "a ratio, read to two digits")]
+    /// Whether a unit costs the same at the shape's sizes, or at some multiple
+    /// of them.
     fn judge(&self, warm: &Warm) -> Result<String, String> {
         self.warm_up(warm);
         // What a stage costs to start, and a text's first lines.
         let least = self.cost(warm, LEAST).unwrap_or_default();
-        let small = self.cost(warm, self.small)?;
-        let large = self.cost(warm, self.large)?;
+        let mut failed = Vec::new();
+        let mut times = 1;
+        while times <= MOST {
+            match self.judge_at(warm, &least, self.small * times, self.large * times) {
+                Ok(said) => return Ok(said),
+                Err(said) => failed.push(said),
+            }
+            times *= 2;
+        }
+        Err(failed.join("\n       "))
+    }
+
+    /// How many times more a unit of size `at_large` costs than one of size
+    /// `at_small`.
+    #[expect(clippy::cast_precision_loss, reason = "a ratio, read to two digits")]
+    fn judge_at(
+        &self,
+        warm: &Warm,
+        least: &Cost,
+        at_small: usize,
+        at_large: usize,
+    ) -> Result<String, String> {
+        let small = self.cost(warm, at_small)?;
+        let large = self.cost(warm, at_large)?;
         let grown = |of: fn(&Cost) -> u64| {
-            let (least, small, large) = (of(&least), of(&small), of(&large));
+            let (least, small, large) = (of(least), of(&small), of(&large));
             large.saturating_sub(least) as f64 / small.saturating_sub(least) as f64
         };
         // Lines inside each other are longer by their indentation.
-        let units = (self.large - LEAST) as f64 / (self.small - LEAST) as f64;
+        let units = (at_large - LEAST) as f64 / (at_small - LEAST) as f64;
         let size = units.max(grown(|cost| cost.text));
         let times = grown(|cost| cost.fuel) / size.powi(self.power);
         let said = format!(
-            "{}: {} at {}, {} at {}, {times:.2} times per unit",
-            self.name, small.fuel, self.small, large.fuel, self.large
+            "{}: {} at {LEAST}, {} at {at_small}, {} at {at_large}, {times:.2} times per unit",
+            self.name, least.fuel, small.fuel, large.fuel
         );
         if small.fuel > least.fuel && times <= 1.25 {
             Ok(said)

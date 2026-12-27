@@ -476,18 +476,19 @@ struct Built {
     file: String,
     /// What names its panics' frames, when it was built.
     frames: Option<Frames>,
-    /// Its frame classes (`LineTable::classes`), which a property
+    /// Its frame classes (`Positions::classes`), which a property
     /// failure's origin reads (`std-testing.prop.origin`): computed when a
     /// property case is built, and stored with the build.
     classes: Arc<str>,
 }
 
-/// What names one program's panic frames (`cli.test.report.frame`): its
-/// sources' positions, and its line table, read on the program's first
-/// trap and shared by every case after it (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
+/// What names one program's panic frames (`cli.test.report.frame`): what its
+/// build knows of its bodies, and its line table, which is placed in the
+/// sources at the program's first trap and shared by every case after it
+/// (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
 pub(crate) struct Frames {
     positions: std::sync::Arc<hd_driver::Positions>,
-    table: std::sync::OnceLock<Option<hd_run::frames::LineTable>>,
+    table: std::sync::OnceLock<Result<hd_run::frames::LineTable, String>>,
     /// Where the lines of a doc test come from.
     doc: Option<Arc<DocSource>>,
     /// A workspace member's directory, which its files start with.
@@ -510,55 +511,36 @@ impl Frames {
         if raw.is_empty() {
             return Vec::new();
         }
-        let Some(table) = self
-            .table
-            .get_or_init(|| hd_run::frames::LineTable::parse(wasm).ok())
-        else {
-            return Vec::new();
+        let table = self.table.get_or_init(|| {
+            let placed = self.positions.section(wasm, &|file| src.display(file))?;
+            hd_run::frames::LineTable::parse(wasm)?.placed(&placed)
+        });
+        let table = match table {
+            Ok(table) => table,
+            Err(why) => return vec![format!("note: its frames have no lines: {why}")],
         };
-        let anchors = table.anchor(raw);
-        let note = anchors
-            .first()
-            .and_then(|a| self.positions.fallback(&a.item, a.inst))
-            .map(fallback_note);
-        let lines: Vec<String> = anchors
+        let doc = (self.doc.as_ref()).map(|doc| (src.display(&doc.path), doc));
+        let lines: Vec<String> = table
+            .resolved(raw)
             .into_iter()
-            // A `@track_caller` function's frames are left out, so the
-            // list names its caller (`fn.caller.frames`).
-            .filter(|a| !self.positions.hidden(&a.item))
-            .filter_map(|a| {
-                let (file, line) = self.positions.line(&a.item, a.inst)?;
-                let (file, line) = match &self.doc {
-                    Some(doc) if doc.path == file => {
+            .filter_map(|(file, name, line)| {
+                let (file, line) = match &doc {
+                    Some((path, doc)) if *path == file => {
                         let (file, line) = doc.line(line)?;
                         (file.to_owned(), line)
                     }
-                    _ => (src.display(file), line),
+                    _ => (file, line),
                 };
                 let file = match &self.member {
                     Some(m) => format!("{m}/{file}"),
                     None => file,
                 };
-                Some(format!("{file}:{line} {}", self.positions.name(&a.item)))
+                Some(format!("{file}:{line} {name}"))
             })
             .collect();
         let mut lines = collapse(&lines);
-        lines.extend(note);
+        lines.extend(table.fallback(raw).map(fallback_note));
         lines
-    }
-}
-
-impl Frames {
-    /// The program's frame classes (`LineTable::classes`), which a
-    /// property failure's origin reads (`std-testing.prop.origin`); empty
-    /// when it has no line table.
-    fn classes(&self, wasm: &[u8]) -> String {
-        self.table
-            .get_or_init(|| hd_run::frames::LineTable::parse(wasm).ok())
-            .as_ref()
-            .map_or_else(String::new, |table| {
-                table.classes(|item| self.positions.hidden(item))
-            })
     }
 }
 
@@ -738,15 +720,17 @@ fn make(
                 member: unit.member.clone(),
             };
             let classes = match &wasm {
-                Some(wasm) if property => frames.classes(wasm).into(),
-                _ => Arc::default(),
+                Some(wasm) if property => positions.classes(wasm),
+                _ => Ok(String::new()),
             };
+            // The program has no error, so its line table reads.
+            let classes = classes.unwrap_or_else(|why| panic!("internal: {why}"));
             built.push(Built {
                 wasm,
                 here: spec.here,
                 file: spec.file.clone().unwrap_or_default(),
                 frames: Some(frames),
-                classes,
+                classes: classes.into(),
             });
         }
     }

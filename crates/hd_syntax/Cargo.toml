@@ -6,15 +6,15 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "The lexer, layout, parser, green tree and skims (hd compiler internals, no stable API; install `hd-lang`)"
+description = "What the driver reads of a file's syntax: its diagnostics and its skim (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 hd_base = { workspace = true }
 hd_diag = { workspace = true }
-unicode-ident = "1.0"
 
 [dev-dependencies]
 hd_testkit = { path = "../hd_testkit" }
+unicode-ident = "1.0"
 unicode-normalization = "0.1"
 
 [lints]

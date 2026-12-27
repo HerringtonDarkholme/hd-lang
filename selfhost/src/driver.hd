@@ -232,15 +232,7 @@ tests:
             for (k, b) in self.said.iter().enumerate():
                 into[k] = *b
 
-        fn source_len(&mut self) -> usize:
-            0
-        fn source(&mut self, _into: &mut List[u8]) -> void:
-            pass
         fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
-            pass
-        fn halves(&mut self, _tag: u32, _column: &List[u16]) -> void:
-            pass
-        fn words(&mut self, _tag: u32, _column: &List[u32]) -> void:
             pass
 
     # A driver of `n` units of one module each, `app.u0` on, each of which uses

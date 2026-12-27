@@ -3,14 +3,15 @@
 //! of it beside that entry: what an editor asks, and the text of the bodies
 //! that it prints.
 
+use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
-use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage};
+use hd_base::{BuildProfile, DefId, FileId, HashMap, NotImplemented, Span, Stage};
 use hd_iface::{Item, ItemData};
 use hd_types::Ty;
 
 use crate::front::Found;
 use crate::unit_stage::CheckedModule;
-use crate::{Run, lock, positions, tir_view, u32_of};
+use crate::{Run, lock, tir_view, u32_of};
 
 impl Run<'_> {
     /// What the check of module `m` gave, or `None` where it stopped, which is
@@ -81,11 +82,11 @@ impl Run<'_> {
             let ty = names.pool.subst_owner(field.ty, def, args);
             Some((names.text(field.name).to_owned(), ty))
         };
-        let (bodies, frames) = match &given.whole {
-            Some([bodies, frames]) => (bodies, frames),
-            None => (&given.sections[3], &given.sections[7]),
+        let whole = match &given.whole {
+            Some([bodies, frames]) => (bodies.as_slice(), frames.as_slice()),
+            None => (given.sections[3].as_slice(), given.sections[7].as_slice()),
         };
-        for (path, bytes) in positions::bodies((bodies, frames), self.build_profile) {
+        for (path, bytes) in bodies(whole, self.build_profile) {
             // A body with an error has none.
             if !bytes.is_empty() && self.renders_tir(&path) {
                 let text = tir_view::text(&names, bytes, &[], &field_names);
@@ -93,4 +94,38 @@ impl Run<'_> {
             }
         }
     }
+}
+
+/// The bodies of a `check` entry that a program of the build profile `profile`
+/// may have, each with its path and its stored form. `frames` has a row for
+/// each (`selfhost/src/check/frames.hd`), with its profile's flag where it is
+/// one of a configured pair.
+pub(crate) fn bodies<'b>(
+    (bodies, frames): (&'b [u8], &[u8]),
+    profile: BuildProfile,
+) -> Vec<(String, &'b [u8])> {
+    let mut r = Reader::new(bodies);
+    let mut rows = Reader::new(frames);
+    rows.count();
+    let mut out = Vec::new();
+    for _ in 0..r.count() {
+        r.hash();
+        let bytes = r.blob();
+        let path = rows.str().to_owned();
+        rows.str();
+        let other = match profile {
+            BuildProfile::Checked => 4,
+            BuildProfile::Release => 2,
+        };
+        let left_out = rows.u8() & other != 0;
+        for _ in 0..rows.count() {
+            rows.u32();
+            rows.str();
+        }
+        rows.blob();
+        if !left_out {
+            out.push((path, bytes));
+        }
+    }
+    out
 }

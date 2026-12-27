@@ -35,8 +35,8 @@ shared test modules and tasks have no user-visible module path
 (`module.test.integration.no-path`, `cli.task.no-path`):
 `src/tests/checkout.hd` is `pkg.tests.checkout`, and `tests/checkout.hd`
 is named by its file. Internally they get segments no source path can
-spell (`$tests`, `$tasks`), and `user_text` names them by file in
-messages.
+spell (`$tests`, `$tasks`), and
+`selfhost/src/diag/shown.hd` names them by file in messages.
 
 Each module also records its relative base (its root for a root file:
 `src/lib.hd`, `src/main.hd`, or a file directly under `tests/` or

@@ -44,8 +44,8 @@ Shared base:
 
 Front half:
 
-- `hd_syntax`: the tokens, skims and green tree that the lexer, the skim
-  and the parser give, which are written in hd (`selfhost/src/syntax/`).
+- `hd_syntax`: a parsed file's bytes, diagnostics and skim, as the lexer, the
+  skim and the parser give them, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: a manifest's data, and the modules, units and package
   graph as data, which `selfhost/src/modules` finds in the front stage as a run opens

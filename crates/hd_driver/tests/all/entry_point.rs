@@ -16,14 +16,9 @@ use hd_project::MemorySources;
 
 /// The `(code, line, column)` of each error, in source order.
 fn errors(out: &Output) -> Vec<(Code, usize, usize)> {
-    out.diags
-        .content_order()
-        .into_iter()
-        .filter(|i| out.diags.severity[*i] == hd_diag::Severity::Error)
-        .map(|i| {
-            let (_, line, column) = out.locate(out.diags.primary[i]);
-            (out.diags.code[i], line, column)
-        })
+    (out.reports.iter())
+        .filter(|d| d.is_error())
+        .map(|d| (d.code.unwrap(), d.line.unwrap(), d.column.unwrap()))
         .collect()
 }
 

@@ -1,9 +1,8 @@
 ## The compiler's lexer (#3384).
 ##
-## [`TokenBuf`] is a struct of columns, of the widths that
-## `hd_syntax::TokenBuf` has (`kind` a byte, offsets `u32`, the line tables, the
-## comments and the resync points), never a list of token objects, so the
-## driver can take each column with one copy (#3389).
+## [`TokenBuf`] is a struct of columns (`kind` a byte, offsets `u32`, the
+## line tables, the comments and the resync points), never a list of token
+## objects (#3389).
 ##
 ## Cost: one pass over the bytes. Every token, comment and line is pushed
 ## once into its columns, and each scalar value of a non-ASCII identifier
@@ -278,7 +277,7 @@ struct Lexer:
     blank: bool
     blank_known: bool
 
-## Lexes one file's bytes, as `hd_syntax::lex` does.
+## Lexes one file's bytes.
 pub fn lex(source: List[u8]) -> Lexed:
     if source.len() > FILE_SIZE:
         d := diagnostic(

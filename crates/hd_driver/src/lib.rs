@@ -95,7 +95,6 @@ mod unit_decls;
 mod values;
 pub use values::CachePlace;
 pub mod work;
-pub use hd_base::lines::count_indexed_bytes;
 pub use texts::Texts;
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
@@ -560,7 +559,10 @@ pub struct Output {
     pub host_artifacts: Option<HostArtifacts>,
     /// Off-band instruction origins, when `Packages::instruction_origins` is enabled.
     pub instruction_origins: Vec<FunctionOrigins>,
+    /// In content order, each once ([`Output::add`]).
     pub diags: DiagBuf,
+    /// The report of each of `diags`.
+    pub reports: Vec<diagnostics::Diag>,
     /// Package-relative file paths, indexed by a diagnostic's `FileId`.
     pub files: Vec<String>,
     /// Per file, the text the run read: the text its spans index. A
@@ -647,56 +649,51 @@ pub struct Output {
 }
 
 impl Output {
-    /// Diagnostics as `severity: file:lo..hi: code: message`, in content
-    /// order. Tests use this form; the CLI uses [`Output::render_located`].
+    /// Diagnostics as `severity: file:lo..hi: code: message`, for tests.
     #[must_use]
     pub fn render(&self) -> String {
-        self.diags
-            .render_compact(&|s: Span| format!("{}:{}..{}", self.file_name(s), s.lo, s.hi))
-    }
-
-    /// Diagnostics as `severity: file:line:column: code: message`, in content
-    /// order. Line and column are 1-based; the column counts characters from
-    /// the line start.
-    #[must_use]
-    pub fn render_located(&self) -> String {
-        self.diags.render_compact(&|s: Span| {
-            let (file, line, column) = self.locate(s);
-            format!("{file}:{line}:{column}")
-        })
-    }
-
-    /// Text for the user: each internal module path of test or task code
-    /// named by its file (`hd_project::user_text`), and each package named
-    /// by its name, with its dependency key after a type when another
-    /// package shares that name (`hd_project::show_roots`).
-    #[must_use]
-    pub fn user_text(&self, text: &str) -> String {
-        let text = hd_project::user_text(text, &|path| {
-            let i = self.modules.iter().position(|m| m == path)?;
-            self.files.get(i).cloned()
-        });
-        if self.shown_roots.is_empty() {
-            text
-        } else {
-            hd_project::show_roots(&text, &self.shown_roots)
+        use std::fmt::Write as _;
+        let d = &self.diags;
+        let at = |s: Span| format!("{}:{}..{}", self.file_name(s), s.lo, s.hi);
+        let mut out = String::new();
+        for (i, report) in self.reports.iter().enumerate() {
+            let code = report
+                .code
+                .map_or(String::new(), |c| format!("{}: ", c.as_str()));
+            let (severity, place) = (report.severity_word(), at(d.primary[i]));
+            let _ = writeln!(out, "{severity}: {place}: {code}{}", report.message);
+            for (span, message) in d.labels(i) {
+                let _ = writeln!(out, "  note: {}: {message}", at(*span));
+            }
         }
+        out
     }
 
-    /// The package-relative file, 1-based line and column of a span's start.
-    #[must_use]
-    pub fn locate(&self, s: Span) -> (String, usize, usize) {
-        let file = self.file_name(s);
-        let (line, column) = s
-            .file
-            .get()
-            .and_then(|_| self.texts.line_column(s.file.idx(), s.lo as usize))
-            .unwrap_or((1, 1));
-        (file, line, column)
+    /// Adds what a caller found, such as a linter.
+    pub fn add(&mut self, found: &DiagBuf) {
+        self.diags.append(found);
+        self.settle();
     }
 
-    /// What resolves the anchors of the built program's line table to
-    /// files and lines (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
+    /// Puts what the lints found in the place of the diagnostics.
+    pub fn show_findings(&mut self) {
+        std::mem::swap(&mut self.diags, &mut self.analysis_diags);
+        self.settle();
+    }
+
+    /// Orders the diagnostics and makes the report of each.
+    fn settle(&mut self) {
+        let files = diagnostics::Files {
+            names: &self.files,
+            modules: &self.modules,
+            roots: &self.shown_roots,
+            text: &|file| Arc::clone(&self.texts[file]),
+        };
+        self.reports = files.settle(&mut self.diags);
+    }
+
+    /// What says where the built program's code stands in its sources
+    /// (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
     /// with those of the command's other programs.
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
@@ -711,7 +708,7 @@ impl Output {
         let sections = check.and_then(|check| split_sections(check));
         match sections.as_deref() {
             Some([_, _, _, bodies, _, _, _, frames, ..]) => {
-                positions::bodies((bodies, frames), self.profile)
+                checked::bodies((bodies, frames), self.profile)
             }
             _ => Vec::new(),
         }
@@ -2406,10 +2403,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.sort();
     let editor = run.editor();
     let report = std::mem::take(&mut *lock(&run.report));
-    let mut diags = std::mem::take(&mut *lock(&run.diags));
-    // Tasks report independently: one item's header check and body each
-    // report its fuel running out, on its header (`fn.limit.complexity.error`).
-    diags.dedup_exact();
+    let diags = std::mem::take(&mut *lock(&run.diags));
     // Compare allocations before any checked-report rewriting.
     #[cfg(feature = "testing")]
     let linked = run
@@ -2481,7 +2475,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let output = Output {
+    let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
@@ -2496,6 +2490,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         host_artifacts,
         instruction_origins: run.instruction_origins.take().unwrap_or_default(),
         diags,
+        reports: Vec::new(),
         files: run.table.files.clone(),
         texts: run.texts.detach(),
         uses,
@@ -2545,8 +2540,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         toolchain: run.toolchain,
         pipeline: run.pipeline,
     };
-    #[cfg(any(feature = "testing", feature = "checked-report"))]
-    let mut output = output;
+    output.settle();
     #[cfg(feature = "testing")]
     {
         for (ptr, bytes) in linked
@@ -2564,42 +2558,17 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     }
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
-        // The CLI enables this Cargo feature, but ordinary run/test builds
-        // do not enable the checked runtime. Even a checked fixture or
-        // session may have no audit anchors: resolve positions only when
-        // the metadata actually asks for a source line. A split test
-        // program resolves each chunk's.
-        let positions = std::cell::OnceCell::new();
+        let positions = output.positions(&mut PositionPool::default());
         let label = own::count_report_label();
-        let one = output.wasm.is_some();
-        let mut programs: Vec<Vec<u8>> = (output.wasm.take().into_iter())
-            .chain(std::mem::take(&mut output.chunks))
-            .collect();
-        let mut resolve = |wasm: &mut Vec<u8>| {
-            hd_wasm::resolve_count_audit(wasm, |item, inst| {
-                let positions =
-                    positions.get_or_init(|| output.positions(&mut PositionPool::default()));
-                positions
-                    .line(item, inst)
-                    .or_else(|| positions.entry_line(item))
-                    .map(|(file, line)| {
-                        (
-                            if file == "main.hd" && !label.is_empty() {
-                                label.clone()
-                            } else {
-                                file.to_owned()
-                            },
-                            line,
-                        )
-                    })
-                    .or_else(|| (!label.is_empty()).then(|| (label.clone(), 0)))
-            });
-        };
-        programs.iter_mut().for_each(&mut resolve);
-        if one {
-            output.wasm = programs.pop();
-        } else {
-            output.chunks = programs;
+        let mut failed = DiagBuf::default();
+        for wasm in output.wasm.iter_mut().chain(&mut output.chunks) {
+            match positions.sites(wasm, &label) {
+                Ok(sites) => wasm.extend(sites),
+                Err(why) => failed.internal_error(modules::NOWHERE, &why),
+            }
+        }
+        if !failed.is_empty() {
+            output.add(&failed);
         }
     }
     output
@@ -2613,7 +2582,7 @@ fn failed_output(
     packages: &Packages<'_>,
     toolchain: Hash128,
 ) -> Output {
-    Output {
+    let mut output = Output {
         analysis_diags: DiagBuf::default(),
         ungranted: Vec::new(),
         case_needs: Vec::new(),
@@ -2623,6 +2592,7 @@ fn failed_output(
         host_artifacts: None,
         instruction_origins: Vec::new(),
         diags,
+        reports: Vec::new(),
         files: Vec::new(),
         texts: Texts::lazy(&[], &[]),
         uses: Vec::new(),
@@ -2657,7 +2627,9 @@ fn failed_output(
         checked: packages.checked,
         toolchain,
         pipeline: packages.planner().key(),
-    }
+    };
+    output.settle();
+    output
 }
 
 /// What a tool asks of a source file before it builds: whether the text
@@ -4208,11 +4180,8 @@ impl Env<'_> {
 /// Diagnostics of a run by stable module order, for tests.
 #[must_use]
 pub fn messages(o: &Output) -> Vec<String> {
-    let mut v: Vec<String> = o
-        .diags
-        .content_order()
-        .into_iter()
-        .map(|i| o.diags.get_text(o.diags.message[i]).to_owned())
+    let mut v: Vec<String> = (o.diags.message.iter())
+        .map(|message| o.diags.get_text(*message).to_owned())
         .collect();
     v.dedup();
     v

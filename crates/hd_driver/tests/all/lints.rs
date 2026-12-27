@@ -253,13 +253,14 @@ fn a_body_is_linted_once_inferred_parallel_or_warm() {
         };
         let mut found = Vec::new();
         for _ in 0..2 {
-            let out = clean(&host, Packages::default());
+            let mut out = clean(&host, Packages::default());
             let count = |code| (out.analysis_diags.code.iter().filter(|&&c| c == code)).count();
             assert_eq!(count(Code::UnusedLocalBinding), 65, "{executor:?}");
             assert_eq!(count(Code::RedundantLetMut), 64, "{executor:?}");
             assert_eq!(count(Code::UnsignedComparisonAlways), 65, "{executor:?}");
             assert_eq!(count(Code::VariantBindingNameMismatch), 128, "{executor:?}");
-            found.push(out.analysis_diags.render_json());
+            out.show_findings();
+            found.push(hd_driver::diagnostics::encode(&out.reports));
         }
         assert_eq!(found[0], found[1]);
         let plain = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);

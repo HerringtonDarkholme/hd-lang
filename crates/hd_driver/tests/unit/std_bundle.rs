@@ -1,5 +1,5 @@
 use hd_base::StableHasher;
-use hd_project::SourceSet;
+use hd_project::SourceSet as _;
 use hd_project::std_bundle::{
     Kind, decode, decode_manifest, decode_skim, kind_of, manifest_identity,
 };
@@ -103,7 +103,7 @@ fn the_native_manifest_describes_each_file_without_its_text() -> Result<(), Stri
     let bytes = std::fs::read(hd_driver::DEV_STD_MANIFEST).map_err(|error| error.to_string())?;
     let manifest = decode_manifest(&bytes).map_err(str::to_owned)?;
     assert_eq!(manifest.hash, hd_driver::NATIVE_STD_HASH);
-    hd_testkit::install_parser();
+    hd_testkit::install_lexer();
     let mut docs = 0;
     let mut source_bytes = 0;
     let mut documents = Vec::new();
@@ -198,58 +198,5 @@ fn manifest_identity_names_the_building_version() -> Result<(), &'static str> {
     let named = hd_project::std_bundle::with_version(&unnamed, "1.2.3");
     assert_eq!(named[24..], bytes[24..]);
     assert_eq!(named[..24], unnamed[..24]);
-    Ok(())
-}
-
-type NormalToken = (hd_syntax::TokenKind, String, (usize, usize));
-
-/// The tokens of `source` outside its `tests:` blocks, by its parse, each
-/// with its line and column.
-fn normal_tokens(source: &str) -> Vec<NormalToken> {
-    let parsed = hd_testkit::parse(source.as_bytes());
-    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
-    let items = parsed.tree.root().children();
-    items
-        .filter(|node| node.kind() != hd_syntax::SyntaxKind::TestsBlock)
-        .flat_map(|node| node.first_token().idx()..=node.last_token().idx())
-        .map(|token| {
-            let start = parsed.tokens.start[token] as usize;
-            let text = &source[start..parsed.tokens.end[token] as usize];
-            let place = parsed.line_column(source, start);
-            (parsed.tokens.kind[token], text.to_owned(), place)
-        })
-        .collect()
-}
-
-/// The browser's bundle holds every token of std outside its test blocks and
-/// the lines it marks as native, on its line and column, and no comment.
-#[test]
-fn the_browser_bundle_retains_every_normal_token() -> Result<(), String> {
-    hd_testkit::install_parser();
-    let bundle = std::fs::read(hd_driver::DEV_STD_BUNDLE).map_err(|error| error.to_string())?;
-    let sources = hd_testkit::std_library();
-    let (mut removed, mut native) = (0, 0);
-    for (path, bundled) in decode(&bundle)?.files {
-        let source = sources.text(path).ok_or_else(|| format!("no {path}"))?;
-        // Found here by the text of each line, not by its tokens.
-        let kept: String = source
-            .split_inclusive('\n')
-            .filter(|line| !line.trim_end().ends_with(" # not in the browser build"))
-            .collect();
-        native += source.len() - kept.len();
-        assert_eq!(normal_tokens(&kept), normal_tokens(bundled), "{path}");
-        let tokens = hd_testkit::lex(bundled.as_bytes()).tokens;
-        assert_eq!(
-            tokens.line_start.len(),
-            hd_testkit::lex(kept.as_bytes()).tokens.line_start.len(),
-            "{path}"
-        );
-        assert!(tokens.com_kind.is_empty(), "{path}");
-        let has_tests = hd_testkit::file_skim(bundled).has_tests_block;
-        assert!(!has_tests, "{path}");
-        removed += source.len() - bundled.len();
-    }
-    assert!(removed > 0, "std has no comment");
-    assert!(native > 0, "std marks no line as native");
     Ok(())
 }

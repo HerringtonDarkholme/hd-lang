@@ -32,8 +32,9 @@ use crate::node::exit_unusable;
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
-        lex: |text| TEXTS.lex(text),
         modules: |job, ask| TEXTS.modules(job, ask),
+        reports: |job, ask| TEXTS.reports(job, ask),
+        places: |job, ask| TEXTS.places(job, ask),
     });
     let front = embedded_image(Program::Front, hd_stages::FRONT)?;
     let opt = embedded_image(Program::Opt, hd_stages::OPT)?;

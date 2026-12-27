@@ -22,7 +22,7 @@ mod runner;
 pub mod testing;
 mod texts;
 
-pub use runner::{COLUMNS, Front, Given, StageRunner, UnitColumns};
+pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
 pub use texts::Texts;
 
 /// A program of the package that runs selected stages.
@@ -30,9 +30,6 @@ pub use texts::Texts;
 pub enum Program {
     /// The parser, the resolver and the checker, an instance per run.
     Front,
-    /// The parser alone, an instance per text, which only tests run
-    /// ([`testing`]).
-    Syntax,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
     /// The emitter and the linker, an instance per request of a link.
@@ -40,8 +37,8 @@ pub enum Program {
     /// What reads and lists the packages of Rust tests, which have no program
     /// `hd` to do it ([`testing`]).
     Packages,
-    /// The lexer for texts outside a file's parse, an instance per process
-    /// ([`Texts`]). No stage of a build either.
+    /// What finds a build's modules and reads names and documentation, an
+    /// instance per process ([`Texts`]).
     Lex,
     /// The words of a command's report, and its fixes, an instance per
     /// command.
@@ -109,7 +106,6 @@ impl Program {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Program::Syntax => "syntax",
             Program::Front => "front",
             Program::Opt => "opt",
             Program::Code => "code",
@@ -131,7 +127,6 @@ impl Program {
     #[must_use]
     pub fn embedded(self) -> Option<&'static [u8]> {
         match self {
-            Program::Syntax => Some(SYNTAX),
             Program::Front => Some(FRONT),
             Program::Opt => Some(OPT),
             Program::Code => Some(CODE),

@@ -1,0 +1,252 @@
+# A screen of std's `Drop` hooks for writes through a pointer field, which a
+# caller could still read (`module.rt.drop.caller-read`). It reads syntax
+# alone: a direct write or call through such a field, and a raw-memory write
+# to a place that a field names. A helper's writes need a review.
+use pkg.syntax.kind.{
+    ARGUMENT_LIST,
+    ASSIGNMENT_STMT,
+    CALL_EXPR,
+    DATA_FIELD,
+    FIELD_EXPR,
+    IMPL_DECL,
+    INFER_TYPE,
+    NAME_EXPR,
+    NAMED_TYPE,
+    REQUIREMENT_ROW,
+    STRUCT_DECL,
+    USE_DECL,
+}
+use pkg.syntax.lexer.NONE
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.token.{IDENT, KW_MUT, L_PAREN, RAW_IDENT, STAR}
+use std.collections.Set
+use std.fs.{glob, read_text}
+
+# The operations that write memory at their first argument.
+let RAW_WRITES: List[string] = [
+    "store_u8",
+    "store_u16",
+    "store_u32",
+    "store_u64",
+    "copy",
+    "copy_bytes",
+    "fill",
+    "write",
+]
+
+# The flagged writes of a file's hooks, each with its type and its offset.
+struct Screen:
+    findings: List[(string, u32)] = []
+    hooks: usize = 0
+    work: usize = 0
+
+struct File:
+    text: string
+    parse: Parse
+
+impl File:
+    fn kind(&self, node: usize) -> u16:
+        self.parse.tree.kind[node]
+
+    fn children(&self, node: usize) -> List[usize]:
+        self.parse.tree.children(node)
+
+    fn start(&self, node: usize) -> u32:
+        self.parse.tokens.start[usize(self.parse.tree.first_token[node])]
+
+    fn token(&self, token: usize) -> string:
+        tokens := &self.parse.tokens
+        self.text.slice(usize(tokens.start[token]), usize(tokens.end[token]))
+
+    # The tokens of `node`, one past the last included.
+    fn tokens(&self, node: usize) -> (usize, usize):
+        (usize(self.parse.tree.first_token[node]), usize(self.parse.tree.last_token[node]) + 1)
+
+    fn text_of(&self, node: usize) -> string:
+        let (first, end) = self.tokens(node)
+        tokens := &self.parse.tokens
+        self.text.slice(usize(tokens.start[first]), usize(tokens.end[end - 1]))
+
+    # The first name that `node` holds itself.
+    fn name(&self, node: usize) -> string?:
+        let mut walk = self.parse.tree.direct(node)
+        while true:
+            token := self.parse.tree.next_direct(&mut walk)
+            if token == NONE:
+                break
+            kind := self.parse.tokens.kind[usize(token)]
+            if kind == IDENT || kind == RAW_IDENT:
+                return .Some(self.token(usize(token)))
+        .None
+
+    # The types that `node` holds itself.
+    fn types(&self, node: usize) -> List[usize]:
+        is_type := fn(kind: u16) -> bool: NAMED_TYPE <= kind && kind <= REQUIREMENT_ROW
+        [for child in self.children(node) if is_type(self.kind(child)) => child]
+
+    # The field `f` of `self.f`.
+    fn self_field(&self, node: usize) -> string?:
+        if self.kind(node) != FIELD_EXPR:
+            return .None
+        owner := self.children(node)[0]
+        if self.kind(owner) == NAME_EXPR && self.text_of(owner) == "self":
+            self.name(node)
+        else:
+            .None
+
+    # Whether a field's type is a counted mutable pointer or a raw one. A
+    # reference's lifetime keeps the owner's readers away, theirs do not.
+    fn is_pointer(&self, type_: usize) -> bool:
+        let (first, end) = self.tokens(type_)
+        kinds := [for t in first..end if self.parse.tokens.kind[t] != L_PAREN => self.parse
+            .tokens
+            .kind[t]]
+        written := self.text_of(type_).trim_start_matches("(").trim()
+        (
+            !written.starts_with("&")
+            && (
+                kinds.len() > 1 && kinds[0] == STAR && kinds[1] == KW_MUT
+                || written.starts_with("Ptr[")
+                || written.contains(".Ptr[")
+            )
+        )
+
+# Each node is read a fixed number of times, whatever its depth.
+fn screen(text: string) -> Screen:
+    file := File { text, parse: parse(text.to_utf8()) }
+    assert(file.parse.diagnostics.is_empty(), reason="the text must parse")
+    tree := &file.parse.tree
+    let mut out = Screen {}
+    let mut drops: List[string] = ["Drop"]
+    # By struct, its pointer fields.
+    let mut pointers: Map[string, Set[string]] = {}
+    for item in file.children(0):
+        if file.kind(item) == USE_DECL:
+            let (first, end) = file.tokens(item)
+            out.work += end - first
+            for t in first + 2..end:
+                if file.token(t - 2) == "Drop" && file.token(t - 1) == "as":
+                    drops.push(file.token(t))
+        if file.kind(item) == STRUCT_DECL:
+            let mut found: Set[string] = Set::new()
+            for node in item..tree.end(item):
+                out.work += 1
+                if file.kind(node) == DATA_FIELD:
+                    let .Some(type_) = file.types(node).get(0) else:
+                        continue
+                    if file.is_pointer(type_):
+                        for name in file.name(node):
+                            found.insert(name)
+            pointers[file.name(item).expect("a struct's name")] = found
+    # Whether an expression reaches through a pointer field, and through any.
+    let mut pointer = List::filled(tree.len(), false)
+    let mut field = List::filled(tree.len(), false)
+    for item in file.children(0):
+        if file.kind(item) != IMPL_DECL:
+            continue
+        types := file.types(item)
+        if types.len() < 2:
+            continue
+        trait_ := file.text_of(types[0]).split(".").last().expect("a name")
+        if !drops.contains(&trait_):
+            continue
+        out.hooks += 1
+        target := file.text_of(types[1]).split("[").next().expect("a name").trim()
+        # Children come after their parent, so they are read first.
+        let at = tree.end(item)
+        let mut found: List[(string, u32)] = []
+        while at > item:
+            at -= 1
+            out.work += 1
+            for name in file.self_field(at):
+                field[at] = true
+                pointer[at] = pointers.get(&target).is_some_and(fn(p): p.contains(&name))
+            children := file.children(at)
+            out.work += children.len()
+            for child in &children:
+                pointer[at] = pointer[at] || pointer[*child]
+                field[at] = field[at] || field[*child]
+            flagged := if file.kind(at) == ASSIGNMENT_STMT:
+                # A field that is replaced is the receiver's own storage.
+                pointer[children[0]] && file.self_field(children[0]).is_none()
+            else if file.kind(at) == CALL_EXPR:
+                operation := file.name(children[0]).unwrap_or("")
+                arguments := children.iter().find(fn(c): file.kind(*(*c)) == ARGUMENT_LIST)
+                let place: usize? = if operation == "write":
+                    .Some(children[0])
+                else:
+                    arguments.and_then(fn(list): file.children(*list).get(0))
+                pointer[at] || RAW_WRITES.contains(&operation) && place.is_some_and(fn(p): field[p])
+            else:
+                false
+            if flagged:
+                found.push((target, file.start(at)))
+        found.reverse()
+        out.findings.extend(found)
+    out
+
+# The hooks that a review allows though the screen flags them, by std file
+# and type, and why no caller can still read the place written.
+let REVIEWED: List[(string, string)] = [
+    # `control` is the only reference to the provider's child handle: the field
+    # is private and `Child` is not `Copy`, so no snapshot or live reference of
+    # a caller reaches the handle that `release` ends.
+    ("process.hd", "Child"),
+    # `home` is the private slot box of the VM that filled the capture set.
+    # Only `Vm.groups` reads it, and it moves the buffer out with `replace`
+    # before it builds a `Captures`, so no caller holds a reference into the
+    # list that the hook writes or a snapshot of it.
+    ("regex.hd", "Captures"),
+    # The private pointer names this !Copy buffer's uniquely owned room; `take`
+    # transfers it and resets the old capacity to zero. Collection references
+    # borrow that owner, and raw `Ptr` callers must keep it alive, so no valid
+    # read by a caller survives freeing a nonzero room. The hook skips
+    # zero-byte dangling places; `free_room` also keeps traced rooms.
+    ("rt/memory.hd", "Buffer"),
+]
+
+it("std's hooks write through no pointer that a caller may read"):
+    let hooks: usize = 0
+    let mut used: Set[(string, string)] = Set::new()
+    for path in glob!("../lib/std/**/*.hd").expect("std"):
+        name := string(path).strip_prefix("../lib/std/").expect("a file of std")
+        screened := screen(read_text!(path).expect("a file"))
+        hooks += screened.hooks
+        for (target, at) in screened.findings.clone():
+            used.insert((name, target))
+            assert(REVIEWED.contains(&(name, target)), reason="review $name at byte $at")
+    # A reviewed hook that no longer writes through a pointer leaves the list.
+    for reviewed in &REVIEWED:
+        assert(used.contains(reviewed), reason="${reviewed._1} has no finding")
+    assert(hooks >= 7)
+
+it("tells a hook's own storage from a caller's"):
+    for (field, body, flagged) in [
+        ("*mut Counter", "self.target.value += 1", true),
+        ("*mut Counter", "self.target.clear()", true),
+        ("*mut Counter", "change(self.target)", true),
+        ("Ptr[usize]", "self.target.write(1)", true),
+        ("usize", "store_u32(self.target + 4, 1u32)", true),
+        ("usize", "self.target += 1", false),
+        ("usize", "free_room(self.target, 0)", false),
+        ("usize", "copy_bytes(target, source, self.target)", false),
+        ("&'a mut List[usize]", "self.target.push(1)", false),
+        ("usize", "counter += 1", false),
+    ]:
+        text := "struct Resource['a]:\n    target: $field\nimpl['a] Drop for Resource['a]:\n    fn drop(&mut self) -> void:\n        $body\n"
+        assert_equal(!screen(text).findings.is_empty(), flagged, reason=body)
+    renamed := screen(
+        "use std.rt.Drop as Release\nstruct Resource:\n    target: * mut Counter\nimpl Release for Resource:\n    fn drop(&mut self) -> void:\n        self.target.value += 1\n",
+    )
+    assert_equal((renamed.hooks, renamed.findings.len()), (1, 1))
+
+it("the screen's work is linear in width and depth"):
+    run := fn(width: usize, depth: usize) -> usize:
+        statement := "        self.target${".field".repeat(depth)} += 1\n"
+        text := "struct Resource:\n    target: *mut Counter\nimpl Drop for Resource:\n    fn drop(&mut self) -> void:\n${statement.repeat(width)}"
+        screened := screen(text)
+        assert_equal(screened.findings.len(), width)
+        assert(screened.work <= 7 * parse(text.to_utf8()).tree.len())
+        screened.work
+    assert(run(1000, 20) <= 12 * run(100, 20))
+    _ := run(20, 1000)

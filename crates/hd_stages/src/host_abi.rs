@@ -2,7 +2,7 @@
 //! JavaScript glue, the Rust companion and the C header that `hd` writes
 //! beside a program whose package has host traits.
 
-use crate::{Front, Given};
+use crate::Front;
 
 /// The job of each kind of text (`selfhost/src/host_abi/jobs.hd`).
 const JAVASCRIPT: u8 = 1;
@@ -77,11 +77,7 @@ pub(crate) fn answer(
     job: Vec<u8>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
 ) -> Result<Vec<u8>, String> {
-    let given = running.run(job, Given::Unit(Box::default()), serve)?;
-    let Given::Unit(columns) = given else {
-        unreachable!("ruled out: a job's columns stay the kind it was given");
-    };
-    let [text, why, ..] = *columns;
+    let [text, why, ..] = running.run(job, serve)?;
     match (text, why) {
         (Some(text), _) => Ok(text),
         (None, Some(why)) => Err(String::from_utf8_lossy(&why).into_owned()),
@@ -107,7 +103,7 @@ pub(crate) fn block(job: &mut Vec<u8>, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::HostAbi;
-    use crate::{Front, Given};
+    use crate::{Front, UnitColumns};
 
     /// Gives column 1 a job of kind 1, and column 2 one of kind 2.
     struct Echo;
@@ -116,16 +112,14 @@ mod tests {
         fn run(
             &mut self,
             job: Vec<u8>,
-            mut given: Given,
             _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        ) -> Result<Given, String> {
-            if let Given::Unit(columns) = &mut given
-                && job[0] != 3
-            {
+        ) -> Result<UnitColumns, String> {
+            let mut columns = UnitColumns::default();
+            if job[0] != 3 {
                 let column = usize::from(job[0]) - 1;
                 columns[column] = Some(job);
             }
-            Ok(given)
+            Ok(columns)
         }
     }
 

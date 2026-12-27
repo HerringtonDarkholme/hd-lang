@@ -15,9 +15,7 @@ fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
 }
 
 fn messages(out: &Output) -> Vec<String> {
-    out.diags
-        .content_order()
-        .into_iter()
+    (0..out.diags.len())
         .filter(|&i| out.diags.code[i] == Code::MemberNotDerivable)
         .map(|i| out.diags.get_text(out.diags.message[i]).to_owned())
         .collect()

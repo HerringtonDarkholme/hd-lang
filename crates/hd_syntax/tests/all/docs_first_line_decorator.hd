@@ -1,4 +1,0 @@
-@derive(Eq)
-## The point.
-struct Point:
-    x: i32

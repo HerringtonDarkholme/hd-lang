@@ -1,7 +1,8 @@
 # The stages of the playground's compiler (`crates/hd_web`): the front stage
 # that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
-# (`code_stage.hd`), for dev builds alone. One module holds them, since the
+# (`code_stage.hd`), for dev builds alone, and what puts a run's reports in
+# order (`lex_stage.hd`). One module holds them, since the
 # page downloads them all, and they share the parser, the types, the TIR and
 # std. The first job of an instance names the one it does for the rest of
 # its life.
@@ -10,6 +11,7 @@
 # to make, so the stage suspends for it: the compiler finishes the call and
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
+use pkg.diag.settled.settled
 use pkg.doc.fields.{Answer, Fields}
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
@@ -26,6 +28,8 @@ let FRONT: u8 = 1
 let CODE: u8 = 2
 ## The optimizer's settings follow.
 let OPT: u8 = 3
+## What the `lex` stage does for a run's reports.
+let TEXTS: u8 = 4
 
 ## What a job of the code stage asks for here, its last byte
 ## (`hd_driver::selfhost`).
@@ -38,6 +42,7 @@ pub fn main!() -> void $ Compiler + Page:
         .Some(kind) if kind == FRONT => front_jobs!(compiler)
         .Some(kind) if kind == CODE => code_jobs!(compiler)
         .Some(kind) if kind == OPT => opt_jobs!(compiler, first.slice(1, first.len()))
+        .Some(kind) if kind == TEXTS => text_jobs!(compiler)
         .Some(kind) => panic("the page asks for stage $kind")
         .None => pass
 
@@ -84,3 +89,17 @@ fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
         if job.is_empty():
             return
         compiler.bytes(1, &stage.run(job))
+
+# The orders and the reports of runs' diagnostics.
+fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
+    while true:
+        let mut job = $.use(Page).next!()
+        # The byte that says so (`lex_stage.hd`).
+        if job.pop() == .None:
+            return
+        compiler.bytes(1, &settled(job, fn(request): asked(compiler, request)))
+
+fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
+    let mut found = List::filled(compiler.ask(request), u8(0))
+    compiler.answer(&mut found)
+    found

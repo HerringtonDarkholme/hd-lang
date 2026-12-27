@@ -83,7 +83,6 @@ use pkg.resolve.job.{read_line, unit_of_job}
 use pkg.resolve.module.{Parts, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store}
-use pkg.syntax.columns.give
 use pkg.types.wire.writer
 
 # A unit this run built, which its modules' jobs read.
@@ -215,7 +214,7 @@ impl Front:
         match file_key(&job):
             .Some(key) =>
                 file := self.driver.file(key, "-")
-                give(self.compiler, file.parse, &file.diagnostics, &file.skim)
+                self.compiler.bytes(1, &file.columns())
             .None => resolve(self, job)
 
 # What follows `head` in a job that starts with it.

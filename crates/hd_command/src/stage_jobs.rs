@@ -1,6 +1,6 @@
 //! A program of a tool, such as the formatter, that takes jobs.
 
-use hd_driver::selfhost::{Front, Given, UnitColumns};
+use hd_driver::selfhost::{Front, UnitColumns};
 
 /// One instance of a program, started by the first job that needs it and
 /// kept for the jobs after it. One that fails is dropped, so a job that
@@ -45,16 +45,12 @@ impl Jobs {
             None => (self.start)()?,
         };
         let given = running
-            .run(job, Given::Unit(Box::default()), &mut |request| {
+            .run(job, &mut |request| {
                 answer(&String::from_utf8_lossy(request))
             })
             .map_err(|why| self.failed(&why))?;
         self.running = Some(running);
-        match given {
-            Given::Unit(columns) => Ok(*columns),
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => Err(self.failed("it gave a file's columns")),
-        }
+        Ok(given)
     }
 
     /// The error of a program that did not do its job.
@@ -67,7 +63,7 @@ impl Jobs {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use hd_driver::selfhost::{Front, Given};
+    use hd_driver::selfhost::{Front, UnitColumns};
 
     use super::Jobs;
 
@@ -82,17 +78,15 @@ mod tests {
         fn run(
             &mut self,
             job: Vec<u8>,
-            mut given: Given,
             _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        ) -> Result<Given, String> {
+        ) -> Result<UnitColumns, String> {
             self.ended |= job == b"trap";
             if self.ended {
                 return Err("it ended".to_owned());
             }
-            if let Given::Unit(columns) = &mut given {
-                columns[0] = Some(job);
-            }
-            Ok(given)
+            let mut columns = UnitColumns::default();
+            columns[0] = Some(job);
+            Ok(columns)
         }
     }
 
