@@ -570,7 +570,7 @@ every closure entry.
 
 **Scans between builds.** A scan is a function of the instance's owned
 form and of the declarations that form reaches, and the store proves both
-unchanged when it gives the form back. So a dev build scans each body in the
+unchanged when it gives the form back. So a build scans each body in the
 job that owns it (`pkg.mono.scanning`), on the thread that has it, and keeps a
 **trace** of each scan in the form's own entry (`pkg.mono.trace`,
 `pkg.mono.scans`): the types whose glue, layout and data it asked for, the
@@ -602,13 +602,14 @@ instance is scanned in every build:
   thread starts is the program's to say;
 - it numbers a crossing literal or calls a dispatcher (`fn.crossing.lift`):
   a number counts the literals before it;
-- it calls a copy made for what this caller passes, a known closure or a
-  folded default;
 - it calls a generic function outside std at a type with a `&mut`: whether
   that function's body can tell the permission decides the instance;
 - a value of it has a type that a function outside std hides;
 - it is an adapter, whose one call is resolved again, or a dispatcher, whose
-  arms are the program's literals.
+  arms are the program's literals;
+- it is a copy that a release build makes of a body for its callers: an
+  exclusive or promoted copy, or one that knows a closure, a default or a
+  fact.
 
 A body the compiler writes is written again in every build. A derived
 traversal's methods are instances like any other. An intrinsic's body
@@ -616,7 +617,13 @@ traversal's methods are instances like any other. An intrinsic's body
 stored too (`hd_driver`'s `own::made`), so the passes run only on a new one,
 and it goes to the stage only where it has no trace.
 
-A release build keeps none: which copy a call runs depends on both bodies.
+Which exclusive or promoted copy of its callee a call runs in a release build
+depends on both bodies. A trace holds the caller's part, which of the call's
+arguments a copy may rely on (`pkg.mono.cx.Offer`), and who plays it asks what
+the callee's copies rely on, so an edit of the callee keeps the caller's scan.
+A copy for a closure that the caller makes is one more such choice: the trace
+says which arguments hold one, and whether the callee has a parameter worth a
+copy is asked where it is played.
 Precedent: rustc's `items_of_instance` query, which runs on each of the
 collector's threads and whose stored result a rebuild loads in place of the
 MIR. Cost: linear in what the scans asked for.
