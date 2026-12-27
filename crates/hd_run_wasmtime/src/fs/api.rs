@@ -681,14 +681,14 @@ fn canonicalize(path: &str, key: &str, grants: &Grants, cwd: &Path) -> Enc {
 
 /// `start` for a test that waits for a special file on its own thread.
 #[cfg(feature = "testing")]
-pub fn call_until_at(
+pub fn call_until(
     key: &str,
     method: &str,
     bytes: &[u8],
     grants: &Grants,
     deadline: Option<Instant>,
-    cwd: &Path,
 ) -> wasmtime::Result<Enc> {
+    let cwd = std::env::current_dir().map_err(|e| crate::host::Stop::Internal(e.to_string()))?;
     let sandbox = Sandbox::default();
     Ok(
         match start(
@@ -701,7 +701,7 @@ pub fn call_until_at(
                 deadline,
                 ..How::default()
             },
-            cwd,
+            &cwd,
         )? {
             Start::Ready(encoded) | Start::Opened(Err(encoded), ..) => encoded,
             // The direct API test wrapper retains no resource, as for File.
@@ -713,23 +713,6 @@ pub fn call_until_at(
             Start::Run(job) => job.run_blocking(),
         },
     )
-}
-
-#[cfg(feature = "testing")]
-pub fn call_until(
-    key: &str,
-    method: &str,
-    bytes: &[u8],
-    grants: &Grants,
-    deadline: Option<Instant>,
-) -> wasmtime::Result<Enc> {
-    let cwd = std::env::current_dir().map_err(|e| crate::host::Stop::Internal(e.to_string()))?;
-    call_until_at(key, method, bytes, grants, deadline, &cwd)
-}
-
-#[cfg(feature = "testing")]
-pub fn call(key: &str, method: &str, bytes: &[u8], grants: &Grants) -> wasmtime::Result<Enc> {
-    call_until(key, method, bytes, grants, None)
 }
 
 pub enum Failure {

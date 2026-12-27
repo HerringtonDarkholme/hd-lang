@@ -1,0 +1,30 @@
+printf out; printf err >&2; exit 7: 7 Option.None "out" "err"
+kill -TERM $$: 143 Option.Some(15) "" ""
+kill -KILL $$: 137 Option.Some(9) "" ""
+exit 137: 137 Option.None "" ""
+pwd | sed 's/.*\///': 0 Option.None "work\n" ""
+literal: 0 Option.None "a; \$(echo no)" ""
+drained 262151 262144 true
+an early exit 7 Option.None "out" ""
+"program not found: hd-no-such-program"
+"program not found: "
+"program name contains a NUL byte"
+"process argument 1 contains a NUL byte"
+"process environment name 1 is empty or holds = or a NUL byte"
+"process environment name 0 is empty or holds = or a NUL byte"
+"process environment value 0 contains a NUL byte"
+"working directory contains a NUL byte"
+"working directory not found: hd-no-such-directory"
+edited 0 Option.None "last none" ""
+cleared 0 Option.None "only none" ""
+untouched true
+a live log 7 Option.None "" "", then prior:ABC
+out 0 Option.None "" "E", then O
+err 0 Option.None "O" "", then E
+both 0 Option.None "" "", then OE
+nowhere 0 Option.None "" ""
+output path not granted: second, made false
+output path not granted: first, made false
+a group Result.Err(Late.GivenUp), gone true
+sharing streams Result.Err(Late.GivenUp), gone true
+a holder Result.Err(Late.GivenUp), gone true

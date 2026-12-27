@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- On Node, a call that acts on a link itself (`remove!`, `rename!`,
+  `hard_link!`, `lstat!`, `read_link!`, `symlink!`) needs a scoped `FsRead` or
+  `FsWrite` grant that covers the link, not only the place it leads to, as on
+  Wasmtime (#3384). To migrate, add the link's directory to the grant.
+- On Node, `read_text!` keeps a byte order mark at the start of a file, as
+  `std-fs.read.text` says and as Wasmtime does (#3384). Code that does not
+  want it removes a leading `"\u{feff}"`.
+
 ## v0.0.16 — 2026-12-27
 
 - A call that takes a boxed collection as `&mut` now counts what it stores

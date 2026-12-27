@@ -1,0 +1,39 @@
+## What a program may do with files under scoped grants, on each engine
+## (`cli.cap.scope.path`, `std-fs.link`): nothing outside them, by name, by
+## `..` or by a link.
+use pkg.session.engines
+use pkg.{place, program, unix}
+use std.fs.{FsRead, FsWrite, list_dir, read_text, symlink}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.Process
+use std.testing.{TestRunner, assert_equal}
+use std.time.minutes
+
+it("keeps a program to the files under its grants", timeout=2minutes):
+    # The tree has symbolic links.
+    unix()
+    # cost: one run for each engine.
+    for engine in engines():
+        at := place!(
+            "files-$engine",
+            [
+                ("hd.toml", program!("files/package.toml")),
+                ("src/main.hd", program!("files/main.hd")),
+                ("read/a", "mine"),
+                ("read/open", "mine"),
+                ("write/open", "mine"),
+                ("outside/a", "secret"),
+            ],
+        )
+        outside := at.root.join("outside")
+        symlink!(Path("../granted/file"), outside.join("in")).unwrap()
+        ran := at.hd!(["run", "--engine", engine])
+        assert_equal(
+            (ran.stdout, ran.status),
+            (program!("files/main.txt"), 0),
+            "$engine: ${ran.stderr}",
+        )
+        left := list_dir!(outside).unwrap().iter().map(fn(entry): entry.name).collect::[List]()
+        assert_equal(left, ["a", "in"], engine)
+        assert_equal(read_text!(outside.join("a")), .Ok("secret"), engine)

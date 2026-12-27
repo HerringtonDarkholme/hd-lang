@@ -39,7 +39,13 @@ import {
   timeLimitReport,
 } from "./core.ts";
 import { NetError } from "./gen/abi.ts";
-import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
+import {
+  fileOperation,
+  resolvePath,
+  resolveTarget,
+  temporaryRoot,
+  validHost,
+} from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { serverProvider } from "./node-server.ts";
@@ -1044,10 +1050,6 @@ function testRunnerProvider({ env, st }: DynamicRecord): DynamicRecord {
   };
   return { provider: { temp_dir: tempDir }, tempDir };
 }
-
-// A relative path is from `cwd` (the process's by default), with `..` and
-// links resolved (cli.cap.scope.path.resolved).
-const resolveTarget = (path: string, cwd = process.cwd()): string => resolvePath(path, cwd);
 
 // The grant with Node's path resolution.
 export const createGrant = (limits: DynamicRecord = {}) =>

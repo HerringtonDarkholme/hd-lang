@@ -1,0 +1,10 @@
+[package]
+name = "children"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+FsRead = ["work/"]
+FsWrite = ["work/"]
+Process = true

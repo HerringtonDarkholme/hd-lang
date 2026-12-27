@@ -31,7 +31,7 @@ import tls from "node:tls";
 import { createGrant, isAsciiUrl, unsupportedSetting, writtenHost } from "./core.ts";
 import { MAX_DECODED_BYTES, decodedResponse, hasNoBody } from "./http-decode.ts";
 import type { DecodedResponse, Header, HttpFailure } from "./http-decode.ts";
-import { pathSeparator, resolvePath } from "./node-files.ts";
+import { pathSeparator, resolveTarget } from "./node-files.ts";
 import { workerData } from "node:worker_threads";
 import type { ClientRequest } from "node:http";
 import type { MessagePort } from "node:worker_threads";
@@ -406,7 +406,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
   if (refused) {
     return refused;
   }
-  const grant = createGrant(request.grants, resolvePath, pathSeparator);
+  const grant = createGrant(request.grants, resolveTarget, pathSeparator);
   let { method, url, body } = request;
   let written = url;
   const deadline = Date.now() + DEFAULT_TIMEOUT_MS;

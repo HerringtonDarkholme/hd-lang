@@ -3,7 +3,6 @@ pub(crate) mod api;
 #[cfg(unix)]
 pub(crate) mod fifo;
 pub(crate) mod io;
-pub(crate) mod ops;
 pub(crate) mod sandbox;
 pub(crate) mod sandbox_tests;
 pub(crate) mod temp;

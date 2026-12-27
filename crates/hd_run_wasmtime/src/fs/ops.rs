@@ -191,7 +191,9 @@ pub fn run(
                 // std accepts the empty path; Node mkdir does not.
                 error(FsError::NotFound { path: path_of() })
             } else {
-                let made = mkdir(place, &at(cwd, path), deadline)
+                let shown = at(cwd, path);
+                past_no_dangling_link(&shown).map_err(|err| shown_mkdir_failure(err, cwd, path))?;
+                let made = mkdir(place, &shown, deadline)
                     .map_err(|err| shown_mkdir_failure(err, cwd, path))?;
                 if durable && let Some(highest) = made {
                     // Each level up to the highest one made: its entry
@@ -274,6 +276,19 @@ fn mkdir(place: &Place, shown: &Path, deadline: Option<Instant>) -> Result<Optio
             Err(mkdir_failure(shown, err))
         }
         result => Ok(mkdir_finish(place, shown, result)?.then_some(0)),
+    }
+}
+
+/// Refuses a new directory at or below a link that leads nowhere, as the OS
+/// does. A place under a scoped grant is already past the link, so it would be
+/// made where the link leads.
+///
+/// cost: one look at each name of `shown` that does not exist.
+fn past_no_dangling_link(shown: &Path) -> Result<(), Failure> {
+    let last = (shown.ancestors()).find(|path| path.symlink_metadata().is_ok());
+    match last.map(Path::metadata) {
+        Some(Err(err)) => Err(mkdir_failure(shown, err)),
+        _ => Ok(()),
     }
 }
 
