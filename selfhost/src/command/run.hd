@@ -185,8 +185,7 @@ fn named!(
     image := options.release && options.engine.engine == .Wasmtime && !options.durable
     built := if image:
         wanted := Wanted {
-            program: found.number,
-            basis: found.basis.clone(),
+            of: found.subject(),
             entry: chosen.file,
             root: found.files.directory,
             name: chosen.name,
@@ -196,7 +195,7 @@ fn named!(
         artifact!(&wanted, &options, reporter)?
     else:
         let (reports, built) = unless_failed(
-            module!(found.number, &found.basis, .Some(chosen.file), &how(&options)),
+            module!(&found.subject(), .Some(chosen.file), &how(&options)),
             reporter,
         )?
         unless_reported(&reports, built, reporter)?
@@ -327,10 +326,7 @@ fn source!(
     if path.extension() != .Some("hd"):
         return .Err(reporter.fail("$file: not an .hd file"))
     found := unless_failed(alone!(file, text, &options.builds), reporter)?
-    let (reports, built) = unless_failed(
-        module!(found.number, &found.basis, .None, &how(&options)),
-        reporter,
-    )?
+    let (reports, built) = unless_failed(module!(&found.subject, .None, &how(&options)), reporter)?
     module := unless_reported(&reports, built, reporter)?
     ready := Ready {
         module,

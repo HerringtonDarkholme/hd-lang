@@ -180,17 +180,6 @@ fn doc(path: string, test: &DocTest, files: &List[(string, string)]) -> Doc:
         compile_fail: test.compile_fail,
     }
 
-## `report`, whose files `named` names.
-pub fn placed[F < Fn(string) -> string](report: &Report, named: F) -> Report:
-    let mut report = report.clone()
-    report.place.file = [for file in report.place.file => named(file)].pop()
-    for label in &mut report.labels:
-        label.place.file = [for file in label.place.file => named(file)].pop()
-    for fix in &mut report.fixes:
-        for edit in &mut fix.edits:
-            edit.file = named(edit.file)
-    report
-
 ## A report of the program of `doc`, whose files are as they are below the
 ## package's directory, at the source file and the lines that it came from
 ## (`cli.test.doc.source`). Its columns and its fixes are of the program's

@@ -112,7 +112,7 @@ pub fn contents!(
     started: Timestamp,
 ) -> Result[Contents, string] $ FsRead + Launcher:
     # No target changes what a file holds.
-    toolchain := compiler.toolchain(.None)
+    toolchain := compiler.toolchain("wasm32")
     let mut places: Map[Hash128, usize] = {}
     let mut tables: List[Table] = []
     # The table of each of `loaded.files`.

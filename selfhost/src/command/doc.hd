@@ -8,7 +8,7 @@
 ##
 ## Cost: the compiler's check, and for pages one more of the examples in them;
 ## one read of std's sources; and the pages' texts.
-use pkg.command.compile.{Builds, documented, examples, open_std, page_files, std_place}
+use pkg.command.compile.{Builds, Subject, documented, examples, open_std, page_files, std_place}
 use pkg.command.loaded.{load, one}
 use pkg.command.material.{Material, Sources, Std, checked, program, programs}
 use pkg.command.places.{cache_root, here}
@@ -160,11 +160,11 @@ fn material!(
     Material,
     Stopped,
 ] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    material_of!(.Some(one(load!([directory], &Builds {})?)?.number), reporter)
+    material_of!(&.Some(one(load!([directory], &Builds {})?)?.subject()), reporter)
 
 ## Checks `program`, or std, and prints its reports.
 fn material_of!(
-    program: u64?,
+    program: &(Subject?),
     reporter: &mut Reporter,
 ) -> Result[Material, Stopped] $ Console + FsRead + Launcher:
     let (reports, material) = documented!(program)?
@@ -343,7 +343,7 @@ fn std_pages!(
     reporter: &mut Reporter,
     site_nav: string?,
 ) -> Result[Pages, Stopped] $ Console + Env + FsRead + Launcher:
-    material := material_of!(.None, reporter)?
+    material := material_of!(&.None, reporter)?
     std := open_std!(true)?
     bar := Bar {
         site_nav,

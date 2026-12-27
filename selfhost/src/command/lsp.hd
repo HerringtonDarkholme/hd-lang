@@ -78,7 +78,7 @@ impl Host for Client:
             .None =>
                 file := asked.root.strip_prefix("file:").unwrap_or(asked.root)
                 alone := self.means.alone!(file)?
-                (alone.number, alone.problems)
+                (alone.subject.number, alone.subject.problems)
         for problem in problems.iter().find(fn(r): r.is_error()):
             return .Err(
                 match problem.place.file:

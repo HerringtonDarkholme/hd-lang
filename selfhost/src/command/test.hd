@@ -8,7 +8,7 @@
 ## Cost: the build and the cases; besides them, one step for each case and
 ## result, a sort of the cases, and what the records cost.
 use pkg.command.denied.denied
-use pkg.command.compile.{Builds, How, module}
+use pkg.command.compile.{Builds, How, Subject, module}
 use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
 use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, one, whose}
@@ -184,12 +184,13 @@ fn unit_of!(
     alone := alone!(file, .None, builds)?
     .Ok(
         Unit {
-            number: alone.number,
-            basis: alone.basis.clone(),
-            problems: alone.problems,
+            number: alone.subject.number,
+            basis: alone.subject.basis.clone(),
+            problems: alone.subject.problems,
             root: "${full.parent().unwrap_or(Path("."))}",
             file: full.file_name(),
             alone: true,
+            written: .Some(file),
             grants: with_dev(&alone.capabilities, &[]),
         },
     )
@@ -400,6 +401,8 @@ fn children!(
         return .Ok(children)
     program := &package.program
     engine := options.selection.engine
+    # The report of the tests has what is wrong with the manifest.
+    subject := Subject { ...package.subject(), number: of.number, problems: [] }
     how := How { release: options.selection.release, checked: true, engine, features: .Chosen }
     hosts := Hosts.Packages(package.homes.clone())
     for (list, grants) in [
@@ -407,7 +410,7 @@ fn children!(
         (&program.tasks, &of.grants),
     ]:
         for runnable in list:
-            let (reports, built) = match module!(of.number, &of.basis, .Some(runnable.file), &how):
+            let (reports, built) = match module!(&subject, .Some(runnable.file), &how):
                 .Ok(built) => built
                 .Err(why) => return .Err(report.reporter.fail(why))
             _ := report.reporter.reports(&reports)

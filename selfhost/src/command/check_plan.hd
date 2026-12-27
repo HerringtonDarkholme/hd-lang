@@ -11,7 +11,7 @@ use pkg.command.basis.Place as Where
 use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, hold, ran}
 use pkg.command.compile.open_std
 use pkg.command.contents.content_hash
-use pkg.command.doc_tests.{Doc, Flags, Read, at_source, documented, placed, put_reads, read_reads}
+use pkg.command.doc_tests.{Doc, Flags, Read, at_source, documented, put_reads, read_reads}
 use pkg.command.doc_tests.hold as still_hold
 use pkg.command.keep.{Kept, keep, kept_reports, lookup, reports_bytes}
 use pkg.command.material.{Material, Std}
@@ -330,7 +330,7 @@ impl['a] Plan['a]:
         let mut docs: Map[string, usize] = {}
         for i in 0..self.docs.len():
             docs[self.docs[i].path] = i
-        reports = [for report in &reports => placed(report, fn(file): unit.below(file))]
+        reports = [for report in &reports => report.placed(fn(file): unit.named(file))]
         for report in &mut reports:
             for file in report.place.file:
                 for i in docs.get(&file):
@@ -441,7 +441,7 @@ impl['a] Plan['a]:
         let mut out = self.others.clone()
         if !self.over:
             out.extend(self.merged())
-        [for report in &out => placed(report, fn(file): unit.shown(file))]
+        [for report in &out => report.placed(fn(file): unit.shown(file))]
 
 ## `shown` with those of `more` that are not there (`cli.check.tests`). The
 ## roles check the same source, so two reports are one when they share code,

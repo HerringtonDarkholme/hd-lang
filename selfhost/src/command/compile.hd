@@ -44,6 +44,7 @@ use pkg.command.engine.Engine
 use pkg.command.limits.Limits
 use pkg.command.providers.Consent
 use pkg.command.material.{Material, Std, read_material}
+use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
 use pkg.graph.owners.{Owners, read_owners}
@@ -59,6 +60,7 @@ use pkg.mono.stable.stable
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.FsRead
+use std.path.Path
 
 fn put_number(w: &mut Writer, number: u64?) -> void:
     w.u8(if number.is_some(): 1 else: 0)
@@ -76,10 +78,9 @@ pub fn put_text(w: &mut Writer, text: string?) -> void:
     for text in text:
         w.str(text)
 
-## The `--target` and `--jobs` of a command line.
-pub fn put_settings(w: &mut Writer, target: string?, jobs: usize?) -> void:
-    put_text(w, target)
-    w.u64(u64(jobs.unwrap_or(0)))
+## The `--jobs` of a command line.
+fn put_jobs(w: &mut Writer, builds: &Builds) -> void:
+    w.u64(u64(builds.jobs.unwrap_or(0)))
 
 ## The answer to `w`, as `read` reads it.
 pub fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
@@ -107,14 +108,20 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
 
 ## Checks `program`, or std, for its documentation: its reports, and without an
 ## error what its pages need.
-pub fn documented!(program: u64?) -> Result[(List[Report], Material?), string] $ Launcher:
+pub fn documented!(program: &(Subject?)) -> Result[(List[Report], Material?), string] $ Launcher:
+    for program in program.as_ref():
+        if program.stops():
+            return .Ok((program.problems.clone(), .None))
     let mut w = job("doc")
-    put_number(&mut w, program)
-    asked!(w, fn(r):
+    put_number(&mut w, program.as_ref().map(fn(program): program.number))
+    let (reports, material) = asked!(w, fn(r):
         reports := read_reports(r)
         let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
         (reports, material)
-    )
+    )?
+    match program:
+        .Some(program) => .Ok((program.reports(reports), material))
+        .None => .Ok((reports, material))
 
 ## Checks `programs`, by path, with what [`documented!`] checked last: the
 ## module of each, and the front stage's answer about their names
@@ -197,8 +204,50 @@ pub struct Builds:
     pub target: string? = .None
     pub jobs: usize? = .None
 
-fn put_builds(w: &mut Writer, builds: &Builds) -> void:
-    put_settings(w, builds.target, builds.jobs)
+impl Builds:
+    ## The Wasm target of a program whose manifest names `manifest`
+    ## (`cli.target.select`). A name that is no target, of which the manifest's
+    ## reports tell, is wasm32.
+    pub fn wasm(&self, manifest: string? = .None) -> string:
+        if self.target.or(manifest) == .Some("wasm64"): "wasm64" else: "wasm32"
+
+## A program that the compiler has, and what its reports need.
+pub struct Subject:
+    pub number: u64
+    ## None when nothing is kept of it.
+    pub basis: Basis? = .None
+    ## What is wrong with its manifest. An error there stops a build before it
+    ## starts.
+    pub problems: List[Report] = []
+    ## The source root of a package, below its directory.
+    pub source: string = "src"
+    ## A file of its own, as the command line has it.
+    pub written: string? = .None
+
+impl Subject:
+    # A file that the compiler lists, as reports name it.
+    fn named(&self, listed: string) -> string:
+        match self.written:
+            .Some(written) => as_written(written, listed)
+            .None => Sources { directory: self.source }.display(listed)
+
+    ## What a build found, at the files as they are on disk.
+    pub fn shown(&self, found: List[Report]) -> List[Report]:
+        found.map(fn(report):
+            report.placed(fn(file): self.named(file))
+        )
+
+    # What is wrong with the manifest, and what a build found.
+    fn reports(&self, found: List[Report]) -> List[Report]:
+        [self.problems.clone()..., self.shown(found)...]
+
+    fn stops(&self) -> bool:
+        self.problems.any(fn(report): report.is_error())
+
+## The file `listed`, which is `written` on the command line if it is the one
+## that this names (`cli.diagnostic.file`).
+pub fn as_written(written: string, listed: string) -> string:
+    if Path(written).file_name() == .Some(listed): written else: listed
 
 ## Has the compiler take the packages that the `pkg.deps.program.Loaded` with the
 ## JSON text `loaded` holds, whose files hold `contents`, as
@@ -210,7 +259,7 @@ pub fn programs!(
     contents: List[u8],
 ) -> Result[List[Result[u64, string]], string] $ Launcher:
     let mut w = job("programs")
-    put_builds(&mut w, builds)
+    put_jobs(&mut w, builds)
     w.str(loaded)
     w.append(contents)
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
@@ -243,7 +292,8 @@ pub fn single!(
     found: string,
 ) -> Result[u64, string] $ Launcher:
     let mut w = job("single")
-    put_builds(&mut w, builds)
+    put_jobs(&mut w, builds)
+    w.str(builds.wasm())
     put_text(&mut w, path)
     w.blob(bytes)
     w.str(found)
@@ -328,17 +378,18 @@ fn module_place(basis: &Basis, entry: string?, how: &How) -> Where:
         entry.is_none_or(fn(entry): in_program(entry, file))
     , program=true)
 
-## The module of the program `program`, whose `entry` is a file of it; with
+## The module of `program`, whose `entry` is a file of it; with
 ## no `entry`, of a single file. None when a report is an error. The compiler
 ## keeps it for a later command, and finds it there, when there is a `basis`.
 pub fn module!(
-    program: u64,
-    basis: &(Basis?),
+    program: &Subject,
     entry: string?,
     how: &How,
 ) -> Result[(List[Report], Module?), string] $ Launcher:
+    if program.stops():
+        return .Ok((program.problems.clone(), .None))
     let mut w = job("module")
-    w.u64(program)
+    w.u64(program.number)
     put_text(&mut w, entry)
     w.u8(if how.release: 1 else: 0)
     w.u8(if how.checked: 1 else: 0)
@@ -358,14 +409,14 @@ pub fn module!(
         .None =>
             w.u8(0)
             w.u8(0)
-    w.u8(if basis.is_some(): 1 else: 0)
-    for basis in basis.as_ref():
+    w.u8(if program.basis.is_some(): 1 else: 0)
+    for basis in program.basis.as_ref():
         put_place(&mut w, &module_place(basis, entry, how))
     let (reports, module) = asked!(w, fn(r):
         reports := read_reports(r)
         (reports, if r.u8() == 0: Option.None else: .Some(read_module(r)))
     )?
-    .Ok((reports, module.transpose()?))
+    .Ok((program.reports(reports), module.transpose()?))
 
 pub fn read_text(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
@@ -417,17 +468,19 @@ fn read_c_tables(r: &mut Reader) -> Result[CTables, string]?:
 ## Checks the package of `program` without its tests and tasks. Gives its C
 ## tables too when they are asked for and there is no error.
 pub fn package!(
-    program: u64,
+    program: &Subject,
     c_tables: bool,
 ) -> Result[(List[Report], CTables?), string] $ Launcher:
+    if program.stops():
+        return .Ok((program.problems.clone(), .None))
     let mut w = job("package")
-    w.u64(program)
+    w.u64(program.number)
     w.u8(if c_tables: 1 else: 0)
     let (reports, found) = asked!(w, fn(r):
         reports := read_reports(r)
         (reports, read_c_tables(r))
     )?
-    .Ok((reports, found.transpose()?))
+    .Ok((program.reports(reports), found.transpose()?))
 
 ## Writes `module` to the file `path`.
 pub fn write!(module: u64, path: string) -> Result[void, string] $ Launcher:
@@ -717,3 +770,69 @@ pub fn resume!(
             w.u8(2)
             w.str(why)
     asked!(w, read_refusal)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.World
+    use pkg.diag.record.{Edit, Fix, Label, Place as At, error}
+    use std.testing.it_each
+
+    it_each("the command line's target wins over the manifest's", [
+        ("", "", "wasm32"),
+        ("", "wasm64", "wasm64"),
+        ("wasm32", "wasm64", "wasm32"),
+        ("wasm64", "", "wasm64"),
+        # The manifest's reports have this one.
+        ("", "x86", "wasm32"),
+    ], body=fn!(row: (string, string, string)):
+        given := fn(name: string) -> string?:
+            if name == "": .None else: .Some(name)
+        builds := Builds { target: given(row._0) }
+        assert_equal(builds.wasm(manifest=given(row._1)), row._2)
+    )
+
+    # An error in `file`, which a label and a fix-it name too.
+    fn of(file: string) -> Report:
+        place := At { file: .Some(file), line: .Some(1) }
+        Report {
+            message: "m",
+            place: place.clone(),
+            labels: [Label { message: "l", place }],
+            fixes: [
+                Fix {
+                    message: "f",
+                    exact: true,
+                    edits: [Edit { file, start: 0, end: 0, text: "" }],
+                },
+            ],
+        }
+
+    it_each(
+        "a report names a file as it is on disk, or as the command line does",
+        [
+            (Subject { number: 0 }, "src/a.hd", "src/a.hd"),
+            (Subject { number: 0, source: "code" }, "src/a.hd", "code/a.hd"),
+            (Subject { number: 0, source: "code" }, "tests/a.hd", "tests/a.hd"),
+            (Subject { number: 0, written: .Some("../x/a.hd") }, "a.hd", "../x/a.hd"),
+            (Subject { number: 0, written: .Some("../x/a.hd") }, "<std>/a.hd", "<std>/a.hd"),
+        ],
+        body=fn!(row: (Subject, string, string)):
+            assert_equal(row._0.reports([of(row._1)]), [of(row._2)])
+    )
+
+    it("what is wrong with the manifest comes first, and an error there stops the build"):
+        world := World::new!([])
+        warning := Report { severity: .Warning, message: "w" }
+        how := How { engine: .Node, features: .Own }
+        world.compiler.reports = [of("src/a.hd")]
+        compiled := fn(job: List[u8]): world.compiler.answer(job)
+        launcher := box(FakeLauncher { compiled })
+        for (problem, jobs) in [(warning, 1), (Report { message: "e" }, 0)]:
+            subject := Subject { number: 0, problems: [problem.clone()] }
+            $.with(Launcher=launcher):
+                let (reports, module) = module!(&subject, .Some("src/a.hd"), &how).unwrap()
+                assert_equal(&reports[0], &problem)
+                assert_equal(
+                    (reports.len(), module.is_none(), world.compiler.lines().len()),
+                    (1 + jobs, true, jobs),
+                )

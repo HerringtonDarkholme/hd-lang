@@ -8,7 +8,7 @@
 ## for each unit test module the files that it reaches, and a read of each
 ## source with documentation that may hold a doc test.
 use pkg.command.basis.{Basis, Place}
-use pkg.command.doc_tests.{Doc, Flags, at_source, documented, hold, placed}
+use pkg.command.doc_tests.{Doc, Flags, at_source, documented, hold}
 use pkg.command.engine.Engine
 use pkg.command.keep.{Kept, keep, one}
 use pkg.command.test_jobs.{Case, Compiled, Fixed, Made, Plan, Planned}
@@ -195,7 +195,7 @@ impl['a] Planning['a]:
     fn file_tests(&mut self, program: &Compiled, made: &Made) -> void:
         unit := self.unit
         for report in &program.reports:
-            self.report(placed(report, fn(file): unit.shown(unit.below(file))))
+            self.report(report.placed(fn(file): unit.shown(unit.named(file))))
         # Each trait that the row of an integration test names, with its file.
         let mut rows: List[(string, string)] = []
         for (file, names) in &program.needs:
@@ -276,9 +276,9 @@ impl['a] Planning['a]:
             )
             return
         for report in &program.reports:
-            let mut report = placed(report, fn(file): unit.below(file))
+            let mut report = report.placed(fn(file): unit.named(file))
             report = at_source(report, doc)
-            self.report(placed(&report, fn(file): unit.shown(file)))
+            self.report(report.placed(fn(file): unit.shown(file)))
         for case in &program.cases:
             let (file, line) = doc.origin(case.line)
             self.planned.cases.push(

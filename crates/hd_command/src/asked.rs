@@ -223,29 +223,17 @@ fn lock<T>(shared: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The `--target` and `--jobs` of a command line.
-pub(crate) struct Settings<'a> {
-    target: Option<&'a str>,
-    jobs: u64,
-}
-
-pub(crate) fn settings<'a>(r: &mut Reader<'a>) -> Settings<'a> {
-    Settings {
-        target: text(r),
-        jobs: r.u64(),
+/// The `--jobs` of a command line, which is this process's from now on.
+pub(crate) fn set_jobs(r: &mut Reader<'_>) {
+    let jobs = r.u64();
+    if jobs > 0 {
+        crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
     }
 }
 
-impl Settings<'_> {
-    pub(crate) fn set(&self) -> Result<(), String> {
-        if let Some(target) = self.target {
-            crate::set_target(crate::parse_target(target)?);
-        }
-        if self.jobs > 0 {
-            crate::set_jobs(usize::try_from(self.jobs).unwrap_or(usize::MAX));
-        }
-        Ok(())
-    }
+/// A Wasm target by its name.
+pub(crate) fn target(name: &str) -> Result<hd_driver::WasmTarget, String> {
+    hd_driver::WasmTarget::parse(name).ok_or_else(|| format!("internal: no target {name}"))
 }
 
 fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {

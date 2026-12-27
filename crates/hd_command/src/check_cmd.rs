@@ -12,7 +12,7 @@ use hd_cache::CacheStore;
 use hd_driver::{Goal, Host, Output, Reuse};
 use hd_project::SourceSet as _;
 
-use crate::report::{self, Diag};
+use crate::report::Diag;
 use crate::{Wall, asked, disk, doc_job, executor, test_cmd};
 
 /// The targets of the last `check`, which later jobs name by their places.
@@ -188,8 +188,7 @@ fn found(
     for module in &out.counters.modules_checked {
         w.str(module);
     }
-    let as_written = program.as_written.as_deref();
-    let mut reports = report::from_output(&out, as_written);
+    let mut reports = out.reports.clone();
     reports.extend(out.ungranted.iter().cloned());
     let failed = reports.iter().any(Diag::is_error);
     w.bytes.extend(hd_driver::diagnostics::encode(&reports));
@@ -213,8 +212,7 @@ fn found(
         w.u32(span.lo);
         w.u32(span.hi);
     }
-    let findings = report::from_output(&out, as_written);
-    w.bytes.extend(hd_driver::diagnostics::encode(&findings));
+    w.bytes.extend(hd_driver::diagnostics::encode(&out.reports));
     let own: hd_base::HashSet<String> = if role.texts {
         sources.list().into_iter().map(|entry| entry.path).collect()
     } else {

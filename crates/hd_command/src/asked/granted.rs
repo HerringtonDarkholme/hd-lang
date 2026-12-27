@@ -7,7 +7,7 @@ use hd_driver::diagnostics::encode;
 
 use super::whole;
 use crate::disk::{self, Program};
-use crate::report::{self, Diag};
+use crate::report::Diag;
 
 /// What the packages of each program that is loaded say
 /// (`selfhost/src/graph/owners.hd`), or the reports that stop the check.
@@ -44,7 +44,7 @@ fn said(program: &Program) -> Result<Vec<u8>, Vec<Diag>> {
     };
     let (output, owners) = hd_driver::package_hosts(&host, &program.package, &packages);
     if output.diags.has_errors() {
-        return Err(report::from_output(&output, None));
+        return Err(output.reports);
     }
     Ok(owners)
 }
