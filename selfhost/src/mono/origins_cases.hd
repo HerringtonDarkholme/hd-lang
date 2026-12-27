@@ -47,7 +47,7 @@ fn prove(o: &mut Origins, pool: &Pool, shape: &Shape, b: &Body, args: &List[Orig
     let mut memo = canons()
     let none: (fn(u32) -> string?)? = .None
     let sources: Map[Item, Origin] = {}
-    values := o.analyze(pool, &Paths::new(), &mut memo, shape, b, args, &sources, &none, false)
+    values := o.analyze(pool, &Paths::new(), &mut memo, shape, b, args, &sources, &none, 32)
     values.get(usize(b.sub_root[0])).unwrap_or(UNKNOWN)
 
 fn dynamic(o: &mut Origins, pool: &Pool, t: u32) -> Origin:
@@ -179,7 +179,7 @@ fn chain(width: usize, depth: u32, cyclic: bool) -> (usize, usize, bool?, usize)
             &mut env,
             &root,
             fn(_b): pass,
-            false,
+            32,
         )
         visits.push(env.visits)
     (visits[0], sources.len(), o.items_empty(sources[&(depth, EMPTY_LIST)]), visits[1])

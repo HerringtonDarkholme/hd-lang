@@ -72,8 +72,8 @@ impl Program for Fake:
     fn local_readers(&self) -> bool:
         self.local_readers
 
-    fn wasm64(&self) -> bool:
-        false
+    fn usize_bits(&self) -> u32:
+        32
 
     fn inline_hint(&self, def: u32) -> Hint:
         match self.hints.get(&def):

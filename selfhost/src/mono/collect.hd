@@ -55,9 +55,9 @@ pub fn collect(
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
     roots: &Roots,
-    wasm64: bool,
+    usize_bits: u32,
 ) -> Result[Collected, Stopped]:
-    let mut cx = new_cx(pool, paths, env, planner, wasm64)
+    let mut cx = new_cx(pool, paths, env, planner, usize_bits)
     cx.out.all_slots = roots.open_world
     match run(&mut cx, roots):
         .Ok(_) => pass

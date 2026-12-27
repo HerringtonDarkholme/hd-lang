@@ -118,7 +118,7 @@ impl Passes for Real:
         pass
 
     fn thread_copy(&self, _pool: *mut Pool, b: &mut Body) -> bool:
-        control.run(b, fn(x: &Body): known_values(x, false)).is_ok()
+        control.run(b, fn(x: &Body): known_values(x, 32)).is_ok()
 
     fn simplify(&self, _pool: *mut Pool, _b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
         .Some(hash)

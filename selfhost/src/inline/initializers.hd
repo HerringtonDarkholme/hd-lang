@@ -94,8 +94,8 @@ struct Finder:
     originals: *mut Map[u32, (*Body, Hash128)]
 
 impl Environment for Finder:
-    fn wasm64(&self) -> bool:
-        self.cells.wasm64()
+    fn usize_bits(&self) -> u32:
+        self.cells.usize_bits()
 
     fn read_only(&self, t: u32) -> bool:
         self.cells.read_only(t)
@@ -385,7 +385,7 @@ pub fn fold_initializers[C < RowCost](
         return first
     # A copied return may leave an unreachable implicit exit after a break:
     # sweep it before the constructor values that come in are counted.
-    match fold(b, fn(_t): .None, true, env.wasm64()):
+    match fold(b, fn(_t): .None, true, env.usize_bits()):
         .Some(clean) => *b = clean
         .None => pass
     # One cleanup of the new calls' results. The operands and loan

@@ -600,7 +600,7 @@ impl[C < RowCost] Inliner[C]:
             # the marker until it has folded those decisions.
             match self.policy.env.checked_body(def):
                 .Some(checked) =>
-                    if constant(&checked.body, self.policy.env.wasm64()).is_some():
+                    if constant(&checked.body, self.policy.env.usize_bits()).is_some():
                         return .Skip
                 .None => pass
         if hint == .Default && !plain_args(b, c):
@@ -783,7 +783,7 @@ impl[C < RowCost] Inliner[C]:
             .Constant =>
                 body := box(task.into.body)
                 env := self.policy.env
-                found := collapse_quiet(&*body, fn(i): env.quiet(&*body, i), env.wasm64())
+                found := collapse_quiet(&*body, fn(i): env.quiet(&*body, i), env.usize_bits())
                 match found:
                     .Some(made) if metadata_allowed(&self.policy, key.def, &made) =>
                         let mut made = made
@@ -860,8 +860,8 @@ impl[C < RowCost] Inliner[C]:
         p := &self.policy
         if optimizes() && p.env.const_fold():
             let (from, hash) = match &nested:
-                .Some(n) => (collapse(&n.body, p.env.wasm64()), n.hash)
-                .None => (collapse(&made.copy.body, p.env.wasm64()), made.copy.hash)
+                .Some(n) => (collapse(&n.body, p.env.usize_bits()), n.hash)
+                .None => (collapse(&made.copy.body, p.env.usize_bits()), made.copy.hash)
             match from:
                 .Some(body) =>
                     # Memory constants keep their call unless the copy is
@@ -1017,12 +1017,13 @@ impl[C < RowCost] Inliner[C]:
                     )
                 .None => false
             local.push(quiet)
-        wasm64 := env.wasm64()
+        usize_bits := env.usize_bits()
         values := solve_flags(
             &from,
             &callees,
             &local,
-            fn(i: usize, seeds: &List[bool?]) -> bool?: evaluate(bodies[i], sites[i], seeds, wasm64)
+            fn(i: usize, seeds: &List[bool?]) -> bool?:
+                evaluate(bodies[i], sites[i], seeds, usize_bits)
         )
             .values
         for i in 0..nodes.len():
@@ -1048,7 +1049,7 @@ impl[C < RowCost] Inliner[C]:
     # refuses it.
     fn fold_flag(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> void?:
         passes := self.policy.passes
-        wasm64 := self.policy.env.wasm64()
+        usize_bits := self.policy.env.usize_bits()
         passes.fold_lookups(pool, b)
         if b.tags.contains(&LOOP) && b.ty.any(fn(t: &u32) -> bool: passes.fact_handle(*t)):
             # The copied mutable loans go before the lengths are asked. No
@@ -1056,7 +1057,7 @@ impl[C < RowCost] Inliner[C]:
             passes.clean_copy(pool, b)
             _ := passes.simplify(pool, b, true, hash)?
             passes.fold_lengths(pool, b)
-            match unroll(b, if wasm64: 64 else: 32):
+            match unroll(b, usize_bits):
                 .Ok(true) =>
                     passes.clean_copy(pool, b)
                     _ := passes.simplify(pool, b, true, hash)?
@@ -1067,7 +1068,7 @@ impl[C < RowCost] Inliner[C]:
         found := candidate(b)
         if found:
             passes.fold_lengths(pool, b)
-        match specialize(b, &[], wasm64):
+        match specialize(b, &[], usize_bits):
             .Some(made) => *b = made
             .None => pass
         if found && candidate(b):
@@ -1222,7 +1223,7 @@ impl[C < RowCost] Inliner[C]:
 
 # Node `i`'s value in a flag solve, where each flag call reads its seed.
 # Cost: the node's own body and calls.
-fn evaluate(body: (*Body)?, sites: *Map[usize, u32], seeds: &List[bool?], wasm64: bool) -> bool?:
+fn evaluate(body: (*Body)?, sites: *Map[usize, u32], seeds: &List[bool?], usize_bits: u32) -> bool?:
     b := body?
     let mut known: Map[usize, u64] = {}
     for (c, j) in &*sites:
@@ -1235,7 +1236,7 @@ fn evaluate(body: (*Body)?, sites: *Map[usize, u32], seeds: &List[bool?], wasm64
             .Some(bits) => .Some(.Scalar(*bits))
             .None => .None
     )
-    match value_given(&*b, calls, wasm64)?:
+    match value_given(&*b, calls, usize_bits)?:
         .Scalar(bits) => .Some(bits != 0)
         .Variant(_) => panic("a flag method's value is a variant")
 

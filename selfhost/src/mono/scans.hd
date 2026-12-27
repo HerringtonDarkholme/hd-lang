@@ -56,11 +56,11 @@ pub fn scans(
     paths: *mut Paths,
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
-    wasm64: bool,
+    usize_bits: u32,
     known: *mut Known,
     of: &Scanned,
 ) -> List[(u32, Trace)]:
-    let mut cx = new_cx(pool, paths, env, planner, wasm64)
+    let mut cx = new_cx(pool, paths, env, planner, usize_bits)
     cx.asks = true
     cx.closed[of.item] = of.closed
     cx.relies = of.relies

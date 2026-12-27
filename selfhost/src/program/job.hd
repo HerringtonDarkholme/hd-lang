@@ -741,7 +741,7 @@ impl Stage:
                 self.stopped(&Stopped { stop }, &mut out)
                 return out.bytes
         roots := &started.roots
-        made := collect(build.pool, build.paths, env, env, roots, build.wasm64)
+        made := collect(build.pool, build.paths, env, env, roots, build.usize_bits)
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -900,7 +900,7 @@ impl Stage:
         Sizing {
             env: box(self.build.clone()),
             laid: answered(Vectors { simd: vectors.simd, mask: vectors.mask }),
-            cx: cx_over(self.build.pool, new_env(), self.build.wasm64),
+            cx: cx_over(self.build.pool, new_env(), self.build.usize_bits == 64),
         }
 
     # What each type a job names takes in memory, for a tool: a 0 for one that is

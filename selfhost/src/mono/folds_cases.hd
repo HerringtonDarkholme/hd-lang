@@ -221,8 +221,8 @@ tests:
         ]
         for (op, input, result, bits, expected) in cases:
             let (b, at) = operation(op, input, result)
-            assert(specialize(&b, &[], false).is_none())
-            match (specialize(&b, &[(0, .Scalar(bits))], false), expected):
+            assert(specialize(&b, &[], 32).is_none())
+            match (specialize(&b, &[(0, .Scalar(bits))], 32), expected):
                 (.Some(out), .Some(value)) =>
                     assert_equal(out.tags[at], COERCE)
                     assert_equal(out.const_of(out.a[at]).unwrap(), (result, value))
@@ -235,7 +235,7 @@ tests:
         _ := call(&mut b, 2, &[], VOID)
         v := flag(&mut b, 0)
         at := b.close_block(root, v, u32(BOOL), NONE)
-        assert(constant(&close(b, at), false).is_none())
+        assert(constant(&close(b, at), 32).is_none())
 
     it("a taken arm removes the implicit fallthrough"):
         let mut b = builder(1, KIND_FN)
@@ -250,11 +250,11 @@ tests:
         branch := usize(b.emit(IF, cond, arms, VOID, NONE))
         at := b.close_block(root, NONE, VOID, NONE)
         body := close(b, at)
-        out := specialize(&body, &[(0, .Scalar(1))], false).unwrap()
+        out := specialize(&body, &[(0, .Scalar(1))], 32).unwrap()
         assert_equal((out.tags[branch], out.a[branch], out.ty[branch]), (SCOPE, yes_at, NEVER))
         assert_equal(out.tags[usize(exit)], RETURN)
         assert(valid(&out))
-        skipped := specialize(&body, &[(0, .Scalar(0))], false).unwrap()
+        skipped := specialize(&body, &[(0, .Scalar(0))], 32).unwrap()
         assert(skipped.tags[usize(exit)] != RETURN)
         assert(valid(&skipped))
 
@@ -263,7 +263,7 @@ tests:
             p := b.local(u32(BOOL), 0, L_PARAM, NONE)
             b.get(p, READ_COPY, u32(BOOL), NONE)
         )
-        out := specialize(&b, &[(0, .Scalar(0))], false).unwrap()
+        out := specialize(&b, &[(0, .Scalar(0))], 32).unwrap()
         assert_equal(out.len(), b.len())
         assert(gone(&out, two))
         assert_equal(out.tags[usize(three)], CALL)
@@ -281,7 +281,7 @@ tests:
             right_at := b.close_block(right, one, u32(BOOL), NONE)
             b.emit(AND, left_at, right_at, u32(BOOL), NONE)
         )
-        out := specialize(&b, &[], false).unwrap()
+        out := specialize(&b, &[], 32).unwrap()
         let mut kept: List[u32] = []
         for i in 0..out.len():
             if out.tags[i] != CALL:
@@ -295,7 +295,7 @@ tests:
 
     it("a constant inlined result drops the other arm and its own copy"):
         let (b, two, three) = decide(fn(b): inlined(b, &[1], .None))
-        out := specialize(&b, &[], false).unwrap()
+        out := specialize(&b, &[], 32).unwrap()
         assert_equal(out.tags[usize(two)], CALL)
         assert(gone(&out, three))
         for i in 0..out.len():
@@ -313,7 +313,7 @@ tests:
             _ := b.emit(BREAK, label, v, NEVER, NONE)
             scoped(b, label, inner, NONE)
         )
-        out := specialize(&b, &[], false).unwrap()
+        out := specialize(&b, &[], 32).unwrap()
         assert(gone(&out, two) && !gone(&out, three))
         assert(out.tags.contains(&SCOPE))
         assert(valid(&out))
@@ -321,14 +321,14 @@ tests:
     it("a break after a member that never finishes never runs"):
         for (outs, tail) in [([0u64], 1u64), ([0u64, 0], 0u64)]:
             let (b, two, three) = decide(fn(b): inlined(b, &outs, .Some(tail)))
-            out := specialize(&b, &[], false).unwrap()
+            out := specialize(&b, &[], 32).unwrap()
             assert(gone(&out, two) && !gone(&out, three))
         for known in [0u64, 1]:
             let (b, two, three) = decide(fn(b):
                 c := flag(b, known)
                 early_return(b, c)
             )
-            out := specialize(&b, &[], false).unwrap()
+            out := specialize(&b, &[], 32).unwrap()
             assert_equal(gone(&out, two), known == 1)
             assert_equal(gone(&out, three), known == 0)
         let (b, _, _) = decide(fn(b):
@@ -336,7 +336,7 @@ tests:
             c := b.get(p, READ_COPY, u32(BOOL), NONE)
             early_return(b, c)
         )
-        assert(specialize(&b, &[], false).is_none())
+        assert(specialize(&b, &[], 32).is_none())
 
     it("a mutably lent local is no constant"):
         for lend in [false, true]:
@@ -349,7 +349,7 @@ tests:
                     _ := b.emit(REF, place, REF_MUT, VOID, NONE)
                 b.get(l, READ_COPY, u32(BOOL), NONE)
             )
-            assert_equal(specialize(&b, &[], false).is_some(), !lend)
+            assert_equal(specialize(&b, &[], 32).is_some(), !lend)
 
     it("a shared lend a call may capture is no constant"):
         for (result, folds) in [(VOID, true), (u32(BOOL), true), (u32(I32), false)]:
@@ -363,7 +363,7 @@ tests:
                 _ := call(b, 5, &[weak], result)
                 b.get(l, READ_COPY, u32(BOOL), NONE)
             )
-            assert_equal(specialize(&b, &[], false).is_some(), folds)
+            assert_equal(specialize(&b, &[], 32).is_some(), folds)
 
     it("a body it leaves gives the values the next pass asks for"):
         let mut b = builder(1, KIND_FN)
@@ -375,11 +375,11 @@ tests:
         _ := call(&mut b, 5, &[read], VOID)
         at := b.close_block(root, NONE, VOID, NONE)
         body := close(b, at)
-        match fold_or_known(&body, fn(_t): .None, false, false):
+        match fold_or_known(&body, fn(_t): .None, false, 32):
             .Ok(_) => assert(false)
             .Err(known) =>
                 assert_equal(known.get(usize(read)), .Some(.Some(Value.Scalar(1))))
-                assert(known == known_values(&body, false))
+                assert(known == known_values(&body, 32))
 
     it("a pure constant body collapses to its value"):
         for effect in [false, true]:
@@ -393,7 +393,7 @@ tests:
             right_at := b.close_block(right, inner, u32(BOOL), NONE)
             both := b.emit(AND, left, right_at, u32(BOOL), NONE)
             at := b.close_block(root, both, u32(BOOL), NONE)
-            match collapse(&close(b, at), false):
+            match collapse(&close(b, at), 32):
                 .Some(out) =>
                     assert(!effect)
                     assert_equal(out.len(), 1)
@@ -424,7 +424,7 @@ tests:
             result := b.emit(MATCH, read, arms, int, NONE)
             at := b.close_block(root, result, int, NONE)
             body := close(b, at)
-            assert_equal(value_given(&body, .None, false), .Some(.Scalar(expected)))
+            assert_equal(value_given(&body, .None, 32), .Some(.Scalar(expected)))
             found := values(&body, &Facts {})
             assert(found.val[usize(made)].is_none())
             assert_equal(found.tag_of(made), tag)
@@ -441,7 +441,7 @@ tests:
             let (b, lane, expected) = vector_chain(n)
             found := values(&b, &Facts { arithmetic: true, shapes: .Some(bytes16) })
             assert(found.work <= b.len() + edges(&b))
-            out := fold(&b, bytes16, false, false).unwrap()
+            out := fold(&b, bytes16, false, 32).unwrap()
             assert_equal(out.const_of(out.a[usize(lane)]).unwrap(), (u32(U8), expected))
             assert(!out.tags.contains(&VECTOR) && !out.tags.contains(&PRIM))
             assert(valid(&out))

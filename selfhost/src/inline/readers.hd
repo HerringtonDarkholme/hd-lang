@@ -92,7 +92,7 @@ pub fn inline_readers[C < RowCost](
             into.bind(own[k], source, value)
         used := fold_from(p, pool, &mut copy, into, false)
         if !used.is_empty():
-            match fold(&copy, fn(_t): .None, true, env.wasm64()):
+            match fold(&copy, fn(_t): .None, true, env.usize_bits()):
                 .Some(clean) => copy = clean
                 .None => pass
         if loop_of.is_empty():

@@ -86,7 +86,7 @@ fn value(b: &Body, values: &List[Fact], w: u32) -> Fact:
             if primitive(t).is_some(): .Bits(v) else: .Unknown
         .None => .Unknown
 
-fn prim(b: &Body, values: &List[Fact], i: usize, wasm64: bool) -> u64?:
+fn prim(b: &Body, values: &List[Fact], i: usize, usize_bits: u32) -> u64?:
     args := b.record(b.b[i])
     if args.len() != 2:
         return .None
@@ -94,14 +94,14 @@ fn prim(b: &Body, values: &List[Fact], i: usize, wasm64: bool) -> u64?:
     x := value(b, values, args[0]).bits()?
     y := value(b, values, args[1]).bits()?
     op := prim_op(b, i)
-    match comparison(op, p, x, y, wasm64):
+    match comparison(op, p, x, y, usize_bits):
         .Some(v) => .Some(v)
-        .None => arithmetic(op, p, x, y, wasm64)
+        .None => arithmetic(op, p, x, y, usize_bits)
 
 ## The effects of `b`'s root block when each branch on the way is decided;
 ## none when the path meets a form it can't follow.
 pub fn evaluate[E < Environment](b: &Body, env: &E, work: &mut usize) -> Evaluated?:
-    wasm64 := env.wasm64()
+    usize_bits := env.usize_bits()
     let sealed = b.kind == KIND_HANDLE && b.cap_local.is_empty()
     # The outer scope of an inlined allocator keeps the original call's
     # anchor. Each frame is charged once, even when the copy holds many
@@ -200,7 +200,7 @@ pub fn evaluate[E < Environment](b: &Body, env: &E, work: &mut usize) -> Evaluat
         else if tag == NEW_STRUCT || tag == NEW_TUPLE:
             values[i] = .Record(row)
         else if tag == PRIM:
-            match prim(b, &values, i, wasm64):
+            match prim(b, &values, i, usize_bits):
                 .Some(bits) => values[i] = .Bits(bits)
                 .None => pass
         else if tag == COERCE:

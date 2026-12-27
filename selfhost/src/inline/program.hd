@@ -83,7 +83,7 @@ pub trait Program:
     ## Whether the pipeline holds `local_readers` (#2971), a cost policy of
     ## the target engine, as LLVM's inliner asks `TargetTransformInfo`.
     fn local_readers(&self) -> bool
-    fn wasm64(&self) -> bool
+    fn usize_bits(&self) -> u32
 
     ## Declarations.
     fn inline_hint(&self, def: u32) -> Hint
@@ -217,10 +217,9 @@ pub trait Program:
 pub trait Passes:
     ## The body of `def` at `args`: types substituted, trait calls chosen.
     fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void
-    ## `t` of `def`'s declaration at its instance `args`
-    ## (`hd_mono::subst`).
+    ## `t` of `def`'s declaration at its instance `args`.
     fn subst(&self, pool: *mut Pool, def: u32, args: u32, t: u32) -> u32
-    ## `t` with every opaque result opened (`hd_mono::reveal`).
+    ## `t` with every opaque result opened.
     fn reveal(&self, pool: *mut Pool, t: u32) -> u32?
     ## The folds an instance's own body takes before the inliner; its hash,
     ## the same one when nothing changed.

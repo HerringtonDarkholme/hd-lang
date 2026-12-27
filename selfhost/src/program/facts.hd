@@ -442,7 +442,7 @@ pub fn glue_items(paths: &mut Paths, given: &Settings) -> Set[u32]:
 ## std's names, whose ids exist whether or not the program declares them: an
 ## absent one equals none that it does. What only their declarations say,
 ## `Build.know` adds.
-pub fn known_names(pool: &mut Pool, paths: &mut Paths, wasm64: bool) -> Known:
+pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known:
     std := StdNames::new(paths)
     push := paths.intern(std.from_list_literal, MEMBER, "literal_push")
     with_capacity := paths.intern(std.from_list_literal, MEMBER, "literal_with_capacity")
@@ -494,7 +494,7 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, wasm64: bool) -> Known:
             any: std.any,
             inspectable: std.inspectable,
             list: std.list,
-            room: room_bytes(wasm64),
+            room: room_bytes(usize_bits),
         },
         buffer: paths.item("std", "rt.memory", "Buffer"),
         field: paths.item("std", "meta", "FieldRecord"),

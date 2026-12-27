@@ -396,7 +396,7 @@ tests:
             pool := box(p.pool)
             paths := box(p.paths)
             made := table_env(paths, &defs, p.tables)
-            let mut cx = new_cx(pool, paths, made, made, false)
+            let mut cx = new_cx(pool, paths, made, made, 32)
             assert(note_boundary_codecs(&mut cx, &[(main, EMPTY_LIST)]).is_ok())
             # The supertrait's default is an instance of its own per handle.
             assert_equal(cx.host_pending[&base_default].len(), held.len())

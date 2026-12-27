@@ -153,11 +153,11 @@ pub fn simplify_given[C < RowCost](
             copy,
             fn(callee: &Callee) -> bool: env.call_may_write(callee),
             given,
-            if env.wasm64(): 64 else: 32
+            env.usize_bits(),
         )
         changed = changed || decided
     if changed:
-        match fold(copy, fn(_t): .None, true, p.env.wasm64()):
+        match fold(copy, fn(_t): .None, true, p.env.usize_bits()):
             .Some(folded) => *copy = folded
             .None => pass
     # Generic copies keep their joins until the site's facts have had their
@@ -374,7 +374,7 @@ pub fn choose[C < RowCost](
             && !(
                 optimizes()
                 && p.env.const_fold()
-                && collapse(&copy.body, p.env.wasm64()).is_some()
+                && collapse(&copy.body, p.env.usize_bits()).is_some()
             )
         ):
             if release && lent != 0:

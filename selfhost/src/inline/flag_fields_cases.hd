@@ -41,7 +41,7 @@ fn folded(b: &mut Body) -> usize:
         env: box(Names {}),
         shape: &shape,
         factory_shape: &shape,
-        wasm64: false,
+        usize_bits: 32,
     }
     fold(&mut cx, b, false)
 

@@ -253,7 +253,7 @@ fn replace(b: &mut Body, made: Body?) -> bool:
 
 impl Cleaner:
     fn usize_bits(&self) -> u32:
-        if self.cx.env.wasm64(): 64 else: 32
+        self.cx.env.usize_bits()
 
     # The local references among `b`'s types.
     fn refs(&self, pool: &Pool, b: &Body) -> Map[u32, (u32, bool)]:
@@ -281,7 +281,7 @@ impl Cleaner:
     fn fold(&self, b: &mut Body, swept: bool, known: &mut (List[Value?]?)) -> bool:
         ask := self.ask
         shapes := fn(t: u32) -> Shape?: ask.lane_shape(t)
-        match fold_or_known(b, shapes, swept, self.cx.env.wasm64()):
+        match fold_or_known(b, shapes, swept, self.cx.env.usize_bits()):
             .Ok(made) =>
                 *b = made
                 *known = .None
@@ -456,7 +456,7 @@ impl Cleaner:
             known = known || expanded
             changed = self.fold(b, known, &mut values)
         else if gates.runs_on(SPECIALIZE, base):
-            made := specialize(b, &[], self.cx.env.wasm64())
+            made := specialize(b, &[], self.cx.env.usize_bits())
             changed = replace(b, made)
         facts := base | bit(known, H_KNOWN) | bit(expanded, H_EXPANDED) | bit(changed, H_CHANGED)
         if gates.runs_on(DISCARD_DEAD, facts):
@@ -495,7 +495,7 @@ impl Cleaner:
             solve := fn(x: &Body) -> List[Value?]:
                 match held.take():
                     .Some(values) => values
-                    .None => known_values(x, bits == 64)
+                    .None => known_values(x, bits)
             _ := control.run(b, solve)?
         .Ok(hash)
 
@@ -519,10 +519,10 @@ impl Cleaner:
         if optimizes() && gates.runs_on(SITE_FOLD, bit(threaded, H_THREADED)):
             # The site's first fold came before threading: normalize the
             # landings it exposed once, before what will splice is priced.
-            made := fold(b, fn(_t): .None, true, bits == 64)
+            made := fold(b, fn(_t): .None, true, bits)
             _ := replace(b, made)
             _ := self.discard_dead(pool, b)
-        _ := control.run(b, fn(x: &Body): known_values(x, bits == 64))?
+        _ := control.run(b, fn(x: &Body): known_values(x, bits))?
         .Ok(())
 
     ## Tag tests through a map from tags; an error for a body it refuses.

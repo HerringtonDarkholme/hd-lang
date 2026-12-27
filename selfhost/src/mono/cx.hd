@@ -98,7 +98,7 @@ pub struct Cx:
     pub env: *dyn ProgramEnv
     pub planner: *dyn Planner
     ## Whether the target's addresses are 64 bits wide.
-    pub wasm64: bool
+    pub usize_bits: u32
     ## Whether it finds only what the scans of one body ask for
     ## (`pkg.mono.scans`). What the program shares, a table, drop glue, a body
     ## that the compiler writes, is then left to who plays the traces.
@@ -227,7 +227,7 @@ pub fn new_cx(
     paths: *mut Paths,
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
-    wasm64: bool,
+    usize_bits: u32,
 ) -> Cx:
     let (templates, structure) = env.private_templates()
     proves_facts := env.proves_facts()
@@ -250,7 +250,7 @@ pub fn new_cx(
         paths,
         env,
         planner,
-        wasm64,
+        usize_bits,
         templates,
         structure,
         sealed: env.sealed(),
@@ -671,12 +671,12 @@ impl Cx:
         omitted: &List[(u32, u32)],
         parent: u32,
     ) -> Outcome[CallTarget?]:
-        wasm64 := self.wasm64
+        usize_bits := self.usize_bits
         let mut values: Defaults = []
         for (p, default) in omitted:
             match self.env.body(default):
                 .Some(body) =>
-                    match constant(body, wasm64):
+                    match constant(body, usize_bits):
                         .Some(value) => values.push((p, value))
                         .None => pass
                 .None => pass
@@ -691,7 +691,7 @@ impl Cx:
             callee = self.checked(def)
         let .Some(own) = callee else:
             return .Ok(.None)
-        let .Some(folded) = specialize(own.body, &values, wasm64) else:
+        let .Some(folded) = specialize(own.body, &values, usize_bits) else:
             return .Ok(.None)
         key := self.push_copy(def, inst, &values, .Some(Held { body: box(folded) }), parent)?
         .Ok(.Some(self.instance_target(key, def, args)))
@@ -1430,7 +1430,7 @@ fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
     match (pool.get(lane), pool.get(count)):
         (.Prim(p), .Const(.Int(_, bits))) =>
             # No lane is a `usize`, so no width depends on the target.
-            whole := integer_width(p, false)
+            whole := integer_width(p, 32)
             width := if whole != 0: u64(whole) else if p == F64: 64 else: 32
             .Some(width / 8 * bits)
         _ => .None
@@ -1449,7 +1449,7 @@ tests:
     fn context(p: Program) -> Cx:
         paths := box(p.paths)
         env := table_env(paths, &p.defs, p.tables)
-        new_cx(box(p.pool), paths, env, env, false)
+        new_cx(box(p.pool), paths, env, env, 32)
 
     # How many calls `body` makes and how often it was read to say what they
     # may promote.

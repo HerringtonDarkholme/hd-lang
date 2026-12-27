@@ -127,7 +127,7 @@ pub struct Cx:
     pub c_tables: Map[string, *CTable] = {}
 
 pub fn new_cx(build: &Build, env: *dyn ProgramEnv, out: Collected) -> Cx:
-    wide := build.wasm64
+    wide := build.usize_bits == 64
     Cx {
         build: build.clone(),
         pool: build.pool,
@@ -154,7 +154,7 @@ impl Cx:
         if prim == BOOL:
             return .Some((1, false))
         if prim == USIZE:
-            return .Some((if self.build.wasm64: 64 else: 32, false))
+            return .Some((u8(self.build.usize_bits), false))
         if prim > U64:
             return .None
         .Some((8 << u32(prim & 3), prim < U8))

@@ -69,7 +69,7 @@ pub struct FactCx['a]:
     pub env: *dyn Declared
     pub shape: &'a Shape
     pub factory_shape: &'a Shape
-    pub wasm64: bool
+    pub usize_bits: u32
 
 # The metadata factories' bodies, asked of the program.
 struct Factories:
@@ -93,10 +93,20 @@ fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
         &mut factories,
         b,
         fn(_b): pass,
-        cx.wasm64,
+        cx.usize_bits,
     )
     let none: (fn(u32) -> string?)? = .None
-    origins.analyze(cx.pool, &*cx.paths, cx.canons, cx.shape, b, &[], &sources, &none, cx.wasm64)
+    origins.analyze(
+        cx.pool,
+        &*cx.paths,
+        cx.canons,
+        cx.shape,
+        b,
+        &[],
+        &sources,
+        &none,
+        cx.usize_bits,
+    )
 
 ## Whether `Call` `i` only makes an address: an offset computes one,
 ## `ptr_ref` returns it, and a shared downcast compares descriptors.
@@ -291,8 +301,8 @@ impl['a, 'b] Walk['a, 'b]:
                 return .None
             return .Some(if self.text.get(usize(l))? == self.text.get(usize(r))?: 1 else: 0)
         p := primitive(b.value_ty(args[0])?)?
-        found := comparison(b.a[i], p, l, r, self.cx.wasm64)
-        if found.is_some(): found else: arithmetic(b.a[i], p, l, r, self.cx.wasm64)
+        found := comparison(b.a[i], p, l, r, self.cx.usize_bits)
+        if found.is_some(): found else: arithmetic(b.a[i], p, l, r, self.cx.usize_bits)
 
     # Follows a cursor over a known fact list; whether `i` made one. Only a
     # shared reference to a list with a proved origin gives a cursor. An

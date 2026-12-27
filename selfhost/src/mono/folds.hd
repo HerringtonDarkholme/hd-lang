@@ -71,7 +71,7 @@ use pkg.types.pool.{BOOL, NEVER, VOID}
 ## transparent coercions, besides its parameters' exit releases, moot once
 ## no call passes them. Returning a constant after a call or a write is
 ## deliberately not enough.
-pub fn constant(b: &Body, wasm64: bool) -> Value?:
+pub fn constant(b: &Body, usize_bits: u32) -> Value?:
     for i in 0..b.len():
         tag := b.tags[i]
         let plain = tag == BLOCK || tag == RELEASE
@@ -82,28 +82,28 @@ pub fn constant(b: &Body, wasm64: bool) -> Value?:
         if !plain:
             return .None
     root := b.sub_root.get(0)?
-    values(b, &Facts { wasm64 }).word(b, root)
+    values(b, &Facts { usize_bits }).word(b, root)
 
 ## The value of `b`'s root when its local `param` holds `value`, with exact
 ## integer arithmetic folded as well, for a closure the program is built
 ## with (`std-simd.from-fn.constant`). `.None` when it is not known, a step
 ## that would panic in a debug build included.
-pub fn result_given(b: &Body, param: u32, value: u64, wasm64: bool) -> u64?:
+pub fn result_given(b: &Body, param: u32, value: u64, usize_bits: u32) -> u64?:
     root := b.sub_root.get(0)?
-    facts := Facts { seeds: [(param, .Scalar(value))], arithmetic: true, wasm64 }
+    facts := Facts { seeds: [(param, .Scalar(value))], arithmetic: true, usize_bits }
     match values(b, &facts).word(b, root)?:
         .Scalar(bits) => .Some(bits)
         .Variant(_) => .None
 
 ## The known scalar and fieldless-variant values. Knowing a value does not
 ## permit erasing its effects or ownership.
-pub fn known_values(b: &Body, wasm64: bool) -> List[Value?]:
-    values(b, &Facts { arithmetic: true, wasm64 }).val
+pub fn known_values(b: &Body, usize_bits: u32) -> List[Value?]:
+    values(b, &Facts { arithmetic: true, usize_bits }).val
 
 ## The scalars of [`known_values`].
-pub fn known_scalars(b: &Body, wasm64: bool) -> List[u64?]:
+pub fn known_scalars(b: &Body, usize_bits: u32) -> List[u64?]:
     let mut out: List[u64?] = List::with_capacity(b.len())
-    for v in known_values(b, wasm64):
+    for v in known_values(b, usize_bits):
         out.push(
             match v:
                 .Some(.Scalar(bits)) => .Some(bits)
@@ -114,8 +114,8 @@ pub fn known_scalars(b: &Body, wasm64: bool) -> List[u64?]:
 ## `b` specialized on `defaults`: the decisions its values settle folded,
 ## and what they no longer run removed. `.None`, and no copy, for a body
 ## with nothing to fold.
-pub fn specialize(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Body?:
-    found := values_at(b, defaults, wasm64)?
+pub fn specialize(b: &Body, defaults: &List[(u32, Value)], usize_bits: u32) -> Body?:
+    found := values_at(b, defaults, usize_bits)?
     let none: Shapes? = .None
     fold_values(b, &found, &none, false)
 
@@ -126,8 +126,8 @@ pub fn specialize(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Body
 ## goes. A vector result is a `Vector` `Const`, or a `Splat` of its one
 ## lane; a mask stays as built. With `swept`, an earlier pass left
 ## instructions nothing reaches, which go even when nothing here folds.
-pub fn fold(b: &Body, shapes: Shapes, swept: bool, wasm64: bool) -> Body?:
-    match fold_or_known(b, shapes, swept, wasm64):
+pub fn fold(b: &Body, shapes: Shapes, swept: bool, usize_bits: u32) -> Body?:
+    match fold_or_known(b, shapes, swept, usize_bits):
         .Ok(made) => .Some(made)
         .Err(_) => .None
 
@@ -138,9 +138,9 @@ pub fn fold_or_known(
     b: &Body,
     shapes: Shapes,
     swept: bool,
-    wasm64: bool,
+    usize_bits: u32,
 ) -> Result[Body, List[Value?]]:
-    found := values(b, &Facts { arithmetic: true, shapes: .Some(shapes), wasm64 })
+    found := values(b, &Facts { arithmetic: true, shapes: .Some(shapes), usize_bits })
     let some: Shapes? = .Some(shapes)
     match fold_values(b, &found, &some, swept):
         .Some(made) => .Ok(made)
@@ -487,13 +487,13 @@ pub fn mark(b: &Body) -> List[bool]:
 ## value and running the body has no effect: a function whose every way out
 ## gives one constant is one instruction, however large it was (#1518).
 ## `.None` for any other body, one with sub-bodies, or one that small.
-pub fn collapse(b: &Body, wasm64: bool) -> Body?:
+pub fn collapse(b: &Body, usize_bits: u32) -> Body?:
     if b.sub_root.len() != 1:
         return .None
     root := b.sub_root[0]
     if !may_only_make(b, usize(root)):
         return .None
-    found := values(b, &Facts { wasm64 })
+    found := values(b, &Facts { usize_bits })
     p := found.pure[usize(root)]
     if p & PURE != 0:
         match found.word(b, root):
@@ -536,10 +536,10 @@ fn computes(tag: u8) -> bool:
 ## binds handles and lends a describer local, and still only makes its
 ## result (#1445); LLVM's `FunctionAttrs` infers `readnone` from local-only
 ## stores before IPSCCP folds its calls.
-pub fn collapse_quiet(b: &Body, quiet: fn(usize) -> bool, wasm64: bool) -> Body?:
+pub fn collapse_quiet(b: &Body, quiet: fn(usize) -> bool, usize_bits: u32) -> Body?:
     if !local_only(b, quiet):
         return .None
-    constant_copy(b, value_given(b, .None, wasm64)?)
+    constant_copy(b, value_given(b, .None, usize_bits)?)
 
 ## Whether running `b` has no effect its caller sees: its one root only
 ## writes its own locals, makes values, and makes only the `Call`s and
@@ -596,10 +596,10 @@ fn local_tag(tag: u8) -> bool:
 
 ## The value `b`'s root makes when each `Call` `calls` answers returns that
 ## answer; `.None` when that does not decide it.
-pub fn value_given(b: &Body, calls: (fn(usize) -> Value?)?, wasm64: bool) -> Value?:
+pub fn value_given(b: &Body, calls: (fn(usize) -> Value?)?, usize_bits: u32) -> Value?:
     if b.sub_root.len() != 1:
         return .None
-    values(b, &Facts { calls, wasm64 }).word(b, b.sub_root[0])
+    values(b, &Facts { calls, usize_bits }).word(b, b.sub_root[0])
 
 ## `b` as one instruction that makes `value`; `.None` for a body already
 ## that small.

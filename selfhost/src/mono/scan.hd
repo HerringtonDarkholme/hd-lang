@@ -734,7 +734,7 @@ tests:
     fn plans(p: Program, main: u32) -> usize:
         paths := box(p.paths)
         env := table_env(paths, &p.defs, p.tables)
-        let mut cx = new_cx(box(p.pool), paths, env, env, false)
+        let mut cx = new_cx(box(p.pool), paths, env, env, 32)
         _ := cx.push(main, .Body(0), EMPTY_LIST, NONE)
         _ := scan_instance(&mut cx, 0)
         cx.plans.len()

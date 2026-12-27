@@ -108,7 +108,7 @@ impl FactFolds for Folding:
         build := &self.build
         count := word(params_of(&body).len())
         own := [for d in defaults if d._0 < count => d.clone()]
-        body = specialize(&body, &own, build.wasm64).unwrap_or(body)
+        body = specialize(&body, &own, build.usize_bits).unwrap_or(body)
         promoted := promoted_mask(defaults)
         let mut carried = params.clone()
         for p in 0..carried.len():
@@ -126,7 +126,7 @@ impl FactFolds for Folding:
             &mut Factories { build: build.clone() },
             &body,
             fn(_source: &mut Body) -> void: pass,
-            build.wasm64,
+            build.usize_bits,
         )
         let none: (fn(u32) -> string?)? = .None
         values := origins.analyze(
@@ -138,7 +138,7 @@ impl FactFolds for Folding:
             &carried,
             sources,
             &none,
-            build.wasm64,
+            build.usize_bits,
         )
         let mut sites: List[Site] = []
         for call in 0..body.len():
@@ -167,7 +167,7 @@ impl FactFolds for Folding:
         types := Copying { build: build.clone() }
         _ := sound(thread.run(&mut body, &types, self.passes.ctor_payload()))?
         no_shapes := fn(_t: u32) -> Shape?: .None
-        body = fold_known(&body, no_shapes, false, build.wasm64).unwrap_or(body)
+        body = fold_known(&body, no_shapes, false, build.usize_bits).unwrap_or(body)
         if defaults.iter().any(fn(d): d._0 == EXCLUSIVE_SLOT):
             body.sub_flags[0] = body.sub_flags[0] | S_EXCLUSIVE
         # The base's summary and lent parameters hold: it is owned again

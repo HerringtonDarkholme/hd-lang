@@ -96,7 +96,7 @@ impl Program:
             for t in closed_types(&*pool, &*body):
                 closed = max(closed, depths().of(&*pool, t))
             of := Scanned { item, args, body, closed, written: false, relies, typed: true }
-            found := scans(pool, paths, env, env, false, known, &of)
+            found := scans(pool, paths, env, env, 32, known, &of)
             out.push(write_scans(&found, &*pool, &*paths, &mut known.digests).unwrap())
         out
 
@@ -124,7 +124,7 @@ impl Program:
         let env: *dyn ProgramEnv = made
         let planner: *dyn Planner = made
         roots := Roots { entry: .Some(entry) }
-        out := collect(pool, paths, env, planner, &roots, false)
+        out := collect(pool, paths, env, planner, &roots, 32)
         (out.map_err(fn(why): why.stop), pool, paths, env)
 
 pub fn finished(b: TirBuilder, root: u32) -> Body:

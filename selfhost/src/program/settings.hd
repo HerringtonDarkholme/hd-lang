@@ -18,6 +18,12 @@ pub struct Settings:
     pub shares: bool = false
     pub pipeline: *Pipeline = box(Pipeline { name: "stage", flags: 0 })
 
+impl Settings:
+    ## How wide an address is, which is all that a pass over TIR asks of the
+    ## target.
+    pub fn usize_bits(&self) -> u32:
+        if self.wasm64: 64 else: 32
+
 fn spill(w: u32) -> ColdSpill:
     if w == 0:
         return .Off

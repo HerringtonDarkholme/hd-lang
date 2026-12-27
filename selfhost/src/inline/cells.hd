@@ -15,8 +15,8 @@ pub struct Cells:
     pub sources: bool
 
 impl Environment for Cells:
-    fn wasm64(&self) -> bool:
-        self.env.wasm64()
+    fn usize_bits(&self) -> u32:
+        self.env.usize_bits()
 
     fn read_only(&self, t: u32) -> bool:
         match self.pool.get(t):

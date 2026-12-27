@@ -63,7 +63,7 @@ impl Shape:
     ## Bits of one lane; 0 for a float lane, which folds nothing. No lane
     ## is a `usize`, so no width depends on the target.
     fn bits(&self) -> u32:
-        integer_width(self.lane, false)
+        integer_width(self.lane, 32)
 
     fn size(&self) -> usize?:
         w := self.bits()

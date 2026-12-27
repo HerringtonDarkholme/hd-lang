@@ -7,8 +7,8 @@ use std.testing.{assert, assert_equal}
 use pkg.types.pool.EMPTY_LIST
 
 ## Every number of copies of one function on the stack at which the next is
-## taken for a cycle: collection's own bound on instance nesting
-## (`hd_mono::layout::MAX_DEPTH`), which stops a polymorphic recursion's
+## taken for a cycle: collection's own bound on instance nesting,
+## which stops a polymorphic recursion's
 ## ever-larger types.
 pub let MAX_DEPTH: usize = 32
 

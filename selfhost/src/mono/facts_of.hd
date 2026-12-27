@@ -35,7 +35,7 @@ pub fn fact_proof(
             &mut cx.canons,
             &cx.factory_shape,
             &mut cx.fact_sources,
-            cx.wasm64,
+            cx.usize_bits,
         )
         let .Some(key) = next else:
             break
@@ -63,7 +63,7 @@ pub fn fact_proof(
             &params,
             &cx.fact_sources,
             &ops,
-            cx.wasm64,
+            cx.usize_bits,
         )
     for (value, ty) in concrete:
         values[usize(value)] = cx.fact_origins.dynamic(cx.pool, cx.paths, &mut cx.canons, ty)

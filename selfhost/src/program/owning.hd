@@ -717,7 +717,7 @@ impl OwnCx for Owning:
 
 impl Proof for Owning:
     fn usize_bits(&self) -> u32:
-        if self.build.wasm64: 64 else: 32
+        self.build.usize_bits
 
     fn tracked(&self, t: u32) -> bool:
         self.build.ty(t).tracked()

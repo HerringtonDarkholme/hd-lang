@@ -61,7 +61,7 @@ pub struct Constructors:
 let UNBOUNDED: usize = 0xFFFF_FFFF
 
 ## Whether a constructor folded, so the caller can key the body.
-pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, wasm64: bool) -> bool:
+pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, usize_bits: u32) -> bool:
     let changed = false
     let index: ListIndex? = .None
     for i in 0..b.len():
@@ -75,10 +75,10 @@ pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, wasm64: bool) -> bo
             continue
         let lanes: List[u64]? = .None
         if def == known.from_fn:
-            lanes = from_fn_lanes(b, lane, n, arg, wasm64)
+            lanes = from_fn_lanes(b, lane, n, arg, usize_bits)
         else if primitive(lane).is_some():
             if index.is_none():
-                index = .Some(list_index(b, known.push, wasm64))
+                index = .Some(list_index(b, known.push, usize_bits))
             match &index:
                 .Some(facts) => lanes = from_list_lanes(b, n, arg, known.with_capacity, facts)
                 .None => pass
@@ -108,7 +108,7 @@ fn vector_call(pool: &Pool, b: &Body, i: usize) -> (u32, u64, u32)?:
 
 # A capture-free integer closure at each index: one extraction, then the
 # closure's size per lane.
-fn from_fn_lanes(b: &Body, lane: u32, n: u64, c: u32, wasm64: bool) -> List[u64]?:
+fn from_fn_lanes(b: &Body, lane: u32, n: u64, c: u32, usize_bits: u32) -> List[u64]?:
     if (
         !is_integer(primitive(lane)?)
         || is_const(c)
@@ -129,7 +129,7 @@ fn from_fn_lanes(b: &Body, lane: u32, n: u64, c: u32, wasm64: bool) -> List[u64]
     let mut out: List[u64] = []
     let k: u64 = 0
     while k < n:
-        out.push(result_given(&code, param?, k, wasm64)?)
+        out.push(result_given(&code, param?, k, usize_bits)?)
         k += 1
     .Some(out)
 
@@ -144,7 +144,7 @@ struct ListIndex:
     pushes: Map[u32, u32]
     topo: Topology
 
-fn list_index(b: &Body, push: u32, wasm64: bool) -> ListIndex:
+fn list_index(b: &Body, push: u32, usize_bits: u32) -> ListIndex:
     let mut places: List[List[u32]] = [for _ in 0..b.local_ty.len() => []]
     let mut pushes: Map[u32, u32] = {}
     for x in 0..b.len():
@@ -158,7 +158,7 @@ fn list_index(b: &Body, push: u32, wasm64: bool) -> ListIndex:
                 .Some(receiver) => pushes[receiver] = word(x)
                 .None => pass
     ListIndex {
-        known: known_scalars(b, wasm64),
+        known: known_scalars(b, usize_bits),
         uses: use_counts(b, false),
         places,
         pushes,
@@ -307,14 +307,14 @@ tests:
     it("evaluates a closure at each lane"):
         let (pool, t) = vectors()
         let (mut b, call) = computed(t)
-        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert(fold(&pool, &mut b, &KNOWN, 32))
         assert_equal(b.tags[usize(call)], VECTOR)
         assert_equal(lanes_of(&b, call), [5, 6, 7, 8])
 
     it("takes a list literal of constants as lanes"):
         let (pool, t) = vectors()
         let (mut b, call) = listed(t, 4, false)
-        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert(fold(&pool, &mut b, &KNOWN, 32))
         assert_equal(lanes_of(&b, call), [1, 2, 3, 4])
         assert(!b.tags.contains(&CALL))
 
@@ -324,15 +324,15 @@ tests:
         row := fn(call: u32) -> LoanSlot:
             LoanSlot { call, arg: 0, path: [], origin: 0, expand: false }
         b.loan_slots = [row(call)]
-        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert(fold(&pool, &mut b, &KNOWN, 32))
         assert(b.loan_slots.is_empty())
         let (mut kept, other) = listed(t, 3, false)
         kept.loan_slots = [row(other)]
-        assert(!fold(&pool, &mut kept, &KNOWN, false))
+        assert(!fold(&pool, &mut kept, &KNOWN, 32))
         assert_equal(kept.loan_slots.len(), 1)
 
     it("keeps a list of another length or with another reader"):
         let (pool, t) = vectors()
         for (n, shared) in [(3u64, false), (4, true)]:
             let (mut b, _) = listed(t, n, shared)
-            assert(!fold(&pool, &mut b, &KNOWN, false))
+            assert(!fold(&pool, &mut b, &KNOWN, 32))

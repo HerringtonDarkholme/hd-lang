@@ -116,7 +116,7 @@ pub struct Facts:
     pub arithmetic: bool = false
     ## With shapes, `std.simd` operations fold lane by lane.
     pub shapes: Shapes? = .None
-    pub wasm64: bool = false
+    pub usize_bits: u32 = 32
 
 pub struct Values:
     pub val: List[Value?]
@@ -170,12 +170,12 @@ pub fn may_know(b: &Body, w: u32) -> bool:
 
 ## The values of `b`'s instructions when parameter `p` of each of
 ## `defaults` holds its value; `.None` when no parameter `p` exists.
-pub fn values_at(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Values?:
+pub fn values_at(b: &Body, defaults: &List[(u32, Value)], usize_bits: u32) -> Values?:
     ps := params(b)
     let mut seeds: List[(u32, Value)] = List::with_capacity(defaults.len())
     for (p, value) in defaults:
         seeds.push((ps.get(usize(p))?, value))
-    .Some(values(b, &Facts { seeds, wasm64 }))
+    .Some(values(b, &Facts { seeds, usize_bits }))
 
 pub fn values(b: &Body, facts: &Facts) -> Values:
     n := b.len()
@@ -447,7 +447,7 @@ impl Values:
                 return .None
             from := primitive(b.value_ty(x).unwrap_or(POISON))?
             to := primitive(b.ty[i])?
-            return .Some(.Scalar(convert(from, to, bits, facts.wasm64)?))
+            return .Some(.Scalar(convert(from, to, bits, facts.usize_bits)?))
         if n != 2:
             return .None
         p := primitive(b.value_ty(b.extra[at]).unwrap_or(POISON))?
@@ -455,12 +455,12 @@ impl Values:
         y := self.word(b, b.extra[at + 1])
         match (x, y):
             (.Some(.Scalar(l)), .Some(.Scalar(r))) =>
-                match comparison(op, p, l, r, facts.wasm64):
+                match comparison(op, p, l, r, facts.usize_bits):
                     .Some(bits) => return .Some(.Scalar(bits))
                     .None => pass
                 if !facts.arithmetic:
                     return .None
-                return .Some(.Scalar(arithmetic(op, p, l, r, facts.wasm64)?))
+                return .Some(.Scalar(arithmetic(op, p, l, r, facts.usize_bits)?))
             _ => pass
         # Zero absorbs an integer product or bitwise and whatever the other
         # operand holds, as InstCombine folds `mul x, 0`: a size times a
@@ -468,7 +468,7 @@ impl Values:
         # operand's row stays when it is not pure.
         let zero: Value? = .Some(.Scalar(0))
         absorbs := (op == P_MUL || op == P_BIT_AND) && (x == zero || y == zero)
-        if facts.arithmetic && absorbs && integer_width(p, facts.wasm64) != 0: zero else: .None
+        if facts.arithmetic && absorbs && integer_width(p, facts.usize_bits) != 0: zero else: .None
 
     # `&&` and `||`, as Kleene's strong three-valued operators: an unknown
     # left operand leaves a right one that decides alone.

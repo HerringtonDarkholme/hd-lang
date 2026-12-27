@@ -195,8 +195,8 @@ fn constant_intrinsic[C < RowCost](
 ) -> Hashed?:
     result := p.passes.subst(pool, key.def, key.args, p.env.result(key.def)?)
     bits := match name:
-        "int_min" => integer_bound(result, true, p.env.wasm64())?
-        "int_max" => integer_bound(result, false, p.env.wasm64())?
+        "int_min" => integer_bound(result, true, p.env.usize_bits())?
+        "int_max" => integer_bound(result, false, p.env.usize_bits())?
         "is_copy" =>
             if pool.list_len(key.args) != 1:
                 return .None

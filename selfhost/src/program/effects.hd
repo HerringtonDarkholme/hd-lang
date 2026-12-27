@@ -875,7 +875,7 @@ impl Calls for At:
         # it can panic, which its own body says.
         e.build.worked(found.guards, k, fn() -> Removal:
             match e.view(k):
-                .Some((code, at)) => early_return(&code.body, e.build.wasm64, &*at)
+                .Some((code, at)) => early_return(&code.body, e.build.usize_bits, &*at)
                 .None => .Never
         )
 

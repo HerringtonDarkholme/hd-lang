@@ -18,8 +18,8 @@ pub let ROOM_BYTES: u64 = 0xFFFE_0000
 ## [`ROOM_BYTES`], or what bounds a room so on Wasm64
 ## (`module.rt.memory.pages.wasm64`): there std refuses at most the Wasm32
 ## limit's bytes or the heap's, both within this, so a proof from it holds.
-pub fn room_bytes(wasm64: bool) -> u64:
-    if wasm64: 0xFFFF_FFFF_FFFE_0000 else: ROOM_BYTES
+pub fn room_bytes(usize_bits: u32) -> u64:
+    if usize_bits == 64: 0xFFFF_FFFF_FFFE_0000 else: ROOM_BYTES
 
 ## Whether the concrete type is a thin counted reference to a whole object.
 pub fn thin_counted_reference(cx: &Cx, t: u32) -> bool:

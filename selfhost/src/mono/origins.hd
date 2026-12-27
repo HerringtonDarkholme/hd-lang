@@ -506,7 +506,7 @@ impl Origins:
         args: &List[Origin],
         sources: &Map[Item, Origin],
         ops: &((fn(u32) -> string?)?),
-        wasm64: bool,
+        usize_bits: u32,
     ) -> List[Origin]:
         stores := local_stores(b)
         copies := shape.copies(b)
@@ -600,7 +600,7 @@ impl Origins:
                             &locals,
                             &breaks,
                             &mut scalars,
-                            wasm64,
+                            usize_bits,
                         )
             else if tag == DEFAULT_CALL:
                 r := b.record(a)
@@ -655,11 +655,11 @@ impl Origins:
         locals: &List[Origin],
         breaks: &Rows,
         scalars: &mut (List[u64?]?),
-        wasm64: bool,
+        usize_bits: u32,
     ) -> Origin:
         match (ops, shape.items):
             (.Some(ops), .Some(items)) =>
-                match indexed(ops, pool, b, i, items, breaks, scalars, wasm64):
+                match indexed(ops, pool, b, i, items, breaks, scalars, usize_bits):
                     .Some((local, slot)) =>
                         list := self.dereference(locals[usize(local)])
                         item := match &self.nodes[usize(list)]:
@@ -880,7 +880,7 @@ fn indexed(
     items: u32,
     breaks: &Rows,
     scalars: &mut (List[u64?]?),
-    wasm64: bool,
+    usize_bits: u32,
 ) -> (u32, usize)?:
     args := b.call_args(call)
     match pool.get(b.ty[call]):
@@ -917,7 +917,7 @@ fn indexed(
     if is_const(index):
         return .Some((list, usize(b.const_of(index)?._1)))
     if scalars.is_none():
-        *scalars = .Some(known_scalars(b, wasm64))
+        *scalars = .Some(known_scalars(b, usize_bits))
     match scalars:
         .Some(known) => .Some((list, usize(known[usize(index)]?)))
         .None => .None
@@ -960,7 +960,7 @@ pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
     env: &mut S,
     b: &Body,
     mut simplify: F,
-    wasm64: bool,
+    usize_bits: u32,
 ) -> void:
     let mut walk = source_walk(b)
     let mut pool = pool
@@ -972,7 +972,7 @@ pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
             canons,
             shape,
             sources,
-            wasm64,
+            usize_bits,
         ) else:
             break
         let mut found = env.fact_source(key)
@@ -1002,7 +1002,7 @@ impl SourceWalk:
         canons: &mut Canons,
         shape: &Shape,
         sources: &mut Map[Item, Origin],
-        wasm64: bool,
+        usize_bits: u32,
     ) -> Item?:
         let none: (fn(u32) -> string?)? = .None
         while true:
@@ -1019,7 +1019,7 @@ impl SourceWalk:
                         &[],
                         sources,
                         &none,
-                        wasm64,
+                        usize_bits,
                     )
                     sources[key] = match source.sub_root.get(0):
                         .Some(root) => value(&values, root)

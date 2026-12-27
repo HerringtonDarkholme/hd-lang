@@ -229,6 +229,6 @@ impl Copies:
             env: box(self.clone()),
             shape: &known.shape,
             factory_shape: &known.factory_shape,
-            wasm64: self.build.wasm64,
+            usize_bits: self.build.usize_bits,
         }
         run(&mut cx, b)

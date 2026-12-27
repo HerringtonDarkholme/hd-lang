@@ -49,8 +49,8 @@ struct Program:
     fetched: *mut usize
 
 impl Environment for Program:
-    fn wasm64(&self) -> bool:
-        false
+    fn usize_bits(&self) -> u32:
+        32
 
     fn read_only(&self, t: u32) -> bool:
         t == SHARED

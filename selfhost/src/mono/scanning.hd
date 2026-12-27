@@ -60,7 +60,7 @@ impl Scanning:
     fn asked(&self, code: &Scanned) -> List[u8]:
         build := &self.build
         env := box(over(build, self.pipeline, box(NoFolds {}), self.std(), .None))
-        found := scans(build.pool, build.paths, env, env, build.wasm64, self.known, code)
+        found := scans(build.pool, build.paths, env, env, build.usize_bits, self.known, code)
         if found.is_empty():
             return []
         let mut known = self.known

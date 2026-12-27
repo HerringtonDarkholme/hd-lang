@@ -1,6 +1,4 @@
-## Mapping every type a body records: a port of
-## `hd_tir::{map_body_types, record_type_words}` and of
-## `hd_mono::instance::{substitute_body, settled}`.
+## Mapping every type a body records.
 ##
 ## Cost: one pass over the type columns and the records; the map runs once
 ## per distinct type, and each distinct type list is rebuilt once. LLVM's

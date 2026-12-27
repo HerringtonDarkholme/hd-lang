@@ -117,10 +117,10 @@ pub fn types_over(
     env: *dyn Nominal,
     names: Names,
     reads: *mut Reads,
-    wasm64: bool,
+    usize_bits: u32,
 ) -> Types:
     Types {
-        cx: cx_over(pool, new_env(), wasm64),
+        cx: cx_over(pool, new_env(), usize_bits == 64),
         pool,
         env,
         answered: answered(Vectors { simd: names.vectors.simd, mask: names.vectors.mask }),
@@ -762,7 +762,7 @@ fn few() -> Few:
 fn over(program: &Few) -> Types:
     names := Names { ptr: PTR, suspend: SUSPEND, list: LIST, len: 1, room: 4000 }
     let env: *dyn Nominal = box(program.clone())
-    types_over(program.pool, env, names, program.reads, false)
+    types_over(program.pool, env, names, program.reads, 32)
 
 # Declared type `def` at `args`.
 fn at(program: &Few, def: u32, args: List[u32]) -> u32:

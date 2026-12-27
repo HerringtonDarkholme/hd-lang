@@ -123,7 +123,7 @@ pub fn specialize_calls[S < Sources](
             _ => pass
     if !lookup && !emptiness:
         return hash
-    wasm64 := cx.env.wasm64()
+    usize_bits := cx.env.usize_bits()
     let mut origins = origins_for_local_folding()
     let mut sources: Map[Item, Origin] = {}
     let mut constructors: Map[u32, (u32, usize)?] = {}
@@ -137,7 +137,7 @@ pub fn specialize_calls[S < Sources](
         &mut facts.sources,
         b,
         fn(source: &mut Body): open_constructors(cx, source, &mut constructors),
-        wasm64,
+        usize_bits,
     )
     # A lookup may fold through a member or variant handle: the fold keeps the
     # handle's factory call, which builds the handle and so evaluates its
@@ -167,7 +167,7 @@ pub fn specialize_calls[S < Sources](
         &[],
         &sources,
         &none,
-        wasm64,
+        usize_bits,
     )
     let mut proofs: List[Hash128] = []
     let mut sites: List[Site] = []

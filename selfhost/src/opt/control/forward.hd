@@ -549,7 +549,7 @@ tests:
             t.emit(NEW_VARIANT, u32(k), none, 9001, 0)
         )
         before := [for v in &values => b.a[usize(*v)]]
-        assert_equal(run(&mut b, fn(x: &Body): known_values(x, false)), .Ok(true))
+        assert_equal(run(&mut b, fn(x: &Body): known_values(x, 32)), .Ok(true))
         assert_equal([for v in &values => b.a[usize(*v)]], before)
         for v in &values:
             assert_equal(b.tags[usize(*v)], NEW_VARIANT)
