@@ -41,10 +41,17 @@ pub(crate) struct Unplaced {
 
 impl Run<'_> {
     /// Keeps the rows that a job found of the unit or module `at`; `errors`
-    /// says whether one is an error.
+    /// says whether one is an error. The report reads the files they are in.
     pub(crate) fn found(&self, what: Found, at: usize, rows: &[u8], errors: bool) {
         if Reader::new(rows).count() == 0 {
             return;
+        }
+        if what == Found::Unit {
+            for m in &self.table.units[at].modules {
+                self.files.found(m.idx());
+            }
+        } else {
+            self.files.found(at);
         }
         let mut unplaced = lock(&self.unplaced);
         unplaced.errors |= errors;
@@ -140,7 +147,7 @@ impl Run<'_> {
             job.u32(u32_of(*at));
             job.blob(bytes);
         }
-        let mut instance = self.files.stages.hold(None, None)?;
+        let mut instance = self.files.stages.hold(None)?;
         let answer = self.answering(&mut instance, |instance, serve| {
             instance.package("report", job.bytes, serve)
         })?;

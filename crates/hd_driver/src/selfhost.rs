@@ -174,8 +174,7 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 /// thread takes the instance it had last, whose units and modules its next
 /// job is most likely about ([`hd_sched::Spawn::near`]). The
 /// instances share no memory. A unit belongs to one: the one that takes
-/// its first job, which is one that waits for work, the parser of its file
-/// where that waits too. The unit's later jobs run there, since that
+/// its first job, which is one that waits for work. The unit's later jobs run there, since that
 /// instance holds its build, so they wait for that instance and no other.
 /// What an instance needs of another's work it asks the driver for, in
 /// bytes: an interface as the store keeps one, a parse as columns, and
@@ -228,7 +227,7 @@ impl Default for Session {
 pub(crate) struct Held<'a> {
     session: &'a Session,
     /// Which of the run's instances it is.
-    pub(crate) at: usize,
+    at: usize,
     front: Option<Box<dyn Front>>,
 }
 
@@ -494,12 +493,6 @@ impl Session {
         }
     }
 
-    /// Whether the run may hold several instances, so that one's work is
-    /// another's to ask for.
-    pub(crate) fn shares(&self) -> bool {
-        self.most > 1
-    }
-
     /// When `e` is the failure that ended the run's work, which every later
     /// job gives its caller too: whether this is the first call about it,
     /// to report it once.
@@ -519,18 +512,14 @@ impl Session {
     /// thread had last, so that the scheduler, which gives a thread the
     /// tasks near what it ran (`hd_sched::Spawn::near`), gives them to the
     /// instance that has what they read; else the first free one of those
-    /// that worked on the unit before, the instance `near`, any other, else
+    /// that worked on the unit before, any other, else
     /// a new one. It waits only when the run holds
     /// as many as it may and all of them work, so a unit's large job never
     /// holds up its small ones. cost: a look at each instance per job.
     ///
     /// # Errors
     /// An instance failed, or this thread answers a job's request now.
-    pub(crate) fn hold(
-        &self,
-        unit: Option<UnitId>,
-        near: Option<usize>,
-    ) -> Result<Held<'_>, NotImplemented> {
+    pub(crate) fn hold(&self, unit: Option<UnitId>) -> Result<Held<'_>, NotImplemented> {
         let here = std::thread::current().id();
         let mut instances = self.lock();
         loop {
@@ -546,7 +535,6 @@ impl Session {
             let own = instances.all.iter().position(|i| i.served == Some(here));
             let at = (own.into_iter())
                 .chain(homes.into_iter().flatten().copied())
-                .chain(near)
                 .chain(0..instances.all.len())
                 .find(free)
                 .or_else(|| {
@@ -611,7 +599,7 @@ fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
 
 fn alone(text: &str) -> Result<Syntax, NotImplemented> {
     Session::default()
-        .hold(None, None)?
+        .hold(None)?
         .columns(text, "a text a tool reads", Columns::finish)
 }
 

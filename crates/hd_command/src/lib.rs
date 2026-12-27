@@ -94,6 +94,7 @@ pub fn install_stages() -> Result<(), String> {
 /// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
 /// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
 pub fn main() -> ExitCode {
+    work::return_freed_memory();
     let work = work::start();
     let trace = work::start_trace();
     let status = match std::thread::Builder::new()

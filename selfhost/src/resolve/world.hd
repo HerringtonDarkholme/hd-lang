@@ -26,7 +26,7 @@ use pkg.types.wire.{Reader, reader}
 pub struct ModIn:
     pub path: string
     pub with_tests: bool
-    pub src: *Src
+    pub src: *mut Src
     pub roots: UseRoots
     ## For a REPL input: the session its own scope is nested in. Every
     ## top-level declaration and `use` of the input is then exported, so

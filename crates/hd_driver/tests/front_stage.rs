@@ -340,7 +340,9 @@ fn every_number_of_threads_gives_the_same_bytes() {
 /// A job of a unit whose instance is at work goes to another instance, which
 /// reads the unit's interface. Each instance reads an interface of another's
 /// at most once, and asks once what the run says of its modules.
-/// So the work is linear in the package.
+/// So the work is linear in the package. With a hint, one job builds the index
+/// of std, which the store keeps from then on. It reads the files of std, and
+/// parses those again whose units no job is left of.
 #[test]
 fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
     // The files parsed and the units built.
@@ -370,9 +372,15 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
         // Two files and a unit for each group.
         assert_eq!(large.0 - small.0, 2 * 36);
         assert_eq!(large.1 - small.1, 36);
+        // What is left without the groups and `main.hd`.
+        let again = if hint { small.0 - (2 * 12 + 1) } else { 0 };
         for threads in [2, 4, 8] {
-            assert_eq!(work(12, threads, hint), small, "{threads} threads");
-            assert_eq!(work(48, threads, hint), large, "{threads} threads");
+            for (groups, (parses, built)) in [(12, small), (48, large)] {
+                let many = work(groups, threads, hint);
+                let parsed = parses..=parses + again;
+                assert!(parsed.contains(&many.0), "{threads} threads: {many:?}");
+                assert_eq!(many.1, built, "{threads} threads");
+            }
         }
     }
 }

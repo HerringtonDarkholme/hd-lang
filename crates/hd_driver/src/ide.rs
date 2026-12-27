@@ -182,7 +182,7 @@ impl Run<'_> {
             job.push('\n');
         }
         let unit = self.table.modules[first].unit.idx();
-        let given = self.serving((unit, first), |instance, serve| {
+        let given = self.serving(unit, |instance, serve| {
             instance.editor(job.into_bytes(), serve)
         });
         self.stage(Stage::Body, given)
