@@ -84,7 +84,8 @@ pub(crate) struct Settings {
 
 struct Pending {
     bytes: Arc<[u8]>,
-    /// Whether it is still to be published.
+    /// Whether the stage was told of these bytes and is still to publish
+    /// them. Before that a publication may be of older bytes, or of none.
     waits: bool,
 }
 
@@ -310,15 +311,22 @@ impl Store {
         }
         let mut out = about(entry);
         out.u64(bytes.len() as u64);
+        let pending = Pending {
+            bytes: Arc::clone(&bytes),
+            waits: false,
+        };
+        // Before the job, which may have the stage write it at once.
+        locked(&self.waiting).entries.insert(entry, pending);
+        self.job(Job::Put, &out.bytes, |_, _| ());
         let full = {
             let mut waiting = locked(&self.waiting);
             waiting.bytes += bytes.len();
-            waiting
-                .entries
-                .insert(entry, Pending { bytes, waits: true });
+            let put = waiting.entries.get_mut(&entry);
+            if let Some(put) = put.filter(|put| Arc::ptr_eq(&put.bytes, &bytes)) {
+                put.waits = true;
+            }
             waiting.bytes > WAITING_BYTES
         };
-        self.job(Job::Put, &out.bytes, |_, _| ());
         if full {
             self.publish();
         }
