@@ -65,11 +65,13 @@ pub fn compiled!(cache: Path) -> Result[u64, FsError] $ FsRead:
                 total += file.size
     .Ok(total)
 
-## The bytes of every file below `folder`.
-pub fn bytes_below!(folder: Path) -> u64 $ FsRead:
+## The bytes of `obj` that its size cap covers: those of every file but the
+## notes of which builds of `hd` wrote to it, which hold their paths.
+pub fn capped_bytes!(obj: Path) -> u64 $ FsRead:
+    notes := obj.join("pack-v3/compilers")
     let total: u64 = 0
-    for entry in walk!(folder).expect("${folder}"):
-        if entry.kind != .Directory:
+    for entry in walk!(obj).expect("${obj}"):
+        if entry.kind != .Directory && entry.path.strip_prefix(notes).is_none():
             total += entry.size
     total
 
