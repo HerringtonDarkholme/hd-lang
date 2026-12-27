@@ -17,7 +17,7 @@
 use pkg.command.compile.{Module, Providers, asked, job, put_libraries, put_text}
 use pkg.command.doc_tests.Doc
 use pkg.command.engine.Engine
-use pkg.command.limits.Limits
+use pkg.command.limits.{Limits, real_paths}
 use pkg.command.node.{
     Batch,
     Closed,
@@ -30,7 +30,7 @@ use pkg.command.node.{
     batch,
     started,
 }
-use pkg.command.real_paths.real_paths
+use pkg.command.providers.Consent
 use pkg.command.test_jobs.{
     Case,
     Docs,
@@ -47,11 +47,9 @@ use pkg.command.test_jobs.{
 }
 use pkg.diag.trace.Frame
 use pkg.host.Launcher
-use pkg.run.consent.Consent
 use pkg.types.wire.{Reader, Writer}
 use std.collections.Set
 use std.fs.{FsRead, FsWrite, TempDir, list_dir, temp_dir}
-use std.host.Sys
 use std.path.Path
 
 ## An executable or a task of the package, which a case may start
@@ -156,7 +154,7 @@ pub fn start!(
     run: Run,
     cases: &List[Case],
     chosen: &List[Chosen],
-) -> Result[Running, string] $ FsRead + FsWrite + Launcher + Sys:
+) -> Result[Running, string] $ FsRead + FsWrite + Launcher:
     temporary := temp_dir!("hd-test-").map_err(fn(e): "$e")?
     let mut running = Running {
         unit: run.unit,
@@ -185,7 +183,7 @@ impl Running:
         run: Run,
         cases: &List[Case],
         chosen: &List[Chosen],
-    ) -> Result[void, string] $ FsRead + FsWrite + Launcher + Sys:
+    ) -> Result[void, string] $ FsWrite + Launcher:
         # Those of the children that run on Node.
         let mut native: List[Child] = []
         for child in run.children.as_ref().unwrap_or(&[]):
@@ -195,7 +193,7 @@ impl Running:
                 )
             else:
                 native.push(child.clone())
-        real := real_paths!(&[run.root, "${self.temporary.path}"])
+        real := real_paths!(&[run.root, "${self.temporary.path}"])?
         let (root, temporary) = (real[0], Path(real[1]))
         property := chosen.any(fn(one): one.seed.is_some())
         placed := [for (place, one) in chosen.iter().enumerate() => of_host(
@@ -280,7 +278,7 @@ impl Running:
         unit: &Unit,
         plan: &Plan,
         docs: &mut Docs,
-    ) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher + Sys:
+    ) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher:
         told := asked!(job("tested"), fn(r):
             let mut told: List[Told] = []
             while r.ok() && !r.at_end():

@@ -5,7 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hd_run::{Grants, Reach};
+use hd_run::Grants;
 
 use super::api::{self, Start};
 use super::sandbox::{Place, Sandbox};
@@ -81,8 +81,7 @@ pub(crate) fn create(
             message: "temporary directory path is not valid UTF-8".into(),
         })));
     }
-    let reach = grants.reach("FsWrite", &root, cwd, true);
-    if matches!(reach, Reach::Refused { .. }) {
+    if !grants.covers_path("FsWrite", &root, cwd) {
         return Ok(Start::Ready(api::error(FsError::NotGranted {
             path: crate::abi::Path(root.to_string_lossy().into_owned()),
         })));
@@ -92,7 +91,7 @@ pub(crate) fn create(
             message: "temporary-directory prefix contains a path separator or NUL".into(),
         })));
     }
-    let Some(place) = sandbox.place(reach, &root, false) else {
+    let Some(place) = sandbox.place(grants, "FsWrite", &root, true, false) else {
         return Ok(Start::Ready(api::error(FsError::NotGranted {
             path: crate::abi::Path(root.to_string_lossy().into_owned()),
         })));

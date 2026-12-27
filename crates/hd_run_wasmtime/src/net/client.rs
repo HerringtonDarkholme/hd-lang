@@ -161,7 +161,7 @@ impl Client {
                 if !valid_host(&host) {
                     return refused(NetError::InvalidAddress { address: host });
                 }
-                if !grants.covers_host("Net", &host, None) {
+                if !grants.covers_host_name("Net", &host) {
                     return refused(NetError::NotGranted { address: host });
                 }
                 // Node keeps a literal's spelling rather than formatting

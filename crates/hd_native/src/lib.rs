@@ -65,7 +65,6 @@ enum Made {
     Opt,
     Code,
     HostAbi,
-    Run,
 }
 
 impl Made {
@@ -77,7 +76,6 @@ impl Made {
             Program::Opt => Some(Made::Opt),
             Program::Code => Some(Made::Code),
             Program::HostAbi => Some(Made::HostAbi),
-            Program::Run => Some(Made::Run),
             // Each runs for a command or a test of its own.
             Program::Lex
             | Program::Diag

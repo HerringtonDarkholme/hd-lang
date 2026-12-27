@@ -18,7 +18,7 @@ use pkg.command.compile.{
 }
 use pkg.command.loaded.{alone, load, one}
 use pkg.command.places.here
-use pkg.command.providers.{Hosts, consent_of, select}
+use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{Reporter, fail}
 use pkg.command.words.{Flag, Flags, Words}
 use pkg.deps.machine.Machine
@@ -141,7 +141,7 @@ fn libraries_of!(
     match run.package:
         .None => _ := alone!(run.file, .None, &Builds {})?
         .Some(directory) => hosts = .Packages(one(load!([directory], &Builds {})?)?.homes)
-    consent := consent_of(&run.grants, &[])
+    consent := Consent::new(&run.grants, &[])
     select!(.Wasmtime, &run.contract, &run.tables, &hosts, &consent)
         .map(fn(found): found.libraries)
         .map_err(fn(report): report.message)

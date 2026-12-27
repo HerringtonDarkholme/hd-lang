@@ -8,7 +8,6 @@ extern crate hd_front_root as front;
 extern crate hd_host_abi_root as host_abi;
 extern crate hd_native_rt as rt;
 extern crate hd_opt_root as opt;
-extern crate hd_run_root as run_rules;
 use rt::{Base, Stage, Stopped};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 
@@ -121,7 +120,6 @@ fn stage(made: Made) -> &'static Stage {
         Made::Opt => &opt::STAGE,
         Made::Code => &code::STAGE,
         Made::HostAbi => &host_abi::STAGE,
-        Made::Run => &run_rules::STAGE,
     }
 }
 

@@ -179,8 +179,16 @@ impl Stage {
             .filter(|t| !STAGE_TRAITS.contains(&t.key))
             .map(|t| (t.key.to_owned(), hd_run::Limit::Deny));
         let mut grants = Grants::with_limits(denied);
-        // Its own host trait is the one that the compiler provides.
-        grants.consent = hd_run::Consent::Own;
+        // Its own host trait is the one the compiler provides, so the
+        // stage consents to it, as an app's manifest does.
+        grants.consent = module
+            .2
+            .iter()
+            .flat_map(|p| &p.contract().interfaces)
+            .filter(|i| !i.handle)
+            .flat_map(|i| &i.selectors)
+            .map(|s| (s.clone(), true))
+            .collect();
         Ok(Stage {
             name: name.to_owned(),
             engine,

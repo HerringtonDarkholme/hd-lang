@@ -19,7 +19,7 @@ use hd_base::Hash128;
 use crate::examples::{self, DocTest, Documentation, IncludeError, Source, Wants};
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Front, Program, Rules, StageRunner, Texts};
+use crate::{Front, Program, StageRunner, Texts};
 
 /// The runner of the driver's embedded stages, and each one's key.
 pub struct Embedded {
@@ -247,18 +247,6 @@ pub fn install_lexer() {
         reports: |job, ask| TEXTS.reports(job, ask),
         places: |job, ask| TEXTS.places(job, ask),
     });
-}
-
-static RULES: Rules = Rules::new(|| {
-    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stage = STAGE.get_or_init(|| runner(Program::Run, crate::RUN));
-    stage.as_ref().map_err(Clone::clone)?.tool(Program::Run)
-});
-
-/// Gives `hd_run` the embedded `run` stage, in a test whose program has a
-/// scoped grant.
-pub fn install_rules() {
-    hd_run::rules::install(|job, ask| RULES.answer(job, ask));
 }
 
 /// The documentation of each of `files` ([`Texts::documentation`]).

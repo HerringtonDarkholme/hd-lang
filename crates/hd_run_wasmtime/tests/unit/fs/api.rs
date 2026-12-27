@@ -10,7 +10,6 @@ mod tests {
     fn open_options_checks_each_requested_grant_before_creation_or_truncation() {
         use hd_run_wasmtime::internals::fs::Sandbox;
         use hd_run_wasmtime::internals::fs::api::{Start, start};
-        hd_testkit::install_rules();
         let dir = temp_dir();
         let path = dir.join("file");
         fs::write(&path, b"preserve").unwrap();
@@ -205,7 +204,6 @@ mod tests {
 
     #[test]
     fn copy_uses_independent_endpoint_grants_and_preserves_opened_aliases() {
-        hd_testkit::install_rules();
         let dir = temp_dir();
         let source = dir.join("source");
         let target = dir.join("target");
@@ -248,7 +246,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlink_checks_the_link_against_the_grant_and_stores_the_target() {
-        hd_testkit::install_rules();
         let dir = temp_dir();
         let inside = dir.join("inside");
         fs::create_dir(&inside).unwrap();
@@ -286,7 +283,6 @@ mod tests {
     fn copy_refuses_final_links_replaced_after_scoped_resolution() {
         use hd_run_wasmtime::internals::fs::api::{Job, Sandbox};
         use std::os::unix::fs::symlink;
-        hd_testkit::install_rules();
         let dir = temp_dir();
         for name in ["source", "target", "outside"] {
             fs::write(dir.join(name), name).unwrap();
@@ -309,17 +305,19 @@ mod tests {
             ),
         ]);
         let sandbox = Sandbox::default();
-        let place = |key, path| {
-            let reach = grants.reach(key, path, &dir, true);
-            sandbox.place(reach, path, false).unwrap()
-        };
         let job = || {
             Box::new(Job {
                 method: "copy".into(),
                 path: "source".into(),
                 to: Some("target".into()),
-                place: place("FsRead", &source),
-                to_place: Some(place("FsWrite", &target)),
+                place: sandbox
+                    .place(&grants, "FsRead", &source, true, false)
+                    .unwrap(),
+                to_place: Some(
+                    sandbox
+                        .place(&grants, "FsWrite", &target, true, false)
+                        .unwrap(),
+                ),
                 payload: None,
                 options: None,
                 cwd: dir.to_path_buf(),
@@ -389,7 +387,6 @@ mod tests {
     }
     #[test]
     fn case_directory_results_keep_guest_paths_and_grant_resolution() {
-        hd_testkit::install_rules();
         let dir = temp_dir();
         fs::write(dir.join("item"), b"x").unwrap();
         let invoke = |key: &str, method: &str, path: &str, grants: &Grants| {
@@ -449,7 +446,6 @@ mod tests {
     }
     #[test]
     fn grants_precede_validation_and_cover_both_rename_paths() {
-        hd_testkit::install_rules();
         let denied = Grants::with_limits(vec![("FsWrite".into(), Limit::Deny)]);
         // Every argument decodes before the grant is checked: a missing
         // payload breaks the ABI even outside the grant.

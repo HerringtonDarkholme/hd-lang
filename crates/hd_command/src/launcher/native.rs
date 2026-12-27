@@ -40,6 +40,7 @@ struct File {
 /// The program, for each of its instances.
 struct Program {
     file: PathBuf,
+    contract: Contract,
     traits: Arc<Traits>,
     /// The launcher's trait, as a binding names it.
     encoded: &'static [u8],
@@ -88,6 +89,7 @@ fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
     });
     Ok(Program {
         file: file.to_owned(),
+        contract: contract.clone(),
         traits,
         // Kept for the process, which runs one command.
         encoded: Box::leak(contract.encode().into_boxed_slice()),
@@ -339,7 +341,7 @@ mod tests {
         let end = command(
             &image,
             &contract,
-            &super::super::setup(vec![path]),
+            &super::super::setup(&contract, vec![path]),
             io,
             &Arc::default(),
         )?;

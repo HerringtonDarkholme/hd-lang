@@ -116,6 +116,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "write" => build::write(&mut r),
         "native" => build::native(&mut r),
         "prebuilt" => build::prebuilt(&mut r),
+        "paths" => build::paths(&mut r),
         "node" => crate::node::site(&mut r),
         "digest" => build::digest(&mut r),
         "exec" => run::exec(&mut r),

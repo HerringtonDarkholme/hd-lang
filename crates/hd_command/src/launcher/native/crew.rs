@@ -115,7 +115,7 @@ fn start(program: &Arc<Program>) -> Option<Link> {
         .name("hd-worker".into())
         // cost: one thread per worker of a command, at most `cli.jobs`.
         .spawn(move || {
-            let host = setup(vec!["--worker".to_owned()]);
+            let host = setup(&program.contract, vec!["--worker".to_owned()]);
             // The command learns that the worker ended, and says so itself.
             let ended = run(&program, &host, HostIo::process(), role, &Arc::default());
             if let Err(error) = ended.and_then(|end| end.report(|text| eprint!("{text}"))) {

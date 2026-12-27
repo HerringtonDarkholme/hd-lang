@@ -648,7 +648,6 @@ pub fn parity_masked(
     reset: impl Fn(),
     mask: impl Fn(&[u8]) -> Vec<u8>,
 ) -> Captured {
-    hd_testkit::install_rules();
     let limits = limits
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))

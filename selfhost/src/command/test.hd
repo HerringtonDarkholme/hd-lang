@@ -13,7 +13,7 @@ use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
 use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, one, whose}
 use pkg.command.places.here
-use pkg.command.providers.{Hosts, consent_of, select}
+use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
@@ -417,11 +417,13 @@ fn children!(
             engine := match for_module(choice, &built.contract, &built.tables):
                 .Ok(engine) => engine
                 .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
-            consent := consent_of(grants, &[])
+            consent := Consent::new(grants, &[])
             providers := match select!(engine, &built.contract, &built.tables, &hosts, &consent):
                 .Ok(providers) => providers
                 .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
-            limits := limits!(grants, of.root, &[], of.root)
+            limits := match limits!(grants, of.root, &[], of.root):
+                .Ok(limits) => limits
+                .Err(why) => return .Err(report.reporter.fail(why))
             children.push(
                 Child { name: runnable.name, module: built, engine, limits, consent, providers },
             )
@@ -476,7 +478,7 @@ fn run_cases!(
         durable: options.durable,
         time_limit: options.settings.time_limit,
         limits,
-        consent: consent_of(&of.grants, &options.settings.caps),
+        consent: Consent::new(&of.grants, &options.settings.caps),
         children: if starts(plan, &chosen): .Some(children!(of, options, report)?) else: .None
     }
     let mut cases = match start!(run, &plan.cases, &chosen):
@@ -491,8 +493,8 @@ fn run_cases!(
 fn limits_of!(
     of: &Unit,
     caps: &List[(string, Grant)],
-) -> Result[Limits, string] $ Env + FsRead + Sys:
-    .Ok(limits!(&of.grants, of.root, caps, "${here()?}"))
+) -> Result[Limits, string] $ Env + Launcher + Sys:
+    limits!(&of.grants, of.root, caps, "${here()?}")
 
 ## Prints the outcome of every case of `cases` as they end. `places` has the
 ## place in `results` of each.
@@ -505,7 +507,7 @@ fn follow!(
     options: &Options,
     tested: &mut Tested,
     report: &mut TestReport,
-) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher + Sys:
+) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
     let mut updates = Updates::new()
     let mut docs = Docs::new()
     let failure: string? = .None
@@ -820,7 +822,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs tests test kept test run tested tested")
+        assert_equal(did.jobs, "programs tests test kept paths test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())

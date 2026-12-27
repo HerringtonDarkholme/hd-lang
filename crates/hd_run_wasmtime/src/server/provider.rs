@@ -257,7 +257,10 @@ pub(crate) fn call(
             Err(refusal) => {
                 return Ret::ready(encode(&Err::<(), _>(match refusal {
                     hd_run::ListenRefusal::Listen { address, message } => {
-                        abi::ServerError::Listen { address, message }
+                        abi::ServerError::Listen {
+                            address,
+                            message: message.into(),
+                        }
                     }
                     hd_run::ListenRefusal::NotGranted(address) => {
                         abi::ServerError::NotGranted { address }

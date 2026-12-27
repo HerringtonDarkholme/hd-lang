@@ -413,16 +413,7 @@ JSPI or `WebAssembly.promising` wrappers.
   ([`cli.cap.partial.refuse`](../../spec/cli/command-line.md#r-cli.cap.partial.refuse)).
   `Env.get` returns `.None` and the host prints the one-line notice once
   per name.
-- **The rules.** What an entry covers is decided in hd: `selfhost/src/run`,
-  the `run` stage. `hd_run::Grants` holds the entries, answers a trait
-  that has none without asking, and gives a question to the stage
-  (`hd_run::rules`), which asks it back for the two things that need the
-  operating system: a path's real place and a link's target. A path
-  crosses as numbers, one per different part, so that a part that is not
-  UTF-8 and a Windows prefix are compared as the host's own paths are. A
-  question costs about 1.4 µs, next to 10 µs and more for the file call it
-  is for. A variable or `Sys` field is asked about once per run.
-- Checks live in host providers only, never in the program, as the host
+- Checks live in host providers only, never in hd code, as the host
   capabilities spec requires.
 - **On Node,** `hd run` and `hd FILE` write the run's grant and its
   `Args.program` into the run host's configuration; `hd test` writes each

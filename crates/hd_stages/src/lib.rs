@@ -17,7 +17,6 @@ pub mod fields;
 pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
-mod rules;
 mod runner;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -26,7 +25,6 @@ mod texts;
 // For its modules, which `build.rs` embeds.
 use hd_stages_code as _;
 
-pub use rules::Rules;
 pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
 pub use texts::Texts;
 
@@ -54,9 +52,6 @@ pub enum Program {
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
-    /// The rules that the host of a running program asks, an instance per
-    /// thread that asks at once ([`Rules`]).
-    Run,
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
@@ -76,7 +71,7 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 8] = [
+    pub const RUN: [Program; 7] = [
         Program::Code,
         Program::Diag,
         Program::Front,
@@ -84,17 +79,15 @@ impl Program {
         Program::HostAbi,
         Program::Lex,
         Program::Opt,
-        Program::Run,
     ];
 
     /// Those of [`Self::RUN`] that a shipped `hd` has as its own machine code
     /// (`hd_native`).
-    pub const TRANSLATED: [Program; 5] = [
+    pub const TRANSLATED: [Program; 4] = [
         Program::Code,
         Program::Front,
         Program::HostAbi,
         Program::Opt,
-        Program::Run,
     ];
 
     /// The key of the image that the engine of key `engine` makes of `module`,
@@ -124,7 +117,6 @@ impl Program {
             Program::Diag => "diag",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
-            Program::Run => "run",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",
@@ -144,7 +136,6 @@ impl Program {
             Program::Lex => Some(LEX),
             Program::Diag => Some(DIAG),
             Program::HostAbi => Some(HOST_ABI),
-            Program::Run => Some(RUN),
             Program::Hd => Some(HD),
             Program::AbiModel
             | Program::TirView

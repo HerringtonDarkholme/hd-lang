@@ -423,6 +423,10 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
         "found" => .Some(found(r, &{}))
         "keep" => .Some([])
         "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
+        "paths" =>
+            let mut w = writer()
+            put_texts(&mut w, &texts(r))
+            .Some(w.bytes)
         "node" =>
             # `hd` starts processes for the host and hands signals on.
             let mut w = writer()
@@ -471,6 +475,7 @@ impl Compiler:
                 if !said.is_empty():
                     self.said.push("keep$said")
                 return .Ok([])
+            "paths" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             "node" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             _ => ()
         said := match kind:

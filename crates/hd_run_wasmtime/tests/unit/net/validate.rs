@@ -6,7 +6,6 @@ mod tests {
 
     #[test]
     fn names_literal_spelling_and_lookup_grants_match_node() {
-        hd_testkit::install_rules();
         for valid in [
             "localhost",
             "a.",
@@ -28,11 +27,11 @@ mod tests {
                 "*.example:8".into(),
             ]),
         )]);
-        assert!(grants.covers_host("Net", "127.0.0.1", None));
-        assert!(grants.covers_host("Net", "::1", None));
-        assert!(grants.covers_host("Net", "one.example", None));
-        assert!(!grants.covers_host("Net", "example", None));
-        assert!(grants.covers_host("Net", "one.EXAMPLE", None));
+        assert!(grants.covers_host_name("Net", "127.0.0.1"));
+        assert!(grants.covers_host_name("Net", "::1"));
+        assert!(grants.covers_host_name("Net", "one.example"));
+        assert!(!grants.covers_host_name("Net", "example"));
+        assert!(grants.covers_host_name("Net", "one.EXAMPLE"));
         let mut net = Net::new();
         for host in ["0:0:0:0:0:0:0:1", "fe80::1%lo0"] {
             let actual = net
