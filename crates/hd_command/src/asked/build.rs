@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{cache, put_text, text, whole};
 use crate::disk::{Contents, Program};
-use crate::engine::{Choice, EngineKind};
+use crate::engine::EngineKind;
 use crate::{Pipeline, built, disk, engine};
 
 /// A module, or a native image with its metadata.
@@ -143,38 +143,39 @@ fn engine_of(tag: u8) -> Result<EngineKind, String> {
     }
 }
 
-pub(super) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
+pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
     engine_of(r.u8())
 }
 
-/// The build of a module: for which engine, and with which Wasm features.
+/// The settings of a build, which `put_settings` of
+/// `selfhost/src/command/compile.hd` writes.
 fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
-    let release = r.u8() == 1;
-    let checked = r.u8() == 1;
-    let engine = engine(r)?;
+    let profile = if r.u8() == 1 {
+        BuildProfile::Checked
+    } else {
+        BuildProfile::Release
+    };
+    let optimized = r.u8() == 1;
+    let tuned = engine(r)?;
     let features = match r.u8() {
         // Those of the engine.
         0 => None,
         // Those that every engine has.
         1 => Some(HostTargets::fixed(WasmFeatures::default())),
-        // Those of the engine that will run it, by its host traits.
+        // Those of the engine for each kind of package host contract.
         2 => {
-            let choice = Choice {
-                kind: engine,
-                named: false,
-            };
-            Pipeline::for_run(choice, release).features
+            let mut of = || engine(r).map(|e| WasmFeatures::for_target(e.target()));
+            Some(HostTargets {
+                default: of()?,
+                native: of()?,
+                external: of()?,
+            })
         }
         _ => return Err("malformed features".to_owned()),
     };
     let pipeline = Pipeline {
         features,
-        ..Pipeline::of(engine, release)
-    };
-    let profile = if checked {
-        BuildProfile::Checked
-    } else {
-        crate::profile_of(release)
+        ..Pipeline::of(tuned, optimized)
     };
     Ok((profile, pipeline))
 }

@@ -279,7 +279,7 @@ struct Shell {
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
-    store: crate::work::Store,
+    store: crate::kept::Store,
     /// Validated interfaces of the package, kept until `:reload`.
     reuse: hd_driver::Reuse,
     /// Source/check entries and initialized code ABI of completed inputs.
@@ -416,8 +416,7 @@ impl Shell {
     /// as one module, with those of `failed` hidden from later ones
     /// (`hd_driver::Packages::failed_inputs`). It builds over `metadata`, which
     /// has the earlier inputs, or `afresh` all of them from the first. What it
-    /// reports, named `repl#N:LINE:COL`: what input `number` has, and every
-    /// error.
+    /// reports is named `repl#N:LINE:COL`.
     fn build(&mut self, number: u32, failed: &[u32], afresh: bool) -> Vec<report::Diag> {
         let clock = Wall(Instant::now());
         let host = Host {
@@ -447,13 +446,16 @@ impl Shell {
         let goal = Goal::ReplInput { input: number };
         let out = hd_driver::build_packages(&host, &self.program.package, &packages, &goal);
         crate::note_built(&out);
-        let file = hd_project::repl_file(number);
-        let mut found = hd_driver::diagnostics::for_input(out.reports.clone(), &file);
+        // A session that is killed leaves what its inputs took to compile.
+        self.store.publish();
+        let mut found = out.reports.clone();
         self.built = None;
         if !found.iter().any(report::Diag::is_error) {
-            match out.wasm {
-                Some(wasm) => self.built = Some((wasm, out.session_added)),
-                None => found.push(report::Diag::error(None, "no Wasm produced").at(&file, None)),
+            if let Some(wasm) = out.wasm {
+                self.built = Some((wasm, out.session_added));
+            } else {
+                let file = hd_project::repl_file(number);
+                found.push(report::Diag::error(None, "no Wasm produced").at(&file, None));
             }
         }
         found

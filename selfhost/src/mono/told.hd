@@ -16,7 +16,7 @@ use pkg.mono.loans.Linked
 use pkg.mono.merging.Merging
 use pkg.mono.order.{Order, order_of}
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
-use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
+use pkg.hash.stable.{Stable, ZERO, hash_order, stable}
 use pkg.mono.starts.Starts
 use pkg.mono.unit_facts.{UnitFacts, unit_facts}
 use pkg.mono.value.promoted_mask

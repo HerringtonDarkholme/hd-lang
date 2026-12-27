@@ -15,10 +15,11 @@
 use std::path::PathBuf;
 
 use hd_run::Outcome;
-use hd_run::durable::{self, Event};
 use hd_run_wasmtime::internals::fs::{Synced, trace};
+use hd_stages::durable::Kind;
 
-use super::{RUN, build, fresh, row_ends, run};
+use super::{build, fresh, run};
+use crate::engine::journaled::{Journal, of};
 
 /// The source of `effects.hd` under `root`, without the lines `drop`
 /// matches. Windows makes a symbolic link only with a privilege a test
@@ -58,12 +59,14 @@ fn shown(synced: &Synced) -> (bool, String) {
 #[test]
 fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result() {
     let (_dir, root, wasm) = effects();
-    let ((ran, bytes), synced) = trace(|| run(&wasm, fresh(usize::MAX, false)));
+    let ((ran, journal), synced) = trace(|| run(&wasm, fresh(usize::MAX, false)));
     assert_eq!(ran.end, Ok(Outcome::Exit(0)), "{}", ran.err);
     assert_eq!(ran.out, "done\n");
-    let journal = durable::read(&bytes, RUN).unwrap();
-    let ends = row_ends(&bytes);
-    let row_at = |len: usize| ends.iter().position(|&e| e == len).expect("a row's end");
+    let rows = journal.rows();
+    let row_at = |len: usize| {
+        let at = rows.iter().position(|row| row.end == len as u64);
+        at.expect("a row's end")
+    };
     // Each run of file syncs, with the rows synced before and after it.
     let mut segments = Vec::new();
     let mut before = None;
@@ -81,11 +84,6 @@ fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result()
         }
     }
     assert!(files.is_empty(), "syncs after the last row: {files:?}");
-    let events = journal.events();
-    let name = |row: usize| match &events[row] {
-        Event::Intent { import, .. } => journal.import(*import).map(|(_, n)| n.to_owned()),
-        _ => None,
-    };
     let at = |p: &str| -> PathBuf { root.join(p) };
     let file = |p: &str| Synced::File(at(p));
     let dir = |p: &str| Synced::Dir(if p.is_empty() { root.clone() } else { at(p) });
@@ -130,10 +128,12 @@ fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result()
         // call's result the row just after them.
         let intent = before.expect("an intent before the syncs");
         assert_eq!(*after, intent + 1, "{method}: {files:?}");
-        let called = name(intent).unwrap_or_default();
-        assert!(called.contains(method), "{called} is not {method}");
-        assert!(
-            matches!(&events[*after], Event::Result { op, .. } if op.0 == intent as u64),
+        let called = &rows[intent];
+        assert_eq!(called.kind, Some(Kind::Intent), "{method}");
+        assert!(called.name.contains(method), "{called:?} is not {method}");
+        assert_eq!(
+            (rows[*after].kind, rows[*after].op),
+            (Some(Kind::Result), intent as u64),
             "{method}: row {after} is not the result of row {intent}"
         );
         assert_eq!(files, want, "{method}");
@@ -204,10 +204,10 @@ fn a_crash_at_any_row_leaves_the_files_of_an_uninterrupted_run() {
         line.contains("create!") || line.contains("w.write!")
     });
     let wasm = build(&source);
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     let expected = tree(&root);
-    let rows = row_ends(&bytes).len();
+    let rows = journal.rows().len();
     for k in 1..rows {
         for torn in [false, true] {
             clear(&root);
@@ -232,24 +232,14 @@ fn temps(prefix: &str) -> Vec<String> {
     found
 }
 
-/// The temporary directory's name the intent of `bytes`' journal
-/// recorded for its `create_temp_dir`.
-fn recorded_temp(bytes: &[u8]) -> Option<String> {
+/// The temporary directory's name that the intent of `journal` recorded for
+/// its `create_temp_dir`.
+fn recorded_temp(journal: &Journal) -> Option<String> {
     use hd_host_abi::wire::{Dec, Wire, types::Path};
-    let journal = durable::read(bytes, RUN).unwrap();
-    journal.events().iter().find_map(|e| match e {
-        Event::Intent {
-            import,
-            probes: Some(probes),
-            ..
-        } if journal
-            .import(*import)
-            .is_some_and(|(_, n)| n.starts_with("create_temp_dir")) =>
-        {
-            Some(Path::dec(&mut Dec::new(probes)).unwrap().0)
-        }
-        _ => None,
-    })
+    let rows = journal.rows();
+    let made = of(&rows, Kind::Intent).find(|row| row.name.starts_with("create_temp_dir"));
+    let probes = made?.probes.as_ref()?;
+    Some(Path::dec(&mut Dec::new(probes)).unwrap().0)
 }
 
 /// A `create_temp_dir` is drawn and recorded before it runs, so a resume
@@ -259,11 +249,14 @@ fn recorded_temp(bytes: &[u8]) -> Option<String> {
 fn a_crash_at_any_row_keeps_the_temporary_directorys_name() {
     let prefix = format!("hd-durable-{}-", std::process::id());
     let wasm = build(&include_str!("temp-name.hd").replace("PREFIX", &prefix));
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
-    assert_eq!(Some(whole.out.trim_end().to_owned()), recorded_temp(&bytes));
+    assert_eq!(
+        Some(whole.out.trim_end().to_owned()),
+        recorded_temp(&journal)
+    );
     assert_eq!(temps(&prefix), Vec::<String>::new());
-    let rows = row_ends(&bytes).len();
+    let rows = journal.rows().len();
     for k in 1..rows {
         for torn in [false, true] {
             let (first, cut) = run(&wasm, fresh(k, torn));

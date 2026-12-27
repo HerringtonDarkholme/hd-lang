@@ -179,10 +179,9 @@ pub(crate) struct StepHost {
     process_cwd: Option<std::path::PathBuf>,
     environment: Option<crate::test_engine::TestEnvironment>,
     env_overlay: crate::process::environment::Environment,
-    /// In a durable run, the engine and the scope of the step attempt
-    /// the instance runs, whose rows go in the run's journal
-    /// (`cli.durable.step.calls`).
-    pub(crate) step: Option<(super::Wrapped, hd_run::durable::Scope)>,
+    /// In a durable run, the engine of the step attempt that the instance
+    /// runs, whose rows go in the run's journal (`cli.durable.step.calls`).
+    pub(crate) step: Option<super::Wrapped>,
 }
 
 impl StepHost {
@@ -202,12 +201,7 @@ impl StepHost {
         host.environment = self.environment;
         host.env_overlay = self.env_overlay;
         host.in_step = true;
-        if let Some((main, scope)) = self.step {
-            let engine: super::Wrapped = std::sync::Arc::new(std::sync::Mutex::new(
-                hd_run::durable::InStep::new(main, scope),
-            ));
-            host.durable = Some(engine);
-        }
+        host.durable = self.step;
         host
     }
 }
@@ -484,12 +478,13 @@ impl Host {
     ///
     /// # Errors
     /// A number is not one this host issues, or the table is in use.
-    pub(crate) fn lose(&mut self, lost: &[(&str, u64)]) -> Result<(), String> {
+    pub(crate) fn lose(&mut self, lost: &[(String, u64)]) -> Result<(), String> {
         use crate::process::spawned::{CHILD, OUTPUT, STDIN, lost_child};
         let mut held: Vec<crate::native::handles::Reserved> = Vec::new();
-        for &(kind, number) in lost {
+        for (kind, number) in lost {
+            let number = *number;
             let n = || u32::try_from(number).map_err(|_| format!("`{kind}` {number} is no handle"));
-            match kind {
+            match kind.as_str() {
                 "File" => held.push((n()?, crate::fs::file::FILE, None)),
                 "FileWriter" => held.push((n()?, crate::fs::file::FILE_WRITER, None)),
                 "ChildStdin" => held.push((n()?, STDIN, None)),

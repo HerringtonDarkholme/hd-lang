@@ -1,13 +1,13 @@
 //! `hd_run`: the embedding API (`crates/hd_run_wasmtime/DESIGN.md` §17.9), the poll/wake
 //! driver (`docs/compiler/wasm.md` §14.4), the test runner core
 //! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
-//! (`docs/compiler/live-execution.md` §4), and a durable run's journal and
-//! directory (`durable`, `runs`; `docs/compiler/durable-runs.md`). No
+//! (`docs/compiler/live-execution.md` §4), and what a host and a durable run
+//! say to each other (`durable`; `docs/compiler/durable-runs.md`). No
 //! engine lives here: wasmtime is in `hd_run_wasmtime`, the browser's in `hd_web`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
 // the leaked slots they read (`groups`); and on Windows, a run's
-// byte-range lock (`runs::sys`).
+// byte-range lock (`durable::files`).
 #![deny(unsafe_code)]
 
 pub mod artifact;
@@ -24,14 +24,13 @@ pub mod journal;
 #[cfg(any(unix, windows))]
 pub mod process_path;
 pub mod replay;
-pub mod runs;
 #[cfg(any(unix, windows))]
 pub mod signals;
 pub mod stdio;
 
 pub use grant::{
-    Consent, Grants, Limit, ListenRefusal, PackageRefusal, SERVER_HOST, SERVER_PORT, env_notice,
-    lexical_path, refused_path, resolve_path,
+    Consent, Grants, Limit, ListenRefusal, PackageRefusal, Reach, SERVER_HOST, SERVER_PORT,
+    env_notice, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
 pub use imports::{metadata_projection, module_exports, module_imports, sections_of};

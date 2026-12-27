@@ -16,7 +16,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.link.batch.{SHIM, batches}
 use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
-use pkg.mono.stable.hash_order
+use pkg.hash.stable.hash_order
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader, read_tables, table_writer, with_parts, writer}
@@ -651,7 +651,7 @@ tests:
     use pkg.emit.unit.next_code
     use pkg.link.keys.keys
     use pkg.link.probe.{chain, unit}
-    use pkg.mono.stable.ZERO
+    use pkg.hash.stable.ZERO
     use pkg.types.pool.{I32, new_pool}
     use pkg.types.wire.{Writer, reader}
     use pkg.wasm_opt.case.text

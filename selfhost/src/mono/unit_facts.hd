@@ -12,7 +12,7 @@ use pkg.mono.bindings.{Constant, Slot}
 use pkg.mono.keys.Canons
 use pkg.mono.loans.{Lent, Linked}
 use pkg.mono.program.CallTarget
-use pkg.mono.stable.{Stable, ZERO, hash_set, stable}
+use pkg.hash.stable.{Stable, ZERO, hash_set, stable}
 use pkg.mono.whole.Whole
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool

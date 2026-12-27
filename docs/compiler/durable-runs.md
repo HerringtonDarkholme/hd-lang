@@ -15,12 +15,13 @@ without running the step again.
 
 | Part | Where |
 | --- | --- |
-| Journal: synced rows, strict reader | `hd_run::durable` (`crates/hd_run/src/durable.rs`) |
-| Engine on the import boundary | `hd_run::durable::engine` (`Engine`, tier 1's `Tier1`) |
-| Recovery of an in-flight call | `hd_run::durable::decide` |
-| Resume: replay, then repair | `hd_run::durable::replay` |
-| Durable time | `hd_run::durable::time` |
-| Run directory | `hd_run::runs` |
+| Journal: synced rows, strict reader | `selfhost/src/durable/{rows,journal}.hd` |
+| Engine on the import boundary, durable time | `selfhost/src/durable/engine.hd` |
+| Recovery of an in-flight call | `selfhost/src/durable/decide.hd` |
+| Resume: replay, then repair | `selfhost/src/durable/replay.hd` |
+| Run directory | `selfhost/src/durable/runs.hd` |
+| What a host and the engine say to each other | `hd_run::durable` (`Engine`), the jobs of `selfhost/src/durable/jobs.hd`, and `hd_stages::durable` between them |
+| File system calls | `selfhost/src/durable/machine.hd`, `hd_run::durable::files` |
 | Interception in Wasmtime | `hd_run_wasmtime::host::link::define` |
 | Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_run_wasmtime::host::state` |
 | Command line | `selfhost/src/command/{run,resume}.hd`, and what they ask of Rust, `crates/hd_command/src/asked/durable.rs` |
@@ -88,6 +89,16 @@ it gets the default.
 
 A std function such as `write_atomic!` is recovered call by call, through
 the host calls it makes.
+
+**The engine is an hd program.** `hd` runs it as it runs the stages of a
+build: one instance of the `durable` stage holds one run, from its
+publication or its opening to its end, and an ordinary run starts none. It
+decides everything, and the Rust around it only carries bytes: `before` and
+`after` are each one job of the stage, and each file system call that the
+engine makes is one question back. It keeps one byte a row and what is still
+live, not the rows. A recorded call costs its two synced rows, and about 5
+microseconds for the crossings; a sync takes tens of microseconds at the
+least. An import that the engine does not record asks it once in a run.
 
 ## The Run Directory
 

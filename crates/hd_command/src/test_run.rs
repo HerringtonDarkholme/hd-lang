@@ -142,7 +142,7 @@ fn module(package: &Package, program: usize) -> Result<&[u8], String> {
 fn property_engine(package: &Package) -> Result<Arc<[u8]>, String> {
     let clock = Wall(Instant::now());
     let none = hd_project::MemorySources::default();
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
+    let store = crate::disk_store();
     let host = Host {
         std: package.std(),
         render_tir: &[],

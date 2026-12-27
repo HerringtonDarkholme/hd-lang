@@ -107,6 +107,7 @@ hd_driver = { path = "../hd_driver", default-features = false }
 hd_project = { path = "../hd_project" }
 # The stages on Node, for `node_stages`.
 hd_stages = { path = "../hd_stages", features = ["testing"] }
+hd_stages_wasmtime = { path = "../hd_stages_wasmtime" }
 # The pinned Node (`hd_testkit::node`) for the parity and session tests.
 hd_testkit = { path = "../hd_testkit" }
 

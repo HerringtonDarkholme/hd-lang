@@ -1,0 +1,230 @@
+## A file system in memory under faults, for the tests of this folder: each
+## directory's entries and each file's bytes are live, and durable as of their
+## last sync. A crash keeps what was durable, or everything.
+##
+## Reference: CrashMonkey (Mohan et al., OSDI 2018) checks crash consistency so,
+## from the points where a persistence operation returns.
+use pkg.durable.machine.Machine
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+
+struct Node:
+    dir: bool
+    # A directory's entries.
+    entries: Map[string, usize] = {}
+    kept: Map[string, usize] = {}
+    # A file's bytes.
+    bytes: List[u8] = []
+    synced: List[u8] = []
+    locked: bool = false
+
+pub struct Model:
+    nodes: List[Node]
+    ## The calls so far that change something, each write and sync its own.
+    pub calls: usize = 0
+    ## The one that fails: a write writes half its bytes.
+    pub fail_at: usize? = .None
+    ## How many bytes each append to an open file wrote.
+    pub appends: List[usize] = []
+    ## The program that a run starts from, or that its resume read.
+    pub program: List[u8] = []
+    # The node of each number that `open` and `lock` gave, and whether it is a
+    # lock.
+    open: List[(usize, bool)] = []
+    ## How many bytes `read_at` gave.
+    pub read: usize = 0
+
+let ABSENT: string = "no such file"
+
+## A file system that holds the directory `/srv`, durably.
+pub fn model() -> Model:
+    let mut root = Node { dir: true }
+    root.entries["srv"] = 1
+    root.kept["srv"] = 1
+    Model { nodes: [root, Node { dir: true }] }
+
+# The directory of `path`, and its last name.
+fn split(path: string) -> (string, string):
+    at := path.rfind("/").unwrap_or(0)
+    (path.slice(0, at), path.slice(at + 1, path.len()))
+
+impl Model:
+    fn step(&mut self) -> Result[void, string]:
+        self.calls += 1
+        if self.fail_at == .Some(self.calls):
+            .Err("injected failure at call ${self.calls}")
+        else:
+            .Ok(())
+
+    fn find(&self, path: string) -> usize?:
+        let at: usize = 0
+        for name in path.split("/"):
+            if !name.is_empty():
+                at = self.nodes[at].entries.get(&name).copied()?
+        .Some(at)
+
+    fn there(&self, path: string) -> Result[usize, string]:
+        self.find(path).ok_or(ABSENT)
+
+    fn insert(&mut self, path: string, node: Node) -> Result[usize, string]:
+        let (dir, name) = split(path)
+        parent := self.there(dir)?
+        if self.nodes[parent].entries.contains_key(&name):
+            return .Err("file exists")
+        at := self.nodes.len()
+        self.nodes[parent].entries[name] = at
+        self.nodes.push(node)
+        .Ok(at)
+
+    # Writes at the end of a node's bytes; half of them when it fails.
+    fn put(&mut self, at: usize, bytes: &List[u8]) -> Result[void, string]:
+        step := self.step()
+        kept := if step.is_ok(): bytes.len() else: bytes.len() / 2
+        self.nodes[at].bytes.extend(bytes.slice(0, kept))
+        step
+
+    fn sync(&mut self, at: usize) -> Result[void, string]:
+        self.step()?
+        self.nodes[at].synced = self.nodes[at].bytes.clone()
+        .Ok(())
+
+    ## The file system after a crash: what was durable, or, with `all`,
+    ## everything written. No lock survives its process.
+    pub fn crash(&self, all: bool) -> Model:
+        let mut nodes: List[Node] = []
+        for node in &self.nodes:
+            entries := if all: node.entries.clone() else: node.kept.clone()
+            bytes := if all: node.bytes.clone() else: node.synced.clone()
+            nodes.push(
+                Node {
+                    dir: node.dir,
+                    entries: entries.clone(),
+                    kept: entries,
+                    bytes: bytes.clone(),
+                    synced: bytes,
+                },
+            )
+        Model { nodes }
+
+    ## The bytes of a file.
+    pub fn bytes(&self, path: string) -> List[u8]:
+        self.nodes[self.find(path).unwrap()].bytes.clone()
+
+    ## Makes a file hold `bytes`, durably, at no call's cost; a new one too.
+    pub fn set(&mut self, path: string, bytes: List[u8]) -> void:
+        at := self.find(path).unwrap_or(self.nodes.len())
+        if at == self.nodes.len():
+            _ := self.insert(path, Node { dir: false }).unwrap()
+            let (dir, name) = split(path)
+            parent := self.find(dir).unwrap()
+            self.nodes[parent].kept[name] = at
+        self.nodes[at].synced = bytes.clone()
+        self.nodes[at].bytes = bytes
+
+impl Machine for Model:
+    fn exists(&mut self, path: string) -> bool:
+        self.find(path).is_some()
+
+    fn make_dir(&mut self, path: string) -> Result[void, string]:
+        self.step()?
+        _ := self.insert(path, Node { dir: true })?
+        .Ok(())
+
+    fn write(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+        self.step()?
+        at := (match self.find(path):
+            .Some(at) =>
+                self.nodes[at].bytes = []
+                at
+            .None => self.insert(path, Node { dir: false })?)
+        self.put(at, bytes)?
+        self.sync(at)
+
+    fn write_program(&mut self, path: string) -> Result[void, string]:
+        program := self.program.clone()
+        self.write(path, &program)
+
+    fn read(&mut self, path: string) -> Result[List[u8], string]:
+        at := self.there(path)?
+        .Ok(self.nodes[at].bytes.clone())
+
+    fn read_program(&mut self, path: string) -> Result[Hash128, string]:
+        self.program = self.read(path)?
+        .Ok(xxh3_128(&self.program))
+
+    fn list(&mut self, path: string) -> Result[List[string], string]:
+        at := self.there(path)?
+        .Ok([for name in self.nodes[at].entries.keys() => *name])
+
+    fn rename(&mut self, from: string, to: string) -> Result[void, string]:
+        self.step()?
+        let (dir, name) = split(from)
+        source := self.there(dir)?
+        node := self.nodes[source].entries.remove(&name).ok_or(ABSENT)?
+        let (dir, name) = split(to)
+        target := self.there(dir)?
+        self.nodes[target].entries[name] = node
+        .Ok(())
+
+    fn sync_dir(&mut self, path: string) -> Result[void, string]:
+        self.step()?
+        at := self.there(path)?
+        self.nodes[at].kept = self.nodes[at].entries.clone()
+        .Ok(())
+
+    fn open(&mut self, path: string) -> Result[(u32, u64), string]:
+        at := self.there(path)?
+        self.open.push((at, false))
+        .Ok((u32(self.open.len() - 1), u64(self.nodes[at].bytes.len())))
+
+    fn read_at(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        node := self.open[usize(file)]._0
+        from := usize(at)
+        len := self.nodes[node].bytes.len()
+        end := if from + most < len: from + most else: len
+        self.read += end - from
+        .Ok(self.nodes[node].bytes.slice(from, end))
+
+    fn append(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
+        at := self.open[usize(file)]._0
+        before := self.nodes[at].bytes.len()
+        put := self.put(at, bytes)
+        self.appends.push(self.nodes[at].bytes.len() - before)
+        put?
+        self.sync(at)
+
+    fn cut(&mut self, file: u32, len: u64) -> Result[void, string]:
+        self.step()?
+        at := self.open[usize(file)]._0
+        self.nodes[at].bytes.truncate(usize(len))
+        self.sync(at)
+
+    fn lock(&mut self, path: string) -> Result[u32?, string]:
+        self.step()?
+        at := self.there(path)?
+        if self.nodes[at].locked:
+            return .Ok(.None)
+        self.nodes[at].locked = true
+        self.nodes[at].bytes = "77".to_utf8()
+        self.open.push((at, true))
+        .Ok(.Some(u32(self.open.len() - 1)))
+
+    fn close(&mut self, number: u32) -> void:
+        let (at, lock) = self.open[usize(number)]
+        if lock:
+            self.nodes[at].locked = false
+
+tests:
+    it("keeps what was synced, or all, after a crash"):
+        let mut m = model()
+        m.make_dir("/srv/d").unwrap()
+        m.write("/srv/d/f", &[1, 2, 3, 4]).unwrap()
+        assert(!m.crash(false).exists("/srv/d"))
+        m.sync_dir("/srv").unwrap()
+        assert(m.crash(false).exists("/srv/d"))
+        assert(!m.crash(false).exists("/srv/d/f"))
+        m.sync_dir("/srv/d").unwrap()
+        let (file, _) = m.open("/srv/d/f").unwrap()
+        m.fail_at = .Some(m.calls + 1)
+        assert(m.append(file, &[5, 6]).is_err())
+        assert_equal(m.crash(false).bytes("/srv/d/f"), [1, 2, 3, 4])
+        assert_equal(m.crash(true).bytes("/srv/d/f"), [1, 2, 3, 4, 5])

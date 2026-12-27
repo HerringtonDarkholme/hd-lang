@@ -73,10 +73,10 @@ fn after_swap(
     use hd_run_wasmtime::internals::fs::api::failure;
     use hd_run_wasmtime::internals::fs::ops::{Env, run};
     let sandbox = Sandbox::default();
-    assert!(grants.covers_path(key(method), Path::new(path), cwd));
     let follow = !matches!(method, "stat" | "remove" | "rename");
+    let reach = grants.reach(key(method), Path::new(path), cwd, follow);
     let place = sandbox
-        .place(grants, key(method), &cwd.join(path), follow, false)
+        .place(reach, &cwd.join(path), false)
         .expect("granted");
     swap();
     let env = Env {

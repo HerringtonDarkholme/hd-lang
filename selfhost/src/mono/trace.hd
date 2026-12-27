@@ -39,7 +39,7 @@ use pkg.mono.keys.Sub
 use pkg.mono.links.read
 use pkg.mono.plan.Source
 use pkg.mono.program.{CallTarget, Target}
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.mono.subst.strip_newtype
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.tir.body.word

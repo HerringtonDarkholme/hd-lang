@@ -363,17 +363,25 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   toolchain and layout; packs did not change `LAYOUT_VERSION`. Pack IDs and offsets are
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
-- **One pending batch, one pack.** `DeferredStore` retains a command's
+- **The store is an hd program.** `selfhost/src/cache/` decides every
+  read, write, claim, merge and collection. `hd` runs it as the `cache`
+  stage and does its file calls, locks and sleeps
+  (`crates/hd_command/src/kept.rs`, `kept/machine.rs`). One instance serves
+  the threads of a command: a thread holds it for a job, never while it
+  waits for another run, and reads an entry's bytes from its pack with the
+  instance let go. Rust keeps only what makes a file safe to run: the
+  private native code (`LooseStore`) and the lock that unlocks before it
+  closes (`LockFile`).
+- **One pending batch, one pack.** `Store` retains a command's
   writes in memory, and its reads see those waiting entries. A key written
   again before the batch is sent keeps its first place and takes the new
   bytes, so a batch writes each key once. After reporting, or when 16 MiB
   wait (`WAITING_BYTES`), it sends the pending batch to
-  `CacheStore::put_many`. What the inner store took of a batch sent for its
-  size is then forgotten, since a read finds it there: a cold check of the
+  the stage. The bytes of a batch that the stage took are then
+  forgotten, since a read finds them in the pack: a cold check of the
   compiler's own sources puts 106 MB, all of which it held at its peak
   before. RocksDB's `write_buffer_size` bounds its memtable for the same
-  reason. `DiskStore` writes one data pack; the default batch implementation
-  preserves individual put order for memory/browser stores. Explicit
+  reason. A batch is one data pack. Explicit
   publishes can create more than one pack in a command, except beside other
   runs (next item). A same-key update replaces that key's index location;
   keys are not assumed insert-only.
@@ -432,7 +440,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   entry the cache holds, other toolchains' too: on md-reader a warm dev
   edit read 1,256 to 1,672 pages and took 140 ms longer on a cache of
   several hd builds than on one of a single build. A command names its
-  run (`DiskStore::with_record`; the CLI hashes the working directory,
+  run (`Settings::record`; the CLI hashes the working directory,
   the command line and the executable), and the store keeps, under
   `runs/`, each key that run read or published with its location, as
   rustc's on-disk query cache keeps each result's position in one index
@@ -444,7 +452,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   gone is a miss of the record. A key another run wrote again lies
   elsewhere, and the record still reads the old bytes, so it holds only
   the kinds whose bytes their key fixes or whose reader checks them
-  against its own inputs (`RECORDED` in `disk.rs`, which lists why for
+  against its own inputs (`Kind.recorded` in `key.hd`, which lists why for
   each), where a stale location costs a recompute. The record is written
   at settlement only when its set changed: one row of 58 bytes per key
   the run used. Its bytes count in the cap: the write moves the running
@@ -546,7 +554,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   REPL's, holds no segment a spill or merge replaced), so another
   reader whose older log names one a merge removed meets that state, not
   `NotFound`. Readers and merges treat both as gone
-  (`files::gone`): they read the log again, or skip the source. No
+  (`FileError.gone`): they read the log again, or skip the source. No
   removal waits for every reader instead: a language server holds its
   store for hours, and RocksDB's deferral (a file is obsolete once no
   `Version` refers to it, `Version::~Version`) counts references in one
@@ -557,13 +565,11 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   SQLite's `winDelete` retries a delete a scanner blocks. Cost: nothing
   until a file is pending, then one log read, as for a removed file.
   Tests give a root these semantics on any host
-  (`files::windows::emulate`).
+  (`windows` of `cache/testing.hd`).
   A pack, once renamed into place, is removed only by GC under the lock,
   also when the commit that follows fails.
-- **Each entry computed once.** A store claims only when its
-  caller publishes a claimed entry as soon as it puts it
-  (`DiskStore::with_claims`, which the CLI's store sets; `DeferredStore`
-  does so through `CacheStore::wanted`). Every store takes a shared lock
+- **Each entry computed once.** A claimed entry is published as soon as
+  it is put (`selfhost/src/cache/run.hd`). Every store takes a shared lock
   on the `pack-v3/run` regular file at its first read. The `run-lock` file
   serializes joining and probing membership, for a constant number of lock
   calls only. A probe explicitly releases its own shared lock, tries an
@@ -614,7 +620,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   claim. So a claim file lives only while its entry is computed.
   - If the lock is free, the store reads the key's shard again: its
     snapshot may predate another run's publication. If the entry is still
-    missing, the run computes it. At its put, `DeferredStore` publishes it
+    missing, the run computes it. At its put, the store publishes it
     with everything put before it, in order (an interface before its read
     list), and the claim goes. A claim is held only while its entry is
     computed.
@@ -626,8 +632,8 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     `CacheStore::abandon` before another query. A `parse` entry certifies a
     clean parse, so a rejected source releases its claim without writing
     that marker. The disk store removes only the addressed unfinished
-    claim, O(log claims); a completed deferred put stays claimed until its
-    publication. Overlay, deferred and counting stores forward the call;
+    claim, O(log claims); a completed put stays claimed until its
+    publication. Overlay and counting stores forward the call;
     a single-flight run cancels only its own flight and wakes its waiters.
   - A contended reader announces its wait before checking its own
     completed claims. A concurrent completion therefore either sees the
@@ -698,12 +704,12 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before
   its put, on an internal stop or a key it no longer puts, ends its claim
-  on that return. A command's deferred store that publishes
+  on that return. A command's store that publishes
   after a contested miss reads the key again; when that read hits, the
   entry another run published meanwhile stands, no put follows, and the
   store ends the first read's claim there. The package graph's claim passes to its part
   tasks, and the last part ends it, with or without the put.
-  `DeferredStore::abandon` keeps the claim of an entry that is put and
+  `Store::abandon` keeps the claim of an entry that is put and
   waits for publication.
 
   So a holder waits for no claim, except a set's unit-row holder, as
@@ -1129,11 +1135,8 @@ pub trait CacheStore: Sync {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>>;  // synchronous
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]);
     fn touch(&self, kind: EntryKind, key: &Hash128);
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
-        for (kind, key, bytes) in entries { self.put(*kind, key, bytes); }
-    }
     // The claim hooks of §5.4, defaulted for a store that claims nothing:
-    // wanted, flush_requested, get_claimed, abandon, claims.
+    // abandon, claims.
 }
 pub struct MemoryStore { entries: Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>, new: Mutex<Vec<..>> }
 pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  // a REPL session's

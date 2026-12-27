@@ -3,8 +3,7 @@
 ## inside and outside a package, fetched versions left alone, evicted entries
 ## read as misses, and commands that share a cache at the same time.
 ##
-## `crates/hd_command/tests/all/cache_gc.rs` holds the tests that write entries
-## and ages into a store.
+## The store's own tests are in `selfhost/src/cache/`.
 use pkg.cached.{alone, capped_bytes, compiled, objects, own_images, packs, shape, stalls}
 use pkg.{Place, checkout, exits, manifest, place, prints, program, set_modified}
 use std.encoding.json.parse

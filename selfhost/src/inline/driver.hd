@@ -69,7 +69,7 @@ use pkg.mono.folds.{
     local_only,
     value_given,
 }
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.mono.value.Value
 use pkg.own.promote.suspends as awaits
 use pkg.tir.body.{Body, KIND_FN, word}

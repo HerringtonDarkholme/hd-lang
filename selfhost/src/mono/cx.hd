@@ -43,7 +43,7 @@ use pkg.mono.program.{
 }
 use pkg.mono.rows.rowless
 use pkg.mono.scalar.integer_width
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype, subst}
 use pkg.mono.trace.Trace
 use pkg.mono.type_depth.{Depths, depths}
@@ -1438,7 +1438,7 @@ fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
 tests:
     use std.testing.assert_equal
     use pkg.mono.collect_cases.{Program, calls_of, finished, program}
-    use pkg.mono.stable.ZERO
+    use pkg.hash.stable.ZERO
     use pkg.mono.table_env.table_env
     use pkg.tir.body.{L_ASSIGNED, Place, READ_COPY}
     use pkg.tir.builder.builder

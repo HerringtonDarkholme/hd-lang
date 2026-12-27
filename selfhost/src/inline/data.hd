@@ -17,7 +17,7 @@ use pkg.inline.extract.function_body
 use pkg.inline.policy.{COPY_METADATA_BUDGET, INLINE_THRESHOLD, Policy}
 use pkg.inline.price.{RowCost, sized}
 use pkg.inline.unused.drop_unused
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.opt.static_data.env.Environment
 use pkg.opt.static_data.statics.{Leaf, Statics, statics}
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, KIND_FN, L_PARAM, READ_MOVE, is_const, word}

@@ -2,7 +2,7 @@
 use std.testing.{assert, assert_equal}
 use pkg.inline.initializers.{Evaluator, Pending, ensure, rounds}
 use pkg.inline.memo.{Answer, Initializers, Need, Use}
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.tir.body.{Body, KIND_HANDLE}
 use pkg.types.intern.NONE
 use pkg.types.pool.EMPTY_LIST

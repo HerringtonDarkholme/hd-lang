@@ -1,0 +1,300 @@
+## What a durable run needs to know of an import, by its module and name: what
+## the engine does with its calls, and what a recovery reads of its requests
+## and replies. All of it follows from the host ABI's table, once per import.
+##
+## A request is each scalar parameter in order, an integer as the uleb of its
+## two's complement bits and a float as its 8 bytes, then the bytes that the
+## call reads. A reply is each scalar result so, then the bytes that the call
+## wrote; for a `.start`, its status, 0 for one that is ready, before them.
+use pkg.durable.bytes.{Reader, Writer, reader}
+use pkg.durable.rows.Names
+use pkg.host_abi.table.{Codec, HostMethod, Scalar, TABLE}
+
+## What the engine does with an import's calls.
+@derive(Eq, Debug)
+pub enum Class:
+    ## Not an operation: output, `hd:prim`, and what the run pins.
+    Skip
+    Record
+    ## Starts what only a step may start: what the program cannot do outside
+    ## one.
+    Refuse(what: string)
+    ## A step: its `StepBegin` is its intent, and its `StepEnd` its result.
+    Step
+
+fn class_of(module: string, name: string) -> Class:
+    match module:
+        # Pure, or the run's own arguments, pinned in `run.json`.
+        "hd:prim" => .Skip
+        "hd:Args" => .Skip
+        "hd:rt" =>
+            match name:
+                "thread_spawn" => .Refuse("start a thread")
+                "stdout" => .Skip
+                "stderr" => .Skip
+                "panic" => .Skip
+                "fact" => .Skip
+                "thread_watch.start" => .Skip
+                "thread_watch.finish" => .Skip
+                # A fact of the run: a durable run's host runs steps in step
+                # instances.
+                "step_mode" => .Skip
+                "step.start" => .Step
+                "step.finish" => .Step
+                _ => .Record
+        # Console output; whether it is a terminal is a fact of the run. A
+        # `Write` handle's write can wait, so it is an operation, whose handle
+        # a wake names.
+        "hd:Console" =>
+            match name:
+                "is_terminal" => .Record
+                "terminal_size" => .Record
+                _ =>
+                    if name.starts_with("Write."): .Record else: .Skip
+        "hd:Workers" => .Refuse("use a worker")
+        "hd:WorkerPort" => .Refuse("use a worker")
+        "hd:HttpServer" if name == "start" || name.starts_with("start.") =>
+            .Refuse("listen as a server")
+        _ => .Record
+
+## What the file check decodes of a call that it covers.
+@derive(Eq, Debug)
+pub enum Check:
+    Append
+    Rename
+    Remove
+    RemoveAll
+    CreateDir
+    CreateTempDir
+    HardLink
+    Symlink
+
+fn check_of(module: string, base: string) -> Check?:
+    if module != "hd:FsWrite":
+        return .None
+    match base:
+        "append_text" => .Some(.Append)
+        "append_bytes" => .Some(.Append)
+        "rename" => .Some(.Rename)
+        "remove_file" => .Some(.Remove)
+        "remove_dir" => .Some(.Remove)
+        "remove" => .Some(.Remove)
+        "remove_dir_all" => .Some(.RemoveAll)
+        "remove_temp_dir" => .Some(.RemoveAll)
+        "create_dir" => .Some(.CreateDir)
+        "create_temp_dir" => .Some(.CreateTempDir)
+        "hard_link" => .Some(.HardLink)
+        "symlink" => .Some(.Symlink)
+        _ => .None
+
+pub struct Import:
+    pub names: Names
+    pub class: Class
+    ## Whether it starts a call that may wait.
+    pub start: bool
+    ## Its name without `.start`.
+    pub base: string
+    pub check: Check?
+    ## Whether it is a sleep, whose request is its length.
+    pub sleep: bool
+    ## Whether it reads the run's monotonic clock.
+    pub monotonic: bool
+    # The parameters before the bytes that it reads.
+    params: List[Codec]
+    # The tags of its result before the host handle that it holds, and the
+    # handle's std type.
+    made: (List[u64], string)?
+    # Its result's type.
+    result: string
+
+# The method of the ABI's table that is imported so, `.start` and `.finish`
+# aside. cost: one look at each method, once per import.
+fn method_of(module: string, name: string) -> HostMethod?:
+    key := module.strip_prefix("hd:")?
+    base := name.strip_suffix(".start").or(name.strip_suffix(".finish")).unwrap_or(name)
+    for group in [&TABLE.traits, &TABLE.runners, &TABLE.handles]:
+        for t in group:
+            if t.key == key:
+                for m in &t.methods:
+                    if m.name == base:
+                        return .Some(m.clone())
+    .None
+
+# Whether `name` is a std type that is a host handle: each has its methods in
+# the table.
+fn is_handle(name: string) -> bool:
+    TABLE.handles.any(fn(t):
+        t.std_path.rsplit_once(".").map(fn(p): p._1) == .Some(name)
+    )
+
+# The tags that a result of type `ty` carries before its handle, and the
+# handle's std type: `T` is a handle type, `T?` and `Result[T, E]` lead to one
+# through `.Some` (1) and `.Ok` (0). None for any other type.
+fn handle_path(ty: string) -> (List[u64], string)?:
+    let mut tags: List[u64] = []
+    let ty = ty
+    while !is_handle(ty):
+        match ty.strip_suffix("?"):
+            .Some(inner) =>
+                tags.push(1)
+                ty = inner
+            .None =>
+                args := ty.strip_prefix("Result[")?.strip_suffix("]")?
+                # `.Ok`'s type ends at the first comma outside brackets.
+                let depth: usize = 0
+                let end: usize? = .None
+                for (at, c) in args.char_indices():
+                    if c == '[' || c == '(':
+                        depth += 1
+                    else if (c == ']' || c == ')') && depth > 0:
+                        depth -= 1
+                    else if c == ',' && depth == 0:
+                        end = .Some(at)
+                        break
+                tags.push(0)
+                ty = args.slice(0, end?).trim()
+    .Some((tags, ty))
+
+pub fn import_of(names: Names) -> Import:
+    let (module, name) = (names.module, names.name)
+    let params: List[Codec] = []
+    let result = ""
+    for found in method_of(module, name):
+        params = found.params
+        match found.result:
+            .Buffer(of) => result = of
+            _ => pass
+    base := name.strip_suffix(".start").unwrap_or(name)
+    Import {
+        names,
+        class: class_of(module, name),
+        start: name.ends_with(".start"),
+        base,
+        check: check_of(module, base),
+        sleep: (module == "hd:Clock" && base == "sleep")
+        || (module == "hd:HttpServer" && base == "Clock.sleep"),
+        monotonic: module == "hd:Clock" && name == "monotonic",
+        params,
+        made: handle_path(result),
+        result,
+    }
+
+impl Import:
+    ## Whether its result holds a host handle, which a resume cannot make again.
+    pub fn makes_handle(&self) -> bool:
+        self.made.is_some()
+
+    ## Reads a request's bytes after its scalar parameters.
+    pub fn args(&self, request: &List[u8]) -> Reader?:
+        let mut r = reader(request.clone())
+        for param in &self.params:
+            match param:
+                .Scalar(.F64) =>
+                    r.at += 8
+                    if r.at > request.len():
+                        return .None
+                .Scalar(_) => _ := r.uleb()?
+                _ => pass
+        .Some(r)
+
+    ## The host handle that a completed call made: its std type and its number,
+    ## read from its result's bytes. None when it makes no handle, or its result
+    ## holds none (an error, `.None`).
+    pub fn made(&self, payload: List[u8]) -> (string, u64)?:
+        let (tags, ty) = self.made.as_ref()?
+        let mut r = reader(payload)
+        for tag in tags:
+            if r.uleb()? != *tag:
+                return .None
+        .Some((ty, r.uleb()?))
+
+    ## A reply of the bytes `payload`: a ready `.start`'s status 0 and length,
+    ## or a call's length, then the bytes.
+    pub fn reply(&self, payload: Writer) -> List[u8]:
+        let mut out = Writer::new()
+        if self.start:
+            out.byte(0)
+        out.uleb(u64(payload.bytes.len()))
+        out.take(payload.bytes)
+        out.bytes
+
+    ## The reply of a lost call, a `.start` whose result would hold a handle
+    ## that the resumed run cannot make again: its domain's error (`FsError` and
+    ## `ProcessError` have no closed variant, so `Other` says what was lost), or
+    ## no value for an optional result. None when the result has no error to
+    ## give, so the call is sent again.
+    pub fn lost_reply(&self) -> List[u8]?:
+        let mut w = Writer::new()
+        why := "the durable run stopped while `${self.base}` ran; its handle is lost"
+        if self.result.ends_with("?"):
+            w.byte(0)
+        else if self.result.ends_with(", FsError]"):
+            w = fs_error(why)
+        else if self.result.ends_with(", NetError]"):
+            # `NetError.Closed`.
+            w.byte(1)
+            w.byte(5)
+        else if self.result.ends_with(", ProcessError]"):
+            # `ProcessError.Other`.
+            w.byte(1)
+            w.byte(3)
+            w.text(why)
+        else:
+            return .None
+        .Some(self.reply(w))
+
+## `Result.Err(FsError.Other(why))`, as a host writes it.
+pub fn fs_error(why: string) -> Writer:
+    let mut w = Writer::new()
+    w.byte(1)
+    w.byte(7)
+    w.text(why)
+    w
+
+tests:
+    fn import(module: string, name: string) -> Import:
+        import_of(Names { module, name })
+
+    fn made(module: string, name: string, payload: List[u8]) -> (string, u64)?:
+        import(module, name).made(payload)
+
+    it("finds a made handle in every result that holds one"):
+        for group in [&TABLE.traits, &TABLE.runners, &TABLE.handles]:
+            for t in group:
+                for m in &t.methods:
+                    match &m.result:
+                        .Buffer(of) =>
+                            plain := fn(c: char) -> char:
+                                (if c.is_alphanumeric(): c else: ' ')
+                            let words: List[string] = of.chars()
+                                .map(plain)
+                                .collect::[string]()
+                                .split(" ")
+                                .collect()
+                            holds := words.any(fn(w): is_handle(*w))
+                            assert_equal((m.name, handle_path(of).is_some()), (m.name, holds))
+                        _ => pass
+        # `Result.Ok(.Some(7))`, `.Ok(.None)`, `.Some(3)` and `.Err(.Closed)`.
+        assert_equal(made("hd:FsWrite", "create.start", [0, 1, 7]), .Some(("FileWriter", 7)))
+        assert_equal(made("hd:FsWrite", "create.start", [0, 0]), .None)
+        assert_equal(
+            made("hd:Process", "ChildProcess.take_stdin", [1, 3]),
+            .Some(("ChildStdin", 3)),
+        )
+        assert_equal(made("hd:Net", "connect.finish", [1, 5]), .None)
+        # A call whose result holds no handle makes none.
+        assert_equal(made("hd:FsRead", "read_text.start", [0, 1, 7]), .None)
+
+    it("answers a lost call with its domain's error"):
+        why := "the durable run stopped while `open` ran; its handle is lost"
+        assert_equal(
+            import("hd:FsRead", "open.start").lost_reply(),
+            .Some(import("hd:FsRead", "open.start").reply(fs_error(why))),
+        )
+        assert_equal(import("hd:Net", "connect.start").lost_reply(), .Some([0, 2, 1, 5]))
+        assert_equal(import("hd:Clock", "sleep.start").lost_reply(), .None)
+
+    it("reads a request's bytes after its scalars"):
+        # `Http.send` of a server's handler: the handle, then the request.
+        let mut r = import("hd:HttpServer", "Http.send.start").args(&[0x85, 1, 9]).unwrap()
+        assert_equal(r.rest(), [9])

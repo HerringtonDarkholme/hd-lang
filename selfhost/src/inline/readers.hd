@@ -16,7 +16,7 @@ use pkg.inline.program.Hashed
 use pkg.inline.sites.simplify_given
 use pkg.inline.substitute.ArgConstant
 use pkg.mono.folds.fold
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.opt.static_data.statics.{Statics, for_loads}
 use pkg.tir.body.{Body, word}
 use pkg.tir.facts.params

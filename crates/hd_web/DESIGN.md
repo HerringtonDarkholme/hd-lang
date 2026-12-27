@@ -31,7 +31,7 @@ calls compile but fail at run time.
 | Hazard | On wasm32-unknown-unknown | How the browser path avoids it |
 |---|---|---|
 | `rayon` threads | builds; spawning threads fails | not a dependency (above) |
-| `std::fs`, `std::process` | always `Err` | `hd_cache::DiskStore` is behind the `disk` feature; `hd_web` does not depend on `hd_run` |
+| `std::fs`, `std::process` | always `Err` | the files of `hd_cache` are behind the `disk` feature; `hd_web` does not depend on `hd_run` |
 | `Instant::now()` | **panics** | `hd_driver` takes a `Clock`; `hd_web` passes `NoClock` |
 | `thread::scope` | panics | tests only |
 | panics | abort (no unwinding) | an internal error kills the instance; the page restarts the worker |

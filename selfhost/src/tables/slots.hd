@@ -334,7 +334,7 @@ tests:
     use pkg.emit.layout.VAL_I32
     use pkg.hash.xxh3.Hash128
     use pkg.mono.program.{Collected, VTable}
-    use pkg.mono.stable.ZERO
+    use pkg.hash.stable.ZERO
     use pkg.mono.table_env.{Sig, Tables, table_env}
     use pkg.program.build.Build
     use pkg.program.test_items.{build_over, items}

@@ -4,65 +4,49 @@
 //! move a test clock; these check the host serves what it computes
 //! (`cli.resume.time.monotonic`, `cli.resume.time-limit.live`).
 
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use super::{Disk, RUN, Ran, build, fresh, run, run_in};
 use hd_run::Outcome;
-use hd_run::durable::{self, Event, Journal, Tier1, Writer};
+use hd_run::durable::{Before, Call, Part, Probe};
+use hd_stages::durable::Kind;
+
+use super::{Ran, build, fresh, run, run_in};
+use crate::engine::journaled::{Journal, of, replaying};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Resumes the journal `bytes` of a run that started at `origin`, under
-/// the time limit `wall_ms`: the run, and whether it still replayed at
-/// its end.
-fn resume_at(wasm: &[u8], bytes: &[u8], origin: SystemTime, wall_ms: Option<u64>) -> (Ran, bool) {
-    let journal = durable::read(bytes, RUN).expect("a journal");
-    let disk = Disk {
-        bytes: bytes[..journal.valid_len()].to_vec(),
-        left: usize::MAX,
-        torn: false,
-    };
-    let writer = Writer::resume(disk, RUN, &journal).expect("a writer");
-    let engine = Tier1::resume(&journal, writer, origin).expect("an engine");
-    let (ran, _, replaying) = run_in(wasm, engine, None, wall_ms);
+/// Resumes `journal` after the run was `stopped` for that long, under the time
+/// limit `wall_ms`: the run, and whether it still replayed at its end.
+fn resume_after(
+    wasm: &[u8],
+    journal: &Journal,
+    stopped: Duration,
+    wall_ms: Option<u64>,
+) -> (Ran, bool) {
+    let (ran, _, replaying) = run_in(wasm, journal.resume(stopped), None, wall_ms);
     (ran, replaying)
 }
 
-/// The `monotonic` readings `journal` records.
+/// How many `monotonic` readings `journal` records.
 fn readings(journal: &Journal) -> usize {
-    journal
-        .events()
-        .iter()
-        .filter(|e| {
-            let Event::Result { op, .. } = e else {
-                return false;
-            };
-            let Some(Event::Intent { import, .. }) = journal.event(*op) else {
-                return false;
-            };
-            journal
-                .import(*import)
-                .is_some_and(|(_, name)| name == "monotonic")
-        })
-        .count()
+    let rows = journal.rows();
+    let results = of(&rows, Kind::Result);
+    results.filter(|row| row.name == "monotonic").count()
 }
 
 #[test]
 fn a_resumed_runs_monotonic_time_counts_the_hour_it_was_stopped() {
     let wasm = build(include_str!("monotonic.hd"));
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(whole.out, "0 0\ntrue\n");
-    let rows = durable::read(&bytes, RUN).unwrap().events().len();
+    let rows = journal.rows().len();
     for k in 1..rows {
-        // The run's start, as `hd` takes it before the engine's.
-        let start = SystemTime::now();
         let (_, cut) = run(&wasm, fresh(k, false));
-        let recorded = readings(&durable::read(&cut, RUN).unwrap());
-        // The run is resumed as if it started an hour earlier, so it was
-        // stopped for an hour: the hour falls between the last recorded
-        // reading and the first live one.
-        let (second, _) = resume_at(&wasm, &cut, start - HOUR, None);
+        let recorded = readings(&cut);
+        // The hour falls between the last recorded reading and the first
+        // live one.
+        let (second, _) = resume_after(&wasm, &cut, HOUR, None);
         assert_eq!(second.end, Ok(Outcome::Exit(0)), "row {k}: {}", second.err);
         let hours = match recorded {
             1 => "1 0",
@@ -79,7 +63,7 @@ fn a_resumes_time_limit_counts_from_the_end_of_its_replay() {
     let (_, cut) = run(&wasm, fresh(7, false));
     // A limit already spent when the replay starts: the replay still
     // ends, and the limit stops the first live work.
-    let (second, replaying) = resume_at(&wasm, &cut, SystemTime::now(), Some(0));
+    let (second, replaying) = resume_after(&wasm, &cut, Duration::ZERO, Some(0));
     assert!(!replaying, "the replay ended: {}", second.err);
     assert!(
         matches!(&second.end, Ok(Outcome::Panic { .. })),
@@ -142,44 +126,45 @@ fn start_before_live_call() -> Vec<u8> {
     module.finish()
 }
 
+/// A scalar fact needs no probe.
+struct NoProbe;
+
+impl Probe for NoProbe {
+    fn probe(&mut self, module: &str, name: &str, _: &[u8]) -> std::io::Result<Vec<u8>> {
+        unreachable!("`{module}` `{name}`")
+    }
+}
+
 #[test]
 fn a_resumed_deadline_is_unarmed_during_wasm_instantiation() {
     // A completed scalar fact keeps a real replay pending through Wasm
     // instantiation. It has no unfinished call or repair that could consume
     // the row: only hd.init's hash_seed import can finish this replay.
-    let mut writer = Writer::create(
-        Disk {
-            bytes: Vec::new(),
-            left: usize::MAX,
-            torn: false,
-        },
-        RUN,
-    )
-    .expect("a journal header");
-    let op = writer
-        .intent(2, ("hd:rt", "hash_seed"), durable::Scope::Main, b"", None)
-        .expect("the recorded scalar fact");
-    writer
-        .result(op, &[0])
-        .expect("the scalar zero in LEB format");
-    let bytes = writer.sink().bytes.clone();
-    let journal = durable::read(&bytes, RUN).expect("a recorded fact journal");
-    let resumed = Writer::resume(
-        Disk {
-            bytes,
-            left: usize::MAX,
-            torn: false,
-        },
-        RUN,
-        &journal,
-    )
-    .expect("a resumed writer");
-    let engine = Tier1::resume(&journal, resumed, SystemTime::now()).expect("a resumed engine");
+    let recorded = fresh(usize::MAX, false);
+    let fact = Call {
+        import: 2,
+        module: "hd:rt",
+        name: "hash_seed",
+        part: Part::Call,
+        request: b"",
+    };
+    {
+        let mut engine = recorded.engine.lock().unwrap();
+        let before = engine.before(&fact, &mut NoProbe).unwrap();
+        let Before::Dispatch(ticket) = before else {
+            panic!("the scalar fact is recorded: {before:?}")
+        };
+        // The scalar zero in LEB format.
+        engine.after(&fact, ticket, &[0]).unwrap();
+    }
+    let journal = recorded.journal();
+    drop(recorded);
+    let resumed = journal.resume(Duration::ZERO);
     assert!(
-        durable::Engine::replaying(&engine),
+        replaying(&resumed.engine),
         "a nonempty replay starts pending"
     );
-    let (ran, _, replaying) = run_in(&start_before_live_call(), engine, None, Some(0));
+    let (ran, _, replaying) = run_in(&start_before_live_call(), resumed, None, Some(0));
     // If an epoch fires after serving the final row, it is a legitimate
     // live timeout. No newly recorded live import is required to precede it.
     assert!(

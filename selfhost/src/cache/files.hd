@@ -6,7 +6,7 @@
 ## it, until they close it. So a file that access is denied to is as gone as
 ## one that is not found.
 use pkg.cache.format.MAX_INDEX
-use pkg.cache.locks.Locks
+use pkg.cache.locks.{How, Locks}
 use pkg.hash.xxh3.Hash128
 use std.cmp.max
 use std.fs.{
@@ -16,7 +16,6 @@ use std.fs.{
     FsError,
     FsRead,
     FsWrite,
-    OpenOptions,
     create_dir_all,
     lstat,
     open,
@@ -136,8 +135,9 @@ pub fn write_at!(file: *mut dyn File, offset: u64, bytes: List[u8]) -> Done:
     _ := file.seek!(.Start(offset))?
     .Ok(file.write!(bytes)?)
 
-pub fn create_new!(path: string) -> Result[*mut dyn File, CacheError] $ FsWrite:
-    .Ok(OpenOptions::new().read(true).write(true).create_new(true).open!(Path(path))?)
+## Opens the file at `path` to write it.
+pub fn open_to_write!(path: string, how: How) -> Result[*mut dyn File, CacheError] $ Locks:
+    .Ok($.use(Locks).file!(path, how)?)
 
 ## Makes a new file of `bytes` with no name that a reader looks for, and
 ## renames it to `directory/name`. So a reader sees the old file or the new
@@ -148,7 +148,7 @@ pub fn replace_file!(
     bytes: List[u8],
 ) -> Result[*mut dyn File, CacheError] $ Disk:
     temporary := "$directory/$name.${unique().hex()}.tmp"
-    file := create_new!(temporary)?
+    file := open_to_write!(temporary, .New)?
     let done: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
     if done.is_ok():
         done = rename_in_use!(temporary, "$directory/$name")
@@ -187,8 +187,8 @@ pub fn remove!(path: string) -> Done $ FsWrite:
 
 ## Sets the time that the file at `path` was last used to now. A cache that
 ## this user cannot write stays as it is.
-pub fn mark_used!(path: string) -> void $ FsWrite + Clock:
-    match OpenOptions::new().write(true).open!(Path(path)):
+pub fn mark_used!(path: string) -> void $ Locks + Clock:
+    match open_to_write!(path, .There):
         .Ok(file) =>
             _ := file.set_modified!(now())
             file.dispose!()

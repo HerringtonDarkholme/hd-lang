@@ -38,7 +38,7 @@
 //!   threads; see [`configure_with`].
 //! - **Native code.** A pack holds machine code that wasmtime runs, so it
 //!   is a private entry: written owner-only and read only when the reader
-//!   owns it alone (`DiskStore::get_private`). The pack's header repeats
+//!   owns it alone (`LooseStore::get_private`). The pack's header repeats
 //!   its key and the entry's checksum covers its bytes, so a moved or torn
 //!   file is a miss. On Windows, ownership is the file's owner SID and
 //!   DACL, in a directory checked the same way when the store is
@@ -86,17 +86,17 @@ pub trait Packs: Send + Sync {
 /// The compiled cache's private `clpack` entries of the running user.
 #[cfg(unix)]
 struct Private {
-    store: hd_cache::DiskStore,
+    store: hd_cache::LooseStore,
     owner: u32,
 }
 
 #[cfg(unix)]
 impl Packs for Private {
     fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
-        self.store.get_private(EntryKind::Clpack, key, self.owner)
+        self.store.get_private(key, self.owner)
     }
     fn write(&self, key: &Hash128, bytes: &[u8]) {
-        self.store.put_private(EntryKind::Clpack, key, bytes);
+        self.store.put_private(key, bytes);
     }
 }
 
@@ -104,7 +104,7 @@ impl Packs for Private {
 /// a directory that only the user can change (`install_code_cache`).
 #[cfg(windows)]
 struct Private {
-    store: hd_cache::DiskStore,
+    store: hd_cache::LooseStore,
     user: Vec<u8>,
 }
 
@@ -112,12 +112,11 @@ struct Private {
 impl Packs for Private {
     fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
         let alone = |file: &std::fs::File| windows::owned_alone(file, &self.user);
-        self.store.get_private(EntryKind::Clpack, key, alone)
+        self.store.get_private(key, alone)
     }
     fn write(&self, key: &Hash128, bytes: &[u8]) {
         let create = |tmp: &std::path::Path| windows::create_private(tmp, &self.user);
-        self.store
-            .put_private(EntryKind::Clpack, key, bytes, create);
+        self.store.put_private(key, bytes, create);
     }
 }
 
@@ -171,7 +170,7 @@ impl Drop for CodeCache {
 /// store's `clpack` directory is not the running user's alone (a miss, as
 /// a refused entry is), and on a platform with neither check.
 #[must_use]
-pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
+pub fn install_code_cache(store: hd_cache::LooseStore) -> Option<CodeCache> {
     owned(store).map(install)
 }
 
@@ -180,7 +179,7 @@ pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
     unix,
     expect(clippy::unnecessary_wraps, reason = "Windows refuses some")
 )]
-pub(crate) fn owned(store: hd_cache::DiskStore) -> Option<Arc<dyn Packs>> {
+pub(crate) fn owned(store: hd_cache::LooseStore) -> Option<Arc<dyn Packs>> {
     #[cfg(unix)]
     {
         Some(Arc::new(Private {

@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use hd_run::Grants;
+use hd_run::{Grants, Reach};
 
 use crate::abi::{self, Entry, FsError};
 use crate::codec::{Dec, Enc, Wire, encode};
@@ -453,62 +453,6 @@ pub fn start(
             || options.create_file
             || options.create_new_file
     });
-    let source_key = if method == "copy" || options.is_some() && !write_access {
-        "FsRead"
-    } else {
-        key
-    };
-    if let Some(options) = &options {
-        for resource in [
-            options.read_access.then_some("FsRead"),
-            write_access.then_some("FsWrite"),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if !grants.covers_path(resource, Path::new(&path), cwd) {
-                return Ok(Start::Ready(not_granted_at(&path, cwd, true)));
-            }
-        }
-        let writable = options.write_access || options.append_access;
-        let invalid = if !options.read_access && !writable {
-            Some("OpenOptions requires read, write or append access")
-        } else if !writable
-            && (options.create_file || options.create_new_file || options.truncate_file)
-        {
-            Some("creating or truncating requires write or append access")
-        } else if options.append_access && options.truncate_file && !options.create_new_file {
-            Some("append and truncate require create_new")
-        } else {
-            None
-        };
-        if let Some(message) = invalid {
-            return Ok(Start::Ready(error_text(message)));
-        }
-    }
-
-    for (p, resource) in std::iter::once((&path, source_key)).chain(to.iter().map(|p| (p, key))) {
-        if options.is_none() && !grants.covers_path(resource, Path::new(p), cwd) {
-            return Ok(Start::Ready(not_granted_at(p, cwd, true)));
-        }
-    }
-    // Reject NUL before OS access, after checking the grant.
-    for (p, name) in std::iter::once((
-        &path,
-        if matches!(method, "rename" | "copy" | "hard_link") {
-            "source path"
-        } else {
-            "path"
-        },
-    ))
-    .chain(to.iter().map(|p| (p, "destination path")))
-    {
-        if p.contains('\0') {
-            return Ok(Start::Ready(error_text(&format!(
-                "{name} contains a NUL byte"
-            ))));
-        }
-    }
     // `lstat`, `read_link`, `remove` and `rename` act on a final symbolic
     // link itself; `stat` follows it (std-fs.read.stat).
     let follow = !options
@@ -527,24 +471,92 @@ pub fn start(
                 | "rename"
                 | "hard_link"
         );
-    let create = method == "create_dir_all";
-    let place_of =
-        |p: &str, resource: &str| sandbox.place(grants, resource, &at(cwd, p), follow, create);
-    let Some(mut place) = place_of(&path, source_key) else {
-        return Ok(Start::Ready(not_granted_at(&path, cwd, follow)));
+    // The grant is asked once for each path of each resource. A refusal of the
+    // link itself waits for the checks of the path.
+    let reach = |p: &str, resource: &str| match grants.reach(resource, Path::new(p), cwd, follow) {
+        Reach::Refused { follows: true } => Err(Start::Ready(not_granted_at(p, cwd, true))),
+        reach => Ok(reach),
     };
-    if options.as_ref().is_some_and(|options| options.read_access) && write_access {
-        let Some(read_place) = place_of(&path, "FsRead") else {
-            return Ok(Start::Ready(not_granted_at(&path, cwd, follow)));
-        };
-        place = place.intersect(read_place);
+    let source_key = if method == "copy" { "FsRead" } else { key };
+    let resources = match &options {
+        None => [Some(source_key), None],
+        Some(options) => [
+            options.read_access.then_some("FsRead"),
+            write_access.then_some("FsWrite"),
+        ],
+    };
+    let mut reaches = Vec::with_capacity(2);
+    for resource in resources.into_iter().flatten() {
+        match reach(&path, resource) {
+            Ok(reach) => reaches.push(reach),
+            Err(refused) => return Ok(refused),
+        }
     }
-    let to_place = match &to {
-        Some(p) => match place_of(p, key) {
-            Some(place) => Some(place),
-            None => return Ok(Start::Ready(not_granted_at(p, cwd, follow))),
-        },
+    let to = match to {
         None => None,
+        Some(to) => match reach(&to, key) {
+            Ok(reach) => Some((to, reach)),
+            Err(refused) => return Ok(refused),
+        },
+    };
+    if let Some(options) = &options {
+        let writable = options.write_access || options.append_access;
+        let invalid = if !options.read_access && !writable {
+            Some("OpenOptions requires read, write or append access")
+        } else if !writable
+            && (options.create_file || options.create_new_file || options.truncate_file)
+        {
+            Some("creating or truncating requires write or append access")
+        } else if options.append_access && options.truncate_file && !options.create_new_file {
+            Some("append and truncate require create_new")
+        } else {
+            None
+        };
+        if let Some(message) = invalid {
+            return Ok(Start::Ready(error_text(message)));
+        }
+    }
+    // Reject NUL before OS access, after checking the grant.
+    for (p, name) in std::iter::once((
+        &path,
+        if matches!(method, "rename" | "copy" | "hard_link") {
+            "source path"
+        } else {
+            "path"
+        },
+    ))
+    .chain(to.iter().map(|(p, _)| (p, "destination path")))
+    {
+        if p.contains('\0') {
+            return Ok(Start::Ready(error_text(&format!(
+                "{name} contains a NUL byte"
+            ))));
+        }
+    }
+    let create = method == "create_dir_all";
+    let place_of = |p: &str, reach| match sandbox.place(reach, &at(cwd, p), create) {
+        Some(place) => Ok(place),
+        None => Err(Start::Ready(not_granted_at(p, cwd, follow))),
+    };
+    // A file opened to read and to write acts under the narrower grant.
+    let mut place = None;
+    for reach in reaches.into_iter().rev() {
+        let next = match place_of(&path, reach) {
+            Ok(next) => next,
+            Err(refused) => return Ok(refused),
+        };
+        place = Some(match place {
+            None => next,
+            Some(place) => Place::intersect(place, next),
+        });
+    }
+    let place = place.expect("an operation has a resource");
+    let (to, to_place) = match to {
+        None => (None, None),
+        Some((to, reach)) => match place_of(&to, reach) {
+            Ok(place) => (Some(to), Some(place)),
+            Err(refused) => return Ok(refused),
+        },
     };
     if let Some(readonly) = readonly {
         return Ok(Start::Ready(match place.set_readonly(readonly) {
@@ -620,13 +632,14 @@ fn symlink(
     cwd: &Path,
     durable: bool,
 ) -> Enc {
-    if !grants.covers_path(key, Path::new(link), cwd) {
+    let reach = grants.reach(key, Path::new(link), cwd, false);
+    if reach == (Reach::Refused { follows: true }) {
         return not_granted_at(link, cwd, false);
     }
     if target.contains('\0') || link.contains('\0') {
         return error_text("a symlink path contains a NUL byte");
     }
-    let Some(place) = sandbox.place(grants, key, &at(cwd, link), false, false) else {
+    let Some(place) = sandbox.place(reach, &at(cwd, link), false) else {
         return not_granted_at(link, cwd, false);
     };
     let made = place

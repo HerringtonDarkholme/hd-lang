@@ -11,6 +11,8 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+#[cfg(feature = "node")]
+pub mod durable;
 #[cfg(feature = "testing")]
 pub mod examples;
 pub mod fields;
@@ -52,6 +54,12 @@ pub enum Program {
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
+    /// One command's use of the compile cache, an instance per command
+    /// (`crates/hd_command/src/kept.rs`).
+    Cache,
+    /// The engine of a durable run, an instance per run ([`durable`]). No
+    /// stage of a build.
+    Durable,
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
@@ -71,9 +79,11 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 7] = [
+    pub const RUN: [Program; 9] = [
+        Program::Cache,
         Program::Code,
         Program::Diag,
+        Program::Durable,
         Program::Front,
         Program::Hd,
         Program::HostAbi,
@@ -83,7 +93,8 @@ impl Program {
 
     /// Those of [`Self::RUN`] that a shipped `hd` has as its own machine code
     /// (`hd_native`).
-    pub const TRANSLATED: [Program; 4] = [
+    pub const TRANSLATED: [Program; 5] = [
+        Program::Cache,
         Program::Code,
         Program::Front,
         Program::HostAbi,
@@ -117,6 +128,8 @@ impl Program {
             Program::Diag => "diag",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
+            Program::Cache => "cache",
+            Program::Durable => "durable",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",
@@ -136,6 +149,8 @@ impl Program {
             Program::Lex => Some(LEX),
             Program::Diag => Some(DIAG),
             Program::HostAbi => Some(HOST_ABI),
+            Program::Cache => Some(CACHE),
+            Program::Durable => Some(DURABLE),
             Program::Hd => Some(HD),
             Program::AbiModel
             | Program::TirView

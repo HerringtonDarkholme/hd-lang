@@ -1,6 +1,6 @@
 ## The packs of the compile cache: files of entries, one after the other,
 ## that never change once every row of theirs is committed.
-use pkg.cache.files.{CacheError, Disk, Done, read_range, remove, unique}
+use pkg.cache.files.{CacheError, Disk, Done, open_to_write, read_range, remove, unique}
 use pkg.cache.format.{Frame, HEADER, footer_decode, footer_rows, pack_id}
 use pkg.cache.key.Key
 use pkg.cache.locks.{Lock, Locks, open_lock}
@@ -8,7 +8,7 @@ use pkg.cache.view.Places
 use pkg.hash.xxh3.Hash128
 use pkg.types.bytes_out.byte_slice
 use std.cmp.max
-use std.fs.{EntryKind, File, FsRead, FsWrite, OpenOptions, open, rename}
+use std.fs.{EntryKind, File, FsRead, FsWrite, open, rename}
 use std.mem
 use std.ops.AsyncDisposable
 use std.path.Path
@@ -35,10 +35,48 @@ impl Sink:
         if self.waiting.len() >= CHUNK: self.flush!() else: .Ok(())
 
     pub fn flush!(&mut self) -> Done:
-        if self.waiting.is_empty():
-            .Ok(())
-        else:
-            .Ok(self.file.write!(mem.take(&mut self.waiting))?)
+        if !self.waiting.is_empty():
+            self.file.write!(mem.take(&mut self.waiting))?
+        .Ok(self.file.flush!()?)
+
+    # Puts what `content` writes to the file by itself.
+    fn take!(&mut self, content: *dyn Content) -> Done:
+        if !self.waiting.is_empty():
+            self.file.write!(mem.take(&mut self.waiting))?
+        self.len += content.write!(self.file)?
+        .Ok(())
+
+    ## Puts an entry.
+    pub fn put_entry!(&mut self, content: *dyn Content) -> Done:
+        match content.bytes():
+            .Some(bytes) => self.put!(&*bytes)
+            .None => self.take!(content)
+
+## The bytes of an entry that is put, wherever they are.
+pub trait Content:
+    ## How many they are now.
+    fn len(&self) -> u64
+    ## Them, when this program holds them; else [`Content.write`] writes them.
+    fn bytes(&self) -> (*List[u8])?
+    ## Writes them to the end of `file`, and tells how many they were.
+    fn write!(&self, file: *mut dyn File) -> Result[u64, CacheError]
+
+struct InMemory:
+    held: *List[u8]
+
+pub fn in_memory(bytes: *List[u8]) -> *dyn Content:
+    box(InMemory { held: bytes })
+
+impl Content for InMemory:
+    fn len(&self) -> u64:
+        u64(self.held.len())
+
+    fn bytes(&self) -> (*List[u8])?:
+        .Some(self.held)
+
+    fn write!(&self, file: *mut dyn File) -> Result[u64, CacheError]:
+        file.write!(self.held.clone())?
+        .Ok(self.len())
 
 ## A pack that this program is writing. Its payload is `ID.data` until its
 ## home shard commits, then `ID.pack`. Beside it lies a marker, `ID.pending`,
@@ -64,10 +102,15 @@ impl AsyncDisposable for Lease:
 
 ## Starts a pack whose home is the shard `home`. The marker is locked as
 ## `ID.new`, before it gets its name, so that a collection never sees a
-## marker of a live writer without its lock.
-pub fn lease!(places: Places, home: usize) -> Result[*mut Lease, CacheError] $ Disk:
+## marker of a live writer without its lock. A pack of one large entry is
+## `alone`: its ID says so, and no merge takes it.
+pub fn lease!(
+    places: Places,
+    home: usize,
+    alone: bool = false,
+) -> Result[*mut Lease, CacheError] $ Disk:
     millis := now().unix_milliseconds()
-    id := pack_id(home, u64(max(millis, 0)), unique())
+    id := pack_id(home, u64(max(millis, 0)), unique(), alone)
     marker := open_lock!(places.root, "${id.hex()}.new")?
     match payload!(places, id, marker):
         .Ok(file) => .Ok(box(Lease { id, file, places, marker, fs: $.use(FsWrite) }))
@@ -84,8 +127,7 @@ fn payload!(
 ) -> Result[*mut dyn File, CacheError] $ Disk:
     marker.lock!(false).map_err(fn(e): CacheError.Lock(e))?
     rename!(Path(places.file(id, "new")), Path(places.file(id, "pending")))?
-    options := OpenOptions::new().read(true).write(true).create_new(true)
-    .Ok(options.open!(Path(places.file(id, "data")))?)
+    open_to_write!(places.file(id, "data"), .New)
 
 impl Lease:
     ## Gives the payload its name, after the home shard counted its bytes.

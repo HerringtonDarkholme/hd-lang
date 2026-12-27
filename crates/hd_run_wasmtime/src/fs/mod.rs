@@ -88,6 +88,25 @@ pub(crate) fn call(
     }
 }
 
+/// A durable engine's probe `hd_run::durable::READ_PART`: args `(Path, u64,
+/// u64)`, the file, where to start and the most bytes to read.
+///
+/// cost: those bytes, whatever the length of the file.
+pub(crate) fn read_part(cwd: &std::path::Path, args: &[u8]) -> wasmtime::Result<Vec<u8>> {
+    use std::io::{Read as _, Seek as _};
+    let mut d = crate::codec::Dec::new(args);
+    let crate::abi::Path(path) = crate::codec::Wire::dec(&mut d)?;
+    let (at, most) = (d.leb()?, d.leb()?);
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(cwd.join(path))?;
+        file.seek(std::io::SeekFrom::Start(at))?;
+        let mut bytes = Vec::new();
+        file.take(most).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    Ok(crate::codec::encode(&read().ok()).into_bytes())
+}
+
 /// A durable engine's probe of the `FsRead` or `FsWrite` method `method`
 /// with the argument bytes `args`, relative paths under `cwd`
 /// (`host/boundary.rs`): the same provider entry as the import, with the
@@ -95,7 +114,7 @@ pub(crate) fn call(
 /// to its end on this thread. Only a call that ends in its encoded result
 /// may be probed: not `open`, `create` or `create_temp_dir`, whose result
 /// is a resource.
-pub fn probe(
+pub(crate) fn probe(
     cwd: &std::path::Path,
     key: &str,
     method: &str,

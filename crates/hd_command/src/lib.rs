@@ -15,6 +15,7 @@ mod doc_job;
 mod engine;
 #[cfg(not(feature = "wasmtime"))]
 mod host_text;
+mod kept;
 mod launcher;
 #[cfg(any(unix, windows))]
 mod lsp_job;
@@ -58,7 +59,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use hd_cache::DiskStore;
 use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
 
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
@@ -117,7 +117,7 @@ static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
 /// Diagnostics printed before the build returned, so no entry reaches
 /// the store before them; a killed run loses only entries not yet
 /// published. Where no thread starts, the store publishes here.
-fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
+fn publish_behind(store: kept::Store) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
         // cost: one thread per build that runs a program; it writes the
@@ -132,7 +132,7 @@ fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
 }
 
 /// The stores of builds whose entries wait for the report to be printed.
-type Waiting = std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>>;
+type Waiting = std::sync::Mutex<Vec<kept::Store>>;
 
 /// What [`publish_last`] holds.
 static LAST: Waiting = Waiting::new(Vec::new());
@@ -140,7 +140,7 @@ static LAST: Waiting = Waiting::new(Vec::new());
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
-fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
+fn publish_last(store: kept::Store) {
     let mut last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -151,7 +151,7 @@ fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
 /// [`publish_last`]: each reads what those before it made, before it is
 /// published. A command opens the cache once, unless what it made reached the
 /// disk beside the user's program ([`publish_beside`]).
-fn last_store() -> hd_cache::DeferredStore<work::Store> {
+fn last_store() -> kept::Store {
     let last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -159,7 +159,7 @@ fn last_store() -> hd_cache::DeferredStore<work::Store> {
     last.unwrap_or_else(|| {
         // What a job before made, this one reads from the disk.
         join_publishing();
-        hd_cache::DeferredStore::new(disk_store())
+        disk_store()
     })
 }
 
@@ -212,7 +212,7 @@ fn dispatch_command() -> ExitCode {
         #[cfg(feature = "wasmtime")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
-                // The list of commands.
+                // The list of the commands.
                 return launcher::command(&[]);
             };
             return selfhost::ship(Path::new(&dir))
@@ -270,11 +270,14 @@ pub(crate) fn cache_dir() -> PathBuf {
     cache_root().join("obj")
 }
 
+/// The default size cap of the compiled entries, 10 GiB (`cli.cache.obj.cap`).
+const DEFAULT_CAP: u64 = 10 << 30;
+
 /// The compiled entries' size cap (`cli.cache.obj.cap`): `HD_CACHE_MAX_SIZE`
 /// as a SIZE, else 10 GiB.
 pub(crate) fn cache_cap() -> Result<u64, String> {
     match std::env::var_os("HD_CACHE_MAX_SIZE") {
-        None => Ok(hd_cache::disk::DEFAULT_CAP),
+        None => Ok(DEFAULT_CAP),
         Some(value) => match value.to_str().map(engine::parse_size) {
             Some(Ok(bytes)) => Ok(bytes),
             Some(Err(error)) => Err(format!("HD_CACHE_MAX_SIZE: {error}")),
@@ -288,22 +291,33 @@ pub(crate) fn cache_cap() -> Result<u64, String> {
 /// (#2842); a cache it cannot bring under the cap, or of unknown size, is
 /// collected by a detached `hd cache gc`, so the command never waits for a
 /// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
-/// misses, which the command's `DeferredStore` publishes as it puts it. A
+/// misses, which it publishes as it is put. A
 /// command that compiles rejects an invalid cap before it gets here.
 /// Opening it is the store's work, not the program's, so it is not
 /// counted (`hd_base::work::uncounted`): the run record's name hashes the
 /// working directory and the executable's path, whose reading allocates
 /// by the place, and two copies of one cache must count the same work.
-pub(crate) fn disk_store() -> work::Store {
-    work::Store::new(hd_base::work::uncounted(|| {
-        open_disk_store()
-            .with_claims()
-            .with_record(run_record_name())
-    }))
+pub(crate) fn disk_store() -> kept::Store {
+    hd_base::work::uncounted(|| {
+        // A path that is no text names no compiler: its builds' entries stay
+        // until the cap takes them.
+        let program = std::env::current_exe().ok();
+        let program = program.as_deref().and_then(Path::to_str);
+        kept::Store::new(kept::Settings {
+            root: cache_dir(),
+            cap: cache_cap().unwrap_or(DEFAULT_CAP),
+            record: Some(run_record_name()),
+            maker: program.map(|path| (path.to_owned(), hd_driver::build_identity())),
+            files: open_packs(),
+            start: selfhost::start_cache,
+            valid: stdlib::inputs_valid,
+            warn: |root, why| warn_cache_write(root, &why),
+            collect: spawn_collection,
+        })
+    })
 }
 
-/// The name of this command's run record (`DiskStore::with_record`,
-/// #3342): the working directory, the command line and the executable, so
+/// The name of this command's run record (#3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
 /// left. Another toolchain's run in the same place names the same record
 /// and finds none of its keys there; the index answers them.
@@ -328,43 +342,34 @@ fn run_record_name() -> hd_base::Hash128 {
     h.finish()
 }
 
-/// The disk store itself, for a consumer that takes a `DiskStore` by value:
-/// the wasmtime engine's code cache, which claims nothing. The scale check
-/// runs only `check` and `build`, which go through [`disk_store`], so none
-/// of its work is counted.
-pub(crate) fn open_disk_store() -> DiskStore {
-    set_cache_file_budget();
-    let store = DiskStore::new(cache_dir())
-        .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
+/// The native code that the wasmtime engine compiled, in the same directory.
+/// The scale check runs only `check` and `build`, which go through
+/// [`disk_store`], so none of its work is counted.
+#[cfg(feature = "wasmtime")]
+pub(crate) fn native_code() -> hd_cache::LooseStore {
+    hd_cache::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))
-        .on_collection_due(spawn_collection);
-    // A path that is no text names no compiler: its builds' entries stay
-    // until the cap takes them.
-    match std::env::current_exe()
-        .ok()
-        .as_deref()
-        .and_then(Path::to_str)
-    {
-        Some(path) => store.with_compiler(path, hd_driver::build_identity()),
-        None => store,
-    }
+        .on_written(|root| {
+            // A stage that does not start collects nothing, as the store that
+            // it is of keeps nothing.
+            let cap = cache_cap().unwrap_or(DEFAULT_CAP);
+            if kept::is_due(root, cap, selfhost::start_cache) == Ok(true) {
+                spawn_collection(root);
+            }
+        })
 }
 
-/// Gives the stores of this process a quarter of its open-file limit for
-/// the cache's packs and segments, once (`crates/hd_cache/DESIGN.md` §5.4):
-/// 64 under macOS's default soft limit of 256, which the REPL's session
-/// and completion stores met without a shared budget. The rest is the
-/// program's: its sources, its host's files and sockets, and the engine.
-/// Cost: one `getrlimit` per process.
-fn set_cache_file_budget() {
-    static SET: std::sync::Once = std::sync::Once::new();
-    SET.call_once(|| {
-        #[cfg(unix)]
-        if let Some(limit) = rustix::process::getrlimit(rustix::process::Resource::Nofile).current {
-            let files = usize::try_from(limit / 4).unwrap_or(usize::MAX);
-            hd_cache::disk::set_open_file_budget(files);
-        }
-    });
+/// How many packs of the cache a command holds open: a quarter of its limit
+/// of open files (`crates/hd_cache/DESIGN.md` §5.4), 64 under macOS's default
+/// soft limit of 256. The rest is the program's: its sources, its host's
+/// files and sockets, and the engine. cost: one `getrlimit`.
+fn open_packs() -> usize {
+    const DEFAULT: usize = 64;
+    #[cfg(unix)]
+    if let Some(limit) = rustix::process::getrlimit(rustix::process::Resource::Nofile).current {
+        return usize::try_from(limit / 4).unwrap_or(usize::MAX).max(1);
+    }
+    DEFAULT
 }
 
 /// Starts `hd cache gc` in the background, with `HD_CACHE_GC=auto`: it
@@ -506,16 +511,6 @@ pub(crate) fn executor_of(threads: usize) -> Executor {
     }
 }
 
-/// The build profile `--release` selects (`cli.profile.default`,
-/// `cli.profile.release`, `cli.profile.release.hd-file`).
-fn profile_of(release: bool) -> BuildProfile {
-    if release {
-        BuildProfile::Release
-    } else {
-        BuildProfile::Checked
-    }
-}
-
 /// The optimization level `--release` selects (`cli.profile.pipeline.one`).
 pub(crate) const fn level_of(release: bool) -> OptLevel {
     if release {
@@ -543,22 +538,6 @@ impl Pipeline {
             target: engine.target(),
             level: level_of(release),
             features: None,
-        }
-    }
-
-    /// A named engine is final. With no flag the linked host contract
-    /// can select a different engine (cli.host.package.native-cli-choice).
-    fn for_run(choice: engine::Choice, release: bool) -> Self {
-        let targets = choice.targets();
-        let features =
-            |engine: engine::EngineKind| hd_driver::WasmFeatures::for_target(engine.target());
-        Self {
-            features: (!choice.named).then(|| hd_driver::HostTargets {
-                default: features(targets.default),
-                native: features(targets.native),
-                external: features(targets.external),
-            }),
-            ..Self::of(choice.kind, release)
         }
     }
 }
@@ -683,7 +662,7 @@ mod stored_artifact_tests {
         store: &CountingStore,
     ) -> (Vec<report::Diag>, Vec<u8>, usize) {
         store.reset();
-        let settings = (profile_of(false), pipeline);
+        let settings = (BuildProfile::Checked, pipeline);
         let (diags, artifact) = built::artifact(program, settings, place, store).expect("a build");
         (diags, artifact.expect("built").wasm, store.gets())
     }
@@ -719,13 +698,14 @@ mod stored_artifact_tests {
             .join("../../spec/conformance/cli/widening-product-portable-host");
         let program = load(&root);
         let store = CountingStore::default();
-        let pipeline = Pipeline::for_run(
-            engine::Choice {
-                kind: engine::EngineKind::Wasmtime,
-                named: false,
-            },
-            false,
-        );
+        let features = |target| hd_driver::WasmFeatures::for_target(target);
+        let pipeline = Pipeline {
+            features: Some(hd_driver::HostTargets {
+                external: features(EngineTarget::V8),
+                ..hd_driver::HostTargets::fixed(features(EngineTarget::Wasmtime))
+            }),
+            ..Pipeline::of(engine::EngineKind::Wasmtime, false)
+        };
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);
         assert_eq!(take_built(), [pipeline]);

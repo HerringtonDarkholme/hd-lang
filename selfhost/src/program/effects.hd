@@ -23,7 +23,7 @@ use pkg.inline.allocations.CallMemory
 use pkg.inline.program.Hashed
 use pkg.mono.instances.MAX_DEPTH
 use pkg.mono.keys.{Canons, canons}
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.mono.subst.{close, substitute_in}
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.own.full_copy.sink.Action

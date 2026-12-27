@@ -166,7 +166,7 @@ use session::{InputEntries, ReplInputs};
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 
 /// What every toolchain key of this compiler with its own std holds, for
-/// `hd_cache::disk::DiskStore::with_compiler`.
+/// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
     hd_base::hash128(format!("{COMPILER} std={:032x}", NATIVE_STD_HASH.0).as_bytes())

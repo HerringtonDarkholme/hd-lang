@@ -29,7 +29,7 @@ use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.{printed_type_name, shown_printed_type, type_name}
 use pkg.mono.program.{CallTarget, Collected, Target as Collects}
 use pkg.mono.rows.{declared_row_keys, has_row_params, row_args_open, row_is_open, row_param_keys}
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.mono.subst.subst
 use pkg.program.build.Build
 use pkg.tables.cx.{Cx as Host, new_cx}

@@ -1,0 +1,681 @@
+## Tier 1's recovery (`docs/compiler/durable-runs.md`, "The Engine Is
+## Orthogonal To The Host" and "The File Check"): the probes that an intent
+## records, and [`decide`], which settles a call that has an intent and no
+## result.
+##
+## The engine reads what a decision needs from the request, or probes it
+## through the host's ordinary imports ([`Probe`]) with the runtime's
+## authority. A check reports a call done only when the state proves its
+## effect, and never guesses: an identity is the device and inode on Unix, the
+## volume serial and file index on Windows, and an entry without one proves
+## nothing.
+##
+## Cost: a probe is one host call per path that the call names. A decision
+## decodes the request and the probes once; an append's check reads the bytes
+## that the append would have written, whatever the file's size.
+use pkg.durable.bytes.{Reader, Writer, reader}
+use pkg.durable.imports.{Check, Import, fs_error}
+use pkg.durable.machine.Probe
+
+## What a resume does with an unsettled call.
+@derive(Eq, Debug)
+pub enum Decision:
+    ## Dispatch its request again under the same op.
+    Resend
+    ## Deliver this reply, in the boundary's encoding: the call is done, or
+    ## failed with its domain's error.
+    Deliver(reply: List[u8])
+    ## The call made a live resource, which a resume cannot make again: the next
+    ## call on it returns its domain's error.
+    Lost
+
+# A path's state, by `lstat`: absent, an entry, or unknown (an error other than
+# absence).
+@derive(Eq, Debug)
+enum State:
+    Absent
+    Present(kind: u64, size: u64, id: (u64, u64)?)
+    Unknown
+
+# `EntryKind`'s variants.
+let FILE: u64 = 0
+let DIRECTORY: u64 = 1
+let SYMLINK: u64 = 2
+
+# Moves past a `Timestamp?`.
+fn skip_time(r: &mut Reader) -> void?:
+    if r.flag()?:
+        _ := r.zigzag()?
+        _ := r.uleb32()?
+    .Some(())
+
+# An `FsError`'s variant; each holds one text.
+fn error_of(r: &mut Reader) -> u64?:
+    tag := r.uleb()?
+    r.skip_blob()?
+    if tag < 8: .Some(tag) else: .None
+
+# A `Result[Entry?, FsError]` (`lib/std/fs.hd`), as a host writes it.
+fn state_of(r: &mut Reader) -> State?:
+    if r.flag()?:
+        # `FsError.NotFound`.
+        return .Some(if error_of(r)? == 0: .Absent else: .Unknown)
+    if !r.flag()?:
+        return .Some(.Absent)
+    # The path.
+    r.skip_blob()?
+    kind := r.uleb()?
+    size := r.uleb()?
+    skip_time(r)?
+    # The mode.
+    if r.flag()?:
+        _ := r.uleb32()?
+    # The name, and when it changed.
+    r.skip_blob()?
+    skip_time(r)?
+    let id: (u64, u64)? = .None
+    if r.flag()?:
+        volume := r.uleb()?
+        id = .Some((volume, r.uleb()?))
+    # When it was read and made, and whether it is read-only.
+    skip_time(r)?
+    skip_time(r)?
+    _ := r.flag()?
+    if kind < 8: .Some(.Present(kind, size, id)) else: .None
+
+impl State:
+    # Whether both are the same entry, by an identity that both have.
+    fn is_entry(&self, now: &State) -> bool:
+        match (self, now):
+            (.Present(_, _, .Some(a)), .Present(_, _, .Some(b))) => a == b
+            _ => false
+
+    # Whether `self` and `now` are one state: both absent, or the same entry.
+    fn same(&self, now: &State) -> bool:
+        (self.absent() && now.absent()) || self.is_entry(now)
+
+    fn absent(&self) -> bool:
+        self == .Absent
+
+    fn is_kind(&self, want: u64) -> bool:
+        match self:
+            .Present(kind, _, _) => kind == want
+            _ => false
+
+    fn present(&self) -> bool:
+        match self:
+            .Present(_, _, _) => true
+            _ => false
+
+let MALFORMED: string = "an argument does not decode"
+
+fn of_path(path: string) -> List[u8]:
+    let mut w = Writer::new()
+    w.text(path)
+    w.bytes
+
+# A path's state now, and the host's bytes for it.
+fn lstat(probe: *mut dyn Probe, path: string) -> Result[(State, List[u8]), string]:
+    reply := probe.probe("hd:FsRead", "lstat", &of_path(path))?
+    let mut r = reader(reply.clone())
+    state := state_of(&mut r).ok_or(MALFORMED)?
+    .Ok((state, reply.slice(0, r.at)))
+
+# What a file check needs of a call.
+struct Asked:
+    # The paths whose state the intent records, in order.
+    paths: List[string]
+    # An append's bytes.
+    data: List[u8]
+    # A symbolic link's target, or a temporary directory's prefix.
+    text: string
+
+fn asked(check: Check, r: &mut Reader) -> Asked?:
+    if check == .CreateTempDir:
+        # A sole string argument is its raw bytes.
+        return .Some(Asked { paths: [], data: [], text: string::from_utf8(r.rest()).ok()? })
+    # A symbolic link's target comes first.
+    text := if check == .Symlink: r.lossy()? else: ""
+    let mut paths = [r.lossy()?]
+    if check == .Rename || check == .HardLink:
+        paths.push(r.lossy()?)
+    data := if check == .Append: r.blob()? else: []
+    .Some(Asked { paths, data, text })
+
+fn asked_of(import: &Import, check: Check, request: &List[u8]) -> Asked?:
+    asked(check, &mut import.args(request)?)
+
+let SECOND: u64 = 1_000_000_000
+
+# A sleep's length in nanoseconds.
+fn length_of(request: &List[u8]) -> u64?:
+    nanos := i64(reader(request.clone()).uleb()?)
+    .Some(if nanos > 0: u64(nanos) else: 0)
+
+## What remains of an unsettled sleep at `now`, in nanoseconds: the deadline
+## that its intent recorded, less `now`, and 0 once it has passed. A resume sets
+## the timer again for this, not for the request's length. None when it is no
+## sleep with a recorded deadline.
+pub fn sleep_remaining(import: &Import, probes: (&List[u8])?, now: u64) -> i64?:
+    if !import.sleep:
+        return .None
+    let mut r = reader(probes?.clone())
+    seconds := r.zigzag()?
+    nanos := u64(r.uleb32()?)
+    if seconds < 0:
+        return .None
+    # The farthest that a clock of 64-bit nanoseconds shows.
+    let farthest: u64 = 0xFFFFFFFFFFFFFFFF / SECOND - 5
+    s := u64(seconds)
+    deadline := (if s < farthest: s else: farthest) * SECOND + nanos
+    left := if deadline > now: deadline - now else: 0
+    .Some(if left > 0x7FFFFFFFFFFFFFFF: 0x7FFFFFFFFFFFFFFF else: i64(left))
+
+## The probes of a call's intent. For a call that the file check covers, the
+## `lstat` of each path that it names, as `List[Result[Entry?, FsError]]`. For a
+## sleep, its absolute deadline from the wall clock `wall`, a `Timestamp`, which
+## a resume in another process can still read. None for any other call.
+pub fn probes(
+    import: &Import,
+    request: &List[u8],
+    wall: u64,
+    probe: *mut dyn Probe,
+) -> Result[List[u8]?, string]:
+    let mut out = Writer::new()
+    if import.sleep:
+        let .Some(length) = length_of(request) else:
+            return .Ok(.None)
+        far := wall + length
+        deadline := if far < wall: wall else: far
+        out.zigzag(i64(deadline / SECOND))
+        out.uleb(deadline % SECOND)
+        return .Ok(.Some(out.bytes))
+    let .Some(check) = import.check else:
+        return .Ok(.None)
+    let .Some(asked) = asked_of(import, check, request) else:
+        return .Ok(.None)
+    if check == .CreateTempDir:
+        drawn := temp_name(probe, asked.text, .None)?
+        let (_, state) = lstat(probe, drawn)?
+        out.text(drawn)
+        out.take(state)
+        return .Ok(.Some(out.bytes))
+    out.uleb(u64(asked.paths.len()))
+    for path in asked.paths:
+        let (_, state) = lstat(probe, path)?
+        out.take(state)
+    .Ok(.Some(out.bytes))
+
+## Tier 1's decision for an unsettled call, by the table of
+## `docs/compiler/durable-runs.md`: the file check for the `FsWrite` calls that
+## it covers, `Lost` for a call whose result holds a handle, and `Resend` for
+## any other, std's or a package's. A sleep is `Resend` too, for what remains of
+## its recorded deadline ([`sleep_remaining`]).
+pub fn decide(
+    import: &Import,
+    request: &List[u8],
+    probes: (&List[u8])?,
+    probe: *mut dyn Probe,
+) -> Result[Decision, string]:
+    let .Some(check) = import.check else:
+        return .Ok(if import.makes_handle(): .Lost else: .Resend)
+    let .Some(asked) = asked_of(import, check, request) else:
+        return .Ok(unknown(import))
+    # No record of the state before: nothing proves either way.
+    let .Some(probes) = probes else:
+        return .Ok(unknown(import))
+    let mut r = reader(probes.clone())
+    if check == .CreateTempDir:
+        return temp_check(import, asked.text, &mut r, probe)
+    if r.uleb() != .Some(u64(asked.paths.len())):
+        return .Ok(unknown(import))
+    let mut was: List[State] = []
+    let mut now: List[State] = []
+    for _ in &asked.paths:
+        match state_of(&mut r):
+            .Some(state) => was.push(state)
+            .None => return .Ok(unknown(import))
+    for path in &asked.paths:
+        now.push(lstat(probe, *path)?._0)
+    first := asked.paths[0]
+    let unmoved = true
+    for k in 0..was.len():
+        unmoved = unmoved && was[k].same(&now[k])
+    let (is_done, again, named) = match check:
+        .Append =>
+            if asked.data.is_empty():
+                return .Ok(.Resend)
+            return append(import, first, &asked.data, &was[0], &now[0], probe)
+        .Rename => (now[0].absent() && was[0].is_entry(&now[1]), unmoved, first)
+        .Remove => (was[0].present() && now[0].absent(), unmoved, first)
+        # Absent as recorded, or anything left: sending again removes the rest.
+        .RemoveAll => (was[0].present() && now[0].absent(), unmoved || was[0].present(), first)
+        .CreateDir => (was[0].absent() && now[0].is_kind(DIRECTORY), unmoved, first)
+        .HardLink => (was[1].absent() && was[0].is_entry(&now[1]), unmoved, asked.paths[1])
+        .Symlink =>
+            made := (
+                was[0].absent()
+                && now[0].is_kind(SYMLINK)
+                && read_link(probe, first)? == .Some(asked.text)
+            )
+            (made, unmoved, first)
+        .CreateTempDir => panic("ruled out: checked above")
+    .Ok(if is_done: done(import) else if again: .Resend else: changed(import, named))
+
+fn done(import: &Import) -> Decision:
+    let mut w = Writer::new()
+    w.byte(0)
+    .Deliver(import.reply(w))
+
+fn fail(import: &Import, why: string) -> Decision:
+    .Deliver(import.reply(fs_error(why)))
+
+# `FsError.Other` that names `path`, which another writer changed.
+fn changed(import: &Import, path: string) -> Decision:
+    fail(import, "$path changed while the durable run was stopped")
+
+# `FsError.Other`: nothing recorded proves whether the call ran.
+fn unknown(import: &Import) -> Decision:
+    fail(import, "the durable run cannot tell whether `${import.base}` ran before it stopped")
+
+## The probe that draws the name of the host's next `create_temp_dir` with a
+## prefix, under its temporary root, or reserves a recorded one for it: its
+## arguments are `(string, Path?)`, and it answers the `Path`. The host makes
+## that directory, and no other, at its next such call, so the intent can record
+## the name before the call runs, and a resend makes the same one.
+pub let TEMP_NAME: string = "create_temp_dir.name"
+
+# The name that the host makes at its next `create_temp_dir` with `prefix`:
+# `name` itself, or a new one that it draws.
+fn temp_name(probe: *mut dyn Probe, prefix: string, name: string?) -> Result[string, string]:
+    let mut args = Writer::new()
+    args.text(prefix)
+    args.maybe(name)
+    reply := probe.probe("hd:FsWrite", TEMP_NAME, &args.bytes)?
+    reader(reply).lossy().ok_or(MALFORMED)
+
+# A `create_temp_dir` whose name the intent recorded: done when that absent path
+# is a directory now, which the program then owns; untouched when it is still
+# absent, and sent again with that name; changed otherwise.
+fn temp_check(
+    import: &Import,
+    prefix: string,
+    r: &mut Reader,
+    probe: *mut dyn Probe,
+) -> Result[Decision, string]:
+    let .Some(path) = r.lossy() else:
+        return .Ok(unknown(import))
+    let .Some(was) = state_of(r) else:
+        return .Ok(unknown(import))
+    let (now, _) = lstat(probe, path)?
+    if was.absent() && now.is_kind(DIRECTORY):
+        let mut w = Writer::new()
+        w.byte(0)
+        w.text(path)
+        return .Ok(.Deliver(import.reply(w)))
+    if was.absent() && now.absent():
+        _ := temp_name(probe, prefix, .Some(path))?
+        return .Ok(.Resend)
+    .Ok(changed(import, path))
+
+# An append of `data` to `path`: done when the same file holds `data` right
+# after its recorded length, or, recorded absent, holds exactly `data`;
+# untouched when it is as recorded.
+fn append(
+    import: &Import,
+    path: string,
+    data: &List[u8],
+    was: &State,
+    now: &State,
+    probe: *mut dyn Probe,
+) -> Result[Decision, string]:
+    if was.absent() && now.absent():
+        return .Ok(.Resend)
+    let .Present(kind, size, _) = now else:
+        return .Ok(changed(import, path))
+    let start: u64 = 0
+    match was:
+        .Absent if kind == FILE => pass
+        .Present(_, before, _) if was.same(now) => start = before
+        _ => return .Ok(changed(import, path))
+    if size == start && !was.absent():
+        return .Ok(.Resend)
+    if size >= start && size - start == u64(data.len()):
+        if read_part(probe, path, start, data.len())?.as_ref() == .Some(data):
+            return .Ok(done(import))
+    .Ok(changed(import, path))
+
+## The probe that reads a part of a file: its arguments are `(Path, u64, u64)`,
+## where it starts and how many bytes it has at most, and it answers a
+## `List[u8]?`: none for a file that cannot be read.
+pub let PART: string = "read_bytes.part"
+
+fn read_part(
+    probe: *mut dyn Probe,
+    path: string,
+    at: u64,
+    most: usize,
+) -> Result[List[u8]?, string]:
+    let mut args = Writer::new()
+    args.text(path)
+    args.uleb(at)
+    args.uleb(u64(most))
+    let mut r = reader(probe.probe("hd:FsRead", PART, &args.bytes)?)
+    if !r.flag().ok_or(MALFORMED)?:
+        return .Ok(.None)
+    .Ok(.Some(r.blob().ok_or(MALFORMED)?))
+
+# What the link `path` names; none for a path that is no link.
+fn read_link(probe: *mut dyn Probe, path: string) -> Result[string?, string]:
+    let mut r = reader(probe.probe("hd:FsRead", "read_link", &of_path(path))?)
+    if r.flag().ok_or(MALFORMED)?:
+        return .Ok(.None)
+    .Ok(r.maybe().ok_or(MALFORMED)?)
+
+tests:
+    use pkg.durable.imports.import_of
+    use pkg.durable.rows.Names
+
+    struct Node:
+        kind: u64
+        id: u64
+        bytes: List[u8]
+        target: string
+
+    # A file system that the probes read: each path's kind, identity, bytes and
+    # link target.
+    struct Disk:
+        entries: Map[string, Node] = {}
+        next_id: u64 = 0
+        # Entries have no identity, as of a provider that cannot tell.
+        anonymous: bool = false
+        # The names drawn or reserved for the next `create_temp_dir`s.
+        temp_names: List[string] = []
+
+    impl Disk:
+        fn put(&mut self, path: string, kind: u64, bytes: string) -> void:
+            self.next_id += 1
+            node := Node { kind, id: self.next_id, bytes: bytes.to_utf8(), target: "" }
+            self.entries[path] = node
+
+        fn file(&mut self, path: string, bytes: string) -> void:
+            self.put(path, FILE, bytes)
+
+        fn dir(&mut self, path: string) -> void:
+            self.put(path, DIRECTORY, "")
+
+        fn link(&mut self, path: string, target: string) -> void:
+            self.put(path, SYMLINK, "")
+            self.entries[&path].target = target
+
+        fn remove(&mut self, path: string) -> void:
+            _ := self.entries.remove(&path)
+
+        fn append(&mut self, path: string, bytes: string) -> void:
+            self.entries[&path].bytes.extend(bytes.to_utf8())
+
+        fn rename(&mut self, from: string, to: string) -> void:
+            self.entries[to] = self.entries.remove(&from).unwrap()
+
+        fn hard_link(&mut self, from: string, to: string) -> void:
+            self.entries[to] = self.entries[&from].clone()
+
+    impl Probe for Disk:
+        fn probe(
+            &mut self,
+            module: string,
+            name: string,
+            args: &List[u8],
+        ) -> Result[List[u8], string]:
+            let mut r = reader(args.clone())
+            let mut w = Writer::new()
+            path := r.text().unwrap()
+            if (module, name) == ("hd:FsWrite", TEMP_NAME):
+                drawn := r.maybe().unwrap().unwrap_or("tmp/$path${self.temp_names.len()}")
+                self.temp_names.push(drawn)
+                w.text(drawn)
+                return .Ok(w.bytes)
+            assert_equal(module, "hd:FsRead")
+            node := self.entries.get(&path)
+            match name:
+                "lstat" =>
+                    w.byte(0)
+                    w.flag(node.is_some())
+                    for node in node:
+                        w.text(path)
+                        w.uleb(node.kind)
+                        w.uleb(u64(node.bytes.len()))
+                        # Not when it was modified, nor its mode.
+                        w.byte(0)
+                        w.byte(0)
+                        w.text(path)
+                        w.byte(0)
+                        w.flag(!self.anonymous)
+                        if !self.anonymous:
+                            w.byte(1)
+                            w.uleb(node.id)
+                        w.byte(0)
+                        w.byte(0)
+                        w.byte(0)
+                "read_bytes.part" =>
+                    at := usize(r.uleb().unwrap())
+                    end := at + usize(r.uleb().unwrap())
+                    w.flag(true)
+                    w.blob(&node.unwrap().bytes.slice(at, end))
+                # As a host answers (`std-fs.read.read-link`): `.None` where
+                # nothing is.
+                "read_link" =>
+                    w.byte(0)
+                    w.maybe(node.map(fn(n): n.target))
+                _ => panic("no probe $name")
+            .Ok(w.bytes)
+
+    fn of(module: string, name: string) -> Import:
+        import_of(Names { module, name })
+
+    fn request(paths: List[string], data: string? = .None) -> List[u8]:
+        let mut w = Writer::new()
+        for path in paths:
+            w.text(path)
+        for data in data:
+            w.text(data)
+        w.bytes
+
+    # The call `name` with `request`, probed on `disk`; then `change` runs on
+    # the disk, as the crash left it, and the call is decided.
+    fn decided(
+        disk: *mut Disk,
+        name: string,
+        request: List[u8],
+        change: fn(*mut Disk) -> void,
+    ) -> Decision:
+        import := of("hd:FsWrite", "$name.start")
+        recorded := probes(&import, &request, 0, disk).unwrap()
+        change(disk)
+        decide(&import, &request, recorded.as_ref(), disk).unwrap()
+
+    # What a decision delivers: "done", or the `FsError.Other` message.
+    fn outcome(decision: Decision) -> string:
+        match decision:
+            .Resend => "resend"
+            .Lost => "lost"
+            .Deliver(reply) =>
+                let mut r = reader(reply)
+                # A ready start, and the length of what follows.
+                assert_equal(r.uleb(), .Some(0))
+                assert_equal(r.uleb(), .Some(u64(r.left())))
+                if !r.flag().unwrap():
+                    return "done"
+                assert_equal(r.uleb(), .Some(7))
+                r.text().unwrap()
+
+    fn after(
+        name: string,
+        request: List[u8],
+        setup: fn(*mut Disk) -> void,
+        change: fn(*mut Disk) -> void,
+    ) -> string:
+        disk := box(Disk {})
+        setup(disk)
+        outcome(decided(disk, name, request, change))
+
+    fn changes(path: string) -> string:
+        "$path changed while the durable run was stopped"
+
+    fn nothing(_disk: *mut Disk) -> void:
+        pass
+
+    it("finds an append done, untouched or changed by its file and its bytes"):
+        check := fn(setup: fn(*mut Disk) -> void, change: fn(*mut Disk) -> void) -> string:
+            after("append_text", request(["log"], .Some("abc")), setup, change)
+        existing := fn(d: *mut Disk) -> void: d.file("log", "12")
+        # The same file, longer by the request, which is at its end.
+        assert_equal(check(existing, fn(d): d.append("log", "abc")), "done")
+        assert_equal(check(existing, nothing), "resend")
+        # Another writer's bytes, and a partial write.
+        assert_equal(check(existing, fn(d): d.append("log", "xyz")), changes("log"))
+        assert_equal(check(existing, fn(d): d.append("log", "a")), changes("log"))
+        # Another file at the path.
+        other := fn(d: *mut Disk) -> void:
+            d.remove("log")
+            d.file("log", "12abc")
+        assert_equal(check(existing, other), changes("log"))
+        # Absent: a file that holds exactly the request, or still absent.
+        assert_equal(check(nothing, fn(d): d.file("log", "abc")), "done")
+        assert_equal(check(nothing, nothing), "resend")
+        assert_equal(check(nothing, fn(d): d.file("log", "ab")), changes("log"))
+        # An empty append is always sent again.
+        assert_equal(
+            after("append_bytes", request(["log"], .Some("")), existing, nothing),
+            "resend",
+        )
+
+    it("proves nothing by a file without an identity"):
+        disk := box(Disk { anonymous: true })
+        disk.file("log", "12")
+        decision := decided(disk, "append_text", request(["log"], .Some("abc")), nothing)
+        assert_equal(outcome(decision), changes("log"))
+
+    it("finds a rename done when the source is gone and the target is it"):
+        check := fn(change: fn(*mut Disk) -> void) -> string:
+            after("rename", request(["a", "b"]), fn(d): d.file("a", "x"), change)
+        assert_equal(check(fn(d): d.rename("a", "b")), "done")
+        assert_equal(check(nothing), "resend")
+        # Another file reached `b`.
+        assert_equal(check(fn(d): d.file("b", "x")), changes("a"))
+        # `a` is gone, and `b` is another file.
+        moved := fn(d: *mut Disk) -> void:
+            d.remove("a")
+            d.file("b", "x")
+        assert_equal(check(moved), changes("a"))
+
+    it("finds a remove done when its path is gone"):
+        for name in ["remove_file", "remove_dir", "remove"]:
+            there := fn(d: *mut Disk) -> void: d.file("p", "x")
+            assert_equal(after(name, request(["p"]), there, fn(d): d.remove("p")), "done")
+            assert_equal(after(name, request(["p"]), there, nothing), "resend")
+            # Absent as recorded: sent again, it keeps its `NotFound`.
+            assert_equal(after(name, request(["p"]), nothing, nothing), "resend")
+            other := fn(d: *mut Disk) -> void:
+                d.remove("p")
+                d.file("p", "y")
+            assert_equal(after(name, request(["p"]), there, other), changes("p"))
+
+    it("sends a recursive remove again while anything is left"):
+        for name in ["remove_dir_all", "remove_temp_dir"]:
+            there := fn(d: *mut Disk) -> void: d.dir("d")
+            assert_equal(after(name, request(["d"]), there, fn(d): d.remove("d")), "done")
+            assert_equal(after(name, request(["d"]), there, nothing), "resend")
+            # A part was removed and the rest is left, as another directory.
+            rest := fn(d: *mut Disk) -> void:
+                d.remove("d")
+                d.dir("d")
+            assert_equal(after(name, request(["d"]), there, rest), "resend")
+            assert_equal(after(name, request(["d"]), nothing, nothing), "resend")
+            assert_equal(after(name, request(["d"]), nothing, there), changes("d"))
+
+    it("finds a made directory done when the absent path is a directory"):
+        there := fn(d: *mut Disk) -> void: d.dir("d")
+        assert_equal(after("create_dir", request(["d"]), nothing, there), "done")
+        assert_equal(after("create_dir", request(["d"]), nothing, nothing), "resend")
+        # Already there: sent again, it keeps its `AlreadyExists`.
+        assert_equal(after("create_dir", request(["d"]), there, nothing), "resend")
+        assert_equal(
+            after("create_dir", request(["d"]), nothing, fn(d): d.file("d", "")),
+            changes("d"),
+        )
+
+    it("checks a temporary directory by the name that its intent recorded"):
+        run := fn(change: fn(*mut Disk) -> void) -> (Decision, List[string]):
+            disk := box(Disk {})
+            decision := decided(disk, "create_temp_dir", "job-".to_utf8(), change)
+            (decision, disk.temp_names.clone())
+        # The intent drew `tmp/job-0` before the call.
+        let (made, names) = run(fn(d): d.dir("tmp/job-0"))
+        let mut want = Writer::new()
+        want.byte(0)
+        want.byte(11)
+        want.byte(0)
+        want.text("tmp/job-0")
+        assert_equal(made, .Deliver(want.bytes))
+        assert_equal(names, ["tmp/job-0"])
+        # Not made: sent again, with the same name reserved for it.
+        let (untouched, names) = run(nothing)
+        assert_equal(untouched, .Resend)
+        assert_equal(names, ["tmp/job-0", "tmp/job-0"])
+        let (taken, _) = run(fn(d): d.file("tmp/job-0", ""))
+        assert_equal(outcome(taken), changes("tmp/job-0"))
+
+    it("cannot prove a temporary directory with no recorded name"):
+        import := of("hd:FsWrite", "create_temp_dir.start")
+        disk := box(Disk {})
+        assert_equal(
+            outcome(decide(&import, &"job-".to_utf8(), .None, disk).unwrap()),
+            "the durable run cannot tell whether `create_temp_dir` ran before it stopped",
+        )
+
+    it("finds a hard link done when the absent link is the source"):
+        check := fn(change: fn(*mut Disk) -> void) -> string:
+            after("hard_link", request(["a", "b"]), fn(d): d.file("a", "x"), change)
+        assert_equal(check(fn(d): d.hard_link("a", "b")), "done")
+        assert_equal(check(nothing), "resend")
+        assert_equal(check(fn(d): d.file("b", "x")), changes("b"))
+
+    it("finds a symbolic link done when the absent link names its target"):
+        check := fn(change: fn(*mut Disk) -> void) -> string:
+            after("symlink", request(["t", "l"]), nothing, change)
+        assert_equal(check(fn(d): d.link("l", "t")), "done")
+        assert_equal(check(nothing), "resend")
+        assert_equal(check(fn(d): d.link("l", "elsewhere")), changes("l"))
+
+    it("loses a handle, and sends every other call again"):
+        disk := box(Disk {})
+        for (module, name, want) in [
+            ("hd:FsRead", "open.start", Decision.Lost),
+            ("hd:Net", "connect.start", Decision.Lost),
+            ("hd:Process", "spawn.start", Decision.Lost),
+            ("hd:FsWrite", "write_text.start", Decision.Resend),
+            ("hd:Http", "send.start", Decision.Resend),
+            ("hd:Clock", "sleep.start", Decision.Resend),
+            ("hd:Random", "next_u64", Decision.Resend),
+            ("hd:pkg:payments", "charge", Decision.Resend),
+        ]:
+            assert_equal(decide(&of(module, name), &[], .None, disk).unwrap(), want)
+
+    it("records a sleep's deadline, and goes on for what remains"):
+        let mut asked = Writer::new()
+        asked.uleb(10 * SECOND)
+        sleep := of("hd:Clock", "sleep.start")
+        disk := box(Disk {})
+        let start: u64 = 1_765_000_000 * SECOND + 5
+        recorded := probes(&sleep, &asked.bytes, start, disk).unwrap()
+        left := fn(import: &Import, now: u64) -> i64?:
+            sleep_remaining(import, recorded.as_ref(), now)
+        assert_equal(left(&sleep, start), .Some(10_000_000_000))
+        assert_equal(left(&sleep, start + 4 * SECOND), .Some(6_000_000_000))
+        assert_equal(left(&sleep, start + 11 * SECOND), .Some(0))
+        # A server handler's clock is the same sleep.
+        assert_equal(left(&of("hd:HttpServer", "Clock.sleep.start"), start), .Some(10_000_000_000))
+        # No deadline recorded, or no sleep.
+        assert_equal(sleep_remaining(&sleep, .None, start), .None)
+        assert_equal(left(&of("hd:Clock", "now"), start), .None)
