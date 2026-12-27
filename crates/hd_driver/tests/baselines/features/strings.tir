@@ -2,8 +2,8 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: string interpolation and concatenation (#1364).
-# expected: each builds one new string of the final length with no
-# temporary and no count beyond the new string's; `concat_len` frees it.
+# expected: each makes one string of the final length, which `text_after` starts
+# with the bytes of `a`, with no temporary and one count; `concat_len` releases it.
 fn interp(a: string, n: i64) -> string:
     "${a}:${n}"
 > app/main/interp
@@ -18,9 +18,9 @@ fn interp(a: string, n: i64) -> string:
 >   %6 = Prim Add [0:usize %1] : usize
 >   %7 = Prim Add [%6 1:usize] : usize
 >   %8 = Prim Add [%7 %5] : usize
->   %9 = Call std/text/impl StringBuilder.value_new[] (%8) : string
+>   %9 = Call std/text/impl StringBuilder.value_after[] (%8, %0, %1) : string
 >   %10 = Call std/text/impl StringBuilder.value_at[] (%9) : usize
->   %11 = Call std/text/impl StringBuilder.room_text[] (%10, 0:usize, %0) : ()
+>   %11 = Call std/text/impl StringBuilder.room_first[] (%10, 0:usize, %0) : ()
 >   %12 = Call std/text/impl StringBuilder.room_text[] (%10, %6, ":") : ()
 >   %13 = Call std/text/impl StringBuilder.room_signed[] (%10, %7, %4, %5) : ()
 >   %14 = Block %9 : string

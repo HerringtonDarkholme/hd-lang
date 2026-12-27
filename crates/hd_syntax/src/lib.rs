@@ -12,5 +12,5 @@ pub mod work;
 pub use green::*;
 pub use parse::{Parse, Parser, UseInsertion, install_parser, parse};
 pub use skim::{FileSkim, UseShape};
-pub use texts::{Ask, Lexer, Names, install_lexer, lex, modules, names};
+pub use texts::{Ask, Lexer, install_lexer, lex, modules};
 pub use tokens::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword};

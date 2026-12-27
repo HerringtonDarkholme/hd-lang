@@ -305,29 +305,28 @@ const NAMES: [(&str, &str); 7] = [
     ("src/used.hd", program!("names_used")),
 ];
 
-const FRESH: &str = "\npub fn fresh(x: i32) -> i32:\n    x\n";
+/// The edits that `text` lists: what each takes out, and what it puts there.
+fn edits(text: &'static str) -> Vec<(&'static str, &'static str)> {
+    (text.split("# from\n").skip(1))
+        .map(|edit| edit.split_once("\n# to\n").expect("an edit"))
+        .map(|(from, to)| (from, to.trim_end()))
+        .collect()
+}
 
 #[test]
 fn an_edit_rechecks_only_the_modules_that_name_what_it_changes() {
-    let last = "fn hidden(x: i32) -> i32:\n    x + 3\n";
-    let added = format!("{last}{FRESH}");
-    let private = added.replace("\npub fn fresh", "\nfn fresh");
-    for (from, to, users) in [
+    let edits = edits(program!("names_edits"));
+    let users = [
         // No use spells a new name, but a path through the namespace may.
-        (last, added.as_str(), &["space"][..]),
-        (last, &private, &[]),
-        (
-            "used(x: i32)",
-            "used(x: i32, y: i32 = 0)",
-            &["space", "used"],
-        ),
-        (
-            "other(x: i32)",
-            "other(x: i32, y: i32 = 0)",
-            &["again", "other", "space", "through"],
-        ),
-        ("SIZE: i64 = 4", "SIZE: i64 = 5", &[]),
-    ] {
+        &["space"][..],
+        &[],
+        &["space", "used"],
+        &["again", "other", "space", "through"],
+        // Its value is no part of an interface.
+        &[],
+    ];
+    assert_eq!(edits.len(), users.len());
+    for ((from, to), users) in edits.into_iter().zip(users) {
         let out = edited_run(&NAMES, from, to);
         assert!(!out.diags.has_errors(), "{}", out.render());
         let mut expected = vec!["app.a".to_owned()];
@@ -348,44 +347,21 @@ fn each_edit_of_a_name_reports_what_a_clean_run_does() {
     let store = hd_testkit::warm_std_store();
     let mut a = program!("names_a").to_owned();
     let mut reported = Vec::new();
-    // Each edit is of what the one before left.
-    for (from, to) in [
-        ("", ""),
-        // A nearer name than the hint of `hint` had, then the name itself.
-        (
-            "pub fn other",
-            "pub fn otharr(x: i32) -> i32:\n    x\n\npub fn other",
-        ),
-        ("pub fn otharr", "pub fn othar"),
-        ("pub fn othar(", "fn othar("),
-        ("fn othar(", "fn gone("),
-        // A name that others read goes private, then goes, then is another kind
-        // of declaration.
-        ("pub fn used", "fn used"),
-        ("fn used", "fn unused"),
-        (
-            "fn unused(x: i32) -> i32:\n    x + 1",
-            "pub struct used:\n    pub x: i32",
-        ),
-        (
-            "pub struct used:\n    pub x: i32",
-            "pub fn used(x: i64) -> i32:\n    i32(x)",
-        ),
-        (
-            "pub fn used(x: i64) -> i32:\n    i32(x)",
-            "pub fn used(x: i32) -> i32:\n    x",
-        ),
-        ("pub let SIZE: i64 = 4", "pub let SIZE: i32 = 4"),
-        ("pub let SIZE: i32 = 4", "pub let SIZE: i64 = 4"),
-    ] {
-        assert!(a.contains(from), "{from}");
-        a = a.replacen(from, to, 1);
+    let mut run = |a: &str| {
         let mut now = files.clone();
-        now[0].1 = &a;
+        now[0].1 = a;
         let warm = check(&store, &now);
         let clean = check(&hd_testkit::warm_std_store(), &now);
         assert_eq!(warm.render(), clean.render(), "{a}");
         reported.push(warm.render());
+    };
+    run(&a);
+    let edits = edits(program!("names_history"));
+    assert_eq!(edits.len(), 11);
+    for (from, to) in edits {
+        assert!(a.contains(from), "{from}");
+        a = a.replacen(from, to, 1);
+        run(&a);
     }
     reported.dedup();
     assert!(reported.len() > 8, "{reported:#?}");

@@ -2518,25 +2518,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 876 ;; &"aa"
+    i32.const 912 ;; &"aa"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 878 ;; &"ab"
+    i32.const 914 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 880 ;; &"bbb"
+    i32.const 916 ;; &"bbb"
     i32.const 3
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 883 ;; &"cc"
+    i32.const 919 ;; &"cc"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -3078,7 +3078,7 @@
                   end
                   i32.const 114 ;; &"index-out-of-bounds"
                   i32.const 19
-                  i32.const 885 ;; &"span slice out of bounds"
+                  i32.const 921 ;; &"span slice out of bounds"
                   i32.const 24
                   i32.const 6
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -3308,7 +3308,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 909 ;; &"new"
+      i32.const 945 ;; &"new"
       i32.const 3
       call $"impl[T] List[T].push[string]"
       local.get $t0
@@ -3394,7 +3394,7 @@
       i32.const 32
       i32.add
       call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
-      i32.const 912 ;; &"empty"
+      i32.const 948 ;; &"empty"
       local.set $block
       i32.const 5
       local.set $items

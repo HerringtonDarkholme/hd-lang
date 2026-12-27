@@ -3,8 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -24,7 +23,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 27 funcref))
-  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -197,7 +196,7 @@
           local.get $t1
           i32.load $heap offset=4
           local.set $t3
-          local.set $key.1
+          local.tee $key.1
           local.get $t1
           i32.const 0
           i32.store $heap
@@ -207,15 +206,12 @@
           local.get $t3
           i32.const 1
           i32.add
-          local.tee $t1
-          i32.const 0
-          call $rt:new
-          local.tee $key.0
-          local.tee $t5
-          local.get $key.1
+          local.set $t1
           local.get $t3
-          call $rt:memory_copy/0/0
-          local.get $t5
+          local.get $t1
+          i32.const 0
+          call $text_after
+          local.tee $key.0
           local.get $t3
           i32.add
           i32.const 63

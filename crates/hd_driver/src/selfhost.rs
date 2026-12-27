@@ -593,7 +593,6 @@ fn install_syntax() {
             syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
         },
         modules: |job, ask| TEXTS.modules(job, ask),
-        names: |text| TEXTS.names(text),
     });
 }
 

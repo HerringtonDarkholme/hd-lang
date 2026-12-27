@@ -446,50 +446,11 @@ pub struct Module {
     pub file: FileId,
     pub path: String,
     /// Its compile unit (`crates/hd_iface/DESIGN.md` §4.8): a strongly
-    /// connected group of the module graph; none in a table without a
-    /// [`ModuleGraph`].
+    /// connected group of the module graph; none before that is made.
     pub unit: UnitId,
     pub role: Role,
     /// Index into `ModuleTable::packages`: 0 is the root package.
     pub package: u16,
-    /// The module path relative lookup starts at, which `self` names: the
-    /// module itself, or for a root file its root.
-    pub base: String,
-    /// The root `super` must not move above: the package root module, or
-    /// the test or task root.
-    pub floor: String,
-    /// Its own program, which no `use` reaches.
-    pub entry: bool,
-    /// What its uses may name of the dev dependencies.
-    pub access: DevAccess,
-    /// Its parent re-exports it with `pub use PARENT.{name}`
-    /// (`module.use.facade.module`), so it is visible wherever its parent
-    /// is; set with [`ModuleGraph`].
-    pub published: bool,
-}
-
-/// What a package's use roots name of other packages.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PackageUses {
-    /// Each dependency name and its package root module (`dep.NAME`).
-    pub deps: Vec<(String, String)>,
-    /// Each dev dependency name, its package root module, and whether it
-    /// depends back on the package (`module.test.dev-dependency`).
-    pub dev: Vec<(String, String, bool)>,
-}
-
-/// Which dev dependencies a use may name (`module.test.non-test-use.*`,
-/// `module.test.cyclic-dev-unit`, `cli.task.dev-dependencies`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum DevAccess {
-    /// None: code that is not test code.
-    #[default]
-    None,
-    /// Those that do not depend back on the package: a unit test module,
-    /// or a `tests:` block (`module.test.dev-dependency.in-tests`).
-    Unit,
-    /// All: an integration test, a shared test module or a task.
-    All,
 }
 
 /// One compile unit: a strongly connected group of the module graph, its
@@ -506,7 +467,6 @@ pub struct Unit {
 /// (std among them), in path order (§4.7).
 #[derive(Clone, Debug, Default)]
 pub struct ModuleTable {
-    pub package: String,
     /// Package names: the root, then each dependency.
     pub packages: Vec<String>,
     /// Per package: its identity, as `PackageIn::identity`.
@@ -514,14 +474,6 @@ pub struct ModuleTable {
     /// Per package: its module root, which its module paths start with,
     /// unique in the table.
     pub roots: Vec<String>,
-    /// Per package: each dependency key, as `PackageIn::requires`, and its
-    /// package index.
-    pub requires: Vec<Vec<(String, u16)>>,
-    /// Per package: its dev dependencies, in the same form; only the root
-    /// has any.
-    pub dev_requires: Vec<Vec<(String, u16)>>,
-    /// Per package: what its use roots name of other packages.
-    pub uses: Vec<PackageUses>,
     /// Display paths by `FileId`: package-relative for the root package,
     /// `<pkg>/path` for a dependency.
     pub files: Vec<String>,
@@ -531,7 +483,7 @@ pub struct ModuleTable {
     /// (`SourceEntry::stamp`).
     pub stamps: Vec<Hash128>,
     pub modules: Vec<Module>,
-    /// The units, once the table's [`ModuleGraph`] is made.
+    /// The units, once the module graph is made.
     pub units: Vec<Unit>,
     /// Identity errors of discovery (§4.7 step 3): each module's file, the
     /// code and the message, in path order.
@@ -552,6 +504,8 @@ pub struct ModuleTable {
     /// The packages in the form that the modules' stage reads
     /// (`selfhost/src/modules/job.hd`).
     pub listing: Vec<u8>,
+    /// What that stage answered: this table, for the front stage.
+    pub answer: Vec<u8>,
     /// The module at each path: the first, when two files name one.
     pub by_path: HashMap<String, ModuleId>,
 }
@@ -614,27 +568,6 @@ impl ModuleTable {
     pub fn unit_of_module(&self, path: &str) -> Option<UnitId> {
         self.module(path).map(|m| self.modules[m.idx()].unit)
     }
-}
-
-/// The dependency edges of the module graph
-/// (`selfhost/src/modules/graph.hd`), which order initialization and group
-/// the compile units.
-#[derive(Clone, Debug, Default)]
-pub struct ModuleGraph {
-    /// Per module: the modules it depends on, sorted, itself left out.
-    pub deps: Vec<Vec<ModuleId>>,
-    /// Per unit: the units it uses, sorted.
-    pub uses: Vec<Vec<UnitId>>,
-    /// Per unit: whether it holds a package root that a written use names
-    /// as a namespace. Its `uses` then hold every library module of the
-    /// package, which a qualified path through the namespace reaches
-    /// without a `use` of its own.
-    pub namespaces: Vec<bool>,
-    /// Units in dependency order: every unit after the units it uses.
-    pub order: Vec<UnitId>,
-    /// Longest path to a sink: the interface task's priority
-    /// (`crates/hd_sched/DESIGN.md` §6.3).
-    pub height: Vec<u32>,
 }
 
 #[cfg(test)]

@@ -3,18 +3,23 @@
 //! `order` hold the tasks of a unit, of a module and of the package; `entries`
 //! holds the stored forms.
 
+mod about;
 mod checks;
 mod entries;
 pub(crate) mod graph;
 mod interfaces;
-mod project;
 mod reported;
 mod together;
 
-use super::*;
+use super::{
+    Arc, BuildProfile, CacheSection, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind,
+    ExtTask, FileId, Goal, Hash128, HashMap, HashSet, InitRun, InputEntries, Item, ModuleId, Mutex,
+    Names, NotImplemented, OnceLock, OwnerMap, Plans, Reader, ReplInputs, ReusedIface, Run,
+    SkimOut, Span, Spawn, Stage, TaskId, TaskKind, UnitId, UnitIface, UnitImpls, UnitJob, Writer,
+    lock, parse_key, rows, selfhost, skims, u32_of, unit_stage,
+};
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;
-pub(crate) use project::Hosts;
 pub(crate) use reported::{Found, Unplaced};
 pub(crate) use together::{Judged, is};
 
@@ -65,23 +70,6 @@ impl Run<'_> {
         })
     }
 
-    /// Whether module `m` of the root package is an entry module that the
-    /// entry-point rules cover (`module.entry.private-main.lint`,
-    /// `module.entry.parameters`): a root file other than the library
-    /// root, an executable's module, or the file of a single-file program.
-    pub(crate) fn entry_module(&self, m: usize) -> bool {
-        if matches!(self.goal, Goal::Fixture { .. }) {
-            return false;
-        }
-        let module = &self.table.modules[m];
-        let single_file = self
-            .table
-            .sources
-            .get(module.file.idx())
-            .is_some_and(|(_, file)| hd_project::Root::of(file).0 == hd_project::Root::Flat);
-        module.package == 0 && (module.entry || single_file)
-    }
-
     /// The full paths of a fixture's modules, made once per run, as each
     /// module of the package asks for its own; none for another goal.
     pub(crate) fn fixture_modules(&self) -> &HashSet<String> {
@@ -92,44 +80,5 @@ impl Run<'_> {
             let package = hd_project::package_ident(&self.package);
             modules.iter().map(|m| format!("{package}.{m}")).collect()
         })
-    }
-
-    /// Whether module `m` runs in its entry context in this run. A script
-    /// may use the default profile's row (`module.init.script-profile`);
-    /// an entry with `main` still has requirement-free initialization
-    /// (`module.init.requirement-free.non-script`) but keeps its row-free
-    /// `block_on` permission (`module.init.entry.row-free-block-on`). Every
-    /// REPL input runs in an entry context too. `hd check` checks each entry module
-    /// as running it does: a single-file program as `hd FILE` runs it
-    /// (`cli.package.no-root`, `cli.file.check-test`), and the executables
-    /// and tasks as `hd run` does (`cli.check.default`, `cli.check.all`).
-    /// A test run runs no entry behavior (`module.init.tests.no-entry`),
-    /// so neither a test build nor `hd check --tests` on a module with a
-    /// `tests:` block, which it checks as a test run does, gives one.
-    ///
-    /// The answer depends on the goal, and the module's `check` entry
-    /// holds what it decided, so its key reads it: one command's
-    /// entry never answers another's.
-    fn runs_entry_behavior(&self, m: usize) -> bool {
-        if self.repl_number(m).is_some() {
-            return true;
-        }
-        let module = &self.table.modules[m];
-        if module.package != 0 {
-            return false;
-        }
-        match &self.goal {
-            Goal::Program { entry } | Goal::Scenario { entry, .. } => {
-                module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
-            }
-            Goal::Fixture { .. } => self.fixture_modules().contains(&module.path),
-            Goal::Tests { .. } | Goal::ReplInput { .. } | Goal::Engine => false,
-            Goal::Analyze => self.entry_module(m) && module.role != Role::Test,
-            Goal::CheckTests => {
-                self.entry_module(m)
-                    && module.role != Role::Test
-                    && !self.skim_of(m).file.has_tests_block
-            }
-        }
     }
 }

@@ -1,6 +1,7 @@
 ## The front half of a run (#3384): which interfaces, headers and checks it
 ## needs, their keys, their stored rows and their order (`pkg.graph.run`).
 pub use self.{
+    about,
     given,
     hosts,
     job,

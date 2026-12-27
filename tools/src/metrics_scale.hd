@@ -13,7 +13,7 @@ use pkg.json_decode.fixed_two
 use pkg.metrics_json.number_text
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{decode, from_json, parse}
-use std.fs.{FsRead, FsWrite, read_text, stat}
+use std.fs.{FsRead, FsWrite, read_text, stat, symlink}
 use std.host.{Sys, Env, env}
 use std.path.Path
 use std.process.Process
@@ -247,44 +247,112 @@ fn bounded_by(label: string) -> string?:
         "alias-chain build" => .Some("types.limit.type-size")
         _ => .None
 
-fn shape!(
+# One size of one shape under one command, `times` its `n` long.
+struct Job:
+    shape: Shape
+    command: string
+    times: usize
+
+fn label(shape: &Shape, command: string, times: usize) -> string:
+    "${shape.name} $command $times"
+
+# The commands that a shape is measured under, in the order of its rows.
+fn commands(shape: &Shape) -> List[string]:
+    if shape.builds: ["check", "fmt", "build"] else: ["check", "fmt"]
+
+# Every measurement of `shapes`, the longest first: a run at 4n takes as long
+# as all the smaller ones, and a build longer than a check. Else the longest
+# would start last, and run alone.
+fn jobs(shapes: &List[Shape]) -> List[Job]:
+    let mut all: List[Job] = []
+    for times in [4, 1, 0]:
+        for command in ["build", "check", "fmt"]:
+            for shape in shapes:
+                if commands(shape).contains(&command):
+                    all.push(Job { shape: *shape, command, times })
+    all
+
+# Runs `work`, `width` at a time; what each counted, by its label.
+fn measured!(
     root: Path,
     hd: &HdCommand,
     cache: Path,
-    shape: Shape,
+    work: List[Job],
+    width: usize,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+) -> Map[string, Result[Run, ToolError]] $ FsRead + FsWrite + Process + Clock:
+    names := work.map(fn(job): label(&job.shape, job.command, job.times))
+    owned := box(hd.clone())
+    results := map_join!(work, width, fn!(job: Job) -> Result[
+        Run,
+        ToolError,
+    ] $ FsRead + FsWrite + Process + Clock:
+        k := job.times * job.shape.n
+        measure!(root, &*owned, cache, &job.shape, job.command, k, keep)
+            .map_err(fn(error): ToolError.Host("k = $k: $error"))
+    )
+    let mut found: Map[string, Result[Run, ToolError]] = {}
+    for (at, result) in results.into_iter().enumerate():
+        found[names[at]] = result
+    found
+
+# A row for each command of each shape. `found` holds every job of `jobs`.
+fn verdicts!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    shapes: &List[Shape],
+    found: Map[string, Result[Run, ToolError]],
+    width: usize,
+    keep: bool,
+) -> List[Target] $ FsRead + FsWrite + Process + Clock:
+    let mut found = found
     let mut rows: List[Target] = []
-    commands := if shape.builds: ["check", "fmt", "build"] else: ["check", "fmt"]
-    for command in commands:
-        let mut runs: List[Run] = []
-        let issue: string? = .None
-        for k in [0, shape.n, 4 * shape.n]:
-            match measure!(root, hd, cache, &shape, command, k, keep):
-                .Ok(value) => runs.push(value)
-                .Err(error) =>
-                    if issue.is_none():
-                        issue = .Some("k = $k: $error")
-        rows.push(
-            match issue:
-                .Some(reason) => failed("scale", "${shape.name} $command", "≤ 5x", reason)
-                .None =>
-                    first := judge_runs(&shape, command, &runs, 1)
-                    # A table that grows once between two sizes counts as much
-                    # again in one step. The next size tells a step, which
-                    # does not come again, from growth, which does.
-                    # cost: one more run of a shape that failed.
-                    if first.status == "fail" && shape.form == "repeat":
-                        match measure!(root, hd, cache, &shape, command, 16 * shape.n, keep):
-                            .Ok(value) =>
-                                runs.push(value)
-                                next := judge_runs(&shape, command, &runs, 2)
-                                if next.status == "pass": next else: first
-                            .Err(_) => first
-                    else:
-                        first
-        )
-    .Ok(rows)
+    let mut again: List[Job] = []
+    # Those of `again`: the row of each, and its runs so far.
+    let mut failures: List[(usize, List[Run])] = []
+    for shape in shapes:
+        for command in commands(shape):
+            let mut runs: List[Run] = []
+            let issue: string? = .None
+            for times in [0, 1, 4]:
+                match found.remove(&label(shape, command, times)):
+                    .Some(.Ok(value)) => runs.push(value)
+                    .Some(.Err(error)) =>
+                        if issue.is_none():
+                            issue = .Some("$error")
+                    .None => panic("no measurement of ${label(shape, command, times)}")
+            if (reason := issue).is_some():
+                rows.push(
+                    failed(
+                        "scale",
+                        "${shape.name} $command",
+                        "≤ 5x",
+                        reason.expect("the first error"),
+                    ),
+                )
+                continue
+            first := judge_runs(shape, command, &runs, 1)
+            if first.status == "fail" && shape.form == "repeat":
+                again.push(Job { shape: *shape, command, times: 16 })
+                failures.push((rows.len(), runs))
+            rows.push(first)
+    # A table that grows once between two sizes counts as much again in one
+    # step. The next size tells a step, which does not come again, from growth,
+    # which does.
+    # cost: one more run of a shape that failed.
+    asked := again.map(fn(job): *job)
+    let mut larger = measured!(root, hd, cache, again, width, keep)
+    for (at, (row, held)) in failures.into_iter().enumerate():
+        job := asked[at]
+        if (value := larger.remove(&label(&job.shape, job.command, 16))).is_some():
+            if (run := value.expect("the next size").ok()).is_some():
+                let mut runs = held
+                runs.push(run.expect("its counters"))
+                next := judge_runs(&job.shape, job.command, &runs, 2)
+                if next.status == "pass":
+                    rows[row] = next
+    rows
 
 fn coverage!(
     root: Path,
@@ -379,10 +447,17 @@ pub fn run!(
 """,
         },
     )?
+    cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
+    width := if cores < 1: 1 else if cores > 4: 4 else: cores
+    # The compiler's images are most of a cache, 80 of 93 MB, and no run writes
+    # one that is there. A copy of the cache copies a link to them.
+    images := dirs.create!("scale-images")?
+    symlink!(images, warm_cache.join("native")).map_err(fn(error): ToolError.Host("$error"))?
     # A run that counts its work runs its stages from images of their own, so
     # the counted runs here make those that `measure!`'s find in their copy.
+    # Nothing here is counted, so these runs may use every core.
     let mut counted: List[(string, string?)] = [
-        ("HD_JOBS", .Some("1")),
+        ("HD_JOBS", .Some("$width")),
         ("HD_CACHE", .Some(string(warm_cache))),
     ]
     plain := counted.clone()
@@ -405,18 +480,8 @@ pub fn run!(
                     ),
                 ],
             )
-    cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
-    width := if cores < 1: 1 else if cores > 4: 4 else: cores
-    owned := box(hd.clone())
-    groups := map_join!(
-        [for item in &shapes => *item],
-        width,
-        fn!(item: Shape) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
-            shape!(root, &*owned, warm_cache, item, keep)
-    )
-    let mut rows: List[Target] = []
-    for group in groups:
-        rows.extend(group?)
+    found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep)
+    let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep)
     rows.extend(coverage!(root, hd, shapes, keep)?)
     .Ok(rows)
 
@@ -479,3 +544,30 @@ tests:
         assert_equal(judge([run(0, 1), run(16, 16), run(64, 64)], "stage_copied_bytes"), "fail")
         # Another counter that grows as the text does keeps the source's limit.
         assert_equal(judge(once(), "work"), "fail")
+
+    it("every size of every command is measured once, the longest first"):
+        shape := fn(name: string, builds: bool) -> Shape:
+            Shape { name, form: "repeat", n: 5, builds }
+        names := jobs(&[shape("a", true), shape("b", false)])
+            .map(fn(job): label(&job.shape, job.command, job.times))
+        assert_equal(names.slice(0, 3), ["a build 4", "a check 4", "b check 4"])
+        assert_equal(
+            names.sorted(),
+            [
+                "a build 0",
+                "a build 1",
+                "a build 4",
+                "a check 0",
+                "a check 1",
+                "a check 4",
+                "a fmt 0",
+                "a fmt 1",
+                "a fmt 4",
+                "b check 0",
+                "b check 1",
+                "b check 4",
+                "b fmt 0",
+                "b fmt 1",
+                "b fmt 4",
+            ],
+        )

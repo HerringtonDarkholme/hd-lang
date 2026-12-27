@@ -4,9 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $after_a_call (param $page i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
     ;; 22 |     page.text += mark(page)
@@ -135,7 +133,7 @@
       local.get $page
       local.get $t0
       i32.store $heap offset=8
-      i32.const 282 ;; &"!"
+      i32.const 265 ;; &"!"
       i32.const 1
       local.set $page
       local.set $t0
@@ -143,7 +141,7 @@
     local.get $t0
     local.get $page
   )
-  (func $chain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $chain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 25 |     page.text = page.text + more + "\n"
     block
       local.get $page
@@ -158,26 +156,23 @@
       i32.const 1
       i32.add
       local.set $t2
-      local.get $t2
-      call $rt:str
-      local.set $t3
-      local.get $t3
-      local.set $t4
-      local.get $t4
       local.get $more.0
       local.get $more.1
-      call $rt:memory_copy/0/0
-      local.get $t4
+      local.get $t2
+      i32.const 0
+      call $text_after
+      local.set $t3
+      local.get $t3
       local.get $more.1
       i32.add
-      local.set $t4
-      local.get $t4
+      local.set $more.1
+      local.get $more.1
       i32.const 10
       i32.store8 $heap
-      local.get $t4
+      local.get $more.1
       i32.const 1
       i32.add
-      local.set $t4
+      local.set $more.1
       local.get $t1
       local.get $t0
       local.get $t3
@@ -186,7 +181,7 @@
       local.set $more.1
       local.set $t0
       local.get $t3
-      call $rt:release_known
+      call $rt:release_ref
       i32.const 0
       local.set $t3
       i32.const 0

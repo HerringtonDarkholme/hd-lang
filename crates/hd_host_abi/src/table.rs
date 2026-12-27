@@ -2,7 +2,7 @@
 //! `tests/abi_model.rs`. Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi
 //! --test abi_model` rewrites it, and the text there says what each part is.
 
-use crate::{Codec, HostMethod, HostTrait, ProviderBridge, ResourceArg, Scalar, Wait};
+use crate::{Codec, HostMethod, HostTrait, ResourceArg, Scalar, Wait};
 
 /// Compatibility revision for installed Wasm programs.
 pub const RUNTIME_ABI_REVISION: u32 = 2;
@@ -232,12 +232,6 @@ pub static HANDLES: &[HostTrait] = &[
         HostMethod { name: "UdpSocket.close", params: &[Codec::Scalar(Scalar::I32)], result: Codec::Buffer("Result[void, NetError]"), wait: Wait::Never, resource: None },
         HostMethod { name: "UdpSocket.dispose", params: &[Codec::Scalar(Scalar::I32)], result: Codec::Void, wait: Wait::May, resource: None },
     ] },
-];
-
-/// The capabilities that library code provides over a host wire trait.
-pub static PROVIDER_BRIDGES: &[ProviderBridge] = &[
-    ProviderBridge { public_path: "std.http.Http", wire_path: "std.http.WireHttp", adapter: "std.http.host_provider" },
-    ProviderBridge { public_path: "std.http.HttpServer", wire_path: "std.http.WireServer", adapter: "std.http.server_provider" },
 ];
 
 /// Non-capability import modules (§16.4).
