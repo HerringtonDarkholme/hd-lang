@@ -3,7 +3,7 @@
 ## of standard output judges has a session case under
 ## `spec/conformance/cli/repl-*`.
 use pkg.{Place, exits, manifest, place, program, start, unix, wasmtime}
-use pkg.ps.ends
+use pkg.ps.{ALL, ends}
 use pkg.session.{engines, outside, session}
 use pkg.terminal.terminal
 use std.fs.{FsRead, read_text}
@@ -213,12 +213,20 @@ fn once!(at: Place, lines: List[string], engine: string) -> void:
         feed.run(),
     )
     exits(&fed.expect("sh"), 0)
-    shown := "(\"out\", \"200\", true, \"piped\", \"first\", Result.Ok(Option.Some(\"line\")))"
-    assert_equal(found.len(), 4, found.join("\n"))
-    assert(found[0].starts_with(shown), found[0])
-    assert_equal(found[1], "reloaded: 19 inputs replayed")
-    assert_equal(found[2], found[0], engine)
-    assert_equal(found[3], "(\"ran\", \"second\") : (string, string)", engine)
+    told := [
+        "(\"out\", \"200\", true) : (string, string, bool)",
+        "(\"piped\", \"first\", \"line\") : (string, string, string)",
+    ]
+    assert_equal(
+        found,
+        [
+            told.clone()...,
+            "reloaded: 21 inputs replayed",
+            told...,
+            "(\"ran\", \"second\") : (string, string)",
+        ],
+        engine,
+    )
 
 # `cli.repl.host.once`: `:reload` starts no child, connects to no server, sends
 # no request and reads no file, pipe or standard input again.
@@ -242,14 +250,17 @@ it("reaches nothing outside again as it reloads"):
             "met := connect!(\"127.0.0.1\", $port).is_ok()",
             "piped := slurp!(\"pipe\")",
             "read := slurp!(\"text\")",
-            "typed := read_line!()",
+            "typed := read_line!().expect(\"a line\").unwrap_or(\"\")",
             "write_text!(Path(\"text\"), \"second\").expect(\"written\")",
-            "(ran, sent, met, piped, read, typed)",
+            "(ran, sent, met)",
+            "(piped, read, typed)",
             ":reload",
-            "(ran, sent, met, piped, read, typed)",
+            "(ran, sent, met)",
+            "(piped, read, typed)",
             "(slurp!(\"runs\"), slurp!(\"text\"))",
         ]
         race!(answering(listener, seen), once(at, lines, engine))
+        _ := listener.close()
         assert_equal(seen.taken, 2, engine)
 
 # `std-http.send.cancel.close`, `std-fs.special-file`, `std-host.op.wait`: the
@@ -271,6 +282,8 @@ it("ends the wait that loses a race, and joins two at a time"):
             "race!(slurp(\"pipe\"), nap())",
         ]
         found := race!(session(&at, lines, engine=engine), served(losing, paired, seen))
+        for listener in [losing, paired]:
+            _ := listener.close()
         assert_equal(
             found,
             [
@@ -294,6 +307,7 @@ it("cancels a wait on Ctrl-C, whatever it waits for"):
     port := listener.local_address().unwrap()._1
     let seen: *mut Seen = box(Seen {})
     race!(silent(listener, seen), cancelled(at, port, seen))
+    _ := listener.close()
 
 # The session of the test above.
 fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
@@ -308,23 +322,25 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
         _ := hd.enter!(line)
     for (at_input, line) in (
         [
-            "_ := Command::new(\"/bin/sh\").arg(\"child.sh\").run!()",
-            "_ := listen!(\"127.0.0.1\", 0).unwrap().accept!()",
-            "_ := get!(\"http://127.0.0.1:$port/\")",
-            "_ := read_text!(Path(\"pipe\"))",
+            "Command::new(\"/bin/sh\").arg(\"child.sh\").run!()",
+            "listen!(\"127.0.0.1\", 0).unwrap().accept!()",
+            "get!(\"http://127.0.0.1:$port/\")",
+            "read_text!(Path(\"pipe\"))",
         ].into_iter()
             .enumerate()
     ):
-        _ := hd.enter!(line)
-        # The input is past its line and waits: one that still computed would
-        # be stopped.
-        sleep!(500ms)
+        _ := hd.enter!("_ := (println(\"runs\"), $line)")
+        # It is compiled, and soon waits: one that still computed would be
+        # stopped.
+        _ := hd.until!("runs\n")
+        sleep!(200ms)
         hd.press!("\u{3}")
         ended := hd.until!("restored\n")
-        assert(ended.starts_with("cancelled\nnote: repl#${at_input + 6} was"), ended)
+        # The terminal may show the key too.
+        assert(ended.contains("cancelled\nnote: repl#${at_input + 6} was"), ended)
     closes!(seen, 1)
     child := read_text!(at.root.join("pid")).expect("its number").trim().parse().expect("a number")
-    assert(ends!(child, 10s), "the child outlives the input")
+    assert(ends!(child, 10s, ps=start("ps", ALL.clone())), "the child outlives the input")
     assert_equal(hd.finish!(), "")
 
 # A timer goes with its input, cancelled or panicked: neither wakes the sleep of
@@ -335,20 +351,15 @@ it("leaves no timer of an input that ended"):
     let mut hd = terminal!(&outside!("timer"))
     for line in [
         "use std.task.join",
-        "use std.time.{Clock, ms, sleep}",
+        "use std.time.{Clock, elapsed, monotonic, ms, sleep}",
         "fn boom!() -> void: _ := [+1][3]",
     ]:
         _ := hd.enter!(line)
-    _ := hd.enter!("fn slept!() -> bool:")
-    for line in [
-        "since := $.use(Clock).monotonic()",
-        "sleep!(ms(3000))",
-        "$.use(Clock).monotonic().duration_since(since) >= ms(3000)",
-        "",
-    ]:
+    _ := hd.enter!("fn slept!() -> bool $ Clock:")
+    for line in ["since := monotonic()", "sleep!(ms(3000))", "elapsed(since) >= ms(3000)", ""]:
         _ := hd.enter!(line, prompt="...     ")
-    _ := hd.enter!("sleep!(ms(2500))")
-    sleep!(500ms)
+    _ := hd.enter!("_ := (println(\"runs\"), sleep!(ms(2500)))")
+    _ := hd.until!("runs\n")
     hd.press!("\u{3}")
     _ := hd.enter!("join!(sleep(ms(2500)), boom())")
     _ := hd.enter!("slept!()")
