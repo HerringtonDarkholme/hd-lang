@@ -1,5 +1,6 @@
-# The runner of the stage cases (#3384), which only `hd_testkit::stages`
-# runs, an instance per job. No build of `hd` holds it.
+# The runner of the stage cases (#3384), and what else the test kit decides
+# (`src/testkit`), which only `hd_testkit` runs, an instance per job. No build
+# of `hd` holds it.
 #
 # It asks for its next job, a JSON [`Job`], and gives the answer in column 1,
 # JSON too. An empty job ends it. While one runs it asks for what it needs of
@@ -7,12 +8,19 @@
 # starts with a byte, 1 for what was asked, 0 for nothing of that name and 2
 # for a failure, whose message follows.
 #
-# Cost: a job is one case, so it takes what its views do, and one request per
-# baseline and per view that another stage makes. The first job reads the
+# Cost: a job is one case, so it takes what its views do, one request per
+# baseline, and one or two for each view of a build. The first job reads the
 # folders of the cases and the last those of the baselines.
+use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran as Output}
 use pkg.cases.case.{Build, Program, parse}
-use pkg.cases.run.{Ran, Shown, Suite, finish, plan, run_case}
+use pkg.cases.run.{Ran, finish, plan, run_case}
+use pkg.cases.suite.Suite
+use pkg.cases.views.view
 use pkg.host.Compiler
+use pkg.testkit.benchmarks.{benchmarks, modules}
+use pkg.testkit.programs.{Shape, program}
+use pkg.testkit.std_files.{std_archive, undocumented}
+use pkg.testkit.toolchains.toolchains
 use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
 
@@ -28,6 +36,22 @@ enum Job:
     Parse(text: string)
     ## A main module alone: a `Result`, of a `Program`.
     Program(text: string)
+    ## A view of the first build of the case that `text` writes: a `Result`, of
+    ## its text.
+    Show(text: string, view: string)
+    ## A program of a shape and a size: a text.
+    Sized(shape: Shape, n: usize)
+    ## The manifest of a std, or its bundle: bytes.
+    StdArchive(files: List[(string, string)], bundle: bool)
+    ## A module of std for a place below other code: a text.
+    Undocumented(text: string)
+    ## The checkout's benchmarks: a `Result`, of a list of them or none.
+    Benchmarks
+    ## The modules of the program whose main file has this name in the suite's
+    ## folder: a `Result`, of each one's path and text.
+    Modules(name: string)
+    ## The folders of the Rust toolchains that `rustup` lists, the best first.
+    Toolchains(list: string, build: string?)
 
 @derive(Serialize)
 enum Ask:
@@ -36,7 +60,14 @@ enum Ask:
     List(path: string)
     Write(path: string)
     Remove(path: string)
-    View(name: string, build: Build, program: Program)
+    ## A [`Built`].
+    Built(goal: Goal, build: Build, program: Program)
+    ## A [`Module`].
+    Module(build: Build, program: Program, asked: List[Asked])
+    ## Each [`Body`].
+    Bodies(goal: Goal, build: Build, program: Program)
+    ## An [`Output`].
+    Run(goal: Goal, build: Build, program: Program, chosen: string?)
 
 # The suite, as the program that runs the stage serves it.
 struct Host:
@@ -59,6 +90,12 @@ impl Host:
             1 => .Given(rest)
             0 => .Nothing
             _ => .Failed(string::from_utf8_lossy(rest))
+
+    fn given[T < Deserialize](&self, asked: Ask) -> Result[T, string]:
+        match self.ask(asked):
+            .Given(bytes) => .Ok(read(bytes))
+            .Nothing => .Err("the suite has no builds")
+            .Failed(why) => .Err(why)
 
     fn done(&self, asked: Ask, text: string = "") -> Result[void, string]:
         match self.ask(asked, text):
@@ -88,11 +125,28 @@ impl Suite for Host:
     fn remove!(&mut self, path: string) -> Result[void, string]:
         self.done(.Remove(path))
 
-    fn view!(&mut self, name: string, build: Build, program: Program) -> Shown:
-        match self.ask(.View(name, build, program)):
-            .Given(bytes) => .Text(string::from_utf8_lossy(bytes))
-            .Nothing => .Unknown
-            .Failed(why) => .Failed(why)
+    fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]:
+        self.given(.Built(goal, build, program))
+
+    fn module!(
+        &mut self,
+        build: Build,
+        program: Program,
+        asked: List[Asked],
+    ) -> Result[Module, string]:
+        self.given(.Module(build, program, asked))
+
+    fn bodies!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[Body], string]:
+        self.given(.Bodies(goal, build, program))
+
+    fn run!(
+        &mut self,
+        goal: Goal,
+        build: Build,
+        program: Program,
+        chosen: string?,
+    ) -> Result[Output, string]:
+        self.given(.Run(goal, build, program, chosen))
 
 fn json[T < Serialize](value: T) -> List[u8]:
     encode(value).expect("no job holds a number JSON cannot").to_utf8()
@@ -107,6 +161,17 @@ fn answer!(job: Job) -> List[u8] $ Suite:
         .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
         .Parse(text) => json(parse(text))
         .Program(text) => json(Program::new(text))
+        .Show(text, view) => json(show!(text, view))
+        .Sized(shape, n) => json(program(shape, n))
+        .StdArchive(files, bundle) => json(std_archive(&files, bundle))
+        .Undocumented(text) => json(undocumented(text))
+        .Benchmarks => json(benchmarks!())
+        .Modules(name) => json(modules!(name))
+        .Toolchains(list, build) => json(toolchains(list, build))
+
+fn show!(text: string, name: string) -> Result[string, string] $ Suite:
+    case := parse(text)?
+    view!(name, case.builds[0]._1.clone(), &case.program)
 
 pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)

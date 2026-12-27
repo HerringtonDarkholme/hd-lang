@@ -1,0 +1,204 @@
+## The `tir` and `own` views: the bodies of the case's package, as the checker
+## and as the ownership passes leave them (`docs/compiler/tir-v2.md`, "Where and
+## when the passes run").
+##
+## Each body with an instruction inside the subject shows, after its path, the
+## locals that those instructions name and the instructions. The `own` view adds
+## what the body says of a shown local, loop or suspension point, its exits,
+## where its locals live and, in a release build, its summary.
+##
+## Cost: a pass over the lines and the words of each body.
+use pkg.cases.build.{Body, Built}
+use pkg.cases.case.Program
+use pkg.cases.dump.Dump
+
+pub fn tir(program: &Program, built: &Built, bodies: &List[Body]) -> string:
+    out := box(Dump::new(program))
+    for body in bodies:
+        shown := Shown::of(body, program, "[]")
+        if !shown.rows.is_empty():
+            shown.checked(out)
+    built.finish(out, program)
+
+pub fn own(program: &Program, built: &Built, bodies: &List[Body]) -> string:
+    out := box(Dump::new(program))
+    for body in bodies:
+        shown := Shown::of(body, program, "[]*")
+        if !shown.rows.is_empty():
+            shown.owned(out)
+    built.finish(out, program, .Some("no body read"))
+
+# What a body shows of the subject.
+struct Shown:
+    path: string
+    lines: List[string]
+    # The instructions inside the subject, and where each starts in the source.
+    rows: List[(usize, string)] = []
+    # The words of those, and what each of them defines: `%N`.
+    words: Map[string, bool] = {}
+    defined: Map[string, bool] = {}
+
+impl Shown:
+    # Spaces and the characters `between` stand between the words.
+    fn of(body: &Body, program: &Program, between: string) -> Shown:
+        let mut shown = Shown { path: body.path, lines: body.text.lines().collect() }
+        for line in body.text.lines():
+            row := line.trim()
+            let .Some(k) = instruction(row) else:
+                continue
+            let .Some(.Some((lo, hi))) = body.spans.get(k) else:
+                continue
+            if !program.inside(lo, hi):
+                continue
+            shown.rows.push((lo, row))
+            shown.defined[first(row)] = true
+            let words = row
+            for c in between.chars():
+                words = words.replace("$c", " ")
+            for word in words.split(" "):
+                shown.words[word] = true
+        shown
+
+    fn checked(&self, out: *mut Dump) -> void:
+        self.head(out, &{})
+        self.instructions(out)
+
+    # The body's path, and the locals that the instructions name, each with its
+    # lines of `about`.
+    fn head(&self, out: *mut Dump, about: &Map[string, List[string]]) -> void:
+        out.at(self.rows.iter().map(fn(r): r._0).min().unwrap_or(0))
+        out.row(self.path)
+        for line in &self.lines:
+            for local in line.trim().strip_prefix("local "):
+                name := first(local)
+                if self.words.contains_key(&name):
+                    out.row("  local $local")
+                    for more in about.get(&name):
+                        for row in more:
+                            out.row("    $row")
+
+    fn instructions(&self, out: *mut Dump) -> void:
+        for (lo, row) in &self.rows:
+            out.at(lo)
+            out.row("  $row")
+
+    fn owned(&self, out: *mut Dump) -> void:
+        # A value local's reads, each consuming or lending, and the shared
+        # locals that could live in a frame slot.
+        let mut about: Map[string, List[string]] = {}
+        # What the last instruction's line shows after it, in this order.
+        let mut exits: List[string] = []
+        let mut storage: List[string] = []
+        let mut summary: List[string] = []
+        # The cancel blocks and frame rows of the suspension points shown.
+        let mut points: List[string] = []
+        # The stable list places of the loops shown.
+        let mut loops: List[string] = []
+        for line in &self.lines:
+            row := line.trim()
+            let (kind, rest) = row.split_once(" ").unwrap_or((row, ""))
+            match kind:
+                "uses" =>
+                    for (name, _) in rest.split_once(":"):
+                        about.get_or_insert(name, []).push(row)
+                "frame" =>
+                    for name in rest.strip_prefix("cell [").and_then(fn(r): r.strip_suffix("]")):
+                        about.get_or_insert(name, []).push(row)
+                "exit" => exits.push(row)
+                "storage" => storage.push(row)
+                "summary" =>
+                    if line.starts_with("summary "):
+                        summary.push(*line)
+                "cancel" => self.about_shown(rest, row, &mut points)
+                "live" => self.about_shown(rest, row, &mut points)
+                "loop" => self.about_shown(rest, row, &mut loops)
+                _ => pass
+        self.head(out, &about)
+        self.instructions(out)
+        out.at(self.rows.iter().map(fn(r): r._0).max().unwrap_or(0))
+        for rows in [exits, storage, summary, points, loops]:
+            for row in rows:
+                out.row("  $row")
+
+    # Adds `row`, whose text after its first word is `rest`, to `rows` when it
+    # is about an instruction that is shown.
+    fn about_shown(&self, rest: string, row: string, rows: &mut List[string]) -> void:
+        if self.defined.contains_key(&first(rest)):
+            rows.push(row)
+
+# The number of the instruction that `row` defines.
+fn instruction(row: string) -> usize?:
+    first(row.strip_prefix("%")?).parse::[usize]().ok()
+
+fn first(text: string) -> string:
+    text.split_once(" ").map(fn(parts): parts._0).unwrap_or(text)
+
+tests:
+    fn text() -> string:
+        [
+            "fn f",
+            "  local \$0 a: string [param read]",
+            "  local \$1 b: string [read]",
+            "  local \$10 c: string [read]",
+            "  uses \$1: %0 move",
+            "  uses \$10: %1 copy",
+            "  frame cell [\$1]",
+            "  %0 = Ref [\$1 .x] : &i32",
+            "  %1 = Load [*\$0] : i32",
+            "  %2 = Loop %1 : ()",
+            "  %3 = Suspend %2 : ()",
+            "  loop %2 keeps [\$0]",
+            "  loop %3 keeps [\$1]",
+            "  live %3 [\$1]",
+            "  cancel %3 drops [\$1]",
+            "  cancel %1 drops []",
+            "  storage sub 0: \$0 slot",
+            "  exit sub 0 drops [\$0]",
+            "summary kept [\$0]",
+        ].join("\n")
+
+    fn body(spans: List[(usize, usize)?]) -> List[Body]:
+        [Body { path: "app/main/f", text: text(), spans }]
+
+    fn built() -> Built:
+        Built { module: true }
+
+    # Two lines, whose second is the subject.
+    fn program() -> Program:
+        Program::new("aa\n# subject\nbb\n").expect("a program")
+
+    it("a body shows the subject's instructions and the locals they name"):
+        let spans: List[(usize, usize)?] = [.Some((13, 14)), .Some((0, 1)), .None]
+        assert_equal(
+            tir(&program(), &built(), &body(spans)),
+            "app/main/f\n  local \$1 b: string [read]\n  %0 = Ref [\$1 .x] : &i32\n",
+        )
+
+    it("an owned body adds what it says of what it shows"):
+        let at: (usize, usize)? = .Some((13, 14))
+        assert_equal(
+            own(&program(), &built(), &body([at, at, .None, at])),
+            [
+                "app/main/f",
+                "  local \$0 a: string [param read]",
+                "  local \$1 b: string [read]",
+                "    uses \$1: %0 move",
+                "    frame cell [\$1]",
+                "  %0 = Ref [\$1 .x] : &i32",
+                "  %1 = Load [*\$0] : i32",
+                "  %3 = Suspend %2 : ()",
+                "  exit sub 0 drops [\$0]",
+                "  storage sub 0: \$0 slot",
+                "  summary kept [\$0]",
+                "  live %3 [\$1]",
+                "  cancel %3 drops [\$1]",
+                "  cancel %1 drops []",
+                "  loop %3 keeps [\$1]",
+                "",
+            ].join("\n"),
+        )
+
+    it("a view of no body says so only for owned ones"):
+        none := body([.None, .Some((0, 1))])
+        assert_equal(own(&program(), &built(), &none), "no body read\n")
+        assert_equal(tir(&program(), &built(), &none), "")

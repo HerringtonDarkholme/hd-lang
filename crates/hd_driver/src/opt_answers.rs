@@ -12,10 +12,10 @@
 
 use super::own::reads::Reads;
 
-use crate::tir::{Body, NONE};
+use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, SliceSort as _};
-use hd_types::wire::{TableWriter, Tables, Told};
+use hd_base::{DefId, SliceSort as _};
+use hd_types::wire::{Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
@@ -86,12 +86,33 @@ impl Env<'_> {
         w.u32(list);
     }
 
-    /// Whether there is a body, then its hash and wire form.
-    fn write_code(&self, code: Option<(&Body, Hash128)>, w: &mut Message<'_>) {
-        if let Some((body, hash)) = opt(code, w) {
-            w.hash(hash);
-            self.tell_body(body, w);
+    /// Whether `def` has a checked body, then its key, what its reader changes in
+    /// it (`pkg.tir.edits`), and its bytes as the store has them.
+    fn write_code(&self, def: DefId, w: &mut Message<'_>) {
+        let run = self.run;
+        let found = run.lazy_body(self.p, def).and_then(|b| {
+            let (m, bytes) = b.code()?;
+            Some((b, m, bytes, run.code_key(def, b)?))
+        });
+        let Some((b, m, bytes, key)) = opt(found, w) else {
+            return;
+        };
+        run.count_read(b);
+        w.hash(key);
+        let instead = run.checked_room_call(def);
+        w.u8(u8::from(run.foreign(m))
+            | u8::from(instead.is_some()) << 1
+            | u8::from(b.step.is_some()) << 2);
+        if let Some((from, to)) = instead {
+            self.write_def(from, w);
+            self.write_def(to, w);
         }
+        if let Some(step) = &b.step {
+            self.write_def(step.item, w);
+            w.u32(step.insts.start);
+            w.u32(step.insts.end);
+        }
+        w.blob(bytes);
     }
 
     /// The answer to a question of the stage; `None` for one that does not
@@ -163,63 +184,42 @@ impl Env<'_> {
             return None;
         }
         let mut w = Message::new(told);
-        let mut tables = self.blank(&w);
         let mut out = Writer::default();
         for def in defs {
             let mut reads = Reads::default();
             let mut item = Writer::default();
-            self.raw_item(def, &mut tables, &mut item, &mut reads)?;
+            self.raw_item(def, &mut item, &mut reads)?;
             out.blob(reads.rows());
             out.bytes.extend(item.bytes);
         }
-        w.tell(tables.finish());
         w.bytes.extend(out.bytes);
         Some(w.stated())
     }
 
     /// One item: a byte of what no declaration says, then the number of the
-    /// section that holds its declaration, or for a body with none the item whose parameters its types
-    /// use and what it gives where the compiler supplied it; and for want of a
-    /// signature, its body's result and parameters.
-    fn raw_item(
-        &self,
-        def: DefId,
-        tables: &mut TableWriter<'_>,
-        w: &mut Writer,
-        reads: &mut Reads,
-    ) -> Option<()> {
-        use crate::tir::BodyKind;
+    /// section that holds its declaration, and for want of a signature the
+    /// bytes of its body, whose types say what it takes and gives.
+    fn raw_item(&self, def: DefId, w: &mut Writer, reads: &mut Reads) -> Option<()> {
         let item = self.p.items.get(def);
         let unsigned = item.is_none_or(|row| !row.has_sig());
-        let body = (unsigned.then(|| self.checked_body(def, reads)).flatten()).map(|(b, _)| b);
-        // A declared item's own body is an init, whatever its kind says of
-        // the default it may be.
-        let typed = body.filter(|body| match body.kind {
-            BodyKind::Init => true,
-            BodyKind::Default | BodyKind::Fact => item.is_none(),
-            _ => false,
-        });
+        let body = unsigned.then(|| self.run.lazy_body(self.p, def)).flatten();
+        let code = body.and_then(|body| Some((body, body.code()?.1)));
         let held = self.run.scenario_hold_target();
         w.u8(u8::try_from(flags(&[
             item.is_some(),
             self.has_body(def),
             unsigned && self.init_suspends(def),
-            typed.is_some(),
+            code.is_some(),
             held.is_some_and(|(held, _)| held == def),
-            typed.is_some_and(|body| body.kind == BodyKind::Default),
         ]))
         .ok()?);
         if item.is_some() {
             w.u32(self.p.items.section_of(def)?);
         }
-        let Some(body) = typed else {
-            return Some(());
-        };
-        w.u32(body.ret().map_or(NONE, |t| tables.ty(t)));
-        let params: Vec<_> = body.params().collect();
-        w.len_of(&params);
-        for (_, ty) in params {
-            w.u32(tables.ty(ty));
+        if let Some((body, bytes)) = code {
+            self.read_body(def, reads);
+            self.run.count_read(body);
+            w.blob(bytes);
         }
         Some(())
     }
@@ -331,8 +331,8 @@ impl Env<'_> {
             return Some(());
         }
         if kind == "body" {
-            let code = self.checked_body(def, &mut w.reads);
-            self.write_code(code.map(|(b, h)| (b, *h)), w);
+            self.read_body(def, &mut w.reads);
+            self.write_code(def, w);
             return Some(());
         }
         let init = self.constant_init(def, &mut w.reads);

@@ -18,7 +18,6 @@ use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body_ids.{BodyIds, constants, outline}
-use pkg.tir.edits.{Edits, read_edits}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -796,9 +795,8 @@ fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) ->
     w.append(body.bytes)
     .Some(w.bytes)
 
-# Writes `b` with its ids as rows of `t`: its lists of ids, how it differs
-# from what its block says ([`EDITS`]), then the block to the end of `out`, with
-# its length before it in a talk, whose bytes go on. Gives where the block and
+# Writes `b` with its ids as rows of `t`: its lists of ids, then the block to the
+# end of `out`, with its length before it in a talk, whose bytes go on. Gives where the block and
 # its locations start; `.None` for a body with no wire form.
 #
 # The columns are written first, which gives the ids their places in the
@@ -857,7 +855,6 @@ fn put_body(
     before := out.bytes.len()
     if ids.write(pool, paths, t, out).is_none():
         return .None
-    out.u8(0)
     block := w.done()
     if plain:
         out.len(block.len())
@@ -881,19 +878,17 @@ pub fn read_body_knowing(
     r.skip(HEADER)
     t := read_tables(&mut r, pool, paths, known)?
     ids := BodyIds::read(&mut r, &t)?
-    edits := read_edits(&mut r, &ids, &t)?
     end := r.pos() + r.left()
-    read_block(&mut r, end, &ids, &edits)
+    read_block(&mut r, end, &ids)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
 ## (`hd_driver::tir::body::Body::put`). `.None` when it does not end at byte `end`.
 pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
     ids := BodyIds::read(r, t)?
-    edits := read_edits(r, &ids, t)?
     size := usize(r.u32())
     if !r.ok() || size > r.left():
         return .None
-    b := read_block(r, r.pos() + size, &ids, &edits)?
+    b := read_block(r, r.pos() + size, &ids)?
     if r.pos() == end: .Some(b) else: .None
 
 ## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
@@ -903,16 +898,15 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
         return .None
     t := read_tables(r, pool, paths, told.types())?
     ids := BodyIds::read(r, &t)?
-    edits := read_edits(r, &ids, &t)?
     size := usize(r.u32())
     if !r.ok() || size > r.left():
         return .None
-    b := read_block(r, r.pos() + size, &ids, &edits)?
+    b := read_block(r, r.pos() + size, &ids)?
     told.learn(&t.made())
     .Some(b)
 
 # A body's block, which ends at byte `end`.
-fn read_block(r: &mut Reader, end: usize, ids: &BodyIds, edits: &Edits) -> Body?:
+fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:
     from := r.pos()
     let form: Form = match r.u8():
         0 => .Packed
@@ -958,7 +952,6 @@ fn read_block(r: &mut Reader, end: usize, ids: &BodyIds, edits: &Edits) -> Body?
     b.local_syn = d.col(1)?
     if !r.ok() || r.pos() != end || b.syn.len() != b.len():
         return .None
-    edits.apply(&mut b)
     .Some(b)
 
 # Replaces the place at `at` of `extra` by the run id it names.

@@ -888,6 +888,7 @@ impl StdEntry {
         for (item, at) in body_index(entry, cx.build_profile)? {
             let lazy = LazyBody {
                 wire: Some((m, entry.clone(), at)),
+                step: None,
                 forms: OnceLock::new(),
             };
             bodies.insert(item, lazy);
@@ -1065,15 +1066,31 @@ struct Bodies {
 /// derived forms are allocated on first use.
 struct LazyBody {
     /// The module, its `check` entry, and the body's bytes in it; `None`
-    /// for a body built in this run (a module cycle's init run).
-    wire: Option<(usize, Arc<[u8]>, std::ops::Range<usize>)>,
+    /// for one step of a module cycle's initialization, whose key no later
+    /// build finds.
+    wire: Option<Held>,
+    step: Option<Box<InitStep>>,
     forms: OnceLock<Box<BodyForms>>,
+}
+
+/// A module, its `check` entry, and where a body's bytes are in it.
+type Held = (usize, Arc<[u8]>, std::ops::Range<usize>);
+
+/// One step of a module cycle's initialization (`module.init.cycle.step`): the
+/// module's `Init` body, the step's item, and the instructions of the root
+/// block that it runs.
+struct InitStep {
+    code: Held,
+    item: DefId,
+    insts: std::ops::Range<u32>,
 }
 
 /// A body once decoded, and with the ownership passes on, the body after them.
 #[derive(Default)]
 struct BodyForms {
-    body: OnceLock<Option<(Body, Hash128)>>,
+    body: OnceLock<Option<Body>>,
+    /// Set once the build read its code or gave it to a stage.
+    read: OnceLock<()>,
     owned: OnceLock<StageResult<KeptBody>>,
     /// Set once a rendering build has offered the body to its view.
     rendered: OnceLock<()>,
@@ -1110,20 +1127,21 @@ impl LazyBody {
     /// decode there read every callee's checked body, though a dev build
     /// takes most owned forms from the store and reads none of them.
     fn present(&self) -> bool {
-        match &self.wire {
-            Some((_, entry, at)) => entry.get(at.clone()).is_some(),
-            None => self.body.get().is_some_and(Option::is_some),
-        }
+        self.code().is_some()
     }
 
-    fn ready(body: Body, tir: Hash128) -> Self {
-        let forms = BodyForms {
-            body: OnceLock::from(Some((body, tir))),
-            ..BodyForms::default()
-        };
+    /// The module whose `check` entry holds the body, and its bytes there.
+    fn code(&self) -> Option<(usize, &[u8])> {
+        let step = || self.step.as_ref().map(|step| &step.code);
+        let (m, entry, at) = self.wire.as_ref().or_else(step)?;
+        Some((*m, entry.get(at.clone())?))
+    }
+
+    fn of_step(step: InitStep) -> Self {
         LazyBody {
             wire: None,
-            forms: OnceLock::from(Box::new(forms)),
+            step: Some(Box::new(step)),
+            forms: OnceLock::new(),
         }
     }
 }
@@ -2954,6 +2972,7 @@ impl Run<'_> {
             for (item, at) in body_index(entry, self.build_profile)? {
                 let lazy = LazyBody {
                     wire: Some((m, Arc::clone(entry), at)),
+                    step: None,
                     forms: OnceLock::new(),
                 };
                 if kept {
@@ -2977,19 +2996,16 @@ impl Run<'_> {
                     if def == init {
                         continue;
                     }
-                    let Some(Some((whole, tir))) = bodies
-                        .get(&names.path_hash(init))
-                        .map(|b| self.decode_with(b, Some(&items)))
-                    else {
+                    let whole = bodies.get(&names.path_hash(init));
+                    let Some(code) = whole.and_then(|whole| whole.wire.clone()) else {
                         continue;
                     };
-                    let step = (def, r.insts.clone());
-                    let body = whole.clone().edited(|e| e.step = Some(step));
-                    let mut k = hd_base::StableHasher::new("init-run");
-                    k.hash(*tir);
-                    k.u32(r.start);
-                    k.u32(r.end);
-                    bodies.insert(names.path_hash(def), LazyBody::ready(body, k.finish()));
+                    let step = InitStep {
+                        code,
+                        item: def,
+                        insts: r.insts.clone(),
+                    };
+                    bodies.insert(names.path_hash(def), LazyBody::of_step(step));
                 }
             }
         }
@@ -3128,44 +3144,57 @@ impl Run<'_> {
     }
 
     /// A body, decoding its wire bytes on first use.
-    fn decode<'p>(&self, b: &'p LazyBody) -> Option<&'p (Body, Hash128)> {
-        self.decode_with(b, self.program.get().map(|p| &p.items))
-    }
-
-    /// [`Self::decode`] with the program's items, which say which callees
-    /// take a call-site record (`fn.caller.root-package`).
-    fn decode_with<'p>(
-        &self,
-        b: &'p LazyBody,
-        items: Option<&ProgramItems>,
-    ) -> Option<&'p (Body, Hash128)> {
+    fn decode<'p>(&self, b: &'p LazyBody) -> Option<&'p Body> {
         b.body
             .get_or_init(|| {
-                let (m, entry, at) = b.wire.as_ref()?;
-                let bytes = entry.get(at.clone())?;
-                let (mut body, _) = Body::read(bytes, self.tables(), &[])?;
-                let mut hash = crate::tir::body::tir_hash(bytes);
-                if let Some(instead) = self.checked_room_call(&body) {
-                    hash = checked_rooms::key(hash, self.names().path_hash(instead.1));
-                    body = body.edited(|e| e.instead = Some(instead));
+                let (mut body, _) = Body::read(b.code()?.1, self.tables(), &[])?;
+                if let Some(step) = &b.step {
+                    body.item = step.item;
                 }
-                if self.fetched[usize::from(self.table.modules[*m].package)]
-                    && let Some(items) = items
-                {
-                    let takes_site = |def: &DefId| items.get(*def).is_some_and(Row::takes_site);
-                    let foreign: hd_base::HashSet<_> =
-                        (body.defs().iter().copied()).filter(takes_site).collect();
-                    if !foreign.is_empty() {
-                        hash = foreign_key(hash);
-                        body = body.edited(|e| e.foreign = foreign);
-                    }
-                }
-                let mut c = lock(&self.counters);
-                c.bodies_decoded += 1;
-                c.tir_decoded.push(self.table.modules[*m].path.clone());
-                Some((body, hash))
+                self.count_read(b);
+                Some(body)
             })
             .as_ref()
+    }
+
+    /// What the stages key a result made from the checked body of `def` by: its
+    /// stored bytes, and what `pkg.tir.edits` changes in the body as it is read.
+    fn code_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
+        let (m, bytes) = b.code()?;
+        let mut hash = b
+            .tir_hash()
+            .unwrap_or_else(|| crate::tir::body::tir_hash(bytes));
+        if let Some((_, to)) = self.checked_room_call(def) {
+            hash = checked_rooms::key(hash, self.names().path_hash(to));
+        }
+        if self.foreign(m) {
+            hash = foreign_key(hash);
+        }
+        if let Some(step) = &b.step {
+            let mut k = hd_base::StableHasher::new("init-run");
+            k.hash(hash);
+            k.u32(step.insts.start);
+            k.u32(step.insts.end);
+            hash = k.finish();
+        }
+        Some(hash)
+    }
+
+    /// Whether module `m` is of a fetched package, not the user's own code
+    /// (`fn.caller.root-package`).
+    fn foreign(&self, m: usize) -> bool {
+        self.fetched[usize::from(self.table.modules[m].package)]
+    }
+
+    /// Counts a checked body that a build reads the code of, once.
+    fn count_read(&self, b: &LazyBody) {
+        if let Some((m, _)) = b.code()
+            && b.read.set(()).is_ok()
+        {
+            let mut c = lock(&self.counters);
+            c.bodies_decoded += 1;
+            c.tir_decoded.push(self.table.modules[m].path.clone());
+        }
     }
 
     /// The scenario hold target: the held function's item, when the
@@ -3549,7 +3578,7 @@ impl Run<'_> {
                 }
                 // A generic local function nothing instantiates has no
                 // instance (`pkg.tir.lift`): its checker's body names it.
-                if let Some((body, _)) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
+                if let Some(body) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
                     for sub in body.unmade() {
                         notes.push(format!(
                             "skipped {}#{sub}: no concrete instantiation named by the case",
@@ -3745,19 +3774,6 @@ impl Env<'_> {
             });
         }
         Some(pool.tuple(&fields))
-    }
-
-    /// The body whose types and calls collection's analyses read (exact
-    /// parameters, permission sharing): a generic item's body as checked,
-    /// not owned, since each of its instances is owned on its own
-    /// (`Env::instance_body`); else [`Env::body`]. The passes
-    /// add counts and read modes only.
-    pub(crate) fn shape_body(&self, def: DefId) -> Option<&Body> {
-        if !self.is_generic(def) {
-            return self.body(def);
-        }
-        let lazy = self.run.lazy_body(self.p, def)?;
-        self.run.decode(lazy).map(|b| &b.0)
     }
 
     /// `def`'s body at `args`, with its types substituted, its impls

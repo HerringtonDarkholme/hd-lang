@@ -1,0 +1,231 @@
+## The `diagnostics` and `spans` views, and the parts of the `fixed` view: the
+## case after its fix-its, checked again.
+##
+## Cost: a pass over the diagnostics and their fix-its, one over the text of each
+## file that they are in, and two binary searches for each place.
+use pkg.cases.build.{At, Built, Edit, Span}
+use pkg.cases.case.Program
+use pkg.cases.text.{Lines, quoted}
+use pkg.diag.lines.{LineIndex, line_index}
+use pkg.diag.taken.{Range, Taken}
+use std.text.StringBuilder
+
+## Every diagnostic as `severity: file:line:column: code: message`, each followed
+## by its labels and its fix-its: `fix (exact|suggestion): title`, then each edit
+## as `edit SPAN: "replacement"`. A message and a title are the user's text, as
+## `hd check` prints them.
+pub fn diagnostics(built: &Built) -> string:
+    files := Files::of(built)
+    out := StringBuilder::new()
+    for r in &built.reports:
+        code := r.code.map(fn(code): "$code: ").unwrap_or("")
+        out.push("${r.severity}: ${position(&r.at)}: $code${r.message}\n")
+        for label in &r.labels:
+            out.push("  note: ${position(&label.at)}: ${label.message}\n")
+        for fix in &r.fixes:
+            safety := if fix.exact: "exact" else: "suggestion"
+            out.push("  fix ($safety): ${fix.title}\n")
+            for e in &fix.edits:
+                out.push("    edit ${files.span(&e.span)}: ${quoted(e.text)}\n")
+    out.build()
+
+# `file:line:column`; a report of no file is at `:1:1`.
+fn position(at: &At) -> string:
+    "${at.file.unwrap_or("")}:${at.line.unwrap_or(1)}:${at.column.unwrap_or(1)}"
+
+## Each diagnostic as its code, its span and the text that this covers, of which
+## the `diagnostics` view shows the start alone.
+pub fn spans(built: &Built) -> string:
+    files := Files::of(built)
+    out := StringBuilder::new()
+    for r in &built.reports:
+        code := r.code.unwrap_or("")
+        out.push("$code ${files.span(&r.span)}: ${quoted(files.covered(&r.span))}\n")
+    out.build()
+
+# The files that a build's reports are in.
+struct Files:
+    # Each file's place among them, by its path.
+    index: Map[string, usize]
+    texts: List[(string, LineIndex)]
+
+impl Files:
+    fn of(built: &Built) -> Files:
+        index := {for (k, file) in built.texts.iter().enumerate() => file._0: k}
+        Files { index, texts: [for (_, text) in &built.texts => (text, line_index(text))] }
+
+    fn text(&self, at: &Span) -> &(string, LineIndex):
+        k := self.index.get(&at.file).copied().expect("the build gives each file of a span")
+        &self.texts[k]
+
+    # `file:line:column lo..hi`: where it starts, for the eye, and its bytes, as
+    # an edit holds them.
+    fn span(&self, at: &Span) -> string:
+        let (line, column) = self.text(at)._1.line_column(at.lo)
+        "${at.file}:$line:$column ${at.lo}..${at.hi}"
+
+    fn covered(&self, at: &Span) -> string:
+        self.text(at)._0.slice(at.lo, at.hi)
+
+## The most fix-its that a diagnostic of `built` offers.
+pub fn alternatives(built: &Built) -> usize:
+    built.reports.iter().map(fn(r): r.fixes.len()).max().unwrap_or(0)
+
+## The case after fix-it `k` of each diagnostic that has one, from 0, and what
+## the `fixed` view says of it: the fix-its left out, then the lines that the
+## others wrote, as `file:line: text`.
+##
+## As `hd check --fix` plans (`cli.check.fix.overlap`), a fix-it with an edit that
+## overlaps one of a fix-it before it is left out.
+##
+## Cost: O(e log e) for the e edits, and a pass over the text of each file.
+pub fn apply(program: &Program, built: &Built, k: usize) -> Result[(Program, string), string]:
+    files := Files::of(built)
+    out := StringBuilder::new()
+    ranges := fn(edits: &List[Edit]) -> List[Range]:
+        edits.map(
+            fn(e):
+                Range {
+                    file: files.index.get(&e.span.file).copied().unwrap_or(0),
+                    start: u32(e.span.lo),
+                    end: u32(e.span.hi),
+                }
+        )
+    let mut offered: List[Range] = []
+    for r in &built.reports:
+        for fix in r.fixes.get_ref(k):
+            offered.extend(ranges(&fix.edits))
+    let mut taken = Taken::among(&offered)
+    # The edits to make, by file.
+    let mut edits: List[List[(usize, usize, string)]] = [for _ in &built.texts => []]
+    for r in &built.reports:
+        for fix in r.fixes.get_ref(k):
+            own := ranges(&fix.edits)
+            if !taken.take(&own):
+                out.push("fix-it left out: ${files.span(&r.span)}: ${fix.title}\n")
+                continue
+            for (range, e) in own.iter().zip(&fix.edits):
+                edits[range.file].push((e.span.lo, e.span.hi, e.text))
+    let mut changed: Map[string, string] = {}
+    for (file, edits) in edits.into_iter().enumerate():
+        if edits.is_empty():
+            continue
+        let (name, before) = built.texts[file]
+        changed[name] = edited(out, name, before, edits)
+    .Ok((with_texts(program, changed)?, out.build()))
+
+# `before` with `edits` made in one pass. Adds each line that one of them wrote
+# to `out`, once.
+fn edited(
+    out: *mut StringBuilder,
+    name: string,
+    before: string,
+    edits: List[(usize, usize, string)],
+) -> string:
+    let mut edits = edits
+    edits.sort_by_key(fn(e): (e._0, e._1))
+    text := StringBuilder::new()
+    # The bytes that each edit's text takes in the result.
+    let mut written: List[(usize, usize)] = []
+    let copied: usize = 0
+    let length: usize = 0
+    for (lo, hi, with) in edits:
+        text.push(before.slice(copied, lo))
+        text.push(with)
+        length += lo - copied
+        written.push((length, length + with.len()))
+        length += with.len()
+        copied = hi
+    text.push(before.slice(copied, before.len()))
+    after := text.build()
+    lines := Lines::of(after)
+    let next: usize = 0
+    for (lo, hi) in written:
+        last := lines.of_byte(if hi > lo: hi - 1 else: lo)
+        first := lines.of_byte(lo)
+        for line in (if first < next: next else: first)..last + 1:
+            out.push("$name:${line + 1}: ${lines.text(line)}\n")
+        next = last + 1
+    after
+
+# The case with the texts `changed` in its files of those names.
+fn with_texts(program: &Program, changed: Map[string, string]) -> Result[Program, string]:
+    let mut changed = changed
+    let mut after = program.clone()
+    after.text = changed.remove(&after.main).unwrap_or(after.text)
+    for file in &mut after.files:
+        file._1 = changed.remove(&file._0).unwrap_or(file._1)
+    for (name, _) in &changed:
+        return .Err("a fix-it edits `$name`, which is no file of the case")
+    .Ok(after)
+
+tests:
+    use pkg.cases.build.{Fix, Label, Report}
+
+    # Its `é` has two bytes and is one column.
+    fn main() -> string:
+        "abcd\nef\u{e9}g\n"
+
+    fn at(file: string, lo: usize, hi: usize) -> Span:
+        Span { file, lo, hi }
+
+    # A report at `lo..hi` of main.hd, with a fix-it for each of `fixes`.
+    fn report(lo: usize, hi: usize, fixes: List[List[Edit]]) -> Report:
+        Report {
+            severity: "error",
+            code: .Some("c"),
+            message: "bad",
+            at: At { file: .Some("main.hd"), line: .Some(1), column: .Some(lo + 1) },
+            span: at("main.hd", lo, hi),
+            labels: [],
+            fixes: [for edits in fixes => Fix { title: "do it", exact: true, edits }],
+        }
+
+    fn built(reports: List[Report]) -> Built:
+        Built { reports, texts: [("main.hd", main()), ("b.hd", "b\n")] }
+
+    fn program() -> Program:
+        Program { text: main(), files: [("b.hd", "b\n")] }
+
+    it("a diagnostic shows its place, its labels and its edits"):
+        let mut one = report(3, 5, [[Edit { span: at("main.hd", 9, 10), text: "\"\$\n" }]])
+        one.labels = [Label { message: "see", at: At {}, span: at("", 0, 0) }]
+        one.fixes[0].exact = false
+        assert_equal(
+            diagnostics(&built([one.clone()])),
+            "error: main.hd:1:4: c: bad\n  note: :1:1: see\n  fix (suggestion): do it\n    edit main.hd:2:4 9..10: \"\\\"\$\\n\"\n",
+        )
+        assert_equal(spans(&built([one])), "c main.hd:1:4 3..5: \"d\\n\"\n")
+
+    it("a fix-it that overlaps one before it is left out"):
+        first := report(0, 1, [[Edit { span: at("main.hd", 0, 1), text: "x\ny" }]])
+        second := report(0, 2, [[Edit { span: at("main.hd", 0, 2), text: "z" }]])
+        third := report(
+            9,
+            10,
+            [
+                [
+                    Edit { span: at("main.hd", 9, 10), text: "" },
+                    Edit { span: at("b.hd", 0, 1), text: "c" },
+                ],
+                [Edit { span: at("b.hd", 1, 1), text: "!" }],
+            ],
+        )
+        found := built([first, second, third])
+        assert_equal(alternatives(&found), 2)
+        let (after, said) = apply(&program(), &found, 0).expect("the case's files")
+        assert_equal(after.text, "x\nybcd\nef\u{e9}\n")
+        assert_equal(after.files, [("b.hd", "c\n")])
+        assert_equal(
+            said,
+            "fix-it left out: main.hd:1:1 0..2: do it\nmain.hd:1: x\nmain.hd:2: ybcd\nmain.hd:3: ef\u{e9}\nb.hd:1: c\n",
+        )
+        let (after, said) = apply(&program(), &found, 1).expect("the case's files")
+        assert_equal((after.text, said), (main(), "b.hd:1: b!\n"))
+
+    it("a fix-it edits only the case's own files"):
+        only := report(0, 1, [[Edit { span: at("b.hd", 0, 1), text: "c" }]])
+        assert_equal(
+            apply(&Program { text: main() }, &built([only]), 0).err(),
+            .Some("a fix-it edits `b.hd`, which is no file of the case"),
+        )

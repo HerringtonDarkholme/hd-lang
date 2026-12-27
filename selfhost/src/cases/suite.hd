@@ -1,0 +1,57 @@
+## What the program that runs the stage cases gives them: the files of a crate's
+## `tests` folder, and what the compiler makes of a program.
+use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran}
+use pkg.cases.case.{Build, Program}
+
+## A crate's `tests` folder, whose paths have `/`, and the builds of a case. It
+## keeps a build while the case runs, so that every question about one costs one
+## build.
+pub trait Suite:
+    ## The text of a file; none when there is no such file.
+    fn read!(&self, path: string) -> Result[string?, string]
+    ## The names in a folder, and whether each is a folder; none when there is
+    ## no such folder.
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]
+    ## Writes a file, and makes the folders to it.
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]
+    fn remove!(&mut self, path: string) -> Result[void, string]
+    fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]
+    ## The code of a `Goal.Emit` build that has a module, with that of the
+    ## functions `asked`.
+    fn module!(
+        &mut self,
+        build: Build,
+        program: Program,
+        asked: List[Asked],
+    ) -> Result[Module, string]
+    ## The bodies of the case's package in a build, by path.
+    fn bodies!(&mut self, goal: Goal, build: Build, program: Program) -> Result[List[Body], string]
+    ## Runs the program of a build of `goal` on the default host, or the test
+    ## cases `chosen` of a `Goal.Tests` build.
+    fn run!(
+        &mut self,
+        goal: Goal,
+        build: Build,
+        program: Program,
+        chosen: string?,
+    ) -> Result[Ran, string]
+
+## The files below `folder`, by their paths: the names of a folder in byte
+## order, and what is in a folder where its name is.
+##
+## Cost: one question per folder, and a sort of its names.
+pub fn below!(folder: string) -> Result[List[string], string] $ Suite:
+    let mut files: List[string] = []
+    let mut rest = [(folder, true)]
+    while (next := rest.pop()).is_some():
+        let .Some((path, is_folder)) = next else:
+            break
+        if !is_folder:
+            files.push(path)
+            continue
+        let mut names = $.use(Suite).list!(path)?.unwrap_or([])
+        names.sort_by_key(fn(n): n._0)
+        names.reverse()
+        for (name, inner) in names:
+            rest.push((if path.is_empty(): name else: "$path/$name", inner))
+    .Ok(files)

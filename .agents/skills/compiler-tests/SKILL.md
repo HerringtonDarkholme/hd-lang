@@ -33,8 +33,9 @@ Design record:
 
 Cases of the tokens and tree views are under `tests/syntax/`, most of the wat
 view under `tests/wasm/`, each with its own `cases/` and `baselines/`, and the
-rest under `tests/`. The runner is `selfhost/src/cases`, which
-`crates/hd_testkit/src/stages.rs` starts and gives the views. Cases are discovered
+rest under `tests/`. The runner is `selfhost/src/cases`, which makes every
+view; `crates/hd_testkit/src/stages.rs` starts it and answers what a build is.
+Cases are discovered
 recursively; no generated output belongs in a source case. A baseline
 starts with a generated/do-not-edit banner.
 
