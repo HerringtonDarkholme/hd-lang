@@ -11,8 +11,8 @@
     global.get $OPS
     global.get $OPS.1
     call $"release_value[Ops]"
-    i32.const 212 ;; &vtable[minus#adapter]
-    i32.const 224 ;; &vtable[swap#1]
+    i32.const 240 ;; &vtable[minus#adapter]
+    i32.const 252 ;; &vtable[swap#1]
     global.set $OPS.1
     global.set $OPS
   )
@@ -28,8 +28,8 @@
   )
   (func $init.init
     ;; 15 | let OPS = Ops { add: plus, neg: fn(x): -x }
-    i32.const 236 ;; &vtable[plus#adapter]
-    i32.const 248 ;; &vtable[init.init#1]
+    i32.const 264 ;; &vtable[plus#adapter]
+    i32.const 276 ;; &vtable[init.init#1]
     global.set $OPS.1
     global.set $OPS
   )

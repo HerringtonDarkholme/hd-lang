@@ -821,7 +821,7 @@
                 br_table 1 2 0
               end
               local.get $t1
-              i32.const 792 ;; &vtable[main#1]
+              i32.const 820 ;; &vtable[main#1]
               i32.store $heap offset=8
             end
             block

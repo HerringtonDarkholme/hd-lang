@@ -12,7 +12,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 287 ;; &"abcdefg"
+    i32.const 317 ;; &"abcdefg"
     local.get $text.1
     select
     local.set $text.0
@@ -35,7 +35,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 294 ;; &"abcdefgh"
+    i32.const 324 ;; &"abcdefgh"
     local.get $text.1
     select
     i64.load $heap align=1
@@ -50,7 +50,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 302 ;; &"a"
+    i32.const 332 ;; &"a"
     local.get $text.1
     select
     i32.load8_u $heap
@@ -69,7 +69,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 303 ;; &"abc"
+    i32.const 333 ;; &"abc"
     local.get $text.1
     select
     local.set $text.0
@@ -100,7 +100,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 306 ;; &"abcdefghijklmnop"
+    i32.const 336 ;; &"abcdefghijklmnop"
     local.get $text.1
     select
     local.set $text.0
@@ -187,7 +187,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 302 ;; &"a"
+    i32.const 332 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -209,7 +209,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 322 ;; &"ab"
+    i32.const 352 ;; &"ab"
     local.get $text.1
     select
     i32.load16_u $heap align=1
@@ -242,7 +242,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 328 ;; &"abcdefghijklmno"
+    i32.const 358 ;; &"abcdefghijklmno"
     local.get $text.1
     select
     local.set $text.0
@@ -262,7 +262,7 @@
     ;; 36 |     text == "abcdefghijklmnopq"
     local.get $text.0
     local.get $text.1
-    i32.const 343 ;; &"abcdefghijklmnopq"
+    i32.const 373 ;; &"abcdefghijklmnopq"
     i32.const 17
     call $rt:str_eq
   )
@@ -273,7 +273,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 360 ;; &"abcd"
+    i32.const 390 ;; &"abcd"
     local.get $text.1
     select
     i32.load $heap align=1
@@ -293,7 +293,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 364 ;; &bytes[7]
+    i32.const 394 ;; &bytes[7]
     local.get $text.1
     select
     local.set $text.0

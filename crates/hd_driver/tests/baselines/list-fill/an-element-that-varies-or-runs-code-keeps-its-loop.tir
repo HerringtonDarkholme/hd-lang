@@ -305,9 +305,9 @@ pub fn main() -> void $ Console:
 >   %27 = Prim Add [%26 %19] : usize
 >   %28 = Prim Add [%27 1:usize] : usize
 >   %29 = Prim Add [%28 %22] : usize
->   %30 = Call std/text/impl StringBuilder.value_new[] (%29) : string
+>   %30 = Call std/text/impl StringBuilder.value_after[] (%29, %5, %6) : string
 >   %31 = Call std/text/impl StringBuilder.value_at[] (%30) : usize
->   %32 = Call std/text/impl StringBuilder.room_text[] (%31, 0:usize, %5) : ()
+>   %32 = Call std/text/impl StringBuilder.room_first[] (%31, 0:usize, %5) : ()
 >   %33 = Call std/text/impl StringBuilder.room_text[] (%31, %23, " ") : ()
 >   %34 = Call std/text/impl StringBuilder.room_text[] (%31, %24, %15) : ()
 >   %35 = Call std/text/impl StringBuilder.room_text[] (%31, %25, " ") : ()
@@ -671,9 +671,9 @@ pub fn main() -> void $ Console:
 >   %27 = Prim Add [%26 %19] : usize
 >   %28 = Prim Add [%27 1:usize] : usize
 >   %29 = Prim Add [%28 %22] : usize
->   %30 = Call std/text/impl StringBuilder.value_new[] (%29) : string
+>   %30 = Call std/text/impl StringBuilder.value_after[] (%29, %5, %6) : string
 >   %31 = Call std/text/impl StringBuilder.value_at[] (%30) : usize
->   %32 = Call std/text/impl StringBuilder.room_text[] (%31, 0:usize, %5) : ()
+>   %32 = Call std/text/impl StringBuilder.room_first[] (%31, 0:usize, %5) : ()
 >   %33 = Call std/text/impl StringBuilder.room_text[] (%31, %23, " ") : ()
 >   %34 = Call std/text/impl StringBuilder.room_text[] (%31, %24, %15) : ()
 >   %35 = Call std/text/impl StringBuilder.room_text[] (%31, %25, " ") : ()

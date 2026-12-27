@@ -1,0 +1,265 @@
+# @dump: stdout
+# @build: dev std | checked std | release std | release checked std
+# A string that starts with another one's bytes takes the room after them, so
+# a string built piece by piece copies bytes in proportion to its length, in
+# whatever form each step is written and whatever holds the string between
+# two steps. Each line compares the bytes that 500 and 2000 steps copied out
+# of the buffers they left: about 4 times as many is linear, and a copy per
+# step would make 16 times as many.
+use std.meta.inline
+use std.ops.Fn
+use std.rt.memory.string_bytes
+
+let PIECE: string = "0123456789012345678901234567890123456789"
+
+struct W:
+    n: usize = 0
+    out: string = ""
+
+enum Page:
+    Text(size: usize, text: string)
+    Blank
+
+# The bytes that left one buffer for another.
+struct Moves:
+    at: usize = 0
+    len: usize = 0
+    copied: usize = 0
+
+impl Moves:
+    @inline(.Never)
+    fn see(&mut self, text: &string) -> void:
+        at := string_bytes(*text).address
+        if at != self.at:
+            self.copied += self.len
+        self.at = at
+        self.len = text.len()
+
+let binding: string = ""
+
+@inline(.Never)
+fn joined(text: string, more: string) -> string:
+    text + more
+
+@inline(.Never)
+fn shown(text: string, n: usize) -> string:
+    "$text$n;"
+
+@inline(.Never)
+fn through(w: &mut W, text: string) -> void:
+    w.out = "${w.out}$text"
+
+fn interpolation(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for _ in 0..n:
+        out = "$out$PIECE"
+        moves.see(&out)
+    moves.copied
+
+fn interpolation_of_many(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for i in 0..n:
+        out = "$out, $i: ${i32(i) - 7} ${'c'} ${1.5} ${true} $PIECE\n"
+        moves.see(&out)
+    moves.copied
+
+fn interpolation_with_formats(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for i in 0..n:
+        out = "$out${i:>8}${PIECE:<50}"
+        moves.see(&out)
+    moves.copied
+
+fn interpolation_of_a_field(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        w.out = "${w.out}$PIECE"
+        moves.see(&w.out)
+    moves.copied
+
+fn interpolation_through_reference(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for _ in 0..n:
+        through(&mut w, PIECE)
+        moves.see(&w.out)
+    moves.copied
+
+fn interpolation_of_a_binding(n: usize) -> usize:
+    let mut moves = Moves {}
+    binding = ""
+    for _ in 0..n:
+        binding = "$binding$PIECE"
+        moves.see(&binding)
+    moves.copied
+
+fn interpolation_in_a_chain(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for i in 0..n:
+        out = "$out$i" + PIECE + "$i"
+        moves.see(&out)
+    moves.copied
+
+fn element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut xs = ["", ""]
+    for i in 0..n:
+        xs[i % 1] = xs[i % 1] + PIECE
+        moves.see(&xs[0])
+    moves.copied
+
+fn interpolation_of_an_element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut xs = ["", ""]
+    for _ in 0..n:
+        xs[1] = "${xs[1]}$PIECE"
+        moves.see(&xs[1])
+    moves.copied
+
+fn field_of_an_element(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut xs = [W {}, W {}]
+    for _ in 0..n:
+        xs[1].out = xs[1].out + PIECE
+        moves.see(&xs[1].out)
+    moves.copied
+
+fn map_value(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut m: Map[i32, string] = { 7: "" }
+    for _ in 0..n:
+        m[7] = m[&7] + PIECE
+        moves.see(&m[&7])
+    moves.copied
+
+fn inserted_map_value(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut m: Map[i32, string] = {}
+    for _ in 0..n:
+        _ := m.insert(7, m.get(&7).copied().unwrap_or("") + PIECE)
+        moves.see(&m[&7])
+    moves.copied
+
+fn arms(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for i in 0..n:
+        out = if i % 3 == 0: out + "," else if i % 3 == 1: "$out$PIECE" else: out + PIECE + "."
+        moves.see(&out)
+    moves.copied
+
+fn new_name(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for _ in 0..n:
+        next := out + PIECE
+        kept := next
+        out = next
+        moves.see(&kept)
+    moves.copied
+
+fn argument(n: usize) -> usize:
+    let mut moves = Moves {}
+    let out = ""
+    for i in 0..n:
+        out = shown(joined(out, PIECE), i)
+        moves.see(&out)
+    moves.copied
+
+fn accumulator(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut steps = [for i in 0..n => i]
+    out := steps.iter()
+        .fold("", fn(text, i):
+            next := text + PIECE
+            moves.see(&next)
+            next
+        )
+    if out.len() == n * PIECE.len(): moves.copied else: n * n * n
+
+fn rebuilt(n: usize) -> usize:
+    let mut moves = Moves {}
+    let w = W {}
+    for _ in 0..n:
+        w = W { n: w.n + 1, out: w.out + PIECE }
+        moves.see(&w.out)
+    moves.copied
+
+fn rebuilt_payload(n: usize) -> usize:
+    let mut moves = Moves {}
+    let page = Page.Text(0, "")
+    for _ in 0..n:
+        page = match page:
+            .Text(size, text) => .Text(size + 1, text + PIECE)
+            .Blank => .Blank
+        match &page:
+            .Text(_, text) => moves.see(&text)
+            .Blank => pass
+    moves.copied
+
+fn tuple(n: usize) -> usize:
+    let mut moves = Moves {}
+    let (left, right) = ("", "")
+    for _ in 0..n:
+        (left, right) = (left + PIECE, "$right,")
+        moves.see(&left)
+    moves.copied
+
+fn every_step_kept(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut all = [""]
+    for i in 0..n:
+        all.push(all[i] + PIECE)
+        moves.see(&all[i + 1])
+    moves.copied
+
+fn recursion(n: usize) -> usize:
+    fn step(n: usize, text: string, moves: &mut Moves) -> usize:
+        moves.see(&text)
+        if n == 0: moves.copied else: step(n - 1, text + PIECE, moves)
+    let mut moves = Moves {}
+    step(n, "", &mut moves)
+
+fn mixed(n: usize) -> usize:
+    let mut moves = Moves {}
+    let mut w = W {}
+    for i in 0..n:
+        w.out += PIECE
+        w.out = "${w.out}$i"
+        w.out = joined(w.out, ",")
+        moves.see(&w.out)
+    moves.copied
+
+fn show(name: string, count: impl Fn(usize) -> usize) -> void $ Console:
+    let (few, many) = (count(500), count(2000))
+    shown := if many <= 5 * few: "linear" else: "$few, then $many"
+    println("$name: $shown")
+
+pub fn main() -> void $ Console:
+    show("interpolation", interpolation)
+    show("interpolation of many", interpolation_of_many)
+    show("interpolation with formats", interpolation_with_formats)
+    show("interpolation of a field", interpolation_of_a_field)
+    show("interpolation through reference", interpolation_through_reference)
+    show("interpolation of a binding", interpolation_of_a_binding)
+    show("interpolation in a chain", interpolation_in_a_chain)
+    show("element", element)
+    show("interpolation of an element", interpolation_of_an_element)
+    show("field of an element", field_of_an_element)
+    show("map value", map_value)
+    show("inserted map value", inserted_map_value)
+    show("arms", arms)
+    show("new name", new_name)
+    show("argument", argument)
+    show("accumulator", accumulator)
+    show("rebuilt", rebuilt)
+    show("rebuilt payload", rebuilt_payload)
+    show("tuple", tuple)
+    show("every step kept", every_step_kept)
+    show("recursion", recursion)
+    show("mixed", mixed)

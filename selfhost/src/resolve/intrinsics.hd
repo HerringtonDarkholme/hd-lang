@@ -93,7 +93,7 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "mem_load_u32": ["0 usize -> u32"],
     "mem_load_u64": ["0 usize -> u64"],
     "mem_load_u8": ["0 usize -> u8"],
-    "mem_new_string": ["0 usize -> string"],
+    "mem_new_string": ["0 usize -> string", "0 usize string usize -> string"],
     "mem_pages": ["0 -> usize"],
     "mem_ref_address": ["1 & -> usize"],
     "mem_store_u16": ["0 usize u16 -> void"],

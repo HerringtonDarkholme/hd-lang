@@ -460,7 +460,10 @@ helpers (`lib/std/text.hd`): each piece's width is measured first, then
 one `value_new` allocates the result and `room_text`, `room_signed`,
 `room_unsigned` or `room_char` writes each piece at its offset from
 `value_at`, in source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
-`Ck::string_expr`). A constant interpolation is a string constant. There
+`Ck::string_expr`). When the first piece is a string value, as in
+`"$text, $n"`, `value_after` allocates instead: the result starts with that
+string's bytes, in its own buffer when there is room behind them, and
+`room_first` stands where the piece's write would. A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
 `b.push("x $y")` is checked as a string build and an ordinary push. In
@@ -619,12 +622,14 @@ receiver read is then the local's last access, so move takes it, or a
 reference takes the local's own count (`Ref take`), as in
 `p := m.infos[i].position; m.at(p)`. Read first, it would copy `m`.
 
-Nothing between may store to the local, take a reference to it,
-capture it other than by copy, change a collection, or suspend; when a
-reference or a shared capture elsewhere may reach the local, no call or
-store may stand between either. The place is the local or a field path
-of it: an element's index check may panic, and a dereference reads
-memory a call may change. A read has no effect, so the program computes
+Nothing between may store to the local, move an overlapping place out
+of it, take a `&mut` to it, capture it other than by copy, change a
+collection, or suspend; when a reference or a shared capture elsewhere
+may reach the local, no call or store may stand between either. The
+place is the local or a field path of it: an element's index check may
+panic, and a dereference reads memory a call may change. A move leaves
+its place empty, so in `f(a.name, a)`, where `a` is not copied, the
+name is copied first. A read has no effect, so the program computes
 the same values. The pass rebuilds a body only when it moves a read.
 
 ### Insertion

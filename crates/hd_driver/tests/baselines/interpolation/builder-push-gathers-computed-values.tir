@@ -64,9 +64,9 @@ fn mixed(b: &mut StringBuilder, p: Point, name: string, i: i64) -> void:
 >   %25 = Prim Add [%24 %14] : usize
 >   %26 = Prim Add [%25 4:usize] : usize
 >   %27 = Prim Add [%26 %18] : usize
->   %28 = Call std/text/impl StringBuilder.value_new[] (%27) : string
+>   %28 = Call std/text/impl StringBuilder.value_after[] (%27, %1, %2) : string
 >   %29 = Call std/text/impl StringBuilder.value_at[] (%28) : usize
->   %30 = Call std/text/impl StringBuilder.room_text[] (%29, 0:usize, %1) : ()
+>   %30 = Call std/text/impl StringBuilder.room_first[] (%29, 0:usize, %1) : ()
 >   %31 = Call std/text/impl StringBuilder.room_text[] (%29, %19, "=") : ()
 >   %32 = Call std/text/impl StringBuilder.room_signed[] (%29, %20, %5, %6) : ()
 >   %33 = Call std/text/impl StringBuilder.room_text[] (%29, %21, ":") : ()

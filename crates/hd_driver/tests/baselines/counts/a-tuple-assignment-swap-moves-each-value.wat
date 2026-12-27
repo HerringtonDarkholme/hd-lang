@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
@@ -57,9 +57,9 @@
           local.set $previous.1
           local.get $previous.1
           if
-            i32.const 65 ;; &"index-out-of-bounds"
+            i32.const 95 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 84 ;; &"list index out of bounds"
+            i32.const 114 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -126,9 +126,9 @@
           local.set $i
           local.get $i
           if
-            i32.const 65 ;; &"index-out-of-bounds"
+            i32.const 95 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 84 ;; &"list index out of bounds"
+            i32.const 114 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -220,7 +220,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32) (local $t0 i32)
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32)
     ;; 12 |     let mut x = a
     block
       local.get $a.0
@@ -268,33 +268,24 @@
       local.get $b.0
       i32.add
       local.set $x.1
-      local.get $x.1
-      i32.eqz
-      if (result i32)
-        i32.const 16
-      else
-        local.get $x.1
-        call $rt:str
-      end
-      local.set $x.0
-      local.get $x.0
-      local.set $t0
-      local.get $t0
       local.get $a.1
       local.get $a.0
-      call $rt:memory_copy/0/0
-      local.get $t0
+      local.get $x.1
+      i32.const 0
+      call $text_after
+      local.set $x.0
+      local.get $x.0
       local.get $a.0
       i32.add
-      local.set $t0
-      local.get $t0
+      local.set $a.0
+      local.get $a.0
       local.get $b.1
       local.get $b.0
       call $rt:memory_copy/0/0
-      local.get $t0
+      local.get $a.0
       local.get $b.0
       i32.add
-      local.set $t0
+      local.set $a.0
     ;; 12 |     let mut x = a
       local.get $a.1
       call $rt:release_ref
@@ -317,7 +308,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -329,9 +320,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 248 ;; &"index-out-of-bounds"
+      i32.const 231 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 267 ;; &"list index out of bounds"
+      i32.const 250 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -360,9 +351,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 248 ;; &"index-out-of-bounds"
+      i32.const 231 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 267 ;; &"list index out of bounds"
+      i32.const 250 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -417,9 +408,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 248 ;; &"index-out-of-bounds"
+      i32.const 231 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 267 ;; &"list index out of bounds"
+      i32.const 250 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -477,33 +468,27 @@
     local.get $t1
     i32.store $heap offset=12
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 15 |     x + y
-    local.get $b.1
-    local.get $a.1
-    i32.add
-    local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      i32.const 0
-      call $rt:new
-    end
-    local.tee $t1
-    local.tee $t2
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+    ;; 13 |     let mut y = b
     local.get $b.0
     local.get $b.1
-    call $rt:memory_copy/0/0
-    local.get $t2
+    ;; 15 |     x + y
+    local.get $a.1
+    i32.add
+    local.set $t0
+    local.get $b.1
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $t1
     local.get $b.1
     i32.add
     local.get $a.0
     local.get $a.1
     call $rt:memory_copy/0/0
-    ;; 12 |     let mut x = a
+    ;; 13 |     let mut y = b
     local.get $b.0
+    ;; 12 |     let mut x = a
     global.get $heap_floor
     i32.ge_u
     if

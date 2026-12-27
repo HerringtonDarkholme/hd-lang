@@ -34,7 +34,7 @@
     if
       i32.const 122 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 480 ;; &"list index out of bounds"
+      i32.const 463 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -51,7 +51,7 @@
     i32.load $heap
     local.get $xs
     i32.load $heap offset=4
-    i32.const 504 ;; &"!"
+    i32.const 487 ;; &"!"
     i32.const 1
     call $rt:str_append
     local.set $i
