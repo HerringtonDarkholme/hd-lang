@@ -21,6 +21,7 @@ use wasmtime::{Caller, Val};
 
 use crate::abi::CrossError;
 use crate::codec::{Dec, Wire};
+use crate::host::boundary::with_engine;
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
@@ -63,25 +64,20 @@ pub(crate) fn call(
     dec.bytes()?;
     let frame = sent[sent.len() - dec.rest()..].to_vec();
     let host = caller.data_mut();
-    // In a durable run, the step's identity: its key, which the step
-    // instance's frame carries first, and its attempt's scope.
-    let ticket = host.dispatching.take();
-    let identity = (host.durable.clone())
-        .zip(ticket)
-        .and_then(|(engine, ticket)| {
-            let (scope, key) = (engine.lock())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .step(ticket)?;
-            Some((engine, scope, key))
-        });
+    // In a durable run, the step's key, which the step instance's frame
+    // carries first, and the engine of its attempt.
+    let step = match host.dispatching.take() {
+        Some(ticket) => with_engine(host, |engine| engine.step(ticket))?.flatten(),
+        None => None,
+    };
     let mut framed = Vec::with_capacity(frame.len() + 16);
-    let key = identity.as_ref().map_or("", |(_, _, key)| key.as_str());
+    let key = step.as_ref().map_or("", |step| step.key.as_str());
     hd_base::leb::put(&mut framed, key.len() as u64);
     framed.extend_from_slice(key.as_bytes());
     framed.extend(frame);
     let frame = framed;
     let mut step_host = host.step_host();
-    step_host.step = identity.map(|(engine, scope, _)| (engine, scope));
+    step_host.step = step.map(|step| step.engine);
     let (done, ended) = oneshot::channel();
     // A test case's steps under `hd test --durable` start from the case's
     // program (`cli.test.durable`); a durable run's from its module.

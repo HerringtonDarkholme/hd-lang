@@ -1,19 +1,22 @@
 //! The import boundary's interception point (`host/boundary.rs`): every
 //! import a run defines reaches a wrapping durable engine before any
-//! provider runs, and tier 1's engine refuses a thread outside a step
-//! before it starts. Packages: `package_tests.rs`; C providers:
+//! provider runs, and a durable run's engine (`journaled.rs`) refuses a
+//! thread outside a step before it starts. Packages: `package_tests.rs`; C providers:
 //! `c_pointers.rs`.
 
 use std::sync::{Arc, Mutex};
 
-use hd_run::durable::{self, Before, Call, End, Engine, Event, Part, Ticket, Tier1, Writer};
+use hd_run::durable::{Before, Call, End, Engine, Part, Ticket};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::internals::Shared;
 use hd_run_wasmtime::{EngineConfig, HostIo, RunOptions, RuntimeProfile, Wrapped};
+use hd_stages::durable::Kind;
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
 };
+
+use super::journaled::Run;
 
 /// Parameters every import of the walk takes: more than any import reads.
 const PARAMS: usize = 8;
@@ -168,17 +171,12 @@ fn every_import_a_run_defines_reaches_the_engine_before_its_provider() {
     }
 }
 
-const RUN: u128 = 7;
-
 #[test]
 fn a_thread_outside_a_step_ends_the_run_before_it_starts() {
-    let tier1 = Arc::new(Mutex::new(Tier1::new(
-        Writer::create(Vec::new(), RUN).unwrap(),
-    )));
-    let engine: Wrapped = tier1.clone();
+    let tier1 = Run::fresh(usize::MAX, false);
     let imports = [("hd:rt", "thread_spawn".to_owned())];
     let wasm = module(&imports, &[ValType::I32]);
-    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &engine);
+    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
     assert!(matches!(outcome, Outcome::Panic { .. }));
     let message = "a durable run cannot start a thread outside a step (`hd:rt` `thread_spawn`)";
     assert!(
@@ -187,49 +185,45 @@ fn a_thread_outside_a_step_ends_the_run_before_it_starts() {
     );
     // No intent: the call never reached its provider. The end is the
     // panic.
-    let journal = durable::read(tier1.lock().unwrap().journal().sink(), RUN).unwrap();
-    assert_eq!(
-        journal.events()[1..],
-        [Event::End(End::Panic(durable::Panic {
-            category: "durable-unsupported".into(),
-            message: message.into(),
-        }))]
-    );
+    let rows = tier1.journal().rows();
+    let [_, end] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(end.kind, Some(Kind::End));
+    let said = format!("durable-unsupported: {message}");
+    assert_eq!(end.bytes, said.as_bytes());
 }
 
 #[test]
 fn a_recorded_std_call_is_an_intent_and_its_reply_before_the_guest_sees_it() {
-    let tier1 = Arc::new(Mutex::new(Tier1::new(
-        Writer::create(Vec::new(), RUN).unwrap(),
-    )));
-    let engine: Wrapped = tier1.clone();
+    let tier1 = Run::fresh(usize::MAX, false);
     let imports = [("hd:rt", "hash_seed".to_owned())];
     let wasm = module(&imports, &[ValType::I64]);
-    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &engine);
+    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
-    let journal = durable::read(tier1.lock().unwrap().journal().sink(), RUN).unwrap();
-    let events = &journal.events()[1..];
-    assert_eq!(events.len(), 3, "{events:?}");
-    // The request is the 8 zero parameters.
-    assert_eq!(
-        events[0],
-        Event::Intent {
-            scope: durable::Scope::Main,
-            import: 0,
-            request: vec![0; PARAMS],
-            probes: None,
-        }
-    );
-    assert_eq!(journal.import(0), Some(("hd:rt", "hash_seed")));
-    // The reply is the seed the host drew, and no bytes.
-    let Event::Result { op, reply } = &events[1] else {
-        panic!("{events:?}")
+    let rows = tier1.journal().rows();
+    let [_, intent, result, end] = rows.as_slice() else {
+        panic!("{rows:?}")
     };
-    assert_eq!(op.0, 1);
+    // The request is the 8 zero parameters.
+    assert_eq!(intent.kind, Some(Kind::Intent));
+    assert_eq!(
+        (intent.bytes.as_slice(), &intent.probes),
+        (&[0; PARAMS][..], &None)
+    );
+    assert_eq!(
+        (intent.module.as_str(), intent.name.as_str()),
+        ("hd:rt", "hash_seed")
+    );
+    // The reply is the seed the host drew, and no bytes.
+    assert_eq!((result.kind, result.op), (Some(Kind::Result), 1));
     let mut at = 0;
-    hd_base::leb::get(reply, &mut at, 64).expect("the seed");
-    assert_eq!(at, reply.len());
-    assert_eq!(events[2], Event::End(End::Exit(0)));
+    hd_base::leb::get(&result.bytes, &mut at, 64).expect("the seed");
+    assert_eq!(at, result.bytes.len());
+    assert_eq!(
+        (end.kind, end.bytes.as_slice()),
+        (Some(Kind::End), &[0][..])
+    );
 }
 
 /// A module whose exchange buffer starts as `request` and whose `hd.init`
@@ -293,26 +287,20 @@ fn an_append_records_the_files_state_probed_through_the_host_before_it_runs() {
     Path(path.clone()).enc(&mut request);
     b"abc".to_vec().enc(&mut request);
     let request = request.into_bytes();
-    let tier1 = Arc::new(Mutex::new(Tier1::new(
-        Writer::create(Vec::new(), RUN).unwrap(),
-    )));
-    let engine: Wrapped = tier1.clone();
+    let tier1 = Run::fresh(usize::MAX, false);
     let wasm = start_module("hd:FsWrite", "append_text.start", &request);
-    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &engine);
+    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(std::fs::read(&log).unwrap(), b"12abc");
-    let journal = durable::read(tier1.lock().unwrap().journal().sink(), RUN).unwrap();
-    let Event::Intent {
-        request: recorded,
-        probes: Some(probes),
-        ..
-    } = &journal.events()[1]
-    else {
-        panic!("{:?}", journal.events())
+    let journal = tier1.journal();
+    let rows = journal.rows();
+    let [_, intent, result, _] = rows.as_slice() else {
+        panic!("{rows:?}")
     };
-    assert_eq!(*recorded, request);
+    assert_eq!(intent.bytes, request);
     // The state before the append: the file, its length 2, and its
     // identity.
+    let probes = intent.probes.as_deref().expect("its probes");
     let states = Vec::<Result<Option<Entry>, FsError>>::dec(&mut Dec::new(probes)).unwrap();
     let [Ok(Some(entry))] = states.as_slice() else {
         panic!("{states:?}")
@@ -320,41 +308,36 @@ fn an_append_records_the_files_state_probed_through_the_host_before_it_runs() {
     assert_eq!(entry.size, 2);
     assert!(entry.file_id.is_some());
     // The append's result, `Ok(())`, after it.
-    assert!(matches!(&journal.events()[2], Event::Result { .. }));
+    assert_eq!(result.kind, Some(Kind::Result));
 
-    // Had the run stopped before that result, tier 1's `decide`, probing
-    // the real file through the same provider, would settle the call.
-    let decided = || {
-        let call = durable::Unsettled {
-            module: "hd:FsWrite",
-            name: "append_text.start",
-            request: &request,
-            probes: Some(probes),
-        };
-        durable::decide(&call, &mut RealDisk).unwrap()
+    // Had the run stopped before that result, its resume, probing the real
+    // file through the same provider, settles the call by what it finds: the
+    // file and the reply after it.
+    drop(tier1);
+    let stopped = journal.cut(usize::try_from(intent.end).unwrap());
+    let resumed = || {
+        let tier1 = stopped.resume(std::time::Duration::ZERO);
+        let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
+        assert_eq!(outcome, Outcome::Exit(0), "{error}");
+        let mut rows = tier1.journal().rows();
+        assert_eq!(rows.len(), 4, "{rows:?}");
+        (std::fs::read(&log).unwrap(), rows.remove(2).bytes)
     };
-    assert!(matches!(decided(), durable::Decision::Deliver(_)));
+    let done = result.bytes.clone();
+    assert_eq!(resumed(), (b"12abc".to_vec(), done.clone()));
+    // Untouched, so it is sent again.
     std::fs::write(&log, b"12").unwrap();
-    assert_eq!(decided(), durable::Decision::Resend);
+    assert_eq!(resumed(), (b"12abc".to_vec(), done));
+    let changed = |found: &[u8]| {
+        let (left, reply) = resumed();
+        assert_eq!(left, found);
+        let reply = String::from_utf8_lossy(&reply).into_owned();
+        assert!(reply.contains(&path), "the failure names its path: {reply}");
+    };
     std::fs::write(&log, b"12xyz").unwrap();
-    assert!(matches!(decided(), durable::Decision::Fail(_)));
+    changed(b"12xyz");
     // The old file is kept aside, so the new one cannot reuse its inode.
     std::fs::rename(&log, dir.join("old")).unwrap();
     std::fs::write(&log, b"12").unwrap();
-    assert!(
-        matches!(decided(), durable::Decision::Fail(_)),
-        "another file at the path"
-    );
-}
-
-/// The real file system, as the Wasmtime host probes it.
-struct RealDisk;
-
-impl durable::Probe for RealDisk {
-    fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> std::io::Result<Vec<u8>> {
-        let key = module.strip_prefix("hd:").unwrap();
-        let cwd = std::env::current_dir()?;
-        hd_run_wasmtime::internals::fs::probe(&cwd, key, name, args)
-            .map_err(|e| std::io::Error::other(e.to_string()))
-    }
+    changed(b"12");
 }

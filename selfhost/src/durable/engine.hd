@@ -1,0 +1,1445 @@
+## Tier 1's engine (`docs/compiler/durable-runs.md`, "The Engine Is Orthogonal
+## To The Host"). A host gives it each import call of the program twice:
+## [`Engine.before`] with the import and its request, and [`Engine.after`] with
+## the reply, before the guest sees it. The engine owns the journal. Hosts and
+## providers know nothing of it.
+##
+## A run goes forward so: each call that is an operation gets an `Intent`, with
+## the probes that its file check needs, before it is dispatched, and a `Result`
+## before the guest sees its reply. A pending `.start` gets a `Pending` row with
+## its handle before the guest sees it, and its result is its `.finish`'s reply.
+## An abort is recorded before the provider hears it. What a step must hold is
+## refused outside one.
+##
+## A step's instance writes its rows under the scope of its attempt, and is
+## never served one: a resume starts an unfinished step again from its start
+## (`cli.durable.step.calls`). What starts a runtime structure, which a step may
+## hold, is no operation there, and neither is the instance's own port, which
+## carries its frame and reply. Once its step ended or was aborted, it writes
+## nothing more.
+##
+## # Durable time
+##
+## A run's time goes on while it is stopped. A sleep keeps its deadline on the
+## wall clock, recorded in its intent, and a resume waits only what remains of
+## it ([`sleep_remaining`]). `monotonic()` reads a timeline of the run, not of
+## the process: it starts at 0 when the run starts, and a resume continues it
+## from `max(last recorded reading, wall now - the run's origin)`, computed once,
+## plus the process's monotonic time since. So it counts the downtime, never
+## goes back, and a wall-clock step after the resume does not move it.
+##
+## References. Restate's SDKs sit between the handler and its context calls in
+## the same way: each call is an entry with its full request, and the runtime,
+## not the service, decides what a retry sends again. Temporal and Restate serve
+## a workflow's time from the history that recorded it; the base of a resumed
+## run's follows `CLOCK_BOOTTIME`, which counts through a suspend.
+##
+## Cost: per call, the row's encode, its write and one sync; per pending call,
+## one map entry until it ends. A resume is one pass over the journal for what
+## was in flight, which holds a row only while its operation is, and one for the
+## replay.
+use std.collections.Deque
+use std.mem.replace
+use pkg.durable.bytes.{Writer, reader}
+use pkg.durable.decide.{Decision, decide, probes, sleep_remaining}
+use pkg.durable.imports.{Class, Import, import_of}
+use pkg.durable.journal.{Fault, Journal, Rows, go_on}
+use pkg.durable.machine.Probe
+use pkg.durable.replay.{Replay, Served, Stop, Waited, batch, pending_reply, replay}
+use pkg.durable.rows.{End, Event, MAIN, Names, Outcome, Panic, Scope, step_scope}
+use pkg.hash.xxh3.Hash128
+
+## How a call uses its import.
+@derive(Eq, Debug)
+pub enum Part:
+    ## A call answered at once.
+    Call
+    ## A `.start`: answered at once (status 0), or pending on a handle (status
+    ## 1), which a later `.finish` or abort names.
+    Start
+    ## The `.finish` of the pending call on `handle`.
+    Finish(handle: u32)
+    ## The program abandons the pending call on `handle` (`hd:rt` `abort`).
+    Abort(handle: u32)
+    ## The program waits for pending calls (`hd:rt` `block`); the reply's bytes
+    ## are the ready handles, 4 little-endian bytes each.
+    Wait
+    ## The program drops its last reference to a package handle; no provider
+    ## runs.
+    Release
+
+## One import call as the engine sees it.
+pub struct Call:
+    ## The instance that makes it.
+    pub scope: Scope
+    ## How often the host has polled that instance.
+    pub polls: u64
+    ## Its import, by [`Engine.site`].
+    pub site: u32
+    pub part: Part
+
+## The clocks, in nanoseconds: since 1970, and since any one moment of this
+## process.
+pub struct Now:
+    pub wall: u64
+    pub monotonic: u64
+
+## What a host does with a call.
+@derive(Eq, Debug)
+pub enum Before:
+    ## Dispatch it; the engine does not need its reply.
+    Pass
+    ## Dispatch it, then give the reply to [`Engine.after`] with this op.
+    Dispatch(op: u64)
+    ## Do not dispatch it: deliver this reply.
+    Serve(reply: List[u8])
+    ## Do not dispatch it: end the run with `durable-unsupported` and this
+    ## message.
+    Refuse(why: string)
+    ## Dispatch it as `Dispatch` does, with this request in place of its own: a
+    ## resume sends a call again with the time left of a sleep, or a call in
+    ## flight from its intent.
+    Resend(op: u64, request: List[u8])
+    ## Do not dispatch it: the resume diverged from its journal. The run stops
+    ## with no more rows: it stays as the journal has it.
+    Diverged(why: string)
+    ## Do not dispatch it: the step that it finishes panicked, as its `StepEnd`
+    ## row says, and the program panics with it at the call.
+    Panicked(why: Panic)
+
+## What a host does for a call in flight, before the resumed program starts.
+## `woken`: the program was woken for it already, so its completion wakes no
+## one, and its `.finish` waits for it.
+@derive(Eq, Debug)
+pub enum Repair:
+    ## Call this `.start`, adopting `handle`, the one that the program holds. The
+    ## engine sends it again under its op ([`Before.Resend`]).
+    Resend(names: Names, handle: u32, woken: bool)
+    ## The call on `handle` is settled: hold it completed, ready for its
+    ## `.finish`, which the engine answers.
+    Settled(handle: u32, woken: bool)
+
+@derive(Eq, Debug)
+pub struct Repairs:
+    ## One past the largest handle that the journal names.
+    pub handle_end: u32
+    pub repairs: List[Repair]
+    ## Each host handle that a completed call of the main instance made, by its
+    ## std type and number, in row order: the program may hold it, and nothing
+    ## backs it now. Its next use returns its domain's closed error, and its
+    ## number is never issued again. One disposed before the crash is here too: a
+    ## closed handle answers as a lost one does.
+    pub lost: List[(string, u64)]
+
+# A panic of this category is the run's time limit.
+let TIME_LIMIT: string = "time-limit"
+
+# The op of a wait, which has none: row 0 is the header.
+let NO_OP: u64 = 0
+
+let SECOND: u64 = 1_000_000_000
+
+let STEP_START: Names = Names { module: "hd:rt", name: "step.start" }
+
+# A step of the run that has not ended: its name, and the count of earlier steps
+# of that name in the run.
+struct Step:
+    name: string
+    count: u32
+
+# A call or a step of the main instance that has not ended.
+struct Flight:
+    op: u64
+    request: List[u8]
+    probes: List[u8]?
+    # A step's name; its `request` is its captures.
+    step: string?
+
+## A step's request to its host: a length, then the step's name (a text) and the
+## frame of its captures (`std.remote.step_run`).
+fn step_request(request: &List[u8]) -> (string, List[u8])?:
+    let mut r = reader(reader(request.clone()).blob()?)
+    name := r.text()?
+    .Some((name, r.rest()))
+
+fn step_request_of(name: string, captures: &List[u8]) -> List[u8]:
+    let mut body = Writer::new()
+    body.text(name)
+    body.raw(captures)
+    let mut out = Writer::new()
+    out.blob(&body.bytes)
+    out.bytes
+
+# A sleep's request for `left` nanoseconds.
+fn nanos(left: i64) -> List[u8]:
+    let mut out = Writer::new()
+    out.uleb(u64(left))
+    out.bytes
+
+# A ready `.start`'s reply as its `.finish` gives it: without its status 0.
+fn finish_reply(start: &List[u8]) -> Result[List[u8], string]:
+    let mut r = reader(start.clone())
+    if r.uleb() != .Some(0):
+        return .Err("a ready reply has no status 0")
+    .Ok(r.rest())
+
+# The handle of a `.start`'s reply that is pending.
+fn pending_handle(reply: &List[u8]) -> u32?:
+    let mut r = reader(reply.clone())
+    if r.uleb()? == 1: r.uleb32() else: .None
+
+# A wait's ready handles: the reply's bytes after its count.
+fn ready_handles(reply: &List[u8]) -> List[u32]?:
+    let mut r = reader(reply.clone())
+    _ := r.uleb()?
+    let mut handles: List[u32] = []
+    while !r.at_end():
+        handles.push(r.u32()?)
+    .Some(handles)
+
+# An `Instant`, as `monotonic` replies it.
+fn instant(import: &Import, reading: u64) -> List[u8]:
+    let mut out = Writer::new()
+    out.zigzag(i64(reading / SECOND))
+    out.uleb(reading % SECOND)
+    import.reply(out)
+
+# The reading that a recorded `monotonic` reply holds.
+fn reading_of(reply: &List[u8]) -> u64?:
+    let mut r = reader(reply.clone())
+    _ := r.uleb()?
+    seconds := r.zigzag()?
+    nanos := u64(r.uleb32()?)
+    if seconds < 0 || u64(seconds) >= 0xFFFFFFFFFFFFFFFF / SECOND:
+        return .None
+    .Some(u64(seconds) * SECOND + nanos)
+
+# The run's monotonic timeline in this process: `base` at the process's reading
+# `since`, never below `last`.
+struct Timeline:
+    base: u64
+    since: u64
+    last: u64
+
+impl Timeline:
+    fn reading(&mut self, now: &Now) -> u64:
+        if now.monotonic > self.since:
+            at := self.base + (now.monotonic - self.since)
+            if at > self.last:
+                self.last = at
+        else if self.base > self.last:
+            self.last = self.base
+        self.last
+
+## What one pass over a stopped run's journal finds for its resume.
+pub struct Past:
+    rows: Rows
+    # The imports that the journal numbers.
+    imports: List[Import]
+    # By op.
+    flights: Map[u64, Flight]
+    steps: Map[u64, Step]
+    # The count of steps of each name so far.
+    names: Map[string, u32]
+    lost: List[(string, u64)]
+    # The last `monotonic` reading, in nanoseconds; 0 without one.
+    last_reading: u64
+    # The main instance's last row, past the rows of steps' instances.
+    last: u64
+
+## Reads all of `rows`.
+##
+## cost: one pass, which keeps the requests of the operations that are live at a
+## time, not the rows.
+pub fn read_past(rows: Rows) -> Result[Past, Fault]:
+    let mut past = Past {
+        rows,
+        imports: [],
+        flights: {},
+        steps: {},
+        names: {},
+        lost: [],
+        last_reading: 0,
+        last: 0,
+    }
+    while true:
+        match past.rows.next()?:
+            .Some(row) => past.take(row)
+            .None => return .Ok(past)
+
+impl Past:
+    ## Whether the run ended: nothing to resume.
+    pub fn ended(&self) -> bool:
+        self.rows.state.ended()
+
+    ## Cuts the torn tail that a crash left the journal, if it did.
+    pub fn cut(&self) -> Result[void, string]:
+        self.rows.cut()
+
+    ## The journal, to go on with no replay.
+    pub fn journal(self) -> Result[Journal, string]:
+        go_on(self.rows)
+
+    # Whether the main instance started the live operation `op`.
+    fn is_main(&self, op: u64) -> bool:
+        match self.rows.state.live(op):
+            .Some(live) => live.main
+            .None => true
+
+    fn take(&mut self, row: Event) -> void:
+        index := self.rows.state.next()
+        mine := (match &row:
+            .Intent(scope, _, _, _, _) => scope.is_main()
+            .Wake(scope, _, _) => scope.is_main()
+            .Cancel(scope, _) => scope.is_main()
+            .Result(op, _) => self.is_main(op)
+            .Pending(op, _) => self.is_main(op)
+            .Abort(op) => self.is_main(op)
+            .StepBegin(_, attempt, _, _) => attempt == 0
+            _ => true)
+        if mine:
+            self.last = index
+        match &row:
+            .Result(op, reply) => self.settled(op, reply)
+            .Intent(_, _, .Some(names), _, _) => self.imports.push(import_of(names))
+            _ => pass
+        self.rows.commit(&row)
+        match row:
+            .Intent(scope, _, _, request, probes) if scope.is_main() =>
+                self.flights[index] = Flight { op: index, request, probes, step: .None }
+            .StepBegin(_, 0, .Some(name), captures) =>
+                count := self.names.get(&name).copied().unwrap_or(0)
+                self.names[name] = count + 1
+                self.steps[index] = Step { name, count }
+                self.flights[index] = Flight {
+                    op: index,
+                    request: captures,
+                    probes: .None,
+                    step: .Some(name),
+                }
+            .Result(op, _) => _ := self.flights.remove(&op)
+            .Abort(op) =>
+                _ := self.flights.remove(&op)
+                _ := self.steps.remove(&op)
+            .StepEnd(op, _, _) =>
+                _ := self.flights.remove(&op)
+                _ := self.steps.remove(&op)
+            _ => pass
+
+    # Notes what the reply of `op`, which is live, says of the run: the time that
+    # it read, or the handle that it made.
+    fn settled(&mut self, op: u64, reply: &List[u8]) -> void:
+        let .Some(live) = self.rows.state.live(op) else:
+            return
+        let .Some(number) = live.import else:
+            return
+        import := &self.imports[usize(number)]
+        if import.monotonic:
+            for reading in reading_of(reply):
+                if reading > self.last_reading:
+                    self.last_reading = reading
+        # A step instance's handles are not the main instance's.
+        if !live.main || !import.makes_handle():
+            return
+        let mut r = reader(reply.clone())
+        # A ready `.start`'s reply has its status first; a call's, or a pending
+        # call's `.finish`'s, starts with the length.
+        if import.start && live.handle.is_none():
+            _ := r.uleb()
+        for payload in r.blob():
+            for made in import.made(payload):
+                self.lost.push(made)
+
+pub struct Engine:
+    journal: Journal
+    # Each import that an instance of the run asked for, by its site, and the
+    # site of each.
+    imports: List[Import]
+    sites: Map[Names, u32]
+    # The op of each pending call, by its instance and its handle.
+    pending: Map[Scope, Map[u32, u64]]
+    # The rows that a resume serves, until its boundary.
+    replay: Replay?
+    # A resume's calls in flight that are pending, in row order, until
+    # `repairs` takes them.
+    flights: List[Flight]
+    # What the intent of the journal's last call recorded, if it has no reply.
+    boundary: List[u8]?
+    # The sends that the host makes again next, in order: op, handle and request.
+    resends: Deque[(u64, u32, List[u8])]
+    # The one being dispatched.
+    resending: (u64, u32)?
+    # The `.finish` reply of each settled call in flight, by handle.
+    held: Map[u32, List[u8]]
+    # The driver's wake or cancel came from the journal: no row.
+    served: bool
+    # Whether the resume diverged: the run writes no more rows.
+    diverged: bool
+    lost: List[(string, u64)]
+    # The run's steps that have not ended, by op.
+    steps: Map[u64, Step]
+    # The count of steps of each name so far.
+    names: Map[string, u32]
+    timeline: Timeline
+
+## The engine of a run whose journal has its header only.
+pub fn start(journal: Journal, now: &Now) -> Engine:
+    Engine {
+        journal,
+        imports: [],
+        sites: {},
+        pending: {},
+        replay: .None,
+        flights: [],
+        boundary: .None,
+        resends: Deque::new(),
+        resending: .None,
+        held: {},
+        served: false,
+        diverged: false,
+        lost: [],
+        steps: {},
+        names: {},
+        timeline: Timeline { base: 0, since: now.monotonic, last: 0 },
+    }
+
+## The engine of a resume, which replays every row, then goes on live in the same
+## journal. `origin` is the run's start on the wall clock. An error for a journal
+## that this engine cannot resume: a call with no reply that rows follow.
+pub fn resume(past: Past, origin: u64, now: &Now) -> Result[Engine, string]:
+    let mut past = past
+    let mut flights: List[Flight] = []
+    let boundary: List[u8]? = .None
+    for op in past.rows.state.unfinished():
+        # A step instance's own calls end with it.
+        let .Some(flight) = past.flights.remove(&op) else:
+            continue
+        waits := past.rows.state.live(op).is_some_and(fn(live): live.handle.is_some())
+        if waits:
+            flights.push(flight)
+        else if flight.step.is_none():
+            if past.last != op:
+                return .Err("row $op is a call with no reply, and rows follow it")
+            boundary = flight.probes
+    since_origin := if now.wall > origin: now.wall - origin else: 0
+    last := past.last_reading
+    imports := past.rows.state.imports().clone()
+    again := past.rows.again().map_err(fn(fault): fault.why())?
+    cursor := replay(again, imports)?
+    let mut engine = start(go_on(past.rows)?, now)
+    engine.timeline.last = last
+    engine.timeline.base = if last > since_origin: last else: since_origin
+    engine.replay = if cursor.done(): .None else: .Some(cursor)
+    engine.flights = flights
+    engine.boundary = boundary
+    engine.lost = past.lost
+    engine.steps = past.steps
+    engine.names = past.names
+    .Ok(engine)
+
+# What the journal serves a call, or the op of the call that it ends with.
+enum Replayed:
+    Serves(before: Before)
+    Ends(op: u64)
+
+impl Engine:
+    ## The run's id.
+    pub fn run(&self) -> Hash128:
+        self.journal.run
+
+    ## The number of the import `names`, the same for each instance of the run,
+    ## and whether the engine leaves every call of it in `scope`'s kind of
+    ## instance to the host.
+    pub fn site(&mut self, names: Names, main: bool) -> (u32, bool):
+        let number = u32(self.imports.len())
+        match self.sites.get(&names).copied():
+            .Some(known) => number = known
+            .None =>
+                self.sites[names] = number
+                self.imports.push(import_of(names))
+        class := &self.imports[usize(number)].class
+        (number, if main: class == .Skip else: class != .Record)
+
+    ## Whether the engine replays its journal: the host discards the program's
+    ## output, and its driver's waits are [`Engine.waited`]'s.
+    pub fn replaying(&self) -> bool:
+        self.replay.is_some()
+
+    fn pend(&mut self, scope: Scope, handle: u32, op: u64) -> void:
+        if !self.pending.contains_key(&scope):
+            self.pending[scope] = {}
+        self.pending[&scope][handle] = op
+
+    fn pending_op(&self, scope: Scope, handle: u32) -> u64?:
+        self.pending.get(&scope)?.get(&handle).copied()
+
+    fn settle(&mut self, scope: Scope, handle: u32) -> u64?:
+        self.pending.get_mut(&scope)?.remove(&handle)
+
+    # The end of the step `op`, if it is one: its instance writes no more.
+    fn end_step(&mut self, op: u64, attempt: u32) -> void:
+        if self.steps.remove(&op).is_some():
+            _ := self.pending.remove(&step_scope(op, attempt))
+
+    # Writes the next attempt of the unfinished step `op`.
+    fn retry(&mut self, op: u64, captures: List[u8]) -> Result[void, string]:
+        attempt := self.attempt(op).ok_or("op $op is no step of the run")? + 1
+        _ := self.journal.append(&.StepBegin(op, attempt, .None, captures))?
+        .Ok(())
+
+    # The latest attempt of the step `op`, while it has not ended.
+    fn attempt(&self, op: u64) -> u32?:
+        if self.steps.contains_key(&op):
+            self.journal.state.live(op).map(fn(live): live.attempt)
+        else:
+            .None
+
+    ## The step that the call dispatched as `op` starts: the scope that its
+    ## instance's rows carry, and its key (`std.durable.step_key`).
+    pub fn step(&self, op: u64) -> (Scope, string)?:
+        step := self.steps.get(&op)?
+        key := "${self.journal.run.hex()}/${step.name}/${step.count}"
+        .Some((step_scope(op, self.attempt(op)?), key))
+
+    ## A call with `request`, before its dispatch.
+    pub fn before(
+        &mut self,
+        call: &Call,
+        request: List[u8],
+        now: &Now,
+        probe: *mut dyn Probe,
+    ) -> Result[Before, string]:
+        import := &self.imports[usize(call.site)]
+        main := call.scope.is_main()
+        match import.class:
+            .Skip => return .Ok(.Pass)
+            .Refuse(what) if main =>
+                names := import.names
+                return .Ok(
+                    .Refuse(
+                        "a durable run cannot $what outside a step (`${names.module}` `${names.name}`)",
+                    ),
+                )
+            .Record => pass
+            .Step if main => pass
+            _ => return .Ok(.Pass)
+        if main && call.part == .Start:
+            # A send that the host makes before the program starts again: the
+            # `.start` goes out under its op, with no new intent.
+            for (op, handle, request) in self.resends.pop_front():
+                self.resending = .Some((op, handle))
+                return .Ok(.Resend(op, request))
+        if main && self.replaying():
+            return self.replayed(call, request, now, probe)
+        match call.part:
+            .Release => .Ok(.Pass)
+            .Wait => .Ok(.Dispatch(NO_OP))
+            .Abort(handle) =>
+                if main:
+                    _ := self.held.remove(&handle)
+                for op in self.settle(call.scope, handle):
+                    if self.journal.state.running(call.scope):
+                        attempt := self.attempt(op)
+                        _ := self.journal.append(&.Abort(op))?
+                        for attempt in attempt:
+                            self.end_step(op, attempt)
+                .Ok(.Pass)
+            .Finish(handle) =>
+                # A `.finish` of a call that was never an operation passes.
+                let .Some(op) = self.settle(call.scope, handle) else:
+                    return .Ok(.Pass)
+                # A call in flight at the resume that was settled there: its
+                # result goes in the journal where the program takes it.
+                if main:
+                    for reply in self.held.remove(&handle):
+                        _ := self.journal.append(&.Result(op, reply.clone()))?
+                        return .Ok(.Serve(reply))
+                .Ok(.Dispatch(op))
+            _ if import.class == .Step =>
+                let .Some((name, captures)) = step_request(&request) else:
+                    return .Err("a step's request does not decode")
+                op := self.journal.state.next()
+                _ := self.journal.append(&.StepBegin(op, 0, .Some(name), captures))?
+                count := self.names.get(&name).copied().unwrap_or(0)
+                self.names[name] = count + 1
+                self.steps[op] = Step { name, count }
+                .Ok(.Dispatch(op))
+            # The run's time, not the process's.
+            .Call if main && import.monotonic =>
+                reply := instant(import, self.timeline.reading(now))
+                op := self.journal.intent(import.names, MAIN, request)?
+                _ := self.journal.append(&.Result(op, reply.clone()))?
+                .Ok(.Serve(reply))
+            _ =>
+                if !self.journal.state.running(call.scope):
+                    return .Ok(.Pass)
+                # What the file check will need, before the call can change it. A
+                # step is run again whole, so its calls need none.
+                let found: List[u8]? = .None
+                if main:
+                    found = probes(import, &request, now.wall, probe)?
+                .Ok(.Dispatch(self.journal.intent(import.names, call.scope, request, found)?))
+
+    # A call of the main instance while the engine replays.
+    fn replayed(
+        &mut self,
+        call: &Call,
+        request: List[u8],
+        now: &Now,
+        probe: *mut dyn Probe,
+    ) -> Result[Before, string]:
+        match self.serve(call, &request):
+            .Ok(.Serves(before)) =>
+                self.end_replay()
+                .Ok(before)
+            .Ok(.Ends(op)) =>
+                self.replay = .None
+                self.boundary_call(call, op, request, now, probe)
+            .Err(.Diverged(why)) =>
+                self.diverge()
+                .Ok(.Diverged(why))
+            .Err(.Io(why)) => .Err(why)
+
+    # Ends the replay once its last row is served.
+    fn end_replay(&mut self) -> void:
+        if self.replay.as_ref().is_some_and(fn(cursor): cursor.done()):
+            self.replay = .None
+
+    fn diverge(&mut self) -> void:
+        self.replay = .None
+        self.diverged = true
+
+    # What the journal has for a call.
+    fn serve(&mut self, call: &Call, request: &List[u8]) -> Result[Replayed, Stop]:
+        let .Some(cursor) = self.replay.as_mut() else:
+            panic("ruled out: called while replaying")
+        import := &self.imports[usize(call.site)]
+        match call.part:
+            .Release => .Ok(.Serves(.Pass))
+            .Wait =>
+                match cursor.wait(call.polls, false)?:
+                    .Wake(handles) => .Ok(.Serves(.Serve(batch(&handles))))
+                    .Cancel => panic("ruled out: a block takes no cancel")
+            .Finish(handle) =>
+                let .Some(op) = (
+                    self.pending.get(&MAIN)
+                        .and_then(fn(m): m.get(&handle))
+                        .copied()
+                ) else:
+                    why := "finished handle $handle, which no call it made holds"
+                    return .Err(.Diverged(cursor.unexpected(why)))
+                before := (match cursor.finish(op, handle)?:
+                    .Returned(reply) => Before.Serve(reply)
+                    .Panicked(why) => Before.Panicked(why))
+                _ := self.settle(MAIN, handle)
+                .Ok(.Serves(before))
+            .Abort(handle) =>
+                let .Some(op) = (
+                    self.pending.get(&MAIN)
+                        .and_then(fn(m): m.get(&handle))
+                        .copied()
+                ) else:
+                    why := "aborted handle $handle, which no call it made holds"
+                    return .Err(.Diverged(cursor.unexpected(why)))
+                cursor.abort(op, handle)?
+                _ := self.settle(MAIN, handle)
+                .Ok(.Serves(.Serve([])))
+            _ =>
+                served := (if import.class == .Step:
+                    let .Some((name, captures)) = step_request(request) else:
+                        return .Err(.Io("a step's request does not decode"))
+                    cursor.step(name, &captures)?
+                else:
+                    cursor.call(import.names, request)?)
+                match served:
+                    .Reply(reply) => .Ok(.Serves(.Serve(reply)))
+                    .Pending(op, handle) =>
+                        self.pend(MAIN, handle, op)
+                        .Ok(.Serves(.Serve(pending_reply(handle))))
+                    .Unfinished(op) => .Ok(.Ends(op))
+
+    # The call whose intent, `op`, is the journal's last row: it was dispatched
+    # and has no reply. It is settled now, at the boundary, as the program makes
+    # it again.
+    fn boundary_call(
+        &mut self,
+        call: &Call,
+        op: u64,
+        request: List[u8],
+        now: &Now,
+        probe: *mut dyn Probe,
+    ) -> Result[Before, string]:
+        import := &self.imports[usize(call.site)]
+        # A step whose `.start` has no answer starts again here, as a new
+        # attempt.
+        if import.class == .Step:
+            let .Some((_, captures)) = step_request(&request) else:
+                return .Err("a step's request does not decode")
+            self.retry(op, captures)?
+            return .Ok(.Dispatch(op))
+        let settled: List[u8]? = .None
+        if import.monotonic:
+            # A reading has no effect to check: the run's time answers it.
+            settled = .Some(instant(import, self.timeline.reading(now)))
+        else:
+            probes := replace(&mut self.boundary, .None)
+            match decide(import, &request, probes.as_ref(), probe)?:
+                .Deliver(reply) => settled = .Some(reply)
+                # The program never held what a lost call made, so it is made
+                # again; a sleep for the time that it has left.
+                _ =>
+                    left := sleep_remaining(import, probes.as_ref(), now.wall)
+                    return .Ok(
+                        match left:
+                            .Some(left) => .Resend(op, nanos(left))
+                            .None => .Dispatch(op)
+                    )
+        reply := settled.unwrap()
+        _ := self.journal.append(&.Result(op, reply.clone()))?
+        .Ok(.Serve(reply))
+
+    ## The reply of a call that [`Engine.before`] dispatched as `op`, before the
+    ## guest sees it.
+    pub fn after(&mut self, call: &Call, op: u64, reply: List[u8]) -> Result[void, string]:
+        main := call.scope.is_main()
+        if main:
+            # The send took the handle that the program holds, whose `Pending`
+            # row the journal has; or it finished at once, and its reply waits
+            # for the program's `.finish`.
+            for (op, handle) in replace(&mut self.resending, .None):
+                match pending_handle(&reply):
+                    .Some(took) if took == handle => pass
+                    .Some(took) =>
+                        return .Err("the resend of op $op took handle $took, not its own $handle")
+                    .None => self.held[handle] = finish_reply(&reply)?
+                return .Ok(())
+        if !self.journal.state.running(call.scope):
+            return .Ok(())
+        if call.part == .Wait:
+            let .Some(handles) = ready_handles(&reply) else:
+                return .Err("a wait's reply is not a handle batch")
+            _ := self.journal.append(&.Wake(call.scope, call.polls, handles))?
+            return .Ok(())
+        if call.part == .Start:
+            for handle in pending_handle(&reply):
+                # Durable before the guest holds the handle, so a resume knows
+                # which call every handle that it holds names.
+                _ := self.journal.append(&.Pending(op, handle))?
+                self.pend(call.scope, handle, op)
+                return .Ok(())
+        match self.attempt(op):
+            .Some(_) if call.part == .Start => .Err("a step's start was answered at once")
+            .Some(attempt) =>
+                _ := self.journal.append(&.StepEnd(op, attempt, .Returned(reply)))?
+                self.end_step(op, attempt)
+                .Ok(())
+            .None =>
+                _ := self.journal.append(&.Result(op, reply))?
+                .Ok(())
+
+    ## The call of the main instance that was dispatched as `op` raised this
+    ## guest panic: a step's `.finish` records it as the step's end.
+    pub fn panicked(&mut self, op: u64, why: Panic) -> Result[void, string]:
+        # A step past the time limit has no end: a resume may give it more time
+        # (`cli.durable.step.stopped`).
+        if why.category != TIME_LIMIT:
+            for attempt in self.attempt(op):
+                _ := self.journal.append(&.StepEnd(op, attempt, .Panicked(why)))?
+                self.end_step(op, attempt)
+        .Ok(())
+
+    # Whether the driver's wake or cancel of `scope` gets a row.
+    fn records(&mut self, scope: Scope) -> bool:
+        if scope.is_main() && self.served:
+            self.served = false
+            return false
+        self.journal.state.running(scope)
+
+    ## The host wakes `scope`'s instance with these ready handles, after `polls`
+    ## polls.
+    pub fn wake(&mut self, scope: Scope, polls: u64, handles: List[u32]) -> Result[void, string]:
+        if self.records(scope):
+            _ := self.journal.append(&.Wake(scope, polls, handles))?
+        .Ok(())
+
+    ## The host cancels the entry of `scope`'s instance.
+    pub fn cancel(&mut self, scope: Scope, polls: u64) -> Result[void, string]:
+        if self.records(scope):
+            _ := self.journal.append(&.Cancel(scope, polls))?
+        .Ok(())
+
+    ## The run ended. Gives why the resume diverged when it ended before its
+    ## journal did.
+    pub fn end(&mut self, end: End) -> Result[string?, string]:
+        how := (match &end:
+            .Exit(status) => "ended with status $status"
+            .Panicked(why) => "panicked with ${why.category}")
+        early := self.ended_early(how)
+        if !self.diverged:
+            _ := self.journal.append(&.End(end))?
+        .Ok(early)
+
+    ## The program ended as `how` says ("ended with status 0"): while the engine
+    ## replays, the resume diverged there, and this is its message. The run then
+    ## writes no more rows.
+    pub fn ended_early(&mut self, how: string) -> string?:
+        why := self.replay.as_ref()?.unexpected(how)
+        self.diverge()
+        .Some(why)
+
+    ## The driver's wait while the engine replays: the wake or the cancel that
+    ## the journal has there.
+    pub fn waited(&mut self, polls: u64) -> Result[Waited, Stop]:
+        let .Some(cursor) = self.replay.as_mut() else:
+            return .Err(.Diverged("the resume replays nothing"))
+        waited := cursor.wait(polls, true)
+        if waited.is_ok():
+            self.served = true
+            self.end_replay()
+        else:
+            self.diverge()
+        waited
+
+    ## Before the program starts: what the host repairs for a resume, or nothing
+    ## for a run that starts.
+    pub fn repairs(&mut self, now: &Now, probe: *mut dyn Probe) -> Result[Repairs, string]:
+        let mut out = Repairs {
+            handle_end: self.journal.state.handle_end(),
+            repairs: [],
+            lost: replace(&mut self.lost, []),
+        }
+        let mut retried: List[(u64, List[u8])] = []
+        for flight in replace(&mut self.flights, []):
+            live := self.journal.state.live(flight.op).unwrap()
+            handle := live.handle.unwrap()
+            woken := live.woken
+            # An unfinished step starts again from its start, as a new attempt
+            # under the same op and handle.
+            for name in flight.step:
+                request := step_request_of(name, &flight.request)
+                self.resends.push_back((flight.op, handle, request))
+                out.repairs.push(.Resend(STEP_START, handle, woken))
+                retried.push((flight.op, flight.request.clone()))
+            if flight.step.is_some():
+                continue
+            import := import_of(self.journal.state.imports()[usize(live.import.unwrap())])
+            let settled: List[u8]? = (match decide(
+                &import,
+                &flight.request,
+                flight.probes.as_ref(),
+                probe,
+            )?:
+                .Deliver(reply) => .Some(reply)
+                .Lost => import.lost_reply()
+                .Resend => .None)
+            for reply in settled.as_ref():
+                self.held[handle] = finish_reply(reply)?
+                out.repairs.push(.Settled(handle, woken))
+            if settled.is_some():
+                continue
+            # A sleep is set for what remains until its deadline.
+            left := sleep_remaining(&import, flight.probes.as_ref(), now.wall)
+            request := left.map(fn(left): nanos(left)).unwrap_or(flight.request)
+            self.resends.push_back((flight.op, handle, request))
+            out.repairs.push(.Resend(import.names, handle, woken))
+        for (op, captures) in retried:
+            self.retry(op, captures)?
+        .Ok(out)
+
+tests:
+    use pkg.durable.journal.{header_of, rows_of}
+    use pkg.durable.machine.Machine
+    use pkg.durable.model.{Model, model}
+
+    fn run() -> Hash128:
+        Hash128 { lo: 0x0123456789abcdef, hi: 0x0123456789abcdef }
+    fn path() -> string:
+        "/srv/journal"
+
+    # A host with nothing to probe: these calls need no probe.
+    struct NoProbe: pass
+
+    impl Probe for NoProbe:
+        fn probe(
+            &mut self,
+            module: string,
+            name: string,
+            _args: &List[u8],
+        ) -> Result[List[u8], string]:
+            panic("no probe expected: $module $name")
+
+    # The run's origin, and the wall clock `after` seconds later, in a process
+    # whose monotonic clock reads `reading` seconds.
+    fn origin() -> u64:
+        1_765_000_000 * SECOND
+
+    fn at(after: u64, reading: u64 = 0) -> Now:
+        Now { wall: origin() + after * SECOND, monotonic: reading * SECOND }
+
+    fn opened(disk: *mut Model) -> Rows:
+        let (file, len) = disk.open(path()).unwrap()
+        rows_of(disk, file, len, run())
+
+    # A journal of the header only, on its disk.
+    fn blank() -> *mut Model:
+        let mut m = model()
+        m.set(path(), header_of(run()).unwrap())
+        box(m)
+
+    fn journal_on(disk: *mut Model) -> Journal:
+        read_past(opened(disk)).unwrap().journal().unwrap()
+
+    # A journal that holds `rows`.
+    fn holding(rows: List[Event]) -> *mut Model:
+        disk := blank()
+        let mut journal = journal_on(disk)
+        for row in rows:
+            _ := journal.append(&row).unwrap()
+        disk
+
+    fn fresh(disk: *mut Model) -> Engine:
+        start(journal_on(disk), &at(0))
+
+    fn resumed(disk: *mut Model, now: Now = at(0)) -> Engine:
+        resume(read_past(opened(disk)).unwrap(), origin(), &now).unwrap()
+
+    # The rows after the header.
+    fn events(disk: *mut Model) -> List[Event]:
+        let mut rows = opened(disk)
+        let mut out: List[Event] = []
+        while true:
+            match rows.next().unwrap():
+                .Some(row) =>
+                    rows.commit(&row)
+                    out.push(row)
+                .None => break
+        out.slice(1, out.len())
+
+    fn row(disk: *mut Model, k: usize) -> Event:
+        events(disk).remove(k)
+
+    fn unfinished(disk: *mut Model) -> List[u64]:
+        let mut rows = opened(disk)
+        while true:
+            match rows.next().unwrap():
+                .Some(row) => rows.commit(&row)
+                .None => break
+        rows.state.unfinished()
+
+    fn names(module: string, name: string) -> Names:
+        Names { module, name }
+
+    impl Engine:
+        fn call(
+            &mut self,
+            module: string,
+            name: string,
+            part: Part,
+            scope: Scope,
+            polls: u64,
+        ) -> Call:
+            Call { scope, polls, site: self.site(names(module, name), scope.is_main())._0, part }
+
+        fn asks(
+            &mut self,
+            module: string,
+            name: string,
+            part: Part,
+            request: List[u8],
+            scope: Scope = MAIN,
+            polls: u64 = 0,
+            now: Now = at(0),
+        ) -> Before:
+            call := self.call(module, name, part, scope, polls)
+            self.before(&call, request, &now, box(NoProbe)).unwrap()
+
+        fn told(
+            &mut self,
+            module: string,
+            name: string,
+            part: Part,
+            op: u64,
+            reply: List[u8],
+            scope: Scope = MAIN,
+            polls: u64 = 0,
+        ) -> Result[void, string]:
+            call := self.call(module, name, part, scope, polls)
+            self.after(&call, op, reply)
+
+        fn fixed(&mut self, now: Now = at(0)) -> Repairs:
+            self.repairs(&now, box(NoProbe)).unwrap()
+
+        # The program reads `monotonic()`, in seconds.
+        fn reads(&mut self, now: Now) -> u64:
+            match self.asks("hd:Clock", "monotonic", .Call, [], now=now):
+                .Serve(reply) => reading_of(&reply).unwrap() / SECOND
+                other => panic("not served: ${debug(other)}")
+
+    fn dispatched(before: Before) -> u64:
+        match before:
+            .Dispatch(op) => op
+            other => panic("not dispatched: ${debug(other)}")
+
+    # A reply of these integer results, then `text`.
+    fn reply(ints: List[u64], text: string = "") -> List[u8]:
+        let mut w = Writer::new()
+        for v in ints:
+            w.uleb(v)
+        w.raw(&text.to_utf8())
+        w.bytes
+
+    fn intent(import: u32, module: string, name: string, request: string) -> Event:
+        .Intent(MAIN, import, .Some(names(module, name)), request.to_utf8(), .None)
+
+    it("makes a call an intent before its dispatch and a result before its delivery"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.asks("hd:pkg:cell", "get", .Call, "req".to_utf8()))
+        asked := intent(0, "hd:pkg:cell", "get", "req")
+        assert_equal(events(disk), [asked.clone()])
+        e.told("hd:pkg:cell", "get", .Call, op, reply([4], "data")).unwrap()
+        assert_equal(events(disk), [asked, .Result(1, reply([4], "data"))])
+        assert(unfinished(disk).is_empty())
+
+    it("ends a pending call with its finish or its abort"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.asks("hd:Http", "send.start", .Start, "GET".to_utf8()))
+        # Pending on handle 9: no result yet, but the handle is durable before
+        # the guest holds it.
+        e.told("hd:Http", "send.start", .Start, op, reply([1, 9])).unwrap()
+        assert_equal(row(disk, 1), .Pending(1, 9))
+        assert_equal(unfinished(disk), [1])
+        e.wake(MAIN, 1, [9]).unwrap()
+        assert_equal(e.asks("hd:Http", "send.finish", .Finish(9), [9]), .Dispatch(1))
+        e.told("hd:Http", "send.finish", .Finish(9), 1, reply([2], "ok")).unwrap()
+        # A second start on the reused handle 9, then aborted.
+        assert_equal(e.asks("hd:Http", "send.start", .Start, "GET".to_utf8()), .Dispatch(5))
+        e.told("hd:Http", "send.start", .Start, 5, reply([1, 9])).unwrap()
+        assert_equal(e.asks("hd:rt", "abort", .Abort(9), [9]), .Pass)
+        # A finish of a handle that no op is pending on passes.
+        assert_equal(e.asks("hd:Http", "send.finish", .Finish(9), [9]), .Pass)
+        assert_equal(
+            events(disk).slice(2, 7),
+            [
+                .Wake(MAIN, 1, [9]),
+                .Result(1, reply([2], "ok")),
+                .Intent(MAIN, 0, .None, "GET".to_utf8(), .None),
+                .Pending(5, 9),
+                .Abort(5),
+            ],
+        )
+        assert(unfinished(disk).is_empty())
+
+    it("gives a ready start its result at once"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.asks("hd:FsRead", "read_text.start", .Start, "a.txt".to_utf8()))
+        e.told("hd:FsRead", "read_text.start", .Start, op, reply([0, 2], "hi")).unwrap()
+        assert_equal(row(disk, 1), .Result(1, reply([0, 2], "hi")))
+
+    it("makes a wait a wake of its ready handles"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.asks("hd:rt", "block", .Wait, []))
+        e.told("hd:rt", "block", .Wait, op, batch(&[3, 5]), polls=2).unwrap()
+        e.cancel(MAIN, 2).unwrap()
+        assert_equal(e.end(.Exit(0)).unwrap(), .None)
+        assert_equal(events(disk), [.Wake(MAIN, 2, [3, 5]), .Cancel(MAIN, 2), .End(.Exit(0))])
+        # A batch that is not whole handles stops the run.
+        let mut e = fresh(blank())
+        assert(e.told("hd:rt", "block", .Wait, op, [1, 1, 2]).is_err())
+
+    it("passes output, pure calls and pinned arguments"):
+        disk := blank()
+        let mut e = fresh(disk)
+        for (module, name) in [
+            ("hd:prim", "string_lower"),
+            ("hd:Args", "list"),
+            ("hd:rt", "stdout"),
+            ("hd:rt", "stderr"),
+            ("hd:rt", "panic"),
+            ("hd:rt", "fact"),
+            ("hd:Console", "write_sync"),
+        ]:
+            assert(e.site(names(module, name), true)._1)
+            assert_equal(e.asks(module, name, .Call, [1]), .Pass)
+        # A package handle's release runs no provider.
+        assert_equal(e.asks("hd:pkg:cell", "\$release", .Release, [1]), .Pass)
+        assert(events(disk).is_empty())
+        # Facts of the run are recorded; a `Write` handle's write can wait on a
+        # handle that a wake names.
+        for (module, name) in [
+            ("hd:Console", "is_terminal"),
+            ("hd:Console", "Write.write.start"),
+            ("hd:rt", "hash_seed"),
+            ("hd:Random", "bytes"),
+            ("hd:Env", "get"),
+        ]:
+            assert(!e.site(names(module, name), true)._1)
+            _ := dispatched(e.asks(module, name, .Call, []))
+
+    it("refuses threads, workers and servers outside a step, and writes nothing"):
+        disk := blank()
+        let mut e = fresh(disk)
+        for (module, name, what) in [
+            ("hd:rt", "thread_spawn", "start a thread"),
+            ("hd:Workers", "send.start", "use a worker"),
+            ("hd:WorkerPort", "next", "use a worker"),
+            ("hd:HttpServer", "start.start", "listen as a server"),
+        ]:
+            assert_equal(
+                e.asks(module, name, .Start, []),
+                .Refuse("a durable run cannot $what outside a step (`$module` `$name`)"),
+            )
+        # A server's other calls and a TCP listener are not refused.
+        for (module, name) in [("hd:HttpServer", "accept.start"), ("hd:Net", "listen.start")]:
+            _ := dispatched(e.asks(module, name, .Start, []))
+        assert_equal(events(disk).len(), 2)
+
+    it("settles a lost open in flight with its error, at its finish"):
+        disk := holding([intent(0, "hd:FsRead", "open.start", "path"), .Pending(1, 4)])
+        let mut e = resumed(disk)
+        # The open made a handle that no resume can make again.
+        assert_equal(e.fixed(), Repairs { handle_end: 5, repairs: [.Settled(4, false)], lost: [] })
+        # The replay serves the start its pending handle; the journal ends
+        # there, so the finish is live.
+        assert(e.replaying())
+        assert_equal(
+            e.asks("hd:FsRead", "open.start", .Start, "path".to_utf8()),
+            .Serve(reply([1, 4])),
+        )
+        assert(!e.replaying())
+        ready := import_of(names("hd:FsRead", "open.start")).lost_reply().unwrap()
+        lost := finish_reply(&ready).unwrap()
+        assert_equal(e.asks("hd:FsRead", "open.finish", .Finish(4), []), .Serve(lost.clone()))
+        assert_equal(events(disk).slice(2, 3), [.Result(1, lost)])
+
+    # A sleep's request, and what its intent records at the run's origin.
+    fn sleeps(seconds: u64) -> (List[u8], Event):
+        request := nanos(i64(seconds * SECOND))
+        import := import_of(names("hd:Clock", "sleep.start"))
+        found := probes(&import, &request, origin(), box(NoProbe)).unwrap()
+        (request.clone(), .Intent(MAIN, 0, .Some(import.names), request, found))
+
+    it("sends a woken sleep again for its time left, on its handle"):
+        let (request, asked) = sleeps(3600)
+        rows := fn() -> *mut Model: holding([asked.clone(), .Pending(1, 2), .Wake(MAIN, 1, [2])])
+        left := nanos(i64(3500 * SECOND))
+        # It must take the handle that the program holds.
+        let mut e = resumed(rows())
+        _ := e.fixed(at(100))
+        assert_equal(e.asks("hd:Clock", "sleep.start", .Start, []), .Resend(1, left.clone()))
+        assert(e.told("hd:Clock", "sleep.start", .Start, 1, reply([1, 3])).is_err())
+        disk := rows()
+        let mut e = resumed(disk)
+        assert_equal(e.fixed(at(100)).repairs, [.Resend(names("hd:Clock", "sleep.start"), 2, true)])
+        assert_equal(e.asks("hd:Clock", "sleep.start", .Start, []), .Resend(1, left))
+        e.told("hd:Clock", "sleep.start", .Start, 1, reply([1, 2])).unwrap()
+        # The replay: the start, then the wake after the first poll.
+        assert_equal(e.asks("hd:Clock", "sleep.start", .Start, request), .Serve(reply([1, 2])))
+        assert_equal(e.waited(1), .Ok(.Wake([2])))
+        e.wake(MAIN, 1, [2]).unwrap()
+        assert(!e.replaying())
+        # Live: the finish waits on the sleep, and its result is the journal's
+        # next row; the replayed wake wrote none.
+        assert_equal(e.asks("hd:Clock", "sleep.finish", .Finish(2), []), .Dispatch(1))
+        e.told("hd:Clock", "sleep.finish", .Finish(2), 1, reply([0])).unwrap()
+        assert_equal(events(disk).slice(3, 4), [.Result(1, reply([0]))])
+
+    it("loses every handle that a completed call made"):
+        disk := holding(
+            [
+                # An open that was ready at once: its `.start` reply has the file.
+                intent(0, "hd:FsRead", "open.start", "a"),
+                .Result(1, [0, 2, 0, 5]),
+                # A connect that went pending: its `.finish` reply has the stream.
+                intent(1, "hd:Net", "connect.start", "b"),
+                .Pending(3, 3),
+                .Result(3, [2, 0, 2]),
+                # An open that failed, and a call whose result holds no handle.
+                .Intent(MAIN, 0, .None, [], .None),
+                .Result(6, [0, 5, 1, 7, 2, 110, 111]),
+                intent(2, "hd:FsRead", "File.read.start", "d"),
+                .Result(8, [0, 2, 0, 0]),
+                # A pipe taken at once, by a call that never waits.
+                intent(3, "hd:Process", "ChildProcess.take_stdout", "e"),
+                .Result(10, [2, 1, 9]),
+            ],
+        )
+        assert_equal(
+            resumed(disk).fixed().lost,
+            [("File", 5), ("TcpStream", 2), ("ChildOutput", 9)],
+        )
+
+    it("does not resume a call with no reply that rows follow"):
+        disk := holding([intent(0, "hd:Env", "get", "A"), .Intent(MAIN, 0, .None, [], .None)])
+        assert_equal(
+            resume(read_past(opened(disk)).unwrap(), origin(), &at(0)).err(),
+            .Some("row 1 is a call with no reply, and rows follow it"),
+        )
+
+    fn key(count: u32, name: string) -> string:
+        "0123456789abcdef0123456789abcdef/$name/$count"
+
+    impl Engine:
+        fn starts(&mut self, name: string, captures: string) -> Before:
+            request := step_request_of(name, &captures.to_utf8())
+            self.asks("hd:rt", "step.start", .Start, request)
+
+        fn started(&mut self, op: u64, handle: u64) -> void:
+            self.told("hd:rt", "step.start", .Start, op, reply([1, handle])).unwrap()
+
+        fn finishes(&mut self, handle: u32) -> Before:
+            self.asks("hd:rt", "step.finish", .Finish(handle), [])
+
+        fn finished(&mut self, op: u64, value: string) -> void:
+            self.told("hd:rt", "step.finish", .Finish(0), op, value.to_utf8()).unwrap()
+
+    it("makes a step its begin, its pending row and its end with its value"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.starts("charge", "cap"))
+        scope := step_scope(1, 0)
+        assert_equal(e.step(op), .Some((scope, key(0, "charge"))))
+        e.started(op, 3)
+        # The step's instance records its own calls under its scope.
+        inner := dispatched(e.asks("hd:pkg:cell", "get", .Call, "k".to_utf8(), scope))
+        e.told("hd:pkg:cell", "get", .Call, inner, reply([2], "v"), scope).unwrap()
+        # Its port passes, and so does a thread that it starts.
+        assert_equal(e.asks("hd:WorkerPort", "send", .Call, [], scope), .Pass)
+        assert_equal(e.asks("hd:rt", "thread_spawn", .Call, [], scope), .Pass)
+        assert_equal(dispatched(e.finishes(3)), op)
+        e.finished(op, "value")
+        assert_equal(
+            events(disk),
+            [
+                .StepBegin(1, 0, .Some("charge"), "cap".to_utf8()),
+                .Pending(1, 3),
+                .Intent(scope, 0, .Some(names("hd:pkg:cell", "get")), "k".to_utf8(), .None),
+                .Result(3, reply([2], "v")),
+                .StepEnd(1, 0, .Returned("value".to_utf8())),
+            ],
+        )
+        # The ended step's instance writes no more, and a second step of that
+        # name counts on.
+        assert_equal(e.asks("hd:pkg:cell", "get", .Call, [], scope), .Pass)
+        second := dispatched(e.starts("charge", "cap"))
+        assert_equal(e.step(second).unwrap()._1, key(1, "charge"))
+
+    it("keeps the handles of two instances apart"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.starts("s", ""))
+        e.started(op, 3)
+        scope := step_scope(op, 0)
+        inner := dispatched(e.asks("hd:Http", "send.start", .Start, [], scope))
+        e.told("hd:Http", "send.start", .Start, inner, reply([1, 3]), scope).unwrap()
+        assert_equal(e.finishes(3), .Dispatch(op))
+        assert_equal(e.asks("hd:Http", "send.finish", .Finish(3), [], scope), .Dispatch(inner))
+
+    it("ends a step with its panic, and not with a time limit"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.starts("pay", ""))
+        e.started(op, 2)
+        e.panicked(op, Panic { category: "time-limit", message: "late" }).unwrap()
+        assert_equal(events(disk).len(), 2)
+        gone := Panic { category: "explicit-panic", message: "the card is gone" }
+        e.panicked(op, gone).unwrap()
+        assert_equal(row(disk, 2), .StepEnd(1, 0, .Panicked(gone)))
+
+    it("runs an unfinished step again as its next attempt, with its key"):
+        disk := holding(
+            [
+                .StepBegin(1, 0, .Some("charge"), "cap".to_utf8()),
+                .Pending(1, 3),
+                .Intent(step_scope(1, 0), 0, .Some(names("hd:pkg:cell", "set")), [1], .None),
+            ],
+        )
+        let mut e = resumed(disk)
+        assert_equal(e.fixed().repairs, [.Resend(STEP_START, 3, false)])
+        # The host sends the step again from its request, as attempt 1.
+        request := step_request_of("charge", &"cap".to_utf8())
+        assert_equal(e.asks("hd:rt", "step.start", .Start, []), .Resend(1, request))
+        assert_equal(e.step(1), .Some((step_scope(1, 1), key(0, "charge"))))
+        e.started(1, 3)
+        # The first attempt's instance writes nothing more.
+        old := step_scope(1, 0)
+        assert_equal(e.asks("hd:pkg:cell", "set", .Call, [], old), .Pass)
+        # The program starts the step again; the replay passes over the old
+        # attempt's rows, and its `.finish` is live.
+        assert_equal(e.starts("charge", "cap"), .Serve(reply([1, 3])))
+        assert(!e.replaying())
+        e.finished(dispatched(e.finishes(3)), "done")
+        assert_equal(
+            events(disk).slice(3, 5),
+            [.StepBegin(1, 1, .None, "cap".to_utf8()), .StepEnd(1, 1, .Returned("done".to_utf8()))],
+        )
+
+    it("serves a finished step its value, and never runs it again"):
+        rows := fn() -> *mut Model:
+            holding(
+                [
+                    .StepBegin(1, 0, .Some("quick"), []),
+                    .Pending(1, 1),
+                    .Intent(step_scope(1, 0), 0, .Some(names("hd:pkg:cell", "get")), [1], .None),
+                    .Result(3, [2]),
+                    .StepEnd(1, 0, .Returned("40".to_utf8())),
+                ],
+            )
+        let mut e = resumed(rows())
+        assert(e.fixed().repairs.is_empty())
+        assert_equal(e.starts("quick", ""), .Serve(reply([1, 1])))
+        assert_equal(e.finishes(1), .Serve("40".to_utf8()))
+        assert(!e.replaying())
+        # Other captures diverge, and the run writes no more rows.
+        disk := rows()
+        let mut e = resumed(disk)
+        _ := e.fixed()
+        assert_equal(
+            e.starts("quick", "x"),
+            .Diverged(
+                "diverged at row 1: the program started the step `quick` with 1 bytes \"x\", "
+                + "but the journal has the step `quick` with 0 bytes \"\"",
+            ),
+        )
+        assert_equal(e.end(.Exit(1)).unwrap(), .None)
+        assert_equal(events(disk).len(), 5)
+
+    it("starts a step whose start has no answer again at its call"):
+        disk := holding([.StepBegin(1, 0, .Some("slow"), [])])
+        let mut e = resumed(disk)
+        assert(e.fixed().repairs.is_empty())
+        assert_equal(e.starts("slow", ""), .Dispatch(1))
+        assert_equal(e.step(1).unwrap()._0, step_scope(1, 1))
+        e.started(1, 1)
+        assert_equal(events(disk).slice(1, 3), [.StepBegin(1, 1, .None, []), .Pending(1, 1)])
+
+    it("writes nothing more for an aborted step's instance"):
+        disk := blank()
+        let mut e = fresh(disk)
+        op := dispatched(e.starts("pay", ""))
+        e.started(op, 4)
+        scope := step_scope(op, 0)
+        inner := dispatched(e.asks("hd:Http", "send.start", .Start, [], scope))
+        assert_equal(e.asks("hd:rt", "abort", .Abort(4), [4]), .Pass)
+        e.told("hd:Http", "send.start", .Start, inner, reply([1, 1]), scope).unwrap()
+        assert_equal(e.asks("hd:pkg:cell", "get", .Call, [], scope), .Pass)
+        assert_equal(e.asks("hd:Http", "send.finish", .Finish(1), [], scope), .Pass)
+        e.wake(scope, 1, [1]).unwrap()
+        e.cancel(scope, 1).unwrap()
+        assert_equal(events(disk).slice(3, 4), [.Abort(1)])
+
+    it("replays a step's panic at its finish"):
+        gone := Panic { category: "explicit-panic", message: "the card is gone" }
+        disk := holding(
+            [.StepBegin(1, 0, .Some("pay"), []), .Pending(1, 1), .StepEnd(1, 0, .Panicked(gone))],
+        )
+        let mut e = resumed(disk)
+        _ := e.fixed()
+        _ := e.starts("pay", "")
+        assert_equal(e.finishes(1), .Panicked(gone))
+
+    it("says where a resumed program left its journal"):
+        rows := fn() -> *mut Model: holding([intent(0, "hd:Env", "get", "HOME"), .Result(1, [0])])
+        asks := fn(module: string, request: string) -> Before:
+            let mut e = resumed(rows())
+            e.asks(module, "get", .Call, request.to_utf8())
+        assert_equal(
+            asks("hd:Env", "HOST"),
+            .Diverged(
+                "diverged at row 1: the program called `hd:Env` `get` with 4 bytes \"HOST\", but the "
+                + "journal has a call of `hd:Env` `get` with 4 bytes \"HOME\"; the requests first "
+                + "differ at byte 2",
+            ),
+        )
+        let mut e = resumed(rows())
+        assert_equal(
+            e.end(.Exit(0)),
+            .Ok(
+                .Some(
+                    "diverged at row 1: the program ended with status 0, but the journal has a call "
+                    + "of `hd:Env` `get`",
+                ),
+            ),
+        )
+        assert(!e.replaying())
+        let mut e = resumed(rows())
+        assert_equal(
+            e.asks("hd:rt", "abort", .Abort(3), []),
+            .Diverged(
+                "diverged at row 1: the program aborted handle 3, which no call it made holds, but "
+                + "the journal has a call of `hd:Env` `get`",
+            ),
+        )
+        # One that asks the same goes on live.
+        assert_equal(asks("hd:Env", "HOME"), .Serve([0]))
+
+    it("counts downtime in monotonic time, which never goes back"):
+        # The run starts in a process whose clock reads 100 s.
+        disk := blank()
+        let mut e = start(journal_on(disk), &at(0, 100))
+        assert_equal(e.reads(at(5, 105)), 5)
+        # Killed, and resumed an hour later in a process whose clock reads 7 s.
+        # The replay serves the recorded reading; live, the run's time counts
+        # the hour.
+        let mut e = resumed(disk, at(3605, 7))
+        assert_equal(e.reads(at(3605, 7)), 5)
+        assert(!e.replaying())
+        assert_equal(e.reads(at(3605, 7)), 3605)
+        assert_equal(e.reads(at(3607, 9)), 3607)
+        # The wall clock jumps either way: the run's time follows the monotonic
+        # clock only.
+        assert_equal(e.reads(at(86400, 10)), 3608)
+        assert_equal(e.reads(at(0, 10)), 3608)
+        # Resumed again with the wall clock set back, before the last reading,
+        # and even before the run's start: the last reading holds.
+        copy := disk.bytes(path())
+        early := Now { wall: origin() - 3600 * SECOND, monotonic: 0 }
+        for now in [at(10), early]:
+            disk := blank()
+            disk.set(path(), copy.clone())
+            let mut e = resumed(disk, now)
+            for recorded in [5u64, 3605, 3607, 3608, 3608]:
+                assert_equal(e.reads(now), recorded)
+            assert(!e.replaying())
+            assert_equal(e.reads(now), 3608)
+            assert_equal(e.reads(Now { wall: now.wall, monotonic: SECOND }), 3609)
+
+    it("answers a reading in flight with the run's time at the resume"):
+        disk := holding([intent(0, "hd:Clock", "monotonic", "")])
+        let mut e = resumed(disk, at(7200, 3))
+        _ := e.fixed()
+        # Not the new process's 3 s.
+        assert_equal(e.reads(at(7200, 3)), 7200)
+        assert(unfinished(disk).is_empty())
+        assert_equal(read_past(opened(disk)).unwrap().last_reading, 7200 * SECOND)
+
+    it("resumes a ten-hour sleep for what is left, beside another call in flight"):
+        let (_, asked) = sleeps(36000)
+        disk := holding(
+            [asked, .Pending(1, 2), intent(1, "hd:pkg:cell", "get.start", "k"), .Pending(3, 3)],
+        )
+        # Killed at 3 h and resumed; killed again at 9 h 30 min, then resumed
+        # after its deadline.
+        for (later, left) in [(10800u64, 25200i64), (34200, 1800), (39600, 0)]:
+            let mut e = resumed(disk, at(later))
+            assert_equal(
+                e.fixed(at(later)).repairs,
+                [
+                    .Resend(names("hd:Clock", "sleep.start"), 2, false),
+                    .Resend(names("hd:pkg:cell", "get.start"), 3, false),
+                ],
+            )
+            assert_equal(
+                e.asks("hd:Clock", "sleep.start", .Start, []),
+                .Resend(1, nanos(left * 1_000_000_000)),
+            )
+
+    it("sends the journal's last call again when it has no reply"):
+        disk := holding([intent(0, "hd:Http", "send.start", "GET")])
+        let mut e = resumed(disk)
+        assert(e.fixed().repairs.is_empty())
+        assert_equal(e.asks("hd:Http", "send.start", .Start, "GET".to_utf8()), .Dispatch(1))
+        assert_equal(events(disk).len(), 1)

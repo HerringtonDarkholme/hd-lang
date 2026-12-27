@@ -79,6 +79,12 @@ module = "bin.run_stage"
 name = "cache-stage"
 module = "bin.cache_stage"
 
+# A durable run's journal, its replay and its directory, which `hd run
+# --durable` and `hd resume` ask (`crates/hd_stages/src/durable.rs`).
+[[executable]]
+name = "durable-stage"
+module = "bin.durable_stage"
+
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]
 name = "abi_model-stage"

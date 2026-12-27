@@ -1,0 +1,871 @@
+## A durable run's directory (`docs/compiler/durable-runs.md`, "The Run
+## Directory"): `.hd/runs/ID/`, published before the run's first host call. It
+## holds:
+## - `program.wasm`, the exact bytes that run;
+## - `run.json`, the run's pinned identity and configuration ([`Config`]);
+## - `journal`, append-only (`pkg.durable.journal`);
+## - `lock`, which the process that runs it holds exclusively, with its id.
+##
+## [`publish`] writes it as a temporary directory beside its final name, syncs
+## each file and then the directory, renames it into place, and syncs
+## `.hd/runs` and the parent of each directory that it made. A rename is not
+## durable until its parent is synced, so the run exists only once the last sync
+## returns. A crash before that leaves no run, or a whole unstarted one, and no
+## host call has run. Then it takes the lock and opens the journal to append.
+##
+## [`open`] takes the lock and checks what the run pins, and [`Opened.go_on`]
+## checks its providers and reads the journal strictly. It cuts a torn tail,
+## and goes on with the journal.
+##
+## [`cancel`] takes the lock and marks `run.json` cancelled: it writes the new
+## text beside it, renames it over the old one and syncs the directory, so a
+## crash leaves the old file or the new one. It reads `run.json` as plain JSON
+## and does no replay, so it works on a run that another hd made. The program's
+## cleanup does not run, as after `kill -9`.
+##
+## References: the publication's order is the one that SQLite and Git use for a
+## new file (write, sync, rename, sync the directory), since `fsync(2)` of a
+## file does not make its directory entry durable. It differs in syncing every
+## directory above it that it made, so a fresh `.hd` survives power loss too.
+## Restate and Temporal pin a run to its deployment or build id. Here the
+## program's bytes themselves are pinned, with their hash in `run.json`.
+##
+## Cost: publication writes the program once and a few hundred bytes, with four
+## file syncs and two to four directory syncs. A cancel writes `run.json` once,
+## with one file sync and one directory sync. [`list`] reads each run's
+## `run.json` and journal once.
+use std.convert.TryFrom
+use std.encoding.json.{Json, JsonObject, Number, parse}
+use std.text.Parse
+use pkg.durable.engine.{Engine, Now, Past, read_past, resume, start}
+use pkg.durable.journal.{Fault, Rows, go_on, header_of, rows_of}
+use pkg.durable.machine.Machine
+use pkg.durable.rows.{End, Event, FORMAT}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.table.RUNTIME_ABI_REVISION
+
+# The format number of `run.json`.
+let CONFIG_FORMAT: u64 = 1
+
+## A run's pinned configuration, as `run.json` holds it. A resume runs with it,
+## whatever its own flags and working directory.
+@derive(Eq, Debug, Clone)
+pub struct Config:
+    ## The journal's format and the host ABI that the run needs.
+    pub journal: u64
+    pub abi: u32
+    ## The package providers that the program binds, by their identities.
+    pub providers: List[string]
+    ## The program's name, as the host reports it.
+    pub program: string
+    ## The runtime profile's name.
+    pub profile: string
+    ## The resolved grant: each limited trait's key, with its entries, or none
+    ## for one that is denied. Its paths are absolute, so it does not depend on
+    ## the directory that a resume starts in.
+    pub limits: List[(string, List[string]?)]
+    ## Each package trait's consent.
+    pub consent: List[(string, bool)]
+    ## `--time-limit`, in milliseconds.
+    pub time_limit_ms: u64?
+    pub args: List[string]
+    pub cwd: string
+    ## The package of a package run's entry, whose manifest selected the
+    ## program's package host providers: a resume selects them there again, for
+    ## `entry`.
+    pub package: string?
+    ## The entry file that the providers were selected for: below `package`, or,
+    ## with none, a single file's absolute path.
+    pub entry: string?
+    ## The run's start, in nanoseconds since 1970: durable time's origin.
+    pub origin_ns: u64
+
+## Why a run is refused.
+@derive(Eq, Debug)
+pub enum Refused:
+    ## A file system call failed. A published run stays resumable.
+    Io(why: string)
+    ## No run has this id.
+    Missing
+    ## Another process holds the run's lock: its id, when it wrote one.
+    Locked(pid: u32?)
+    ## The run needs another journal format, host ABI or provider, or its
+    ## program's bytes are not the ones that `run.json` pins.
+    Mismatch(why: string)
+    ## `run.json` or the journal is damaged: refused, and left unchanged.
+    Corrupt(why: string)
+    ## The run ended: its journal holds its `End` row.
+    Finished
+    ## `hd resume --cancel` cancelled the run.
+    Cancelled
+
+impl Refused:
+    pub fn why(&self) -> string:
+        match self:
+            .Io(why) => "the run directory cannot be written: $why"
+            .Missing => "no run has this id"
+            .Locked(.Some(pid)) => "the run is running in process $pid"
+            .Locked(.None) => "the run is running in another process"
+            .Mismatch(why) => why
+            .Corrupt(why) => why
+            .Finished => "the run has finished"
+            .Cancelled => "the run was cancelled"
+
+fn io(why: string) -> Refused:
+    .Io(why)
+
+fn fault(why: Fault) -> Refused:
+    match why:
+        .Io(why) => .Io(why)
+        .Corrupt(why) => .Corrupt(why)
+
+let UNREADABLE: string = "`run.json` does not parse"
+
+## A run id as its directory names it: 32 lowercase hex digits. None for another
+## name, such as a temporary directory's.
+pub fn parse_id(text: string) -> Hash128?:
+    Hash128::from_hex(text).filter(fn(id): id.hex() == text)
+
+fn join(dir: string, name: string) -> string:
+    if dir.is_empty() || dir.ends_with("/"): "$dir$name" else: "$dir/$name"
+
+fn runs_of(root: string) -> string:
+    join(join(root, ".hd"), "runs")
+
+fn text(value: string) -> Json:
+    .Text(value)
+
+fn number(value: u64) -> Json:
+    .Number(Number.from_u64(value))
+
+fn texts(values: &List[string]) -> Json:
+    .Array([for value in values => text(*value)])
+
+fn maybe(value: string?) -> Json:
+    value.map(text).unwrap_or(.Null)
+
+# An object of `fields`, in their order.
+fn object(fields: List[(string, Json)]) -> Json:
+    let mut out = JsonObject::new()
+    for (key, value) in fields:
+        out.set(key, value)
+    .Object(out)
+
+# `run.json`'s text: one object, whose keys are in order, with the run's id and
+# the hash of its program's bytes as hex.
+fn config_text(id: Hash128, program: Hash128, config: &Config) -> string:
+    limits := object(
+        [for (key, entries) in &config.limits => (
+            key,
+            entries.as_ref().map(texts).unwrap_or(.Bool(false)),
+        )],
+    )
+    consent := object([for (key, consents) in &config.consent => (key, Json.Bool(consents))])
+    value := object(
+        [
+            ("abi", number(u64(config.abi))),
+            ("args", texts(&config.args)),
+            ("cwd", text(config.cwd)),
+            ("entry", maybe(config.entry)),
+            ("format", number(CONFIG_FORMAT)),
+            ("grants", object([("consent", consent), ("limits", limits)])),
+            ("journal", number(config.journal)),
+            ("origin_ns", number(config.origin_ns)),
+            ("package", maybe(config.package)),
+            ("profile", text(config.profile)),
+            ("program", text(config.program)),
+            ("program_hash", text(program.hex())),
+            ("providers", texts(&config.providers)),
+            ("run", text(id.hex())),
+            ("time_limit_ms", config.time_limit_ms.map(number).unwrap_or(.Null)),
+        ],
+    )
+    "${value.pretty()}\n"
+
+# What `run.json` holds.
+struct Pinned:
+    id: Hash128
+    program: Hash128
+    config: Config
+
+fn texts_of(value: &Json) -> List[string]?:
+    match value:
+        .Array(items) =>
+            let mut out: List[string] = []
+            for item in items:
+                out.push(item.as_text()?)
+            .Some(out)
+        _ => .None
+
+# A field that may be null; none when it is absent or of another type.
+fn text_or_null(value: Json) -> string??:
+    if value.is_null(): .Some(.None) else: .Some(.Some(value.as_text()?))
+
+fn text_of(value: &Json, name: string) -> string?:
+    value.get(name)?.as_text()
+
+fn number_of(value: &Json, name: string) -> u64?:
+    value.get(name)?.as_u64()
+
+fn pinned(value: &Json) -> Pinned?:
+    if number_of(value, "format")? != CONFIG_FORMAT:
+        return .None
+    grants := value.get("grants")?
+    let mut limits: List[(string, List[string]?)] = []
+    let .Object(fields) = grants.get("limits")? else:
+        return .None
+    for (key, limit) in fields:
+        limits.push((key, if limit == .Bool(false): .None else: .Some(texts_of(&limit)?)))
+    let mut consent: List[(string, bool)] = []
+    let .Object(fields) = grants.get("consent")? else:
+        return .None
+    for (key, consents) in fields:
+        consent.push((key, consents.as_bool()?))
+    limit := value.get("time_limit_ms")?
+    config := Config {
+        journal: number_of(value, "journal")?,
+        abi: u32::try_from(number_of(value, "abi")?).ok()?,
+        providers: texts_of(&value.get("providers")?)?,
+        program: text_of(value, "program")?,
+        profile: text_of(value, "profile")?,
+        limits,
+        consent,
+        time_limit_ms: if limit.is_null(): .None else: .Some(limit.as_u64()?),
+        args: texts_of(&value.get("args")?)?,
+        cwd: text_of(value, "cwd")?,
+        package: text_or_null(value.get("package")?)?,
+        entry: text_or_null(value.get("entry")?)?,
+        origin_ns: number_of(value, "origin_ns")?,
+    }
+    .Some(
+        Pinned {
+            id: parse_id(text_of(value, "run")?)?,
+            program: parse_id(text_of(value, "program_hash")?)?,
+            config,
+        },
+    )
+
+fn json_of(bytes: List[u8]) -> Json?:
+    parse(string::from_utf8(bytes).ok()?).ok()
+
+fn is_cancelled(value: &Json) -> bool:
+    value.get("cancelled") == .Some(.Bool(true))
+
+# Whether this hd reads the run's journal and serves its host ABI.
+fn check_format(pinned: &Config) -> Result[void, string]:
+    if pinned.journal != FORMAT:
+        return .Err("the run needs journal format ${pinned.journal}; this hd reads format $FORMAT")
+    if pinned.abi != RUNTIME_ABI_REVISION:
+        return .Err(
+            "the run needs host ABI ${pinned.abi}; this hd serves ABI $RUNTIME_ABI_REVISION",
+        )
+    .Ok(())
+
+# Takes the lock of the run directory `dir`.
+fn lock(machine: *mut dyn Machine, dir: string) -> Result[u32, Refused]:
+    path := join(dir, "lock")
+    for held in machine.lock(path).map_err(io)?:
+        return .Ok(held)
+    holder := machine.read(path).map_err(io)?
+    pid := string::from_utf8(holder).ok().and_then(fn(t): u32::parse(t.trim()).ok())
+    .Err(.Locked(pid))
+
+## The rows of the run `id` under `root`.
+pub fn journal_of(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[Rows, Refused]:
+    opened_journal(machine, join(runs_of(root), id.hex()), id)
+
+fn opened_journal(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Rows, Refused]:
+    let (file, len) = machine.open(join(dir, "journal")).map_err(io)?
+    .Ok(rows_of(machine, file, len, id))
+
+## Publishes the run `id` of the machine's program, whose bytes hash to
+## `program`, with `config` under `root`, durably, and takes its lock: the
+## engine of the run. Dispatch no host call before this returns. On an error,
+## nothing is published, or the whole run is, unstarted.
+pub fn publish(
+    machine: *mut dyn Machine,
+    root: string,
+    id: Hash128,
+    program: Hash128,
+    config: &Config,
+    now: &Now,
+) -> Result[Engine, Refused]:
+    # `.hd` and `.hd/runs`, each made here unless it exists.
+    let mut parents: List[string] = []
+    let runs = root
+    for part in [".hd", "runs"]:
+        parent := runs
+        runs = join(runs, part)
+        if !machine.exists(runs):
+            machine.make_dir(runs).map_err(io)?
+            parents.push(if parent.is_empty(): "." else: parent)
+    temp := join(runs, ".tmp-${id.hex()}")
+    machine.make_dir(temp).map_err(io)?
+    machine.write_program(join(temp, "program.wasm")).map_err(io)?
+    machine.write(join(temp, "run.json"), &config_text(id, program, config).to_utf8()).map_err(io)?
+    machine.write(join(temp, "lock"), &[]).map_err(io)?
+    # Every file closes before the rename: Windows refuses to rename a directory
+    # with files open in it.
+    machine.write(join(temp, "journal"), &header_of(id).map_err(io)?).map_err(io)?
+    machine.sync_dir(temp).map_err(io)?
+    dir := join(runs, id.hex())
+    machine.rename(temp, dir).map_err(io)?
+    machine.sync_dir(runs).map_err(io)?
+    # The deepest first: `.hd`'s entry for `runs`, then the root's for `.hd`.
+    parents.reverse()
+    for parent in parents:
+        machine.sync_dir(parent).map_err(io)?
+    # Published. Another process may take the new run first; then it runs there,
+    # unstarted, and this one does not.
+    _ := lock(machine, dir)?
+    past := read_past(opened_journal(machine, dir, id)?).map_err(fault)?
+    .Ok(start(past.journal().map_err(io)?, now))
+
+## A stopped run that this process holds, before its journal is read.
+pub struct Opened:
+    machine: *mut dyn Machine
+    dir: string
+    id: Hash128
+    lock: u32
+    pub config: Config
+
+## Opens the run `id` under `root` to resume it: takes its lock, and checks
+## `run.json` and the program's bytes, which the machine then has. A run that is
+## locked, cancelled, damaged or needs another hd is refused, and nothing in it
+## changes.
+pub fn open(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[Opened, Refused]:
+    dir := join(runs_of(root), id.hex())
+    if !machine.exists(dir):
+        return .Err(.Missing)
+    held := lock(machine, dir)?
+    config := (match checked(machine, dir, id):
+        .Ok(config) => config
+        .Err(why) =>
+            machine.close(held)
+            return .Err(why)
+    )
+    .Ok(Opened { machine, dir, id, lock: held, config })
+
+fn checked(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Config, Refused]:
+    value := json_of(machine.read(join(dir, "run.json")).map_err(io)?)
+    if value.as_ref().is_some_and(is_cancelled):
+        return .Err(.Cancelled)
+    let .Some(pins) = value.as_ref().and_then(pinned) else:
+        return .Err(.Corrupt(UNREADABLE))
+    if pins.id != id:
+        return .Err(.Corrupt("`run.json` names run ${pins.id.hex()}, not ${id.hex()}"))
+    check_format(&pins.config).map_err(fn(why): Refused.Mismatch(why))?
+    program := machine.read_program(join(dir, "program.wasm")).map_err(io)?
+    if program != pins.program:
+        return .Err(.Mismatch("`program.wasm` is not the program `run.json` pins"))
+    .Ok(pins.config)
+
+impl Opened:
+    ## Goes on with the run, whose program's package traits `providers` serve, or
+    ## nothing does, for the reason that it gives. Reads the journal strictly, and
+    ## cuts a torn tail. A run that is refused is closed.
+    pub fn go_on(
+        self,
+        providers: Result[List[string], string],
+        now: &Now,
+    ) -> Result[Engine, Refused]:
+        machine := self.machine
+        held := self.lock
+        engine := self.engine(providers, now)
+        if engine.is_err():
+            machine.close(held)
+        engine
+
+    fn engine(self, providers: Result[List[string], string], now: &Now) -> Result[Engine, Refused]:
+        serves := providers.map_err(fn(why): Refused.Mismatch(why))?
+        for needed in &self.config.providers:
+            if !serves.contains(needed):
+                return .Err(
+                    .Mismatch("the run needs the provider `$needed`, which this hd does not serve"),
+                )
+        past := read_past(opened_journal(self.machine, self.dir, self.id)?).map_err(fault)?
+        if past.ended():
+            return .Err(.Finished)
+        past.cut().map_err(io)?
+        resume(past, self.config.origin_ns, now).map_err(fn(why): Refused.Corrupt(why))
+
+## What the run `id` under `root` pins, and where its program is; none when that
+## does not read, which [`open`] then says.
+pub fn config_of(machine: *mut dyn Machine, root: string, id: Hash128) -> (Config, string)?:
+    dir := join(runs_of(root), id.hex())
+    pins := pinned(&json_of(machine.read(join(dir, "run.json")).ok()?)?)?
+    .Some((pins.config, join(dir, "program.wasm")))
+
+## Cancels the run `id` under `root` (`hd resume --cancel`): takes its lock and
+## replaces `run.json` with one marked `"cancelled": true`, durably. Every other
+## field is kept as it is, whatever format wrote it. A run that is running,
+## finished or cancelled is refused, and nothing changes. A journal that this hd
+## cannot read does not stop the cancel.
+pub fn cancel(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[void, Refused]:
+    dir := join(runs_of(root), id.hex())
+    if !machine.exists(dir):
+        return .Err(.Missing)
+    held := lock(machine, dir)?
+    done := cancel_held(machine, dir, id)
+    machine.close(held)
+    done
+
+fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[void, Refused]:
+    path := join(dir, "run.json")
+    let .Some(value) = json_of(machine.read(path).map_err(io)?) else:
+        return .Err(.Corrupt(UNREADABLE))
+    if is_cancelled(&value):
+        return .Err(.Cancelled)
+    let .Object(fields) = value else:
+        return .Err(.Corrupt("`run.json` is not an object"))
+    if tally(machine, dir, id)?.is_some_and(fn(t): t.end.is_some()):
+        return .Err(.Finished)
+    # In its place among the keys, which are in order.
+    let mut after: List[(string, Json)] = []
+    let mut all: List[(string, Json)] = []
+    for (key, value) in fields:
+        if key < "cancelled":
+            all.push((key, value))
+        else if key != "cancelled":
+            after.push((key, value))
+    all.push(("cancelled", .Bool(true)))
+    all.extend(after)
+    # A crash may have left the new file of an earlier cancel: it is written
+    # over.
+    new := join(dir, "run.json.new")
+    machine.write(new, &"${object(all).pretty()}\n".to_utf8()).map_err(io)?
+    machine.rename(new, path).map_err(io)?
+    machine.sync_dir(dir).map_err(io)
+
+# What the list shows of a journal.
+struct Tally:
+    rows: u64
+    end: End?
+
+# The rows of a journal and its end; none when it does not read.
+fn tally(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Tally?, Refused]:
+    let (file, len) = (match machine.open(join(dir, "journal")):
+        .Ok(opened) => opened
+        .Err(_) => return .Ok(.None))
+    found := counted(rows_of(machine, file, len, id))
+    machine.close(file)
+    .Ok(found)
+
+fn counted(rows: Rows) -> Tally?:
+    let mut rows = rows
+    let end: End? = .None
+    while true:
+        let .Some(row) = rows.next().ok()? else:
+            # One with no rows is no run's.
+            count := rows.state.next()
+            return if count == 0: .None else: .Some(Tally { rows: count, end })
+        rows.commit(&row)
+        match row:
+            .End(how) => end = .Some(how)
+            _ => pass
+
+## Where a run stands, as `hd resume --list` shows it.
+@derive(Eq, Debug)
+pub enum Status:
+    ## It stopped before its end: `hd resume` continues it.
+    Stopped
+    ## Another process holds it: its id, when it wrote one.
+    Running(pid: u32?)
+    Cancelled
+    ## Its journal holds its `End` row.
+    Finished(end: End)
+    ## It needs another hd, as the message says.
+    Incompatible(why: string)
+    ## `run.json` or the journal is damaged, as the message says.
+    Corrupt(why: string)
+
+@derive(Eq, Debug)
+pub struct Listed:
+    pub id: Hash128
+    ## The program's name; empty when `run.json` does not parse.
+    pub program: string
+    ## The run's start, in nanoseconds since 1970; 0 when `run.json` does not
+    ## parse.
+    pub started_ns: u64
+    ## The journal's rows, its header included.
+    pub rows: u64
+    pub status: Status
+
+## The runs under `root`, oldest first. A run's lock is taken a moment to tell
+## whether it runs; a directory that names no run is skipped. No provider is
+## checked: a resume selects them.
+pub fn list(machine: *mut dyn Machine, root: string) -> Result[List[Listed], Refused]:
+    runs := runs_of(root)
+    let mut listed: List[Listed] = []
+    if !machine.exists(runs):
+        return .Ok(listed)
+    for name in machine.list(runs).map_err(io)?:
+        for id in parse_id(name):
+            listed.push(shown(machine, join(runs, name), id)?)
+    listed.sort_by_key(fn(run): (run.started_ns, run.id.hi, run.id.lo))
+    .Ok(listed)
+
+fn shown(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Listed, Refused]:
+    value := json_of(machine.read(join(dir, "run.json")).map_err(io)?)
+    pins := value.as_ref().and_then(pinned).filter(fn(pins): pins.id == id)
+    journal := tally(machine, dir, id)?
+    rows := journal.as_ref().map(fn(t): t.rows).unwrap_or(0)
+    end := journal.as_ref().and_then(fn(t): t.end.clone())
+    status := (match lock(machine, dir):
+        .Err(.Locked(pid)) => Status.Running(pid)
+        .Err(why) => return .Err(why)
+        .Ok(held) =>
+            machine.close(held)
+            if value.as_ref().is_some_and(is_cancelled):
+                .Cancelled
+            else if end.is_some():
+                .Finished(end.unwrap())
+            else:
+                match &pins:
+                    .None => .Corrupt(UNREADABLE)
+                    .Some(pins) =>
+                        match check_format(&pins.config):
+                            .Err(why) => .Incompatible(why)
+                            .Ok(_) if journal.is_none() => .Corrupt("the journal does not read")
+                            .Ok(_) => .Stopped
+    )
+    .Ok(
+        Listed {
+            id,
+            program: pins.as_ref().map(fn(pins): pins.config.program).unwrap_or(""),
+            started_ns: pins.as_ref().map(fn(pins): pins.config.origin_ns).unwrap_or(0),
+            rows,
+            status,
+        }
+    )
+
+tests:
+    use pkg.durable.engine.{Call, Part}
+    use pkg.durable.machine.Probe
+    use pkg.durable.model.{Model, model}
+    use pkg.durable.rows.{MAIN, Names}
+    use pkg.hash.xxh3.xxh3_128
+
+    struct NoProbe: pass
+
+    impl Probe for NoProbe:
+        fn probe(
+            &mut self,
+            module: string,
+            name: string,
+            _args: &List[u8],
+        ) -> Result[List[u8], string]:
+            panic("no probe expected: $module $name")
+
+    fn id(n: u64 = 7) -> Hash128:
+        Hash128 { hi: 0xabcdef, lo: n }
+
+    fn config() -> Config:
+        Config {
+            journal: FORMAT,
+            abi: RUNTIME_ABI_REVISION,
+            providers: ["pkg.Thumbs@1"],
+            program: "resize.hd",
+            profile: "default",
+            limits: [("Fs", .Some(["/srv/data"])), ("Net", .None)],
+            consent: [("pkg.Other", false), ("pkg.Thumbs", true)],
+            time_limit_ms: .Some(30_000),
+            args: ["--size", "64\u{1f}é\""],
+            cwd: "/srv",
+            package: .None,
+            entry: .Some("src/bin/resize.hd"),
+            origin_ns: 1_765_000_000_000_000_000,
+        }
+
+    # What the first hd with durable runs, in Rust, wrote for that.
+    fn written() -> string:
+        """{
+  "abi": 2,
+  "args": [
+    "--size",
+    "64\\u001fé\\\""
+  ],
+  "cwd": "/srv",
+  "entry": "src/bin/resize.hd",
+  "format": 1,
+  "grants": {
+    "consent": {
+      "pkg.Other": false,
+      "pkg.Thumbs": true
+    },
+    "limits": {
+      "Fs": [
+        "/srv/data"
+      ],
+      "Net": false
+    }
+  },
+  "journal": 1,
+  "origin_ns": 1765000000000000000,
+  "package": null,
+  "profile": "default",
+  "program": "resize.hd",
+  "program_hash": "b52a6d3c4d6ac96c7f651f90118cbc27",
+  "providers": [
+    "pkg.Thumbs@1"
+  ],
+  "run": "0000000000abcdef0000000000000007",
+  "time_limit_ms": 30000
+}
+"""
+
+    fn now() -> Now:
+        Now { wall: 1_765_000_000_000_000_000, monotonic: 0 }
+
+    fn program() -> List[u8]:
+        "\0asm the pinned program".to_utf8()
+
+    fn publish_on(disk: *mut Model, n: u64 = 7, pins: Config = config()) -> Result[Engine, Refused]:
+        disk.program = program()
+        publish(disk, "/srv", id(n), xxh3_128(&program()), &pins, &now())
+
+    fn go_on_from(disk: *mut Model, n: u64 = 7) -> Result[Engine, Refused]:
+        open(disk, "/srv", id(n))?.go_on(.Ok(["pkg.Other@2", "pkg.Thumbs@1"]), &now())
+
+    # A disk with a stopped run, after its process ended.
+    fn stopped() -> *mut Model:
+        disk := box(model())
+        _ := publish_on(disk).unwrap()
+        box(disk.crash(false))
+
+    fn after_crash(disk: *mut Model, all: bool = false) -> *mut Model:
+        box(disk.crash(all))
+
+    fn file(name: string, n: u64 = 7) -> string:
+        "/srv/.hd/runs/${id(n).hex()}/$name"
+
+    fn rows(disk: *mut Model) -> u64:
+        tally(disk, runs_of("/srv") + "/" + id().hex(), id()).unwrap().unwrap().rows
+
+    # What a run is refused for.
+    fn why(result: Result[Engine, Refused]) -> Refused:
+        match result:
+            .Ok(_) => panic("not refused")
+            .Err(why) => why
+
+    it("opens a published run with what it pinned"):
+        disk := stopped()
+        disk.program = []
+        opened := open(disk, "/srv", id()).unwrap()
+        assert_equal(opened.config, config())
+        assert(disk.program == program())
+        assert_equal(rows(disk), 1)
+        assert_equal(parse_id(id().hex()), .Some(id()))
+        assert_equal(parse_id(".tmp-${id().hex()}"), .None)
+        assert_equal(parse_id(id().hex().to_ascii_uppercase()), .None)
+
+    it("writes `run.json` as hd 0.0.16 did, in Rust"):
+        disk := stopped()
+        text := string::from_utf8(disk.bytes(file("run.json"))).unwrap()
+        assert_equal(text, written())
+
+    it("leaves no run or a whole one after a crash at any call of a publication"):
+        whole := box(model())
+        _ := publish_on(whole).unwrap()
+        total := whole.calls
+        for fail in 1..=total + 1:
+            disk := box(model())
+            disk.fail_at = .Some(fail)
+            assert_equal(publish_on(disk).is_ok(), fail > total)
+            for all in [false, true]:
+                later := after_crash(disk, all)
+                match go_on_from(later):
+                    .Ok(_) =>
+                        assert(later.program == program())
+                        # Unstarted.
+                        assert_equal(rows(later), 1)
+                    .Err(why) =>
+                        assert_equal(why, .Missing)
+                        assert(fail <= total)
+
+    it("keeps every acknowledged row after a crash at any call of an append"):
+        for fail in 1..=24usize:
+            disk := box(model())
+            let mut engine = publish_on(disk).unwrap()
+            before := disk.appends.len()
+            disk.fail_at = .Some(disk.calls + fail)
+            let acknowledged: u64 = 1
+            let (site, _) = engine.site(Names { module: "hd:Http", name: "send" }, true)
+            for i in 0u8..4:
+                call := Call { scope: MAIN, polls: 0, site, part: .Call }
+                let .Ok(.Dispatch(op)) = engine.before(
+                    &call,
+                    List::filled(40, i),
+                    &now(),
+                    box(NoProbe),
+                ) else:
+                    break
+                acknowledged += 1
+                if engine.after(&call, op, List::filled(100, i)).is_err():
+                    break
+                acknowledged += 1
+            # An append is one row: 19 bytes of header, the payload, 4 of check,
+            # and nothing else is written.
+            wrote := disk.appends.slice(before, disk.appends.len())
+            for (n, len) in wrote.iter().enumerate():
+                let payload: usize = if n % 2 == 0: 1 + 1 + 1 + 40 + 1 else: 1 + 1 + 100
+                let named: usize = if n == 0: 1 + 7 + 1 + 4 else: 0
+                row := 19 + payload + named + 4
+                # The append that failed, if one did, wrote half its row.
+                assert(*len == row || (n + 1 == wrote.len() && *len == row / 2))
+            for all in [false, true]:
+                later := after_crash(disk, all)
+                _ := go_on_from(later).unwrap()
+                found := rows(later)
+                assert(found == acknowledged || (all && found == acknowledged + 1))
+                # The cut is durable: a second resume finds the same rows.
+                again := after_crash(later)
+                _ := go_on_from(again).unwrap()
+                assert_equal(rows(again), found)
+                assert_equal(again.bytes(file("journal")), later.bytes(file("journal")))
+
+    it("refuses a run that a process holds, with its holder"):
+        disk := box(model())
+        _ := publish_on(disk).unwrap()
+        assert_equal(why(go_on_from(disk)), .Locked(.Some(77)))
+        assert_equal(cancel(disk, "/srv", id()), .Err(.Locked(.Some(77))))
+        later := after_crash(disk)
+        assert_equal(why(go_on_from(later, 8)), .Missing)
+        # A refusal gives the lock back.
+        opened := open(later, "/srv", id()).unwrap()
+        assert_equal(why(opened.go_on(.Err("no library"), &now())), .Mismatch("no library"))
+        _ := go_on_from(later).unwrap()
+        assert_equal(why(go_on_from(later)), .Locked(.Some(77)))
+
+    it("refuses a run that another hd needs or that is damaged, unchanged"):
+        for (field, message) in [
+            ("abi", "the run needs host ABI 99; this hd serves ABI $RUNTIME_ABI_REVISION"),
+            ("journal", "the run needs journal format 99; this hd reads format $FORMAT"),
+        ]:
+            disk := stopped()
+            let .Object(fields) = json_of(disk.bytes(file("run.json"))).unwrap() else:
+                panic("not an object")
+            let mut fields = fields
+            fields.set(field, number(99))
+            disk.set(file("run.json"), Json.Object(fields).to_string().to_utf8())
+            assert_equal(why(go_on_from(disk)), .Mismatch(message))
+        disk := stopped()
+        other := open(disk, "/srv", id()).unwrap().go_on(.Ok(["pkg.Thumbs@2"]), &now())
+        assert_equal(
+            why(other),
+            .Mismatch("the run needs the provider `pkg.Thumbs@1`, which this hd does not serve"),
+        )
+        # Other program bytes.
+        disk.set(file("program.wasm"), "\0asm edited".to_utf8())
+        assert_equal(
+            why(go_on_from(disk)),
+            .Mismatch("`program.wasm` is not the program `run.json` pins"),
+        )
+        disk.set(file("program.wasm"), program())
+        # A damaged `run.json`.
+        text := disk.bytes(file("run.json"))
+        disk.set(file("run.json"), text.slice(0, text.len() / 2))
+        assert_equal(why(go_on_from(disk)), .Corrupt(UNREADABLE))
+        disk.set(file("run.json"), text)
+        # A damaged row that others follow: refused, and the journal is as it
+        # was.
+        let mut engine = go_on_from(disk).unwrap()
+        engine.cancel(MAIN, 1).unwrap()
+        engine.cancel(MAIN, 2).unwrap()
+        ended := after_crash(disk)
+        let mut bytes = ended.bytes(file("journal"))
+        bytes[60] = bytes[60] ^ 1
+        ended.set(file("journal"), bytes.clone())
+        assert_equal(
+            why(go_on_from(ended)),
+            .Corrupt(
+                "the journal is corrupt at row 1 (byte 40): it is damaged, and valid rows follow it",
+            ),
+        )
+        assert_equal(ended.bytes(file("journal")), bytes)
+
+    it("refuses a finished run"):
+        disk := box(model())
+        assert_equal(publish_on(disk).unwrap().end(.Exit(0)).unwrap(), .None)
+        later := after_crash(disk)
+        assert_equal(why(go_on_from(later)), .Finished)
+        text := later.bytes(file("run.json"))
+        assert_equal(cancel(later, "/srv", id()), .Err(.Finished))
+        assert_equal(later.bytes(file("run.json")), text)
+
+    it("cancels a run wholly or not at all after a crash at any call"):
+        whole := stopped()
+        cancel(whole, "/srv", id()).unwrap()
+        total := whole.calls
+        for fail in 1..=total + 1:
+            disk := stopped()
+            disk.fail_at = .Some(fail)
+            assert_equal(cancel(disk, "/srv", id()).is_ok(), fail > total)
+            for all in [false, true]:
+                later := after_crash(disk, all)
+                match open(later, "/srv", id()):
+                    .Ok(opened) =>
+                        assert(fail <= total)
+                        assert_equal(opened.config, config())
+                    .Err(why) => assert_equal(why, .Cancelled)
+                # A cancel after the crash finishes the job.
+                again := after_crash(later)
+                done := cancel(again, "/srv", id())
+                assert(done.is_ok() || done == .Err(.Cancelled))
+                assert_equal(why(go_on_from(again)), .Cancelled)
+
+    it("cancels a run that another hd made, and keeps its fields"):
+        disk := stopped()
+        # A later format, with a field that this hd does not know.
+        disk.set(file("run.json"), "{\"aa\":1,\"format\":99,\"future\":\"kept\"}".to_utf8())
+        cancel(disk, "/srv", id()).unwrap()
+        assert_equal(
+            string::from_utf8(disk.bytes(file("run.json"))).unwrap(),
+            "{\n  \"aa\": 1,\n  \"cancelled\": true,\n  \"format\": 99,\n  \"future\": \"kept\"\n}\n",
+        )
+        assert_equal(cancel(disk, "/srv", id(8)), .Err(.Missing))
+
+    it("lists each run and where it stands"):
+        disk := box(model())
+        assert_equal(list(disk, "/srv"), .Ok([]))
+        started := fn(n: u64) -> Config: Config { ...config(), origin_ns: config().origin_ns + n }
+        # Started in the order of their numbers: stopped, finished, cancelled,
+        # one that needs another hd, and one that is damaged; then a running one.
+        _ := publish_on(disk, 1, started(1)).unwrap()
+        assert_equal(publish_on(disk, 2, started(2)).unwrap().end(.Exit(4)).unwrap(), .None)
+        _ := publish_on(disk, 3, started(3)).unwrap()
+        _ := publish_on(disk, 4, Config { ...started(4), abi: 99 }).unwrap()
+        _ := publish_on(disk, 5, started(5)).unwrap()
+        later := after_crash(disk)
+        cancel(later, "/srv", id(3)).unwrap()
+        later.set(file("journal", 5), [])
+        _ := publish_on(later, 6, started(6)).unwrap()
+        # Not a run: skipped.
+        later.make_dir("/srv/.hd/runs/.tmp-x").unwrap()
+        run := fn(n: u64, rows: u64, status: Status) -> Listed:
+            Listed {
+                id: id(n),
+                program: "resize.hd",
+                started_ns: config().origin_ns + n,
+                rows,
+                status,
+            }
+        assert_equal(
+            list(later, "/srv").unwrap(),
+            [
+                run(1, 1, .Stopped),
+                run(2, 2, .Finished(.Exit(4))),
+                run(3, 1, .Cancelled),
+                run(
+                    4,
+                    1,
+                    .Incompatible(
+                        "the run needs host ABI 99; this hd serves ABI $RUNTIME_ABI_REVISION",
+                    ),
+                ),
+                run(5, 0, .Corrupt("the journal does not read")),
+                run(6, 1, .Running(.Some(77))),
+            ],
+        )
+        # The list gave back each lock that it took.
+        _ := go_on_from(later, 1).unwrap()

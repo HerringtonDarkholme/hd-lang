@@ -163,6 +163,11 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }
 
+/// Starts the engine of durable runs (`selfhost/src/durable`).
+pub(crate) fn start_durable() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Durable, hd_stages::DURABLE)
+}
+
 /// The lexer of texts outside a file's parse, whose module is in the binary
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));

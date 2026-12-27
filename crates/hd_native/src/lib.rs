@@ -81,7 +81,8 @@ impl Made {
             Program::Run => Some(Made::Run),
             Program::Cache => Some(Made::Cache),
             // Each runs for a command or a test of its own.
-            Program::Lex
+            Program::Durable
+            | Program::Lex
             | Program::Diag
             | Program::Edit
             | Program::Packages

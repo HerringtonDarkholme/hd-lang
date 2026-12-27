@@ -899,6 +899,7 @@ dependencies = [
  "hd_run",
  "hd_run_wasmtime",
  "hd_stages",
+ "hd_stages_wasmtime",
  "hd_testkit",
  "hostname",
  "hyper",

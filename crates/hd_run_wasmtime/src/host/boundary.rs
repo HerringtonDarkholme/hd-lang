@@ -3,7 +3,7 @@
 //! package's and each C provider's (`package.rs`). A run that a durable
 //! engine wraps (`hd_run::durable::Engine`) gives it each call's request
 //! before dispatch and its reply before the guest sees it, in the
-//! boundary's encoding (`hd_run::durable` engine docs). The engine can
+//! boundary's encoding (`hd_run::durable`). The engine can
 //! also serve a reply without a dispatch, or refuse the call. A run with
 //! no engine pays one check per call.
 //!
@@ -570,8 +570,11 @@ impl Probe for HostProbe<'_> {
                 let host = &mut *self.0;
                 let cwd =
                     super::working_directory(host.environment.as_ref(), &mut host.process_cwd)?;
-                crate::fs::probe(cwd, key, name, args)
-                    .map_err(|e| std::io::Error::other(e.to_string()))
+                let read = match name {
+                    hd_run::durable::READ_PART => crate::fs::read_part(cwd, args),
+                    _ => crate::fs::probe(cwd, key, name, args),
+                };
+                read.map_err(|e| std::io::Error::other(e.to_string()))
             }
             _ => Err(std::io::Error::other(format!(
                 "this host has no probe of `{module}` `{name}`"
