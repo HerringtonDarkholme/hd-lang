@@ -17,7 +17,7 @@ use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
-use pkg.command.test_jobs.{Case, Plan, Selection, Unit, hold}
+use pkg.command.test_jobs.{Case, Docs, Plan, Selection, Unit, hold}
 use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
 use pkg.command.test_plan.plan as planned
 use pkg.command.test_records.{Records, Settings}
@@ -484,7 +484,7 @@ fn run_cases!(
     let mut cases = match start!(run, &plan.cases, &chosen):
         .Ok(cases) => cases
         .Err(why) => return .Err(report.reporter.fail(why))
-    ran := follow!(&mut cases, plan, &places, &mut results, options, tested, report)
+    ran := follow!(&mut cases, of, plan, &places, &mut results, options, tested, report)
     cases.close!()
     ran
 
@@ -500,6 +500,7 @@ fn limits_of!(
 ## place in `results` of each.
 fn follow!(
     cases: &mut Running,
+    of: &Unit,
     plan: &Plan,
     places: &List[usize],
     results: &mut Results,
@@ -508,10 +509,11 @@ fn follow!(
     report: &mut TestReport,
 ) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
     let mut updates = Updates::new()
+    let mut docs = Docs::new()
     let failure: string? = .None
     let running = true
     while running:
-        happened := match cases.events!():
+        happened := match cases.events!(of, plan, &mut docs):
             .Ok(happened) => happened
             .Err(why) => return .Err(report.reporter.fail(failure.unwrap_or(why)))
         for event in happened:
@@ -525,7 +527,7 @@ fn follow!(
                     let doc: Doc? = if ended.snapshots.is_empty():
                         .None
                     else:
-                        plan.doc(case.program)
+                        docs.of(plan, case.program)
                     match updates.record(case.record, &ended.snapshots, &doc):
                         .Ok(.Some(why)) if outcome.verdict == .Passed =>
                             outcome.verdict = .Failed(why)
@@ -637,7 +639,7 @@ tests:
         out: string
         err: string
         jobs: string
-        ## The packages it tests: the program, the file and the member of each.
+        ## The packages it tests: the program and the file of each.
         units: List[string]
 
     ## Runs `hd test line` in a package whose cases end in another order than
@@ -676,8 +678,7 @@ tests:
                     _ := (r.str(), r.u8())
                     for _ in 0..r.count():
                         let (number, _root) = (r.u64(), r.str())
-                        let (file, member) = (text(&mut r), text(&mut r))
-                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}")
+                        units.push("$number ${text(&mut r).unwrap_or("-")}")
                     w.str("/bin/hd")
                 "test kept" => w.u8(1)
                 "test run" =>
@@ -781,10 +782,10 @@ tests:
     )
 
     it_each("a FILE is tested in its package, or alone", [
-        ("", "0 - -"),
-        ("src/a.hd", "0 src/a.hd -"),
-        ("/x/b.hd", "0 b.hd -"),
-        ("own/c.hd", "0 c.hd -"),
+        ("", "0 -"),
+        ("src/a.hd", "0 src/a.hd"),
+        ("/x/b.hd", "0 b.hd"),
+        ("own/c.hd", "0 c.hd"),
     ], body=fn!(row: (string, string)):
         disk := package!()
         $.with(FsWrite=disk):
@@ -804,8 +805,8 @@ tests:
                 create_dir_all!(Path("/w/$name/src")).unwrap()
                 write_text!(Path("/w/$name/hd.toml"), "[package]\nname = \"$name\"\n").unwrap()
                 write_text!(Path("/w/$name/src/lib.hd"), "\n").unwrap()
-        assert_equal(ran!("", disk).units, ["0 - a", "1 - b"])
-        assert_equal(ran!("-p b", disk).units, ["0 - b"])
+        assert_equal(ran!("", disk).units, ["0 -", "1 -"])
+        assert_equal(ran!("-p b", disk).units, ["0 -"])
 
     it("a command outside any package needs a FILE"):
         did := ran!("", MemoryFs::new())
@@ -842,7 +843,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
     it("no case runs when a program needs what is denied"):
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
-        assert_equal(did.units, ["0 - -"])
+        assert_equal(did.units, ["0 -"])
         assert_equal((did.status, did.jobs, did.out), (101, "programs tests test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
@@ -853,10 +854,10 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
         # Its options: no release, checked, on Wasmtime, by its host traits.
-        built := ["0 - -", "0 tasks/seed.hd 0 1 1 2", "seed is module 7"]
+        built := ["0 -", "0 tasks/seed.hd 0 1 1 2", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
-        assert_equal(ran!("--filter rows", disk).units, ["0 - -"])
+        assert_equal(ran!("--filter rows", disk).units, ["0 -"])
 
     it("a program whose snapshot is not updated has not passed"):
         disk := package!()

@@ -1,4 +1,15 @@
-use pkg.command.test_jobs.{Case, Compiled, Made, Plan, Planned, Program, Record, Selection, Unit}
+use pkg.command.test_jobs.{
+    Case,
+    Compiled,
+    Docs,
+    Made,
+    Plan,
+    Planned,
+    Program,
+    Record,
+    Selection,
+    Unit,
+}
 use pkg.command.test_plan.plan
 use pkg.diag.record.{Place, Report, write_reports}
 use pkg.hash.xxh3.Hash128
@@ -11,7 +22,7 @@ use pkg.command.compile.put_text
 use pkg.command.denied.Needs
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
-use pkg.command.test_jobs.{put_case, put_planned, put_program}
+use pkg.command.test_jobs.{pair, put_case, put_planned, put_program}
 use pkg.deps.program.{Files, Program as Loaded}
 use pkg.deps.runnable.Runnable
 use pkg.diag.record.{Edit, Fix, error}
@@ -215,11 +226,9 @@ fn ran!(
                 let mut r = reader(r.blob())
                 for _ in 0..r.count():
                     wanted.push("without ${r.str()}")
-                for _ in 0..r.count():
-                    path := r.str()
-                    name := r.str()
-                    text := r.str().replace("\n", "|")
-                    wanted.push("$path $name $text")
+                programs := [for _ in 0..r.count() => pair(&mut r)]
+                for (path, text) in programs:
+                    wanted.push("$path ${r.str()} ${text.replace("\n", "|")}")
                     for _ in 0..r.count():
                         wanted.push("from ${r.str()} ${r.str()}")
                     for _ in 0..r.count():
@@ -285,8 +294,10 @@ it("each case is where its source is, with what it reads"):
     assert_equal([for p in &plan.programs => p.name], ["", "", "lib/a.hd", "lib/b.hd", "lib/b.hd"])
     assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd")])
     assert_equal((plan.sources.len(), plan.sources[0]), (5, "lib/a.hd"))
-    assert_equal(plan.doc(3).unwrap().path, "tests/\$doc1.hd")
-    assert(plan.doc(1).is_none())
+    let mut docs = Docs::new()
+    assert_equal(docs.of(&plan, 3).unwrap().path, "tests/\$doc1.hd")
+    assert_equal(docs.of(&plan, 2).unwrap().origin(1), (0, 2))
+    assert(docs.of(&plan, 1).is_none())
     assert_equal(
         [for r in &plan.records => "${r.id} ${r.whole} ${r.sources.contains(&.Every)}"],
         [
@@ -341,7 +352,7 @@ it("a plan that an earlier run kept is taken as it is"):
     let (plan, before) = (did.plan.unwrap(), built.plan.unwrap())
     assert_equal(plan.cases.map(shown), before.cases.map(shown))
     assert_equal(sources(&plan), sources(&before))
-    assert_equal(plan.doc(3).unwrap().path, "tests/\$doc1.hd")
+    assert_equal(Docs::new().of(&plan, 3).unwrap().path, "tests/\$doc1.hd")
     # The cache removed its programs, or the documentation includes another text.
     assert_equal(ran!(made(), kept=kept, there=false).jobs.len(), 6)
     files.write_text!(Path("/w/g.md"), "```hd\nw()\n```\n").unwrap()

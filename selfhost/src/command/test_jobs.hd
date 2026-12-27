@@ -9,6 +9,7 @@
 ## | `test build` | a package's number | the [`Flags`] of its files |
 ## | `test programs` | the same, and a [`Wanted`] | what each program is ([`Made`]) |
 ## | `test keep` | the same number, and where to keep the programs that were built | nothing: their cases run next |
+## | `test frames` | a package's and a test program's number, and a trap's frames | the panic's [`Trace`], or why it has none |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
 ##
 ## [`pkg.command.test_plan`] makes the plan of what the first four say, and
@@ -24,6 +25,7 @@ use pkg.command.loaded.Package
 use pkg.command.words.Cap
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.diag.trace.{Trace, read_trace}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
@@ -127,11 +129,23 @@ pub struct Plan:
     ## The bytes of its [`Wanted`], which few runs read.
     pub wanted: List[u8] = []
 
-impl Plan:
-    ## The doc test that the program at `at` is, if it is one.
-    pub fn doc(&self, at: usize) -> Doc?:
-        path := self.programs[at].doc?
-        wanted(&mut reader(self.wanted.clone())).docs.into_iter().find(fn(doc): doc.path == path)
+## The doc tests of a [`Plan`] by their paths, read at the first use of one.
+pub struct Docs:
+    read: Map[string, Doc]? = .None
+
+impl Docs:
+    pub fn new() -> Docs:
+        Docs {}
+
+    ## The doc test that the program at `at` of `plan` is, if it is one.
+    pub fn of(&mut self, plan: &Plan, at: usize) -> Doc?:
+        path := plan.programs[at].doc?
+        if self.read.is_none():
+            let mut docs: Map[string, Doc] = {}
+            for doc in wanted(&mut reader(plan.wanted.clone())).docs:
+                docs[doc.path] = doc
+            self.read = .Some(docs)
+        .Some(self.read.as_ref()?.get(&path)?.clone())
 
 ## The part of a [`Plan`] that the compiler keeps for the next run.
 pub struct Planned:
@@ -242,7 +256,6 @@ pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[string, string
         w.u64(unit.number)
         w.str(unit.root)
         put_text(&mut w, unit.file)
-        put_text(&mut w, unit.member)
     asked!(w, fn(r): r.str())
 
 ## Has the compiler take the programs that an earlier run kept at `place`, which
@@ -313,8 +326,11 @@ pub fn put_wanted(w: &mut Writer, wanted: &Wanted) -> void:
     put_texts(w, &wanted.without)
     w.len(wanted.docs.len())
     for doc in &wanted.docs:
-        for text in [doc.path, doc.name, doc.text]:
-            w.str(text)
+        w.str(doc.path)
+        w.str(doc.text)
+    # The compiler reads no further.
+    for doc in &wanted.docs:
+        w.str(doc.name)
         w.len(doc.files.len())
         for (file, below) in &doc.files:
             w.str(file)
@@ -328,12 +344,11 @@ pub fn put_wanted(w: &mut Writer, wanted: &Wanted) -> void:
 
 fn wanted(r: &mut Reader) -> Wanted:
     without := texts(r)
-    Wanted { without, docs: [for _ in 0..r.count() => doc(r)] }
+    programs := [for _ in 0..r.count() => pair(r)]
+    Wanted { without, docs: [for (path, program) in programs => doc(r, path, program)] }
 
-fn doc(r: &mut Reader) -> Doc:
-    path := r.str()
+fn doc(r: &mut Reader, path: string, program: string) -> Doc:
     name := r.str()
-    program := r.str()
     files := [for _ in 0..r.count() => pair(r)]
     lines := [for _ in 0..r.count() => doc_line(r)]
     Doc { path, name, text: program, files, lines, compile_fail: text(r) }
@@ -478,6 +493,26 @@ fn source_of(r: &mut Reader) -> Source:
         0 => .Hash(r.hash())
         1 => .Environment
         _ => .Every
+
+## What `trap`, a trap's frames in the test program `program` of the package
+## `unit`, says of its panic; or why the program's module cannot say it.
+pub fn trace!(
+    unit: u32,
+    program: usize,
+    trap: &List[(u32, u32)],
+) -> Result[Result[Trace, string], string] $ Launcher:
+    let mut w = job("test frames")
+    w.u32(unit)
+    w.u32(u32(program))
+    w.len(trap.len())
+    for (function, offset) in trap:
+        w.u32(function)
+        w.u32(offset)
+    asked!(w, fn(r) -> Result[Trace, string]:
+        match text(r):
+            .Some(why) => .Err(why)
+            .None => .Ok(read_trace(r))
+    )
 
 ## The source file listed as `path` as the run compiled it, if there is one,
 ## and its path on disk.

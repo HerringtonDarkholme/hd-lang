@@ -16,6 +16,7 @@ use std::time::Instant;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::{Executor, Goal, Host, TestCase};
 use hd_project::SourceSet as _;
+use hd_run::frames::LineTable;
 
 use crate::asked::put_text;
 use crate::engine::EngineKind;
@@ -39,8 +40,6 @@ struct Unit {
     root: PathBuf,
     /// FILE, as discovery lists it.
     file: Option<String>,
-    /// In workspace mode, the member's directory below the workspace root.
-    member: Option<String>,
 }
 
 /// What every package of a command shares: its options, and across a
@@ -100,7 +99,6 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 number,
                 root: PathBuf::from(r.str()),
                 file: text(r),
-                member: text(r),
             };
             Ok(unit)
         })
@@ -348,63 +346,18 @@ pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 struct Wanted {
     /// The files that no program holds.
     without: hd_base::HashSet<String>,
-    docs: Vec<DocProgram>,
-}
-
-/// A doc test's program.
-struct DocProgram {
-    path: String,
-    text: String,
-    source: Arc<DocSource>,
-}
-
-/// Where the lines of a doc test come from (`cli.test.doc.source`).
-struct DocSource {
-    path: String,
-    /// The files that they come from, below the package's directory.
-    files: Vec<String>,
-    /// The file and the line of each line.
-    lines: Vec<(u32, u32)>,
-}
-
-impl DocSource {
-    fn line(&self, line: u32) -> Option<(&str, u32)> {
-        let &(file, line) = self.lines.get(line.checked_sub(1)? as usize)?;
-        Some((self.files.get(file as usize)?, line))
-    }
+    /// The path and the text of each doc test's program.
+    docs: Vec<(String, String)>,
 }
 
 impl Wanted {
     fn read(bytes: &[u8]) -> Wanted {
         let r = &mut Reader::new(bytes);
         let without = (0..r.count()).map(|_| r.str().to_owned()).collect();
-        let docs = (0..r.count()).map(|_| doc_program(r)).collect();
+        let doc = |r: &mut Reader<'_>| (r.str().to_owned(), r.str().to_owned());
+        let docs = (0..r.count()).map(|_| doc(r)).collect();
         Wanted { without, docs }
     }
-}
-
-fn doc_program(r: &mut Reader<'_>) -> DocProgram {
-    let path = r.str().to_owned();
-    let _name = r.str();
-    let text = r.str().to_owned();
-    let below = |r: &mut Reader<'_>| {
-        let _listed = r.str();
-        r.str().to_owned()
-    };
-    let files = (0..r.count()).map(|_| below(r)).collect();
-    let line = |r: &mut Reader<'_>| {
-        let from = (r.u32(), r.u32());
-        let _shift = r.u32();
-        from
-    };
-    let lines = (0..r.count()).map(|_| line(r)).collect();
-    let _compile_fail = self::text(r);
-    let source = Arc::new(DocSource {
-        path: path.clone(),
-        files,
-        lines,
-    });
-    DocProgram { path, text, source }
 }
 
 /// Built programs as a run keeps them, without the frames, which are left to
@@ -475,114 +428,19 @@ pub(crate) struct Built {
 /// build knows of its bodies, and its line table, which is placed in the
 /// sources at the program's first trap and shared by every case after it
 /// (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
-pub(crate) struct Frames {
-    positions: std::sync::Arc<hd_driver::Positions>,
-    table: std::sync::OnceLock<Result<hd_run::frames::LineTable, String>>,
-    /// Where the lines of a doc test come from.
-    doc: Option<Arc<DocSource>>,
-    /// A workspace member's directory, which its files start with.
-    member: Option<String>,
+struct Frames {
+    positions: Arc<hd_driver::Positions>,
+    table: OnceLock<Result<LineTable, String>>,
 }
 
 impl Frames {
-    /// A trap's frames as `FILE:LINE FUNCTION` lines, panic site first,
-    /// each function named as hd names it. A frame outside compiled hd
-    /// code, or in a body the run did not check, is left out, and repeated
-    /// frames are collapsed ([`collapse`]). When the panic site is an
-    /// operation whose integer type is a literal's `usize` default, a
-    /// `note:` line follows (`flow.panic.report.fallback`).
-    pub(crate) fn lines(
-        &self,
-        wasm: &[u8],
-        raw: &[(u32, u32)],
-        src: &disk::DiskSources,
-    ) -> Vec<String> {
-        if raw.is_empty() {
-            return Vec::new();
-        }
+    fn table(&self, wasm: &[u8], src: &disk::DiskSources) -> Result<&LineTable, &String> {
         let table = self.table.get_or_init(|| {
             let placed = self.positions.section(wasm, &|file| src.display(file))?;
-            hd_run::frames::LineTable::parse(wasm)?.placed(&placed)
+            LineTable::parse(wasm)?.placed(&placed)
         });
-        let table = match table {
-            Ok(table) => table,
-            Err(why) => return vec![format!("note: its frames have no lines: {why}")],
-        };
-        let doc = (self.doc.as_ref()).map(|doc| (src.display(&doc.path), doc));
-        let lines: Vec<String> = table
-            .resolved(raw)
-            .into_iter()
-            .filter_map(|(file, name, line)| {
-                let (file, line) = match &doc {
-                    Some((path, doc)) if *path == file => {
-                        let (file, line) = doc.line(line)?;
-                        (file.to_owned(), line)
-                    }
-                    _ => (file, line),
-                };
-                let file = match &self.member {
-                    Some(m) => format!("{m}/{file}"),
-                    None => file,
-                };
-                Some(format!("{file}:{line} {name}"))
-            })
-            .collect();
-        let mut lines = collapse(&lines);
-        lines.extend(table.fallback(raw).map(fallback_note));
-        lines
+        table.as_ref()
     }
-}
-
-/// `flow.panic.report.fallback` and `.fix`: the panic site's integer type
-/// is a literal's `usize` default; `local` is the binding it reads.
-pub(crate) fn fallback_note(local: Option<&str>) -> String {
-    match local {
-        Some(name) => format!(
-            "note: `{name}` fell back to `usize` (no signed literal); write a signed literal such as `+1`, or annotate its type as in `let {name}: i32 = ...`"
-        ),
-        None => "note: this integer type fell back to `usize` (no signed literal); write a signed literal such as `+1`, or annotate a type such as `i32`".to_owned(),
-    }
-}
-
-/// The longest cycle of frames [`collapse`] looks for.
-const FRAME_CYCLE: usize = 8;
-
-/// Frames with each run of repeats printed once: a frame repeated right
-/// after itself, then `... frame repeated N more times`; a cycle of up to
-/// [`FRAME_CYCLE`] frames repeated right after itself (A B A B), then
-/// `... last K frames repeated N more times`. So a recursion that never
-/// ends reports a few lines. At each frame the cycle that covers the most
-/// frames wins, the shorter on a tie.
-pub(crate) fn collapse(frames: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < frames.len() {
-        // The best cycle at `i`: its length, its repeats after the first.
-        let mut best = (1, 0);
-        for k in 1..=FRAME_CYCLE.min((frames.len() - i) / 2) {
-            let block = &frames[i..i + k];
-            let repeats = frames[i + k..]
-                .chunks_exact(k)
-                .take_while(|c| *c == block)
-                .count();
-            if repeats > 0 && k * (repeats + 1) > best.0 * (best.1 + 1) {
-                best = (k, repeats);
-            }
-        }
-        let (k, repeats) = best;
-        out.extend_from_slice(&frames[i..i + k]);
-        if repeats > 0 {
-            let what = if k == 1 {
-                "frame".to_owned()
-            } else {
-                format!("last {k} frames")
-            };
-            let times = if repeats == 1 { "time" } else { "times" };
-            out.push(format!("... {what} repeated {repeats} more {times}"));
-        }
-        i += k * (repeats + 1);
-    }
-    out
 }
 
 /// The files that a package's builds read, each once.
@@ -628,13 +486,10 @@ fn make(
     // test program holds.
     let every = program.sources.clone();
     program.sources.retain(|p| !wanted.without.contains(p));
-    for doc in &wanted.docs {
-        program.sources.add_synthetic(&doc.path, &doc.text);
+    for (path, text) in &wanted.docs {
+        program.sources.add_synthetic(path, text);
     }
-    let by_path: hd_base::HashMap<&str, _> = (wanted.docs.iter())
-        .map(|doc| (doc.path.as_str(), &doc.source))
-        .collect();
-    let docs: Vec<String> = wanted.docs.iter().map(|doc| doc.path.clone()).collect();
+    let docs: Vec<String> = wanted.docs.iter().map(|(path, _)| path.clone()).collect();
     let tested = hd_driver::Tested {
         only: unit.file.as_deref(),
         docs: &docs,
@@ -691,7 +546,6 @@ fn make(
         // Only a property case reads the classes, once per program.
         let property = out.tests.iter().any(|c| c.kind.starts_with("it_prop"));
         let positions = Arc::new(out.positions(&mut positions));
-        let doc = spec.file.as_deref().and_then(|path| by_path.get(path));
         // The program, or each of its chunks (§19.1), with the same sources
         // and environment; each reads its own line table.
         let modules: Vec<Option<Vec<u8>>> = if out.chunks.is_empty() {
@@ -705,8 +559,6 @@ fn make(
             let frames = Frames {
                 positions: Arc::clone(&positions),
                 table: OnceLock::new(),
-                doc: doc.map(|doc| Arc::clone(doc)),
-                member: unit.member.clone(),
             };
             let classes = match &wasm {
                 Some(wasm) if property => positions.classes(wasm),
@@ -845,20 +697,23 @@ pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// `test frames`: the lines of a panic's frames in a program of a package. A
-/// stored build finds them by building again.
+/// `test frames`: what a trap in a program of a package says of its panic, or
+/// why its frames have no lines. A stored build finds it by building again.
 pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package(r.u32())?;
     let program = r.u32() as usize;
     let trap: Vec<_> = (0..r.count()).map(|_| (r.u32(), r.u32())).collect();
     crate::asked::whole(&r)?;
     let wasm = package.built.get(program).and_then(|b| b.wasm.as_deref());
-    let lines = match (wasm, package.frames(program)) {
-        (Some(wasm), Some(frames)) => frames.lines(wasm, &trap, &package.program.sources),
-        _ => Vec::new(),
+    let table = match (wasm, package.frames(program)) {
+        (Some(wasm), Some(frames)) => frames.table(wasm, &package.program.sources),
+        _ => Ok(&LineTable::default()),
     };
     let mut out = Writer::default();
-    put_texts(&mut out, &lines);
+    put_text(&mut out, table.err().map(String::as_str));
+    if let Ok(table) = table {
+        report::put_trace(&mut out, table, &trap);
+    }
     Ok(out.bytes)
 }
 
@@ -892,7 +747,6 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
         number: crate::asked::keep(program),
         root: root.to_path_buf(),
         file: Some(file.to_owned()),
-        member: None,
     };
     let options = Options {
         filter: None,
@@ -959,7 +813,6 @@ mod stored_build_tests {
             number: 0,
             root: root.to_path_buf(),
             file: file.map(str::to_owned),
-            member: None,
         }
     }
 
@@ -1013,45 +866,5 @@ mod stored_build_tests {
         assert_eq!(built_bytes(&read), bytes);
         assert!(read.iter().all(|b| b.frames.is_none()));
         cold
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::collapse;
-
-    #[test]
-    fn repeated_frames_collapse_into_a_count() {
-        let frames = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        assert_eq!(collapse(&frames("a b c")), frames("a b c"));
-        assert_eq!(
-            collapse(&frames("p a a a a t")),
-            ["p", "a", "... frame repeated 3 more times", "t"]
-        );
-        assert_eq!(
-            collapse(&frames("a a b")),
-            ["a", "... frame repeated 1 more time", "b"]
-        );
-        assert_eq!(
-            collapse(&frames("x a b a b a b a t")),
-            [
-                "x",
-                "a",
-                "b",
-                "... last 2 frames repeated 2 more times",
-                "a",
-                "t"
-            ]
-        );
-        // The cycle covers more frames than the repeat inside it.
-        assert_eq!(
-            collapse(&frames("a a b a a b a a b")),
-            ["a", "a", "b", "... last 3 frames repeated 2 more times"]
-        );
-        let deep = vec!["f".to_owned(); 20_000];
-        assert_eq!(
-            collapse(&deep),
-            ["f", "... frame repeated 19999 more times"]
-        );
     }
 }

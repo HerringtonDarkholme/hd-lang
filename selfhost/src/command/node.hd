@@ -270,7 +270,9 @@ pub fn batch!(cases: List[Placed], shared: &Shared) -> Result[Batch, string] $ F
         if at == lists.len():
             batch.programs.push(placed.program)
             lists.push([])
-            here.push(placed.here)
+            here.push(false)
+        # The integration tests may be in the program of the unit tests.
+        here[at] = here[at] || placed.here
         batch.places[(at, placed.case.test)] = placed.place
         lists[at].push(placed.case)
     let mut programs: List[BatchProgram] = []
@@ -429,9 +431,10 @@ tests:
             }
         }
 
-    ## A run of the programs 4 and 9 of a plan, and its files.
-    fn a_batch!(disk: *mut MemoryFs) -> Batch:
-        cases := [placed(4, 3, 0, false), placed(9, 3, 1, true), placed(4, 5, 2, false)]
+    ## A run of the programs 4 and 9 of a plan, and its files. The last case
+    ## is an integration test if `here`.
+    fn a_batch!(disk: *mut MemoryFs, here: bool = false) -> Batch:
+        cases := [placed(4, 3, 0, false), placed(9, 3, 1, true), placed(4, 5, 2, here)]
         startable := { "seed": Startable { host: "h", wasm: "w", config: "c", cwd: "/w" } }
         shared := Shared {
             jobs: 2,
@@ -460,6 +463,13 @@ tests:
         )
         # A unit test starts no program.
         assert(text!("program-0.json").contains("\"programs\":null"))
+
+    it("an integration test beside unit tests can start the package's programs"):
+        disk := MemoryFs::new()
+        batch := a_batch!(disk, here=true)
+        config := $.with(FsRead=disk):
+            read_text!(Path(batch.site.file("program-0.json"))).unwrap()
+        assert(config.contains("\"programs\":{\"seed\":"), config)
 
     it("each result is of one case, which ends once"):
         let mut batch = a_batch!(MemoryFs::new())

@@ -24,7 +24,7 @@ use super::{text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
 use crate::level_of;
 use crate::node::CLibrary;
-use crate::report::Reporter;
+use crate::report::{self, Reporter};
 
 /// How to run a program.
 pub(crate) struct Setup {
@@ -281,27 +281,11 @@ impl Next {
         match ended.report(|text| eprint!("{text}")) {
             Ok(code) => {
                 if let RunEnd::Panic { frames, .. } = ended {
-                    print_frames(&self.module.wasm, &frames);
+                    eprint!("{}", report::frame_lines(&self.module.wasm, &frames));
                 }
                 reporter.finish(code)
             }
             Err(why) => reporter.fail(&why),
         }
-    }
-}
-
-/// Where a program panicked, from the positions in its module.
-fn print_frames(wasm: &[u8], trap: &[(u32, u32)]) {
-    if trap.is_empty() {
-        return;
-    }
-    let Ok(table) = hd_run::frames::LineTable::parse(wasm) else {
-        return;
-    };
-    for line in crate::test_cmd::collapse(&table.resolved_lines(trap)) {
-        eprintln!("    {line}");
-    }
-    if let Some(local) = table.fallback(trap) {
-        eprintln!("    {}", crate::test_cmd::fallback_note(local));
     }
 }

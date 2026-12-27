@@ -9,13 +9,13 @@
 ## | `test run` | that, a [`Run`] and its cases | nothing: they run on Wasmtime |
 ## | `test node` | that, whether a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
 ## | `tested` | | what happened since the last one, at least one thing |
-## | `test frames` | a package's and a test program's number, and a trap's frames | the lines of a report |
 ##
 ## Cost: one step for each case and result. An answer to `tested` has all that
 ## waits, so many short cases take few jobs. The cases that ended since the last
 ## answer are looked up in one listing of the temporary directories, which holds
 ## no more than the cases that run and those.
 use pkg.command.compile.{Module, Providers, asked, job, put_libraries, put_text}
+use pkg.command.doc_tests.Doc
 use pkg.command.engine.Engine
 use pkg.command.limits.{Limits, real_paths}
 use pkg.command.node.{
@@ -31,7 +31,21 @@ use pkg.command.node.{
     started,
 }
 use pkg.command.providers.Consent
-use pkg.command.test_jobs.{Case, flag, numbers, pair, put_flag, put_texts, text, texts}
+use pkg.command.test_jobs.{
+    Case,
+    Docs,
+    Plan,
+    Unit,
+    flag,
+    numbers,
+    pair,
+    put_flag,
+    put_texts,
+    text,
+    texts,
+    trace,
+}
+use pkg.diag.trace.Frame
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
 use std.collections.Set
@@ -257,8 +271,14 @@ impl Running:
         asked!(w, fn(_r): ())
 
     ## What happened in the run since the last call, which waits until something
-    ## has.
-    pub fn events!(&mut self) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher:
+    ## has. The cases are of `plan`, the plan of `unit`, whose doc tests are
+    ## `docs`.
+    pub fn events!(
+        &mut self,
+        unit: &Unit,
+        plan: &Plan,
+        docs: &mut Docs,
+    ) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher:
         told := asked!(job("tested"), fn(r):
             let mut told: List[Told] = []
             while r.ok() && !r.at_end():
@@ -282,7 +302,7 @@ impl Running:
                     .Ended(result) =>
                         if result.last():
                             _ := ended.insert("${result.case}")
-                        .Ended(self.with_frames!(result)?)
+                        .Ended(self.with_frames!(result, unit, plan, docs)?)
                     event => event
             )
         self.forget!(ended)
@@ -295,20 +315,24 @@ impl Running:
 
     # `ended` with the lines of its frames. A panic that the case expects shows
     # none, and finding them may mean another build.
-    fn with_frames!(&self, ended: Ended) -> Result[Ended, string] $ Launcher:
+    fn with_frames!(
+        &self,
+        ended: Ended,
+        unit: &Unit,
+        plan: &Plan,
+        docs: &mut Docs,
+    ) -> Result[Ended, string] $ Launcher:
         known := &self.known[ended.case]
         category := ended.panic.as_ref().map(fn(said): said._0)
         expected := known.expect_panic.is_some() && known.expect_panic == category
         if !ended.trapped || ended.failure.is_some() || expected || ended.trap.is_empty():
             return .Ok(ended)
-        let mut w = job("test frames")
-        w.u32(self.unit)
-        w.u32(u32(known.program))
-        w.len(ended.trap.len())
-        for (function, offset) in &ended.trap:
-            w.u32(function)
-            w.u32(offset)
-        .Ok(Ended { ...ended, frames: asked!(w, texts)? })
+        doc := docs.of(plan, known.program)
+        frames := match trace!(self.unit, known.program, &ended.trap)?:
+            .Ok(trace) =>
+                trace.lines(fn(frame): place_of(frame, unit, &doc))
+            .Err(why) => ["note: its frames have no lines: $why"]
+        .Ok(Ended { ...ended, frames })
 
     # Removes the directories of the cases `ended`, if they made any.
     fn forget!(&self, ended: Set[string]) -> void $ FsRead + FsWrite:
@@ -317,6 +341,16 @@ impl Running:
         for entry in list_dir!(self.temporary.path).unwrap_or([]):
             if ended.contains(&entry.name):
                 _ := $.use(FsWrite).remove_temp_dir!(self.temporary.path.join(entry.name))
+
+## The file and the line that a report shows of `frame`, in a program of `unit`,
+## which is `doc` if it is a doc test. A line of such a program is where its
+## source has it (`cli.test.doc.source`), and one that no source has shows none.
+fn place_of(frame: &Frame, unit: &Unit, doc: &(Doc?)) -> (string, u32)?:
+    match doc:
+        .Some(doc) if doc.path == frame.file =>
+            from := doc.line(frame.line)?
+            .Some((unit.shown(doc.below(from.file)), from.line))
+        _ => .Some((unit.shown(frame.file), frame.line))
 
 ## The case `one` as a host runs it. `root` is the package's real directory, and
 ## `own` that of the case.
@@ -412,3 +446,25 @@ fn ended(r: &mut Reader) -> Ended:
         trap,
         snapshots,
     }
+
+tests:
+    use pkg.command.doc_tests.DocLine
+    use std.testing.assert_equal
+
+    it("shows a frame where its source is"):
+        unit := Unit { number: 0, root: "/w/m", member: .Some("m") }
+        doc := Doc {
+            path: "tests/\$doc0.hd",
+            name: "f",
+            text: "",
+            files: [("src/a.hd", "lib/a.hd"), ("/w/g.md", "g.md")],
+            lines: [DocLine { file: 1, line: 7, shift: 0 }],
+        }
+        at := fn(file: string, line: u32, doc: Doc?) -> string:
+            place_of(&Frame { file, name: "f", line }, &unit, &doc)
+                .map_or("none", fn(at): "${at._0}:${at._1}")
+        assert_equal(at("lib/a.hd", 3, .None), "m/lib/a.hd:3")
+        assert_equal(at("lib/a.hd", 3, .Some(doc.clone())), "m/lib/a.hd:3")
+        assert_equal(at(doc.path, 1, .Some(doc.clone())), "m/g.md:7")
+        # The program has a line that no source has.
+        assert_equal(at(doc.path, 2, .Some(doc)), "none")

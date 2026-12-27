@@ -214,14 +214,6 @@ impl LineTable {
             .collect()
     }
 
-    /// [`LineTable::resolved`] as `FILE:LINE FUNCTION` lines.
-    #[must_use]
-    pub fn resolved_lines(&self, frames: &[RawFrame]) -> Vec<String> {
-        let frames = self.resolved(frames).into_iter();
-        let line = |(file, name, line)| format!("{file}:{line} {name}");
-        frames.map(line).collect()
-    }
-
     /// What `hd.positions` says of the operation that panicked, if its integer
     /// type is a literal's `usize` default: the name of the local it reads.
     #[must_use]
@@ -288,7 +280,15 @@ fn zigzag(v: u32) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::LineTable;
+    use super::{LineTable, RawFrame};
+
+    /// The resolved frames as `FILE:LINE FUNCTION`.
+    fn shown(table: &LineTable, frames: &[RawFrame]) -> Vec<String> {
+        let frames = table.resolved(frames).into_iter();
+        frames
+            .map(|(file, name, line)| format!("{file}:{line} {name}"))
+            .collect()
+    }
 
     fn leb(out: &mut Vec<u8>, v: u32) {
         hd_base::leb::put(out, v.into());
@@ -430,7 +430,7 @@ mod tests {
         let mut m = module("name");
         let t = LineTable::parse(&m).expect("parses");
         let start = u32::try_from(t.starts[1]).expect("small fixture");
-        assert!(t.resolved_lines(&[(2, start + 3)]).is_empty());
+        assert!(shown(&t, &[(2, start + 3)]).is_empty());
         // Function 2, with the lines 4 and 7, then no inlined frames, then two
         // operations at a default type, the first with a local.
         let rest = [1, 2, 0, 1, 2, 8, 6, 0, 2, 2, 0, 3, 2, 1, 0];
@@ -439,11 +439,11 @@ mod tests {
         m.extend(section);
         let t = LineTable::parse(&m).expect("parses with positions");
         assert_eq!(
-            t.resolved_lines(&[(2, start + 8), (2, start + 3)]),
+            shown(&t, &[(2, start + 8), (2, start + 3)]),
             ["src/main.hd:7 app.main.f", "src/main.hd:4 app.main.f"]
         );
         assert_eq!(
-            beside.resolved_lines(&[(2, start + 8)]),
+            shown(&beside, &[(2, start + 8)]),
             ["src/main.hd:7 app.main.f"]
         );
         assert_eq!(t.fallback(&[(2, start + 3)]), Some(Some("i")));
@@ -472,7 +472,7 @@ mod tests {
         m.extend(positions(&texts, &rest));
         let t = LineTable::parse(&m).expect("parses with positions");
         assert_eq!(
-            t.resolved_lines(&[(2, start + 8)]),
+            shown(&t, &[(2, start + 8)]),
             ["<std>/t.hd:12 std.t.g", "src/main.hd:4 app.main.f"]
         );
         assert_eq!(t.fallback(&[(2, start + 8)]), None);
