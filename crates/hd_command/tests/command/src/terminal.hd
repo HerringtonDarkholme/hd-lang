@@ -1,0 +1,122 @@
+## A session of `hd` on a terminal, which a test types at and reads: the
+## system's `script` runs it on a terminal of its own, and `src/relay.hd` passes
+## each key and each piece of the screen on as it comes.
+use pkg.{Place, tested}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.{Child, ChildOutput, ChildStdin, Process, Stdio}
+use std.regex.Regex
+use std.testing.assert_equal
+use std.task.{TimedOut, apply, timeout}
+use std.text.r
+use std.time.{Clock, s}
+
+pub struct Terminal:
+    # Dropping it ends the session.
+    child: Child
+    input: *mut dyn ChildStdin
+    output: *mut dyn ChildOutput
+    # What moves the cursor or clears a line; a color stays.
+    escapes: Regex
+    # What the screen got since the last text a test waited for.
+    left: string = ""
+
+## Starts `hd` on a terminal in `at`; what it shows keeps its colors if `color`,
+## else it has none.
+pub fn terminal!(
+    at: &Place,
+    color: bool = false,
+) -> Terminal $ Env + FsRead + FsWrite + Process + Sys:
+    command := at.command!([]).env("TERM", "xterm")
+    _ := if color: command.env_remove("NO_COLOR") else: command.env("NO_COLOR", "1")
+    hd := tested!()
+    command.program = "relay"
+    # The `script` of the BSDs takes the command's words, that of Linux a text.
+    command.args = if $.use(Sys).os() == .Ok("linux"):
+        ["script", "-qec", "'$hd'", "/dev/null"]
+    else:
+        ["script", "-q", "/dev/null", hd]
+    let mut child = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("relay")
+    Terminal {
+        input: child.take_stdin().expect("standard input"),
+        output: child.take_stdout().expect("standard output"),
+        escapes: Regex::new(r"\x1b\[[0-9;?]*[A-Za-ln-z]|[\r\x07]").unwrap(),
+        child,
+    }
+
+# The next piece of the screen.
+fn piece!(screen: *mut dyn ChildOutput) -> Result[List[u8], TimedOut] $ Clock:
+    apply!(timeout(30s)):
+        let read: Result[List[u8], TimedOut] = .Ok(screen.read!(65536).expect("the screen"))
+        read
+
+impl Terminal:
+    ## Presses the keys of `text`, a control character for one held with Ctrl.
+    pub fn press!(&mut self, text: string) -> void:
+        self.input.write!(text.to_utf8()).expect("the keys")
+        self.input.flush!().expect("the keys")
+
+    ## What the screen shows up to and with `text`, after what was read before.
+    ##
+    ## cost: one search of what is unread per piece that arrives.
+    pub fn until!(&mut self, text: string) -> string $ Clock:
+        while true:
+            match self.left.split_once(text):
+                .Some((before, after)) =>
+                    self.left = after
+                    return before + text
+                .None => ()
+            let .Ok(piece) = piece!(self.output) else:
+                panic("the screen never shows ${debug(text)}, but ${debug(self.left)}")
+            if piece.is_empty():
+                panic("the session ended before it showed $text: ${self.left}")
+            # A piece ends between two writes of `hd`, never in an escape.
+            self.left += self.escapes.replace_all(string::from_utf8_lossy(piece), fn(_found): "")
+        ""
+
+    ## Presses each key of `text` once the last one is shown: the editor holds
+    ## back the keys that arrive together until another one comes.
+    fn keys!(&mut self, text: string) -> void $ Clock:
+        # cost: one step per key.
+        for key in text.chars():
+            self.press!("$key")
+            _ := self.until!("$key")
+
+    ## Types `text` at the next prompt and presses Tab for each of `names`, what
+    ## completes its last word: it has to offer them in this order, and nothing
+    ## more when there are several or none. Ctrl-C then drops the line.
+    pub fn offers!(&mut self, text: string, names: List[string]) -> void $ Clock:
+        _ := self.until!("hd> ")
+        self.keys!(text)
+        word := text.char_indices().rev().find(fn(at): !(at._1.is_alphanumeric() || at._1 == '_'))
+        head := match word:
+            .Some((at, last)) => text.slice(0, at + last.len_utf8())
+            .None => ""
+        for name in &names:
+            self.press!("\t")
+            _ := self.until!("hd> $head$name")
+        if names.len() != 1:
+            self.press!("\t")
+        if names.len() > 1:
+            # After the last one comes the text again.
+            _ := self.until!("hd> $text")
+        self.press!("!")
+        assert_equal(self.until!("!"), "!", "$text: ${debug(&names)}")
+        self.press!("\u{3}")
+
+    ## Types `line` at the next prompt; what was shown before that prompt.
+    pub fn enter!(&mut self, line: string, prompt: string = "hd> ") -> string $ Clock:
+        shown := self.until!(prompt)
+        self.keys!(line)
+        self.press!("\r")
+        _ := self.until!("\n")
+        shown.strip_suffix(prompt).unwrap_or(shown)
+
+    ## Ends the session with Ctrl-D at its next prompt; what was shown before.
+    pub fn finish!(self) -> string $ Clock:
+        let mut session = self
+        shown := session.until!("hd> ")
+        session.press!("\u{4}")
+        ran := session.child.wait!().expect("its end")
+        assert_equal(ran.status, 0, ran.stderr)
+        shown.strip_suffix("hd> ").unwrap_or(shown)

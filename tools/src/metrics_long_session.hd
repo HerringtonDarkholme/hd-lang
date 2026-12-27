@@ -1,68 +1,50 @@
+## The memory of one REPL session over 1,000 inputs: `hd --repl` runs a script of
+## them, and `ps` says how large the process is once each fiftieth one has shown
+## its value.
 use pkg.doc_files.ToolError
-use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_capture.run as capture
 use pkg.metrics_format.megabytes
 use pkg.metrics_json.number_text
 use pkg.metrics_model.Target
 use pkg.metrics_process.{HdCommand, suffix}
 use pkg.metrics_temp.Directories
 use pkg.metrics_template.Engine
-use pkg.spec_rules.{pattern, group}
-use std.fs.{FsRead, FsWrite}
-use std.path.Path
-use std.process.Process
-use std.regex.Regex
-use std.text.Parse
-use std.time.Clock
 use std.console.eprintln
+use std.fs.{FsRead, FsWrite, write_text}
+use std.io.{BufReader, read_to_string}
+use std.path.Path
+use std.process.{ChildOutput, Command, Process}
+use std.task.{TimedOut, apply, timeout}
+use std.text.Parse
+use std.time.{Clock, elapsed, minutes, monotonic}
 
 NAME := "long-session"
 LABEL := "RSS growth, REPL inputs 100 to 1000"
+INPUTS := 1000
+STEP := 50
 
+# The session once `inputs` of them ran: its size, and what each of the last
+# `STEP` took.
 struct Sample:
-    inputs: f64
+    inputs: usize
     rss_bytes: f64
-    build_us: f64
-    run_us: f64
-    journal_bytes: f64
+    milliseconds: f64
 
-struct Parser:
-    fields: List[Regex]
+# What a session gave, whose `error` says why it ended early.
+struct Session:
+    samples: List[Sample] = []
+    error: string? = .None
 
-impl Parser:
-    fn new() -> Result[Parser, ToolError]:
-        let mut fields: List[Regex] = []
-        for key in ["inputs", "rss_kib", "mean_build_us", "mean_run_us", "journal"]:
-            fields.push(pattern("(?:^|[^A-Za-z0-9_])$key=([0-9]+)")?)
-        .Ok(Parser { fields })
-
-    fn parse(&self, text: string) -> List[Sample]:
-        let mut samples: List[Sample] = []
-        # cost: five compiled linear regex scans per sample line, O(output bytes).
-        for line in text.split("\n"):
-            if !line.starts_with("LONG-SESSION "):
-                continue
-            values := self.fields.map(fn(field):
-                field.captures(line)
-                    .map(fn(found): f64::parse(group(&found, 1)).unwrap_or(0.0 / 0.0))
-                    .unwrap_or(0.0 / 0.0)
-            )
-            if values.any(fn(value): !value.is_finite()) || !(values[1] * 1024.0).is_finite():
-                continue
-            samples.push(
-                Sample {
-                    inputs: values[0],
-                    rss_bytes: values[1] * 1024.0,
-                    build_us: values[2],
-                    run_us: values[3],
-                    journal_bytes: values[4],
-                },
-            )
-        samples
+# The inputs of the session: they bind a number or show it, so that input `i`
+# shows 1000000 + i, which marks how far the session got (`cli.repl.value`).
+fn script() -> string:
+    lines := [for i in 0..INPUTS => if i % 2 == 0: "w$i := +${1000000 + i}" else: "w${i - 1} + 1"]
+    lines.join("\n") + "\n"
 
 fn bound(from: f64, to: f64, page: f64) -> f64:
     (to - from) * 100.0 * 1024.0 * (page / 16384.0)
 
-fn growth(samples: &List[Sample], from: f64) -> f64?:
+fn growth(samples: &List[Sample], from: usize) -> f64?:
     let baseline: f64? = .None
     let largest = -1.0 / 0.0
     for sample in samples:
@@ -72,142 +54,152 @@ fn growth(samples: &List[Sample], from: f64) -> f64?:
             largest = sample.rss_bytes
     baseline.map(fn(value): largest - value)
 
-fn failed(page: f64, status: string, reason: string) -> Target:
+fn failed(page: f64, reason: string) -> Target:
     Target {
         metric: NAME,
         name: LABEL,
         target: "≤ ${megabytes(bound(100.0, 1000.0, page))}",
         value: "-",
-        status,
-        note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+        status: "fail",
+        note: .Some(reason),
     }
 
-fn build_time(sample: Sample?) -> string:
-    let .Some(value) = sample else:
-        return "?"
-    milliseconds := value.build_us / 1000.0
-    whole := milliseconds.floor()
-    "${number_text(whole + (if milliseconds - whole >= 0.5: 1.0 else: 0.0))} ms"
+fn input_time(sample: Sample?) -> string:
+    sample.map(fn(value): "${number_text((value.milliseconds + 0.5).floor())} ms").unwrap_or("?")
 
 fn memory(sample: Sample?) -> string:
     sample.map(fn(value): megabytes(value.rss_bytes)).unwrap_or("?")
 
-fn judged(page: f64, output: Captured, parser: &Parser) -> Target:
-    samples := parser.parse(output.stdout)
-    if output.timed_out:
-        return failed(page, "fail", "the session test timed out")
-    let .Some(last) = samples.find(fn(sample): sample.inputs == 1000.0) else:
-        return failed(page, "fail", "the session test failed: ${suffix(output.stderr, 300)}")
-    if output.status != .Some(0):
-        return failed(page, "fail", "the session test failed: ${suffix(output.stderr, 300)}")
-    let .Some(peak) = growth(&samples, 100.0) else:
-        return failed(page, "fail", "no sample at the baseline input")
-    baseline := samples.find(fn(sample): sample.inputs == 100.0)
+fn judged(page: f64, session: Session) -> Target:
+    samples := session.samples
+    if (error := session.error).is_some():
+        return failed(page, "the session failed: ${error.unwrap_or("")}")
+    let .Some(last) = samples.find(fn(sample): sample.inputs == INPUTS) else:
+        return failed(page, "the session has no sample at its last input")
+    let .Some(peak) = growth(&samples, 100) else:
+        return failed(page, "no sample at the baseline input")
+    baseline := samples.find(fn(sample): sample.inputs == 100)
     amount := last.rss_bytes - baseline.expect("measured input 100").rss_bytes
-    early := samples.find(fn(sample): sample.inputs == 50.0)
-    detail := "peak growth ${megabytes(peak)}, retained ${megabytes(amount)}, RSS ${memory(baseline)} at input 100, ${memory(.Some(last))} at input ${number_text(last.inputs)}; build per input ${build_time(early)} at 50, ${build_time(.Some(last))} at ${number_text(last.inputs)}; ${number_text(page / 1024.0)} KiB pages"
+    early := samples.find(fn(sample): sample.inputs == STEP)
+    detail := "peak growth ${megabytes(peak)}, retained ${megabytes(amount)}, RSS ${memory(baseline)} at input 100, ${memory(.Some(last))} at input $INPUTS; an input takes ${input_time(early)} at $STEP, ${input_time(.Some(last))} at $INPUTS; ${number_text(page / 1024.0)} KiB pages"
     Target {
-        ...failed(page, "fail", ""),
+        ...failed(page, detail),
         value: megabytes(amount),
-        status: if amount.is_finite() && amount <= bound(100.0, 1000.0, page): "pass" else: "fail",
-        note: .Some(detail),
+        status: if amount.is_finite() && amount <= bound(100.0, 1000.0, page): "pass" else: "fail"
     }
 
-fn query!(
-    command: string,
-    args: &List[string],
-    root: Path,
-    engine: &Engine,
-    environment: &List[(string, string?)],
-) -> string? $ Process + Clock:
-    result := capture!(
-        &HdCommand { argv: [command], display: command },
-        args,
-        root,
-        environment,
-        seconds=10,
-    )
-        .ok()?
-    if result.status != .Some(0):
-        return .None
-    .Some(engine.trim(result.stdout))
+# The size of the process `pid`, in bytes.
+fn resident!(pid: u32) -> f64? $ Process:
+    said := Command::new("ps").args(["-o", "rss=", "-p", "$pid"]).run!().ok()?.stdout
+    f64::parse(said.trim()).ok().map(fn(kib): kib * 1024.0)
+
+# Reads what the session shows, and samples it at each fiftieth input.
+#
+# cost: one step per line of the session, and one `ps` per sample.
+fn watch!(output: *mut dyn ChildOutput, pid: u32) -> Result[List[Sample], string] $ Clock + Process:
+    let mut samples: List[Sample] = []
+    let mut lines = BufReader::new(output)
+    let begun = monotonic()
+    while true:
+        let .Some(line) = lines.read_line!().map_err(fn(error): "$error")? else:
+            break
+        inputs := (samples.len() + 1) * STEP
+        if line.trim_end() == "${1000000 + inputs - 1} : i32":
+            milliseconds := f64(elapsed(begun).as_milliseconds()) / f64(STEP)
+            let .Some(rss_bytes) = resident!(pid) else:
+                return .Err("ps gives no size of the session at input $inputs")
+            samples.push(Sample { inputs, rss_bytes, milliseconds })
+            begun = monotonic()
+    .Ok(samples)
+
+fn bounded!(
+    output: *mut dyn ChildOutput,
+    pid: u32,
+) -> Result[Result[List[Sample], string], TimedOut] $ Clock + Process:
+    apply!(timeout(30minutes)):
+        let read: Result[Result[List[Sample], string], TimedOut] = .Ok(watch!(output, pid))
+        read
+
+# Runs the session with `cache` as its cache, on the engine that sessions have.
+fn session!(hd: &HdCommand, cache: Path) -> Result[Session, ToolError] $ Clock + FsWrite + Process:
+    inputs := cache.join("session.in")
+    write_text!(inputs, script()).map_err(fn(error): ToolError.Host("$inputs: $error"))?
+    named := hd.display
+    let mut child = Command::new(hd.argv[0])
+        .args(
+            [hd.argv.slice(1, hd.argv.len())..., "--repl", "--engine", "wasmtime", string(inputs)],
+        )
+        .current_dir(cache)
+        .env("HD_CACHE", string(cache))
+        .stdout(.Piped)
+        .stderr(.Piped)
+        .spawn!()
+        .map_err(fn(error): ToolError.Host("$named: $error"))?
+    output := child.take_stdout().ok_or(ToolError.Host("the session has no output"))?
+    let mut errors = child.take_stderr().ok_or(ToolError.Host("the session has no errors"))?
+    samples := match bounded!(output, child.id()):
+        .Ok(.Ok(samples)) => samples
+        .Ok(.Err(why)) => return .Ok(Session { error: .Some(why) })
+        .Err(late) => return .Ok(Session { error: .Some("$late") })
+    said := read_to_string!(&mut errors).unwrap_or("")
+    ran := child.wait!().map_err(fn(error): ToolError.Host("$error"))?
+    let error: string? = if ran.status == 0 && said.is_empty(): .None else: .Some(suffix(said, 300))
+    .Ok(Session { samples, error })
 
 fn measure!(
     root: Path,
+    hd: &HdCommand,
     directories: &Directories,
-    suite: Path,
-) -> Result[Target, ToolError] $ Process + Clock + Console:
+) -> Result[Target, ToolError] $ Clock + Console + FsWrite + Process:
     engine := Engine::new()?
-    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(suite)))]
-    page_text := query!("getconf", &["PAGESIZE"], root, &engine, &environment)
-    value := page_text.and_then(fn(text): f64::parse(text).ok()).unwrap_or(0.0 / 0.0)
-    page := if value.is_finite() && value > 0.0: value else: 16384.0
-    if query!("cargo", &["--version"], root, &engine, &environment).is_none():
-        return .Ok(failed(page, "n/a", "no cargo to run the in-process session test"))
-    eprintln(
-        "  $NAME: 1000 inputs in steps of 50, in process (${number_text(page / 1024.0)} KiB pages)",
-    )
-    cache := directories.create!("long-session-cache")?
-    output := capture!(
-        &HdCommand { argv: ["cargo"], display: "cargo" },
-        &[
-            "test",
-            "-q",
-            "-p",
-            "hd_command",
-            "--features",
-            "wasmtime",
-            "long_session_plain",
-            "--",
-            "--ignored",
-            "--nocapture",
-        ],
+    asked := capture!(
+        &HdCommand { argv: ["getconf"], display: "getconf" },
+        &["PAGESIZE"],
         root,
-        &[("HD_CACHE", .Some(string(cache)))],
-        seconds=1800,
-    )?
-    .Ok(judged(page, output, &Parser::new()?))
+        &[],
+        seconds=10,
+    )
+    size := asked.ok().and_then(fn(said): f64::parse(engine.trim(said.stdout)).ok()).unwrap_or(0.0)
+    page := if size > 0.0: size else: 16384.0
+    eprintln("  $NAME: $INPUTS inputs in steps of $STEP (${number_text(page / 1024.0)} KiB pages)")
+    cache := directories.create!("long-session-cache")?
+    .Ok(judged(page, session!(hd, cache)?))
 
 pub fn run!(
     root: Path,
-    _hd: &HdCommand,
-    suite: Path,
+    hd: &HdCommand,
+    _suite: Path,
     _memo: Path,
     keep: bool,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
     using! directories = Directories::new(keep)
-    result := measure!(root, &directories, suite)
+    result := measure!(root, hd, &directories)
     directories.close!()?
     .Ok([result?])
 
 tests:
-    it("long session reads finite sample fields and scales the existing page bound"):
-        parser := Parser::new().expect("patterns")
-        samples := parser.parse(
-            "LONG-SESSION-START rss_kib=48704\nLONG-SESSION inputs=100 rss_kib=1000 build_us=5 run_us=6 mean_build_us=7 mean_run_us=8 journal=9\nLONG-SESSION inputs=150 rss_kib=1500 mean_build_us=70 mean_run_us=8 journal=9",
-        )
-        assert_equal(samples.len(), 2)
-        assert_equal(samples[1].rss_bytes, 1536000.0)
-        assert_equal(samples[1].build_us, 70.0)
-        assert_equal(growth(&samples, 100.0), .Some(512000.0))
-        assert_equal(growth(&samples, 50.0), .None)
+    fn at(inputs: usize, kib: f64) -> Sample:
+        Sample { inputs, rss_bytes: kib * 1024.0, milliseconds: 2.5 }
+
+    it("binds a number, then shows it"):
+        lines := script().lines().collect::[List[string]]()
+        assert_equal(lines.len(), 1000)
+        assert_equal((lines[98], lines[99]), ("w98 := +1000098", "w98 + 1"))
+
+    it("scales the bound by the page size"):
         assert_equal(bound(100.0, 1000.0, 16384.0), 92160000.0)
         assert_equal(bound(100.0, 1000.0, 4096.0), 23040000.0)
 
-    it("long session uses the 1000 input endpoint and reports the maximum separately"):
-        parser := Parser::new().expect("patterns")
-        text := "LONG-SESSION inputs=100 rss_kib=1000 mean_build_us=500 mean_run_us=8 journal=9\nLONG-SESSION inputs=1000 rss_kib=1600 mean_build_us=2500 mean_run_us=8 journal=9\nLONG-SESSION inputs=100 rss_kib=1200 mean_build_us=500 mean_run_us=8 journal=9"
-        samples := parser.parse(text)
-        assert_equal(growth(&samples, 100.0), .Some(614400.0))
-        assert_equal(build_time(samples.get(0)), "1 ms")
-        result := judged(
-            16384.0,
-            Captured { stdout: text, stderr: "", status: .Some(0), timed_out: false },
-            &parser,
-        )
+    it("judges what the last input kept, and reports the maximum separately"):
+        samples := [at(50, 900.0), at(100, 1000.0), at(150, 1900.0), at(1000, 1600.0)]
+        assert_equal(growth(&samples, 100), .Some(921600.0))
+        assert_equal(growth(&samples, 60), .None)
+        result := judged(16384.0, Session { samples })
         assert_equal(result.status, "pass")
-        assert(result.note.expect("detail").contains("at input 1000; build per input"))
-        assert_equal(
-            parser.parse("LONG-SESSION inputs=1 rss_kib=2 mean_build_us=3 mean_run_us=4").len(),
-            0,
-        )
+        assert(result.note.expect("detail").contains("at input 1000; an input takes 3 ms at 50"))
+
+    it("fails a session that grew too much, stopped early or reported an error"):
+        grown := judged(16384.0, Session { samples: [at(100, 1000.0), at(1000, 200000.0)] })
+        assert_equal(grown.status, "fail")
+        for session in [Session { samples: [at(100, 1000.0)] }, Session { error: .Some("no") }]:
+            assert_equal(judged(16384.0, session).value, "-")

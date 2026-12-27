@@ -172,14 +172,6 @@ impl SessionStopper {
             stopper.stop();
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> bool {
-        match self {
-            Self::Node => false,
-            Self::Wasmtime(stopper) => stopper.waiting(),
-        }
-    }
 }
 
 /// What one run of a session program did (`hd_run_wasmtime::Ran`): the
@@ -297,14 +289,6 @@ impl ReplSession {
         }
     }
 
-    pub(crate) fn set_journal_cap(&mut self, cap: usize) {
-        match self {
-            Self::Node(session) => session.cap = cap,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.set_journal_cap(cap),
-        }
-    }
-
     /// Whether the journal still records, so the session can run another
     /// input.
     pub(crate) fn recording(&self) -> bool {
@@ -312,17 +296,6 @@ impl ReplSession {
             Self::Node(session) => session.has_journal,
             #[cfg(feature = "wasmtime")]
             Self::Wasmtime(session) => session.journal().is_some(),
-        }
-    }
-
-    /// The journal's size in bytes so far; 0 on Node, whose journal
-    /// stays in its process.
-    #[cfg(all(test, feature = "wasmtime"))]
-    pub(crate) fn journal_len(&self) -> usize {
-        match self {
-            Self::Node(_) => 0,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.journal().map_or(0, <[u8]>::len),
         }
     }
 

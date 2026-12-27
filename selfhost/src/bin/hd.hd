@@ -86,7 +86,7 @@ fn named!(
         .Some("--repl") => repl.run!(rest)
         # The launcher starts a session on a terminal so, and a worker; neither
         # is a command that a user can type.
-        .Some("--terminal") => repl.terminal!(rest)
+        .Some("--terminal") => repl.terminal!()
         .Some("--worker") =>
             serve!(work)
             0

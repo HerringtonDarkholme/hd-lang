@@ -216,7 +216,7 @@ count must be positive and remain unchanged across phases.
 | Script             | Measures                                                                                                                                                                                                                                         | Target                                                                                                              | n/a when                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `resources`        | CPU time and peak RSS of `hd check`, `hd test` and `hd build` on the small, 10k and 50k packages, each cold (fresh copy, empty `HD_CACHE`) then warm; one line per run                                                                           | warm check of 10k lines ≤ 0.2 CPU-s and ≤ 50 MB; every other run completes within its timeout                       | no `/usr/bin/time`                                                                         |
-| `long-session`     | RSS of one REPL session over 1,000 inputs, sampled with `ps` every 50 inputs, driven in process by `cargo test -p hd_command --features wasmtime long_session_plain -- --ignored` (the session API the REPL uses; the `--hd` command is not run) | growth from input 100 to 1,000 under 100 KiB per input on 16 KiB pages, scaled by the page size (owner) | no cargo                                                                                   |
+| `long-session`     | RSS of one REPL session over 1,000 inputs, sampled with `ps` every 50 inputs, of `hd --repl` running a script of them on wasmtime | growth from input 100 to 1,000 under 100 KiB per input on 16 KiB pages, scaled by the page size (owner) | never |
 | `startup`          | wall time, CPU time and peak RSS of `hd --version` (or `hd version`, else `hd help`) and of `hd check empty.hd` just written and settled, CPU averaged over 20 launches                                                                                            | ≤ 20 ms; ≤ 10 MB                                                                                                    | CPU and RSS lines: no `/usr/bin/time`                                                      |
 | `concurrency` | Same and distinct edits in copies sharing a primed cache, N = 1, 4, 16 (64 with `--max`). Per-agent p95, completions/s and CPU per completion | p95 ≤ 1.5× solo, scaled above the core count | CPU details require system time statistics |
 | `disk`             | files `hd check`, `hd test` and `hd build` add to the small package; the toolchain's size is a second line with no target                                                                                                                        | ≤ 10 MB                                                                                                             | never                                                                                      |
@@ -242,14 +242,12 @@ Notes on the choices:
   1.5x × N / cores. The owner may change both.
 - **`startup`** judges CPU time against the 20 ms wall target too. Its wall
   time includes `/usr/bin/time`'s own start, about 1 ms.
-- **`long-session`** runs the REPL's session in the `hd_command` test, since bare
-  `hd` needs a terminal. Its inputs each show the value 1000000 + i
-  (`cli.repl.value`). It takes cargo, the `wasmtime` feature and minutes
-  (an input's build time stays nearly flat),
-  and prints the per-input build and run time and the journal size with
-  each RSS sample. The bound is 100 KiB per kept input (owner), on 16
-  KiB pages and scaled by `getconf PAGESIZE`; the Linux figure is
-  unmeasured. `long_session_mixed` adds declarations and later reads.
+- **`long-session`** runs a script of 1,000 inputs with `hd --repl --engine
+  wasmtime`, whose session is the terminal's. The inputs bind a number and
+  show it in turn, so that input i shows 1000000 + i (`cli.repl.value`), which
+  marks when to sample. The note has the time that an input takes early and
+  late. The bound is 100 KiB per kept input (owner), on 16 KiB pages and
+  scaled by `getconf PAGESIZE`; the Linux figure is unmeasured.
 - **Settled files.** hd trusts a file's stamp only once its mtime and
   ctime are 2 s old (`SETTLE`, git's racy-clean rule), and reads a newer
   file on every run. `edit-latency`, `io-per-check` and `cache-contention`
