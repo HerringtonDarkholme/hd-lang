@@ -12,11 +12,11 @@ mod reported;
 mod together;
 
 use super::{
-    Arc, BuildProfile, CacheSection, CacheStore, CheckInput, CheckOut, CheckOutput, CheckedModule,
-    EntryKind, ExtTask, FileId, Goal, Hash128, HashMap, HashSet, InitRun, InputEntries, Item,
-    ModuleId, Mutex, Names, NotImplemented, OnceLock, OwnerMap, Plans, Reader, ReplInputs,
-    ReusedIface, Run, SkimOut, Span, Spawn, Stage, TaskId, TaskKind, UnitId, UnitIface, UnitImpls,
-    UnitJob, Writer, lock, parse_key, rows, selfhost, skims, u32_of, unit_stage,
+    Arc, BuildProfile, CacheSection, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind,
+    ExtTask, FileId, Goal, Hash128, HashMap, HashSet, InitRun, InputEntries, Item, ModuleId, Mutex,
+    Names, NotImplemented, OnceLock, OwnerMap, Plans, Reader, ReplInputs, ReusedIface, Run,
+    SkimOut, Span, Spawn, Stage, TaskId, TaskKind, UnitId, UnitIface, UnitImpls, UnitJob, Writer,
+    lock, parse_key, rows, selfhost, skims, u32_of, unit_stage,
 };
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;
