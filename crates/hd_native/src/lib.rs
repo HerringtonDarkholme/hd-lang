@@ -65,7 +65,6 @@ enum Made {
     Front,
     Opt,
     Code,
-    Packages,
     HostAbi,
 }
 
@@ -77,15 +76,14 @@ impl Made {
             Program::Front => Some(Made::Front),
             Program::Opt => Some(Made::Opt),
             Program::Code => Some(Made::Code),
-            Program::Packages => Some(Made::Packages),
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
             Program::Syntax
             | Program::Lex
             | Program::Lint
             | Program::Diag
-            | Program::Doc
-            | Program::Lsp
+            | Program::Edit
+            | Program::Packages
             | Program::AbiModel
             | Program::TirView
             | Program::Cases
@@ -111,5 +109,20 @@ impl Instance {
     /// Never called.
     pub fn resume(&mut self) -> Result<bool, String> {
         match *self {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Made, Program};
+
+    /// `cargo install` makes an image of each program that this crate leaves
+    /// out, by the list of `hd_stages`.
+    #[test]
+    fn the_translated_programs_are_those_listed() {
+        for program in Program::RUN {
+            let listed = Program::TRANSLATED.contains(&program);
+            assert_eq!(Made::of(program).is_some(), listed, "{program:?}");
+        }
     }
 }

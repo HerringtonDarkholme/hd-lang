@@ -1,24 +1,17 @@
 #![forbid(unsafe_code)]
-//! `hd_deps`: a package's manifest, its lock file and its remote
-//! dependencies (`spec/cli/command-line.md`, Dependencies;
-//! `spec/lang/10-modules.md`, Version Selection and Integrity). The
-//! package stage, `selfhost/src/project` and `selfhost/src/deps`, does the
-//! work; this crate gives it jobs ([`stage`]) and does for it what only the
-//! system can: files, `git` processes and file locks.
+//! `hd_deps`: what the driver gets of the packages that the program `hd`
+//! selected, fetched and listed (`selfhost/src/project`, `selfhost/src/deps`),
+//! the std tree on disk, and the removal of a tree with read-only files.
 
 pub mod cache;
-mod machine;
-mod process;
+#[cfg(feature = "testing")]
 pub mod stage;
 pub mod stdlib;
 mod wire;
 
-pub use cache::{Cache, Scratch};
-pub use stage::{
-    Remote, Setup, capability_insertion, file_in, grant_problem, install, package_version,
-    parse_manifest, targets,
-};
+#[cfg(feature = "testing")]
+pub use stage::{file_in, install, load, parse_manifest, targets};
 pub use wire::{
-    Edits, FileIn, Files, Loaded, ManifestError, ManifestProblem, Member, Mode, Program, Read,
-    Refusal, Report, Runnable, Single, Start, Sum, SumError, Targets, Wanted,
+    FileIn, Files, Loaded, ManifestError, ManifestProblem, Member, Program, Read, Report, Runnable,
+    Single, Start, Targets,
 };

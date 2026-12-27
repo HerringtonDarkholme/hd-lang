@@ -20,6 +20,7 @@ use std.fs.{
 use std.host.{Env, Sys, env}
 use std.path.Path
 use std.process.Process
+use std.task.join
 use std.time.{Clock, s, sleep}
 use std.console.{print, eprint}
 
@@ -208,7 +209,7 @@ fn install!(
     args: List[string],
     environment: List[(string, string?)],
 ) -> Result[void, ToolError] $ Process + Clock + Console:
-    _ := command!(root, ["cargo", args...], environment, seconds=1800, echo=true)?
+    _ := command!(root, ["cargo", args...], environment, seconds=3600, echo=true)?
     .Ok(())
 
 fn smoke!(
@@ -256,6 +257,9 @@ pub fn main() -> void \$ Console:
                 "the installed hd did not run its std.regex program: ${first.stderr}${first.stdout}",
             ),
         )
+    compiled := work.join("cache/native/stages")
+    if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(.Host("a first run made images in $compiled that cargo install did not make"))
     marker := "## Quote text for literal use in a regular expression."
     if (
         string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)
@@ -343,6 +347,23 @@ pub fn run!(
     ) => line]
     write_text!(host.join("ship-host.txt"), kept.join("\n") + "\n")
         .map_err(fn(error): ToolError.Host("$error"))?
+    # `cargo install` takes the profile and the features of hd-lang's own
+    # manifest.
+    lang := stage.join("crates/hd-lang")
+    own_manifest := lang.join("Cargo.toml")
+    added := read_text!(lang.join("published.toml")).map_err(fn(error): ToolError.Host("$error"))?
+    own := read_text!(own_manifest).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(own_manifest, own + added).map_err(fn(error): ToolError.Host("$error"))?
+    # How often each branch of the stages ran, for crates/hd_native/codegen.
+    profile := root.join("target/profile/stages.profdata")
+    if stat!(profile).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        into := stage.join("crates/hd_native/profile")
+        create_dir_all!(into).map_err(fn(error): ToolError.Host("$error"))?
+        copy!(profile, into.join("stages.profdata")).map_err(fn(error): ToolError.Host("$error"))?
+    else if publish:
+        return .Err(.Host("no $profile; write it with: bash scripts/hd-profile.sh"))
+    else:
+        println("no $profile, so the installed hd is built without it (scripts/hd-profile.sh)")
     metadata := decode::[Metadata](
         command!(
             root,
@@ -424,11 +445,13 @@ pub fn run!(
             )
     create_dir_all!(home).map_err(fn(error): ToolError.Host("$error"))?
     install_root := work.join("install")
+    # Two where nobody says otherwise, as a build here leaves the machine usable.
+    jobs := env("CARGO_BUILD_JOBS").filter(fn(count): !count.is_empty()).unwrap_or("2")
     install_args := [
         "install",
         "--force",
         "-j",
-        "2",
+        jobs,
         "--path",
         string(unpacked.join("${installed.name}-${installed.version}")),
         "--root",
@@ -437,7 +460,21 @@ pub fn run!(
         string(target),
         patches...,
     ]
-    install!(unpacked, install_args.clone(), isolated.clone())?
+    # The checkout's check has a target directory and a cargo home of its own, so
+    # it runs beside the install, whose last crates leave cores idle.
+    dev_home := work.join("checkout-hd-home")
+    let (installing, checking) = join!(
+        install(unpacked, install_args.clone(), isolated.clone()),
+        install(
+            root,
+            ["check", "-j", jobs, "--locked", "-p", "hd-lang"],
+            [("HD_HOME", .Some(string(dev_home)))],
+        ),
+    )
+    installing?
+    checking?
+    if stat!(dev_home).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(.Host("a checkout build of hd-lang wrote $dev_home"))
     built := list_dir!(target.join("release/build")).map_err(fn(error): ToolError.Host("$error"))?
     let mut compiled: Map[string, bool] = {}
     for entry in built:
@@ -451,14 +488,6 @@ pub fn run!(
     windows := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))? == "windows"
     hd := install_root.join(if windows: "bin/hd.exe" else: "bin/hd")
     smoke!(root, work, hd_home, home, hd, install_args, isolated, unpacked)?
-    dev_home := work.join("checkout-hd-home")
-    install!(
-        root,
-        ["check", "-j", "2", "--locked", "-p", "hd-lang"],
-        [("HD_HOME", .Some(string(dev_home)))],
-    )?
-    if stat!(dev_home).map_err(fn(error): ToolError.Host("$error"))?.is_some():
-        return .Err(.Host("a checkout build of hd-lang wrote $dev_home"))
     if publish:
         let waits = 0
         limited := pattern("(?i)429|too many|try again after")?

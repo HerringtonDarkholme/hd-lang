@@ -8,7 +8,7 @@ use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.mono.bindings.Constant
-use pkg.mono.cx.{Crossing, Cx, Site}
+use pkg.mono.cx.{Crossing, Cx, Passed, Site}
 use pkg.mono.effects.Effect
 use pkg.mono.env.{BodyRef, Outcome, bug}
 use pkg.mono.facts_of.fact_proof
@@ -115,7 +115,7 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             .None => pass
     match scan.plan:
         .Some(plan) =>
-            direct_calls(plan, scan.sub, &effects, fn(i): rows.sub(i), &scan.known, &mut scan.calls)
+            direct_calls(plan, &effects, fn(i): rows.sub(i), &mut scan)
         .None => pass
     dispatcher_arms(cx, &mut scan)
     if scan.sub == 0:
@@ -204,7 +204,7 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
         cx.plan(item, body)
     # A copy is no item's own code, and a dispatcher's arms are the
     # program's literals.
-    if plan.is_some() || cx.dispatches(item) || !cx.own_code(id):
+    if cx.dispatches(item) || !cx.own_code(id):
         trace.stop()
     .Ok(
         Scan {
@@ -298,8 +298,10 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
             if !omitted.is_empty():
                 if cx.asks:
                     # Who plays it finds whether the defaults fold into a copy.
+                    plain := cx.target(def, args, s.id)?
+                    s.trace.offer(&cx.offered(s.body, at, &plain, s.id))
                     s.trace.omits(at, def, args, &omitted)
-                    return .Ok(.Some(.Call(cx.target(def, args, s.id)?)))
+                    return .Ok(.Some(.Call(plain)))
                 match cx.default_target(def, args, &omitted, s.id)?:
                     .Some(found) => return .Ok(.Some(.Call(found)))
                     .None => pass
@@ -309,11 +311,16 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
                 .None => pass
             match sources:
                 .Some(from) =>
-                    site := Site { id: s.id, body: s.body, at, sources: from, own: sub == s.sub }
-                    match cx.copy_target(&site, &s.calls, def, args)?:
-                        .Copy(found) => target = .Some(found)
-                        .Plain => pass
-                        .Skip => return .Ok(.None)
+                    site := passing(cx, s, i, from, sub == s.sub)
+                    if cx.asks:
+                        # Who plays it finds what the callee's plan marks.
+                        if cx.may_copy(&site, &s.calls):
+                            s.trace.passes(at, def, args, &site)
+                    else:
+                        match cx.copy_target(&site, &s.calls, def, args)?:
+                            .Copy(found) => target = .Some(found)
+                            .Plain => pass
+                            .Skip => return .Ok(.None)
                 .None => pass
             if target.is_none():
                 target = .Some(cx.target(def, args, s.id)?)
@@ -325,16 +332,32 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
                 .Call(found) => target = .Some(found)
                 .Done(done) => return .Ok(.Some(done))
     let mut out = target.unwrap()
-    match cx.promoted_target(s.body, at, &out, s.id)?:
-        .Some(copy) => out = copy
-        .None => out = cx.exclusive_target(s.body, at, out, s.id)?
+    offer := cx.offered(s.body, at, &out, s.id)
+    s.trace.offer(&offer)
+    if !cx.asks:
+        out = cx.copied(&offer, out, s.id)?
     if proven_downcast(cx, s, i, &out):
+        s.trace.stop()
         # An internal proof about the call's target, not a source
         # intrinsic: ownership and the downcast's signature stay. A source
         # factory can change the proof without changing this body.
         out.kind = .Intrinsic("downcast_ref_proven")
     s.trace.call(cx, at, &out)
+    s.trace.end_plain()
     .Ok(.Some(.Call(out)))
+
+# Call `i`, whose arguments come `from` where the body's plan says.
+fn passing(cx: &mut Cx, s: &Scan, i: usize, from: List[Source?], own: bool) -> Site:
+    b := s.body.body
+    args := b.call_args(i)
+    let mut passed: List[Passed] = []
+    if from.len() == args.len():
+        for (p, source) in from.into_iter().enumerate():
+            let .Some(from) = source else:
+                continue
+            ty := cx.subst(s.item, s.args, b.value_ty(args[p]).unwrap_or(POISON))
+            passed.push(Passed { place: u32(p), from, ty })
+    Site { id: s.id, count: args.len(), passed, own }
 
 # Whether call `i`, a `downcast_ref`, asks for its receiver's one proven
 # dynamic type.
@@ -391,9 +414,9 @@ fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outc
             s.trace.call(cx, u32(i), &target)
             return .Ok(.Done(.Call(target)))
         note_dyn(cx, to.method)?
-        s.trace.dyn_call(u32(i), to.method)
-        # Only a build with copies reads it, which keeps no trace.
-        if !holds_receiver(cx, s, i):
+        shared := !holds_receiver(cx, s, i)
+        s.trace.dyn_call(u32(i), to.method, shared)
+        if shared:
             cx.dyn_shared.insert(to.method)
         return .Ok(.Done(.Dyn))
     # `dbg_structural`'s call of `DbgStructural.show`, and the codec's of
@@ -597,11 +620,9 @@ fn number_crossing(cx: &mut Cx, key: Hash128, ty: u32) -> u64:
 # instance's own sub-body, a parameter it is specialized on.
 fn direct_calls[F < FnMut(usize) -> u32](
     plan: &BodyPlan,
-    own: u32,
     effects: &List[Effect],
     mut sub: F,
-    known: &Known,
-    calls: &mut Map[u32, Target],
+    s: &mut Scan,
 ) -> void:
     for e in effects:
         if e.action != .CallValue:
@@ -612,17 +633,19 @@ fn direct_calls[F < FnMut(usize) -> u32](
         let key: Hash128? = .None
         match source:
             .Made(m) =>
-                match calls.get(&m):
-                    .Some(.Closure(made)) => key = .Some(made)
+                match s.calls.get(&m):
+                    .Some(.Closure(made)) =>
+                        key = .Some(made)
+                        s.trace.direct(at, m)
                     _ => pass
             .Param(p) =>
-                if sub(usize(at)) == own:
-                    for (q, had) in known:
+                if sub(usize(at)) == s.sub:
+                    for (q, had) in &s.known:
                         if q == p:
                             key = .Some(had)
                             break
         match key:
-            .Some(found) => calls[at] = .KnownClosure(found)
+            .Some(found) => s.calls[at] = .KnownClosure(found)
             .None => pass
 
 # A dispatcher's arm k calls the code instance of lifted literal k

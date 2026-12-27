@@ -75,7 +75,7 @@ from types and use sites. The ownership passes keep those marks
   (`crates/hd_driver/src/own_answers.rs`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every
   machine, so a test can bound its growth
-  (`crates/hd_command/tests/all/stage_work.rs`).
+  (`crates/hd_command/tests/command/tests/stage_work.hd`).
 - **`OwnCx` has about 70 methods.** They include release summaries of
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
@@ -420,7 +420,7 @@ payload out and drop only the rest.
 
 `while` is a `Loop` whose body is `If c then body else Break`. The
 checker expands a counted `for` into ordinary control flow
-(crates/hd_mono/DESIGN.md §12.5): a range keeps a cursor, end and
+(docs/compiler/back-half.md §12.5): a range keeps a cursor, end and
 inclusive flag; a list or map loop reads indexed elements or live
 entries, holding its source value (`flow.for.consume`); anything else
 calls `into_iter` and `next` and matches the optional item.
@@ -460,7 +460,10 @@ helpers (`lib/std/text.hd`): each piece's width is measured first, then
 one `value_new` allocates the result and `room_text`, `room_signed`,
 `room_unsigned` or `room_char` writes each piece at its offset from
 `value_at`, in source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
-`Ck::string_expr`). A constant interpolation is a string constant. There
+`Ck::string_expr`). When the first piece is a string value, as in
+`"$text, $n"`, `value_after` allocates instead: the result starts with that
+string's bytes, in its own buffer when there is room behind them, and
+`room_first` stands where the piece's write would. A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
 `b.push("x $y")` is checked as a string build and an ordinary push. In
@@ -619,12 +622,14 @@ receiver read is then the local's last access, so move takes it, or a
 reference takes the local's own count (`Ref take`), as in
 `p := m.infos[i].position; m.at(p)`. Read first, it would copy `m`.
 
-Nothing between may store to the local, take a reference to it,
-capture it other than by copy, change a collection, or suspend; when a
-reference or a shared capture elsewhere may reach the local, no call or
-store may stand between either. The place is the local or a field path
-of it: an element's index check may panic, and a dereference reads
-memory a call may change. A read has no effect, so the program computes
+Nothing between may store to the local, move an overlapping place out
+of it, take a `&mut` to it, capture it other than by copy, change a
+collection, or suspend; when a reference or a shared capture elsewhere
+may reach the local, no call or store may stand between either. The
+place is the local or a field path of it: an element's index check may
+panic, and a dereference reads memory a call may change. A move leaves
+its place empty, so in `f(a.name, a)`, where `a` is not copied, the
+name is copied first. A read has no effect, so the program computes
 the same values. The pass rebuilds a body only when it moves a read.
 
 ### Insertion
@@ -1011,7 +1016,7 @@ the callee's, so both sides must agree on types where a call lets them
 differ. A call of a function returning `impl Trait`
 has the opaque result type, while the copy, substituted by the call's
 type arguments, has the hidden one; so once a copy goes in, the caller
-opens its own opaque results too (`hd_mono::reveal`), as an instance
+opens its own opaque results too (`pkg.tir.opaque.reveal`), as an instance
 would. A `mut self` parameter of a type with no changeable copy of its
 own (a primitive, an enum, a collection) is a writable `T` in the callee, where
 the call passes a `T`; the copy's local takes the argument's type. A

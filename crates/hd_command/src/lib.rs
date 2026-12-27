@@ -13,20 +13,15 @@ mod built;
 mod caps;
 mod check_cmd;
 mod disk;
-mod doc_cmd;
-mod doc_facts;
 mod doc_include;
-mod doc_stage;
-mod editor;
+mod doc_job;
 mod engine;
 mod host_text;
+mod kept;
 mod launcher;
 mod linter;
 #[cfg(any(unix, windows))]
-mod lsp_cmd;
-mod native_assets;
-#[cfg(feature = "wasmtime")]
-mod native_fetch;
+mod lsp_job;
 mod node;
 #[cfg(test)]
 mod pipeline_tests;
@@ -53,6 +48,8 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
+#[cfg(feature = "wasmtime")]
+mod prompt;
 mod repl;
 mod report;
 mod test_cmd;
@@ -68,8 +65,6 @@ use std::time::Instant;
 use hd_cache::DiskStore;
 use hd_driver::{BuildProfile, Clock, EngineTarget, Executor, Goal, Host, OptLevel, Output};
 
-use crate::report::Reporter;
-
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
 
@@ -83,14 +78,13 @@ fn usage() -> ExitCode {
     launcher::command(&[])
 }
 
-/// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
-/// command that compiles, for a test that calls the driver itself.
+/// Installs the stages, as `hd` does before a command that compiles, for a
+/// test that calls the driver itself.
 ///
 /// # Errors
-/// As the command's: an unknown stage, or one that does not build.
+/// Stages are already installed, or an engine cannot run them.
 #[cfg(feature = "testing")]
 pub fn install_stages() -> Result<(), String> {
-    selfhost::install_packages();
     selfhost::install()
 }
 
@@ -113,7 +107,7 @@ pub fn main() -> ExitCode {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => command_main(),
     };
-    join_publishing();
+    publish_all();
     selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
@@ -145,17 +139,48 @@ fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
     }
 }
 
+/// The stores of builds whose entries wait for the report to be printed.
+type Waiting = std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>>;
+
 /// What [`publish_last`] holds.
-static LAST: std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>> =
-    std::sync::Mutex::new(Vec::new());
+static LAST: Waiting = Waiting::new(Vec::new());
+
+/// What [`publish_later`] holds.
+static LATER: Waiting = Waiting::new(Vec::new());
+
+/// Publishes `store`'s waiting entries with those of the next build: a load
+/// of packages has no report.
+fn publish_later(store: hd_cache::DeferredStore<work::Store>) {
+    LATER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(store);
+}
+
+/// Publishes all that waits, at the command's end or before the next load.
+fn publish_all() {
+    let later = std::mem::take(
+        &mut *LATER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    drop(later);
+    join_publishing();
+}
 
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
 fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
-    LAST.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(store);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    last.append(
+        &mut LATER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    last.push(store);
 }
 
 /// Publishes what [`publish_last`] holds while the user's program runs.
@@ -214,19 +239,14 @@ fn dispatch_command() -> ExitCode {
         }
         _ => {}
     }
-    selfhost::install_packages();
     let arguments = format_after_command(std::env::args_os().skip(1).collect());
     let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
-        if !std::io::stdin().is_terminal() {
-            return launcher::command(&["--stdin".into()]);
-        }
-        if let Err(error) = selfhost::install() {
-            return fail(&error);
-        }
-        return repl_command();
+        let terminal = std::io::stdin().is_terminal();
+        let word = if terminal { "--terminal" } else { "--stdin" };
+        return launcher::command(&[word.into()]);
     };
     let asks_help = arguments[1..]
         .iter()
@@ -235,84 +255,14 @@ fn dispatch_command() -> ExitCode {
     if !launcher::IN_RUST.contains(&command) || asks_help {
         return launcher::command(&arguments);
     }
-    if compiles(command)
-        && let Err(error) = cache_cap().and_then(|_| selfhost::install())
-    {
-        return fail(&error);
-    }
     match (command, &arguments[1..]) {
         ("--version", []) => {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("--repl", rest) => repl_script_command(rest),
-        ("doc", rest) => doc_cmd::command(rest),
-        #[cfg(any(unix, windows))]
-        ("lsp", rest) => lsp_cmd::command(rest),
         ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
         _ => usage(),
     }
-}
-
-/// `hd` on a terminal (`cli.repl.open.terminal`): the REPL, which runs on
-/// wasmtime only.
-#[cfg(feature = "wasmtime")]
-fn repl_command() -> ExitCode {
-    repl::command()
-}
-
-/// `hd` on a terminal, in a build without wasmtime, which the REPL needs.
-#[cfg(not(feature = "wasmtime"))]
-fn repl_command() -> ExitCode {
-    fail(
-        "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
-    )
-}
-
-/// `hd --repl [--engine NAME] FILE` (`cli.repl.script`): a session whose
-/// inputs are the lines of FILE, run on the selected engine.
-fn repl_script_command(args: &[OsString]) -> ExitCode {
-    let mut script: Option<PathBuf> = None;
-    let mut named = None;
-    let mut i = 0;
-    while i < args.len() {
-        match engine::engine_flag(args, i) {
-            Some(Ok((kind, used))) => {
-                named = Some(kind);
-                i += used;
-                continue;
-            }
-            Some(Err(error)) => return fail(&error),
-            None => {}
-        }
-        if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
-            script = Some(PathBuf::from(&args[i]));
-            i += 1;
-        } else {
-            return usage();
-        }
-    }
-    // The REPL's own engine is wasmtime, so it is the default when neither
-    // `--engine` nor HD_ENGINE names one (`cli.repl.script.engine`).
-    let engine = match named {
-        Some(kind) => kind,
-        None if std::env::var_os("HD_ENGINE").is_none_or(|v| v.is_empty()) => {
-            engine::EngineKind::Wasmtime
-        }
-        None => match engine::from_env() {
-            Ok(kind) => kind,
-            Err(error) => return fail(&error),
-        },
-    };
-    let Some(script) = script else {
-        return usage();
-    };
-    repl::script(&script, engine)
-}
-
-/// Whether a command that is still in Rust compiles.
-fn compiles(command: &str) -> bool {
-    matches!(command, "doc" | "lsp" | "--repl")
 }
 
 /// `--format` is a global flag (`hd help`): written before a command's
@@ -394,40 +344,39 @@ pub(crate) fn disk_store() -> work::Store {
     }))
 }
 
-/// The store of the package stage's answers, which a command opens before
-/// its build's. The build's holds the cap for both as the command ends:
-/// evicting here would make the build compute what it is about to read. It
-/// also warns for both when the cache cannot be written.
-pub(crate) fn package_store() -> work::Store {
+/// The store of a job that a command asks for before its build. The build's
+/// store holds the cap for both as the command ends: a collection that starts
+/// here would miss what the build writes, and make it compute what it is about
+/// to read. The run record is the build's too.
+pub(crate) fn early_store() -> work::Store {
     work::Store::new(hd_base::work::uncounted(|| {
         set_cache_file_budget();
         DiskStore::new(cache_dir())
             .with_cap(u64::MAX)
-            .on_collection_due(spawn_collection)
+            .on_write_failure(|root, error| warn_cache_write(root, error))
             .with_claims()
     }))
 }
-
-/// The run record's name that `hd --launcher` was given.
-pub(crate) static RUN_RECORD: std::sync::OnceLock<hd_base::Hash128> = std::sync::OnceLock::new();
 
 /// The name of this command's run record (`DiskStore::with_record`,
 /// #3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
 /// left. Another toolchain's run in the same place names the same record
 /// and finds none of its keys there; the index answers them.
-///
-/// `hd --launcher` compiles for a command that runs on Node, and its own
-/// command line names a file of that one run, so the command gives it the
-/// name ([`RUN_RECORD`]).
-pub(crate) fn run_record_name() -> hd_base::Hash128 {
-    if let Some(&name) = RUN_RECORD.get() {
-        return name;
-    }
+fn run_record_name() -> hd_base::Hash128 {
     let mut h = hd_base::StableHasher::new("run-record");
     let cwd = std::env::current_dir().unwrap_or_default();
     h.str(&cwd.to_string_lossy());
-    for arg in std::env::args_os() {
+    let mut args = std::env::args_os().peekable();
+    let program = args.next().unwrap_or_default();
+    h.str(&program.to_string_lossy());
+    // `hd --launcher` has a file of its own before the command's words, and two
+    // runs of one command share no file.
+    if args.peek().is_some_and(|arg| arg == "--launcher") {
+        args.by_ref().take_while(|arg| arg != "--").for_each(drop);
+    }
+    // cost: one word for each of the command line.
+    for arg in args {
         h.str(&arg.to_string_lossy());
     }
     let exe = std::env::current_exe().unwrap_or_default();
@@ -649,28 +598,6 @@ fn profile_of(release: bool) -> BuildProfile {
     }
 }
 
-/// Builds `goal` in `profile` over a program's sources and reports its
-/// manifest's and the compiler's diagnostics. Warnings are shown; only
-/// errors stop the command, which then ends with status 101. `doc_scopes`
-/// asks for each module's scope in the output (`hd doc` resolves its links
-/// in them). Such a build emits no module that runs, so it keeps the
-/// program's default pipeline.
-pub(crate) fn build_goal_with(
-    program: &disk::Program,
-    goal: &Goal,
-    profile: BuildProfile,
-    doc_scopes: bool,
-    rep: &mut Reporter,
-) -> Result<Output, ExitCode> {
-    let packages = program.packages();
-    let pipeline = Pipeline {
-        target: packages.target,
-        level: packages.level,
-        features: packages.features,
-    };
-    build_goal_in(program, goal, (profile, pipeline), doc_scopes, rep)
-}
-
 /// The optimization level `--release` selects (`cli.profile.pipeline.one`).
 pub(crate) const fn level_of(release: bool) -> OptLevel {
     if release {
@@ -746,53 +673,21 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// [`build_goal_with`], with the pipeline chosen apart from the profile:
-/// `hd test --release` builds checked and runs the optimized pipeline
-/// (`cli.profile.pipeline.one`), and every build that runs is tuned for
-/// the engine that runs it.
-pub(crate) fn build_goal_in(
-    program: &disk::Program,
-    goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
-    rep: &mut Reporter,
-) -> Result<Output, ExitCode> {
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the entries
-    // reach the disk when the store drops, after the diagnostics.
-    let store = hd_cache::DeferredStore::new(disk_store());
-    build_goal_through(program, goal, settings, doc_scopes, rep, &store)
-}
-
-/// [`build_goal_in`] through `store`.
-fn build_goal_through(
-    program: &disk::Program,
-    goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
-    rep: &mut Reporter,
-    store: &dyn hd_cache::CacheStore,
-) -> Result<Output, ExitCode> {
-    let (diags, out) = output_of(program, goal, settings, doc_scopes, store);
-    rep.diags(&diags);
-    out.ok_or_else(|| rep.finish(HD_FAILURE))
-}
-
 /// What a build of `goal` reports, its manifest's diagnostics first, and what
 /// it gives; none when one of them is an error.
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
     store: &dyn hd_cache::CacheStore,
 ) -> (Vec<report::Diag>, Option<Output>) {
     let mut diags = program.problems.clone();
     if diags.iter().any(report::Diag::is_error) {
         return (diags, None);
     }
-    let out = build_output(program, goal, settings, doc_scopes, store);
+    let out = build_output(program, goal, settings, store);
     let mut found = report::from_output(&out, program.as_written.as_deref());
-    found.extend(caps::required(program, &out));
+    found.extend(out.ungranted.iter().cloned());
     report::relocate(&mut found, |f| program.sources.display(f));
     let failed = found.iter().any(report::Diag::is_error);
     diags.extend(found);
@@ -805,7 +700,6 @@ fn build_output(
     program: &disk::Program,
     goal: &Goal,
     (profile, pipeline): (BuildProfile, Pipeline),
-    doc_scopes: bool,
     store: &dyn hd_cache::CacheStore,
 ) -> Output {
     let clock = Wall(Instant::now());
@@ -822,8 +716,6 @@ fn build_output(
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-
-        doc_scopes,
         ..program.packages()
     };
     let out: Output = hd_driver::build_packages(&host, &program.package, &packages, goal);
@@ -831,63 +723,13 @@ fn build_output(
     out
 }
 
-/// The manifest text a stored result's client key holds: a package's,
-/// which `caps::required` reads; `None` for a single-file program, which
-/// reads none.
-pub(crate) fn manifest_text(program: &disk::Program) -> Option<std::sync::Arc<[u8]>> {
-    if program.single_file {
-        return None;
-    }
-    hd_project::SourceSet::read(&program.sources, "hd.toml")
-}
-
 /// Compiles a program to Wasm bytes, reporting diagnostics.
-fn compile(
-    program: &disk::Program,
-    settings: (BuildProfile, Pipeline),
-    rep: &mut Reporter,
-) -> Result<Vec<u8>, ExitCode> {
-    let store = hd_cache::DeferredStore::new(disk_store());
-    let (diags, artifact) = built::artifact(program, settings, &store).map_err(|e| rep.fail(&e))?;
-    rep.diags(&diags);
-    artifact
-        .map(|a| a.wasm)
-        .ok_or_else(|| rep.finish(HD_FAILURE))
-}
-
 /// The package host contract of a built module, when it declares one
 /// with interfaces: one walk over the module's section headers.
 pub(crate) fn host_contract(wasm: &[u8]) -> Result<Option<hd_host_abi::schema::Contract>, String> {
     hd_host_abi::schema::from_wasm(wasm)
         .map(|c| c.filter(|c| !c.interfaces.is_empty()))
         .map_err(|e| format!("the built host contract: {e}"))
-}
-
-/// The C tables of a built module's C-bound root interfaces
-/// (`hd_host_abi::c`), and their import modules: one more walk over its
-/// section headers.
-pub(crate) fn host_c_tables(
-    wasm: &[u8],
-) -> Result<
-    (
-        Vec<hd_host_abi::c::Table>,
-        std::collections::BTreeSet<String>,
-    ),
-    String,
-> {
-    let tables = hd_host_abi::schema::module_metadata(wasm)
-        .map(|m| m.c_tables)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    let modules = tables.iter().map(|t| t.module.clone()).collect();
-    Ok((tables, modules))
-}
-
-/// The message of every command that needs a package and finds none
-/// (`cli.run.package-only`).
-pub(crate) fn no_package(command: &str) -> String {
-    format!(
-        "`hd {command}` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`"
-    )
 }
 
 pub(crate) use hd_stages::node::publish;
@@ -900,11 +742,6 @@ mod std_frame_lines;
 mod stored_artifact_tests {
     use super::*;
     use hd_testkit::{CountingStore, Scratch};
-
-    /// Waits until every file written so far has a stamp.
-    fn settle() {
-        std::thread::sleep(disk::SETTLE + std::time::Duration::from_millis(200));
-    }
 
     /// A package `shop` of `n` modules besides `src/main.hd`, whose `main`
     /// panics in `pick`, which `src/f0/mod.hd` declares.
@@ -1019,21 +856,19 @@ mod stored_artifact_tests {
     }
 
     /// Cost Model (#1510): a warm `hd run` with nothing changed takes the
-    /// stored module with one lookup beside the set's stamp table, at 2
-    /// modules as at 40, and builds
+    /// stored module with one lookup, at 2 modules as at 41, and builds
     /// nothing until a panic asks for its frames, which then print the
-    /// lines the cold run's do. A settled edit builds again.
+    /// lines the cold run's do. An edit builds again.
     #[test]
     fn a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         for n in [1, 40] {
             let dir = panicking(&format!("run-stored-module-{n}"), n);
-            settle();
             let store = CountingStore::default();
             let program = load(&dir);
             let (cold, gets) = compiled(&program, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
             let (warm, gets) = compiled(&program, &store);
-            assert_eq!(gets, 2, "{n}: warm");
+            assert_eq!(gets, 1, "{n}: warm");
             assert_eq!(warm, cold);
             assert_eq!(
                 panic_lines(&warm),
@@ -1051,12 +886,11 @@ mod stored_artifact_tests {
                 include_str!("tests/programs/lib/a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines.hd"),
             )
             .expect("edit");
-            settle();
             let program = load(&dir);
             let (_, gets) = compiled(&program, &store);
             assert!(gets > 1, "{n}: an edit builds again");
             let (warm, gets) = compiled(&program, &store);
-            assert_eq!(gets, 2, "{n}: warm after the edit");
+            assert_eq!(gets, 1, "{n}: warm after the edit");
             assert_eq!(
                 panic_lines(&warm),
                 [
@@ -1070,10 +904,9 @@ mod stored_artifact_tests {
     }
 
     /// Cost Model (#1510): a warm `hd FILE` with nothing changed takes the
-    /// stored module with one lookup beside its stamp table, as a
-    /// package's run does, though the
-    /// file reaches std modules; its panic names the cold run's lines,
-    /// under the file's stem. A settled edit builds again.
+    /// stored module with one lookup, as a package's run does, though
+    /// the file reaches std modules; its panic names the cold run's lines,
+    /// under the file's stem. An edit builds again.
     #[test]
     fn a_warm_single_file_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         let dir = Scratch::new(
@@ -1086,13 +919,12 @@ mod stored_artifact_tests {
                 .replace("{{COMMENT}}", comment)
         };
         std::fs::write(&file, text("")).expect("file");
-        settle();
         let store = CountingStore::default();
         let program = disk::load_file(&file).expect("file");
         let (cold, gets) = compiled(&program, &store);
         assert!(gets > 3, "cold, {gets} lookups");
         let (warm, gets) = compiled(&program, &store);
-        assert_eq!(gets, 2, "warm");
+        assert_eq!(gets, 1, "warm");
         assert_eq!(warm, cold);
         assert_eq!(
             panic_lines(&warm),
@@ -1103,12 +935,11 @@ mod stored_artifact_tests {
             ]
         );
         std::fs::write(&file, text("# Picks.\n")).expect("edit");
-        settle();
         let program = disk::load_file(&file).expect("file");
         let (_, gets) = compiled(&program, &store);
         assert!(gets > 1, "an edit builds again");
         let (warm, gets) = compiled(&program, &store);
-        assert_eq!(gets, 2, "warm after the edit");
+        assert_eq!(gets, 1, "warm after the edit");
         assert_eq!(
             panic_lines(&warm),
             [
@@ -1119,15 +950,15 @@ mod stored_artifact_tests {
         );
     }
 
-    /// Cost Model (#1510): standard input is keyed by its text, which needs
-    /// no settling: the same text again takes the stored module with one
+    /// Cost Model (#1510): standard input is keyed by its text: the same text again takes the stored module with one
     /// lookup, and another text builds its own.
     #[test]
     fn a_warm_stdin_run_is_keyed_by_its_text() {
         let stdin = |n: i32| {
             let text = format!("pub fn main() -> void:\n    let _ = [{n}]\n");
             let found = hd_deps::file_in(&PathBuf::from("/main.hd"), Path::new(""));
-            disk::load_text(&text, found.expect("a file")).expect("stdin")
+            disk::load_text(text.as_bytes(), found.expect("a file"), hd_base::Hash128(1))
+                .expect("stdin")
         };
         let store = CountingStore::default();
         let one = stdin(1);
@@ -1174,21 +1005,11 @@ mod warning_tests {
 
 #[cfg(test)]
 mod limit_tests {
-    use super::{compiles, format_after_command};
+    use super::format_after_command;
     use std::ffi::OsString;
 
     fn args(words: &[&str]) -> Vec<OsString> {
         words.iter().map(OsString::from).collect()
-    }
-
-    #[test]
-    fn a_command_of_the_program_compiles_nothing_here() {
-        for command in ["doc", "lsp", "--repl"] {
-            assert!(compiles(command));
-        }
-        for command in ["check", "run", "main.wasm", "--version", "unknown"] {
-            assert!(!compiles(command));
-        }
     }
 
     #[test]
@@ -1207,4 +1028,5 @@ mod limit_tests {
 }
 
 mod stdlib;
+pub use selfhost::use_installed_images;
 pub use stdlib::use_installed_std;

@@ -1,0 +1,53 @@
+## A warm `hd check` trusts a file's stamp (size, modification and change
+## times, inode) only once both times are settled, and then reads no
+## unchanged file (`crates/hd_cache/DESIGN.md` §5.5, #1503). This case waits
+## for the stamps to settle, so each check below runs on trusted stamps: an
+## edit that keeps the size and the modification time, a file replaced the
+## way `git checkout` replaces it, and a renamed folder are each seen.
+use pkg.{manifest, place, program, set_modified}
+use std.fs.{rename, stat}
+use std.time.{Duration, ms, sleep}
+
+# Longer than the settle window of `selfhost/src/disk/stamp.hd`, so every stamp of the package is trusted.
+let SETTLED: Duration = 2_200ms
+
+it("sees same-size edits, replacements and renames after the stamps settle"):
+    good := program!("stat_manifest/good.hd")
+    bad := program!("stat_manifest/bad.hd")
+    assert_equal(good.len(), bad.len())
+    shop := place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop")),
+            ("src/main.hd", "use pkg.price.{price}\n" + program!("stat_manifest/main.hd")),
+            ("src/a/x.hd", "pub fn x() -> i32: 1\n"),
+            # A folder's modules are private to it (`module.vis.parent`).
+            ("src/a/mod.hd", program!("facades/a_x.hd")),
+            ("src/price.hd", good),
+        ],
+    )
+    price := shop.root.join("src/price.hd")
+    written := stat!(price).unwrap().unwrap().modified.unwrap()
+    sleep!(SETTLED)
+    assert_equal(shop.hd!(["check"]).status, 0, "cold")
+    assert_equal(shop.hd!(["check"]).status, 0, "warm, every stamp trusted")
+
+    # Same size, same modification time: only the change time moves.
+    shop.write!([("src/price.hd", bad)])
+    set_modified!(price, written)
+    sleep!(SETTLED)
+    assert_equal(shop.hd!(["check"]).status, 101, "an edit that keeps size and time")
+
+    # `git checkout` writes a new file and renames it into place: a new
+    # inode, though size and modification time match the last run's.
+    shop.write!([("src/price.hd.new", good)])
+    next := shop.root.join("src/price.hd.new")
+    set_modified!(next, written)
+    rename!(next, price).unwrap()
+    sleep!(SETTLED)
+    assert_equal(shop.hd!(["check"]).status, 0, "a replaced file")
+
+    # A renamed folder: its files keep their stamps under new paths.
+    rename!(shop.root.join("src/a"), shop.root.join("src/b")).unwrap()
+    sleep!(SETTLED)
+    assert_equal(shop.hd!(["check"]).status, 101, "`pkg.a.x` is gone after the rename")

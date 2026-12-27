@@ -1,0 +1,26 @@
+# The jobs of the playground's editor (`pkg.lsp.page`) for the native tests of
+# `crates/hd_web`, which have no page to run `page_stage.hd`: only
+# `hd_stages::testing::editor` runs it.
+#
+# It asks for its next job, a list of fields, and gives the answer in column 1.
+# An empty job ends it.
+#
+# Cost: each job's own work.
+use pkg.doc.fields.{Answer, Fields}
+use pkg.host.Compiler
+use pkg.lsp.ask.new_asker
+use pkg.lsp.page.answer_page
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List.filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        let mut fields = Fields.new(job)
+        let mut out = Answer {}
+        kind := fields.text()
+        if !answer_page(kind, &mut fields, box(new_asker(compiler)), &mut out):
+            panic("the page's editor asks for `$kind`")
+        compiler.bytes(1, &out.bytes)

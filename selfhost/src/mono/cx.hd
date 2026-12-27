@@ -1,5 +1,5 @@
 ## Collection's state and the resolution of one call
-## (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
+## (`docs/compiler/back-half.md` §13). An instance is pushed once
 ## by its complete normalized key; each question a program repeats, an
 ## applied signature, a resolved method, a type's digest, is answered once
 ## and kept, as rustc's `fn_sig` and `resolve_instance_raw` queries are.
@@ -25,7 +25,7 @@ use pkg.mono.env.{
     bug,
     unsent,
 }
-use pkg.mono.exclusive.{Loans, exclusive_call, exclusive_loans}
+use pkg.mono.exclusive.{Loans, exclusive_args, exclusive_loans}
 use pkg.mono.folds.{constant, specialize}
 use pkg.mono.instances.{FRESH, MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
 use pkg.mono.keys.{Canons, Sub, canons, is_class_ref}
@@ -262,15 +262,36 @@ pub fn new_cx(
         steps: env.step_items(),
     }
 
-## A call its body's plan gives argument sources, in the instance `id`
-## being scanned.
+## What a call lets a copy of its callee rely on, by the caller alone: which of
+## its arguments, by bit.
+@derive(Clone, Eq, Debug)
+pub struct Offer:
+    ## No other name reaches what these refer to while the callee runs.
+    pub exclusive: u64 = 0
+    ## These may be passed by value, and of them these are lent for the whole
+    ## call.
+    pub by_value: u64 = 0
+    pub held: u64 = 0
+
+impl Offer:
+    pub fn is_empty(&self) -> bool:
+        self.exclusive | self.by_value == 0
+
+## An argument of a call that may be a closure the program knows: its place,
+## where the body's plan has its value from, and its type.
+pub struct Passed:
+    pub place: u32
+    pub from: Source
+    pub ty: u32
+
+## A call that the plan of instance `id`'s body gives argument sources.
 pub struct Site:
     pub id: u32
-    pub body: BodyRef
-    ## The call instruction.
-    pub at: u32
-    pub sources: List[Source?]
-    ## Whether the call is in the instance's own sub-body.
+    ## How many arguments the call has, and those with a source.
+    pub count: usize
+    pub passed: List[Passed]
+    ## Whether the call is in the instance's own sub-body: a parameter of
+    ## the item is its own there.
     pub own: bool
 
 ## What specialization does at a call: call this copy, call the plain
@@ -549,70 +570,52 @@ impl Cx:
         args := self.out.table.args[usize(caller)]
         self.env.exclusive_relies(self.pool, item, args).unwrap_or(0)
 
-    # Whether call `at` of `b` may run a copy that relies on `relies`.
-    fn exclusive_call(&mut self, b: BodyRef, at: u32, relies: u64, caller: u32) -> bool:
+    ## What call `at` of `b`, instance `caller`'s, of `t` offers a copy of its
+    ## callee: nothing where the target is not the callee's plain instance.
+    pub fn offered(&mut self, b: BodyRef, at: u32, t: &CallTarget, caller: u32) -> Offer:
+        if !self.copies || !self.plain_instance(t):
+            return Offer {}
+        let (by_value, held) = self.promotable(b, usize(at))
         own := self.own_exclusive(b, caller)
         loaned := self.loaned(b)
-        exclusive_call(b.body, usize(at), relies, own, loaned)
+        Offer { exclusive: exclusive_args(b.body, usize(at), own, loaned), by_value, held }
 
-    ## Call `at` of `b`, instance `caller`'s, as a call of its callee's
-    ## exclusive copy (#1118), where the callee has one, the target is its
-    ## plain instance and the arguments qualify; else `t`.
-    pub fn exclusive_target(
-        &mut self,
-        b: BodyRef,
-        at: u32,
-        t: CallTarget,
-        caller: u32,
-    ) -> Outcome[CallTarget]:
-        if !self.copies || !self.plain_instance(&t):
+    ## `t`, a call that `caller` makes, as a call of the copy of its callee that
+    ## may rely on `offer`; else `t`.
+    ##
+    ## One is the exclusive copy (#1118), where the callee has one and each
+    ## argument that it relies on is exclusive. The other is a promoted copy
+    ## (#1151), which takes by value what a reference to a local of the caller
+    ## names. A call that may run both runs the promoted copy of the exclusive
+    ## one, which borrows what it reads across calls.
+    pub fn copied(&mut self, offer: &Offer, t: CallTarget, caller: u32) -> Outcome[CallTarget]:
+        if offer.is_empty() || !self.plain_instance(&t):
             return .Ok(t)
-        let .Some(relies) = self.env.exclusive_relies(self.pool, t.item, t.args) else:
-            return .Ok(t)
-        if !self.exclusive_call(b, at, relies, caller):
-            return .Ok(t)
-        let .Some(copy) = self.env.exclusive_body(self.pool, t.item, t.args) else:
+        exclusively := self.env.exclusive_relies(self.pool, t.item, t.args)
+            .is_some_and(fn(relies): relies & ~offer.exclusive == 0)
+        let mut made: (Defaults, Held)? = .None
+        if offer.by_value != 0:
+            match self.env.promoted_body(
+                self.pool,
+                t.item,
+                t.args,
+                exclusively,
+                offer.by_value,
+                offer.held,
+            ):
+                .Some((by_value, copy)) => made = .Some(([promoted(by_value)], copy))
+                .None => pass
+        if exclusively:
+            match &mut made:
+                .Some((marks, _)) => marks.push(exclusive())
+                .None =>
+                    made = self.env.exclusive_body(self.pool, t.item, t.args)
+                        .map(fn(copy): ([exclusive()], copy))
+        let .Some((marks, copy)) = made else:
             return .Ok(t)
         let mut out = t
-        out.key = self.push_copy(t.item, t.args, &[exclusive()], copy, caller)?
-        .Ok(out)
-
-    ## Argument promotion (#1151): call `at` of `b`, instance `caller`'s,
-    ## as a call of its callee's promoted copy, where the callee has one,
-    ## the target is its plain instance, and each promoted argument is a
-    ## reference to a local of `b`.
-    pub fn promoted_target(
-        &mut self,
-        b: BodyRef,
-        at: u32,
-        t: &CallTarget,
-        caller: u32,
-    ) -> Outcome[CallTarget?]:
-        if !self.copies || !self.plain_instance(t):
-            return .Ok(.None)
-        let (want, held) = self.promotable(b, usize(at))
-        if want == 0:
-            return .Ok(.None)
-        # A call that may also run the exclusive copy runs the promoted
-        # copy of that one, which borrows what it reads across calls.
-        exclusively := match self.env.exclusive_relies(self.pool, t.item, t.args):
-            .Some(relies) => self.exclusive_call(b, at, relies, caller)
-            .None => false
-        let .Some((by_value, copy)) = self.env.promoted_body(
-            self.pool,
-            t.item,
-            t.args,
-            exclusively,
-            want,
-            held,
-        ) else:
-            return .Ok(.None)
-        let mut marks: Defaults = [promoted(by_value)]
-        if exclusively:
-            marks.push(exclusive())
-        let mut out = *t
         out.key = self.push_copy(t.item, t.args, &marks, copy, caller)?
-        .Ok(.Some(out))
+        .Ok(out)
 
     ## The arguments that call `at` of `b`, one of `def`, omits: each one's
     ## place and the declaration of its default. None where `def` has no body
@@ -816,7 +819,7 @@ impl Cx:
         item := self.out.table.item[usize(id)]
         args := self.out.table.args[usize(id)]
         runs := !self.lowered(item) || self.out.writes(self.pool, item, args)
-        if self.asks || self.copies || self.proves_facts || !self.own_code(id) || !runs:
+        if self.asks || !self.own_code(id) || !runs:
             return .None
         let (held, trace) = self.env.trace(item, args, u32(sub))?
         if held.held != NONE && !self.out.bodies.contains_key(&id):
@@ -1306,45 +1309,37 @@ impl Cx:
     ) -> Outcome[Specialize]:
         # The callee's plan reads its whole body, and few calls pass anything
         # that it could specialize on.
-        own_known := self.out.table.known[usize(at.id)].clone()
-        if !at.sources.any(fn(source): may_know(source, calls, at.own, &own_known)):
+        if !self.may_copy(at, calls):
             return .Ok(.Plain)
         let .Some(marked) = self.spec_params(def) else:
             return .Ok(.Plain)
         params := self.env.params(def).unwrap_or([])
-        args := at.body.body.call_args(usize(at.at))
-        if args.len() != marked.len() || params.len() != marked.len():
+        if at.count != marked.len() || params.len() != marked.len():
             return .Ok(.Plain)
-        if at.sources.len() != args.len():
-            return .Ok(.Plain)
-        let mut found: List[(usize, Hash128)] = []
-        for p in 0..args.len():
-            if !marked[p]:
+        own_known := self.out.table.known[usize(at.id)].clone()
+        let mut found: List[(u32, Hash128, u32)] = []
+        for x in &at.passed:
+            if !marked[usize(x.place)]:
                 continue
-            match at.sources[p]:
-                .Some(.Made(m)) =>
+            match &x.from:
+                .Made(m) =>
                     match calls.get(&m):
-                        .Some(.Closure(key)) => found.push((p, key))
+                        .Some(.Closure(key)) => found.push((x.place, key, x.ty))
                         _ => pass
-                .Some(.Param(q)) =>
+                .Param(q) =>
                     if !at.own:
                         return .Ok(.Skip)
                     for (k, key) in &own_known:
                         if k == q:
-                            found.push((p, key))
+                            found.push((x.place, key, x.ty))
                             break
-                .None => pass
         if found.is_empty():
             return .Ok(.Plain)
         shared := self.classify(def, targs)
-        item := self.out.table.item[usize(at.id)]
-        own := self.out.table.args[usize(at.id)]
         let mut known: Known = []
-        for (p, key) in found:
-            want := self.subst(def, shared, params[p])
-            has := self.subst(item, own, at.body.body.value_ty(args[p]).unwrap_or(POISON))
-            if want == has:
-                known.push((u32(p), key))
+        for (p, key, has) in found:
+            if self.subst(def, shared, params[usize(p)]) == has:
+                known.push((p, key))
         if known.is_empty():
             return .Ok(.Plain)
         inst := rowless(self.pool, self.env, def, shared)
@@ -1355,6 +1350,20 @@ impl Cx:
         # As in `target`: keyed at the open row, called at the call's rows.
         .Ok(.Copy(self.instance_target(key, def, shared)))
 
+    ## Whether an argument of `at` may be a closure that its instance knows;
+    ## one passed on from outside its own sub-body may be another's.
+    pub fn may_copy(&self, at: &Site, calls: &Map[u32, Target]) -> bool:
+        own_known := &self.out.table.known[usize(at.id)]
+        at.passed.any(fn(x):
+            match &x.from:
+                .Made(m) =>
+                    match calls.get(&m):
+                        .Some(.Closure(_)) => true
+                        _ => false
+                .Param(q) =>
+                    !at.own || own_known.any(fn(k): k._0 == q)
+        )
+
     ## An item's parameter and result types as declared.
     pub fn signature(&self, item: u32) -> List[u32]:
         let mut out = self.env.params(item).unwrap_or([])
@@ -1362,18 +1371,6 @@ impl Cx:
             .Some(t) => out.push(t)
             .None => pass
         out
-
-# Whether an argument from `source` may be a closure that the scanned instance
-# knows; one it passes on from outside its `own` sub-body may be another's.
-fn may_know(source: &(Source?), calls: &Map[u32, Target], own: bool, known: &Known) -> bool:
-    match source:
-        .Some(.Made(m)) =>
-            match calls.get(&m):
-                .Some(.Closure(_)) => true
-                _ => false
-        .Some(.Param(q)) =>
-            !own || known.any(fn(k): k._0 == q)
-        .None => false
 
 enum Observes:
     No
@@ -1473,11 +1470,13 @@ tests:
         body := calls_of(main, id, &[(i, row)])
         let mut cx = context(p)
         _ := cx.push(main, .Body(0), EMPTY_LIST, NONE)
-        b := cx.adopt(Held { body: box(body) })
-        at := u32(b.body.tags.position(fn(tag): *tag == CALL).unwrap())
         plans := fn(cx: &mut Cx, source: Source?, made: Target, own: bool) -> usize:
             cx.spec.clear()
-            site := Site { id: 0, body: b, at, sources: [source], own }
+            let mut passed: List[Passed] = []
+            match source:
+                .Some(from) => passed.push(Passed { place: 0, from, ty: i })
+                .None => pass
+            site := Site { id: 0, count: 1, passed, own }
             _ := cx.copy_target(&site, &{ 0u32: made }, id, row)
             cx.spec.len()
         let plain: Target = .ConstDefault(1)

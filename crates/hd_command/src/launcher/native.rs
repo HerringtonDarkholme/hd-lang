@@ -14,6 +14,8 @@ use hd_run_wasmtime::native::{
     PendingCall, pending,
 };
 
+use crate::repl::Desk;
+
 use super::{Answer, Answered, Asked, Held, Value, launcher};
 
 mod crew;
@@ -28,7 +30,7 @@ struct Traits {
     handle: u32,
 }
 
-struct Launcher(Arc<Traits>, Role);
+struct Launcher(Arc<Traits>, Role, Arc<Desk>);
 
 struct File {
     held: Held,
@@ -47,19 +49,20 @@ struct Program {
 }
 
 /// Runs the program's image `file`, whose module has `contract`, to its end,
-/// with its standard streams on `io`.
+/// with its standard streams on `io` and its REPL at `desk`.
 pub(super) fn command(
     file: &Path,
     contract: &Contract,
     host: &HostSetup,
     io: HostIo,
+    desk: &Arc<Desk>,
 ) -> Result<RunEnd, String> {
     let program = Arc::new(program(file, contract)?);
     let role = Role::Command {
         program: Arc::clone(&program),
         workers: crew::Workers::default(),
     };
-    run(&program, host, io, role)
+    run(&program, host, io, role, desk)
 }
 
 fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
@@ -97,14 +100,24 @@ fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
 
 /// Runs one instance of `program`, which is `role`.
 #[allow(unsafe_code)]
-fn run(program: &Program, host: &HostSetup, io: HostIo, role: Role) -> Result<RunEnd, String> {
+fn run(
+    program: &Program,
+    host: &HostSetup,
+    io: HostIo,
+    role: Role,
+    desk: &Arc<Desk>,
+) -> Result<RunEnd, String> {
     let role = Mutex::new(Some(role));
     let bindings = || {
         let mut bindings = Bindings::new(program.encoded);
         let mut role = role.lock().unwrap_or_else(PoisonError::into_inner);
         // ruled out: a run makes its bindings once.
         if let Some(role) = role.take() {
-            let provider = Box::new(Launcher(Arc::clone(&program.traits), role));
+            let provider = Box::new(Launcher(
+                Arc::clone(&program.traits),
+                role,
+                Arc::clone(desk),
+            ));
             bindings.register_dispatch(program.identity, program.module, provider, ask_launcher);
         }
         bindings
@@ -147,18 +160,7 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
         "target" => Asked::Target,
         "default_engine" => Asked::DefaultEngine,
         "compile" => decoded(|d| Ok(Asked::Compile(d.bytes()?)))?,
-        "granted" => decoded(|d| {
-            let count = d.list_len()?;
-            let mut members = Vec::with_capacity(d.capacity(count));
-            for _ in 0..count {
-                members.push(d.string()?);
-            }
-            let edited = match d.tag(2)? {
-                0 => None,
-                _ => Some((d.string()?, d.string()?)),
-            };
-            Ok(Asked::Granted { members, edited })
-        })?,
+        "prompt" => decoded(|d| Ok(Asked::Prompt(d.bytes()?)))?,
         "lock_file" => Asked::LockFile(wire::text(args)),
         "existing_lock_file" => Asked::ExistingLockFile(wire::text(args)),
         "lock" => decoded(|d| Ok(Asked::Lock(d.bool()?)))?,
@@ -178,7 +180,7 @@ fn ask_launcher(
     _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
-    let Launcher(traits, role) = wire::provider(provider)?;
+    let Launcher(traits, role, desk) = wire::provider(provider)?;
     if let Some(name @ ("send" | "next")) = traits.launcher.get(method).map(String::as_str) {
         let mut decoder = Decoder::new(args);
         let call = if name == "send" {
@@ -191,7 +193,7 @@ fn ask_launcher(
         return wire::answer(call, encode_frame, handles);
     }
     let asked = asked(&traits.launcher, method, args)?;
-    let answered = match launcher(asked) {
+    let answered = match launcher(asked, desk) {
         Answer::Now(answered) => answered,
         Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
     };
@@ -294,7 +296,7 @@ mod tests {
     use super::*;
 
     /// The lock files that Wasmtime gives a program: what
-    /// `tests/all/launcher.rs` has a program on Node do.
+    /// `tests/command/tests/launcher.hd` has a program on Node do.
     #[test]
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
@@ -302,11 +304,11 @@ mod tests {
         for (file, text) in [
             (
                 "hd.toml",
-                include_str!("../../tests/all/programs/launcher/hd.toml"),
+                include_str!("../../tests/command/programs/launcher/hd.toml"),
             ),
             (
                 "src/main.hd",
-                include_str!("../../tests/all/programs/launcher/locks.hd"),
+                include_str!("../../tests/command/programs/launcher/locks.hd"),
             ),
             (
                 "src/host.hd",
@@ -319,7 +321,12 @@ mod tests {
             std::fs::write(path, text).expect("write");
         }
         let program = crate::disk::load_package(&dir)?;
-        let wasm = crate::built::stage(&program, &mut crate::report::Reporter::stderr(false))?;
+        let engine = crate::engine::EngineKind::Wasmtime;
+        let release = hd_driver::BuildProfile::Release;
+        let settings = (release, crate::Pipeline::of(engine, true));
+        let store = hd_cache::DeferredStore::new(crate::disk_store());
+        let (diags, artifact) = crate::built::artifact(&program, settings, &store)?;
+        let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.cwasm");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
@@ -336,9 +343,10 @@ mod tests {
             &contract,
             &super::super::setup(&contract, vec![path]),
             io,
+            &Arc::default(),
         )?;
         assert_eq!(end, RunEnd::Exit(0));
-        let expected = include_str!("../../tests/all/programs/launcher/locks.txt");
+        let expected = include_str!("../../tests/command/programs/launcher/locks.txt");
         assert_eq!(
             std::fs::read_to_string(&said).map_err(|e| e.to_string())?,
             expected.replace("9.8.7", crate::disk::TOOLCHAIN)

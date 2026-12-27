@@ -1,0 +1,57 @@
+## Runs a program, sends it one signal and says how it ended, for a test of
+## what `hd` does with a signal.
+##
+## `signalled SIGNAL WHEN CHILD PROGRAM ARGS...` starts PROGRAM in a process
+## group of its own. WHEN is `line`, which waits for the line `ready` on its
+## standard output, `file`, which waits for the file `ready`, or `never`,
+## which sends no signal. CHILD names a program that PROGRAM starts, or is
+## `-`. What this program prints is one [`pkg.Ended`] as JSON.
+use pkg.Ended
+use pkg.ps.{below, ends}
+use std.cli.{Args, args}
+use std.encoding.json.encode
+use std.fs.{FsRead, stat}
+use std.io.{BufReader, read_to_string}
+use std.path.Path
+use std.process.{Command, Process, Stdio}
+use std.time.{Clock, elapsed, monotonic, ms, s, sleep}
+
+pub fn main!() -> void $ Args + Clock + Console + FsRead + Process:
+    named := args()
+    let (signal, when, child) = (named[0], named[1], named[2])
+    command := Command::new(named[3]).args([for arg in named.iter().skip(4) => *arg])
+    let mut run = command.input(.Null).stdout(.Piped).stderr(.Piped).spawn!().expect(named[3])
+    let mut out = BufReader::new(run.take_stdout().expect("standard output"))
+    let mut started: u32? = .None
+    match when:
+        "line" =>
+            line := out.read_line!().expect("standard output")
+            if line != .Some("ready\n"):
+                run.terminate()
+                panic("it said ${debug(line)}, not ready: ${run.wait!().unwrap().stderr}")
+            # Past `ready`, into the wait, the computation or the child's start.
+            sleep!(300ms)
+        "file" =>
+            while stat!(Path("ready")).unwrap().is_none():
+                if run.try_wait!().unwrap().is_some():
+                    panic("it ended before it was ready")
+                sleep!(10ms)
+        _ => pass
+    if child != "-":
+        started = .Some(below!(run.id(), child))
+    sent := monotonic()
+    if when != "never":
+        _ := Command::new("kill").args(["-s", signal, "${run.id()}"]).status!().expect("kill")
+    said := read_to_string!(&mut out).expect("standard output")
+    ran := run.wait!().expect("its end")
+    ended := Ended {
+        status: ran.status,
+        signal: ran.signal,
+        stdout: said,
+        stderr: ran.stderr,
+        milliseconds: elapsed(sent).as_milliseconds(),
+        outlived: match started:
+            .Some(id) => !ends!(id, 1s)
+            .None => false
+    }
+    println(encode(ended).unwrap())

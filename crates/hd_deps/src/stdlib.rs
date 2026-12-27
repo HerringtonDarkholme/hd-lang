@@ -99,8 +99,7 @@ impl StdSources {
                 skim: OnceLock::new(),
                 entry: SourceEntry {
                     path: file.path.to_owned(),
-                    size: file.size,
-                    stamp: Some(file.stamp),
+                    stamp: file.stamp,
                 },
                 text: OnceLock::new(),
             })
@@ -198,11 +197,9 @@ impl SourceSet for StdSources {
             let full = self.0.root.join(path);
             let result = std::fs::read_to_string(&full).map_err(|error| format!("cannot read std source {}: {error}", full.display())).and_then(|text| {
                 let found = hd_project::content_stamp(text.as_bytes());
-                if text.len() as u64 != file.entry.size
-                    || file.entry.stamp != Some(found)
+                if file.entry.stamp != found
                 {
-                    let expected = file.entry.stamp.map_or_else(|| "missing".to_owned(), |h| format!("{:032x}", h.0));
-                    return Err(format!("std module {path} ({}) does not match its manifest: expected digest {expected}, found digest {:032x}; reinstall the release, or rebuild `hd_command` and repackage std", full.display(), found.0));
+                    return Err(format!("std module {path} ({}) does not match its manifest: expected digest {:032x}, found digest {:032x}; reinstall the release, or rebuild `hd_command` and repackage std", full.display(), file.entry.stamp.0, found.0));
                 }
                 Ok(Arc::from(text))
             });

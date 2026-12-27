@@ -1,0 +1,198 @@
+## `hd lsp [--stdio]` (`cli.lsp`): the language server ([`pkg.lsp.server`]) on
+## standard input and output. A project is the package that holds a file under
+## one of its roots, or else the file alone as a single-file program
+## (`cli.package.no-root`), as `hd check FILE` chooses.
+##
+## A message is answered before the next is read, so a request reads every edit
+## sent before it.
+##
+## Cost: each request's run of the compiler, which has in memory what the last
+## one read, and the open texts of its project, once.
+use pkg.command.compile.{analyzed, close, read_by}
+use pkg.command.loaded.Means
+use pkg.command.report.fail
+use pkg.deps.machine.Machine
+use pkg.deps.place.file_in
+use pkg.host.Launcher
+use pkg.lsp.server.{File, Host, Query, new_server}
+use std.console.{ConsoleInput, stdin}
+use std.fs.{FsRead, FsWrite, canonicalize}
+use std.host.{Env, Sys}
+use std.io.{IoError, Read, Write}
+use std.path.Path
+use std.time.Clock
+
+# The bytes that one read may give.
+let CHUNK: usize = 65536
+
+## The exit status is 0 after `shutdown`, else 1 (`cli.lsp.lifecycle.exit`).
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    # `--stdio` names the one transport, as editor clients pass it.
+    for arg in args.iter().find(fn(a): *a != "--stdio"):
+        return fail("`hd lsp` has no option `$arg`")
+    client := box(
+        Client {
+            out: $.use(Console).stdout(),
+            means: Means::given(),
+            windows: $.use(Sys).os().is_ok_and(fn(os): os == "windows")
+        }
+    )
+    let mut server = new_server(client)
+    let mut input = stdin()
+    while true:
+        # Nothing comes from a client that went away.
+        bytes := input.read!(CHUNK).unwrap_or([])
+        if bytes.is_empty():
+            return server.status()
+        for status in server.take!(bytes):
+            return status
+    1
+
+struct Client:
+    out: *mut dyn Write
+    means: Means
+    windows: bool
+
+impl Host for Client:
+    fn version(&mut self) -> string:
+        self.means.launcher.version()
+
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.out.write!(bytes)
+
+    fn locate!(&mut self, path: string) -> (string, string)?:
+        # A drive's path follows the URI's `/`.
+        named := Path(if self.windows: path.strip_prefix("/").unwrap_or(path) else: path)
+        if named.extension() != .Some("hd"):
+            return .None
+        $.with(FsRead=self.means.read):
+            located!(named)
+
+    fn run!(&mut self, asked: &Query) -> Result[List[u8], string]:
+        let (number, problems) = match asked.root.strip_prefix("package:"):
+            .Some(directory) =>
+                package := self.means.load!(directory)?
+                (package.number, package.program.problems)
+            .None =>
+                file := asked.root.strip_prefix("file:").unwrap_or(asked.root)
+                alone := self.means.alone!(file)?
+                (alone.number, alone.problems)
+        for problem in problems.iter().find(fn(r): r.is_error()):
+            return .Err(
+                match problem.place.file:
+                    .Some(file) => "$file: ${problem.message}"
+                    .None => problem.message
+            )
+        $.with(Launcher=self.means.launcher):
+            analyzed!(number, asked)
+
+    fn source!(&mut self, root: string, module: string, completed: bool) -> File?:
+        $.with(Launcher=self.means.launcher):
+            read_by!(root, module, completed).unwrap_or(.None)
+
+    fn close!(&mut self, root: string) -> void:
+        $.with(Launcher=self.means.launcher):
+            _ := close!(root)
+
+## The project that holds the file at `path`, as the compiler's job names it,
+## and the file as the project lists it.
+fn located!(path: Path) -> (string, string)? $ FsRead:
+    name := path.file_name()?
+    # A new document may not be on the disk yet: its directory is.
+    full := match canonicalize!(path):
+        .Ok(full) => full
+        .Err(_) => canonicalize!(path.parent()?).ok()?.join(name)
+    found := file_in!("$full", ".")
+    .Some(
+        match found.package:
+            .Some(directory) if !found.alone => ("package:$directory", found.listed)
+            _ => ("file:$full", full.file_name().unwrap_or(name))
+    )
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.taken
+    use pkg.deps.testing.FakeMachine
+    use pkg.lsp.message.framed
+    use pkg.types.wire.{reader, writer}
+    use std.console.{MemoryConsole, ScriptedInput}
+    use std.encoding.json.parse
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.time.{ManualClock, Timestamp}
+
+    # What `hd lsp` says to `messages`, and the jobs the compiler had, over a
+    # package and a file outside one.
+    fn served!(messages: List[string]) -> (u8, string, List[string]):
+        console := MemoryConsole::new()
+        files := MemoryFs::new()
+        let jobs: *mut List[string] = box([])
+        input := [for m in messages => string::from_utf8_lossy(framed(&parse(m).unwrap()))]
+        status := $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4)),
+            Console=console,
+            ConsoleInput=ScriptedInput::new([input.join("")]),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c" }),
+            FsRead=files,
+            FsWrite=files,
+            Launcher=box(FakeLauncher { compiled: fn(job): told(jobs, job) }),
+            Machine=FakeMachine::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/", "os": "linux" }),
+        ):
+            for (path, text) in [
+                ("/p/hd.toml", "[package]\nname = \"p\"\n"),
+                ("/p/src/a.hd", "fn a(): pass\n"),
+                ("/x/b.hd", ""),
+            ]:
+                create_dir_all!(Path(path).parent().unwrap()).unwrap()
+                write_text!(Path(path), text).unwrap()
+            run!(["--stdio"])
+        (status, console.output().join(""), jobs.clone())
+
+    fn told(jobs: *mut List[string], job: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(job)
+        kind := r.str()
+        for bytes in taken(kind, &mut r):
+            jobs.push(kind)
+            return .Ok(bytes)
+        if kind == "analyze":
+            _ := r.u64()
+        root := r.str()
+        if kind == "analyze":
+            _ := r.u8()
+            jobs.push("$kind $root ${r.str()}")
+            return .Err("no answer")
+        jobs.push("$kind $root")
+        .Ok(writer().bytes)
+
+    fn about(method: string, id: string, uri: string) -> string:
+        "{$id\"method\":\"textDocument/$method\",\"params\":{\"textDocument\":{\"uri\":\"file://$uri\",\"text\":\"a\"},\"position\":{\"line\":0,\"character\":0}}}"
+
+    it("asks about a file in its package, or alone, one that is not saved too"):
+        let mut messages = ["{\"id\":0,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}"]
+        for uri in ["/p/src/new.hd", "/x/b.hd", "/x/c.txt", "/y/d.hd"]:
+            messages.push(about("didOpen", "", uri))
+            messages.push(about("hover", "\"id\":1,", uri))
+            messages.push(about("didClose", "", uri))
+        messages.push("{\"id\":2,\"method\":\"shutdown\"}")
+        messages.push("{\"method\":\"exit\"}")
+        let (status, said, jobs) = served!(messages)
+        assert_equal(status, 0)
+        assert(said.contains("\"version\":\"9.8.7\""), said)
+        assert_equal(
+            jobs,
+            [
+                "kept",
+                "programs",
+                "analyze package:/p src/new.hd",
+                "close package:/p",
+                "single",
+                "analyze file:/x/b.hd b.hd",
+                "close file:/x/b.hd",
+            ],
+        )
+
+    it("ends with 1 when its input does before a shutdown"):
+        assert_equal(served!(["{\"id\":0,\"method\":\"a\"}"])._0, 1)

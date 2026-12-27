@@ -18,11 +18,12 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_opt::steps::Step;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::unit_stage::CheckedModule;
 use collect_stage::Stop;
+use collected::Collected;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -30,14 +31,10 @@ use hd_base::{
 };
 use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf};
-use hd_iface::{Item, ItemData, Names, Src, UnitIface};
+use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::Collected;
-use hd_project::{
-    MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
-};
+use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
-use hd_syntax::Parse;
 use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
@@ -50,15 +47,17 @@ use starts::Starts;
 
 pub mod bench;
 mod body_facts;
-mod c_tables;
 pub mod check;
 mod checked;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
+mod collected;
 mod copies;
 pub mod diagnostics;
+mod entries;
+pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
 use front::{
@@ -76,15 +75,14 @@ mod opt_answers;
 pub mod opt_stage;
 mod own;
 mod own_answers;
-mod package_result;
 pub use own::copy_report_label;
 mod positions;
 mod remote;
 mod report;
 mod rows;
 pub mod selfhost;
+mod session;
 mod skims;
-mod stamps;
 mod starts;
 mod stdlib;
 mod table_stage;
@@ -95,6 +93,7 @@ mod tir_view;
 mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
+mod values;
 pub mod work;
 pub use hd_base::lines::count_indexed_bytes;
 pub use texts::Texts;
@@ -123,54 +122,6 @@ pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 /// (req.ref.host.reference-values); the driver roots one instance per such
 /// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
-
-/// The modules the compiler roots after an entry or a test case, whatever
-/// the program uses: [`ENTRY_MODULE`] (`RT_SOURCE`) and the runtime
-/// allocator's module, whose unit holds the other runtime modules that
-/// emitted code calls.
-fn rt_roots(
-    table: &ModuleTable,
-    checked: bool,
-    report: bool,
-) -> impl Iterator<Item = ModuleId> + '_ {
-    // A checked build links the checked runtime, which has units of its
-    // own (`std.rt.checked`, and `std.rt.checked_report` when it asks for
-    // the report).
-    let checked_rt: &[&str] = match (checked, report) {
-        (true, true) => &[
-            hd_iface::known::CHECKED_MODULE,
-            hd_iface::known::REPORT_MODULE,
-        ],
-        (true, false) => &[hd_iface::known::CHECKED_MODULE],
-        _ => &[],
-    };
-    // The runtime's own modules (`module.rt.modules`): `std.rt` and its
-    // children, whose functions emitted code and the compiler's own
-    // lowering call, whatever the program uses. The checked runtime and
-    // the entry's hd are rooted above.
-    let leaf = table
-        .module(hd_iface::known::RUNTIME_MODULE)
-        .into_iter()
-        .chain(table.modules.iter().filter_map(|module| {
-            let child = module
-                .path
-                .strip_prefix(hd_iface::known::RUNTIME_MODULE)?
-                .strip_prefix('.')?;
-            let own = !child.contains('.')
-                && ![
-                    ENTRY_MODULE,
-                    hd_iface::known::CHECKED_MODULE,
-                    hd_iface::known::REPORT_MODULE,
-                ]
-                .contains(&module.path.as_str());
-            (own && module.role != Role::Test).then_some(module.id)
-        }));
-    [ENTRY_MODULE, hd_iface::known::ALLOC_MODULE]
-        .into_iter()
-        .chain(checked_rt.iter().copied())
-        .filter_map(|path| table.module(path))
-        .chain(leaf)
-}
 
 /// A source set with the virtual [`ENTRY_PATH`] added when it is missing: a
 /// run whose root package is std itself.
@@ -204,8 +155,10 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 }
 
 pub use hd_base::Stage;
-pub use positions::{BodyAt, PositionPool, Positions};
+pub use positions::{PositionPool, Positions};
 pub use report::{Counters, InlineWork, PipelineReport, Tally};
+pub use session::Session;
+use session::{InputEntries, ReplInputs, SessionView};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
 /// the workspace's lockfile and the build's configuration.
@@ -450,8 +403,6 @@ pub struct TestCase {
     pub kind: String,
     pub ignore: Option<String>,
     pub expect_panic: Option<String>,
-    /// Why the case cannot run yet.
-    pub unsupported: Option<String>,
     /// For a case that runs: its numbers for `hd.test(i, ctx)` and
     /// `hd.test.init(j)`, in its chunk's program.
     pub run: Option<(u32, u32)>,
@@ -634,14 +585,11 @@ pub struct OwnText {
     pub syn: Vec<hd_base::NodeIdx>,
 }
 
-/// A concrete fixture type and the source declaration the view filters.
+/// A concrete type that a fixture's module declares, by its stable path.
 #[cfg(feature = "fixtures")]
 #[derive(Clone, Debug)]
 pub struct FixtureLayout {
     pub item: String,
-    pub file: String,
-    pub lo: u32,
-    pub hi: u32,
     pub layout: TypeLayout,
 }
 
@@ -665,36 +613,20 @@ pub fn host_artifacts(wasm: &[u8]) -> Result<Option<HostArtifacts>, &'static str
     Ok(contract.map(|contract| HostArtifacts { contract, c_tables }))
 }
 
-/// The root entry whose checked requirement row needs a capability.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CapabilityEntry {
-    Main,
-    Task,
-    Test(String),
-}
-
-/// One capability in a checked root entry's requirement row.
-/// Selectors are equivalent manifest spellings for the same nominal trait.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntryCapability {
-    pub span: Span,
-    pub selectors: Vec<String>,
-    pub entry: CapabilityEntry,
-    /// Whether the span is a written requirement row rather than an entry point.
-    pub written_row: bool,
-}
-
 /// The result of a run.
 pub struct Output {
     /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
-    /// Checked entry rows, including capabilities unused by the linked code.
-    pub entry_capabilities: Vec<EntryCapability>,
-    /// With [`Packages::c_tables`]: each root-package host trait bound to
-    /// a C provider, and each handle trait such a trait returns, by its
-    /// package-relative trait path, with its library and C table, sorted
-    /// by path. A trait whose check failed has none.
-    pub c_tables: Vec<(String, String, hd_host_abi::c::Table)>,
+    /// With [`Packages::grants`]: the report of each capability that an entry
+    /// point needs and the manifest does not list, used by the linked code or
+    /// not (`cli.cap.total.needs`).
+    pub ungranted: Vec<diagnostics::Diag>,
+    /// And each need of a test case.
+    pub case_needs: Vec<CaseNeed>,
+    /// With [`Packages::c_tables`]: what the packages say of their host
+    /// traits, with the C table of each that a C library provides
+    /// (`selfhost/src/graph/owners.hd`). A trait whose check failed has none.
+    pub c_tables: Vec<u8>,
     pub wasm: Option<Vec<u8>>,
     /// With [`Packages::test_chunks`], a test program split into chunks
     /// (`docs/compiler/engines-and-test-runner.md` §19.1): each chunk's
@@ -727,9 +659,11 @@ pub struct Output {
     /// Per file, its module's `check` entry, which [`Output::positions`]
     /// reads.
     checks: Vec<Option<Arc<[u8]>>>,
-    /// Parses and source columns already read by this build. Missing data
-    /// stays lazy in `Positions`, including modules skipped by a warm link.
-    position_inputs: Vec<Arc<positions::ModuleInput>>,
+    /// Per file, the line of each of its code lines, from its skim, which the
+    /// places in a `check` entry count from.
+    code_lines: Vec<Arc<[u32]>>,
+    /// The profile that the run built.
+    profile: BuildProfile,
     /// Per file, its module's path as a panic frame names it
     /// (`cli.test.report.frame`), which [`Output::positions`] reads.
     printed: Vec<String>,
@@ -845,6 +779,20 @@ impl Output {
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
         Positions::new(pool, self)
+    }
+
+    /// The bodies of the module at place `m` as its `check` entry stores them,
+    /// each with its path; none when the run read no entry of it.
+    #[must_use]
+    pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
+        let check = self.checks.get(m).and_then(Option::as_ref);
+        let sections = check.and_then(|check| split_sections(check));
+        match sections.as_deref() {
+            Some([_, _, _, bodies, _, _, _, frames, ..]) => {
+                positions::bodies((bodies, frames), self.profile)
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn file_name(&self, s: Span) -> String {
@@ -1257,27 +1205,8 @@ struct InitRun {
 
 struct CollectOut {
     collected: Collected,
-    order: Vec<hd_base::InstId>,
     prog_key: Hash128,
     starts: Starts,
-}
-
-/// The fixed language providers: prelude declarations, compiler-known
-/// items and built-in inherent homes. These are checking prerequisites,
-/// not source `use` edges, so they create no artificial module cycles.
-/// Cost: O(K) lookups for the fixed compiler tables, never a path-table scan.
-fn language_modules(table: &ModuleTable) -> Vec<usize> {
-    let paths = hd_iface::known::PRELUDE
-        .iter()
-        .map(|(p, _)| *p)
-        .chain(hd_iface::known::ITEM_MODULES.iter().copied())
-        .chain(hd_iface::known::BUILTIN_HOMES.iter().copied());
-    let mut modules: Vec<usize> = paths
-        .filter_map(|p| table.module(p).map(ModuleId::idx))
-        .collect();
-    modules.sort_stable();
-    modules.dedup();
-    modules
 }
 
 /// What the check stage gave of a module, until its check takes it.
@@ -1286,169 +1215,6 @@ type GivenModule = Mutex<Option<CheckedModule>>;
 /// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
-
-/// The REPL input modules of a run ([`Goal::ReplInput`]), and which of
-/// them see `src/lib.hd`.
-struct ReplInputs {
-    /// (number, module), by number.
-    sorted: Vec<(u32, usize)>,
-    /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
-    /// which no later input sees.
-    failed: HashSet<u32>,
-    /// Each module's number, if it is an input.
-    numbers: Vec<Option<u32>>,
-    /// The input this run builds, by module; `None` for the prelude, which
-    /// is no user input of a package, and every other
-    /// goal.
-    input: Option<usize>,
-    /// The numbers of the inputs this run builds, from the first to the
-    /// goal's input ([`Packages::inputs_from`]); `None` for every other
-    /// goal.
-    built: Option<(u32, u32)>,
-    /// Whether the run builds them as one module of several inputs, with
-    /// numbered entry exports ([`Packages::inputs_from`]).
-    joined: bool,
-    /// The root package's `src/lib.hd`, if it has one.
-    lib: Option<usize>,
-    /// Per module: whether it is an input whose session holds `src/lib.hd`
-    /// (`cli.repl.package.lib`). A session loads the library lazily: from
-    /// the first input that names one of its names on, so a session whose
-    /// library does not build still evaluates an input that never names it
-    /// ([`ReplInputs::new`]).
-    with_lib: Vec<bool>,
-}
-
-impl ReplInputs {
-    /// The REPL inputs among `table`'s modules, for a run of `goal`. An
-    /// input's session holds `src/lib.hd` when an earlier input's does, or
-    /// when one of the input's identifiers is a name the library declares
-    /// ([`lib_names`]), or, for a completion (`completing`), when it is
-    /// the goal's input: the word being written may name any of the
-    /// library's names. `text` reads a module's text; only the library's
-    /// and the inputs' are read, and only while no input holds the library.
-    fn new(
-        table: &ModuleTable,
-        goal: &Goal,
-        (from, session): (Option<u32>, Option<&Session>),
-        (failed, completing): (&[u32], bool),
-        text: &mut dyn FnMut(usize) -> Arc<str>,
-    ) -> Self {
-        let n = table.modules.len();
-        // A set, so each input asks once whether it failed.
-        let failed: HashSet<u32> = failed.iter().copied().collect();
-        let numbers: Vec<Option<u32>> = (0..n)
-            .map(|k| {
-                (table.modules[k].package == 0)
-                    .then(|| hd_project::repl_input(&table.files[k]))
-                    .flatten()
-            })
-            .collect();
-        let mut sorted: Vec<(u32, usize)> = numbers
-            .iter()
-            .enumerate()
-            .filter_map(|(k, n)| Some(((*n)?, k)))
-            .collect();
-        sorted.sort_stable();
-        let built = match goal {
-            Goal::ReplInput { input } => Some(*input),
-            _ => None,
-        };
-        let input = built.and_then(|b| sorted.iter().find(|(n, _)| *n == b).map(|(_, k)| *k));
-        let lib = table
-            .sources
-            .iter()
-            .position(|(p, file)| *p == 0 && file == "src/lib.hd");
-        let mut with_lib = vec![false; n];
-        if let (Some(lib), Some(built)) = (lib, built) {
-            let mut names: Option<HashSet<String>> = None;
-            // An input the session holds says whether its session held the
-            // library, and so does the session's last input before one
-            // built here that did not fail, so the inputs a build leaves
-            // out still decide it (`Session::reach`).
-            let kept = |number: u32| Some(session?.inputs.get(&number)?.lib);
-            let before = |number: u32| {
-                session.is_some_and(|session| {
-                    (session.inputs.range(..number).rev())
-                        .find(|&(&n, _)| !failed.contains(&n))
-                        .is_some_and(|(_, entries)| entries.lib)
-                })
-            };
-            let mut joined = false;
-            for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
-                let own = kept(number).unwrap_or_else(|| {
-                    joined || before(number) || (completing && number == built) || {
-                        let names = names.get_or_insert_with(|| lib_names(&text(lib)));
-                        names_any(&text(k), names)
-                    }
-                });
-                with_lib[k] = own;
-                // A failed input's session is its own: it leaves the
-                // library out of later inputs' that never name it.
-                if !failed.contains(&number) {
-                    joined = own;
-                }
-            }
-        }
-        ReplInputs {
-            sorted,
-            failed,
-            numbers,
-            input,
-            built: built.map(|b| (from.unwrap_or(b), b)),
-            joined: built.is_some() && from.is_some(),
-            lib,
-            with_lib,
-        }
-    }
-
-    /// Whether the run builds input `number` ([`ReplInputs::built`]).
-    fn builds(&self, number: u32) -> bool {
-        self.built
-            .is_some_and(|(first, last)| (first..=last).contains(&number))
-    }
-}
-
-/// The names that make an input need `src/lib.hd`: the library's
-/// top-level names, and the name of each of its functions and methods, as
-/// a method of a library trait implemented for a std type is called by
-/// its name alone (`names.member.trait-available`). From its tokens, so
-/// a library that does not parse or check still has them.
-fn lib_names(text: &str) -> HashSet<String> {
-    let tokens = hd_syntax::lex(text.as_bytes()).tokens;
-    hd_syntax::top_level_names_from_tokens(text, &tokens)
-        .into_iter()
-        .chain(hd_syntax::function_names(text, &tokens))
-        .collect()
-}
-
-/// Whether an identifier of `text` is one of `names`.
-fn names_any(text: &str, names: &HashSet<String>) -> bool {
-    let lexed = hd_syntax::lex(text.as_bytes());
-    let tokens = &lexed.tokens;
-    (0..tokens.len()).any(|i| {
-        tokens.kind[i] == hd_syntax::TokenKind::Ident
-            && text
-                .get(tokens.start[i] as usize..tokens.end[i] as usize)
-                .is_some_and(|w| names.contains(w))
-    })
-}
-
-/// The modules REPL input `m` uses for its session scope: `src/lib.hd`,
-/// when its session holds it, and the input just before it. None for any
-/// other module.
-fn session_uses(table: &ModuleTable, repl: &ReplInputs, m: usize) -> Vec<String> {
-    let Some(number) = repl.numbers[m] else {
-        return Vec::new();
-    };
-    let at = repl.sorted.partition_point(|(k, _)| *k < number);
-    let last = at.checked_sub(1).map(|i| repl.sorted[i].1);
-    repl.lib
-        .filter(|_| repl.with_lib[m])
-        .into_iter()
-        .chain(last)
-        .map(|k| table.modules[k].path.clone())
-        .collect()
-}
 
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
@@ -1476,13 +1242,11 @@ struct Run<'a> {
     goal: Goal,
     /// Resolve package interfaces only, for native release consent.
     metadata_only: bool,
-    /// The host capability traits of the run ([`Packages::profile`]).
-    hosts: front::Hosts,
+    /// [`Packages::profile`].
+    profile: Option<Vec<String>>,
     host_packages: Vec<HostPackage>,
-    /// Each trait that a `[host]` table lists, built once from
-    /// `host_packages` ([`declared_hosts`]).
-    host_index: HashMap<(u16, String), usize>,
-    host_contract_key: Option<Hash128>,
+    /// The sources of each of them, by its package's place.
+    declaration_sources: Vec<&'a dyn SourceSet>,
     table: ModuleTable,
     /// The run's module trie nodes mapped to project rows. Never cast between
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
@@ -1497,10 +1261,8 @@ struct Run<'a> {
     /// run from its interface on first use.
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
-    package_key: Hash128,
-    root_settings: Hash128,
-    check_package: Hash128,
-    host_reads: HostReads,
+    /// What the settings and the packages decide, from the graph's job.
+    decided: modules::Decided,
     pipeline: Hash128,
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
@@ -1510,7 +1272,7 @@ struct Run<'a> {
     /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
     gates: hd_opt::steps::Gates,
-    /// The ported optimizer's instances, when `HD_SELFHOST` names it.
+    /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
@@ -1539,12 +1301,13 @@ struct Run<'a> {
     rows: rows::Rows<'a>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
-    parse: Vec<OnceLock<Parse>>,
+    /// Whether each file parses, once the run has parsed it.
+    parse: Vec<OnceLock<bool>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
-    /// The module graph and its units, built before the run
+    /// Per module: the modules it depends on, sorted, itself left out
     /// ([`module_graph`]).
-    graph: ModuleGraph,
+    deps: Vec<Vec<ModuleId>>,
     /// The loop that says what the front half does next.
     looping: front::graph::Loop,
     iface: Vec<OnceLock<Option<HeldIface>>>,
@@ -1566,8 +1329,11 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module, in a test run: the registrations its check entry holds.
-    regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
+    /// Per module: its test cases and other entry points, section 4 of its
+    /// `check` entry (`entries.rs`).
+    starts: Vec<OnceLock<Box<[u8]>>>,
+    /// The test plan, its cases numbered as those of one program.
+    plan: OnceLock<Vec<entries::Planned>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
     dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
@@ -1591,10 +1357,6 @@ struct Run<'a> {
     reused_records: Mutex<(usize, usize)>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
-    /// For a REPL input's build, per module: whether the run read it, as
-    /// the input reaches it ([`repl_texts`]); `None` for every other run,
-    /// which reads them all.
-    reached: Option<Vec<bool>>,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
     check_roots: Option<Vec<String>>,
     check_output: CheckOutput,
@@ -1627,7 +1389,8 @@ struct Run<'a> {
 /// once-set results and its counters, built by `Default` on the heap.
 #[derive(Default)]
 struct RunCaches {
-    host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
+    /// What the packages say of their host traits ([`Run::host_owners`]).
+    host_owners: OnceLock<Vec<u8>>,
     /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
     owners: OnceLock<OwnerMap>,
     /// Each generic instance's body after the passes
@@ -1702,31 +1465,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 pub use host_declarations::HostPackage;
 
-/// The traits that the packages' `[host]` tables list, by package and path,
-/// each with the place of its package in `packages`. Cost: one pass over every
-/// package's entries, once per run.
-fn declared_hosts(packages: &[HostPackage]) -> HashMap<(u16, String), usize> {
-    let mut declared = HashMap::default();
-    for (at, p) in packages.iter().enumerate() {
-        let listed = p.declarations.iter();
-        for path in listed.flat_map(hd_project::HostDeclarations::trait_paths) {
-            declared.entry((p.package, path.to_owned())).or_insert(at);
-        }
-    }
-    declared
-}
-
-/// Package provider inputs of a module check (#3348). Boundary checks
-/// read the providers declared in that module. A C boundary can also
-/// look up a returned handle's entry symbol across modules. Entry checks
-/// read the profile's trait names, independent of provider kind.
-/// Ordinary calls, imports and requirement rows read interfaces only.
-#[derive(Default)]
-struct HostReads {
-    boundaries: HashMap<ModuleId, Hash128>,
-    entry: Option<Hash128>,
-}
-
 /// A package the root package reaches through its requirements (§4.7).
 pub struct Dependency<'a> {
     /// Its manifest name; its module paths start with its identifier form,
@@ -1787,19 +1525,6 @@ impl<T: Copy> HostTargets<T> {
             external: target,
         }
     }
-
-    /// One pass over root C bindings, stopping at the first missing one.
-    #[must_use]
-    pub fn for_module(self, bindings: impl IntoIterator<Item = bool>) -> T {
-        let mut selected = self.default;
-        for bound in bindings {
-            if !bound {
-                return self.external;
-            }
-            selected = self.native;
-        }
-        selected
-    }
 }
 
 impl HostTargets<WasmFeatures> {
@@ -1844,14 +1569,13 @@ pub struct Packages<'a> {
     /// paths. A test program may otherwise contain only the modules its
     /// entry reaches.
     pub host_declaration_sources: Vec<&'a dyn SourceSet>,
-    /// Expose checked root entry rows for manifest validation. This
-    /// off-band metadata does not change modules or their cache keys.
-    pub entry_capabilities: bool,
+    /// The keys of the `[capabilities]` and of the `[dev-capabilities]` of the
+    /// root's manifest, for a run that says what its entry points need beside
+    /// them ([`Output::ungranted`]). No cache key has them.
+    pub grants: Option<[Vec<String>; 2]>,
     /// Expose the C table of each root-package host trait bound to a C
     /// provider, from its checked signatures (`Output::c_tables`), for the
-    /// header `hd build` writes (`cli.host.c.header`). A check that asks
-    /// for them takes no stored package result; an artifact build's caller
-    /// key still applies, since the header outlives the run.
+    /// header `hd build` writes (`cli.host.c.header`).
     pub c_tables: bool,
     /// Development tooling: emit instruction origins without changing module bytes.
     /// Mapped builds bypass the linked-byte cache; checked bodies may still be cached.
@@ -1930,10 +1654,6 @@ pub struct Packages<'a> {
     /// The unit interfaces an earlier build of the caller decoded or
     /// built ([`Reuse`]); an empty one is filled by this build.
     pub reuse: Option<&'a Reuse>,
-    /// Where [`result_key`] leaves its table for this build, which takes
-    /// it instead of discovering again: the caller passes one only to a
-    /// result key and a build over the same sources and packages.
-    pub discovered: Option<&'a Discovered>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1991,7 +1711,8 @@ impl Packages<'_> {
 
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
-    fn wasm_features(&self) -> HostTargets<WasmFeatures> {
+    #[must_use]
+    pub fn wasm_features(&self) -> HostTargets<WasmFeatures> {
         let Some(mut targets) = self.features else {
             return HostTargets::fixed(WasmFeatures::for_target(self.target));
         };
@@ -2019,28 +1740,6 @@ impl Packages<'_> {
     }
 }
 
-/// What the modules a session built so far hold, for the build of its next
-/// module ([`Packages::session`]), such as the inputs before a REPL input.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Session {
-    /// Each REPL input's entries, by number. The build of a later input
-    /// reads an earlier input here instead of computing its keys over the
-    /// inputs before it and reading the store, so it does not redo the
-    /// session's earlier inputs (docs/compiler/live-execution.md).
-    inputs: BTreeMap<u32, InputEntries>,
-    /// Each name an input brings into the session scope, with the numbers
-    /// of the inputs that bring it in, ascending: the session's name
-    /// table, which a later input's build resolves its identifiers in
-    /// ([`Session::reach`]) instead of nesting every earlier input's scope.
-    names: BTreeMap<String, Vec<u32>>,
-    /// The inputs that declare an implementation, which a later input
-    /// reaches without naming it (method calls, operators, coherence).
-    impls: BTreeSet<u32>,
-    /// Private linking ABI for initialized REPL modules; absent in what a
-    /// build adds without linking.
-    linked: Option<hd_wasm::Session>,
-}
-
 /// The unit interfaces one build leaves for the caller's later builds
 /// over the same store, such as the check and program builds of one
 /// conformance case (#1423). The first build given an empty `Reuse` fills
@@ -2058,21 +1757,9 @@ pub struct Session {
 #[derive(Default)]
 pub struct Reuse {
     snapshot: OnceLock<Reused>,
-    allow_package_result: bool,
 }
 
 impl Reuse {
-    /// A CLI check only needs the stored package result on a hit. Leave
-    /// the snapshot empty until a member actually needs a build. Callers
-    /// that require a full Output keep the default behavior.
-    #[must_use]
-    pub fn for_checks() -> Self {
-        Self {
-            allow_package_result: true,
-            ..Self::default()
-        }
-    }
-
     /// Give a workspace member a private slot for its library → test pair.
     /// The first member fills the shared snapshot directly. Later members
     /// share its interners and interfaces, retaining only their own root
@@ -2089,24 +1776,9 @@ impl Reuse {
                 ifaces: Arc::clone(&seed.ifaces),
                 member: Some(OnceLock::new()),
             }),
-            allow_package_result: self.allow_package_result,
         })
     }
-
-    /// Whether a run with this reuse may take a stored package result.
-    pub(crate) fn allows_package_result(&self) -> bool {
-        self.allow_package_result
-    }
 }
-
-/// The files [`result_key`] listed and stamped, with the texts the
-/// stamps were read from, so the build keys each file by the text it
-/// reads ([`Packages::discovered`]).
-#[derive(Default)]
-pub struct Discovered(Mutex<Option<Stamped>>);
-
-/// A stamped listing and, per file, its text if the stamping read it.
-type Stamped = (modules::Listing, Vec<Option<Arc<str>>>);
 
 /// What [`Reuse`] holds: the filling build's interners, which the reused
 /// interfaces' items name, and the interfaces by the key of their unit's source.
@@ -2193,124 +1865,6 @@ fn cache_sections(
         .collect()
 }
 
-/// A REPL input's interface, header findings and `check` entry, as its build read or wrote them ([`Session::inputs`]). An
-/// input's entries never change in its session: its text, `src/lib.hd`
-/// and the inputs before it are fixed until a rebuild starts a new one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct InputEntries {
-    /// The earlier inputs a build that reads this one needs too: those its
-    /// interface mentions, those that declare its bindings' types, and,
-    /// when it declares code or types a later build may instantiate or lay
-    /// out, those its identifiers name. A binding's initializer is not
-    /// among them: it ran in its own input's build.
-    deps: Vec<u32>,
-    /// A binding can outlive the input that imported its type. Retain
-    /// the defining module for method lookup, without rerunning the initializer.
-    providers: Vec<String>,
-    /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
-    lib: bool,
-    /// The names it binds in the session's scope: what it declares and
-    /// brings in with `use` (`hd_syntax::top_level_names`), which a
-    /// completion offers ([`ide`]).
-    scope: Vec<String>,
-    iface: Option<HeldIface>,
-    /// What its uses report.
-    header: Option<Vec<u8>>,
-    check: Option<Vec<Vec<u8>>>,
-}
-
-impl Session {
-    /// Starts compilation of initialized base/extension REPL modules.
-    #[must_use]
-    pub fn linked() -> Session {
-        Session {
-            linked: Some(hd_wasm::Session::default()),
-            ..Session::default()
-        }
-    }
-
-    /// Adds cached source/check entries from an input.
-    pub fn add(&mut self, added: Session) {
-        self.inputs.extend(added.inputs);
-        for (name, numbers) in added.names {
-            let at = self.names.entry(name).or_default();
-            at.extend(numbers);
-            at.sort_stable();
-            at.dedup();
-        }
-        self.impls.extend(added.impls);
-        if added.linked.is_some() {
-            self.linked = added.linked;
-        }
-    }
-
-    /// The earlier inputs the build of input `number`, of text `text`,
-    /// reads: for each identifier of `text` the latest earlier input that
-    /// brings that name into the session, each input that declares an
-    /// implementation, and the inputs those need in turn
-    /// ([`InputEntries::deps`]), none of them `failed`. Name lookup in the
-    /// session scope takes the latest input that binds a name, so a scope
-    /// over these inputs alone binds each name `text` names as the scope
-    /// over every earlier input does. As `GHCi`'s interactive context
-    /// (`GHC.Runtime.Context.InteractiveContext`, whose `ic_tythings` a
-    /// statement is checked against), the session keeps a name table, and
-    /// a build costs what its input names, not the session's length.
-    /// Cost: one lexing of `text`, a lookup per identifier, and the
-    /// closure's inputs and their `deps`.
-    #[must_use]
-    pub fn reach(&self, number: u32, text: &str, failed: &[u32]) -> BTreeSet<u32> {
-        let failed: HashSet<u32> = failed.iter().copied().collect();
-        let visible = |n: &u32| *n < number && !failed.contains(n);
-        let mut stack: Vec<u32> = identifiers(text)
-            .iter()
-            .filter_map(|word| self.names.get(*word)?.iter().rev().copied().find(visible))
-            .collect();
-        stack.extend(self.impls.range(..number).copied().filter(visible));
-        let mut reach = BTreeSet::new();
-        while let Some(n) = stack.pop() {
-            if reach.insert(n)
-                && let Some(entries) = self.inputs.get(&n)
-            {
-                stack.extend(entries.deps.iter().copied().filter(visible));
-            }
-        }
-        reach
-    }
-}
-
-/// The root package's key: its name, and the traits of a runtime profile
-/// other than the default one, whose boundary checks its entries hold.
-fn root_package_key(package: &str, profile: Option<&[String]>) -> Hash128 {
-    let base = hd_cache::package_key(package);
-    let Some(traits) = profile else {
-        return base;
-    };
-    let mut k = hd_base::StableHasher::new("pkg-profile");
-    k.hash(base);
-    for t in traits {
-        k.str(t);
-    }
-    k.finish()
-}
-
-/// What a root decides of its dependencies' check entries: the traits of a
-/// runtime profile other than the default one, and its host contract. Its name
-/// decides nothing, so every program shares std's entries. Nor do the traits
-/// of its own modules, below `root`, which no dependency can name.
-fn root_settings_key(root: &str, profile: Option<&[String]>) -> Hash128 {
-    let mut k = hd_base::StableHasher::new("root-settings");
-    if let Some(traits) = profile {
-        k.u64(1);
-        for t in traits {
-            let own = t.strip_prefix(root).is_some_and(|t| t.starts_with('.'));
-            if !own {
-                k.str(t);
-            }
-        }
-    }
-    k.finish()
-}
-
 /// One run with the caller's sources, store, executor and clock.
 #[must_use]
 pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
@@ -2377,30 +1931,16 @@ pub fn build_packages(
     packages: &Packages<'_>,
     goal: &Goal,
 ) -> Output {
-    build_packages_inner(host, package, packages, goal, None).0
-}
-
-type HostConsent<'a> = dyn Fn(&[String]) -> bool + 'a;
-
-/// A C provider whose resolved public source paths the root grants.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GrantedCProvider {
-    pub package: u16,
-    pub trait_path: String,
-    pub library: String,
+    build_packages_inner(host, package, packages, goal, false).0
 }
 
 /// Resolves the selected graph's interfaces without checking bodies or emitting.
-/// `consent` is the caller's runtime consent preflight over the same selectors.
+/// The bytes are what the packages say of their host traits
+/// (`selfhost/src/graph/owners.hd`), by which the caller knows which it grants.
 /// Existing interface records are reused by the subsequent check/build.
 #[must_use]
-pub fn granted_c_providers(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    consent: &HostConsent<'_>,
-) -> (Output, Vec<GrantedCProvider>) {
-    build_packages_inner(host, package, packages, &Goal::Analyze, Some(consent))
+pub fn package_hosts(host: &Host<'_>, package: &str, packages: &Packages<'_>) -> (Output, Vec<u8>) {
+    build_packages_inner(host, package, packages, &Goal::Analyze, true)
 }
 
 /// The packages a run lists: the root, its dependencies and std, last.
@@ -2444,128 +1984,6 @@ fn package_ins<'a>(
     .collect()
 }
 
-/// The distinct identifiers of `text`: its identifier tokens, and each
-/// `$name` its string pieces and format specs read (`lex.interp`), escaped
-/// or not, so a few more than it names.
-fn identifiers(text: &str) -> BTreeSet<&str> {
-    use hd_syntax::TokenKind as T;
-    let lexed = hd_syntax::lex(text.as_bytes());
-    let tokens = &lexed.tokens;
-    let mut out = BTreeSet::new();
-    for i in 0..tokens.len() {
-        let Some(piece) = text.get(tokens.start[i] as usize..tokens.end[i] as usize) else {
-            continue;
-        };
-        let kind = tokens.kind[i];
-        if matches!(kind, T::Ident) {
-            out.insert(piece);
-            continue;
-        }
-        // Only a string piece or a format spec reads names: its `$name`s.
-        if !matches!(
-            kind,
-            T::String | T::StrHead | T::StrMid | T::StrTail | T::FormatSpec
-        ) {
-            continue;
-        }
-        for (at, _) in piece.match_indices('$') {
-            let rest = &piece[at + 1..];
-            let end = rest
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            if end > 0 {
-                out.insert(&rest[..end]);
-            }
-        }
-    }
-    out
-}
-
-/// A REPL session's source set as one input's build lists it: every file
-/// but the inputs other than `input` and those it reaches.
-struct SessionView<'a> {
-    inner: &'a dyn SourceSet,
-    input: u32,
-    reach: BTreeSet<u32>,
-}
-
-impl SourceSet for SessionView<'_> {
-    fn list(&self) -> Vec<SourceEntry> {
-        let mut files = self.inner.list();
-        files.retain(|e| {
-            hd_project::repl_input(&e.path)
-                .is_none_or(|n| n == self.input || self.reach.contains(&n))
-        });
-        files
-    }
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        self.inner.read(path)
-    }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
-        self.inner.precomputed_skim(path)
-    }
-    fn text(&self, path: &str) -> Option<Arc<str>> {
-        self.inner.text(path)
-    }
-    fn identity(&self) -> Option<Hash128> {
-        self.inner.identity()
-    }
-    fn partial(&self) -> bool {
-        true
-    }
-    fn metadata_stamps(&self) -> bool {
-        self.inner.metadata_stamps()
-    }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        self.inner.detach()
-    }
-}
-
-/// The key of what a caller derives from a run of `goal` alone, such as
-/// the CLI's whole `hd check` report or `hd build`'s artifact (#1510): the
-/// run's inputs as its package-result key ([`package_result`]) holds them,
-/// or `None` when the run could not take one. It lists the packages and
-/// hashes each path and content stamp; it reads only the files its sets'
-/// stamp tables do not vouch for ([`stamps::resolve`]).
-#[must_use]
-pub fn result_key(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    goal: &Goal,
-) -> Option<ResultKey> {
-    if package == "std" {
-        return None;
-    }
-    let _span = phase("result key");
-    let e = host.std;
-    let ins = package_ins(host, package, packages, e);
-    let mut listing = modules::listing(&ins);
-    let toolchain = toolchain(
-        packages.wasm_target,
-        &format!("a1=bounded;std={:032x}", e.hash.0),
-    );
-    let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let texts = Texts::lazy(&listing.files, &sets);
-    stamps::resolve(
-        &mut listing,
-        &sets,
-        &texts,
-        host.store,
-        (toolchain, host.executor),
-    );
-    let key = package_result::key(
-        true, goal, package, packages, host, &ins, &listing, toolchain,
-    );
-    if let Some(d) = packages.discovered {
-        *lock(&d.0) = Some((listing, texts.read()));
-    }
-    Some(ResultKey {
-        toolchain,
-        key: key?,
-    })
-}
-
 /// `f` of each of `items`, in their order, on the run's threads (#1802):
 /// a cold run reads, hashes and skims every file before the task graph
 /// starts, and each file's result is its own, so the results are the same
@@ -2599,7 +2017,7 @@ fn phase(name: &'static str) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || name.to_owned())
 }
 
-/// See [`result_key`].
+/// The key of what is kept of a job, for one toolchain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResultKey {
     toolchain: Hash128,
@@ -2607,6 +2025,14 @@ pub struct ResultKey {
 }
 
 impl ResultKey {
+    /// That of a job whose inputs have the hash `key`, on this compiler with
+    /// `std` and `target`.
+    #[must_use]
+    pub fn new(std: &StandardLibrary, target: WasmTarget, key: Hash128) -> ResultKey {
+        let toolchain = toolchain(target, &format!("a1=bounded;std={:032x}", std.hash.0));
+        ResultKey { toolchain, key }
+    }
+
     /// The opaque build-input identity, including the caller's further inputs.
     #[must_use]
     pub fn entry(self, client: Hash128) -> Hash128 {
@@ -2617,10 +2043,11 @@ impl ResultKey {
     }
 
     /// The bytes a caller stored under this key and `client`, the hash of
-    /// its own further inputs. One lookup.
+    /// its own further inputs. One lookup, and one per
+    /// part of a large value (`values`).
     #[must_use]
     pub fn read(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.read_kind(store, EntryKind::Depfiles, client)
+        self.place(EntryKind::Depfiles, client).read(store)
     }
 
     /// The program a caller stored under this key and `client`. It is a
@@ -2628,37 +2055,25 @@ impl ResultKey {
     /// once later builds replaced it.
     #[must_use]
     pub fn read_program(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.read_kind(store, EntryKind::Link, client)
-    }
-
-    fn read_kind(
-        self,
-        store: &dyn CacheStore,
-        kind: EntryKind,
-        client: Hash128,
-    ) -> Option<Vec<u8>> {
-        let at = self.entry(client);
-        let bytes = store.get(kind, &at)?;
-        let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
-        (h.key == at && h.toolchain == self.toolchain && h.layout == LAYOUT)
-            .then(|| sections.first().map(|s| s.1.to_vec()))
-            .flatten()
+        self.place(EntryKind::Link, client).read(store)
     }
 
     /// Stores `bytes` under this key and `client`.
     pub fn write(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.write_kind(store, EntryKind::Depfiles, client, bytes);
+        self.place(EntryKind::Depfiles, client).write(store, bytes);
     }
 
     /// Stores the program `bytes` under this key and `client`.
     pub fn write_program(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.write_kind(store, EntryKind::Link, client, bytes);
+        self.place(EntryKind::Link, client).write(store, bytes);
     }
 
-    fn write_kind(self, store: &dyn CacheStore, kind: EntryKind, client: Hash128, bytes: &[u8]) {
-        let at = self.entry(client);
-        let entry = hd_cache::encode_entry(kind, LAYOUT, at, self.toolchain, 0, &[(0, 0, bytes)]);
-        store.put(kind, &at, &entry);
+    fn place(self, kind: EntryKind, client: Hash128) -> values::Place {
+        values::Place {
+            kind,
+            toolchain: self.toolchain,
+            key: self.entry(client),
+        }
     }
 }
 
@@ -2667,8 +2082,8 @@ fn build_packages_inner(
     package: &str,
     packages: &Packages<'_>,
     goal: &Goal,
-    consent: Option<&HostConsent<'_>>,
-) -> (Output, Vec<GrantedCProvider>) {
+    metadata_only: bool,
+) -> (Output, Vec<u8>) {
     // The host-supplied std, or the root package itself when it is std.
     let supplied_std = (package != "std").then_some(host.std);
     let root_std;
@@ -2692,44 +2107,29 @@ fn build_packages_inner(
         view = SessionView {
             inner: host.sources,
             input: *input,
-            reach: session.reach(*input, &text, packages.failed_inputs),
+            // A stage that fails here fails the job about the modules, which
+            // says so.
+            reach: (session.reach(*input, &text, packages.failed_inputs)).unwrap_or_default(),
         };
         ins[0].sources = &view;
     }
-    // The files its result key listed and stamped are taken as they are.
-    let taken = packages.discovered.and_then(|d| lock(&d.0).take());
-    let stamped = taken.is_some();
-    let (mut listing, read) = taken.unwrap_or_else(|| {
-        let _span = phase("list");
-        (modules::listing(&ins), Vec::new())
-    });
+    let listing = modules::listing(&ins);
     // Texts are read on first use: a warm run takes an unchanged file's
     // skim from its set's last-run record and reads no text it does not
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let listed = Texts::lazy(&listing.files, &sets).with_read(read);
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(
         packages.wasm_target,
         &format!("a1=bounded;std={:032x}", std_hash.0),
     );
-    if !stamped {
-        let _span = phase("stamps");
-        stamps::resolve(
-            &mut listing,
-            &sets,
-            &listed,
-            host.store,
-            (toolchain, host.executor),
-        );
-    }
     let discover = phase("discover");
     let mut failed = None;
-    let (table, places) = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
+    let table = modules::discover(&ins, &listing, host.store).unwrap_or_else(|why| {
         failed = Some(why);
-        Default::default()
+        ModuleTable::default()
     });
-    let lazy = Texts::lazy(&table.sources, &sets).with_read(listed.read_at(&places));
+    let lazy = Texts::lazy(&table.sources, &sets);
     drop(discover);
     if failed.is_some() || host.std.has_read_errors() {
         let mut diags = DiagBuf::default();
@@ -2737,51 +2137,28 @@ fn build_packages_inner(
             Some(why) => diags.internal_error(modules::NOWHERE, &why),
             None => std_source_error(host.std, &mut diags),
         }
-        let mut output = stored_output(
-            &table,
-            &lazy,
-            package_result::Stored {
-                entry_capabilities: Vec::new(),
-                diags,
-                analysis_diags: DiagBuf::default(),
-                uses: Vec::new(),
-            },
-            package,
-            packages,
-            toolchain,
-        );
-        output.counters.hits.clear();
+        let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
         return (output, Vec::new());
     }
-    // A warm `hd check` whose every listed file kept its stamp takes the
-    // stored package result: no record decode and no per-module lookup
-    // (#1510).
-    let stored = phase("package result");
-    let result_key = if consent.is_some() {
-        None
-    } else {
-        package_result::key(
-            false, goal, package, packages, host, &ins, &listing, toolchain,
-        )
-    };
-    if let Some(key) = result_key
-        && let Some(stored) = package_result::read(host.store, toolchain, key, table.modules.len())
-    {
-        return (
-            stored_output(&table, &lazy, stored, package, packages, toolchain),
-            Vec::new(),
-        );
-    }
-    drop(stored);
-    let run = run_setup(
+    let made = run_setup(
         (host, package, packages, goal),
-        consent,
+        metadata_only,
         &ins,
         &sets,
         table,
         &lazy,
         toolchain,
     );
+    let run = match made {
+        Ok(run) => run,
+        Err(failed) => {
+            let (table, why) = *failed;
+            let mut diags = DiagBuf::default();
+            diags.internal_error(modules::NOWHERE, &why);
+            let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
+            return (output, Vec::new());
+        }
+    };
     {
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
@@ -2803,28 +2180,28 @@ fn build_packages_inner(
             );
         }
     }
-    let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
-    (
-        run_output(run, host, packages, result_key, toolchain),
-        granted,
-    )
+    let owners = if metadata_only {
+        run.host_owners().to_vec()
+    } else {
+        Vec::new()
+    };
+    (run_output(run, host, packages), owners)
 }
 
-/// The run of a build whose package result is not stored: its tables,
-/// interners and settings, on the heap. A frame of its own, so its
+/// The run of a build: its tables,
+/// interners and settings, on the heap, or why it has no graph. A frame of its own, so its
 /// temporaries never sit under the run's tasks or its output on the
 /// caller's stack (#2423).
 #[inline(never)]
 fn run_setup<'r>(
     (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
-    consent: Option<&HostConsent<'_>>,
+    metadata_only: bool,
     ins: &[PackageIn<'_>],
     sets: &'r [&'r dyn SourceSet],
     mut table: ModuleTable,
     lazy: &Texts<'r>,
     toolchain: Hash128,
-) -> Box<Run<'r>> {
-    let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
+) -> Result<Box<Run<'r>>, Box<(ModuleTable, String)>> {
     let setup = phase("run setup");
     // Every set keeps its rows, interfaces included, under a name: its
     // own, or its package's for a set with none, as a REPL session's, a
@@ -2852,35 +2229,68 @@ fn run_setup<'r>(
         true,
         host.executor.threads(),
     );
-    let repl_inputs = ReplInputs::new(
-        &table,
-        goal,
-        (packages.inputs_from, packages.session),
-        (
-            packages.failed_inputs,
-            packages
-                .query
-                .as_ref()
-                .is_some_and(|q| q.ask == ide::Ask::Complete),
-        ),
-        &mut text,
+    let planner = packages.planner();
+    let build_profile = match goal {
+        // The engine keeps its state across `step`s, which a checked
+        // case's end would reinitialize, so its caller picks a profile.
+        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
+            packages.build_profile
+        }
+        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
+            BuildProfile::Checked
+        }
+    };
+    // Whether the ownership passes' output is verified
+    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
+    // checked or verifying build with the `checked-builds` feature.
+    let gates = hd_opt::steps::Gates::new(
+        planner,
+        build_profile,
+        cfg!(feature = "checked-builds") && packages.checked,
+        cfg!(debug_assertions)
+            || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
     );
     let graph_phase = phase("module graph");
-    let (graph, skims, misused) = module_graph(
+    let settings = modules::Settings {
+        single_file: packages.single_file,
+        checked: gates.checked(),
+        report: cfg!(feature = "checked-report") && gates.checked() && packages.report,
+        profile: packages.profile.as_deref(),
+        hosts: &packages.host_packages,
+        repl: match goal {
+            Goal::ReplInput { input } => Some(modules::ReplInput {
+                number: *input,
+                from: packages.inputs_from.unwrap_or(*input),
+                completing: (packages.query.as_ref()).is_some_and(|q| q.ask == ide::Ask::Complete),
+                failed: packages.failed_inputs,
+                session: packages.session,
+            }),
+            _ => None,
+        },
+    };
+    let made = module_graph(
         &mut table,
         host.store,
         lazy,
         &files,
-        (&repl_inputs, packages.session),
+        &settings,
         host.executor,
     );
+    let Graphed {
+        deps,
+        skims,
+        misused,
+        decided,
+    } = match made {
+        Ok(made) => made,
+        Err(why) => return Err(Box::new((table, why))),
+    };
+    let inputs = decided.inputs.clone();
+    let repl_inputs = ReplInputs::new(table.modules.len(), inputs, packages, goal);
     let texts = lazy.clone();
-    let reached =
-        (repl_inputs.input.is_some()).then(|| skims.iter().map(|s| s.names.reached).collect());
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let planner = packages.planner();
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
@@ -2925,103 +2335,6 @@ fn run_setup<'r>(
             (node, ModuleId::from_raw(u32_of(i)))
         })
         .collect();
-    let mut profile = packages.profile.clone().unwrap_or_else(|| {
-        hd_host_abi::TABLE
-            .iter()
-            .map(|t| hd_host_abi::public_provider_path(t).to_owned())
-            .collect()
-    });
-    // The packages' own traits follow these.
-    let runtime_traits = profile.len();
-    let mut host_key = hd_base::StableHasher::new("package-host-inputs-v1");
-    // Cost: one contribution per provider, one digest per declaring
-    // module. Share the C entry index digest across all its readers.
-    let mut boundaries = HashMap::<ModuleId, (hd_base::StableHasher, bool)>::default();
-    let mut c_entries = hd_base::StableHasher::new("host-c-entries");
-    let mut entry_traits = hd_base::StableHasher::new("entry-host-traits");
-    let mut has_hosts = false;
-    for p in &packages.host_packages {
-        let Some(declarations) = p.declarations.as_ref() else {
-            continue;
-        };
-        let entries = declarations.providers.as_deref().unwrap_or_default();
-        if entries.is_empty() {
-            continue;
-        }
-        has_hosts = true;
-        host_key.u16(p.package);
-        host_key.str(&p.identity);
-        host_key.str(p.versioned_source.as_deref().unwrap_or(""));
-        for entry in entries {
-            let t = entry.trait_path.as_str();
-            host_key.str(t);
-            // A C provider holds the trait to the C value table
-            // (`module.host.package.c-types`), so binding one rechecks it
-            // (`cli.host.declaration.map-recheck`).
-            host_key.u8(u8::from(entry.binds_c()));
-            let path = format!("{}.{t}", table.roots[usize::from(p.package)]);
-            entry_traits.str(&path);
-            // Even an unavailable module can reserve a C entry name.
-            if let Some(library) = &entry.c {
-                c_entries.str(&path);
-                c_entries.str(library);
-            }
-            if let Some((owner, _)) = path.rsplit_once('.')
-                && let Some(m) = table.module(owner)
-            {
-                let (read, c) = boundaries
-                    .entry(m)
-                    .or_insert_with(|| (hd_base::StableHasher::new("host-boundary"), false));
-                read.str(&p.identity);
-                read.str(p.versioned_source.as_deref().unwrap_or(""));
-                read.str(t);
-                read.u8(u8::from(entry.binds_c()));
-                *c |= entry.binds_c();
-            }
-            // Profile membership is a set for both checks.
-            profile.push(path);
-        }
-    }
-    let host_contract_key = has_hosts.then(|| host_key.finish());
-    let c_entries = c_entries.finish();
-    let host_reads = HostReads {
-        boundaries: boundaries
-            .into_iter()
-            .map(|(m, (mut read, c))| {
-                if c {
-                    read.hash(c_entries);
-                }
-                (m, read.finish())
-            })
-            .collect(),
-        entry: has_hosts.then(|| entry_traits.finish()),
-    };
-    // Entry rows name the public capability; boundaries use the wire trait.
-    let wire_path = |p: &String| {
-        hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
-    };
-    let hosts = front::Hosts {
-        bound: profile.iter().map(wire_path).collect(),
-        provided: (packages.host_packages.iter())
-            .flat_map(|p| {
-                let root = &table.roots[usize::from(p.package)];
-                (p.declarations.iter())
-                    .flat_map(|d| d.providers.iter().flatten())
-                    .map(move |e| (format!("{root}.{}", e.trait_path), e.c.clone()))
-            })
-            .collect(),
-        runtime: runtime_traits,
-        profile,
-    };
-    let root_settings = root_settings_key(&table.roots[0], packages.profile.as_deref());
-    let check_package = root_package_key(package, packages.profile.as_deref());
-    let mut package_key = check_package;
-    if let Some(hosts) = host_contract_key {
-        let mut key = hd_base::StableHasher::new("package-host-profile-v1");
-        key.hash(package_key);
-        key.hash(hosts);
-        package_key = key.finish();
-    }
     // Root and module records distinguish the test role. Dependency
     // units use the library across roots and roles (Rows::new).
     let kind = {
@@ -3030,30 +2343,10 @@ fn run_setup<'r>(
             goal,
             Goal::CheckTests | Goal::Tests { .. }
         )));
-        k.hash(package_key);
+        k.hash(decided.package);
         k.finish()
     };
     let rows = rows::Rows::new(host.store, toolchain, &identities, kind, &table);
-    let build_profile = match goal {
-        // The engine keeps its state across `step`s, which a checked
-        // case's end would reinitialize, so its caller picks a profile.
-        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
-            packages.build_profile
-        }
-        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
-            BuildProfile::Checked
-        }
-    };
-    // Whether the ownership passes' output is verified
-    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
-    // checked or verifying build with the `checked-builds` feature.
-    let gates = hd_opt::steps::Gates::new(
-        planner,
-        build_profile,
-        cfg!(feature = "checked-builds") && packages.checked,
-        cfg!(debug_assertions)
-            || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
-    );
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
     // each built in a frame of its own that holds it two or three times
     // over: the caller's stack pays for the larger, not their sum.
@@ -3065,7 +2358,7 @@ fn run_setup<'r>(
         package: package.to_owned(),
         single_file: packages.single_file,
         goal: goal.clone(),
-        metadata_only: consent.is_some(),
+        metadata_only,
         texts,
         pool,
         paths,
@@ -3073,14 +2366,10 @@ fn run_setup<'r>(
         syms,
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
-        package_key,
-        root_settings,
-        check_package,
-        host_reads,
-        hosts,
+        decided,
+        profile: packages.profile.clone(),
         host_packages: packages.host_packages.clone(),
-        host_index: declared_hosts(&packages.host_packages),
-        host_contract_key,
+        declaration_sources: packages.host_declaration_sources.clone(),
         features: packages.wasm_features(),
         pipeline,
         planner,
@@ -3106,8 +2395,8 @@ fn run_setup<'r>(
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
-        looping: front::graph::Loop::new(host.executor.threads(), n, nf),
-        graph,
+        looping: front::graph::Loop::new(host.executor.threads(), n, nf, packages.doc_scopes),
+        deps,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),
         given: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3116,7 +2405,8 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        regs: (0..n).map(|_| OnceLock::new()).collect(),
+        starts: (0..n).map(|_| OnceLock::new()).collect(),
+        plan: OnceLock::new(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
@@ -3144,7 +2434,6 @@ fn run_setup<'r>(
         .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
         repl_inputs,
-        reached,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
@@ -3190,20 +2479,14 @@ fn run_setup<'r>(
         lock(&run.diags).error(*code, span, message);
     }
     drop(setup);
-    run
+    Ok(run)
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
 /// never sit under the run's tasks, which check on the caller's stack
 /// (#2423).
 #[inline(never)]
-fn run_output(
-    mut run: Box<Run<'_>>,
-    host: &Host<'_>,
-    packages: &Packages<'_>,
-    result_key: Option<Hash128>,
-    toolchain: Hash128,
-) -> Output {
+fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
         let ifaces = std::mem::take(&mut *lock(left));
@@ -3220,14 +2503,10 @@ fn run_output(
             });
         }
     }
-    run.check_host_declarations(packages);
-    let entry_capabilities = if packages.entry_capabilities {
-        run.entry_capabilities()
-    } else {
-        Vec::new()
-    };
+    run.check_host_declarations();
+    let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
     let c_tables = if packages.c_tables {
-        run.c_header_tables()
+        run.host_owners().to_vec()
     } else {
         Vec::new()
     };
@@ -3313,7 +2592,16 @@ fn run_output(
     } else {
         Vec::new()
     };
-    let cases = run.test_cases();
+    let plan = run.test_plan();
+    // Each body by its stable item path, with its case's name: what a panic
+    // frame in the body names.
+    let test_bodies = (plan.iter())
+        .map(|p| {
+            let names = run.names();
+            let item = names.item(&p.case.module, &p.item);
+            (names.path(item), p.case.name.clone())
+        })
+        .collect();
     // Each module's uses, and the module above each used one, whose
     // `pub use` lines decide whether it is visible.
     let uses = run
@@ -3327,21 +2615,16 @@ fn run_output(
                 .collect()
         })
         .collect();
-    let mut position_inputs: Vec<_> = (0..run.table.modules.len())
-        .map(|_| positions::ModuleInput {
-            profile: run.build_profile,
-            ..positions::ModuleInput::default()
-        })
-        .collect();
-    let mut output = Output {
+    let output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
             run.lint_findings()
         },
-        entry_capabilities,
+        ungranted,
+        case_needs,
         c_tables,
-        tests: cases,
+        tests: plan.into_iter().map(|p| p.case).collect(),
         wasm,
         chunks,
         host_artifacts,
@@ -3361,14 +2644,12 @@ fn run_output(
                     .and_then(|c| c.entry.clone())
             })
             .collect(),
-        position_inputs: Vec::new(),
-        printed: run
-            .table
-            .modules
-            .iter()
-            .map(|m| run.frame_module(&m.path))
+        code_lines: (run.skim.iter())
+            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
             .collect(),
-        test_bodies: run.test_bodies(),
+        profile: run.build_profile,
+        printed: std::mem::take(&mut run.decided.framed),
+        test_bodies,
         shown_roots: run.table.shown_roots.clone(),
         counters,
         report,
@@ -3398,6 +2679,8 @@ fn run_output(
         toolchain: run.toolchain,
         pipeline: run.pipeline,
     };
+    #[cfg(any(feature = "testing", feature = "checked-report"))]
+    let mut output = output;
     #[cfg(feature = "testing")]
     {
         for (ptr, bytes) in linked
@@ -3413,12 +2696,6 @@ fn run_output(
                 std::mem::size_of_val(output.instruction_origins.as_slice());
         }
     }
-    // The run is finished. Move its parses instead of cloning their trees.
-    for (m, (input, parse)) in position_inputs.iter_mut().zip(run.parse).enumerate() {
-        input.parse = parse.into_inner().map(Arc::new);
-        input.code_lines = Some(Arc::from(run.skim[m].file.code_line_numbers.as_slice()));
-    }
-    output.position_inputs = position_inputs.into_iter().map(Arc::new).collect();
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         // The CLI enables this Cargo feature, but ordinary run/test builds
@@ -3459,75 +2736,42 @@ fn run_output(
             output.chunks = programs;
         }
     }
-    if let Some(key) = result_key
-        && !host.std.has_read_errors()
-        && package_result::storable(&output.diags)
-        && package_result::storable(&output.analysis_diags)
-    {
-        package_result::write(
-            host.store,
-            toolchain,
-            key,
-            &output,
-            packages.check_roots.as_deref(),
-        );
-    }
     output
 }
 
-/// The output of a run that took its stored package result
-/// ([`package_result`]): the stored check's diagnostics, findings, entry
-/// rows and FILE closure, with the table's files and lazy texts, and no
-/// file skimmed, parsed or checked this run. Each output left empty is one
-/// a run that takes a stored result does not want
-/// (`package_result::Wants::stored_result_satisfies`).
-fn stored_output(
+/// The output of a run that stopped before it checked anything: what stopped
+/// it, and the modules it had found.
+fn failed_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
-    stored: package_result::Stored,
+    diags: DiagBuf,
     package: &str,
     packages: &Packages<'_>,
     toolchain: Hash128,
 ) -> Output {
     let n = table.modules.len();
-    let mut counters = Counters::default();
-    counters.hits.insert("package", 1);
-    // The files the diagnostics are located in are read now, as the run
-    // that stored them read them: a set that cannot detach keeps only the
-    // texts read before the run returns. One read per such file; a clean
-    // run reads none.
-    let spans = [&stored.diags, &stored.analysis_diags]
-        .into_iter()
-        .flat_map(|d| d.primary.iter().chain(d.edits.iter().map(|e| &e.span)));
-    for span in spans {
-        if span.file.get().is_some() {
-            let _ = texts.get(span.file.idx());
-        }
-    }
     Output {
-        analysis_diags: stored.analysis_diags,
-        entry_capabilities: stored.entry_capabilities,
+        analysis_diags: DiagBuf::default(),
+        ungranted: Vec::new(),
+        case_needs: Vec::new(),
         c_tables: Vec::new(),
         wasm: None,
         chunks: Vec::new(),
         host_artifacts: None,
         instruction_origins: Vec::new(),
-        diags: stored.diags,
+        diags,
         files: table.files.clone(),
         texts: texts.detach(),
-        uses: stored.uses,
+        uses: vec![Vec::new(); n],
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept. The files share one empty input.
-        position_inputs: {
-            let empty = Arc::new(positions::ModuleInput::default());
-            vec![empty; n]
-        },
+        code_lines: Vec::new(),
+        profile: packages.build_profile,
         printed: Vec::new(),
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),
-        counters,
+        counters: Counters::default(),
         report: PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -3553,6 +2797,15 @@ fn stored_output(
     }
 }
 
+/// What [`module_graph`] finds.
+struct Graphed {
+    /// Per module: the modules it depends on, sorted, itself left out.
+    deps: Vec<Vec<ModuleId>>,
+    skims: Vec<SkimOut>,
+    misused: DiagBuf,
+    decided: modules::Decided,
+}
+
 /// The module graph of the run (`selfhost/src/modules/graph.hd`): each
 /// module's skim, read and made on the run's threads, what its uses name,
 /// the units it groups `table` into, and what is wrong: the `module-cycle`
@@ -3574,46 +2827,18 @@ fn module_graph(
     store: &dyn CacheStore,
     texts: &Texts<'_>,
     files: &skims::FileSkims<'_>,
-    (repl, session): (&ReplInputs, Option<&Session>),
+    settings: &modules::Settings<'_>,
     executor: Executor,
-) -> (ModuleGraph, Vec<SkimOut>, DiagBuf) {
+) -> Result<Graphed, String> {
     let mut found = DiagBuf::default();
-    let starts: Option<Vec<usize>> = repl.input.map(|input| {
-        // The compiler roots `std.rt.entry` and the runtime after an entry,
-        // a REPL input's too (`RT_SOURCE`).
-        let rooted = rt_roots(table, false, false).map(ModuleId::idx);
-        (std::iter::once(input).chain(rooted))
-            // Fixed implicit providers, closed through their real uses.
-            .chain(language_modules(table))
-            .collect()
-    });
-    let from = match &starts {
-        Some(starts) => modules::From::Modules(starts),
-        None => modules::From::All,
-    };
     let discovered = &*table;
     let skims = |wanted: &[usize]| {
         par_files(executor, wanted, |m| {
             files.get(discovered, m, || Arc::clone(&texts[m]))
         })
     };
-    let session = |m: usize| {
-        let mut uses = session_uses(discovered, repl, m);
-        // A retained binding needs its type's impls even if the import
-        // that introduced the type is outside this input's name closure.
-        // cost: one lookup per reached input, one edge per provider.
-        if let Some(entries) = repl.numbers[m].and_then(|n| session?.inputs.get(&n)) {
-            uses.extend(entries.providers.iter().cloned());
-        }
-        uses
-    };
-    let made = modules::graph(discovered, store, &from, &skims, &session, &|m| {
-        Arc::clone(&texts[m])
-    });
-    let made = made.unwrap_or_else(|why| {
-        found.internal_error(modules::NOWHERE, &why);
-        modules::no_graph(discovered)
-    });
+    let text = |m: usize| Arc::clone(&texts[m]);
+    let made = modules::graph(discovered, store, settings, &skims, &text)?;
     for (span, message) in &made.loops {
         found.error(Code::ModuleCycle, *span, message);
     }
@@ -3621,13 +2846,13 @@ fn module_graph(
     // would keep one as the file's in its source set's record, and a later
     // run that reaches the file would read it.
     let read: Vec<usize> = (0..made.named.len())
-        .filter(|&m| repl.input.is_none() || made.named[m].reached)
+        .filter(|&m| made.named[m].reached)
         .collect();
     let mut read = skims(&read).into_iter();
     let empty = Arc::new(skims::FileSkim::empty());
     let skims = (made.named.into_iter())
         .map(|names| SkimOut {
-            file: if repl.input.is_none() || names.reached {
+            file: if names.reached {
                 read.next().unwrap_or_else(|| Arc::clone(&empty))
             } else {
                 Arc::clone(&empty)
@@ -3636,7 +2861,12 @@ fn module_graph(
         })
         .collect();
     made.units.apply(table);
-    (made.graph, skims, found)
+    Ok(Graphed {
+        deps: made.deps,
+        skims,
+        misused: found,
+        decided: made.decided,
+    })
 }
 
 /// For each of `files`, the files of a package that its module reaches
@@ -3756,7 +2986,7 @@ fn one_package(
     };
     let alone = [alone];
     let listing = modules::listing(&alone);
-    Ok(modules::discover(&alone, &listing, store)?.0)
+    modules::discover(&alone, &listing, store)
 }
 
 /// The skims of a one-package `table` over `sources`, through the set's
@@ -3910,41 +3140,6 @@ impl Run<'_> {
         out
     }
 
-    /// A module's path as its declarations print (trait.typeid.name.*): a
-    /// single-file program's module by the file's stem
-    /// (trait.typeid.name.single-file), any other package's by its
-    /// manifest name with `-` written `_` (trait.typeid.name.package),
-    /// though its module root may be disambiguated
-    /// (`module.package.identity-part`).
-    fn printed_module(&self, module: &str) -> String {
-        let table = &self.table;
-        let (root, below) = module.split_once('.').unwrap_or((module, ""));
-        let Some(package) = table.roots.iter().position(|r| r == root) else {
-            return module.to_owned();
-        };
-        if package == 0 && self.single_file {
-            return below.to_owned();
-        }
-        let ident = hd_project::package_ident(&table.packages[package]);
-        if below.is_empty() {
-            ident
-        } else {
-            format!("{ident}.{below}")
-        }
-    }
-
-    /// A module's path as a panic frame names its functions
-    /// (`cli.test.report.frame`): as its declarations print, without the
-    /// `$tests` or `$tasks` segment of a test or task module, which no
-    /// source spells, so `tests/cart.hd` is `shop.cart`.
-    fn frame_module(&self, module: &str) -> String {
-        self.printed_module(module)
-            .split('.')
-            .filter(|s| !matches!(*s, "$tests" | "$tasks"))
-            .collect::<Vec<_>>()
-            .join(".")
-    }
-
     fn analyze(&self) -> bool {
         matches!(self.goal, Goal::Analyze | Goal::CheckTests)
     }
@@ -3960,11 +3155,17 @@ impl Run<'_> {
     /// A provider publishes its failed read before this flag. Healthy tasks
     /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
-        if !self.host.std.has_read_errors() {
+        let std = self.host.std.has_read_errors();
+        let changed = self.texts.changed();
+        if !std && changed.is_none() {
             return false;
         }
         self.source_error_reported.get_or_init(|| {
-            std_source_error(self.host.std, &mut lock(&self.diags));
+            let mut diags = lock(&self.diags);
+            match changed {
+                Some(why) if !std => diags.internal_error(modules::NOWHERE, why),
+                _ => std_source_error(self.host.std, &mut diags),
+            }
         });
         true
     }
@@ -4096,8 +3297,10 @@ impl Run<'_> {
     /// stage has no position: a construct this build does not support, or
     /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
     /// that failed stops every later job alike: that is one report, whose
-    /// text names what failed, whichever caller it stopped first.
+    /// text names what failed, whichever caller it stopped first. The others
+    /// return once it is reported, since one of them may end the run.
     fn stop(&self, s: Stage, e: &NotImplemented) {
+        let mut diags = lock(&self.diags);
         let ended;
         let (s, e) = match self.files.stages.ended_by(e) {
             None => (s, e),
@@ -4107,7 +3310,7 @@ impl Run<'_> {
             }
             Some(false) => return,
         };
-        diagnostics::report_stop(&mut lock(&self.diags), s, e);
+        diagnostics::report_stop(&mut diags, s, e);
     }
 
     /// Reports collection's stop at an instantiation limit
@@ -4136,11 +3339,6 @@ impl Run<'_> {
             let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
             BodyFacts::read(flow.unwrap_or_default(), &self.names())
         }))
-    }
-
-    fn item_unit(&self, item: DefId) -> Option<UnitId> {
-        self.item_module(item)
-            .map(|m| self.table.modules[m.idx()].unit)
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
@@ -4528,7 +3726,7 @@ impl Run<'_> {
         Some((def, held.active))
     }
 
-    /// `Collect` (`crates/hd_mono/DESIGN.md` §11.3): `prog_key`, then instances, then code
+    /// `Collect` (`docs/compiler/back-half.md` §11.3): `prog_key`, then instances, then code
     /// keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
@@ -4568,11 +3766,8 @@ impl Run<'_> {
                 let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
-                    .filter_map(|(m, r)| {
-                        let body = r.body.as_ref().filter(|_| r.ignore.is_none())?;
-                        let path = &self.table.modules[m].path;
-                        Some((names.item(path, body), Some(m)))
-                    })
+                    .filter(|p| p.case.run.is_some())
+                    .map(|p| (names.item(&p.case.module, &p.item), Some(p.module)))
                     .collect();
                 if cases.is_empty() {
                     return;
@@ -4662,7 +3857,7 @@ impl Run<'_> {
             self.report(),
             keyed_entry
         );
-        let keyed_entry = self.host_contract_key.map_or_else(
+        let keyed_entry = self.decided.contract.map_or_else(
             || keyed_entry.clone(),
             |k| format!("{keyed_entry}:package-host={:032x}", k.0),
         );
@@ -4770,10 +3965,8 @@ impl Run<'_> {
                 return None;
             }
         };
-        let order = collected.table.content_order();
         Some(CollectOut {
             collected,
-            order,
             prog_key,
             starts,
         })
@@ -4826,54 +4019,38 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut heads = Vec::new();
-            let mut types = Vec::new();
-            for (m, data) in self
-                .table
-                .modules
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| paths.contains(&m.path))
-            {
-                let src = self.src(m);
-                for (name, node) in src.declarations() {
-                    let def = names.item(&data.path, name);
-                    let Some(item) = p.items.get(def) else {
-                        continue;
-                    };
-                    if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
-                        continue;
-                    }
-                    types.push(
-                        (self.pool)
-                            .intern_ty(&TyData::Adt(hd_types::AdtId::Declared(def), TyList::EMPTY)),
-                    );
-                    let file = self.table.files[data.file.idx()].clone();
-                    heads.push((names.path(def), file, src.span(node)));
-                }
-            }
+            // Every declaration of the case, by its slot.
+            let declared: Vec<DefId> = (p.items.slots.iter().enumerate())
+                .filter(|(_, slot)| slot.is_some())
+                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+                .filter(|def| module_nodes.contains(&names.module_node(*def)))
+                .collect();
+            let structs = declared.iter().copied().filter(|def| {
+                p.items.get(*def).is_some_and(|item| {
+                    matches!(item.data, ItemData::Struct(..)) && item.generics.is_empty()
+                })
+            });
+            let structs: Vec<DefId> = structs.collect();
+            let types: Vec<Ty> = (structs.iter())
+                .map(|def| {
+                    let adt = hd_types::AdtId::Declared(*def);
+                    self.pool.intern_ty(&TyData::Adt(adt, TyList::EMPTY))
+                })
+                .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
-                .map(|((item, file, span), layout)| FixtureLayout {
-                    item,
-                    file,
-                    lo: span.lo,
-                    hi: span.hi,
+            let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
+                .map(|(def, layout)| FixtureLayout {
+                    item: names.path(*def),
                     layout,
                 })
                 .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
-            // Every declaration the program holds, by its slot, without
-            // reading a record first.
-            let mut definitions: Vec<DefId> = (p.items.slots.iter().enumerate())
-                .filter(|(_, slot)| slot.is_some())
-                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+            let mut definitions: Vec<DefId> = (declared.into_iter())
                 .filter(|def| {
-                    module_nodes.contains(&names.module_node(*def))
-                        && p.items.get(*def).is_some_and(|item| item.sig().is_some())
+                    p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
                             .is_some_and(|b| b.0.kind == hd_tir::BodyKind::Fn)
@@ -4905,9 +4082,9 @@ impl Run<'_> {
             // runtime's allocator, lies past the program's slots and is no
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
-            for d in &out.collected.table.item {
+            for of in &out.collected.instances {
                 crate::work::root_lookup();
-                if let Some(x) = present.get_mut(d.raw() as usize) {
+                if let Some(x) = present.get_mut(of.item.raw() as usize) {
                     *x = true;
                 }
             }
@@ -4962,102 +4139,6 @@ impl Run<'_> {
         }
     }
 
-    /// The selected registrations of a test run, in content order: module
-    /// order, then registration order (§19.2). `--filter` keeps the names
-    /// that contain it (`cli.test.filter`), and an `it_each` call whose row
-    /// names `name[i]` may contain it.
-    fn test_plan(&self) -> Vec<(usize, crate::check::tests::TestReg)> {
-        let Goal::Tests { module, filter } = &self.goal else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (m, md) in self.table.modules.iter().enumerate() {
-            if md.package != 0 || module.as_ref().is_some_and(|x| *x != md.path) {
-                continue;
-            }
-            for r in self.regs[m].get().into_iter().flatten() {
-                // A row name `name[i]` selects its `it_each` case, whose
-                // rows the runner selects by name.
-                let row_of = |f: &str| {
-                    r.kind == "it_each"
-                        && f.rsplit_once('[').is_some_and(|(n, _)| r.name.ends_with(n))
-                };
-                if filter
-                    .as_ref()
-                    .is_none_or(|f| r.name.contains(f.as_str()) || row_of(f))
-                {
-                    out.push((m, r.clone()));
-                }
-            }
-        }
-        out
-    }
-
-    /// Each body of the test plan, by its stable item path, with its
-    /// case's registered name: what a panic frame in the body names.
-    fn test_bodies(&self) -> Vec<(String, String)> {
-        let names = self.names();
-        self.test_plan()
-            .into_iter()
-            .filter_map(|(m, r)| {
-                let body = r.body.as_ref()?;
-                let item = names.item(&self.table.modules[m].path, body);
-                Some((names.path(item), r.name))
-            })
-            .collect()
-    }
-
-    /// The test plan as `Output::tests` lists it: running cases get their
-    /// numbers for `hd.test(i, ctx)` and `hd.test.init(j)`, in the order
-    /// `collect` roots them, each in its chunk's program.
-    fn test_cases(&self) -> Vec<TestCase> {
-        // Each chunk's running cases, which number from 0 in each.
-        let counts = self.chunk_cases.get().map_or(&[][..], Vec::as_slice);
-        let (mut chunk, mut left) = (0, counts.first().copied().unwrap_or(u32::MAX));
-        // Each module's init number, by its first running case.
-        let mut modules: HashMap<usize, u32> = HashMap::default();
-        let mut next = 0u32;
-        let mut out = Vec::new();
-        for (m, r) in self.test_plan() {
-            let run = if r.body.is_some() && r.ignore.is_none() {
-                if left == 0 {
-                    chunk += 1;
-                    left = counts.get(chunk).copied().unwrap_or(u32::MAX);
-                    modules.clear();
-                    next = 0;
-                }
-                left -= 1;
-                let fresh = u32_of(modules.len());
-                let j = *modules.entry(m).or_insert(fresh);
-                next += 1;
-                Some((next - 1, j))
-            } else {
-                None
-            };
-            // The skim's newlines place the case without the text.
-            let line = if let Some(lines) = &self.skim_of(m).file.newlines {
-                lines.partition_point(|&n| n < r.at) + 1
-            } else {
-                let text = &self.texts[m];
-                let upto = text.get(..r.at as usize).unwrap_or("");
-                upto.matches('\n').count() + 1
-            };
-            out.push(TestCase {
-                module: self.table.modules[m].path.clone(),
-                file: self.table.files.get(m).cloned().unwrap_or_default(),
-                line: u32_of(line),
-                name: r.name,
-                kind: r.kind,
-                ignore: r.ignore,
-                expect_panic: r.expect_panic,
-                unsupported: r.unsupported,
-                run,
-                chunk: u32_of(chunk),
-            });
-        }
-        out
-    }
-
     /// The modules whose initialization a test run of module `m` starts from
     /// too, those that its `tests:` block uses (`module.init.tests`).
     fn tests_use(&self, m: usize) -> Vec<usize> {
@@ -5086,328 +4167,6 @@ impl Run<'_> {
                 (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
             .collect()
-    }
-
-    /// Read checked signatures after the task graph on cold and warm runs.
-    /// Manifest checks must not depend on imports that dead-code removal kept.
-    fn entry_capabilities(&self) -> Vec<EntryCapability> {
-        let names = self.names();
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let Some(Some(checked)) = self.check[m].get() else {
-                continue;
-            };
-            // Only an entry module or one with test bodies is parsed: a
-            // warm run reads no other module's text (`crates/hd_cache/DESIGN.md` §5.5),
-            // and decodes no other module's items.
-            let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-            if checked.has_errors() || !self.capabilities_read(m, regs) {
-                continue;
-            }
-            let entry = self.entry_module(m) && module.role != Role::Test;
-            let Some(sections) = checked.entry.as_deref().and_then(split_sections) else {
-                continue;
-            };
-            let Some(items) = sections
-                .get(2)
-                .and_then(|b| hd_iface::decode_items(&names, b))
-            else {
-                continue;
-            };
-            let at = |(lo, hi): (u32, u32)| Span {
-                file: module.file,
-                lo,
-                hi,
-            };
-            let mut entries = Vec::new();
-            if entry {
-                let facts = self.entry_facts(m);
-                let main = names.item(&module.path, "main");
-                if let Some((head, row)) = facts.main {
-                    let entry = if module.role == Role::Task {
-                        CapabilityEntry::Task
-                    } else {
-                        CapabilityEntry::Main
-                    };
-                    entries.push((main, at(row.unwrap_or(head)), entry, row.is_some()));
-                }
-                if module.role == Role::Task {
-                    let init = crate::check::init::default_body_def(
-                        &names,
-                        names.item(&module.path, "init"),
-                        "init",
-                    );
-                    if let Some(statement) = facts.init {
-                        self.capabilities_for_keys(
-                            self.entry_init_keys(init),
-                            at(statement),
-                            &CapabilityEntry::Task,
-                            false,
-                            &mut out,
-                        );
-                    }
-                }
-            }
-            for registration in self.regs[m].get().into_iter().flatten() {
-                if let Some(body) = &registration.body {
-                    let span = at((
-                        registration.at,
-                        registration.at + u32_of(registration.kind.len()),
-                    ));
-                    entries.push((
-                        names.item(&module.path, body),
-                        span,
-                        CapabilityEntry::Test(registration.name.clone()),
-                        false,
-                    ));
-                }
-            }
-            for (def, span, entry, written_row) in entries {
-                if let Some(item) = items.0.iter().find(|i| i.def == def)
-                    && let ItemData::Fn(sig, _) = &item.data
-                {
-                    self.capabilities_for_keys(
-                        self.pool.row_data(sig.row).keys,
-                        span,
-                        &entry,
-                        written_row,
-                        &mut out,
-                    );
-                }
-            }
-        }
-        out.sort_stable_by(|a, b| {
-            (a.span.file.raw(), a.span.lo, &a.selectors).cmp(&(
-                b.span.file.raw(),
-                b.span.lo,
-                &b.selectors,
-            ))
-        });
-        out
-    }
-
-    /// Module `m`'s [`skims::EntryFacts`]: its skim's, else from its parse,
-    /// kept in the skim for the next run.
-    fn entry_facts(&self, m: usize) -> skims::EntryFacts {
-        let skim = Arc::clone(&self.skim_of(m).file);
-        if let Some(facts) = skim.entry.get() {
-            return facts.clone();
-        }
-        let src = self.src(m);
-        let span = |node| {
-            let s = src.span(node);
-            (s.lo, s.hi)
-        };
-        let facts = skims::EntryFacts {
-            main: (src.declarations())
-                .find(|(name, _)| *name == "main")
-                .map(|(_, node)| {
-                    let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
-                    (span(node), row.map(span))
-                }),
-            init: crate::check::init::init_statements(&src)
-                .first()
-                .map(|s| span(*s)),
-        };
-        if skim.entry.set(facts.clone()).is_ok() {
-            self.files.gained(&self.table, m);
-        }
-        facts
-    }
-
-    fn entry_init_keys(&self, def: DefId) -> Vec<Ty> {
-        let Some(p) = self.program() else {
-            return Vec::new();
-        };
-        self.with_env(p, |env| env.root_keys(&[def])).concat()
-    }
-
-    fn capabilities_for_keys(
-        &self,
-        keys: Vec<Ty>,
-        span: Span,
-        entry: &CapabilityEntry,
-        written_row: bool,
-        out: &mut Vec<EntryCapability>,
-    ) {
-        for key in keys {
-            let TyData::TraitValue { def, .. } = self.pool.get(key) else {
-                continue;
-            };
-            let Some((_, identity)) = self.package_trait_identity(def) else {
-                continue;
-            };
-            let selectors = if identity.package == "std" {
-                hd_host_abi::TABLE
-                    .iter()
-                    .find(|t| {
-                        hd_host_abi::public_provider_path(t)
-                            == format!("std.{}", identity.trait_path)
-                            && hd_project::CAPABILITY_KEYS.contains(&t.key)
-                    })
-                    .map_or_else(Vec::new, |t| vec![t.key.to_owned()])
-            } else if self.package_host_identity(def).is_some() {
-                self.package_host_selectors(def)
-            } else {
-                Vec::new()
-            };
-            if !selectors.is_empty() {
-                out.push(EntryCapability {
-                    span,
-                    selectors,
-                    entry: entry.clone(),
-                    written_row,
-                });
-            }
-        }
-    }
-
-    fn package_trait_identity(&self, d: DefId) -> Option<(u16, hd_host_abi::schema::Identity)> {
-        let (package, trait_path) = self.package_trait_path(d)?;
-        let identity = if let Some(meta) = self.host_packages.iter().find(|p| p.package == package)
-        {
-            meta.trait_identity(&trait_path)?
-        } else if self.table.identities[usize::from(package)] == "std" {
-            hd_host_abi::schema::Identity {
-                package: "std".to_owned(),
-                version: format!("abi:{}", hd_host_abi::schema::VERSION),
-                trait_path,
-            }
-        } else {
-            return None;
-        };
-        Some((package, identity))
-    }
-
-    fn package_host_identity(&self, d: DefId) -> Option<hd_host_abi::schema::Identity> {
-        let path = self.package_trait_path(d)?;
-        let &at = self.host_index.get(&path)?;
-        self.host_packages[at].trait_identity(&path.1)
-    }
-
-    /// `d`'s package and its path inside that package, as `[host]` names it.
-    fn package_trait_path(&self, d: DefId) -> Option<(u16, String)> {
-        let module = &self.table.modules[self.item_module(d)?.idx()];
-        let package = module.package;
-        let root = &self.table.roots[usize::from(package)];
-        let full = self.names().path(d).replace('/', ".");
-        Some((package, full.strip_prefix(&format!("{root}."))?.to_owned()))
-    }
-
-    fn granted_c_providers(&self, consent: &HostConsent<'_>) -> Vec<GrantedCProvider> {
-        let names = self.names();
-        let mut out = Vec::new();
-        // cost: one pass over selected host entries and the memoized export
-        // index. Match with the caller's runtime consent, never grant strings.
-        for package in &self.host_packages {
-            let root = &self.table.roots[usize::from(package.package)];
-            for entry in package
-                .declarations
-                .iter()
-                .flat_map(|d| d.providers.iter().flatten())
-            {
-                let Some(library) = &entry.c else { continue };
-                let (module, name) = entry.trait_path.rsplit_once('.').map_or_else(
-                    || (root.clone(), entry.trait_path.as_str()),
-                    |(module, name)| (format!("{root}.{module}"), name),
-                );
-                let def = names.item(&module, name);
-                if consent(&self.package_host_selectors(def)) {
-                    out.push(GrantedCProvider {
-                        package: package.package,
-                        trait_path: entry.trait_path.clone(),
-                        library: library.clone(),
-                    });
-                }
-            }
-        }
-        out
-    }
-
-    fn package_host_selectors(&self, def: DefId) -> Vec<String> {
-        let index = self.host_selectors.get_or_init(|| {
-            let names = self.names();
-            let mut prefixes = vec![Vec::new(); self.table.packages.len()];
-            prefixes[0].push("pkg".to_owned());
-            for (alias, package) in &self.table.requires[0] {
-                prefixes[usize::from(*package)]
-                    .push(format!("dep.{}", hd_project::package_ident(alias)));
-            }
-            let mut index: HashMap<DefId, BTreeSet<String>> = HashMap::default();
-            // Entry modules have no public import index. Add their declared
-            // root host traits' canonical selectors in the same index once.
-            if let Some(root) = self.host_packages.iter().find(|p| p.package == 0) {
-                for path in root
-                    .declarations
-                    .iter()
-                    .flat_map(hd_project::HostDeclarations::trait_paths)
-                {
-                    let base = &self.table.roots[0];
-                    let (module, name) = path.rsplit_once('.').map_or_else(
-                        || (base.clone(), path),
-                        |(module, name)| (format!("{base}.{module}"), name),
-                    );
-                    index
-                        .entry(names.item(&module, name))
-                        .or_default()
-                        .insert(format!("pkg.{path}"));
-                }
-            }
-            // cost: one pass over selected interfaces and public exports;
-            // materialize each exposed alias once, shared with runtime preflight.
-            // As rustc queries do, memoize resolved metadata, not a second parser.
-            for unit in &self.table.units {
-                let prefixes = &prefixes[usize::from(unit.package)];
-                if prefixes.is_empty() {
-                    continue;
-                }
-                let Some(iface) = self.iface_of(unit.id) else {
-                    continue;
-                };
-                let root = &self.table.roots[usize::from(unit.package)];
-                for export in &iface.exports {
-                    let relative = export
-                        .module
-                        .strip_prefix(root)
-                        .unwrap_or("")
-                        .trim_start_matches('.');
-                    for prefix in prefixes {
-                        let name = names.text(export.name);
-                        let path = if relative.is_empty() {
-                            format!("{prefix}.{name}")
-                        } else {
-                            format!("{prefix}.{relative}.{name}")
-                        };
-                        index.entry(export.def).or_default().insert(path);
-                    }
-                }
-            }
-            index
-                .into_iter()
-                .map(|(def, paths)| (def, paths.into_iter().collect()))
-                .collect()
-        });
-        index.get(&def).cloned().unwrap_or_default()
-    }
-
-    /// The TIR of instance `id`: its own body, the one supplied for it, or
-    /// its item's. An adapter forwards to its target and has none, but
-    /// where collection built its call: its item's would be a generic
-    /// function's body with the parameters open, which has no layout.
-    fn collected_body<'a>(
-        &'a self,
-        p: &'a ProgramTables,
-        c: &'a hd_mono::Collected,
-        id: hd_base::InstId,
-    ) -> Option<&'a hd_tir::Body> {
-        let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
-        let of_item = || match c.table.sub[id.idx()] {
-            hd_mono::Sub::Body(_) => self.body_of(p, item).map(|b| &b.0),
-            hd_mono::Sub::Adapter => None,
-        };
-        (c.instance_bodies.get(&id).map(AsRef::as_ref))
-            .or_else(|| c.supplied_body(&self.pool, item, args))
-            .or_else(of_item)
     }
 }
 
@@ -5541,21 +4300,6 @@ impl Env<'_> {
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
-    /// The external keys that the row of each root in `defs` requires: its
-    /// signature's, or for a module initializer, which has none, those its
-    /// body reads (`module.init.script-profile`). The entry's capability
-    /// checks read the same answer as collection and emission. None once a
-    /// stop is noted.
-    pub(crate) fn root_keys(&self, defs: &[DefId]) -> Vec<Vec<Ty>> {
-        match self.told_keys(defs) {
-            Ok(keys) => keys,
-            Err(e) => {
-                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
-                Vec::new()
-            }
-        }
-    }
-
     /// The closure's `Closure` instruction in its item's body after the
     /// ownership passes, which add captures (a pointer's loan counter):
     /// each capture's type there, a shared one's cell
@@ -5645,8 +4389,7 @@ impl Env<'_> {
         } else {
             module
         };
-        let source = self.run.src(module.idx());
-        Some(source.span(source.parse.tree.node(at.node)))
+        self.run.node(module.idx(), at.node)
     }
     pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self
@@ -5678,7 +4421,7 @@ impl Env<'_> {
         let o = self.p.items.get(*owner)?;
         match &o.data {
             // A struct or enum owns its declaration `Structure`'s
-            // hidden methods (`crates/hd_mono/DESIGN.md` §12.3).
+            // hidden methods (`docs/compiler/back-half.md` §12.3).
             ItemData::Impl { .. } | ItemData::Struct(_, _) | ItemData::Enum { .. } => {
                 Some((*owner, o.generics.len()))
             }

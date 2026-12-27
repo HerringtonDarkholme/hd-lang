@@ -1,59 +1,19 @@
-//! The jobs of the package stage and their answers, as
-//! `selfhost/src/deps/serve.hd` names them.
+//! What the program `hd` says of the packages that it loaded
+//! (`selfhost/src/deps`), and the jobs of the packages stage, whose answers
+//! are the same (`selfhost/src/deps/serve.hd`).
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use hd_diag::Code;
 use hd_project::{Grant, HostDeclarations, HostPath, LintTable, Manifest};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 
-/// What holds for every job of an instance.
-#[derive(Serialize)]
-pub(crate) struct Settings<'a> {
-    pub(crate) cache: &'a str,
-    pub(crate) toolchain: &'a str,
-    pub(crate) target: &'a str,
-    pub(crate) fetches_assets: bool,
-}
-
-/// The canonical directory of a package, and the text to read in place of
-/// its `hd.toml`.
-#[derive(Clone, Copy, Serialize)]
-pub struct Edits<'a> {
-    pub directory: &'a str,
-    pub text: &'a str,
-}
-
-/// What a missing `hd.sum` line is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum Mode {
-    /// An error (`cli.dep.missing-sum`, `cli.dep.missing-sum.manifest`),
-    /// as in `hd check`, `hd build`, `hd run` and `hd test`.
-    Verify,
-    /// A line to add, as in `hd fetch` (`cli.dep.fetch-assets`).
-    Record,
-}
-
-#[derive(Serialize)]
+#[cfg(feature = "testing")]
+#[derive(serde::Serialize)]
 pub(crate) enum Job<'a> {
     Manifest {
         text: &'a str,
-    },
-    GrantProblem {
-        key: &'a str,
-        grant: &'a Grant,
-    },
-    AddCapabilities {
-        text: &'a str,
-        names: &'a [String],
-        development: bool,
-    },
-    ReadSum {
-        text: &'a str,
-    },
-    WriteSum {
-        entries: &'a BTreeMap<String, String>,
+        toolchain: &'a str,
     },
     Targets {
         start: &'a str,
@@ -65,19 +25,7 @@ pub(crate) enum Job<'a> {
     },
     Load {
         directories: &'a [&'a str],
-        edited: Option<Edits<'a>>,
-        mode: Mode,
-    },
-    Libraries {
-        wanted: &'a [Wanted<'a>],
-        entries: &'a BTreeMap<String, String>,
-    },
-    FetchLibraries {
-        wanted: &'a [Wanted<'a>],
-        entries: &'a BTreeMap<String, String>,
-    },
-    PackageVersion {
-        directory: &'a str,
+        toolchain: &'a str,
     },
 }
 
@@ -120,19 +68,6 @@ impl std::fmt::Display for ManifestError {
 }
 
 impl std::error::Error for ManifestError {}
-
-/// Why an `hd.sum` cannot be read, at a 1-based line.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct SumError {
-    pub line: u32,
-    pub message: String,
-}
-
-/// The entries of an `hd.sum`, by key.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Sum {
-    pub entries: BTreeMap<String, String>,
-}
 
 /// A member of a workspace.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -255,7 +190,6 @@ pub struct Program {
     /// Its files, by their place in [`Loaded::files`].
     pub files: usize,
     pub executables: Vec<Runnable>,
-    pub tasks: Vec<Runnable>,
     /// Each requirement's key, and its package: 0 for this one, and `i + 1`
     /// for `dependencies[i]`.
     pub requires: Vec<(String, u16)>,
@@ -263,19 +197,12 @@ pub struct Program {
     pub dependencies: Vec<Dependency>,
     /// This one and then each dependency.
     pub host_packages: Vec<HostPackage>,
-    /// The `hd.sum` lines of release assets of the versions it reaches.
-    pub pins: BTreeMap<String, String>,
     pub problems: Vec<Report>,
-    /// Whether its manifest is no TOML, so nothing else of it is known.
-    pub unread: bool,
     pub capabilities: Vec<(String, Grant)>,
     pub dev_capabilities: Vec<(String, Grant)>,
     pub lint: Option<LintTable>,
     /// `[build] target`, as written.
     pub target: Option<String>,
-    /// Where its selection starts, when a C library that a package of it
-    /// declares is still to be fetched.
-    pub fetches: Option<Start>,
 }
 
 /// A package that a program reaches.
@@ -295,26 +222,6 @@ pub struct HostPackage {
     pub versioned_source: Option<String>,
     pub declarations: Option<HostDeclarations>,
     pub manifest: String,
-}
-
-/// A C library that a `[host]` entry names (`cli.host.c.*`).
-#[derive(Clone, Debug, Serialize)]
-pub struct Wanted<'a> {
-    /// The directory of the package that declares the trait.
-    pub directory: &'a Path,
-    /// Its `HOST_PATH@VERSION`, or `None` for a local package.
-    pub source: Option<&'a str>,
-    pub package: &'a str,
-    pub library: &'a str,
-    pub trait_path: &'a str,
-}
-
-/// Why a C library cannot be used.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Refusal {
-    #[serde(deserialize_with = "maybe_code")]
-    pub code: Option<Code>,
-    pub message: String,
 }
 
 fn code<'de, D: Deserializer<'de>>(from: D) -> Result<Code, D::Error> {

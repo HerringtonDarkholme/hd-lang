@@ -11,7 +11,6 @@ mod lowered_cost;
 mod modules;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
-mod package_result;
 mod positions;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;

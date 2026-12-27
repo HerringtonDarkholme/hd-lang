@@ -8,7 +8,6 @@ mod fixits;
 mod fuzz;
 mod lexer;
 mod messages;
-mod names;
 mod parents;
 mod parser;
 mod skim;

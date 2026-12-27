@@ -1,9 +1,9 @@
 ## What the scan of one instance asks of the program, in order, so that
 ## collection asks the same without the body
-## (`crates/hd_mono/DESIGN.md` §13.2).
+## (`docs/compiler/back-half.md` §13.2).
 ##
-## A dev build scans a body where it is made (`pkg.mono.scans`), and stores
-## the trace in the body's own entry. Such a scan reads that body and
+## A build scans a body where it is made (`pkg.mono.scans`), and stores the
+## trace in the body's own entry. Such a scan reads that body and
 ## declarations alone, and what they say is in the entry's record as all that
 ## its passes read is. Playing a trace makes each request, in the same order,
 ## so the program is the one a scan of every body gives: what the instances
@@ -15,17 +15,25 @@
 ## collection scans its instance:
 ## - its body has code under a thread guard;
 ## - it numbers a crossing literal, or calls a dispatcher;
-## - it calls an instance made for a closure this caller passes;
-## - it is a dispatcher, whose arms are the program's literals.
+## - it is a dispatcher, whose arms are the program's literals;
+## - it is a copy that a release build chose for its callers, or a fact that it
+##   makes proves the target of one of its calls.
 ##
-## A release build has none: its copies are chosen by both bodies of a call.
+## Which copy of its callee a call runs in a release build is the choice of both
+## bodies. A trace has the caller's part, what the call offers and which
+## closures it passes (`pkg.mono.cx`), and who plays it asks what the callee's
+## copies rely on and which of its parameters are worth a copy.
 ##
 ## Cost: a trace is linear in what its scan asked, and so is playing it.
+use std.collections.Set
+use std.mem.replace
+
 use pkg.mono.bindings.Constant
-use pkg.mono.cx.Cx
+use pkg.mono.cx.{Cx, Offer, Passed, Site}
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.instances.SourceAt
 use pkg.mono.links.read
+use pkg.mono.plan.Source
 use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.stable.ZERO
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
@@ -56,7 +64,7 @@ let SUPPLIED: u32 = 7
 let INTRINSIC: u32 = 8
 # row, declaration, result, `Self`, operation or `NONE`.
 let BUILTIN: u32 = 9
-# row, method.
+# row, method, whether the receiver may have another name during the call.
 let DYN: u32 = 10
 # row, trait, its arguments, the value's type.
 let TABLE: u32 = 11
@@ -74,6 +82,17 @@ pub let LINK: u32 = 16
 # declaration, type, whether it is of several values, how many words and the
 # words: a binding that starts with a constant.
 let BINDING: u32 = 17
+# what the next call offers a copy of its callee (`pkg.mono.cx.Offer`), two
+# words a mask.
+let OFFER: u32 = 18
+# row, declaration, arguments, how many arguments the call has, whether it is
+# in the instance's own sub-body, how many arguments may be closures, and of
+# each its place, whether an instruction or a parameter gives it, which, and
+# its type: a call that may run a copy that knows them. Then how many entries of
+# each column the next steps take, which are of the call without one.
+let PASSES: u32 = 19
+# row of a call of a function value, row that makes the closure.
+let DIRECT: u32 = 20
 
 ## The requests of one instance's scan. A step takes the next entries of
 ## each column.
@@ -98,7 +117,10 @@ pub struct Trace:
 pub struct Tracer:
     pub on: bool
     trace: Trace = Trace {}
-    node: u32 = NONE
+    # How many words there were after the last node; 0 before the first.
+    moved: usize = 0
+    # Where the last call that passes a closure counts the steps after it.
+    plain: usize? = .None
 
 pub fn tracer(on: bool) -> Tracer:
     Tracer { on }
@@ -108,12 +130,19 @@ impl Tracer:
     pub fn stop(&mut self) -> void:
         self.on = false
 
-    ## The next requests are at node `node`, or at none.
+    ## The next requests are at node `node`, or at none. The steps do not say
+    ## whether the last ones were there too: they are kept for every body of the
+    ## same instructions, and the nodes are not.
     pub fn at(&mut self, node: u32) -> void:
-        if self.on && self.node != node:
-            self.node = node
+        if !self.on:
+            return
+        # Nothing was asked at the last node.
+        if self.moved != 0 && self.moved == self.trace.words.len():
+            _ := self.trace.nodes.pop()
+        else:
             self.trace.words.push(AT)
-            self.trace.nodes.push(node)
+        self.trace.nodes.push(node)
+        self.moved = self.trace.words.len()
 
     fn ty(&mut self, step: u32, t: u32) -> void:
         if self.on:
@@ -145,10 +174,58 @@ impl Tracer:
         if self.on:
             self.step(DEAD, row)
 
-    pub fn dyn_call(&mut self, row: u32, method: u32) -> void:
+    pub fn dyn_call(&mut self, row: u32, method: u32, shared: bool) -> void:
         if self.on:
             self.step(DYN, row)
+            self.trace.words.push(if shared: 1 else: 0)
             self.trace.defs.push(method)
+
+    ## What the call of the next step offers.
+    pub fn offer(&mut self, of: &Offer) -> void:
+        if !self.on || of.is_empty():
+            return
+        self.trace.words.push(OFFER)
+        for mask in [of.exclusive, of.by_value, of.held]:
+            self.trace.words.push(u32(mask & 0xFFFF_FFFF))
+            self.trace.words.push(u32(mask >> 32))
+
+    ## The call at `row` of `def` at `args` may run a copy that knows the
+    ## closures it passes. The steps from here to [`Tracer.end_plain`] are of
+    ## the call that runs none.
+    pub fn passes(&mut self, row: u32, def: u32, args: u32, at: &Site) -> void:
+        if !self.on:
+            return
+        self.again(PASSES, row, def, args)
+        self.trace.words.extend([word(at.count), if at.own: 1 else: 0, word(at.passed.len())])
+        for x in &at.passed:
+            let (made, from) = match &x.from:
+                .Made(m) => (1, m)
+                .Param(k) => (0, k)
+            self.trace.words.extend([x.place, made, from])
+            self.trace.types.push(x.ty)
+        self.plain = .Some(self.trace.words.len())
+        self.trace.words.extend(self.ends())
+
+    # How many entries each column has.
+    fn ends(&self) -> List[u32]:
+        t := &self.trace
+        [word(t.defs.len()), word(t.types.len()), word(t.lists.len()), word(t.words.len())]
+
+    pub fn end_plain(&mut self) -> void:
+        let .Some(at) = self.plain else:
+            return
+        self.plain = .None
+        for (k, end) in self.ends().into_iter().enumerate():
+            self.trace.words[at + k] = end - self.trace.words[at + k]
+        # Those counts themselves are read.
+        self.trace.words[at + 3] -= 4
+
+    ## The call at `row` of a function value enters the closure that `made`
+    ## makes.
+    pub fn direct(&mut self, row: u32, made: u32) -> void:
+        if self.on:
+            self.step(DIRECT, row)
+            self.trace.words.push(made)
 
     pub fn table(&mut self, row: u32, trait_: u32, args: u32, from: u32) -> void:
         if self.on:
@@ -278,6 +355,23 @@ impl Player:
         self.word += 1
         self.trace.words[self.word - 1]
 
+    fn mask(&mut self) -> u64:
+        low := u64(self.next())
+        low | u64(self.next()) << 32
+
+    # Call [`PASSES`] has, of instance `id`.
+    fn site(&mut self, id: u32) -> Site:
+        count := usize(self.next())
+        own := self.next() != 0
+        let mut passed: List[Passed] = []
+        for _ in 0..self.next():
+            place := self.next()
+            made := self.next() != 0
+            at := self.next()
+            let from: Source = if made: .Made(at) else: .Param(at)
+            passed.push(Passed { place, from, ty: self.next_ty() })
+        Site { id, count, passed, own }
+
     pub fn next_node(&mut self) -> u32:
         self.node += 1
         self.trace.nodes[self.node - 1]
@@ -306,10 +400,38 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
     cx.at = .None
     let mut calls: Map[u32, Target] = {}
     let mut p = player(trace)
+    let mut offer = Offer {}
+    # The calls that another instance's code emits.
+    let mut skipped: Set[u32] = Set::new()
     while p.word < trace.words.len():
         step := p.next()
+        if step == OFFER:
+            offer = Offer { exclusive: p.mask(), by_value: p.mask(), held: p.mask() }
+            continue
         if step == LINK:
-            cx.out.played[id] = box(read(&mut p))
+            let mut link = read(&mut p)
+            if !skipped.is_empty():
+                link.enters.retain(fn(row): !skipped.contains(row))
+            cx.out.played[id] = box(link)
+            continue
+        if step == PASSES:
+            let (row, def, args) = (p.next(), p.next_def(), p.next_list())
+            site := p.site(id)
+            plain := [p.next(), p.next(), p.next(), p.next()]
+            match cx.copy_target(&site, &calls, def, args)?:
+                .Plain => continue
+                .Copy(target) => calls[row] = .Call(target)
+                .Skip => skipped.insert(row)
+            p.def += usize(plain[0])
+            p.ty += usize(plain[1])
+            p.list += usize(plain[2])
+            p.word += usize(plain[3])
+            continue
+        if step == DIRECT:
+            let (row, made) = (p.next(), p.next())
+            match calls.get(&made).copied():
+                .Some(.Closure(key)) => calls[row] = .KnownClosure(key)
+                _ => pass
             continue
         if step == AT:
             node := p.next_node()
@@ -342,7 +464,10 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
         let target: Target = if step == DEAD:
             .Dead
         else if step == DYN:
-            note_dyn(cx, p.next_def())?
+            method := p.next_def()
+            note_dyn(cx, method)?
+            if p.next() != 0:
+                cx.dyn_shared.insert(method)
             .Dyn
         else if step == TABLE:
             let (trait_, args) = (p.next_def(), p.next_list())
@@ -356,7 +481,9 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             else:
                 .Closure(cx.push(owner, .Body(u16(sub)), args, id)?)
         else:
-            call(cx, &mut p, step, id)?
+            match call(cx, &mut p, step, id)?:
+                .Call(plain) => .Call(cx.copied(&replace(&mut offer, Offer {}), plain, id)?)
+                other => other
         if row != NONE:
             calls[row] = target
     cx.at = .None
@@ -423,14 +550,17 @@ tests:
         trait_calls,
     }
     use pkg.mono.env.CrossingItems
+    use pkg.mono.plan.BodyPlan
     use pkg.mono.program.Collected
     use pkg.mono.scans.read_scans
     use pkg.mono.table_env.Sig
+    use pkg.tir.body.{L_PARAM, Place, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.{CALL_VALUE, REF}
     use std.ops.Fn
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, VOID, new_pool}
     use pkg.types.wire.reader
-    use std.collections.Set
 
     # The traces of `item`'s body.
     fn asked_by(p: Program, item: u32) -> List[(u32, Trace)]:
@@ -615,3 +745,78 @@ tests:
             replays(&[], fn(): build(unique))
             let (q, entry) = build(unique)
             assert_equal(asked_by(q, entry)[0]._1.words.contains(&AGAIN), again)
+
+    it("which copy of its callee a call runs is chosen where its scan is played"):
+        # `main` lends `take` a local of its own, and passes it a reference that
+        # its own caller made.
+        fn build(relies: bool, by_value: bool) -> (Program, u32):
+            let mut p = program()
+            main := p.def("main")
+            take := p.def("take")
+            i := u32(I32)
+            r := p.pool.reference(i, false, false)
+            let mut b = builder(main, 0)
+            root := b.open_block()
+            given := b.local(r, 0, L_PARAM, 1)
+            own := b.local(i, 0, 0, 1)
+            one := b.const_value(i, 1)
+            b.set(own, one, 1)
+            place := b.place(&Place { root: .Local(own), proj: [] })
+            lent := b.emit(REF, place, 0, r, 1)
+            _ := b.call(&.Item(take, EMPTY_LIST), &[lent], &.None, VOID, 1)
+            passed := b.get(given, READ_COPY, r, 1)
+            _ := b.call(&.Item(take, EMPTY_LIST), &[passed], &.None, VOID, 1)
+            end := b.close_block(root, NONE, VOID, 1)
+            p.function(main, [r], VOID, b.finish(end, &[], &[]).unwrap())
+            p.function(take, [r], VOID, empty(take))
+            p.tables.copies = true
+            if relies:
+                p.tables.relies[take] = 1
+            if by_value:
+                p.tables.by_value[take] = 1
+            (p, main)
+        for (relies, by_value) in [(false, false), (true, false), (false, true), (true, true)]:
+            let (p, main) = build(relies, by_value)
+            let (made, _) = p.linked(main)
+            # `main`, `take`, and the copy that the first call runs.
+            assert_equal(made.table.len(), if relies || by_value: 3 else: 2)
+            # A copy is scanned with its own body.
+            replays(&[made.table.item[1]], fn(): build(relies, by_value))
+
+    it("whether a call runs a copy that knows its closure is chosen there too"):
+        # `main` passes a closure of its own to `apply`, then calls it.
+        fn build(marked: bool) -> (Program, u32):
+            let mut p = program()
+            main := p.def("main")
+            apply := p.def("apply")
+            i := u32(I32)
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            let mut b = builder(main, 0)
+            root := b.open_block()
+            m := b.open_sub(&[])
+            inner := b.open_block()
+            one := b.const_value(i, 1)
+            end := b.close_block(inner, one, i, 1)
+            made := b.close_sub(&m, end, code, 1)
+            passed := b.call(&.Item(apply, EMPTY_LIST), &[made], &.None, code, 1)
+            args := b.call_args_record(&[], &.None)
+            called := b.emit(CALL_VALUE, made, args, i, 1)
+            last := b.close_block(root, NONE, VOID, 1)
+            p.function(main, [], VOID, b.finish(last, &[], &[]).unwrap())
+            p.function(apply, [code], code, identity(apply, code))
+            p.tables.plans[main] = box(
+                BodyPlan {
+                    direct: [(called, .Made(made))],
+                    spec_args: [(passed, [.Some(.Made(made))])],
+                },
+            )
+            if marked:
+                p.tables.plans[apply] = box(BodyPlan { spec_params: .Some([true]) })
+            (p, main)
+        for marked in [false, true]:
+            let (p, main) = build(marked)
+            let (made, _) = p.linked(main)
+            # `main`, its closure, and one of `apply`.
+            assert_equal(made.table.len(), 3)
+            assert_equal([for k in &made.table.known => k.len()], [0, 0, if marked: 1 else: 0])
+            replays(&[made.table.item[2]], fn(): build(marked))

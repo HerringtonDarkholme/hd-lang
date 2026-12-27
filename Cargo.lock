@@ -766,7 +766,6 @@ dependencies = [
  "libc",
  "mimalloc",
  "nix",
- "object",
  "process-wrap",
  "rustix",
  "rustyline",
@@ -784,7 +783,6 @@ name = "hd_deps"
 version = "0.0.15"
 dependencies = [
  "hd_base",
- "hd_cache",
  "hd_diag",
  "hd_project",
  "hd_stages",
@@ -812,7 +810,6 @@ dependencies = [
  "hd_host_abi",
  "hd_iface",
  "hd_intern",
- "hd_mono",
  "hd_opt",
  "hd_project",
  "hd_run",
@@ -840,6 +837,7 @@ dependencies = [
  "either",
  "errno",
  "hashbrown 0.17.2",
+ "hd_deps",
  "hd_driver",
  "hd_host_abi",
  "hd_iface",
@@ -875,7 +873,6 @@ dependencies = [
  "hd_intern",
  "hd_project",
  "hd_sched",
- "hd_syntax",
  "hd_testkit",
  "hd_types",
 ]
@@ -885,16 +882,6 @@ name = "hd_intern"
 version = "0.0.15"
 dependencies = [
  "hd_base",
-]
-
-[[package]]
-name = "hd_mono"
-version = "0.0.15"
-dependencies = [
- "hd_base",
- "hd_intern",
- "hd_tir",
- "hd_types",
 ]
 
 [[package]]
@@ -1038,7 +1025,6 @@ version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
- "hd_intern",
  "hd_testkit",
  "unicode-ident",
  "unicode-normalization",
@@ -1059,6 +1045,7 @@ dependencies = [
  "hd_sched",
  "hd_stages",
  "hd_syntax",
+ "hd_tir",
  "serde",
  "serde_json",
  "toml",

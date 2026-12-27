@@ -21,7 +21,7 @@
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -177,9 +177,9 @@
             i32.load $heap offset=260
             i32.ge_u
             if
-              i32.const 760 ;; &"index-out-of-bounds"
+              i32.const 680 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 779 ;; &"list index out of bounds"
+              i32.const 699 ;; &"list index out of bounds"
               i32.const 24
               i32.const 7
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -414,9 +414,9 @@
                   i32.sub
                   i32.gt_u
                   if
-                    i32.const 829 ;; &"heap-exhausted"
+                    i32.const 749 ;; &"heap-exhausted"
                     i32.const 14
-                    i32.const 873 ;; &"collection capacity does not fit the address space"
+                    i32.const 793 ;; &"collection capacity does not fit the address space"
                     i32.const 50
                     i32.const 7
                     call_indirect $table0 (param i32 i32 i32 i32)
@@ -538,9 +538,9 @@
             i32.load $heap offset=260
             i32.ge_u
             if
-              i32.const 760 ;; &"index-out-of-bounds"
+              i32.const 680 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 779 ;; &"list index out of bounds"
+              i32.const 699 ;; &"list index out of bounds"
               i32.const 24
               i32.const 7
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -967,9 +967,9 @@
               i32.load $heap offset=260
               i32.ge_u
               if
-                i32.const 760 ;; &"index-out-of-bounds"
+                i32.const 680 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 779 ;; &"list index out of bounds"
+                i32.const 699 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 7
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -1204,9 +1204,9 @@
                     i32.sub
                     i32.gt_u
                     if
-                      i32.const 829 ;; &"heap-exhausted"
+                      i32.const 749 ;; &"heap-exhausted"
                       i32.const 14
-                      i32.const 873 ;; &"collection capacity does not fit the address space"
+                      i32.const 793 ;; &"collection capacity does not fit the address space"
                       i32.const 50
                       i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1326,9 +1326,9 @@
               i32.load $heap offset=260
               i32.ge_u
               if
-                i32.const 760 ;; &"index-out-of-bounds"
+                i32.const 680 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 779 ;; &"list index out of bounds"
+                i32.const 699 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 7
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -1632,12 +1632,12 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 1063 ;; &"x"
+    i32.const 983 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"
   )
-  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")
     local.get $c
     i32.const 0
@@ -1653,24 +1653,22 @@
         br_if 0
         br 1
       end
-      i32.const 1448 ;; &"whole"
+      i32.const 1368 ;; &"whole"
       i32.const 5
       i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end
+    local.get $c
     local.get $env
     i32.const 1
     i32.add
-    local.tee $ctx
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    local.tee $t1
-    local.get $c
+    local.set $ctx
     local.get $env
-    call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $ctx
+    i32.const 0
+    call $text_after
+    local.tee $t0
     local.get $env
     i32.add
     i32.const 33

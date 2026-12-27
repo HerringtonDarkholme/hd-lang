@@ -2,10 +2,13 @@
 ## ([`pkg.deps.program`], [`pkg.deps.place`]), and taken by the compiler, which
 ## names each by a number.
 ##
-## Cost: the load, and what it found once to the compiler as JSON.
-use pkg.command.compile.{Builds, programs, single}
+## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
+## found once to the compiler as JSON.
+use pkg.command.compile.{Builds, owned, programs, single}
+use pkg.command.contents.contents
 use pkg.command.places.{cache_root, here}
-use pkg.deps.assets.Assets
+use pkg.command.providers.{Consent, Home, homes}
+use pkg.deps.assets.{Assets, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
 use pkg.deps.machine.Machine
@@ -13,21 +16,27 @@ use pkg.deps.place.{FileIn, file_in, targets}
 use pkg.deps.program.{Choice, Files, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
 use pkg.deps.select.Edited
-use pkg.deps.workspace.Manifests
+use pkg.deps.sources.has
+use pkg.deps.workspace.{Manifests, Start, read_sum}
+use pkg.diag.record.{Report, error}
+use pkg.graph.owners.Owners
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
+use pkg.types.wire.writer
 use std.encoding.Serialize
 use std.encoding.json.encode
-use std.fs.{FsRead, canonicalize}
+use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_atomic}
 use std.host.{Env, Sys}
 use std.path.Path
-use std.time.{Clock, now}
+use std.time.{Clock, Timestamp, now}
 
 ## A package that is ready to compile.
 pub struct Package:
     pub number: u64
     pub files: Files
     pub program: Program
+    ## Where its packages are, for what provides their host traits.
+    pub homes: List[Home] = []
 
 ## The end of a command that needs a package and finds none
 ## (`cli.run.package-only`).
@@ -38,10 +47,21 @@ fn json[T < Serialize](value: T) -> string:
     encode(value).expect("no package holds a number that JSON cannot")
 
 ## A loader of this command's packages.
-fn loader(cache: string, edited: Edited?) -> Loader $ Launcher:
+fn loader(cache: string, choice: Choice) -> Loader $ Launcher:
     launcher := $.use(Launcher)
     assets := launcher.target().map(fn(target): Assets { cache: Cache { root: cache }, target })
-    Loader::new(launcher.version(), assets, choice=Choice { edited })
+    Loader::new(launcher.version(), assets, choice=choice)
+
+## What is on disk of the packages in `directories`.
+pub fn read!(
+    directories: &List[string],
+    choice: Choice,
+    remote: &mut Remote,
+) -> Loaded $ FsRead + Launcher + Machine:
+    let mut loader = loader(remote.cache.root, choice)
+    for directory in directories:
+        loader.add!(*directory, remote)
+    loader.finish()
 
 ## The packages in `directories`, in that order. One that cannot be read ends
 ## the command. `edited` is read in place of the manifest it is of.
@@ -49,14 +69,122 @@ pub fn load!(
     directories: List[string],
     builds: &Builds,
     edited: Edited? = .None,
-) -> Result[List[Package], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
-    cache := "${cache_root()?}"
-    let mut loader = loader(cache, edited.clone())
-    let mut remote = Remote::new(cache)
-    for directory in &directories:
-        loader.add!(*directory, &mut remote)
-    taken!(loader.finish(), directories, listed, builds, edited)
+) -> Result[List[Package], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    started := now()
+    let mut remote = Remote::new("${cache_root()?}")
+    let mut loaded = read!(&directories, Choice { edited: edited.clone() }, &mut remote)
+    let (any, failed) = fetched!(&directories, &loaded, edited.clone(), &mut remote)?
+    if any:
+        loaded = read!(&directories, Choice { edited }, &mut remote)
+    for (i, reports) in failed:
+        match &mut loaded.programs[i]:
+            .Ok(program) => program.problems = [reports..., program.problems.clone()...]
+            .Err(_) => ()
+    taken!(loaded, started, builds)
+
+## Fetches the C libraries that the packages in `directories` grant and lack
+## (`cli.host.c.asset.*`) and adds their lines to `hd.sum`
+## (`cli.dep.build-records`). Says whether there are any, and by place in
+## `loaded` why a package cannot have its own.
+##
+## Cost: nothing for packages that lack none, which the loader knows. Else a
+## check of the packages that each such selection starts at.
+fn fetched!(
+    directories: &List[string],
+    loaded: &Loaded,
+    edited: Edited?,
+    remote: &mut Remote,
+) -> Result[(bool, List[(usize, List[Report])]), string] $ FsRead + FsWrite + Launcher + Machine:
+    # The programs of each selection that lacks one.
+    let mut starts: List[(Start, List[usize])] = []
+    let mut places: Map[string, usize] = {}
+    for (i, program) in loaded.programs.iter().enumerate():
+        let .Ok(program) = program else:
+            continue
+        let .Some(start) = &program.fetches else:
+            continue
+        at := places.get_or_insert(start.sum_directory, starts.len())
+        if *at == starts.len():
+            starts.push((start.clone(), []))
+        starts[*at]._1.push(i)
+    let any = false
+    let mut failed: List[(usize, List[Report])] = []
+    for (start, programs) in starts:
+        let lines: Result[Map[string, string], List[Report]] = if start.members == *directories:
+            libraries!(loaded, remote)?
+        else:
+            members := read!(&start.members, Choice { edited: edited.clone() }, remote)
+            libraries!(&members, remote)?
+        match lines:
+            .Ok(lines) =>
+                if !lines.is_empty():
+                    any = true
+                    record!(start.sum_directory, lines)?
+            .Err(reports) =>
+                for i in programs:
+                    failed.push((i, reports.clone()))
+    .Ok((any, failed))
+
+## Fetches the libraries that the packages of `loaded` grant and the cache lacks,
+## and gives the lines that `hd.sum` lacks, or the reports that stop it.
+pub fn libraries!(
+    loaded: &Loaded,
+    remote: &Remote,
+) -> Result[Result[Map[string, string], List[Report]], string] $ FsRead + Launcher + Machine:
+    let .Some(target) = $.use(Launcher).target() else:
+        return .Ok(.Ok({}))
+    owned := match owned!(json(loaded))?:
+        .Ok(owned) => owned
+        .Err(reports) => return .Ok(.Err(reports))
+    let mut pins: Map[string, string] = {}
+    let mut wanted: List[Wanted] = []
+    for (i, program) in loaded.programs.iter().enumerate():
+        match program:
+            .Ok(program) =>
+                pins.extend(program.pins.clone())
+                wanted.extend(granted(program, &loaded.files, &owned[i]))
+            .Err(why) => return .Ok(.Err([error(why)]))
+    assets := Assets { cache: remote.cache.clone(), target }
+    .Ok(
+        assets.fetch!(&wanted, &pins)
+            .map_err(fn(why): [Report { code: why.code, message: why.message }])
+    )
+
+# The C libraries of the host traits that the packages of `program` declare and
+# its `[capabilities]` table grants (`cli.host.c.asset.*`). A denial of one of a
+# trait's names wins (`cli.cap.order.deny`).
+fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Wanted]:
+    consent := Consent::new(&program.capabilities, &[])
+    let mut out: List[Wanted] = []
+    for (k, host) in program.host_packages.iter().enumerate():
+        let .Some(entries) = host.declarations.as_ref().and_then(fn(d): d.providers.as_ref()) else:
+            continue
+        # The front half lists them in the same order.
+        for (i, entry) in entries.iter().enumerate():
+            let .Some(library) = entry.c else:
+                continue
+            if consent.given(&owners.packages[k].listed[i].selectors).is_err():
+                continue
+            of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
+            out.push(
+                Wanted {
+                    directory: of.directory,
+                    source: host.versioned_source,
+                    package: of.name,
+                    library,
+                    trait_path: entry.trait_path,
+                },
+            )
+    out
+
+## Adds `lines` to the `hd.sum` in `directory`.
+fn record!(
+    directory: string,
+    lines: Map[string, string],
+) -> Result[void, string] $ FsRead + FsWrite:
+    let mut sum = read_sum!(directory).map_err(fn(e): e.message)?
+    sum.entries.extend(lines)
+    write_atomic!(Path(directory).join("hd.sum"), sum.text().to_utf8()).map_err(fn(e): "$e")
 
 ## The package that `hd install` builds.
 pub struct Installed:
@@ -75,46 +203,94 @@ pub struct Fetched:
 pub fn installed!(
     word: string,
     builds: &Builds,
-) -> Result[Installed, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
-    listed := now().unix_milliseconds()
+) -> Result[Installed, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    started := now()
     cache := "${cache_root()?}"
-    let mut loader = loader(cache, .None)
+    let mut loader = loader(cache, Choice {})
     let mut remote = Remote::new(cache)
     windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
     toolchain := $.use(Launcher).version()
     source := install_source!(word, windows, toolchain, &mut remote)?
-    let (directory, fetched): (string, Fetched?) = match source:
+    let fetched: Fetched? = match source:
         .Path(text) =>
             found := here()?.join(text)
             directory := "${canonicalize!(found).map_err(fn(e): "$e")?}"
             if !Manifests::new().declares_package!(directory)?:
                 return .Err("installation source needs an hd.toml declaring a package")
             loader.add!(directory, &mut remote)
-            (directory, .None)
+            .None
         .Fetched(source) =>
-            directory := source.selection.packages[source.first].directory
             loader.add_selected!(source.selection, source.first)
-            fetched := Fetched { host: source.host, version: source.version, key: source.key }
-            (directory, .Some(fetched))
-    for package in taken!(loader.finish(), [directory], listed, builds, .None)?:
-        return .Ok(Installed { package, fetched })
-    .Err("one package has one program")
+            .Some(Fetched { host: source.host, version: source.version, key: source.key })
+    .Ok(Installed { package: one(taken!(loader.finish(), started, builds)?)?, fetched })
 
-## Has the compiler take what a loader found, listed from the time `listed` on.
+## Has the compiler take what a loader found from the time `started` on.
 fn taken!(
     loaded: Loaded,
-    directories: List[string],
-    listed: i64,
+    started: Timestamp,
     builds: &Builds,
-    edited: Edited?,
-) -> Result[List[Package], string] $ Launcher:
-    numbers := programs!(builds, listed, &directories, edited, json(&loaded))?
+) -> Result[List[Package], string] $ FsRead + Launcher:
+    let mut w = writer()
+    contents!(&loaded, started)?.put(&mut w)
+    numbers := programs!(builds, json(&loaded), w.bytes)?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
     for (program, number) in programs.into_iter().zip(numbers):
         program := program?
-        out.push(Package { number: number?, files: files[program.files].clone(), program })
+        homes := homes(&program, &files)
+        own := files[program.files].clone()
+        out.push(Package { number: number?, files: own, program, homes })
     .Ok(out)
+
+## What a load needs, for a value that loads later.
+pub struct Means:
+    clock: *mut dyn Clock
+    env: *dyn Env
+    machine: *mut dyn Machine
+    sys: *dyn Sys
+    pub launcher: *mut dyn Launcher
+    pub read: *dyn FsRead
+    pub write: *mut dyn FsWrite
+
+impl Means:
+    ## Those of the command.
+    pub fn given() -> Means $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+        Means {
+            clock: $.use(Clock),
+            env: $.use(Env),
+            machine: $.use(Machine),
+            sys: $.use(Sys),
+            launcher: $.use(Launcher),
+            read: $.use(FsRead),
+            write: $.use(FsWrite),
+        }
+
+    ## The package in `directory` ([`load!`]).
+    pub fn load!(
+        &self,
+        directory: string,
+        builds: &Builds = &Builds {},
+        edited: Edited? = .None,
+    ) -> Result[Package, string]:
+        $.with(
+            Clock=self.clock,
+            Env=self.env,
+            FsRead=self.read,
+            FsWrite=self.write,
+            Launcher=self.launcher,
+            Machine=self.machine,
+            Sys=self.sys,
+        ):
+            one(load!([directory], builds, edited=edited)?)
+
+    ## The file at `path` as a program of its own ([`alone!`]).
+    pub fn alone!(&self, path: string) -> Result[Alone, string]:
+        $.with(FsRead=self.read, Launcher=self.launcher, Sys=self.sys):
+            alone!(path, .None, &Builds {})
+
+## The program of one package that was loaded.
+pub fn one(packages: List[Package]) -> Result[Package, string]:
+    packages.into_iter().next().ok_or("one package has one program")
 
 ## The packages that `hd COMMAND` works on in the current directory: with
 ## `names`, or at a workspace's root, members of it
@@ -135,6 +311,7 @@ pub struct Alone:
     ## The package around it, and its grants.
     pub directory: string?
     pub capabilities: List[(string, Grant)]
+    pub problems: List[Report]
 
 ## Whose the FILE of the command line is.
 pub fn whose!(file: string) -> Result[FileIn, string] $ FsRead + Sys:
@@ -151,8 +328,81 @@ pub fn alone!(
     builds: &Builds,
 ) -> Result[Alone, string] $ FsRead + Launcher + Sys:
     found := whose!(file)?
-    number := single!(builds, file, text, json(&found))?
+    let (path, bytes) = match text:
+        .Some(text) => (Option.None, text.to_utf8())
+        .None =>
+            # An editor may have one that is not saved.
+            there := has!(Path(file), .File)
+            (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
+    number := single!(builds, path, &bytes, json(&found))?
     single := found.single?
     if text.is_some():
-        return .Ok(Alone { number, directory: .None, capabilities: [] })
-    .Ok(Alone { number, directory: found.package, capabilities: single.capabilities })
+        return .Ok(Alone { number, directory: .None, capabilities: [], problems: single.problems })
+    .Ok(
+        Alone {
+            number,
+            directory: found.package,
+            capabilities: single.capabilities,
+            problems: single.problems,
+        },
+    )
+
+tests:
+    use pkg.deps.program.{Dependency, HostPackage}
+    use pkg.graph.owners.{Listed, Owning, read_owners, write_owners}
+    use pkg.project.manifest.{HostDeclarations, HostProvider}
+    use std.testing.assert_equal
+
+    # The libraries fetched for a program whose dependency `lamp` lists a trait
+    # without a library and two of the library `bulb`, and whose own grants are
+    # `capabilities`.
+    fn libraries_of(capabilities: List[(string, Grant)]) -> List[string]:
+        entry := fn(trait_path: string, c: string?) -> HostProvider:
+            HostProvider { trait_path, c, line: 1 }
+        host := fn(identity: string, providers: List[HostProvider]) -> HostPackage:
+            HostPackage {
+                identity,
+                versioned_source: .None,
+                declarations: .Some(HostDeclarations { providers: .Some(providers), line: 1 }),
+                manifest: "hd.toml",
+                libraries: [],
+            }
+        listed := fn(path: string) -> Listed:
+            Listed { path, selectors: ["dep.lamp.$path", "pkg.$path"] }
+        files := [for name in ["app", "lamp"] => Files {
+            directory: "/w/$name",
+            name,
+            source_directory: "/w/$name/src",
+            files: [],
+        }]
+        lamps := [entry("Js", .None), entry("a.On", .Some("bulb")), entry("Off", .Some("bulb"))]
+        program := Program {
+            files: 0,
+            dependencies: [Dependency { files: 1, identity: "lamp", fetched: false, requires: [] }],
+            host_packages: [host(".", []), host("../lamp", lamps)],
+            capabilities,
+        }
+        owned := [
+            Owning { root: "app", known: .None },
+            Owning {
+                root: "lamp",
+                known: .None,
+                listed: [listed("Js"), listed("a.On"), listed("Off")],
+            },
+        ]
+        owners := read_owners(write_owners(&owned, &[])).unwrap()
+        [for w in granted(
+            &program,
+            &files,
+            &owners,
+        ) => "${w.directory} ${w.package} ${w.library} ${w.trait_path}"]
+
+    it("a library is fetched when a name of its trait is granted and none is denied"):
+        assert_equal(libraries_of([]), [])
+        assert_equal(
+            libraries_of([("dep.lamp.a.On", .All), ("dep.lamp.Js", .All)]),
+            ["/w/lamp lamp bulb a.On"],
+        )
+        assert_equal(libraries_of([("pkg.Off", .All), ("dep.lamp.Off", .Deny)]), [])
+        assert_equal(libraries_of([("pkg.Off", .Scopes(["/a"]))]), [])
+        assert_equal(libraries_of([("pkg.Off", .Deny), ("pkg.Off", .All)]), [])

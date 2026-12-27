@@ -1,0 +1,254 @@
+## Incremental soundness by edit script (#1801 draft 79,
+## `docs/compiler/testing-the-compiler.md` §8.2): a package goes through one
+## edit of each kind the cache must see, and after each one a warm `hd check`
+## and `hd check --tests` over the cache every earlier step filled report
+## exactly what a clean one reports, from a cache that holds std alone. Each
+## fact a module's row in the last-run record holds is read by some step after
+## an edit elsewhere: diagnostics, test registrations, init summaries, generic
+## edges, and the meta flags that make a run read the whole entry.
+##
+## Not scripted here: edits to a user derivation template and to a dependency's
+## version, which need a second package, and to a top-level statement of an
+## init group.
+use pkg.{Place, manifest, place, prints, program}
+use std.fs.{FsRead, FsWrite, copy_dir_all, remove_dir_all, remove_file, rename}
+use std.host.Env
+use std.process.{Process, ProcessOutput}
+use std.time.minutes
+
+let ITEMS: string = "src/shop/items.hd"
+let LABELS: string = "src/shop/labels.hd"
+let SUMMARY: string = "src/report/summary.hd"
+let GRANT: string = "\n[capabilities]\nConsole = true\n"
+
+# One change of the package's files, each named by its path.
+enum Edit:
+    # Replaces the one `from` of a file with `to`.
+    Swap(path: string, from: string, to: string)
+    Append(path: string, text: string)
+    Write(path: string, text: string)
+    Move(from: string, to: string)
+    Delete(path: string)
+    DeleteFolder(path: string)
+
+impl Edit:
+    fn apply!(&self, at: &Place) -> void $ FsRead + FsWrite:
+        match self:
+            .Swap(path, from, to) =>
+                text := at.read!(path)
+                assert_equal(text.count(from), 1, "$path: $from")
+                at.write!([(path, text.replace(from, to))])
+            .Append(path, text) => at.write!([(path, at.read!(path) + text)])
+            .Write(path, text) => at.write!([(path, text)])
+            .Move(from, to) =>
+                # The folder of `to` is there once a file is written in it.
+                at.write!([(to, "")])
+                rename!(at.root.join(from), at.root.join(to)).unwrap()
+            .Delete(path) => remove_file!(at.root.join(path)).unwrap()
+            .DeleteFolder(path) => remove_dir_all!(at.root.join(path)).unwrap()
+
+# Files whose findings the run makes across modules, after the module checks:
+# a growing generic call cycle, an `@inline(.Always)` cycle, recursive hidden
+# results and an initialization cycle; and a body error.
+fn whole!() -> List[(string, string)] $ FsRead:
+    let mut files = []
+    # cost: one read per file listed here.
+    for (path, name) in [
+        ("more/bad", "whole"),
+        ("more/grow", "whole_2"),
+        ("more/inline", "whole_3"),
+        ("more/hidden", "whole_4"),
+        ("cycle/a", "whole_5"),
+        ("cycle/b", "whole_6"),
+    ]:
+        files.push(("src/$path.hd", program!("edit_script/$name.hd")))
+    files
+
+# Each edit kind, in order; each step edits the package as the step before it
+# left it.
+fn edits!() -> List[(string, List[Edit])] $ FsRead:
+    labels := program!("edit_script/labels.hd")
+    hidden := program!("edit_script/hidden.hd")
+    broken := program!("edit_script/broken.hd")
+    [
+        (
+            "a private function body",
+            [Edit.Swap(ITEMS, "fn bump() -> i64:\n    0", "fn bump() -> i64:\n    1")],
+        ),
+        ("a save of the same bytes", [Edit.Append(ITEMS, "")]),
+        (
+            "an edit that keeps the file's size",
+            [Edit.Swap(ITEMS, "fn bump() -> i64:\n    1", "fn bump() -> i64:\n    2")],
+        ),
+        ("a new private item", [Edit.Append(ITEMS, "\nfn spare(x: i32) -> i32:\n    x\n")]),
+        (
+            "a private signature and its call",
+            [
+                Edit.Swap(ITEMS, "fn bump() -> i64:\n    2", "fn bump(n: i64) -> i64:\n    n"),
+                Edit.Swap(ITEMS, "bump()", "bump(1)"),
+            ],
+        ),
+        (
+            "a public signature that breaks a caller",
+            [Edit.Swap(LABELS, "label(n: i64)", "label(n: i32)")],
+        ),
+        ("the public signature restored", [Edit.Swap(LABELS, "label(n: i32)", "label(n: i64)")]),
+        (
+            "a field type a reader reaches through a signature",
+            [Edit.Swap(ITEMS, "pub name: string", "pub name: i32")],
+        ),
+        ("the field type restored", [Edit.Swap(ITEMS, "pub name: i32", "pub name: string")]),
+        ("a re-export redirected", [Edit.Swap("src/api.hd", "{total}", "{double as total}")]),
+        (
+            "a re-export removed",
+            [Edit.Swap("src/api.hd", "pub use pkg.shop.items.{double as total}\n", "")],
+        ),
+        ("the re-export restored", [Edit.Append("src/api.hd", "pub use pkg.shop.items.{total}\n")]),
+        ("a derivation removed", [Edit.Swap(ITEMS, "@derive(Eq)\n", "")]),
+        (
+            "the derivation restored",
+            [Edit.Swap(ITEMS, "pub enum Status:", "@derive(Eq)\npub enum Status:")],
+        ),
+        ("an impl for a private type added", [Edit.Append(LABELS, hidden)]),
+        ("the private impl removed", [Edit.Swap(LABELS, hidden, "")]),
+        (
+            "an overlapping impl for a public type added",
+            [
+                Edit.Append(
+                    LABELS,
+                    "use pkg.shop.items.{Costed, Item}\n\nimpl Costed for Item:\n    fn cost(self) -> i64:\n        0\n",
+                ),
+            ],
+        ),
+        ("the overlapping impl removed", [Edit.Write(LABELS, labels)]),
+        ("a doc comment", [Edit.Swap(LABELS, "of a total", "of a sum")]),
+        ("a comment", [Edit.Swap(ITEMS, "## A line item.", "# Kept short.\n## A line item.")]),
+        ("a header error", [Edit.Append(LABELS, broken)]),
+        (
+            "blank lines before the header error",
+            [Edit.Swap(LABELS, "\npub fn broken", "\n\n\n\npub fn broken")],
+        ),
+        ("the header error removed", [Edit.Swap(LABELS, broken, "")]),
+        (
+            "files with findings across modules added",
+            [for (path, text) in whole!() => Edit.Write(path, text)],
+        ),
+        (
+            "a private body edit beside them",
+            [
+                Edit.Swap(
+                    ITEMS,
+                    "fn bump(n: i64) -> i64:\n    n",
+                    "fn bump(n: i64) -> i64:\n    n * 1",
+                ),
+            ],
+        ),
+        (
+            "the files with findings across modules removed",
+            [Edit.DeleteFolder("src/more"), Edit.DeleteFolder("src/cycle")],
+        ),
+        ("a file deleted", [Edit.Delete(SUMMARY)]),
+        ("the file restored", [Edit.Write(SUMMARY, program!("edit_script/summary.hd"))]),
+        (
+            "a file moved to another folder",
+            [
+                Edit.Move(LABELS, "src/report/labels.hd"),
+                Edit.Swap("src/main.hd", "pkg.shop.labels", "pkg.report.labels"),
+            ],
+        ),
+        (
+            "the file moved back",
+            [
+                Edit.Move("src/report/labels.hd", LABELS),
+                Edit.Swap("src/main.hd", "pkg.report.labels", "pkg.shop.labels"),
+            ],
+        ),
+        ("x.hd moved to x/mod.hd", [Edit.Move(LABELS, "src/shop/labels/mod.hd")]),
+        (
+            "x/mod.hd moved back to x.hd",
+            [Edit.Move("src/shop/labels/mod.hd", LABELS), Edit.DeleteFolder("src/shop/labels")],
+        ),
+        ("a capability dropped from the manifest", [Edit.Swap("hd.toml", GRANT, "")]),
+        (
+            "a body edit while the capability is dropped",
+            [Edit.Swap(ITEMS, "    n * 1", "    n * 2")],
+        ),
+        ("the capability restored", [Edit.Append("hd.toml", GRANT)]),
+        ("the package renamed", [Edit.Swap("hd.toml", "name = \"shop\"", "name = \"store\"")]),
+        ("the name restored", [Edit.Swap("hd.toml", "name = \"store\"", "name = \"shop\"")]),
+    ]
+
+let CHECKS: List[List[string]] = [["check"], ["check", "--tests"]]
+
+# What `ran` reports, which is no fault of the compiler: two runs that both
+# hit one report the same.
+fn outcome(ran: &ProcessOutput) -> (i32, string, string):
+    assert(!ran.stderr.contains("internal-error"), ran.stderr)
+    (ran.status, ran.stdout, ran.stderr)
+
+# The status and output of each of CHECKS.
+fn check!(at: &Place) -> List[(i32, string, string)] $ Env + FsRead + FsWrite + Process:
+    let mut out = []
+    for args in &CHECKS:
+        ran := at.hd!(args.clone())
+        out.push(outcome(&ran))
+    out
+
+# The same, each from a copy of the cache `std`.
+fn clean!(
+    at: &Place,
+    std: &Place,
+) -> List[(i32, string, string)] $ Env + FsRead + FsWrite + Process:
+    let mut out = []
+    # cost: one copy of std's entries per command.
+    for args in &CHECKS:
+        fresh := Place { root: at.root, cache: std.root.join("clean") }
+        copy_dir_all!(std.cache, fresh.cache).unwrap()
+        ran := fresh.hd!(args.clone())
+        out.push(outcome(&ran))
+        remove_dir_all!(fresh.cache).unwrap()
+    out
+
+it("checks warm as it checks clean after every kind of edit", timeout=20minutes):
+    # A cache holding std alone, prepared once and copied for each clean run.
+    std := place!(
+        "empty",
+        [("hd.toml", manifest("empty")), ("src/lib.hd", "pub fn one() -> i32: 1\n")],
+    )
+    std.own_objects!()
+    assert_equal(std.hd!(["check"]).status, 0)
+    shop := place!(
+        "shop",
+        [
+            ("hd.toml", prints("shop")),
+            ("src/main.hd", program!("edit_script/main.hd")),
+            ("src/api.hd", program!("edit_script/package.hd")),
+            (ITEMS, program!("edit_script/items.hd")),
+            (LABELS, program!("edit_script/labels.hd")),
+            # A folder's modules are private to it (`module.vis.parent`).
+            ("src/shop/mod.hd", program!("facades/shop_items_labels.hd")),
+            (SUMMARY, program!("edit_script/summary.hd")),
+            ("src/report/mod.hd", program!("facades/report_summary.hd")),
+            ("tests/smoke.hd", program!("edit_script/package_2.hd")),
+        ],
+    )
+    shop.own_objects!()
+    first := check!(&shop)
+    assert_equal(&first, &clean!(&shop, &std), "the unedited package")
+    assert_equal((first[0]._0, first[1]._0), (0, 0))
+    let failed = 0
+    # cost: four checks of a small package per edit.
+    for (name, changes) in edits!():
+        for change in &changes:
+            change.apply!(&shop)
+        fresh := clean!(&shop, &std)
+        assert_equal(&check!(&shop), &fresh, "after $name")
+        if fresh[1]._0 != 0:
+            failed += 1
+    # The script reaches both outcomes, so a check that always passes or always
+    # fails would not match it.
+    assert(failed >= 6, "$failed steps failed to check")
+    # A second checkout of the same package, over the same warm cache.
+    other := Place { root: std.root.join("checkout"), cache: shop.cache }
+    copy_dir_all!(shop.root, other.root).unwrap()
+    assert_equal(&check!(&other), &clean!(&other, &std), "a second checkout")

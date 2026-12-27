@@ -4,8 +4,10 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -95,20 +97,18 @@
       end
     end
   )
-  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32) (local $t.0 i32) (local $t0 i32) (local $t1 i32)
+  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32) (local $t0 i32)
     ;; 18 |     t := s + "!"
     local.get $s.1
     i32.const 1
     i32.add
-    local.tee $t.1
-    i32.const 0
-    call $rt:new
-    local.tee $t.0
-    local.tee $t0
+    local.set $t.1
     local.get $s.0
     local.get $s.1
-    call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $t.1
+    i32.const 0
+    call $text_after
+    local.tee $s.0
     local.get $s.1
     i32.add
     i32.const 33
@@ -122,30 +122,30 @@
       i32.const 10
       local.get $t.1
       i32.add
-      local.tee $s.0
+      local.tee $s.1
       i32.const 16
-      local.set $s.1
+      local.set $n
       if
-        local.get $s.0
+        local.get $s.1
         i32.const 0
         call $rt:new
-        local.set $s.1
+        local.set $n
       end
-      local.get $s.1
-      local.tee $t1
+      local.get $n
+      local.tee $t0
       i32.const 8250
       i32.store16 $heap offset=8 align=1
-      local.get $t1
+      local.get $t0
       i64.const 7311146993653867886
       i64.store $heap align=1
-      local.get $s.1
+      local.get $n
       i32.const 10
       i32.add
-      local.get $t.0
+      local.get $s.0
       local.get $t.1
       call $rt:memory_copy/0/0
+      local.get $n
       local.get $s.1
-      local.get $s.0
       i32.const 1
       call_indirect $table0 (param i32 i32)
       unreachable
@@ -154,28 +154,26 @@
     ;; 21 |     t.len()
     local.get $t.1
     ;; 18 |     t := s + "!"
-    local.get $t.0
+    local.get $s.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t.0
-      call $rt:release_known
+      local.get $s.0
+      call $rt:release_ref
     end
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $s.1
     i32.const 1
     i32.add
-    local.tee $r.name.1
-    i32.const 0
-    call $rt:new
-    local.tee $t0
-    local.tee $t1
+    local.set $r.name.1
     local.get $s.0
     local.get $s.1
-    call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $r.name.1
+    i32.const 0
+    call $text_after
+    local.tee $s.0
     local.get $s.1
     i32.add
     i32.const 63
@@ -186,7 +184,7 @@
     i32.lt_s
     if
     ;; 26 |         panic("negative")
-      i32.const 390 ;; &"negative"
+      i32.const 356 ;; &"negative"
       i32.const 8
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -199,7 +197,7 @@
     i32.add
     global.set $forbid
     local.get $log
-    local.get $t0
+    local.get $s.0
     local.get $r.name.1
     call $"impl[T] List[T].push[string]"
     global.get $forbid
@@ -209,10 +207,10 @@
     i32.const 0
     i32.const 0
     local.get $log
-    local.set $t2
+    local.set $t0
     drop
     drop
-    local.get $t2
+    local.get $t0
     call $rt:release_known
     ;; 27 |     r.name.len()
     local.get $r.name.1

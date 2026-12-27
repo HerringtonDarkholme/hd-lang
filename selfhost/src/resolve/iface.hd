@@ -7,8 +7,9 @@
 ## of reader: `api` for a unit that names this one, `heads` for coherence
 ## and this unit's own checks, `visible` for a unit that only reaches it,
 ## and `deep` over the units it names in turn. A body or comment edit
-## moves none. Cost: at most three encodings of the items, and one visit
-## per distinct type for each question about what they name.
+## moves none. A free function or binding has a hash of its own, for the
+## modules that name it. Cost: at most four encodings of the items, and one
+## visit per distinct type for each question about what they name.
 use std.collections.Set
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.anchor.{AnchorRow, encode_diags}
@@ -193,10 +194,15 @@ pub fn private_impl_items(pool: &Pool, all: &List[*Item]) -> Map[u32, bool]:
 ## The functions and bindings the interface names (`named_values`): each
 ## export of one, and the owner of each closure type its headers write.
 fn named_values(pool: &Pool, items: &List[*Item], exports: &List[Export]) -> List[u32]:
-    let mut out: List[u32] = []
+    let mut out = closure_owners(pool, items)
     for e in exports:
         if e.kind == FN || e.kind == BINDING:
             out.push(e.def)
+    out
+
+# The owner of each closure type that the headers of `items` write.
+fn closure_owners(pool: &Pool, items: &List[*Item]) -> List[u32]:
+    let mut out: List[u32] = []
     let mut defs: List[u32] = []
     let mut tys: List[u32] = []
     for it in items:
@@ -366,28 +372,68 @@ fn broken_hash(h: Hash128, rows: Hash128) -> Hash128:
     w.hash(rows)
     finish(&w)
 
-# The hash of what a unit reads of this one without naming it
-# (`transitive_hash`): every item but a free function and a public
-# binding, and every re-export.
+# Whether a reader reaches the item `it` by its name alone: a free function or
+# a binding.
+fn is_free(it: &Item) -> bool:
+    match &it.data:
+        .Fn(_, _) => true
+        .Binding(_) => true
+        _ => false
+
+# What a unit reads of this one without naming it: every item that is not free,
+# and every re-export of another unit's.
+fn visible_part(items: &List[*Item], exports: &List[Export]) -> (List[*Item], List[Export]):
+    own := {for it in items => it.def: true}
+    (
+        [for it in items if !is_free(*it) => *it],
+        [for e in exports if !own.contains_key(&e.def) => e.clone()],
+    )
+
+# The hash of that (`transitive_hash`).
 fn visible_hash(
     names: *mut Names,
-    items: &List[*Item],
-    exports: &List[Export],
+    reached: &List[*Item],
+    outside: &List[Export],
     uses: &List[u8],
 ) -> Hash128:
-    let mut own: Map[u32, bool] = {}
-    let mut reached: List[*Item] = []
-    for it in items:
-        own[it.def] = true
-        match &it.data:
-            .Fn(_, _) => pass
-            .Binding(_) => pass
-            _ => reached.push(*it)
-    outside := [for e in exports if !own.contains_key(&e.def) => e.clone()]
     let mut w = tagged("iface-transitive")
-    w.append(encode_items(names, &reached, &outside, &[]))
+    w.append(encode_items(names, reached, outside, &[]))
     w.raw(uses)
     finish(&w)
+
+# Each free item of `items` with the hash of its record, as `Digest.free`.
+# Cost: one encoding of each, and their sort.
+fn free_of(names: *mut Names, items: &List[*Item]) -> List[(string, List[(string, Hash128)])]:
+    let mut rows: List[(string, string, Hash128)] = []
+    for it in items:
+        if is_free(*it):
+            item := xxh3_128(&encode_items(names, &[*it], &[], &[]))
+            rows.push((names.module_of(it.def), names.display_name(it.def), item))
+    rows.sort_by_key(fn(row): (row._0, row._1))
+    let mut out: List[(string, List[(string, Hash128)])] = []
+    for (module, name, item) in rows:
+        if !out.last().is_some_and(fn(row): row._0 == module):
+            out.push((module, []))
+        let last = out.len() - 1
+        out[last]._1.push((name, item))
+    out
+
+# The exports of unit `unit` that lead to another module or name, as
+# `Digest.renamed`. Cost: one path walk per export.
+fn renamed_of(
+    store: *mut Store,
+    world: &mut Answers,
+    unit: string,
+    exports: &List[Export],
+) -> List[(string, string, string, string, string)]:
+    let mut out: List[(string, string, string, string, string)] = []
+    for e in exports:
+        module := store.names.module_of(e.def)
+        name := store.names.display_name(e.def)
+        if module != e.module || name != e.name:
+            of := store.holder(world, module).unwrap_or(unit)
+            out.push((e.module, e.name, of, module, name))
+    out
 
 ## The interface of the resolved unit `built`. `world` is what its lowering read.
 pub fn write_iface(
@@ -421,7 +467,10 @@ pub fn write_iface(
     if !built.names.module_uses.is_empty():
         heads = uses_hash(heads, &module_uses)
         api = uses_hash(api, &module_uses)
-    let visible = visible_hash(names, &api_items, exports, &module_uses)
+    let (reached, outside) = visible_part(&api_items, exports)
+    let visible = visible_hash(names, &reached, &outside, &module_uses)
+    visited := mentioned_defs(&names.pool, &reached, &outside)
+    owners := closure_owners(&names.pool, &items)
     let mut mentions: List[(string, Hash128)] = []
     for u in units_of(store, world, unit.path, &mentioned_defs(&names.pool, &items, exports)):
         match store.deep_of(world, u):
@@ -446,10 +495,15 @@ pub fn write_iface(
         api,
         heads,
         visible,
+        rest: xxh3_128(&encode_items(names, &[], &[], &built.unit.module_marks)),
+        free: free_of(names, &api_items),
+        renamed: renamed_of(store, world, unit.path, exports),
         names: finish(&both),
         reports: !built.diags.rows.is_empty(),
         implements: items.any(fn(it): it.of_trait()),
         values,
+        visits: units_of(store, world, unit.path, &visited),
+        closers: units_of(store, world, unit.path, &owners),
         mentions: [for (u, _) in &mentions => u],
         templates: templates_of(names, &items),
         renames: renames_of(names, exports),

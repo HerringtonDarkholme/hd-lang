@@ -345,7 +345,7 @@ the slot's start:
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | the count: 32-bit, non-atomic, with no overflow check on wasm32 |
-| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), or with bit 15 set an owned-address mask (§23.43), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
+| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), or with bit 15 set an owned-address mask (§23.43), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), or the kind of a string's buffer (§23.15), which no loan ever holds, bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
 | 8 | the payload's size | the payload: the fields, or a buffer's header and elements |
 
 - A reference to a whole object is the payload's address, slot + 8, so
@@ -506,11 +506,11 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   vtable is a static record of the method slots in the trait's declared
   order, then each direct supertrait's vtable address. A closed program
   keeps a slot only for a method some call through a trait value names
-  (`Collected.slots`, crates/hd_mono/DESIGN.md §13.5), for host
+  (`Collected.slots`, docs/compiler/back-half.md §13.5), for host
   providers and handles too; a REPL session keeps every slot. `Inspectable`'s
   `runtime_type` slot answers the type's identity (§15.2's `TypeId`).
 - **Providers** are trait values, passed as `(data, vtable)` pairs in key
-  order (crates/hd_mono/DESIGN.md §13.18).
+  order (docs/compiler/back-half.md §13.18).
 
 ### 23.9 Globals, The Entry Wrapper And The Host
 
@@ -544,7 +544,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   `Match` is one block per arm around its decision tree, whose `ToArm`
   branches out to its arm.
 - **Integer code** follows §13.15 of
-  crates/hd_mono/DESIGN.md: the same checks, the same wrapping in a
+  docs/compiler/back-half.md: the same checks, the same wrapping in a
   release build, the same panic messages.
 
 ### 23.12 Memory Intrinsics And Runtime Tests
@@ -720,9 +720,31 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   `EMPTY` (the first static address) and length 0: an interpolation or a
   concatenation with no bytes, an empty slice and an empty host result all
   give it, so no empty buffer is ever allocated.
-- **Kernels.** A concatenation (`+` and an interpolation, the emitter's
-  `concat` in `selfhost/src/emit/text.hd`) sums its parts' lengths, allocates once and copies each part with `memory.copy`; one
-  part is itself. `s[i]` and `bytes_at` check the index and load a byte.
+- **Continuations.** Bytes never change and a view has its own length, so
+  two strings may share a buffer when one starts with the other. `a + b`
+  asks `text_after` (`lib/std/rt/tail.hd`) for a string that starts with
+  the bytes of `a`: when `a` ends where the buffer's shown bytes end and
+  the rest fits its room, that is `a`'s own address with one count more,
+  whoever else holds `a`; else the bytes are copied to a new buffer. A
+  buffer's kind is in its descriptor word: one from a continuation is
+  `JOINED` and exactly as long as its string, and a continuation of a
+  `JOINED` or `ROOMY` string makes a `ROOMY` one of twice its length, with
+  two address words before the bytes, the end of the shown ones and the
+  end of the room. So `a + b` alone wastes nothing, and a string built
+  piece by piece copies each byte a constant number of times in any form
+  and wherever it is held: an element, a map value, an argument or a
+  fold's accumulator. A second continuation of one string finds its room
+  taken and copies. SpiderMonkey's extensible strings and Go's `append`
+  share buffers in this way. Cost: one page-table lookup a concatenation,
+  and none for a left string of up to 32 bytes, which is copied at once.
+  Counts are not atomic; a string that crosses to another task's thread
+  while shared is copied, so no two threads continue one buffer.
+- **Kernels.** A concatenation (`+`, the emitter's `concat` in
+  `selfhost/src/emit/text.hd`) sums its parts' lengths and copies each part
+  with `memory.copy` behind the first, which `text_after` places; one part
+  is itself. An interpolation that starts with a string does the same
+  through `StringBuilder.value_after`. After a literal, both allocate once
+  and copy every part. `s[i]` and `bytes_at` check the index and load a byte.
   `bytes_slice` checks `start <= end <= len` and makes a view of the same
   bytes, with no copy (`module.string.slice.shared`). `cmp`, `partial_cmp`
   and `<` compare bytes in order, a prefix first (std's `string_order`,
@@ -1207,7 +1229,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   the same pointer (the place's root local and the steps to the pointer),
   which a local per pointer sums, and 0 through any other. A difference
   panics `borrow-conflict`. Only a type some loan may hold is tested
-  (`hd_mono::Loans::types`); a place that crosses no `*T` emits nothing, and a
+  (`selfhost/src/mono/loans.hd`); a place that crosses no `*T` emits nothing, and a
   pointer argument is no access. A call's argument takes a loan from its
   evaluation until the call returns: a `Ref` that crosses a `*T`, and a
   `*T` the callee's parameter takes as a `&T` or `&mut T` (its whole
@@ -1282,7 +1304,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   them; collection then decides over the whole program from those columns
   alone (`selfhost/src/mono/loans.hd`) and tells the link which loans are
   kept, which types they hold and which bindings need an address
-  (`hd_mono::Loans`). Emission reads what an access crosses from the body.
+  (`selfhost/src/mono/loans.hd`). Emission reads what an access crosses from the body.
   Each instance's
   accesses through a `*T`, by object type, with its callees', make a
   summary; a call of a function or trait value and a suspension access
@@ -1304,7 +1326,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `println` reaches the host through a `&mut dyn Console`. The reference is the host trait
   value itself (a reference to a trait value has that representation), and
   `host_provider` allocates nothing. A bridged key (`Http`, `HttpServer`;
-  `hd_host_abi::PROVIDER_BRIDGES`) gets its std adapter instead, which
+  `BRIDGES` of `selfhost/src/host_abi/table.hd`) gets its std adapter instead, which
   wraps the wire provider in a new object. The entry owns that object
   and releases it once the root's call returns: a plain root has ended,
   and a suspending root's frame holds its own count (§23.21). A script's
@@ -1384,7 +1406,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
 - **Completed at once**. A bang instance whose points
   are all bang calls of instances that complete at once completes at
   once itself (`selfhost/src/mono/whole.hd`, the greatest fixed point over
-  the bang-call edges; `hd_mono::Whole::ready`). A bang call of one is
+  the bang-call edges; `pkg.mono.whole.Whole.ready`). A bang call of one is
   no suspension point: the caller calls its body's fresh path with frame
   0 and drops the 0 it hands back (`Em::await_ready`), so a caller whose
   points are all such calls has no state and no frame either. Its other
@@ -1426,7 +1448,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   body runs over the resulting frame. Function-value calls pass the
   context selected from the callee type's row (`provider.hd`, `pass_to_value`). An
   open row forwards the caller's context with nearer `$.with` providers
-  in front, as crates/hd_mono/DESIGN.md §12.4 describes.
+  in front, as docs/compiler/back-half.md §12.4 describes.
 - **Cancellation.** Each point's cancellation branch cancels the child
   (`rt:cancel_child`), waits while the child unwinds, then runs the
   point's cancel block (`Body::cancel`: its releases, the cleanup suites
@@ -1843,7 +1865,7 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 
 The backend lowers requirement rows with row parameters, function values
 whose row changes and `$.Context` values on the linear backend
-(`selfhost/src/emit/provider.hd`), after crates/hd_mono/DESIGN.md §12.4.
+(`selfhost/src/emit/provider.hd`), after docs/compiler/back-half.md §12.4.
 
 - **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
@@ -1872,7 +1894,7 @@ whose row changes and `$.Context` values on the linear backend
   Copies that would construct contexts or suspend retain their ordinary
   boundaries and context ownership.
 - **Row parameters.** An instance of an item with row parameters is
-  compiled once with each row parameter the open row (`hd_mono::rowless`).
+  compiled once with each row parameter the open row (`selfhost/src/mono/rows.hd`).
   It takes one provider per key its row lists itself, then the context
   of its row parameters' keys. A key no provider in scope covers is read
   from that context. A caller builds the context from the keys of its
@@ -2054,7 +2076,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   walk does not know). A reference to a type nothing writes is followed
   into its referent's contents instead. Which types may be written is a
   whole-program fact: a closed-world release build reads it from
-  collection (`selfhost/src/mono/whole.hd`, `hd_mono::Whole::written`), and every other build treats every reference
+  collection (`selfhost/src/mono/whole.hd`), and every other build treats every reference
   as writable. A path through values alone is acyclic, even
   when it revisits its own type. Construction holds older values; a write
   first copies a shared collection buffer or value cell. That copy keeps
@@ -2354,7 +2376,7 @@ is below.
   each relied-on argument is `&` or `&mut` of a part of a local no
   closure captures, or of what one of the caller's relied-on parameters
   refers to, with no other dereference, element or top-level binding,
-  in a body with no suspension point (`pkg.mono.exclusive.exclusive_call`):
+  in a body with no suspension point (`pkg.mono.exclusive.exclusive_args`):
   exclusivity then lets nothing else write it during the call. A trait
   table's slot of a `&mut self` method runs the copy when the copy relies
   on its receiver alone and every dynamic call of the method passes a
@@ -2720,13 +2742,15 @@ dev builds keep the address at a call; the inliner's by-value binding
   capture and a suspension point each keep the address.
 - **The copy.** Collection gives a direct or static trait call its
   callee's promoted copy at its type arguments
-  (`selfhost/src/program/promoted.hd` makes it; `promoted_target`, keyed
+  (`selfhost/src/program/promoted.hd` makes it; `pkg.mono.cx.copied`, keyed
   by the mark `defaults::promoted(mask)`), when the target is the plain
   instance and each promoted argument is a read-only `Ref` of a part of a
   local no closure captures, used only by the call and its `Drop`s
   (`promotable_args`). Collection computes that
   candidate mask once; the callee returns a nonzero subset, so no caller
-  recheck is needed. Thus one argument passed on
+  recheck is needed. The job that owns a body also says which parameters it
+  could take by value, so collection reads the bodies of the callees it copies
+  alone. Thus one argument passed on
   from a reference keeps the others promoted. A call that may also run
   the callee's exclusive copy (§23.31) runs the promoted copy of
   that one, which borrows across calls what the plain body counts. The

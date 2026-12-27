@@ -71,7 +71,7 @@
         local.get $t4
         local.get $t3
         i32.sub
-        i32.const 182 ;; &"\r"
+        i32.const 120 ;; &"\r"
         i32.const 1
         call $rt:bytes_mismatch
         i32.const 1
@@ -134,7 +134,7 @@
     ;; 11 |     text.split(",")
     local.get $text.0
     local.get $text.1
-    i32.const 811 ;; &","
+    i32.const 807 ;; &","
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0
@@ -516,7 +516,7 @@
     ;; 14 |     text.lines()
     local.get $text.0
     local.get $text.1
-    i32.const 588 ;; &"\n"
+    i32.const 618 ;; &"\n"
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0

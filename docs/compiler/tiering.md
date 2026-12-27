@@ -136,7 +136,7 @@ The optimized pipeline runs:
 before and during collection; instance transformations run after inlining
 and before ownership. The driver owns release bodies in call-graph order
 for summaries ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md)).
-Link merges byte-identical functions (crates/hd_mono/DESIGN.md §13.7).
+Link merges byte-identical functions (docs/compiler/back-half.md §13.7).
 Release builds write `hd.names` instead of `name`.
 
 ### 3.2 Binaryen
@@ -156,7 +156,7 @@ Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's own inli
 | Behaviour | Differs? | Why |
 | --- | --- | --- |
 | integer overflow, invalid shift | yes, by profile | spec: [`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.checked) and [`types.arith.release`](../../spec/lang/04-type-system.md#r-types.arith.release); the profile decides, not the pipeline |
-| debug-only checks (closed handles, deadlock frame lists) | yes, by profile | crates/hd_mono/DESIGN.md §12.6 |
+| debug-only checks (closed handles, deadlock frame lists) | yes, by profile | docs/compiler/back-half.md §12.6 |
 | the depth at which `stack-exhausted` fires | yes, by pipeline | inlining and specialization change frame sizes |
 | the point at which `heap-exhausted` fires | yes, by pipeline | scalar replacement removes allocations |
 | timing, and so `time-limit` | yes | always |

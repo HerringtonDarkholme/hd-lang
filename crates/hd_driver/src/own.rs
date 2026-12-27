@@ -105,7 +105,7 @@ impl Env<'_> {
     /// Instance `(def, args)` as collection keys it ([`Node`]): a
     /// row-polymorphic body is compiled once, whatever keys its row argument
     /// lists, and takes those keys' providers in a context
-    /// (`req.poly.one-body`, `crates/hd_mono/DESIGN.md` §12.4).
+    /// (`req.poly.one-body`, `docs/compiler/back-half.md` §12.4).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
         let pool = &self.run.pool;
         let owner = self.generics_owner(def);
@@ -310,8 +310,8 @@ impl Run<'_> {
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
         k.hash(self.gates.key());
-        k.hash(self.package_key);
-        k.hash(self.root_settings);
+        k.hash(self.decided.package);
+        k.hash(self.decided.settings);
     }
 
     /// What `t` is across builds ([`hd_types::content`]).

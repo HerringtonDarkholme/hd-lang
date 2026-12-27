@@ -1,6 +1,6 @@
 ## What collection gives: the program as one file, which the driver keeps and
 ## each later job reads what it needs of (`pkg.mono.file`), then what the
-## driver itself reads of the program (`crates/hd_mono/src/told.rs`) and the
+## driver itself reads of the program (`crates/hd_driver/src/collected.rs`) and the
 ## bodies made here. A body the driver gave is named by its number there.
 ##
 ## Cost: the output's size, each distinct target once.
@@ -14,6 +14,7 @@ use pkg.mono.env.BodyRef
 use pkg.mono.keys.{Sub, canons}
 use pkg.mono.loans.Linked
 use pkg.mono.merging.Merging
+use pkg.mono.order.{Order, order_of}
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
 use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
 use pkg.mono.starts.Starts
@@ -25,6 +26,11 @@ use pkg.tir.wire.tell_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.wire.{TableWriter, Told, Writer, table_writer, writer}
+
+# Whose a body is that instances run.
+let OF_ITEM: u8 = 0
+let MADE_HERE: u8 = 1
+let HELD: u8 = 2
 
 struct Teller:
     pool: *mut Pool
@@ -177,12 +183,6 @@ impl Teller:
         match key:
             .Some(k) => self.out.hash(k)
             .None => pass
-
-    # The body's number at the driver, or `NONE` for the next one made here.
-    fn body(&mut self, b: BodyRef) -> void:
-        self.out.u32(b.held)
-        if b.held == NONE:
-            self.made.push(b)
 
     # No target, or all of `list`.
     fn group(&mut self, list: &List[CallTarget]) -> void:
@@ -422,33 +422,36 @@ impl Teller:
         self.out.take_blob(rest.bytes)
 
     # What the driver reads: the instances, then the whole program's.
-    fn driver(&mut self, out: &Collected, starts: &Starts) -> void:
+    fn driver(&mut self, out: &Collected, starts: &Starts, order: &Order) -> void:
         t := &out.table
         self.out.len(t.len())
         for k in 0..t.len():
-            self.out.hash(t.key[k])
             self.def_of(t.item[k])
-            self.out.u32(sub_word(t.sub[k]))
             args := self.list(t.args[k])
             self.out.u32(args)
             origin := t.origin[k]
             self.def_of(origin.item)
             self.flag(origin.derived)
             self.out.u32(origin.node)
-            self.flag(t.known[k].is_empty() && t.defaults[k].is_empty())
+            self.out.u32(order.body_of[k])
         self.keys(&out.inits)
-        self.out.len(starts.traits.len())
-        for t in &starts.traits:
-            self.def_of(*t)
-        self.out.len(out.supplied.len())
-        for ((d, t), b) in &out.supplied:
-            self.def_of(d)
-            self.ty_of(t)
-            self.body(*b)
-        self.out.len(out.bodies.len())
-        for (id, b) in &out.bodies:
-            self.out.u32(*id)
-            self.body(*b)
+        self.out.u8(
+            match starts.providers:
+                .None => 0
+                .Libraries => 1
+                .Other => 2
+        )
+        self.out.len(order.bodies.len())
+        for (first, body) in &order.bodies:
+            self.out.u32(first)
+            match body:
+                .None => self.out.u8(OF_ITEM)
+                .Some(b) if b.held == NONE =>
+                    self.out.u8(MADE_HERE)
+                    self.made.push(b)
+                .Some(b) =>
+                    self.out.u8(HELD)
+                    self.out.u32(b.held)
 
     # What the keys of the instances' units hold: a hash of what each one's
     # emission reads of the whole program, then each instance's part.
@@ -498,6 +501,7 @@ impl Teller:
         slots: &List[Slot],
         merging: &Merging,
         starts: &Starts,
+        order: &Order,
     ) -> List[u8]:
         n := out.table.len()
         let mut kept: List[(u32, u32, u32)] = [for k in f.decisions.kept.iter() => *k]
@@ -526,6 +530,9 @@ impl Teller:
         self.starts(starts)
         parts.push(self.part())
         self.keyed(out, found, f, slots, merging, starts)
+        parts.push(self.part())
+        self.column(&order.rows)
+        self.column(&order.body_of)
         parts.push(self.part())
         let mut w = writer()
         self.tables.write(self.paths, &mut w)
@@ -573,12 +580,13 @@ pub fn tell(
     w: &mut Writer,
 ) -> bool:
     facts := unit_facts(pool, paths, replace(&mut out.canons, canons()), repr)
+    order := order_of(out, pool)
     let mut t = Teller { pool, paths, facts, tables: table_writer() }
     t.hosted.extend(starts.hosted.clone())
     t.held = starts.held
-    w.take_blob(t.file(out, found, loans, slots, merging, starts))
+    w.take_blob(t.file(out, found, loans, slots, merging, starts, &order))
     t.tables = tables
-    t.driver(out, starts)
+    t.driver(out, starts, &order)
     t.tables.tell(paths, told, w)
     w.append(t.part())
     let ok = t.ok

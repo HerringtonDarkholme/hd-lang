@@ -17,7 +17,7 @@ interface: names, signatures, impl tables and content hashes, which
 `hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `hd_tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
-initialization-order results. For a program, `hd_mono` collects the
+initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
 `hd_opt` picks by engine target and level. The driver then instantiates
 each instance's body and runs the folds, the inliner and the ownership
@@ -50,7 +50,7 @@ Front half:
 - `hd_project`: a manifest's data, and the modules, units and package
   graph as data, which `selfhost/src/modules` finds in the `lex` stage.
   `selfhost/src/project` reads and edits the `hd.toml`
-  text, in the package stage that `hd_deps` runs.
+  text, in the program `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
   the front stage's program that `hd_stages` holds.
@@ -67,8 +67,8 @@ Front half:
 
 Back half:
 
-- `hd_mono`: reachable-instance collection and monomorphization; applies
-  body plans. Layouts are hd's (`selfhost/src/emit/layout.hd`). [DESIGN.md](../../crates/hd_mono/DESIGN.md)
+- `selfhost/src/mono`: reachable-instance collection and monomorphization.
+  [Back half](back-half.md#13-monomorphization-and-merging)
 - `hd_opt`: the pipelines keyed by (engine target, level) with the body
   passes they plan, the inliner and the whole-program analyses.
   [DESIGN.md](../../crates/hd_opt/DESIGN.md)
@@ -102,11 +102,10 @@ Tools and front ends:
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
-  hashes, `hd.sum` and the version cache, an hd program that `hd_stages`
-  holds. `hd_deps` runs it, does the file and process work it asks for,
-  and keeps its answers in the compiled cache beside the reads that prove
-  them; it also loads native std sources lazily from their generated
-  manifest.
+  hashes, `hd.sum` and the version cache, in the program `hd`, which gives
+  the driver what it loaded. `hd_deps` reads that, and loads native std
+  sources lazily from their generated manifest. Rust tests, which have no
+  program `hd`, load packages with its `testing` stage.
 - `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
   hd programs that `hd_stages` holds. `hd_driver` gives the linter each
   checked module with its facts.
@@ -133,7 +132,7 @@ Tools and front ends:
 
 ## Invariants
 
-- **TIR is the contract between the halves.** The back half (`hd_mono`,
+- **TIR is the contract between the halves.** The back half (`selfhost/src/mono`,
   `hd_opt`, `hd_wasm`) depends on `hd_tir` and `hd_types`, never on
   `hd_syntax` or `hd_iface`.
 - **Deterministic output.** Diagnostics are reported in a sorted order,

@@ -23,11 +23,10 @@ in each crate's `Cargo.toml`.
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
 | `hd_tir` | Typed IR, builder, verifier, printer, wire form | [TIR](hd_tir/DESIGN.md#41311-the-typed-ir-tir), [TIR storage](../docs/compiler/data-structures.md#318-tir) |
-| `hd_mono` | Reachable-instance collection and monomorphization | [Monomorphization and merging](hd_mono/DESIGN.md#13-monomorphization-and-merging) |
 | `hd_opt` | Pipelines and their gates, keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
-| `hd_deps` | Runs the package stage (`selfhost/src/project`, `selfhost/src/deps`): manifests, version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_deps` | The packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`: manifests, version selection, `git` fetching, tree hashes, `hd.sum`), as the driver takes them, and std on disk | [Dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
@@ -96,7 +95,7 @@ tuned for wasmtime, which `hd --engine wasmtime FILE.wasm` runs. Every
 target's module runs on every engine; a mismatch costs only speed. The
 REPL builds for wasmtime and `hd_web` for the browser.
 
-The REPL (`hd` with no arguments on a terminal, `hd_command/src/repl.rs`) runs on
+The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`) runs on
 wasmtime only, so its line editor (`rustyline`) and Ctrl-C handler (`ctrlc`)
 come with the feature too. An `hd` without it says the REPL needs wasmtime
 and exits with status 101; piped standard input still runs as a program.
@@ -143,13 +142,22 @@ temporary sibling and one rename. `hd` looks there after `HD_STD` and
 `lib/std` beside itself. A checkout's hd_driver passes no tree, so
 checkout builds and release archives never write there.
 
+A published hd-lang makes the images of the compiler's own programs as well, in
+`$HD_HOME/stages/`, which a release has beside its std: its first command
+compiles none. Its build script runs Wasmtime for that. What only the
+published manifest has is in `hd-lang/published.toml`: that dependency, and a
+`release` profile like `dist`, since `cargo install` reads the profile of the
+package that it installs.
+
 `tools/tasks/publish-crates.hd` stages packages under `target/publish/`.
 It copies `lib/std` into hd_driver and the stripped Node host into
-hd_command, because registry packages cannot read sibling directories.
+hd_command, because registry packages cannot read sibling directories. It
+copies the stages' profile into hd_native from `target/profile/`, where
+`scripts/hd-profile.sh` writes it, and an upload needs it.
 It packages every crate, `cargo install`s the hd-lang package against the
 other packages with HOME and HD_HOME inside the run, runs that `hd` without
-Node from an unrelated directory, and checks its errors once the std tree
-is gone. No source checkout is rewritten.
+Node from an unrelated directory, checks that this first run compiled no
+stage, and checks its errors once the std tree is gone. No source checkout is rewritten.
 
 ```sh
 bash scripts/hd-tools.sh publish-crates             # package and verify, without upload
@@ -233,7 +241,7 @@ check keys, so it cannot reuse an unchecked result.
   and parser's times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
   (`generated/` names the generated inputs).
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
-  `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
+  `hd_command/tests/command/tests/run.hd`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
@@ -347,11 +355,8 @@ The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
 Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
 runs their embedded stages: the front stage
 ([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
-the optimizer stage and the code stage. The checker has an hd version beside
-the Rust one, which `HD_SELFHOST=check` puts in its place, for a test or a
-measurement, and what it declines the Rust one takes. `HD_SELFHOST=opt,code`
-builds the optimizer and the code stage from `selfhost/` (or
-`HD_SELFHOST_PATH`), in place of the embedded ones.
+the optimizer stage and the code stage. To try an edit of one, run
+`scripts/build-stages.sh` and build `hd` again.
 
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.
@@ -402,8 +407,10 @@ one source and one compiler. The profiles `dev` and `release` do not make it
 - **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
   by how often each branch ran while it checked and built `selfhost`. The cost
   of these stages is spread over thousands of small functions, which is where a
-  profile helps: a check takes a fifth less time. `cargo install` builds
-  without one.
+  profile helps: a check takes a fifth less time. A published `hd_native`
+  holds the part of it that is the stages', and its build script gives it to
+  `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
+  without it.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on Wasmtime. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.
@@ -458,21 +465,23 @@ implementations in their required home. The directive requires only the
 
 CI keeps two shards and every selected case. Their checked-in assignments are
 `hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
-Compare logs of green run49142553301. Runtime and nonruntime cases are assigned
-independently by descending measured microseconds, placing each next case on
-the lighter shard (path and shard number break ties). Thus runtime-only modes
-keep balanced estimates too. This changes neither manifest order within a shard
-nor the path-hash determinism quarter, case selection, machines, or time limit.
+Compare logs of green run 52011317000. The runtime cases and the others are
+assigned independently, and so is each path-hash quarter of them: a mode builds
+one quarter twice and audits it, which takes several times as long. Within one
+group each next case, by descending measured microseconds, goes to the lighter
+shard. So each mode's two shards are even, whichever quarter is its own. This
+changes neither manifest order within a shard nor the determinism quarter, case
+selection, or time limit.
 
 Measured worker-time estimates from that run (not predicted CI elapsed time):
 
-| Selection | Shard0 | Shard1 |
+| Selection | Shard 0 | Shard 1 |
 | --- | ---: | ---: |
-| All cases / Compare |2016.090s|2016.066s|
-| Runtime only / checked, optimized, checked optimized |1885.468s|1885.444s|
+| All cases / Compare | 1395.5 s | 1395.6 s |
+| Runtime only / optimized | 1320.5 s | 1320.7 s |
 
 When timings drift or many cases are added/changed, download both **completed**
-Compare job logs from a green run and regenerate:
+Compare job logs from a green run and regenerate (it needs `xxhash`):
 
 ```sh
 python3 scripts/conformance-shards.py --run RUN_ID --logs JOB0.log JOB1.log

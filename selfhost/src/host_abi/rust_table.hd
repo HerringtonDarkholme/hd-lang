@@ -3,7 +3,6 @@
 use std.text.StringBuilder
 use pkg.host_abi.names.rust_literal
 use pkg.host_abi.table.{
-    BRIDGES,
     Codec,
     HostMethod,
     HostTrait,
@@ -60,7 +59,7 @@ HEAD := """//! The host call table, generated from `selfhost/src/host_abi/table.
 //! `tests/abi_model.rs`. Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi
 //! --test abi_model` rewrites it, and the text there says what each part is.
 
-use crate::{Codec, HostMethod, HostTrait, ProviderBridge, ResourceArg, Scalar, Wait};
+use crate::{Codec, HostMethod, HostTrait, ResourceArg, Scalar, Wait};
 
 """
 
@@ -80,13 +79,6 @@ pub fn rust_table(table: &Table) -> string:
         "];\n\n/// Host handles (§17.4), named `<Trait>.<method>`.\npub static HANDLES: &[HostTrait] = &[\n",
     )
     traits(out, &table.handles)
-    out.push(
-        "];\n\n/// The capabilities that library code provides over a host wire trait.\npub static PROVIDER_BRIDGES: &[ProviderBridge] = &[\n",
-    )
-    for b in &BRIDGES:
-        out.push(
-            "    ProviderBridge { public_path: ${rust_literal(b.public_path)}, wire_path: ${rust_literal(b.wire_path)}, adapter: ${rust_literal(b.adapter)} },\n",
-        )
     out.push(
         "];\n\n/// Non-capability import modules (§16.4).\npub const RUNTIME_MODULES: &[&str] = &[\n",
     )

@@ -2,6 +2,7 @@
 std/rt.alloc/init_classes#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
+std/rt.alloc/block_bytes#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -26,6 +27,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/format/debug#0 [usize]
+std/rt.tail/text_after#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/collections.list/growth_capacity#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]

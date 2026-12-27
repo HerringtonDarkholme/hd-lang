@@ -1,0 +1,44 @@
+## A named pipe inside a package is no source and no hashed input (#281):
+## package discovery, loading and the `--affected` fingerprints open only
+## regular files, since opening a FIFO with no writer blocks forever. A case
+## past its timeout is such a command.
+use pkg.{Place, exits, place, prints, program, start, unix}
+use std.fs.{FsRead, FsWrite}
+use std.host.Sys
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# A package with a FIFO in its root and one in `src/`, one named like a
+# source, one in `tests/`.
+fn pipes!() -> Place $ FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    pipes := place!(
+        "pipes",
+        [
+            ("hd.toml", prints("pipes")),
+            ("src/main.hd", program!("fifo/main.hd")),
+            ("tests/it.hd", program!("fifo/package.hd")),
+        ],
+    )
+    # cost: one `mkfifo`.
+    made := start("mkfifo", ["pipe", "src/pipe", "src/named.hd", "tests/pipe"])
+    exits(&made.current_dir(pipes.root).run!().unwrap(), 0)
+    pipes
+
+it("checks", timeout=2minutes):
+    exits(&pipes!().hd!(["check", "--all"]), 0)
+
+it("tests", timeout=2minutes):
+    exits(&pipes!().hd!(["test"]), 0)
+
+it("builds", timeout=2minutes):
+    exits(&pipes!().hd!(["build"]), 0)
+
+it("checks the format", timeout=2minutes):
+    exits(&pipes!().hd!(["fmt", "--check"]), 0)
+
+it("tests what an edit affects", timeout=4minutes):
+    pipes := pipes!()
+    exits(&pipes.hd!(["test"]), 0)
+    exits(&pipes.hd!(["test", "--affected"]), 0)

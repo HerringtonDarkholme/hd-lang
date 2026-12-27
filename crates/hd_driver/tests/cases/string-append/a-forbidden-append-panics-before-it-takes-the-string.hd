@@ -1,0 +1,18 @@
+# @dump: stdout wat
+# @build: dev
+# expected: the store's loan check comes before str_append, so the borrowed
+# string is still there when it panics.
+struct Page:
+    size: i32
+    text: string
+
+fn grow(page: *mut Page, text: &string) -> void $ Console:
+    println(*text)
+    # subject
+    page.text += "!"
+    println(*text)
+
+pub fn main() -> void $ Console:
+    page := box(Page { size: 1, text: "abc" })
+    same := page
+    grow(page, &same.text)

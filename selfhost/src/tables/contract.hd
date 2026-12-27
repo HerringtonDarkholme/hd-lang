@@ -6,6 +6,7 @@
 ## `MAX_DEPTH` deep.
 use std.cmp.Ordering
 use std.collections.Set
+use pkg.graph.owners.imported_from
 use pkg.host_abi.c.{Num as CNum, Param as CParam, encode as encode_c}
 use pkg.host_abi.schema.{
     Field,
@@ -23,20 +24,6 @@ use pkg.tables.cx.{Cx, Made}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, F32, F64, NEVER, U8}
 
-## The import module of a trait of a package's: its full nominal identity by
-## lengths, whatever name a dependency has for the package, and its role, which
-## tells a default provider from a returned handle of the same trait.
-pub fn module_of(identity: &Identity, handle: bool) -> string:
-    let mut h = stable("package-host-wire")
-    h.u32(VERSION)
-    h.str(identity.package)
-    h.str(identity.version)
-    h.str(identity.trait_path)
-    h.u8(u8_of(handle))
-    "hd:pkg:${h.finish().hex()}"
-
-## Whether `t`, a host method's result, is `never`
-## (`module.boundary.never-result`).
 pub fn is_never(cx: &Cx, t: u32) -> bool:
     cx.strip(t) == u32(NEVER)
 
@@ -96,7 +83,7 @@ impl Methods:
     ) -> void:
         cx.contract.interfaces.push(
             Interface {
-                module: module_of(&identity, handle),
+                module: imported_from(&identity, handle),
                 identity,
                 selectors,
                 handle,
@@ -226,7 +213,7 @@ fn shape(cx: &mut Cx, t: u32, path: &mut Path, below: usize) -> Made[Value]:
         .Ref(inner, _, _) => shape(cx, inner, path, below)
         .TraitValue(def, _, _) =>
             match &cx.package(def).trait_:
-                .Some(id) => .Ok(.Handle(module_of(&id, true)))
+                .Some(id) => .Ok(.Handle(imported_from(&id, true)))
                 .None => .Err(.Bug("a package's returned handle with no identity"))
         _ => .Err(.Bug("a type in a package host's contract that crosses no boundary"))
 

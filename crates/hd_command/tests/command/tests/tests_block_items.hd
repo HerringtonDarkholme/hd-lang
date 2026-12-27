@@ -1,0 +1,35 @@
+## The items of a `tests:` block (spec/lang/02-grammar.md "Test Blocks",
+## spec/lang/03-names-and-scopes.md "Tests Blocks"): a helper function, a
+## helper data type and a use declared in the block serve its test cases
+## (`grammar.tests.item-forms`, `names.tests.sees-module`); non-test code
+## that names a test item gets `unknown-name` (`names.tests.inside-only`);
+## and an integration test, which sees the package built without its test
+## code (`module.test.integration.view`), cannot import one.
+use pkg.{exits, manifest, place, program}
+
+# The library, whose block declares a use, a data type and a function.
+let LIB: string = "tests_block_items/lib.hd"
+
+it("gives the cases the block's helpers and its use"):
+    shop := place!("shop", [("hd.toml", manifest("shop")), ("src/lib.hd", program!(LIB))])
+    ran := shop.hd!(["test"])
+    assert_equal(ran.stdout, "test result: ok. 2 passed; 0 failed; 0 ignored\n", ran.stderr)
+    exits(&ran, 0)
+    exits(&shop.hd!(["check", "--tests"]), 0)
+
+it("hides a test item from code that is no test, checked with tests or without"):
+    lib := program!(LIB) + "\nfn report() -> i32:\n    overdue().days\n"
+    shop := place!("shop", [("hd.toml", manifest("shop")), ("src/lib.hd", lib)])
+    # cost: two checks.
+    for args in [["check", "--tests"], ["check"]]:
+        ran := shop.hd!(args)
+        exits(&ran, 101)
+        assert(ran.stderr.contains("unknown-name"), ran.stderr)
+        assert(ran.stderr.contains("overdue"), ran.stderr)
+
+it("gives an integration test no test item"):
+    fees := program!("tests_block_items/an_integration_test_cannot_import_a_test_item.hd")
+    files := [("hd.toml", manifest("shop")), ("src/lib.hd", program!(LIB)), ("tests/fees.hd", fees)]
+    ran := place!("shop", files).hd!(["test"])
+    exits(&ran, 101)
+    assert(ran.stderr.contains("unknown-import"), ran.stderr)

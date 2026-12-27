@@ -1,0 +1,66 @@
+## Shared libraries with the C ABI, which the tests of C providers build from a
+## Rust source of `programs/` with the compiler that is there.
+use pkg.{Place, exits, program, start}
+use std.fs.{FsRead, FsWrite, create_dir_all}
+use std.host.{Env, Sys, env}
+use std.process.Process
+
+# The Rust compiler to build with: the one `tests/all/in_hd.rs` found, which is
+# no proxy of rustup that would install a toolchain, or the one on PATH.
+fn rustc() -> string $ Env:
+    env("HD_TESTED_RUSTC").unwrap_or("rustc")
+
+## The target whose `native/TARGET/` folder holds a package's libraries here
+## (`cli.host.c.file`).
+pub fn target!() -> string $ Env + Process:
+    ran := start(rustc(), ["--print", "host-tuple"]).run!().expect("rustc")
+    exits(&ran, 0)
+    ran.stdout.trim()
+
+## The file of the library `name` on this system.
+pub fn file(name: string) -> string $ Sys:
+    match $.use(Sys).os():
+        .Ok("windows") => "$name.dll"
+        .Ok("macos") => "lib$name.dylib"
+        _ => "lib$name.so"
+
+## The contract hash of the trait of `entry` in the header `NAME.h` that
+## `hd build` wrote, as the text of a Rust array.
+pub fn hash!(at: &Place, name: string, entry: string) -> string $ FsRead:
+    header := at.read!("native/include/$name.h")
+    let (_, after) = header.split_once("#define HD_CONTRACT_HASH_$entry { ").expect(header)
+    "[${after.split_once(" }").expect(header)._0}]"
+
+## Builds the program `source` of `programs/`, with each first text of `filled`
+## replaced by its second, into the library `name` of the package `at`.
+pub fn build!(
+    at: &Place,
+    name: string,
+    source: string,
+    filled: List[(string, string)],
+) -> void $ Env + FsRead + FsWrite + Process + Sys:
+    let text = program!(source)
+    # cost: a fixed list of holes.
+    for (hole, with) in filled:
+        text = text.replace(hole, with)
+    at.write!([("$name-source/lib.rs", text)])
+    folder := at.root.join("native").join(target!())
+    create_dir_all!(folder).unwrap()
+    ran := start(
+        rustc(),
+        [
+            "--crate-type",
+            "cdylib",
+            "--edition",
+            "2024",
+            "-O",
+            "-o",
+            folder.join(file(name)).to_string(),
+            at.root.join("$name-source/lib.rs").to_string(),
+        ],
+    )
+        # Outside the checkout, whose `rust-toolchain.toml` rustup would obey.
+        .current_dir(at.root)
+        .run!()
+        .expect("rustc")
+    exits(&ran, 0)

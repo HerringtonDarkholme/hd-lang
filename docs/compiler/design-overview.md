@@ -48,10 +48,10 @@ crosses a boundary by an in-memory ID. On a miss, `ModulePrep(m)` checks
 the module's bodies and publishes its result before returning. Individual
 bodies remain the logical units for determinism, fuel and TIR.
 
-A warm run reads and hashes only the source files whose stamps changed
+A warm run reads and hashes only the source files that changed
 (the stat manifest, [crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
-A warm `hd check` reads a stored package result from `depfiles` when its
-run-input key hits (`hd_driver/src/package_result.rs`).
+A warm `hd check` with no change reads the report that it kept
+(`hd_command/src/kept.rs`).
 
 ### 1.2 Stages
 
@@ -139,7 +139,7 @@ The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
 in its `Cargo.toml`. Small crates in a strict layer order mean most
 compiler edits rebuild one crate. `hd_base` and `hd_sched` are leaf
-crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
+crates, and the back half (`hd_opt`, `hd_wasm`) depends on
 `hd_tir` and `hd_types`, never on the front half.
 
 ### 2.2 Rules
@@ -161,7 +161,7 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
    through the supplied clock. The browser build then needs no stubs.
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
-   derive `serde` just for the package stage's messages;
+   derive `serde` just for what the program `hd` says of packages;
    `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

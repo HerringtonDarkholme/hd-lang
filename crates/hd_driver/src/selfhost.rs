@@ -43,18 +43,14 @@ use std::thread::ThreadId;
 use hd_base::work::Counter;
 use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
-use hd_syntax::columns::{Columns, Syntax};
+use hd_syntax::columns::{ColumnError, Columns, File, Syntax};
 
-use crate::host_declarations;
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
-/// A stage that is written in hd and that `HD_SELFHOST` can name. The
-/// optimizer still has a Rust version, which takes what the hd one declines.
-/// The parser, the resolver and the checker have none: the front stage always
-/// runs.
+/// A stage beside the front one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
     /// The optimizer and the ownership passes, which have no Rust
@@ -66,20 +62,12 @@ pub enum Ported {
 }
 
 impl Ported {
-    pub const ALL: [Ported; 2] = [Ported::Opt, Ported::Code];
-
-    /// The name `HD_SELFHOST` and the `selfhost/` package use.
-    #[must_use]
-    pub fn name(self) -> &'static str {
+    /// The name that the `selfhost/` package uses.
+    fn name(self) -> &'static str {
         match self {
             Ported::Opt => "opt",
             Ported::Code => "code",
         }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Ported> {
-        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 }
 
@@ -90,9 +78,6 @@ struct Installed {
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
-
-/// What runs until [`INSTALLED`] is set ([`install_first`]).
-static FIRST: OnceLock<Installed> = OnceLock::new();
 
 /// Runs the front stage of key `front` for the rest of the process, and
 /// `stages`, each with the key of its build (its image's input hash), by
@@ -105,25 +90,6 @@ pub fn install(
     INSTALLED
         .set(installs(runner, front, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    install_syntax();
-    Ok(())
-}
-
-/// Runs the front stage of key `front` and the embedded `stages` until
-/// [`install`] selects others, whose programs they build: each one's key
-/// holds theirs ([`identity`]).
-///
-/// # Errors
-/// Stages are already selected.
-pub fn install_first(
-    runner: Arc<dyn StageRunner>,
-    front: Hash128,
-    stages: &[(Ported, Hash128)],
-) -> Result<(), String> {
-    let first = installs(runner, front, stages);
-    if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
-        return Err("ported stages are already selected for this process".to_owned());
-    }
     install_syntax();
     Ok(())
 }
@@ -149,18 +115,15 @@ fn installs(
 /// with nothing selected, takes the embedded stages, which the first job of
 /// each starts ([`embedded`]).
 fn installed() -> Option<&'static Installed> {
-    if let Some(installed) = INSTALLED.get() {
-        return Some(installed);
-    }
     #[cfg(feature = "testing")]
-    FIRST.get_or_init(|| {
+    INSTALLED.get_or_init(|| {
         hd_stages::testing::install_parser();
         let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
         installs(runner, embedded.front, &stages)
     });
-    FIRST.get()
+    INSTALLED.get()
 }
 
 /// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime
@@ -308,7 +271,7 @@ impl Held<'_> {
         })
     }
 
-    /// The syntax of module text `text`, of file `path`, whose parse this
+    /// What module text `text`, of file `path`, holds, whose parse this
     /// instance keeps for the unit's resolution. `HD_WORK`'s `stage_jobs`
     /// counts the stage's jobs, and `stage_parses` the files parsed.
     ///
@@ -316,7 +279,17 @@ impl Held<'_> {
     /// A stage that is not installed, fails, or gives columns that do not
     /// make a syntax, is a compiler bug: the caller records the stop at
     /// [`Stage::Parse`] (`report_stop`).
-    pub(crate) fn syntax(&mut self, text: &str, path: &str) -> Result<Syntax, NotImplemented> {
+    pub(crate) fn file(&mut self, text: &str, path: &str) -> Result<File, NotImplemented> {
+        self.columns(text, path, Columns::file)
+    }
+
+    /// What `read` reads of the columns of the text `text`, of file `path`.
+    fn columns<T>(
+        &mut self,
+        text: &str,
+        path: &str,
+        read: fn(Columns) -> Result<Option<T>, ColumnError>,
+    ) -> Result<T, NotImplemented> {
         let job = format!("syntax {}", file_key(hash128(text.as_bytes()))).into_bytes();
         let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
         let bug = |why: &str| {
@@ -326,8 +299,7 @@ impl Held<'_> {
             )
         };
         match self.run(job, given, &mut |_| source(text, Wanted::No), bug)? {
-            Given::Syntax(columns) => columns
-                .finish()
+            Given::Syntax(columns) => read(*columns)
                 .map_err(|e| bug(&e.0))?
                 .ok_or_else(|| bug(NOTHING)),
             // ruled out: a job's columns stay the kind it was given.
@@ -436,33 +408,21 @@ impl Held<'_> {
         })
     }
 
-    /// Where the packages' `[host]` tables and their traits marked `@host`
-    /// disagree: `answer` of `selfhost/src/check/hosts.hd`, which says what
-    /// `asked` holds.
+    /// The answer to `job` about a run's packages: `report`
+    /// (`selfhost/src/check/reported.hd`), `plan` and `needs`
+    /// (`selfhost/src/check/entries.hd`), `hosts`
+    /// (`selfhost/src/check/hosts.hd`), and `owners`
+    /// (`selfhost/src/graph/hosts.hd`). A trace names it `what`.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn hosts(
+    pub(crate) fn package(
         &mut self,
-        asked: &[u8],
-    ) -> Result<Vec<host_declarations::Told>, NotImplemented> {
-        let job = [b"hosts\n", asked].concat();
-        let none = &mut |_: &[u8]| Vec::new();
-        self.answer("hosts", Stage::PackageResult, job, none, |r| {
-            Some(host_declarations::read_told(r))
-        })
-    }
-
-    /// The rows of the job `report` (`selfhost/src/check/reported.hd`), placed.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn reported(
-        &mut self,
+        what: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer("report", Stage::PackageResult, job, serve, |r| {
+        self.answer(what, Stage::PackageResult, job, serve, |r| {
             Some(r.rest().to_vec())
         })
     }
@@ -632,15 +592,14 @@ fn install_syntax() {
             let syntax = alone(text);
             syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
         },
-        modules: |job, ask| {
-            static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
-                let installed = installed().ok_or(NOT_INSTALLED)?;
-                installed.runner.tool(hd_stages::Program::Lex)
-            });
-            TEXTS.modules(job, ask)
-        },
+        modules: |job, ask| TEXTS.modules(job, ask),
     });
 }
+
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    installed.runner.tool(hd_stages::Program::Lex)
+});
 
 /// What `hd_syntax::parse` calls: each text in an instance of its own,
 /// dropped with its tree.
@@ -653,7 +612,7 @@ fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
 fn alone(text: &str) -> Result<Syntax, NotImplemented> {
     Session::default()
         .hold(None, None)?
-        .syntax(text, "a text a tool reads")
+        .columns(text, "a text a tool reads", Columns::finish)
 }
 
 /// Whether other instances want the parse an instance makes.
@@ -675,7 +634,7 @@ pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
 }
 
 /// The answer to `source` that holds a parse another instance made, which
-/// `write` adds (`hd_syntax::columns::write_file`).
+/// `write` adds (`hd_syntax::columns::File::write`).
 pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     let mut answer = Vec::new();
     write(&mut answer);

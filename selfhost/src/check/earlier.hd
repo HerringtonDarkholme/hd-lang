@@ -59,7 +59,7 @@ pub fn after(u: *mut Unit, scope: *ModuleScope, s: &Session) -> (*ModuleScope, B
     for (by, module) in &s.nested:
         let .Some(live) = u.r.world.live else:
             continue
-        for (name, b) in read_bindings(u.names, live.bindings(module)):
+        for (name, b) in read_bindings(u.names, live.bindings(module)).rows:
             item := Item { def: b.def, name: u.names.sym(name), public: true, data: .Binding(b.ty) }
             note_seed(u, &item)
             before.declared_by[name] = by
@@ -70,10 +70,15 @@ pub fn after(u: *mut Unit, scope: *ModuleScope, s: &Session) -> (*ModuleScope, B
             out.rebind(*name, Binding { kind: ITEM, value: b.def }, USE)
     (box(out), before)
 
-# The bindings that the driver wrote, each with its name.
-fn read_bindings(names: *mut Names, bytes: List[u8]) -> List[(string, Earlier)]:
+## The bindings of an input as the driver keeps them, each with its name, and
+## the paths that they and their types name.
+pub struct Bindings:
+    pub rows: List[(string, Earlier)] = []
+    pub paths: List[u32] = []
+
+pub fn read_bindings(names: *mut Names, bytes: List[u8]) -> Bindings:
     if bytes.is_empty():
-        return []
+        return Bindings {}
     let mut r = reader(bytes)
     let mut out: List[(string, Earlier)] = []
     let .Some(t) = read_tables(&mut r, &mut names.pool, &mut names.paths, &[]) else:
@@ -90,7 +95,7 @@ fn read_bindings(names: *mut Names, bytes: List[u8]) -> List[(string, Earlier)]:
                 Earlier { def, ty, short: flags & SHORT != 0, mutable: flags & MUTABLE != 0 },
             ),
         )
-    out
+    Bindings { rows: out, paths: t.paths }
 
 ## The functions and types among the declarations `heads` of an input whose
 ## names an earlier input binds (`cli.repl.redeclare.binding`,

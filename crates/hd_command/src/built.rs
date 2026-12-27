@@ -1,16 +1,15 @@
 //! A program's module, which stands alone: it carries the positions that a
-//! panic's report names (`crates/hd_mono/DESIGN.md` "Positions"), so it runs
+//! panic's report names (`docs/compiler/back-half.md` "Positions"), so it runs
 //! the same from `hd run`, from `build/` and from an installation. A build of
 //! the same inputs takes the stored one (#1510).
 
-use std::time::Instant;
-
 use hd_cache::CacheStore;
-use hd_driver::{BuildProfile, Goal, Host};
-use hd_host_abi::c::Table;
+use hd_driver::{BuildProfile, Goal, ResultKey};
 
-use crate::report::{Diag, Reporter};
-use crate::{Pipeline, Wall, disk, engine, executor, wat};
+use crate::doc_include::Trace;
+use crate::kept::{self, Holds};
+use crate::report::Diag;
+use crate::{Pipeline, disk, wat};
 
 /// A module, with what else its build gave.
 pub(crate) struct Artifact {
@@ -20,23 +19,21 @@ pub(crate) struct Artifact {
     /// The C-bound host traits of the root package, when the program asked
     /// for them (`Program::c_tables`) and the module is no stored one: each
     /// its path, its library and its table.
-    pub(crate) c_tables: Option<Vec<(String, String, Table)>>,
+    pub(crate) c_tables: Option<Vec<u8>>,
 }
 
-/// The module of `program`, stored in and replayed from `store`, and what
-/// its build reports; none when that has an error.
+/// The module of `program`, kept in `store` once it is built (#1510), and
+/// what its build reports; none when that has an error.
 ///
-/// cost: with nothing changed one lookup beside the stamp table, no
-/// per-module entry. A build that writes its text (`HD_WAT`) builds, for the
+/// cost: with nothing changed one lookup, no per-module entry. A build that writes its text (`HD_WAT`) builds, for the
 /// functions' names.
 pub(crate) fn artifact(
     program: &disk::Program,
     settings: (BuildProfile, Pipeline),
     store: &dyn CacheStore,
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
-    let stored =
-        stored_key(program, settings, store, "cli-build-artifact-v1").filter(|_| !wat::requested());
-    if let Some(wasm) = stored.and_then(|(key, client)| key.read_program(store, client)) {
+    let key = key(program, settings, "program");
+    if let Some(wasm) = kept::read(program, key, Holds::Program, store) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -47,7 +44,7 @@ pub(crate) fn artifact(
     let goal = Goal::Program {
         entry: program.entry.clone(),
     };
-    let (diags, out) = crate::output_of(program, &goal, settings, false, store);
+    let (diags, out) = crate::output_of(program, &goal, settings, store);
     let Some(out) = out else {
         return Ok((diags, None));
     };
@@ -79,10 +76,15 @@ pub(crate) fn artifact(
         wasm.extend(section);
     }
     // Only a build that reported nothing: a hit reports nothing either.
-    if let Some((key, client)) = stored
-        && diags.is_empty()
-    {
-        key.write_program(store, client, &wasm);
+    if diags.is_empty() {
+        kept::write(
+            program,
+            key,
+            Holds::Program,
+            store,
+            Some(&Trace::default()),
+            &wasm,
+        );
     }
     let artifact = Artifact {
         wasm,
@@ -92,50 +94,28 @@ pub(crate) fn artifact(
     Ok((diags, Some(artifact)))
 }
 
-/// The key of what a client keeps of `program`'s build, `client_tag` naming
-/// what. It holds the inputs of the program build, and what the CLI reads
-/// besides them, a package's manifest text (`caps::required`, which a
-/// single-file program skips). The module is a function of these: the
-/// positions in it come from the same sources. A single file (`hd FILE`) and
-/// standard input take it too: the file has a stamp and the input's is its
-/// text's hash.
-pub(crate) fn stored_key(
+/// The key of what is made of a build of `program`, `what` naming it. The
+/// module is a function of these: the positions in it come from the same
+/// sources.
+pub(crate) fn key(
     program: &disk::Program,
     (profile, pipeline): (BuildProfile, Pipeline),
-    store: &dyn CacheStore,
-    client_tag: &str,
-) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
-    let packages = hd_driver::Packages {
-        build_profile: profile,
+    what: &str,
+) -> Option<ResultKey> {
+    // The features as the build reads them: a run that spells out those of
+    // its engine, as `hd run` does, builds what `hd build` does.
+    let features = hd_driver::Packages {
         target: pipeline.target,
-        level: pipeline.level,
         features: pipeline.features,
         ..program.packages()
-    };
-    let goal = Goal::Program {
-        entry: program.entry.clone(),
-    };
-    let key = hd_driver::result_key(&host, &program.package, &packages, &goal)?;
-    let mut client = hd_base::StableHasher::new(client_tag);
-    match crate::manifest_text(program) {
-        Some(text) => client.hash(hd_base::hash128(&text)),
-        None => client.u8(0),
     }
-    // Default clients remain byte-for-byte unchanged. Profile artifacts retain
-    // native symbol names and must not share a client with stripped builds.
-    if hd_run::NativeProfiler::from_env().is_some() {
-        client.u8(1);
-    }
-    Some((key, client.finish()))
+    .wasm_features();
+    let mut job = hd_base::StableHasher::new(what);
+    let Pipeline { target, level, .. } = pipeline;
+    job.str(&format!("{profile:?} {target:?} {level:?} {features:?}"));
+    // A module for a native profile keeps the names of its functions.
+    job.u8(u8::from(hd_run::NativeProfiler::from_env().is_some()));
+    program.key(&program.sources, job)
 }
 
 /// The key of a native image of `program`, whose tag has the native
@@ -143,12 +123,10 @@ pub(crate) fn stored_key(
 pub(crate) fn image_key(
     program: &disk::Program,
     settings: (BuildProfile, Pipeline),
-    store: &dyn CacheStore,
     tag: &str,
 ) -> Option<hd_base::Hash128> {
-    stored_key(program, settings, store, tag)
-        .map(|(key, client)| key.entry(client))
-        .filter(|key| key.0 != 0)
+    let key = key(program, settings, tag)?.entry(hd_base::Hash128(0));
+    Some(key).filter(|key| key.0 != 0)
 }
 
 /// The `hd.positions` section of `wasm`: each row of its line table resolved
@@ -168,14 +146,14 @@ fn positions_section(
     for (f, item, rows) in table.functions() {
         // The function's body, found once for all of its rows.
         let body = positions.body(&item);
-        let hidden = body.as_ref().is_some_and(hd_driver::BodyAt::hidden);
+        let hidden = body.is_some_and(|(_, body)| body.hidden());
         // An inlined copy's frames come first, and stay in a function whose
         // own is left out: glue or an export may hold a copy.
         for (k, row) in rows.iter().enumerate() {
             let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
             // What panics is the innermost frame.
             let local = match row.as_slice() {
-                [own] if !hidden => body.as_ref().and_then(|b| b.fallback(own.inst)),
+                [own] if !hidden => body.and_then(|(_, body)| body.fallback(own.inst)),
                 [callee, _, ..] => positions.fallback(&callee.item, callee.inst),
                 _ => None,
             };
@@ -198,50 +176,17 @@ fn positions_section(
                 inlined.push((key, frames));
             }
         }
-        if hidden {
-            continue;
-        }
-        // A row's own frame is its last.
-        let at: Vec<Option<(&str, u32)>> = rows
-            .iter()
-            .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
-            .collect();
-        let Some(&(file, _)) = at.iter().flatten().next() else {
+        let Some((file, body)) = body.filter(|_| !hidden) else {
             continue;
         };
-        let lines = at.iter().map(|x| x.map_or(0, |(_, l)| l)).collect();
-        funcs.push((f, src.display(file), positions.name(&item), lines));
+        // A row's own frame is its last.
+        let own = rows
+            .iter()
+            .map(|r| r.last().and_then(|a| body.line(a.inst)));
+        let lines: Vec<u32> = own.map(|line| line.unwrap_or(0)).collect();
+        if lines.iter().any(|line| *line != 0) {
+            funcs.push((f, src.display(file), positions.name(&item), lines));
+        }
     }
     hd_run::frames::positions_section(&funcs, &inlined, &fallback)
-}
-
-/// The build a ported stage's image is (`selfhost.rs`): release, for the
-/// engine that runs it. A module for Wasmtime may hold instructions V8 has
-/// not, as those of wide arithmetic.
-fn stage_settings(engine: engine::EngineKind) -> (BuildProfile, Pipeline) {
-    (BuildProfile::Release, Pipeline::of(engine, true))
-}
-
-/// The key of a ported stage's image: its build's inputs ([`stored_key`]) and
-/// the native compiler's settings.
-pub(crate) fn stage_image_key(program: &disk::Program) -> Option<hd_base::Hash128> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let native = hd_base::trace::span("phase", || "selfhost native key".to_owned());
-    let tag = format!(
-        "selfhost-stage-v1:{:032x}",
-        engine::stage_image_key().ok()?.0
-    );
-    drop(native);
-    image_key(program, stage_settings(engine::STAGE_ENGINE), &store, &tag)
-}
-
-/// A ported stage's module, built by this `hd`'s Rust stages. What its build
-/// says goes to `rep`.
-pub(crate) fn stage(program: &disk::Program, rep: &mut Reporter) -> Result<Vec<u8>, String> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let (diags, artifact) = artifact(program, stage_settings(engine::STAGE_ENGINE), &store)?;
-    rep.diags(&diags);
-    artifact
-        .map(|a| a.wasm)
-        .ok_or_else(|| "it does not build".to_owned())
 }

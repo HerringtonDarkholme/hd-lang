@@ -578,13 +578,13 @@ impl CacheStore for DiskStore {
         if kind == EntryKind::Clpack {
             self.publish(kind, key, bytes, |tmp| File::create(tmp));
         } else {
-            self.put_many(&[(kind, *key, Arc::from(bytes))]);
+            let _ = self.put_many(&[(kind, *key, Arc::from(bytes))]);
         }
     }
 
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
+    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
         if self.write_failed.load(Ordering::Relaxed) {
-            return;
+            return false;
         }
         if entries
             .iter()
@@ -600,6 +600,7 @@ impl CacheStore for DiskStore {
             self.packed
                 .release(entries.iter().map(|(kind, key, _)| (*kind as u16, key.0)));
         }
+        !self.write_failed.load(Ordering::Relaxed)
     }
 
     fn wanted(&self, kind: EntryKind, key: &Hash128) -> bool {
@@ -797,8 +798,8 @@ mod packed {
     /// | `check`, `uses`, `lint` | keyed by the module's sources and the interfaces it reads |
     /// | `graph` | an empty marker under the content of the unit rows it speaks of |
     /// | `parse` | an empty marker under the file's content key |
-    /// | `link` | keyed by every module's check entry, the toolchain's std, or a build's content stamps |
-    /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
+    /// | `link` | keyed by every module's check entry, the toolchain's std, or what each file of a build holds |
+    /// | `depfiles` | a command's answer is keyed by what each file holds; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
     /// | `decls` | its key holds all that it was made from |
@@ -1017,7 +1018,7 @@ mod packed {
     const TABLE_ROW: usize = 24;
     const FOOT_ROW: usize = 34;
     const MAX_INDEX: usize = 64 * 1024 * 1024;
-    const MAX_ENTRY: u64 = 64 * 1024 * 1024;
+    const MAX_ENTRY: u64 = crate::MAX_ENTRY as u64;
     /// Tracked packs of one power-of-two size class merge into one pack
     /// once there are this many.
     const FANOUT: usize = 4;
@@ -8569,8 +8570,8 @@ mod packed {
                 fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
                     self.0.put(kind, key, bytes);
                 }
-                fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
-                    self.0.put_many(entries);
+                fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
+                    self.0.put_many(entries)
                 }
                 fn touch(&self, kind: EntryKind, key: &Hash128) {
                     self.0.touch(kind, key);

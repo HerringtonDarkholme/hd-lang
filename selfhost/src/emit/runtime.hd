@@ -15,6 +15,7 @@ pub let CHECKED: string = "std.rt.checked"
 pub let REPORT: string = "std.rt.checked_report"
 let CYCLE: string = "std.rt.cycle"
 let LOAN: string = "std.rt.loan"
+let TAIL: string = "std.rt.tail"
 
 # The functions of the allocator, or of the checked module over it.
 let COUNTS: List[string] = [
@@ -66,6 +67,7 @@ let CYCLES: List[string] = [
 # What a module calls of the allocator whatever counts it links.
 let SMALL: List[string] = ["metadata", "alloc_class", "block_of", "block_bytes"]
 let LOANS: List[string] = ["loan_share", "loan_unshare", "loan_shared"]
+let TAILS: List[string] = ["text_after"]
 
 ## The functions, each by its module and name, which a `checked` build calls,
 ## with those of its `report`.
@@ -80,7 +82,7 @@ pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
         all.push((CHECKED, &AUDITS))
     if checked && report:
         all.extend([(REPORT, &REPORTS), (REPORT, &HOOKS)])
-    all.extend([(CYCLE, &CYCLES), (ALLOC, &SMALL), (LOAN, &LOANS)])
+    all.extend([(CYCLE, &CYCLES), (ALLOC, &SMALL), (LOAN, &LOANS), (TAIL, &TAILS)])
     for (module, names) in all:
         for name in names:
             out.push((module, *name))
@@ -170,6 +172,8 @@ pub struct Runtime:
     pub loan_share: Hash128
     pub loan_unshare: Hash128
     pub loan_shared: Hash128
+    ## A string that goes on from another, in the room after it if it can.
+    pub text_after: Hash128
     pub checked: Checked? = .None
 
 impl Runtime:
@@ -211,6 +215,7 @@ impl Runtime:
             loan_share: at[&(LOAN, "loan_share")],
             loan_unshare: at[&(LOAN, "loan_unshare")],
             loan_shared: at[&(LOAN, "loan_shared")],
+            text_after: at[&(TAIL, "text_after")],
         }
         if !checked:
             return .Some(out)
@@ -276,6 +281,7 @@ impl Runtime:
             self.loan_share,
             self.loan_unshare,
             self.loan_shared,
+            self.text_after,
         ]
 
 impl Coded for Runtime:
@@ -308,6 +314,7 @@ impl Coded for Runtime:
             loan_share: read(i)?,
             loan_unshare: read(i)?,
             loan_shared: read(i)?,
+            text_after: read(i)?,
             checked: read(i)?,
         }
         if i.r.ok(): .Some(out) else: .None
@@ -390,6 +397,7 @@ tests:
             assert_equal(of.cycle_release, at(CYCLE, "release"))
             assert_equal(of.block_of, at(ALLOC, "block_of"))
             assert_equal(of.loan_shared, at(LOAN, "loan_shared"))
+            assert_equal(of.text_after, at(TAIL, "text_after"))
             assert_equal(of.checked.is_some(), checked)
             match &of.checked:
                 .Some(c) =>

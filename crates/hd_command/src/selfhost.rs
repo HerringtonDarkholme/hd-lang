@@ -11,23 +11,11 @@
 //! call makes its image, so a command that links nothing never waits for the
 //! code stage's.
 //!
-//! `HD_SELFHOST` is a comma list of stage names. `opt` runs `opt-stage` in
-//! place of the Rust one;
-//! `code` runs `code-stage` in place of the embedded one. The last two are
-//! executables of the one `selfhost` package, whose other
-//! executables print the views the equivalence harness compares or replay
-//! recorded inputs. The package ships beside `hd` as std does:
-//! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
-//! the checkout's. A program's release image is built
-//! once, by this `hd`'s own stages (`hd_driver::selfhost::install_first`), and
-//! kept in `<cache>/native/stages/` under
-//! the key of the build's inputs (its sources, std and this compiler,
-//! `hd_driver::result_key`), the key `hd build --release` keeps its
-//! `.cwasm` under. A warm run reads the sources' stamps and maps the
-//! image; it compiles nothing. An `hd` without Wasmtime runs the stages in
-//! a Node process (`hd_stages::node`), and its image is the Wasm. When the
-//! cache takes no file, the command keeps its images in a folder of its own
-//! ([`keep`]): a cache changes no command's result (`cli.cache.obj.derived`).
+//! An image is kept in `<cache>/native/stages/` under the key of its module and
+//! of the engine. An `hd` without Wasmtime runs the stages in a Node process
+//! (`hd_stages::node`), and its image is the Wasm. When the cache takes no
+//! file, the command keeps its images in a folder of its own ([`keep`]): a
+//! cache changes no command's result (`cli.cache.obj.derived`).
 //! An image that no `hd` has used for five days goes when one is made
 //! ([`remove_unused`]).
 
@@ -39,99 +27,70 @@ use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
 use hd_stages::host_abi::HostAbi;
 
-use crate::disk;
 use crate::node::exit_unusable;
-use crate::report::Reporter;
 
-/// The stages beside the front that have no Rust implementation, so every
-/// build of a program runs them.
-const ALWAYS: [Ported; 2] = [Ported::Opt, Ported::Code];
-
-/// Selects the embedded stages, and then those `HD_SELFHOST` names, building
-/// any whose image is missing. The embedded ones build the others' programs.
+/// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
         modules: |job, ask| TEXTS.modules(job, ask),
     });
-    let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
-    let value = value.to_string_lossy();
-    let mut named = Vec::new();
-    for name in value.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-        let Some(stage) = Ported::from_name(name) else {
-            let known: Vec<&str> = Ported::ALL.iter().map(|p| p.name()).collect();
-            return Err(format!(
-                "HD_SELFHOST names `{name}`, which is no ported stage; the stages are: {}",
-                known.join(", ")
-            ));
-        };
-        if !named.contains(&stage) {
-            named.push(stage);
-        }
-    }
-    let first = load(&ALWAYS, given_image)?;
-    hd_driver::selfhost::install_first(first.runner, first.front, &first.keys)?;
-    if named.is_empty() {
-        return Ok(());
-    }
-    let mut stages = ALWAYS.to_vec();
-    for stage in &named {
-        if !stages.contains(stage) {
-            stages.push(*stage);
-        }
-    }
-    let selected = load(&stages, |program| {
-        if named.iter().any(|s| program_of(*s) == program) {
-            image(program)
-        } else {
-            given_image(program)
-        }
-    })?;
-    hd_driver::selfhost::install(selected.runner, selected.front, &selected.keys)
+    let front = embedded_image(Program::Front, hd_stages::FRONT)?;
+    let opt = embedded_image(Program::Opt, hd_stages::OPT)?;
+    let code = embedded_image(Program::Code, hd_stages::CODE)?;
+    let key = front.key;
+    let keys = [(Ported::Opt, opt.key), (Ported::Code, code.key)];
+    let images = vec![
+        (Program::Front, front),
+        (Program::Opt, opt),
+        (Program::Code, code),
+    ];
+    let runner = crate::engine::stage_runner(images, exit_unusable)?;
+    hd_driver::selfhost::install(runner, key, &keys)
 }
 
 /// A program's machine code, or, on Node, its module.
 pub(crate) struct Image {
     key: hd_base::Hash128,
     path: PathBuf,
-    /// The module of an image that [`Self::file`] makes when it is missing,
-    /// and how.
-    module: Option<(&'static [u8], Make)>,
+    module: &'static [u8],
+    /// Makes the image of `module`.
+    make: Make,
 }
 
 /// Makes the image of a module, of a key.
 type Make = fn(&[u8], hd_base::Hash128) -> Result<Vec<u8>, String>;
 
 impl Image {
-    /// The image's file, made now if this `hd` holds its module and the cache
-    /// does not hold the image.
+    /// The image's file, made now if the cache does not hold it.
     ///
     /// cost: one look at the release's file, and one at the cache's where that
     /// is missing; the native compile, about 4 CPU seconds for the code stage,
     /// runs once per module and cache, and never where a release holds the
     /// image.
     pub(crate) fn file(&self) -> Result<PathBuf, String> {
-        match self.module {
-            Some((module, make)) => {
-                if let Some(shipped) = shipped(shipped_dir().as_deref(), self.key, &self.path) {
-                    return Ok(shipped);
-                }
-                published(module, make, self.key, &self.path)
-            }
-            None => Ok(self.path.clone()),
+        let found = |dir: PathBuf| shipped(Some(&dir), self.key, &self.path);
+        if let Some(shipped) = shipped_dirs().find_map(found) {
+            return Ok(shipped);
         }
-    }
-
-    /// Whether its module is in this `hd`, and no build of the package made it.
-    #[cfg(feature = "wasmtime")]
-    pub(crate) fn held(&self) -> bool {
-        self.module.is_some()
+        published(self.module, self.make, self.key, &self.path)
     }
 }
 
-/// Where a release keeps the images of the programs that `hd` holds.
-fn shipped_dir() -> Option<PathBuf> {
-    beside("lib/stages")
+/// The images that `cargo install hd-lang` made (`crates/hd-lang/build.rs`).
+static CARGO_INSTALLED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Names the folder of the images that a `cargo install` build made, before
+/// any command runs.
+pub fn use_installed_images(dir: &str) {
+    let _ = CARGO_INSTALLED.set(PathBuf::from(dir));
+}
+
+/// Where a release keeps the images of the programs that `hd` holds, and
+/// where `cargo install` put them.
+fn shipped_dirs() -> impl Iterator<Item = PathBuf> {
+    let cargo = CARGO_INSTALLED.get().cloned();
+    beside("lib/stages").into_iter().chain(cargo)
 }
 
 /// What a shipped `hd` has as `name` in its own folder; none for a build of a
@@ -151,97 +110,18 @@ fn shipped(dir: Option<&Path>, key: hd_base::Hash128, path: &Path) -> Option<Pat
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
-/// The programs that a command may run: all but those for tests.
-#[cfg(feature = "wasmtime")]
-const RUN: [Program; 11] = [
-    Program::Code,
-    Program::Diag,
-    Program::Doc,
-    Program::Front,
-    Program::Hd,
-    Program::HostAbi,
-    Program::Lex,
-    Program::Lint,
-    Program::Lsp,
-    Program::Opt,
-    Program::Packages,
-];
-
-/// `hd --stage-images DIR`: writes the image of each program of [`RUN`] that
-/// this `hd` does not hold as its own machine code to the folder `dir`, for a
-/// release to hold as `lib/stages/`. A build that is not optimized holds none.
+/// `hd --stage-images DIR`: writes the image of each program of
+/// [`Program::RUN`] that this `hd` does not hold as its own machine code to
+/// the folder `dir`, for a release to hold as `lib/stages/`. A build that is
+/// not optimized holds none.
 ///
 /// cost: a native compile of each module, on `cli.jobs` threads, about 5 CPU
 /// seconds.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for program in RUN {
-        if hd_stages_wasmtime::holds(program) {
-            continue;
-        }
-        let name = program.name();
-        let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
-        let image = match program {
-            Program::Hd => own_image()?,
-            _ => embedded_image(program, module)?,
-        };
-        let (Some((module, make)), Some(file)) = (image.module, image.path.file_name()) else {
-            return Err(format!("the image of `{name}` has no module"));
-        };
-        crate::publish(&dir.join(file), &make(module, image.key)?)?;
-    }
-    Ok(())
-}
-
-/// What runs the front stage and those selected beside it, and their keys.
-struct Loaded {
-    runner: Runner,
-    front: hd_base::Hash128,
-    keys: Vec<(Ported, hd_base::Hash128)>,
-}
-
-/// What runs the front stage and `stages`, whose programs' images `image_of`
-/// finds, each once.
-fn load(
-    stages: &[Ported],
-    image_of: impl Fn(Program) -> Result<Image, String>,
-) -> Result<Loaded, String> {
-    let resolver = image_of(Program::Front)?;
-    let front = resolver.key;
-    let mut images = vec![(Program::Front, resolver)];
-    let mut keys = Vec::new();
-    for stage in stages {
-        let program = program_of(*stage);
-        let known = images.iter().find(|(p, _)| *p == program);
-        let key = if let Some((_, image)) = known {
-            image.key
-        } else {
-            let image = image_of(program)?;
-            let key = image.key;
-            images.push((program, image));
-            key
-        };
-        keys.push((*stage, key));
-    }
-    Ok(Loaded {
-        runner: crate::engine::stage_runner(images, exit_unusable)?,
-        front,
-        keys,
-    })
-}
-
-/// The program that runs `stage`.
-fn program_of(stage: Ported) -> Program {
-    match stage {
-        Ported::Opt => Program::Opt,
-        Ported::Code => Program::Code,
-    }
-}
-
-/// Starts the language server's and the REPL's program.
-pub(crate) fn start_editor() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Lsp, hd_stages::LSP)
+    let images = Program::RUN.into_iter();
+    let images = images.filter(|program| !hd_stages_wasmtime::holds(*program));
+    hd_stages_wasmtime::write_images(dir, images, crate::default_jobs()).map(|_| ())
 }
 
 /// Starts the linter.
@@ -280,52 +160,6 @@ fn tool_runner(
     crate::engine::stage_runner(vec![(program, embedded_image(program, module)?)], unusable)
 }
 
-/// Says how this process runs the package stage, whose module is in the
-/// binary too. Its answers are kept with the compiled entries.
-///
-/// cost: one hash of the module, in a command that reads an `hd.toml`; the
-/// rest when the stage starts.
-pub(crate) fn install_packages() {
-    hd_deps::install(|| hd_deps::Setup {
-        start: start_packages,
-        key: hd_base::hash128(hd_stages::PACKAGES),
-        toolchain: disk::TOOLCHAIN,
-        target: crate::node::TARGET_TRIPLE,
-        download: DOWNLOAD,
-        kept: Some(|| Box::new(crate::package_store())),
-    });
-}
-
-/// How the package stage gets release assets, which only a Wasmtime run
-/// loads.
-#[cfg(feature = "wasmtime")]
-const DOWNLOAD: Option<hd_deps::stage::Download> = Some(|url, output| {
-    let url = url.strip_prefix(crate::launcher::RELEASES).map_or_else(
-        || url.to_owned(),
-        |path| format!("{}{path}", crate::launcher::releases()),
-    );
-    hd_run_wasmtime::release_asset::download(&url, output)
-});
-#[cfg(not(feature = "wasmtime"))]
-const DOWNLOAD: Option<hd_deps::stage::Download> = None;
-
-/// Starts the package stage. A command may need two instances, one per cache
-/// directory it names, which share the loaded image, and on Node a process.
-fn start_packages() -> Result<Box<dyn Front>, String> {
-    static RUNNER: std::sync::OnceLock<Result<Runner, String>> = std::sync::OnceLock::new();
-    let runner =
-        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES, exit_unusable));
-    runner
-        .as_ref()
-        .map_err(Clone::clone)?
-        .tool(Program::Packages)
-}
-
-/// Starts the documentation's stage.
-pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Doc, hd_stages::DOC)
-}
-
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
@@ -338,23 +172,6 @@ static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Le
 /// It, for the documentation of source files (`hd_stages::examples`).
 pub(crate) fn texts() -> &'static hd_stages::Texts {
     &TEXTS
-}
-
-/// Where the `selfhost` package is.
-fn package_dir() -> PathBuf {
-    std::env::var_os("HD_SELFHOST_PATH")
-        .map(PathBuf::from)
-        .or_else(|| beside("selfhost"))
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"))
-}
-
-/// The image of `program`: of the module this `hd` holds, or, for one it
-/// does not, of the package's.
-fn given_image(program: Program) -> Result<Image, String> {
-    match program.embedded() {
-        Some(module) => embedded_image(program, module),
-        None => image(program),
-    }
 }
 
 /// The image of `module`, that of `program` in this `hd`, which its first use
@@ -378,14 +195,12 @@ fn image_by(
     engine: hd_base::Hash128,
     make: Make,
 ) -> Image {
-    let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(engine);
-    key.hash(hd_base::hash128(module));
-    let key = key.finish();
+    let (key, file) = program.image(engine, module);
     Image {
         key,
-        path: image_path(program, key),
-        module: Some((module, make)),
+        path: images_dir().join(file),
+        module,
+        make,
     }
 }
 
@@ -595,54 +410,6 @@ fn images_dir() -> PathBuf {
     crate::cache_root().join("native").join("stages")
 }
 
-fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
-    images_dir().join(format!("{}-{:032x}.cwasm", program.name(), key.0))
-}
-
-/// `program`'s release image, built now when the cache has none of its key.
-///
-/// cost: a warm call loads the stage package's manifest and stamps and
-/// hashes its key, O(its files); a cold one builds it, once per key.
-fn image(program: Program) -> Result<Image, String> {
-    let dir = package_dir();
-    let name = program.name();
-    let span = hd_base::trace::span("phase", || format!("selfhost {name} image key"));
-    let what = || format!("the ported `{name}` stage ({})", dir.display());
-    if !dir.join("hd.toml").is_file() {
-        return Err(format!(
-            "{} has no hd.toml; set HD_SELFHOST_PATH to the `selfhost` package",
-            what()
-        ));
-    }
-    let sources = disk::load_package(&dir).map_err(|e| format!("{}: {e}", what()))?;
-    let executable = format!("{name}-stage");
-    let Some(entry) = (sources.executables.iter())
-        .find(|e| e.name == executable)
-        .map(|e| e.file.clone())
-    else {
-        return Err(format!("{} has no executable `{executable}`", what()));
-    };
-    let mut sources = sources.with_entry(&entry);
-    sources.only_program(&entry);
-    let mut rep = Reporter::stderr(false);
-    let key = crate::built::stage_image_key(&sources)
-        .ok_or_else(|| format!("{}: no build key", what()))?;
-    let path = image_path(program, key);
-    drop(span);
-    let path = if let Some(path) = kept_image(key, &path) {
-        path
-    } else {
-        let wasm =
-            crate::built::stage(&sources, &mut rep).map_err(|why| format!("{}: {why}", what()))?;
-        published(&wasm, crate::engine::stage_image, key, &path)?
-    };
-    Ok(Image {
-        key,
-        path,
-        module: None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use hd_base::SliceSort as _;
@@ -679,11 +446,13 @@ mod tests {
     #[test]
     fn a_release_holds_every_programs_image() {
         for (name, _) in hd_stages::ALL {
-            let run = RUN.iter().any(|p| p.name() == *name);
+            let run = Program::RUN.iter().any(|p| p.name() == *name);
             let others = [
                 "abi_model",
                 "cases",
                 "conformance",
+                "edit",
+                "packages",
                 "page",
                 "syntax",
                 "tir_view",

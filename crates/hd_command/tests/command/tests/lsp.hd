@@ -1,0 +1,412 @@
+## `hd lsp` over a package on the disk, message by message: what each request
+## answers, and that it reads unsaved text. What the framing and the documents
+## do has `cli/lsp-*` cases; `src/lsp_job_tests.rs` counts the compiler's work.
+##
+## A place is `FILE:LINE:CHARACTER`, from 0.
+use pkg.lsp.{Server, label, opened, parts}
+use pkg.{manifest, place, program, unix}
+use std.encoding.json.{Json, Number}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.TestRunner
+
+fn text!(name: string) -> string $ FsRead:
+    program!("lsp/$name.hd")
+
+# A server of the package `app` whose `src/FILE.hd` is each program that
+# `files` names, with `src/lib.hd` open.
+fn app!(
+    files: List[(string, string)],
+) -> Server $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    at := place!("app", [("hd.toml", manifest("app"))])
+    # cost: one write per file.
+    for (file, name) in files:
+        at.write!([("src/$file.hd", text!(name))])
+    opened!(&at, at.read!("src/lib.hd"))
+
+# `lib` as the library beside `shapes`.
+fn shapes!(lib: string) -> Server $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    app!([("lib", lib), ("shapes", "shapes")])
+
+let SPLIT: string = "pub fn split(self, separator: string) -> Split"
+
+it("shows an item's signature and doc, and finds its definition"):
+    let mut server = shapes!("lib")
+    # `area` in `shapes.area(twice)`.
+    assert_equal(server.parts!(4, 12), ("pub fn area(side: i64) -> i64", "The area of a square."))
+    assert_equal(server.definition!(4, 12), .Some("src/shapes.hd:1:7"))
+
+it("shows a local's type and finds its binding"):
+    let mut server = shapes!("lib")
+    # `twice` after `+`.
+    assert_equal(server.hover!(4, 26), .Some("```hd\nlet twice: i64\n```"))
+    assert_equal(server.definition!(4, 26), .Some("src/lib.hd:3:8"))
+    # A parameter.
+    assert_equal(server.hover!(3, 16), .Some("```hd\nlet n: i64\n```"))
+
+it("shows nothing where no name is"):
+    let mut server = shapes!("lib")
+    assert_equal(server.hover!(1, 0), .None)
+    assert_equal(server.definition!(2, 0), .None)
+
+it("reads the unsaved text"):
+    let mut server = shapes!("lib")
+    # Rename the local in the buffer only.
+    server.change!("src/lib.hd", text!("renamed"))
+    assert_equal(server.hover!(2, 5), .Some("```hd\nlet label: string\n```"))
+
+it("finds an item of the same module"):
+    let mut server = app!([("lib", "demo")])
+    assert_equal(server.parts!(5, 10), ("fn double(x: i32) -> i32", "Doubles a number."))
+    assert_equal(server.definition!(5, 10), .Some("src/lib.hd:1:3"))
+
+it("shows the declarations of a method and a field"):
+    let mut server = app!([("lib", "point")])
+    # `twice` in `p.twice()`.
+    assert_equal(server.parts!(10, 16), ("fn twice(self) -> i64", "Twice x."))
+    assert_equal(server.definition!(10, 16), .Some("src/lib.hd:6:7"))
+    # `x` in `p.x`.
+    assert_equal(server.parts!(11, 14), ("x: i64", "Across."))
+    assert_equal(server.definition!(11, 14), .Some("src/lib.hd:2:4"))
+
+# The program `complete`, whose last line prints, with `line` in its place.
+let PRINTS: string = "println(p.twice().to_string())"
+
+fn last!(line: string) -> string $ FsRead:
+    text!("complete").replace(PRINTS, line)
+
+# Only the methods a call on the receiver resolves are offered: `p.` on a plain
+# struct offers its own members, not the built-in types' or the blanket impls',
+# and `clone`, which every such struct has (`ref.clone.auto`).
+let MEMBERS: List[string] = ["clone method", "twice method", "x field"]
+
+it("completes the members of a receiver's type after a dot"):
+    let mut server = shapes!("complete")
+    assert_equal(server.complete!(last!("println(p.)"), 13, 14), MEMBERS.clone())
+    # A name being written after the dot gets the same list.
+    named := server.complete!(last!("println(p.tw)"), 13, 16)
+    assert(named.contains(&"twice method"), debug(&named))
+    # `@derive(Eq)` adds exactly `eq`; a field and a method may share a name,
+    # and both are offered.
+    derived := text!("complete_derived").replace(PRINTS, "println(p.)")
+    assert_equal(
+        server.complete!(derived, 15, 14),
+        ["clone method", "eq method", "twice method", "x field", "x method"],
+    )
+
+it("completes a module's public items after its name"):
+    let mut server = shapes!("complete")
+    assert_equal(server.complete!(last!("shapes."), 13, 11), ["area value"])
+
+it("completes the names in scope elsewhere"):
+    let mut server = shapes!("complete")
+    offered := server.complete!(last!("println(co)"), 13, 14)
+    # cost: a fixed list of names.
+    for item in [
+        "count variable",
+        "p variable",
+        "P value",
+        "main value",
+        "println value",
+        "shapes module",
+    ]:
+        assert(offered.contains(&item), "$item: ${debug(&offered)}")
+    # A local of another function is not in scope.
+    assert(!offered.iter().any(fn(item): item.starts_with("side ")), debug(&offered))
+
+it("completes modules in a use path"):
+    let mut server = shapes!("complete")
+    written := text!("complete")
+    own := server.complete!(written.replace("use pkg.shapes", "use pkg."), 0, 8)
+    assert(own.contains(&"shapes module"), debug(&own))
+    std := server.complete!(written.replace("use pkg.shapes", "use std.coll"), 0, 12)
+    assert(std.contains(&"collections module"), debug(&std))
+
+# `grammar.recovery.unclosed`: a delimiter still open where the input or the
+# function ends closes there, so `.` in it completes as if it were closed: in a
+# call, a list, a struct literal and nested calls.
+it("completes the members inside a delimiter left open"):
+    let mut server = shapes!("complete")
+    # cost: four requests.
+    for written in ["println(p.", "let l = [p.", "let q = P { x: p.", "println(shapes.area(p."]:
+        offered := server.complete!(last!(written), 13, u64(4 + written.len()))
+        assert_equal(offered, MEMBERS.clone(), written)
+    # Mid-file: the delimiter's scope ends at the next item.
+    assert_equal(server.complete!(text!("complete_unclosed"), 13, 14), MEMBERS.clone())
+
+it("finds an item's uses across the package"):
+    let mut server = app!([("lib", "lib"), ("shapes", "shapes"), ("area_user", "area_user")])
+    # `area` in `shapes.area(twice)`: its call there, the `use` and both calls
+    # in `area_user.hd`, and with the declaration, its name in `shapes.hd`.
+    uses := [
+        "src/area_user.hd:0:16",
+        "src/area_user.hd:3:4",
+        "src/area_user.hd:3:14",
+        "src/lib.hd:4:11",
+    ]
+    assert_equal(server.references!(4, 12, declaration=false), uses.clone())
+    assert_equal(server.references!(4, 12), [uses..., "src/shapes.hd:1:7"])
+
+# A module with a check error keeps its uses of a method, which only its
+# checked bodies name: `user.hd`'s `wrong` returns `b.grow()` as a string, and
+# its three calls are found from `lib.hd`, cold and from the cache.
+it("finds uses in another module with errors"):
+    let mut server = app!([("lib", "boxes_lib"), ("boxes", "boxes"), ("user", "boxes_user_errors")])
+    # cost: two requests.
+    for _ in 0..2:
+        assert_equal(
+            server.references!(3, 7, declaration=false),
+            ["src/lib.hd:3:6", "src/user.hd:3:6", "src/user.hd:3:17", "src/user.hd:6:6"],
+        )
+
+it("finds a local's uses in its function"):
+    let mut server = shapes!("lib")
+    # `twice` after `+`: its binding, and its two reads.
+    reads := ["src/lib.hd:4:16", "src/lib.hd:4:25"]
+    assert_equal(server.references!(4, 26, declaration=false), reads.clone())
+    assert_equal(server.references!(4, 26), ["src/lib.hd:3:8", reads...])
+    # No name there: `null`, shown as no places.
+    assert_equal(server.references!(0, 0), [])
+
+# Asserts that a request from each of `places` of `src/lib.hd` finds them all,
+# and then those of `more`.
+fn alike!(server: &mut Server, places: List[(u64, u64)], more: List[string] = []) -> void:
+    all := [[for (line, character) in &places => "src/lib.hd:$line:$character"]..., more...]
+    # cost: a request for each of a few places, each compared with all.
+    for (line, character) in places:
+        assert_equal(server.references!(line, character), all.clone(), "$line:$character")
+
+# References from a use and from the declaration agree: a field's include its
+# label in a struct literal, a method's its call, a type's its `impl` and its
+# literal; a module's name answers none.
+it("finds members and types from a use or the declaration"):
+    let mut server = shapes!("complete")
+    # `x`: `x: i64`, `self.x`, `P { x: 1 }`; `twice`: `fn twice` and its call;
+    # `P`: `struct P`, `impl P` and `P { x: 1 }`.
+    alike!(&mut server, [(4, 4), (8, 13), (11, 16)])
+    alike!(&mut server, [(7, 7), (13, 14)])
+    alike!(&mut server, [(2, 7), (6, 5), (11, 12)])
+    # `shapes` in `use pkg.shapes`.
+    assert_equal(server.references!(0, 8), [])
+
+# A check error anywhere leaves hover to every name that resolved: an error in
+# an earlier function, in the hovered one after the name, in a later one, and
+# in another module (the owner's `s.split(",")` case).
+it("answers a hover in a module with errors"):
+    let mut server = app!([("lib", "hover_errors"), ("other", "hover_errors_other")])
+    # cost: five requests.
+    for (line, character, shown) in [
+        (8, 22, SPLIT),
+        (10, 5, "let parts: Split"),
+        (17, 12, "pub fn broken() -> i64"),
+        (17, 23, "fn before() -> i64"),
+        (17, 34, "fn after() -> i64"),
+    ]:
+        assert_equal(server.parts!(line, character)._0, shown, "$line:$character")
+    # A function whose last line is half typed, `println(line.`, with a check
+    # error besides: hover reads it as written, as completion does.
+    server.change!("src/lib.hd", text!("hover_errors") + text!("hover_errors_typing"))
+    for (line, character) in [(22, 24), (8, 22)]:
+        assert_equal(server.parts!(line, character)._0, SPLIT, "$line:$character")
+
+# `cli.lsp.documents`: a line being typed, `p.` at the end of a line,
+# `let m = p.`, `println(p.` and `p.` before another statement, leaves its
+# function whole for every request: hover, definition and references inside it,
+# and completion at the dot.
+it("leaves a function with a half-typed line to every request"):
+    let mut server = app!([("lib", "half_typed")])
+    head := text!("half_typed")
+    # cost: four requests for each of four forms.
+    for form in text!("half_typed_forms").split("# ---\n"):
+        written := head + form
+        dot := written.rfind("p.").expect("a dot") + 2
+        before := written.slice(0, dot)
+        line := before.split("\n").count() - 1
+        character := dot - (before.rfind("\n").unwrap() + 1)
+        offered := server.complete!(written, u64(line), u64(character))
+        assert_equal(offered, ["clone method", "x field"], form)
+        assert_equal(server.parts!(8, 24)._0, SPLIT, form)
+        assert_equal(server.definition!(7, 13), .Some("src/lib.hd:3:3"), form)
+        assert_equal(server.references!(3, 3, declaration=false), ["src/lib.hd:7:12"], form)
+
+# A literal's members are those of the type a method call on it sees
+# (`types.literal.local.method`): the default an open literal takes (`usize`,
+# `i32` for a signed one, `f64`), or the type a use before the `.` decided,
+# each offered exactly as the same type written out.
+it("completes a literal's members as those of the type it settles on"):
+    let mut server = app!([("lib", "literal_probe")])
+    probe := text!("literal_probe")
+    # cost: two requests for each of four literals.
+    for (bare, typed, before, abs) in [
+        ("3", "usize(3)", "let w = 0", false),
+        ("+3", "i32(+3)", "let w = 0", true),
+        ("1.5", "f64(1.5)", "let w = 0", true),
+        ("3", "u8(3)", "let w: u8 = v", false),
+    ]:
+        used := probe.replace("BEFORE", before)
+        got := server.complete!(used.replace("VALUE", bare), 3, 14)
+        assert(got.contains(&"to_string method"), "$bare: ${debug(&got)}")
+        assert_equal(got.contains(&"abs method"), abs, bare)
+        assert_equal(got, server.complete!(used.replace("VALUE", typed), 3, 14), typed)
+
+# `completionItem/resolve` gives an item the documentation its hover shows,
+# from the declaration its key names: a field, a method of the module, a std
+# method, another module's item and a private struct. A local has none, and a
+# key from an earlier list resolves nothing.
+it("resolves a completion item to its hover"):
+    let mut server = shapes!("complete")
+    twice := server.hover!(13, 15)
+    x := server.hover!(8, 14)
+    assert(x.expect("x").contains("Across."), debug(x))
+    server.change!("src/lib.hd", last!("println(p.)"))
+    members := server.offered!(13, 14)
+    assert_equal(server.resolved!(&members, "twice"), twice)
+    assert_equal(server.resolved!(&members, "x"), x)
+    server.change!("src/lib.hd", last!("println(p.x.abs().to_string())"))
+    abs := server.hover!(13, 19)
+    assert(parts(abs.expect("abs"))._0.starts_with("pub fn abs("), debug(abs))
+    server.change!("src/lib.hd", last!("println(p.x.)"))
+    methods := server.offered!(13, 16)
+    assert_equal(server.resolved!(&methods, "abs"), abs)
+    server.change!("src/lib.hd", last!("println(shapes.)"))
+    items := server.offered!(13, 19)
+    assert_equal(
+        parts(server.resolved!(&items, "area").expect("area")),
+        ("pub fn area(side: i64) -> i64", "The area of a square."),
+    )
+    server.change!("src/lib.hd", last!("println()"))
+    scope := server.offered!(13, 12)
+    p := server.resolved!(&scope, "P").expect("P")
+    assert(parts(p)._0.starts_with("struct P"), p)
+    assert_equal(server.resolved!(&scope, "count"), .None)
+    # The earlier list's keys are stale once another completion ran.
+    assert_equal(server.resolved!(&members, "twice"), .None)
+
+# A variant's references: its declaration, a qualified use (`Color.Green(n)`,
+# `Color.Green(2)`) and a contextual one (`.Red` in a pattern and as a value),
+# asked from each of them.
+it("finds a variant's uses"):
+    let mut server = app!([("lib", "variants")])
+    alike!(&mut server, [(1, 4), (6, 9), (10, 5)])
+    alike!(&mut server, [(2, 4), (7, 14), (13, 10)])
+
+# A variant of another module's enum: written qualified through its module
+# (`shade.Shade.Light`), through the imported enum (`Shade.Dark`) and in
+# context (`.Light`), each found with its declaration. A payload field's label
+# (`r = 1`) is a use of the field, not of its variant. `Option`'s `.Some`, from
+# std, is found at each use.
+it("finds the uses of variants of another module and of std"):
+    let mut server = app!([("lib", "shade_user"), ("shade", "shade")])
+    alike!(&mut server, [(4, 16), (8, 9)], ["src/shade.hd:1:4"])
+    alike!(&mut server, [(9, 14)], ["src/shade.hd:2:4"])
+    alike!(&mut server, [(10, 9), (13, 10)], ["src/shade.hd:3:4"])
+    alike!(&mut server, [(13, 14)], ["src/shade.hd:3:8"])
+    # `Option` is built in (`types.option.decl`): no source declares it.
+    alike!(&mut server, [(17, 9), (17, 21), (18, 18)])
+
+# Asserts what a hover on each place shows, and where its definition is.
+fn declared!(server: &mut Server, places: List[(u64, u64, string, string)]) -> void:
+    # cost: two requests for each of a few places.
+    for (line, character, shown, at) in places:
+        assert_equal(server.parts!(line, character)._0, shown, "$line:$character")
+        assert_equal(server.definition!(line, character), .Some(at), "$line:$character")
+
+# A contextual `.Red` as a value and in a pattern, `Color.Green(n)` in a
+# pattern and `Color.Green(2)` as a value each show the variant's line and go
+# to its declaration.
+it("shows a variant and finds its definition"):
+    let mut server = app!([("lib", "variants")])
+    declared!(
+        &mut server,
+        [
+            (10, 5, "Red", "src/lib.hd:1:4"),
+            (6, 9, "Red", "src/lib.hd:1:4"),
+            (7, 14, "Green(i32)", "src/lib.hd:2:4"),
+            (13, 10, "Green(i32)", "src/lib.hd:2:4"),
+        ],
+    )
+
+# Written qualified, through the imported enum and in context, and `Option`'s
+# `.Some`, which is built in: a hover and no source to go to.
+it("shows a variant of another module and of std"):
+    let mut server = app!([("lib", "shade_user"), ("shade", "shade")])
+    declared!(
+        &mut server,
+        [
+            (4, 16, "Light", "src/shade.hd:1:4"),
+            (8, 9, "Light", "src/shade.hd:1:4"),
+            (9, 14, "Dark", "src/shade.hd:2:4"),
+            (10, 9, "Rgb(r: i32, g: i32)", "src/shade.hd:3:4"),
+            (13, 10, "Rgb(r: i32, g: i32)", "src/shade.hd:3:4"),
+        ],
+    )
+    # cost: two requests for each of three places.
+    for (line, character) in [(17, 9), (17, 21), (18, 18)]:
+        assert_equal(server.parts!(line, character)._0, "std.core.Option.Some")
+        assert_equal(server.definition!(line, character), .None)
+
+# In a payload, in each row after the first and in a tuple's elements.
+it("shows a variant that a sub-pattern tests"):
+    let mut server = app!([("lib", "nested_variants")])
+    declared!(
+        &mut server,
+        [
+            (6, 15, "Red", "src/lib.hd:1:4"),
+            (7, 20, "Green(i32)", "src/lib.hd:2:4"),
+            (8, 15, "Green(i32)", "src/lib.hd:2:4"),
+            (13, 10, "Red", "src/lib.hd:1:4"),
+            (13, 16, "Red", "src/lib.hd:1:4"),
+            (14, 13, "Green(i32)", "src/lib.hd:2:4"),
+        ],
+    )
+    assert_equal(server.parts!(8, 9)._0, "std.core.Option.Some")
+
+# Whether the item `name` of `items` has the protocol's tag of a deprecated one.
+fn deprecated(items: &List[Json], name: string) -> bool:
+    item := items.iter().find(fn(item): label(*item) == name).expect(name)
+    item.get("tags") == .Some(.Array([.Number(Number::from_u64(1))]))
+
+it("follows the declared name with its marks"):
+    let mut server = app!([("lib", "marks"), ("shapes", "marks_shapes")])
+    members := server.offered!(15, 18)
+    assert(deprecated(&members, "twice"))
+    assert(deprecated(&members, "x"))
+    assert(!deprecated(&members, "y"))
+    field := server.resolved!(&members, "x")
+    assert(field.expect("x").contains("**Deprecated:** read `y`"), debug(field))
+    assert_equal(server.hover!(11, 13), field)
+    method := server.hover!(15, 19).expect("twice")
+    assert(method.contains("**Deprecated.**"), method)
+    items := server.offered!(15, 11)
+    assert(deprecated(&items, "area"))
+    area := server.resolved!(&items, "area")
+    assert(area.expect("area").contains("**Deprecated:** use square"), debug(area))
+    assert(area.expect("area").contains("The area of a square."), debug(area))
+    assert_equal(server.hover!(15, 12), area)
+    module := server.hover!(15, 6).expect("shapes")
+    assert(module.contains("**Deprecated:** use geometry"), module)
+    scope := server.offered!(19, 12)
+    assert(deprecated(&scope, "old"))
+    assert(deprecated(&scope, "shapes"))
+    assert(!deprecated(&scope, "Point"))
+    assert(!deprecated(&scope, "p"))
+    point := server.resolved!(&scope, "Point").expect("Point")
+    assert(point.contains("**Experimental:** layout may change"), point)
+
+# A stored index of a module's uses follows an edit above them.
+it("follows an edit of another open file"):
+    let mut server = app!([("lib", "lib"), ("shapes", "shapes"), ("area_user", "area_user")])
+    user := text!("area_user")
+    server.open!("src/area_user.hd", user)
+    # The uses of `area` in `area_user.hd` after each edit.
+    # cost: one request for each of three texts.
+    for (edited, uses) in [
+        (user, ["0:16", "3:4", "3:14"]),
+        ("\n" + user, ["1:16", "4:4", "4:14"]),
+        (user.replace(" * area(3)", ""), ["0:16", "3:4"]),
+    ]:
+        server.change!("src/area_user.hd", edited)
+        found := [for at in server.references!(4, 12) if at.starts_with("src/area_user.hd:") => at]
+        assert_equal(found, [for at in uses => "src/area_user.hd:$at"])

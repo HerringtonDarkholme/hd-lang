@@ -1,0 +1,252 @@
+## The data file `hd doc` writes beside each page (#3318): the facts of the
+## code the page shows, keyed by that code's text. The files for the approved
+## pages' sources are checked in under
+## `crates/hd_command/doc-ui/data/expected`; `HD_BLESS=1` rewrites them. Each is
+## compared as JSON, so the writer's spacing is free.
+use pkg.{Place, checkout, exits, manifest, place, program}
+use std.collections.Set
+use std.encoding.json.{Json, JsonObject, encode, parse}
+use std.fs.{EntryKind, FsRead, FsWrite, create_dir_all, walk, write_text}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# The approved std item pages.
+let STD_PAGES: List[string] = [
+    "cmp/fn.min",
+    "cmp/trait.Ord",
+    "cmp/enum.Ordering",
+    "collections/struct.List",
+    "iter/trait.Iterator",
+    "meta/type.Field",
+]
+
+# std's page data and search index together stay under the first bound, and the
+# search index alone under the second, each about 20% above its size when
+# measured (#3318): 2.59 MB in all, 1.19 MB of it the index (646 KB and 221 KB
+# gzipped, file by file), for 3014 symbols and 903 implementations. The
+# examples' facts are 0.46 MB of the page data.
+let DATA_BUDGET: u64 = 3_100_000
+let SEARCH_BUDGET: u64 = 1_450_000
+
+fn json!(at: &Place, path: string) -> Json $ FsRead:
+    parse(at.read!(path)).expect(path)
+
+fn object(data: &Json, name: string) -> JsonObject:
+    match data.get(name):
+        .Some(.Object(fields)) => fields
+        _ => panic("no object $name")
+
+fn array(data: &Json, name: string) -> List[Json]:
+    match data.get(name):
+        .Some(.Array(items)) => items
+        _ => []
+
+# `blockKey` of `ui/src/data.ts`: FNV-1a over UTF-16 units.
+fn block_key(text: string) -> string:
+    let hash: u32 = 0x811c_9dc5
+    for unit in text.encode_utf16():
+        hash = (hash ^ u32(unit)).wrapping_mul(0x0100_0193)
+    "${hash:08x}"
+
+# The text content of each `code` element of an HTML page.
+#
+# cost: linear in the page.
+fn code_texts(html: string) -> List[string]:
+    let mut found = []
+    for part in html.split("<code").skip(1):
+        inner := match part.split_once("</code>"):
+            .Some((inner, _)) => inner
+            .None => continue
+        # Past the element's own tag, each piece but the first ends a tag.
+        shown := match inner.split_once(">"):
+            .Some((_, text)) => text
+            .None => continue
+        pieces := shown.split("<")
+        let mut text = []
+        for piece in pieces:
+            text.push(
+                if text.is_empty(): piece else: piece.split_once(">").map(fn(p): p._1).unwrap_or("")
+            )
+        found.push(
+            text.join("")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&"),
+        )
+    found
+
+# Checks each page's data file: every key is the text of a `code` element on
+# the page, and the file equals the expected one, or is written there under
+# `HD_BLESS`.
+fn expect!(out: &Place, group: string, pages: &List[string]) -> void $ Env + FsRead + FsWrite:
+    bless := env("HD_BLESS").is_some()
+    expected := checkout!().join("crates/hd_command/doc-ui/data/expected").join(group)
+    # cost: each page and its data once.
+    for page in pages:
+        got := json!(out, "data/$page.json")
+        let keys: Set[string] = code_texts(out.read!("$page.html"))
+            .into_iter()
+            .map(block_key)
+            .collect()
+        for key in object(&got, "code").keys():
+            assert(keys.contains(&key), "$page: $key keys no code on the page")
+        want := expected.join("$page.json")
+        if bless:
+            create_dir_all!(want.parent().unwrap()).unwrap()
+            write_text!(want, by_block(&got)).unwrap()
+            continue
+        approved := json!(out, want.to_string())
+        if approved != got:
+            panic(
+                "data/$page.json differs from $want; rerun with HD_BLESS=1 and review the diff\n${first_difference(&approved, &got)}",
+            )
+
+# The first entry that two data files do not share, and how many differ.
+fn first_difference(approved: &Json, got: &Json) -> string:
+    let mut differing: List[string] = []
+    fields := match approved:
+        .Object(fields) => fields.keys()
+        _ => panic("no object")
+    for name in fields:
+        if name != "code" && got.get(name) != approved.get(name):
+            differing.push(differs(name, approved.get(name), got.get(name)))
+    let (a, b) = (object(approved, "code"), object(got, "code"))
+    for key in [a.keys()..., [for key in b.keys() if !a.contains_key(key) => key]...]:
+        if a.get(key) != b.get(key):
+            differing.push(differs(key, a.get(key), b.get(key)))
+    match differing.first():
+        .Some(first) => "${differing.len()} entries differ, first $first"
+        .None => "an entry that the approved file lacks"
+
+fn differs(name: string, approved: Json?, got: Json?) -> string:
+    shown := fn(value: Json?) -> string:
+        value.map(fn(v): encode(v).unwrap()).unwrap_or("none")
+    "$name\napproved: ${shown(approved)}\ngot:      ${shown(got)}"
+
+# A data file with one code block a line, so a change reads as a diff of the
+# blocks it touches.
+fn by_block(data: &Json) -> string:
+    match data:
+        .Object(fields) =>
+            heads := [for name in fields.keys(
+            ) if name != "code" => "  ${encode(name).unwrap()}: ${encode(fields.get(name)).unwrap()},\n"]
+            code := object(data, "code")
+            blocks := [for key in code.keys(
+            ) => "\n    ${encode(key).unwrap()}: ${encode(code.get(key)).unwrap()}"]
+            end := if blocks.is_empty(): "}\n}\n" else: "\n  }\n}\n"
+            "{\n" + heads.join("") + "  \"code\": {" + blocks.join(",") + end
+        _ => panic("no object")
+
+# Asserts that every symbol a shown block links to has a record in the search
+# shards: a reader previews every target it is given.
+#
+# cost: every data file of the site once.
+fn every_target_has_a_preview!(site: &Place) -> void $ FsRead:
+    let mut known: Set[string] = Set::new()
+    let mut linked: Set[string] = Set::new()
+    let (all, search) = (0, 0)
+    for entry in walk!(site.root.join("data")).unwrap():
+        if entry.kind != .File:
+            continue
+        all += entry.size
+        data := json!(site, entry.path.to_string())
+        if entry.path.parent().and_then(fn(p): p.file_name()) == .Some("search"):
+            search += entry.size
+            if entry.name != "index.json":
+                match data:
+                    .Object(shard) =>
+                        for id in shard.keys():
+                            _ := known.insert(id)
+                    _ => pass
+            continue
+        code := object(&data, "code")
+        for key in code.keys():
+            for token in array(&code.get(key).unwrap(), "t"):
+                match token.at(2).and_then(fn(id): id.as_text()):
+                    .Some(id) => _ := linked.insert(id)
+                    .None => pass
+    missing := [for id in &linked if !known.contains(id) => id]
+    assert(missing.is_empty(), "targets with no shard record: ${debug(missing)}")
+    assert(all < DATA_BUDGET, "std data is $all bytes")
+    assert(search < SEARCH_BUDGET, "std search index is $search bytes")
+
+it("writes the data of std's approved pages, and stays small", timeout=5minutes):
+    at := place!("std", [])
+    exits(&at.hd!(["doc", "--std", "--out", "site"]), 0)
+    expect!(&at.at("site"), "std", &STD_PAGES)
+    # The same from a cache that holds each example's check.
+    exits(&at.hd!(["doc", "--std", "--out", "again"]), 0)
+    expect!(&at.at("again"), "std", &STD_PAGES)
+    every_target_has_a_preview!(&at.at("site"))
+
+# A package with the twin-impls fixture's module and a module whose example
+# borrows from one place and from two.
+fn shapes!() -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        "shapes",
+        [
+            ("hd.toml", manifest("shapes")),
+            ("src/lib.hd", program!("doc_data/lib.hd")),
+            ("src/borrow.hd", program!("doc_data/borrow.hd")),
+        ],
+    )
+
+it("writes the data of the twin-impls fixture's page"):
+    at := shapes!()
+    exits(&at.hd!(["doc"]), 0)
+    expect!(&at.at("build/doc"), "fixtures", &["pkg/struct.Path"])
+
+let PICK: string = "build/doc/data/borrow/fn.pick.json"
+
+# The example block that holds the local `name`: its key, and that local's
+# binding.
+fn local(page: &Json, name: string) -> (string, Json):
+    code := object(page, "code")
+    for key in code.keys():
+        for binding in array(&code.get(key).unwrap(), "b"):
+            of_code := binding.get("k") == .Some(Json.Text("local"))
+            if of_code && binding.get("n") == .Some(Json.Text(name)):
+                return (key, binding)
+    panic("no local `$name`")
+
+# The example of the borrow fixture as the page keys it: its whole code.
+fn example!() -> string $ FsRead:
+    let (_, after) = program!("doc_data/borrow.hd").split_once("## ```hd\n").unwrap()
+    let (code, _) = after.split_once("\n## ```").unwrap()
+    [for line in code.lines() => line.strip_prefix("## ").unwrap_or("")].join("\n")
+
+# A module checked in this run also tells what its names stand for, which hid
+# that its stored bodies said nothing of `x` in `&x`: the page of a second run
+# named fewer locals.
+it("names the same locals on a page made from a full cache"):
+    at := shapes!()
+    exits(&at.hd!(["doc"]), 0)
+    fresh := json!(&at, PICK)
+    exits(&at.hd!(["doc"]), 0)
+    stored := json!(&at, PICK)
+    assert(fresh == stored, first_difference(&fresh, &stored))
+
+it("tells what a local borrows from only where the checker knows it"):
+    at := shapes!()
+    exits(&at.hd!(["doc"]), 0)
+    page := json!(&at, PICK)
+    # `larger` may come from `x` or `y`: no source.
+    let (_, larger) = local(&page, "larger")
+    assert_equal(larger.get("t"), .Some(Json.Text("&i32")))
+    assert(larger.get("f").is_none(), encode(larger).unwrap())
+    let (_, x) = local(&page, "x")
+    assert(x.get("f").is_none(), encode(x).unwrap())
+    # `first` and `whole` borrow from `points`, in the shown text.
+    shown := example!()
+    for name in ["first", "whole"]:
+        let (key, binding) = local(&page, name)
+        assert_equal(block_key(shown), key, "the example's block is its whole code")
+        range := [for end in array(&binding, "f") => end.as_u64().unwrap()]
+        units := [for unit in shown.encode_utf16() => unit]
+        borrowed := units.slice(usize(range[0]), usize(range[1]))
+        assert_equal(borrowed, [for unit in "points".encode_utf16() => unit], name)

@@ -11,7 +11,6 @@
 //! what used it again.
 
 use super::own::reads::Reads;
-use super::own::recorded::Fact;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, SliceSort as _};
@@ -261,11 +260,15 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         let all = self.run.summaries.as_ref()?;
-        for _ in 0..r.count() {
-            let node = (t.def(r.u32())?, t.list(r.u32())?);
-            if kind == "summarized" {
-                all.tell(node, Fact::Effects, r.blob().into());
-            } else if let Some(told) = opt(all.get(node, Fact::Effects), w) {
+        let node = |r: &mut Reader<'_>| Some((t.def(r.u32())?, t.list(r.u32())?));
+        if kind == "summarized" {
+            let found = (0..r.count()).map(|_| Some((node(r)?, r.blob().into())));
+            all.effects_found(found.collect::<Option<_>>()?);
+            return Some(());
+        }
+        let nodes: Vec<_> = (0..r.count()).map(|_| node(r)).collect::<Option<_>>()?;
+        for (node, told) in nodes.iter().zip(all.effects_of(&nodes)) {
+            if let Some(told) = opt(told, w) {
                 w.blob(&told);
             } else {
                 self.write_source(node.0, w);

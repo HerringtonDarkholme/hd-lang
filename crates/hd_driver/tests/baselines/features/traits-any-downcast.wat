@@ -49,7 +49,7 @@
       local.get $value.0
       return
     end
-    i32.const 320 ;; &"not a user"
+    i32.const 312 ;; &"not a user"
     i32.const 10
   )
   (func $erase (param $u.name.0 i32) (param $u.name.1 i32) (result i32 i32) (local $t0 i32)
@@ -64,6 +64,6 @@
     local.get $u.name.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 280 ;; &vtable[rt:type_id]
+    i32.const 276 ;; &vtable[rt:type_id]
   )
 )

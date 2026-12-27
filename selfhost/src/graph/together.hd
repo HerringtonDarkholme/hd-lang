@@ -32,6 +32,9 @@ pub let PART: u8 = 16
 pub let PLACES: u8 = 32
 ## That it has an initialization, which a program runs.
 pub let INITIALIZES: u8 = 64
+## That something of it was reported, by its check or of its uses: the text of
+## a report may name what the module does not.
+pub let REPORTS: u8 = 128
 
 ## What a job judges.
 @derive(Eq, Clone, Debug)

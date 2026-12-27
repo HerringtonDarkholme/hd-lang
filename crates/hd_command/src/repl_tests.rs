@@ -1,7 +1,7 @@
-//! The REPL loop driven by a script of lines in place of a terminal, one
-//! test per `cli.repl.*` rule the CLI meets. Each test runs a whole
-//! session: the session thread, the prelude, and each input built as
-//! `repl#N` and run on wasmtime.
+//! The REPL with a script of lines in place of a terminal's editor, one
+//! test per `cli.repl.*` rule the CLI meets. Each test runs the program `hd`
+//! for a whole session: its rules, the session thread, the prelude, and each
+//! input built as `repl#N` and run on wasmtime.
 //!
 //! A rule a transcript of standard output can judge has a session case under
 //! `spec/conformance/cli/repl-*` instead (`spec/conformance/README.md`,
@@ -20,8 +20,9 @@ use hd_run::RunEnd;
 use hd_run_wasmtime::{EngineConfig, HostIo};
 use hd_testkit::Scratch;
 
-use super::{Bounds, Line, Lines, Rules, Shell, Streams};
+use super::{Desk, Given, Shell};
 use crate::disk;
+use crate::prompt::{Keys, Line, Lines};
 
 const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
 
@@ -46,7 +47,7 @@ impl Buffer {
 }
 
 /// A test's call for each line a script hands out.
-type OnLine = Box<dyn FnMut(&str)>;
+type OnLine = Box<dyn FnMut(&str) + Send>;
 
 /// The lines a user types, and the prompts and history the REPL showed.
 #[derive(Default)]
@@ -56,8 +57,8 @@ struct Script {
     history: Vec<String>,
     /// Called with each line before it is handed out.
     on_line: Option<OnLine>,
-    /// The way to the rules, for what a key press asks of them.
-    rules: Arc<Mutex<Option<Rules>>>,
+    /// What answers a key press.
+    keys: Arc<Mutex<Option<Keys>>>,
 }
 
 impl Script {
@@ -69,22 +70,26 @@ impl Script {
     }
 }
 
-impl Lines for Script {
+/// The session's lines, which the test reads after it.
+struct Typing(Arc<Mutex<Script>>);
+
+impl Lines for Typing {
     fn read(&mut self, prompt: &str, initial: &str) -> Line {
-        self.prompts.push(format!("{prompt}{initial}"));
-        let line = self.lines.pop_front().unwrap_or(Line::Eof);
-        if let (Some(hook), Line::Text(text)) = (&mut self.on_line, &line) {
+        let mut script = self.0.lock().expect("script");
+        script.prompts.push(format!("{prompt}{initial}"));
+        let line = script.lines.pop_front().unwrap_or(Line::Eof);
+        if let (Some(hook), Line::Text(text)) = (&mut script.on_line, &line) {
             hook(text);
         }
         line
     }
     fn remember(&mut self, line: &str) {
-        self.history.push(line.to_owned());
-    }
-    fn follow(&mut self, rules: Option<Rules>) {
-        *self.rules.lock().expect("lock") = rules;
+        self.0.lock().expect("script").history.push(line.to_owned());
     }
 }
+
+/// How large a session's journal may grow, in bytes.
+const JOURNAL: usize = hd_run::journal::SESSION_CAP;
 
 /// What a session wrote: its transcript, the guest's standard output and
 /// error with the REPL's diagnostics in one stream, as a terminal shows
@@ -101,17 +106,17 @@ fn session_in(
     script: Script,
     on_start: impl FnOnce(crate::engine::SessionStopper),
 ) -> Transcript {
-    session_with(dir, script, on_start, None, Bounds::default())
+    session_with(dir, script, on_start, None, JOURNAL)
 }
 
 /// `session_in`, with the guest's standard output in `stdout` when given
-/// and within `bounds`.
+/// and a journal of `cap` bytes.
 fn session_with(
     dir: &Path,
     script: Script,
     on_start: impl FnOnce(crate::engine::SessionStopper),
     stdout: Option<&Buffer>,
-    bounds: Bounds,
+    cap: usize,
 ) -> Transcript {
     session_on(
         crate::engine::EngineKind::Wasmtime,
@@ -119,7 +124,7 @@ fn session_with(
         script,
         on_start,
         stdout,
-        bounds,
+        cap,
         None,
     )
 }
@@ -127,47 +132,76 @@ fn session_with(
 fn session_on(
     kind: crate::engine::EngineKind,
     dir: &Path,
-    mut script: Script,
+    script: Script,
     on_start: impl FnOnce(crate::engine::SessionStopper),
     stdout: Option<&Buffer>,
-    bounds: Bounds,
+    journal_cap: usize,
     input: Option<&[u8]>,
 ) -> Transcript {
     let err = Buffer::default();
     let out = stdout.cloned().unwrap_or_else(|| err.clone());
-    let streams = Streams {
-        io: HostIo {
-            out: Box::new(out.clone()),
-            err: Box::new(err.clone()),
-            input: input.map(|text| {
-                Box::new(std::io::Cursor::new(text.to_vec())) as Box<dyn std::io::BufRead + Send>
-            }),
-        },
-        diags: Box::new(err.clone()),
+    let io = |input: Option<&[u8]>| HostIo {
+        out: Box::new(out.clone()),
+        err: Box::new(err.clone()),
+        input: input.map(|text| {
+            Box::new(std::io::Cursor::new(text.to_vec())) as Box<dyn std::io::BufRead + Send>
+        }),
     };
-    let program = disk::load_session(dir).expect("the session's scope");
-    super::run_on(kind, &mut script, dir, program, streams, bounds, on_start)
-        .expect("the session ends");
-    Transcript {
-        out: err.text(),
-        script,
+    let (stops, stopper) = std::sync::mpsc::channel();
+    let given = Given {
+        cwd: Some(dir.to_path_buf()),
+        kind: Some(kind),
+        io: io(input),
+        journal_cap,
+        stops: Box::new(move |stopper| {
+            let _ = stops.send(stopper);
+            Box::new(())
+        }),
+    };
+    let script = Arc::new(Mutex::new(script));
+    let typing = Typing(Arc::clone(&script));
+    let lines: crate::prompt::Open = Box::new(move |keys, _| {
+        *typing.0.lock().expect("script").keys.lock().expect("keys") = Some(keys);
+        Ok(Box::new(typing))
+    });
+    let desk = Arc::new(Desk::new(given, lines));
+    let program = {
+        let (desk, io) = (Arc::clone(&desk), io(None));
+        let dir = dir.to_string_lossy().into_owned();
+        // A worker's stack, as `hd` itself has.
+        std::thread::Builder::new()
+            .stack_size(hd_sched::pool::WORKER_STACK)
+            // cost: one thread for each test's session.
+            .spawn(move || crate::launcher::command_at(&["--terminal", &dir], io, &desk))
+            .expect("a thread")
+    };
+    if let Ok(stopper) = stopper.recv() {
+        on_start(stopper);
     }
+    let end = program.join().expect("the program");
+    assert!(
+        matches!(end, Ok(RunEnd::Exit(0))),
+        "{end:?}: {}",
+        err.text()
+    );
+    // The editor's thread ends with the program's end of it.
+    drop(desk);
+    let text = err.text();
+    let script = std::mem::take(&mut *script.lock().expect("script"));
+    Transcript { out: text, script }
 }
 
-/// A session in `dir` without its rules, which writes to no stream.
+/// A session in `dir` without the program, which writes to no stream.
 fn shell(dir: &Path) -> Shell {
     let sink = Buffer::default();
-    let streams = Streams {
-        io: HostIo {
-            out: Box::new(sink.clone()),
-            err: Box::new(sink.clone()),
-            input: None,
-        },
-        diags: Box::new(sink),
+    let io = HostIo {
+        out: Box::new(sink.clone()),
+        err: Box::new(sink),
+        input: None,
     };
     let program = disk::load_session(dir).expect("the session's scope");
     let kind = crate::engine::EngineKind::Wasmtime;
-    Shell::new(kind, dir.to_path_buf(), program, Bounds::default(), streams).expect("a session")
+    Shell::new(kind, dir.to_path_buf(), program, JOURNAL, io).expect("a session")
 }
 
 /// Runs a session outside any package.
@@ -233,7 +267,7 @@ fn dbg_lines_come_before_the_value_line() {
         "",
         "next(+5)",
     ]);
-    let t = session_with(&dir, script, |_| {}, Some(&stdout), Bounds::default());
+    let t = session_with(&dir, script, |_| {}, Some(&stdout), JOURNAL);
     assert_eq!(stdout.text(), "out\n6 : i32\n");
     assert_eq!(t.out, "repl#2:2:5: x = 5\n");
 }
@@ -474,7 +508,7 @@ impl[T] Columns2 for T by Structure:
             "Row { id: +1, total: +2 }.columns2()",
             "Row { id: +1, total: +2 }.columns()",
         ]);
-        let t = session_on(kind, &dir, script, |_| {}, None, Bounds::default(), None);
+        let t = session_on(kind, &dir, script, |_| {}, None, JOURNAL, None);
         assert_eq!(
             t.out,
             "\"id/0;total/0;\" : string\n\
@@ -729,6 +763,16 @@ fn a_module_use_survives_a_rebuild() {
     assert!(t.out.contains("duplicate-binding"), "{}", t.out);
 }
 
+/// A name in backticks is the name of an earlier input, and `$name` in a
+/// string is a use of the library's or an input's (`lex.interp`).
+#[test]
+fn an_input_reads_backtick_names_and_names_in_strings() {
+    let dir = package("repl-names", &[("src/lib.hd", "let rate: i32 = 3\n")]);
+    let lines = ["`type` := +1", "\"$rate\"", "`type` + 1", "\"$rate\""];
+    let t = session_in(&dir, Script::of(&lines), |_| {});
+    assert_eq!(t.out, "\"3\" : string\n2 : i32\n\"3\" : string\n");
+}
+
 /// `cli.repl.outside`: outside any package the session uses only `std`.
 #[test]
 fn outside_a_package_only_std_is_used() {
@@ -953,15 +997,7 @@ fn a_full_journal_checkpoints_and_keeps_accepting_inputs() {
             ":reload",
             "a == a",
         ]);
-        let t = session_on(
-            kind,
-            &dir,
-            script,
-            |_| {},
-            None,
-            Bounds { journal_cap: 200 },
-            None,
-        );
+        let t = session_on(kind, &dir, script, |_| {}, None, 200, None);
         assert_eq!(
             t.out, "7 : i32\nreloaded: 6 inputs replayed\ntrue : bool\n",
             "{kind:?}"
@@ -1134,7 +1170,7 @@ fn completions(
     let mut lines = inputs.to_vec();
     lines.push(":help");
     let mut script = Script::of(&lines);
-    let rules = Arc::clone(&script.rules);
+    let keys = Arc::clone(&script.keys);
     let asks: Vec<(String, usize)> = asks
         .iter()
         .map(|(line, at)| ((*line).to_owned(), at.unwrap_or(line.len())))
@@ -1144,9 +1180,9 @@ fn completions(
     script.on_line = Some(Box::new(move |line| {
         if line == ":help" {
             let mut seen = seen_in.lock().expect("lock");
-            let rules = rules.lock().expect("lock").clone().expect("the rules");
+            let keys = keys.lock().expect("lock").clone().expect("the keys");
             for (ask, at) in &asks {
-                seen.push(rules.complete(ask, *at).expect("the rules answer"));
+                seen.push(keys.complete(ask, *at).expect("an answer"));
             }
         }
     }));
@@ -1301,12 +1337,12 @@ fn members_complete_after_a_dot() {
 fn a_line_is_coloured_at_the_prompt() {
     let dir = package("colours", &[]);
     let mut script = Script::of(&["1"]);
-    let rules = Arc::clone(&script.rules);
+    let keys = Arc::clone(&script.keys);
     let painted = Arc::new(Mutex::new(String::new()));
     let shown = Arc::clone(&painted);
     script.on_line = Some(Box::new(move |line| {
-        let rules = rules.lock().expect("lock").clone().expect("the rules");
-        *shown.lock().expect("lock") = rules.painted(line).expect("the rules answer");
+        let keys = keys.lock().expect("lock").clone().expect("the keys");
+        *shown.lock().expect("lock") = keys.painted(line).expect("an answer");
     }));
     session_in(&dir, script, |_| {});
     assert_eq!(*painted.lock().expect("lock"), "\x1b[33m1\x1b[0m");
@@ -1447,7 +1483,7 @@ fn node_session_keeps_guest_stdin_separate_from_control() {
         script,
         |_| {},
         None,
-        Bounds::default(),
+        JOURNAL,
         Some(b"out\t\"not a frame\"\n{\"op\":\"close\"}\n"),
     );
     assert_eq!(
@@ -1472,7 +1508,7 @@ fn node_session_preserves_stdin_bytes_and_mixed_reads() {
         script,
         |_| {},
         None,
-        Bounds::default(),
+        JOURNAL,
         Some(b"a\r\n\xff\0\r\nline\xff\r\nb\xff\r\nc\r"),
     );
     assert_eq!(
@@ -1496,7 +1532,7 @@ fn node_session_closed_stdin_is_eof() {
         script,
         |_| {},
         None,
-        Bounds::default(),
+        JOURNAL,
         None,
     );
     assert_eq!(t.out, "true\ntrue\ntrue\n");
@@ -1520,7 +1556,7 @@ fn node_session_rebuilds_without_repeating_host_calls() {
         script,
         |_| {},
         None,
-        Bounds::default(),
+        JOURNAL,
         None,
     );
     let lines: Vec<_> = t.out.lines().collect();
@@ -1554,7 +1590,7 @@ fn a_saved_provider_supports_later_blocking_async_and_stored_calls() {
                 "tests/programs/repl_tests/a_saved_provider_supports_later_blocking_async_and_stored_calls_3.hd"
             ),
         ]);
-        let t = session_on(engine, &dir, script, |_| {}, None, Bounds::default(), None);
+        let t = session_on(engine, &dir, script, |_| {}, None, JOURNAL, None);
         assert_eq!(t.out, "first\nsecond\nthird\n");
     }
 }

@@ -1,4 +1,4 @@
-//! A dev build scans each body in the job that owns it (#3384,
+//! A build scans each body in the job that owns it (#3384,
 //! `pkg.mono.scanning`): the collection asks for what the scans asked for,
 //! which the store keeps with the owned forms, and none of those bodies goes
 //! to it. So a rebuild scans only the instances an edit changed. Each warm
@@ -7,14 +7,31 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{CacheVerification, Goal, Output, Packages, build_packages};
+use hd_driver::{
+    BuildProfile, CacheVerification, Goal, OptLevel, Output, Packages, build_packages,
+};
 use hd_project::MemorySources;
 
 fn build(store: &MemoryStore, text: &str, cache_verification: CacheVerification) -> Output {
+    build_with(store, text, cache_verification, BuildProfile::Checked)
+}
+
+fn build_with(
+    store: &MemoryStore,
+    text: &str,
+    cache_verification: CacheVerification,
+    build_profile: BuildProfile,
+) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = hd_testkit::serial_host(&src, store);
+    let level = match build_profile {
+        BuildProfile::Release => OptLevel::Optimized,
+        BuildProfile::Checked => OptLevel::Dev,
+    };
     let packages = Packages {
+        build_profile,
+        level,
         cache_verification,
         ..Packages::default()
     };
@@ -78,6 +95,54 @@ fn a_build_sends_the_same_bodies_at_any_size() {
         (cold, made.collected_bodies, owned)
     });
     assert_eq!(sent[0], sent[1], "bodies sent, and owned after one edit");
+}
+
+/// A release build too, where which copy of its callee a call runs is the
+/// choice of both bodies: a kept scan says what the call offers. Only the
+/// copies are scanned where they are made, so a rebuild sends what a cold
+/// build does.
+#[test]
+fn a_release_edit_scans_what_it_changed() {
+    let trust = CacheVerification::TrustValidated;
+    let release = |store: &MemoryStore, text: &str, policy| {
+        build_with(store, text, policy, BuildProfile::Release)
+    };
+    for program in [parts, lent] {
+        let sent = [6, 24].map(|n| {
+            let store = MemoryStore::default();
+            let cold = release(&store, &program(n, 1), trust);
+            let warm = release(&store, &program(n, 2), trust);
+            let clean = release(&MemoryStore::default(), &program(n, 2), trust);
+            assert!(warm.wasm == clean.wasm, "n = {n}: another module");
+            let sent = |out: &Output| out.counters.collected_bodies;
+            (sent(&cold), sent(&warm))
+        });
+        assert_eq!(sent[0], sent[1], "bodies sent");
+    }
+}
+
+/// `n` functions that each lend a local to a function of its own, which passes
+/// the reference on: no copy of that can take a value in place of it, and its
+/// owner's job says so, so no call reads its body to find out.
+fn lent(n: usize, step: usize) -> String {
+    let mut s =
+        String::from("use std.meta.inline\n\n@inline(.Never)\nfn read(x: &i32) -> i32: *x + 1\n\n");
+    for k in 0..n {
+        let step = if k == 0 { step } else { 1 };
+        let _ = write!(
+            s,
+            "@inline(.Never)\nfn pass{k}(x: &i32) -> i32: read(x) + {k}\n\n\
+             @inline(.Never)\nfn lend{k}(x: i32) -> i32:\n    \
+                 own := x * {step}\n    \
+                 pass{k}(&own)\n\n",
+        );
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    let sum = 0\n");
+    for k in 0..n {
+        let _ = writeln!(s, "    sum += lend{k}({k})");
+    }
+    s.push_str("    println(\"$sum\")\n");
+    s
 }
 
 /// `n` parts, each with a body the compiler writes for its type (`dbg`'s)
@@ -185,46 +250,142 @@ pub fn main() -> void $ Console:
     println(\"${scale(3)} ${adder(1, 2)} ${sum(9)} ${looks(4)} ${greet(&Dog {})}\")
 ";
 
+/// Which copy of its callee each call runs in a release build is the choice of
+/// both bodies: an edit of the callee alone changes what the caller's kept scan
+/// comes to.
+const COPIES: &str = "\
+use std.meta.inline
+
+struct Bag:
+    names: List[string]
+
+@inline(.Never)
+fn bump(count: &mut i32) -> void:
+    *count += 1
+
+@inline(.Never)
+fn read(x: &i32) -> i32: *x + 1
+
+@inline(.Never)
+fn twice(x: &i32) -> i32: *x * 2
+
+@inline(.Never)
+fn total(items: &List[string], count: &mut i32) -> usize:
+    let mut sum: usize = 0
+    for item in items:
+        sum += item.len()
+        bump(count)
+    sum
+
+@inline(.Never)
+fn sum_bag(bag: &Bag, count: &mut i32) -> usize:
+    total(&bag.names, count)
+
+@inline(.Never)
+fn each(n: i32, step: fn(i32) -> i32) -> i32:
+    let mut sum = 0
+    for i in 0..n:
+        sum += step(i)
+    sum
+
+@inline(.Never)
+fn both(n: i32, step: fn(i32) -> i32) -> i32:
+    each(n, step) + each(n + 1, fn(x): step(x) + 1)
+
+@inline(.Never)
+fn run(bag: Bag) -> usize:
+    let mut count = 0
+    lent := count + 3
+    called := both(3, fn(x): x * lent) + each(2, fn(x): x - 1)
+    sum_bag(&bag, &mut count) + usize(twice(&lent)) + usize(count + called)
+
+pub fn main() -> void $ Console:
+    bag := Bag { names: [\"a\", \"bc\"] }
+    println(\"${run(bag)}\")
+";
+
+const READ_EDITS: &[(&str, &str)] = &[
+    // A default's value.
+    ("factor()) ->", "7) ->"),
+    ("-> i32: 2\n", "-> i32: 5\n"),
+    // What a closure that a generic function takes captures.
+    ("x + a)", "x + a * b)"),
+    // The type a function hides.
+    (
+        ".filter(fn(x: &i32): *x % 2 == 0)",
+        ".map(fn(x: i32): x + 1)",
+    ),
+    // What a generic function can tell of its argument's type.
+    ("\"seen\"", "x.tell()"),
+    // An implementation of a type a caller names.
+    ("struct Dog: pass", "@derive(Clone)\nstruct Dog: pass"),
+    ("\"dog\"", "\"dog\" + \"s\""),
+    // Nothing: every body moves in its file.
+    ("trait Named:", "fn spare() -> i32: 1 + 2\n\ntrait Named:"),
+];
+
 #[test]
 fn an_edit_of_what_a_scan_read_is_seen() {
+    check_edits(READS, READ_EDITS, BuildProfile::Checked);
+}
+
+#[test]
+fn a_release_edit_of_what_a_scan_read_is_seen() {
+    check_edits(READS, READ_EDITS, BuildProfile::Release);
+}
+
+#[test]
+fn an_edit_of_what_a_copy_relies_on_is_seen() {
     let edits = [
-        // A default's value.
-        ("factor()) ->", "7) ->"),
-        ("-> i32: 2\n", "-> i32: 5\n"),
-        // What a closure that a generic function takes captures.
-        ("x + a)", "x + a * b)"),
-        // The type a function hides.
+        // `total` writes nothing, so it and `sum_bag` need no exclusive copy.
+        ("        bump(count)\n", ""),
+        // `total` relies on nothing where it only counts.
         (
-            ".filter(fn(x: &i32): *x % 2 == 0)",
-            ".map(fn(x: i32): x + 1)",
+            "    for item in items:\n        sum += item.len()\n",
+            "    for _ in 0..items.len():\n        sum += 1\n",
         ),
-        // What a generic function can tell of its argument's type.
-        ("\"seen\"", "x.tell()"),
-        // An implementation of a type a caller names.
-        ("struct Dog: pass", "@derive(Clone)\nstruct Dog: pass"),
-        ("\"dog\"", "\"dog\" + \"s\""),
-        // Nothing: every body moves in its file.
-        ("trait Named:", "fn spare() -> i32: 1 + 2\n\ntrait Named:"),
+        // `twice` passes its reference on, so it takes no value.
+        ("*x * 2", "read(x) * 2"),
+        ("read(x) * 2", "*x * 3"),
+        // `each` calls its closure no more, so none is worth a copy, then
+        // `both` passes on only the one it makes.
+        ("sum += step(i)", "sum += i"),
+        ("sum += i\n", "sum += step(i) * 2\n"),
+        ("each(n, step) +", "step(n) +"),
+        // The caller's own part.
+        ("lent := count + 3", "lent := count + 4"),
+        ("fn(x): x - 1", "fn(x): x - 2"),
     ];
+    check_edits(COPIES, &edits, BuildProfile::Release);
+}
+
+/// The module after each of `edits` of `program`, alone and after the ones
+/// before it, is a cold build's.
+fn check_edits(program: &str, edits: &[(&str, &str)], profile: BuildProfile) {
     let mut clean = hd_base::HashMap::default();
     let mut check = |store: &MemoryStore, text: &str, to: &str, policy| {
         let clean = clean.entry(text.to_owned()).or_insert_with(|| {
             let trusting = CacheVerification::TrustValidated;
-            build(&MemoryStore::default(), text, trusting).wasm
+            build_with(&MemoryStore::default(), text, trusting, profile).wasm
         });
-        let warm = build(store, text, policy).wasm;
+        let warm = build_with(store, text, policy, profile).wasm;
         assert!(warm == *clean, "`{to}`: another module");
     };
     let trusting = MemoryStore::default();
     let comparing = MemoryStore::default();
-    build(&trusting, READS, CacheVerification::TrustValidated);
-    build(&comparing, READS, CacheVerification::Always);
-    let mut text = READS.to_owned();
-    for (from, to) in edits {
+    build_with(
+        &trusting,
+        program,
+        CacheVerification::TrustValidated,
+        profile,
+    );
+    build_with(&comparing, program, CacheVerification::Always, profile);
+    let mut text = program.to_owned();
+    for &(from, to) in edits {
         let next = text.replacen(from, to, 1);
         assert_ne!(next, text, "`{from}` is not there");
         // The edit alone, with the others before it, and back.
-        for text in [&READS.replacen(from, to, 1), &next, &text] {
+        for text in [&program.replacen(from, to, 1), &next, &text] {
             check(&trusting, text, to, CacheVerification::TrustValidated);
         }
         // This build makes each kept scan again, and compares them.

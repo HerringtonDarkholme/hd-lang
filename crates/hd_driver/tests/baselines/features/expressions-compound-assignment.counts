@@ -15,10 +15,6 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 
 fn list_append(xs: &mut List[string], i: usize) -> void:
     xs[i] += "!"
-> app/main/list_append
->   release counted reference (overwritten)
 
 fn field_append(t: &mut Tally, s: string) -> void:
     t.log += s
-> app/main/field_append
->   release counted reference (overwritten)
