@@ -51,8 +51,8 @@ impl Run<'_> {
     fn input_modules(&self) -> Vec<(u32, usize)> {
         let repl = &self.repl_inputs;
         if repl.joined {
-            let built = repl.sorted.iter().filter(|(n, _)| repl.builds(*n));
-            return built.copied().collect();
+            let built = repl.sorted.iter().filter(|(n, ..)| repl.builds(*n));
+            return built.map(|(n, m, _)| (*n, *m)).collect();
         }
         (self.fixture_modules().iter())
             .filter_map(|path| Some((0, self.table.module(path)?.idx())))

@@ -46,7 +46,6 @@ use pkg.own.run.{run as own_body}
 use pkg.own.uncopied.Uncopied
 use pkg.program.memory.{read_mask, write_fields, write_mask, write_takes}
 use pkg.program.calls.item_of
-use pkg.program.context_keys.context_keys
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
@@ -94,7 +93,7 @@ use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.declaring
-use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, INLINE_ALWAYS, Item}
+use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
@@ -139,7 +138,6 @@ let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 let LAYOUTS: u8 = 12
-let KEYS: u8 = 13
 let FINGERPRINTS: u8 = 15
 let DEEP: u8 = 16
 let NAMES: u8 = 17
@@ -303,8 +301,6 @@ impl Stage:
             deep(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
-        else if kind == KEYS:
-            self.required(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -923,34 +919,6 @@ impl Stage:
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
-    # For each of a count of items, the keys of the context it takes: a count
-    # and rows.
-    fn required(&self, r: &mut Reader) -> List[u8]:
-        build := &self.build
-        let .Some(t) = build.read(r) else:
-            return flagged(FAILED, "the job does not read")
-        defs := [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
-        if !r.ok() || defs.contains(&NONE):
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        let mut tables = build.tables()
-        let mut words: List[u32] = []
-        for def in &defs:
-            keys := context_keys(build, *def, EMPTY_LIST)
-            words.push(u32(keys.len()))
-            for key in keys:
-                words.push(tables.ty(&*build.pool, &*build.paths, key).unwrap_or(NONE))
-        unknown := build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        let mut told = build.told
-        tables.tell(&*build.paths, &mut *told, &mut out)
-        for word in words:
-            out.u32(word)
-        out.bytes
-
     # The owned verifier alone, on a body read back from the store, after a
     # byte, whether its item is an entry; no words when it holds.
     fn verify(&self, r: &mut Reader) -> List[u8]:
@@ -1315,6 +1283,17 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
 fn plain_item(talk: &Talk) -> List[u8]:
     one_function(talk, VOID, CallAttrs {})
 
+# An item that is a function with a type parameter.
+fn generic_item(talk: &Talk) -> List[u8]:
+    let mut paths = talk.paths
+    let mut w = writer()
+    sig := box(FnSig { ret: VOID, row: EMPTY_ROW, generics: [Generic { name: 0 }] })
+    def := paths.item("app", "main", "g")
+    item := Item { def, name: 0, public: true, data: .Fn(sig, FnAttrs {}) }
+    declaring(talk.pool, talk.paths)
+        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
+    w.bytes
+
 # No body, and a function that gives no guard back.
 fn unguarded(_talk: &Talk) -> List[u8]:
     [0]
@@ -1413,15 +1392,15 @@ fn paired_item(talk: &Talk) -> List[u8]:
     pair := pool.product(pool.list(&[u32(I32), u32(I32)]), NONE)
     one_function(talk, pair, CallAttrs {})
 
-# A job that names `t` and asks nothing: the keys of no item.
+# The job that owns a function of one parameter, of the type `t`.
 fn telling_job(talk: &Talk, t: u32) -> List[u8]:
-    let mut w = writer()
-    w.u8(KEYS)
-    let mut tables = table_telling(talk.told)
-    _ := tables.ty(&*talk.pool, &*talk.paths, t).unwrap()
-    talk.tell(&tables, &mut w)
-    w.len(0)
-    w.bytes
+    let mut pool = talk.pool
+    let mut paths = talk.paths
+    body := giving("g", &mut *pool, &mut *paths, fn(b) -> u32:
+        _ := b.local(t, 0, L_PARAM, 0)
+        b.const_value(u32(I32), 7)
+    )
+    own_job(talk, &[body])
 
 # What a job that made something gives after what it read, and that.
 fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
@@ -1569,7 +1548,10 @@ tests:
             let mut paths = talk.paths
             let mut told = talk.told
             list := paths.item("std", "list", "List")
-            stage := new_stage(box(Table { talk: talk.clone() }), plain_settings())
+            # Only an instance is scanned, and a scan's record is an entry of the
+            # store: it names its types in full.
+            table := box(Table { talk: talk.clone(), answers: { "item": generic_item } })
+            stage := new_stage(table, plain_settings())
             let t = u32(I32)
             let bytes: usize = 0
             for _ in 0..depth:
@@ -1580,10 +1562,10 @@ tests:
                 made := stage.run(job)
                 bytes += made.len()
                 let (mut r, _) = result(made)
-                assert_equal(r.u8(), MADE)
-                _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-            # The leaf, then a level each.
-            assert_equal(talk.told.len(), depth + 1)
+                assert_equal((r.u8(), r.u8()), (MADE, DONE))
+                _ := talk.read_body(&mut r)
+            # The leaf, then a level each, and the type of no arguments.
+            assert_equal(talk.told.len(), depth + 2)
             sent.push(bytes)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
 

@@ -121,61 +121,21 @@ impl Summary {
     }
 }
 
-/// Where a command writes its diagnostics and summary: text lines on
-/// standard error, or with `--format json` JSON lines on standard output
-/// (`cli.json.lines.build`) or, for `hd run` and `hd FILE`, standard error
-/// (`cli.json.run`). Text mode writes no summary here; each command prints
-/// its own.
+/// Where a program that ran writes how it ended, on standard error, whose
+/// standard output is its own (`cli.json.run.program`): text lines, or with
+/// `--format json` JSON lines (`cli.json.run`).
 pub(crate) struct Reporter {
     pub(crate) json: bool,
-    to_stderr: bool,
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
-    /// The diagnostics so far, for the program `hd` to print.
-    kept: Option<Vec<Diag>>,
 }
 
 impl Reporter {
-    /// A reporter that prints nothing, for a job of the program `hd`.
-    pub(crate) fn keeping() -> Reporter {
-        Reporter {
-            kept: Some(Vec::new()),
-            ..Reporter::stdout(false)
-        }
-    }
-
-    /// What a reporter made by [`Reporter::keeping`] was told.
-    pub(crate) fn kept(self) -> Vec<Diag> {
-        self.kept.unwrap_or_default()
-    }
-
-    /// A reporter for `hd build`, `hd check` and `hd test`.
-    pub(crate) fn stdout(json: bool) -> Reporter {
-        Reporter {
-            json,
-            to_stderr: false,
-            errors: 0,
-            warnings: 0,
-            kept: None,
-        }
-    }
-
-    /// A reporter for `hd run` and `hd FILE`, whose standard output is the
-    /// program's (`cli.json.run.program`).
     pub(crate) fn stderr(json: bool) -> Reporter {
         Reporter {
-            to_stderr: true,
-            ..Reporter::stdout(json)
-        }
-    }
-
-    /// Writes whole lines to the stream of this command's JSON; text always
-    /// goes to standard error.
-    fn write(&self, lines: &str) {
-        if self.to_stderr || !self.json {
-            eprint!("{lines}");
-        } else {
-            print!("{lines}");
+            json,
+            errors: 0,
+            warnings: 0,
         }
     }
 
@@ -188,10 +148,7 @@ impl Reporter {
         let errors = ds.iter().filter(|d| d.is_error()).count();
         self.errors += errors;
         self.warnings += ds.len() - errors;
-        match &mut self.kept {
-            Some(kept) => kept.extend_from_slice(ds),
-            None => self.write(&lines(ds, self.json)),
-        }
+        eprint!("{}", lines(ds, self.json));
         errors > 0
     }
 
@@ -211,25 +168,14 @@ impl Reporter {
     /// The end of the command: in JSON mode its summary
     /// (`cli.json.summary.command-result`), then `status`.
     pub(crate) fn finish(&mut self, status: u8) -> std::process::ExitCode {
-        self.finish_tests(status, 0, 0, 0)
-    }
-
-    /// `finish`, with the test counts of `hd test`.
-    pub(crate) fn finish_tests(
-        &mut self,
-        status: u8,
-        passed: usize,
-        failed: usize,
-        ignored: usize,
-    ) -> std::process::ExitCode {
         if self.json {
             let summary = Summary {
                 errors: self.errors,
                 warnings: self.warnings,
-                tests: [passed, failed, ignored],
+                tests: [0; 3],
                 status,
             };
-            self.write(&summary.line());
+            eprint!("{}", summary.line());
         }
         std::process::ExitCode::from(status)
     }

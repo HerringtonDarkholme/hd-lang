@@ -98,6 +98,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         }
         "repl" => in_session(r.rest(), desk),
         "reply" => reply(r.blob().to_vec()),
+        "kept" => build::tables(&mut r),
         "programs" => build::programs(&mut r),
         "single" => build::single(&mut r),
         "granted" => granted::granted(&mut r),
@@ -106,12 +107,12 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "write" => build::write(&mut r),
         "native" => build::native(&mut r),
         "prebuilt" => build::prebuilt(&mut r),
-        "libraries" => build::libraries(&mut r),
+        "real" => build::real(&mut r),
         "digest" => build::digest(&mut r),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
         "cancel" => durable::cancel(&mut r),
-        "providers" => durable::providers(&mut r),
+        "pinned" => durable::pinned(&mut r),
         "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
@@ -166,6 +167,39 @@ fn check(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// The engine that a job names.
+pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
+    build::engine(r)
+}
+
+/// The module that a job names, which nothing names after it.
+pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
+    let at = build::number(r);
+    build::kept().take(at)
+}
+
+/// The number of a program that later jobs name too.
+pub(crate) fn number(r: &mut Reader<'_>) -> usize {
+    build::number(r)
+}
+
+/// The program of a number.
+pub(crate) fn loaded(at: usize) -> Result<disk::Program, String> {
+    let program = build::kept().program(at)?;
+    Ok(Arc::unwrap_or_clone(program))
+}
+
+/// The number of a program that no job loaded.
+#[cfg(test)]
+pub(crate) fn keep(program: disk::Program) -> usize {
+    usize::try_from(build::kept().keep(program)).expect("a number of a program")
+}
+
+/// Forgets a program, whose number then names nothing.
+pub(crate) fn forget(at: usize) {
+    drop(build::kept().take_program(at));
+}
+
 /// The program that a job names, which nothing names after it.
 pub(crate) fn program(r: &mut Reader<'_>) -> Result<disk::Program, String> {
     let at = build::number(r);
@@ -207,8 +241,6 @@ struct Talk {
 pub(crate) enum Question {
     /// Which links of the documentation it holds lead to nothing.
     Links,
-    /// Where an `hd.toml` lists capabilities that it lacks.
-    Insertion,
     /// Of a REPL's session: to write or read a standard stream.
     #[cfg(not(feature = "wasmtime"))]
     Stream,
@@ -218,7 +250,6 @@ impl Question {
     fn kind(self) -> u8 {
         match self {
             Question::Links => 1,
-            Question::Insertion => 2,
             #[cfg(not(feature = "wasmtime"))]
             Question::Stream => 1,
         }

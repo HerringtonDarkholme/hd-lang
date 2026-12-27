@@ -41,6 +41,7 @@ const STD: Record<string, string> = {
   cycle_release: "rt.cycle/release",
   small_metadata: "rt.alloc/metadata",
   small_alloc: "rt.alloc/alloc_class",
+  text_after: "rt.tail/text_after",
 };
 /** And in a program without it. */
 const ACYCLIC: Record<string, string> = {

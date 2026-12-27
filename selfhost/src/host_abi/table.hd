@@ -710,6 +710,14 @@ pub let BRIDGES: List[Bridge] = [
     },
 ]
 
+## The key by which a manifest grants the std trait at `path`, the public one of
+## a bridge (`cli.cap.table`).
+pub fn capability_key(path: string) -> string?:
+    if BRIDGES.any(fn(b): b.wire_path == path):
+        return .None
+    wire := BRIDGES.find(fn(b): b.public_path == path).map(fn(b): b.wire_path).unwrap_or(path)
+    TABLE.traits.find(fn(t): t.std_path == wire).map(fn(t): t.key)
+
 ## Non-capability import modules (§16.4).
 pub let RUNTIME_MODULES: List[string] = [
     "hd:rt",

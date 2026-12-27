@@ -1,0 +1,519 @@
+## What a run is about, which its loop makes when it starts
+## (`pkg.graph.job`): the [`Project`] that every job reads and the [`Given`] of
+## the loop, from what the compiler has of the run. That is its goal and
+## settings, what the jobs about its modules answered (`pkg.modules.job`), what
+## the skim of each file says of it, and what an earlier build of the process
+## left. The other side is `crates/hd_driver/src/front/graph.rs`.
+##
+## Cost: one read of the bytes, linear in the modules and the edges.
+use std.collections.Set
+use pkg.graph.given.{
+    Given,
+    Kept,
+    Module as Keyed,
+    Package as KeyedPackage,
+    Reused,
+    module_roots,
+    package_roots,
+}
+use pkg.graph.project.{
+    ANALYZE,
+    BROKEN_USE,
+    DERIVES,
+    ENTERED,
+    ENTRY,
+    EXECUTABLE,
+    FIXTURE,
+    HAS_TESTS,
+    INTEGRATION,
+    Input,
+    MARKED,
+    Module,
+    NARROWED,
+    NONE,
+    Owner,
+    PRINTED,
+    PROGRAM,
+    PUBLISHED,
+    Package,
+    Project,
+    QUERIED,
+    READ,
+    ROOT,
+    SUPPLIED_STD,
+    TASK,
+    TEST,
+    TESTS,
+    USABLE,
+    Unit,
+    main_at,
+    new_project,
+    optional,
+    owner,
+    places,
+    split,
+}
+use pkg.graph.spelled.{Spelled, read_spelled}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.table.{BRIDGES, TABLE}
+use pkg.modules.paths.{Role, root_of}
+use pkg.modules.settings.package_key
+use pkg.modules.table.Module as Placed
+use pkg.resolve.use_roots.DevDep
+use pkg.types.wire.{Reader, reader}
+
+# What the run makes.
+@derive(Eq, Debug)
+enum Goal:
+    ## The program of the module at this path below the package.
+    Program(entry: string)
+    ## The module of the property engine (`std-testing.runner.engine`).
+    Engine
+    ## The code of these modules, each run by itself.
+    Fixture(modules: List[string])
+    ## The test programs.
+    Tests
+    ## A check, with the tests or without.
+    CheckTests
+    Check
+    ## An input of a REPL session.
+    Input
+
+let ENGINE_MODULE: string = "std.testing.engine"
+
+fn read_goal(r: &mut Reader) -> Goal:
+    what := r.u8()
+    names := texts(r)
+    match what:
+        0 => .Program(names.get(0).unwrap_or(""))
+        1 => .Engine
+        2 => .Fixture(names)
+        3 => .Tests
+        4 => .CheckTests
+        5 => .Check
+        _ => .Input
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn maybe_texts(r: &mut Reader) -> List[string]?:
+    if r.u8() == 0: .None else: .Some(texts(r))
+
+fn perhaps(r: &mut Reader) -> Hash128?:
+    if r.u8() == 0: .None else: .Some(r.hash())
+
+# A package as the jobs about modules were given it.
+struct Built:
+    identity: string
+    requires: List[usize]
+    files: List[string]
+
+fn requirements(r: &mut Reader) -> List[usize]:
+    let mut out: List[usize] = []
+    for _ in 0..r.count():
+        _ := r.str()
+        out.push(usize(r.u32()))
+    out
+
+# The packages of the job, with the name of each.
+fn read_built(r: &mut Reader) -> (string, Built):
+    name := r.str()
+    identity := r.str()
+    _ := r.u8()
+    let mut requires = requirements(r)
+    _ := texts(r)
+    requires.extend(requirements(r))
+    (name, Built { identity, requires, files: texts(r) })
+
+fn read_placed(r: &mut Reader, built: &List[Built]) -> Placed:
+    package := usize(r.u32())
+    listed := usize(r.u32())
+    let (shown, path, base, floor) = (r.str(), r.str(), r.str(), r.str())
+    role := match r.u8():
+        0 => Role.Lib
+        1 => .Exe
+        2 => .Test
+        _ => .Task
+    Placed {
+        package,
+        listed,
+        file: built[package].files[listed],
+        shown,
+        path,
+        base,
+        floor,
+        role,
+        entry: r.u8() != 0,
+        access: r.u8(),
+    }
+
+# What the graph says of a module.
+struct Linked:
+    reached: bool
+    published: bool
+    broken: bool
+    unit: usize
+    library: List[usize]
+    test_uses: List[usize]
+    deps: List[usize]
+    publication: Hash128
+    spelled: List[Spelled]
+    test_spelled: List[Spelled]
+
+fn read_linked(r: &mut Reader) -> Linked:
+    reached := r.u8() != 0
+    published := r.u8() != 0
+    # Whether its documentation has a page, and the module above it.
+    _ := r.u8()
+    broken := r.u8() != 0
+    unit := usize(r.u32())
+    _ := r.u32()
+    let (library, test_uses, deps) = (places(r), places(r), places(r))
+    publication := r.hash()
+    # The length of the two lists after it.
+    _ := r.u32()
+    Linked {
+        reached,
+        published,
+        broken,
+        unit,
+        library,
+        test_uses,
+        deps,
+        publication,
+        spelled: read_spelled(r),
+        test_spelled: read_spelled(r),
+    }
+
+fn read_unit(r: &mut Reader) -> Unit:
+    path := r.str()
+    package := usize(r.u32())
+    uses := places(r)
+    _ := r.u32()
+    Unit { path, package, uses, modules: [], namespace: r.u8() != 0 }
+
+# What the settings decided (`pkg.modules.settings`).
+struct Decided:
+    package: Hash128
+    settings: Hash128
+    root: Hash128
+    entry: Hash128?
+    # Per module: the hash of the host table's rows for it, and how it prints.
+    modules: List[(Hash128?, string)]
+    inputs: List[Input]
+    language: List[usize]
+    runtime: List[usize]
+    # The module of `src/lib.hd`, and of the REPL input of the run.
+    library: usize
+    input: usize
+
+fn read_decided(r: &mut Reader, modules: usize) -> Decided:
+    package := r.hash()
+    settings := r.hash()
+    _ := perhaps(r)
+    for _ in 0..modules:
+        _ := r.str()
+    inputs := [for _ in 0..r.count() => Input {
+        number: r.u32(),
+        module: usize(r.u32()),
+        visible: r.u8() != 0,
+        library: r.u8() != 0,
+    }]
+    _ := r.u32()
+    Decided {
+        inputs,
+        package,
+        settings,
+        root: r.hash(),
+        entry: perhaps(r),
+        modules: [for _ in 0..modules => (perhaps(r), r.str())],
+        language: places(r),
+        runtime: places(r),
+        library: usize(r.u32()),
+        input: usize(r.u32()),
+    }
+
+# What the skim of a module's file says of it.
+struct Skim:
+    len: usize
+    source: Hash128
+    tokens: Hash128
+    api: Hash128
+    docs: Hash128
+    templates: Hash128
+    # As flags of a module.
+    flags: u32
+    main: (u32, u32, bool)?
+
+fn read_skim(r: &mut Reader) -> Skim:
+    Skim {
+        len: usize(r.u32()),
+        source: r.hash(),
+        tokens: r.hash(),
+        api: r.hash(),
+        docs: r.hash(),
+        templates: r.hash(),
+        flags: r.u32(),
+        main: main_at(r),
+    }
+
+fn flag(flag: u32, on: bool) -> u32:
+    if on: flag else: 0
+
+# Whether module `m` is an entry module that the rules of an entry point cover
+# (`module.entry.private-main.lint`, `module.entry.parameters`): a root file of
+# the root package other than the library root, an executable's module, or the
+# file of a single-file program.
+fn is_entry(m: &Placed, goal: &Goal) -> bool:
+    match goal:
+        .Fixture(_) => false
+        _ => m.package == 0 && (m.entry || root_of(m.file)._0 == .Flat)
+
+# Whether module `m` runs in its entry context in this run. A script may use the
+# default profile's row (`module.init.script-profile`); an entry with `main`
+# still has requirement-free initialization
+# (`module.init.requirement-free.non-script`) but keeps its row-free `block_on`
+# permission (`module.init.entry.row-free-block-on`). `hd check` checks each
+# entry module as running it does: a single-file program as `hd FILE` runs it
+# (`cli.package.no-root`, `cli.file.check-test`), and the executables and tasks
+# as `hd run` does (`cli.check.default`, `cli.check.all`). A test run runs no
+# entry behavior (`module.init.tests.no-entry`), so neither a test build nor `hd
+# check --tests` on a module with a `tests:` block gives one. Every REPL input
+# has one.
+#
+# The key of a module's check holds the answer, so one command's row never
+# answers another's.
+fn is_entered(m: &Placed, goal: &Goal, tested: bool, below: string) -> bool:
+    if m.package != 0:
+        return false
+    match goal:
+        .Program(entry) => below == entry
+        .Fixture(modules) => modules.contains(&below)
+        .Check => is_entry(m, goal) && m.role != .Test
+        .CheckTests => is_entry(m, goal) && m.role != .Test && !tested
+        _ => false
+
+# The std trait at `path` that the host provides, where the public one at `path`
+# is library code over it.
+fn wire_path(path: string) -> string:
+    BRIDGES.find(fn(b): b.public_path == path).map_or(path, fn(b): b.wire_path)
+
+# The host capability traits that an entry may name by default.
+fn default_profile() -> List[string]:
+    [for t in &TABLE.traits => BRIDGES.find(fn(b): b.wire_path == t.std_path)
+        .map_or(t.std_path, fn(b): b.public_path)]
+
+## What the run that starts with `bytes`, from `at` on, is about; `.None` when
+## they are something else.
+pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
+    let mut r = reader(bytes)
+    r.seek(at)
+    let mut flags = r.u32()
+    goal := read_goal(&mut r)
+    fuel := if r.u8() == 0: Option.None else: .Some(r.u64())
+    roots := maybe_texts(&mut r)
+    asks := r.u8()
+    offset := usize(r.u32())
+    profile := maybe_texts(&mut r)
+    toolchain := r.hash()
+    let mut listing = reader(r.blob())
+    let mut table = reader(r.blob())
+    let mut graph = reader(r.blob())
+
+    let mut names: List[string] = []
+    let mut built: List[Built] = []
+    for _ in 0..listing.count():
+        let (name, package) = read_built(&mut listing)
+        names.push(name)
+        built.push(package)
+    let mut packages: List[Package] = []
+    for p in 0..table.count():
+        packages.push(
+            Package {
+                root: table.str(),
+                name: names[p],
+                deps: [for _ in 0..table.count() => (table.str(), table.str())],
+                dev: [for _ in 0..table.count() => DevDep {
+                    name: table.str(),
+                    root: table.str(),
+                    cyclic: table.u8() != 0,
+                }],
+            },
+        )
+    placed := [for _ in 0..table.count() => read_placed(&mut table, &built)]
+    linked := [for _ in &placed => read_linked(&mut graph)]
+    let mut units = [for _ in 0..graph.count() => read_unit(&mut graph)]
+    for (m, module) in linked.iter().enumerate():
+        units[module.unit].modules.push(m)
+    order := places(&mut graph)
+    # The loops, which the compiler reports.
+    for _ in 0..graph.count():
+        for _ in 0..3:
+            _ := graph.u32()
+        _ := graph.str()
+    known := read_decided(&mut graph, placed.len())
+    if !table.ok() || !graph.ok() || !graph.at_end() || !listing.at_end():
+        return .None
+
+    let mut records: List[(bool, bool, Hash128)] = []
+    for p in &mut packages:
+        records.push((r.u8() != 0, r.u8() != 0, r.hash()))
+        p.host = owner(&mut r)
+    skims := [for _ in &placed => read_skim(&mut r)]
+    kept := [for _ in 0..r.count() => Kept {
+        unit: usize(r.u32()),
+        deep: r.hash(),
+        digest: r.blob(),
+    }]
+    reused := [for _ in 0..r.count() => Reused {
+        own: r.hash(),
+        read: r.hash(),
+        len: usize(r.u32()),
+        header: perhaps(&mut r),
+        header_len: usize(r.u32()),
+        note: r.blob(),
+    }]
+    if !r.ok() || !r.at_end():
+        return .None
+
+    entry := match &goal:
+        .Program(entry) =>
+            path := "${packages[0].root}.$entry"
+            placed.position(fn(m): m.path == path)
+        .Engine =>
+            placed.position(fn(m): m.path == ENGINE_MODULE)
+        _ => .None
+    analyze := goal == .Check || goal == .CheckTests
+    let mut narrowed: Set[string] = Set::new()
+    if analyze:
+        for roots in roots.as_ref():
+            narrowed.extend(roots.clone())
+    fixture := match &goal:
+        .Fixture(_) => true
+        _ => false
+    flags = (
+        flags
+        | flag(ANALYZE, analyze)
+        | flag(FIXTURE, fixture)
+        | flag(TESTS, goal == .Tests || goal == .CheckTests)
+        | flag(PROGRAM, entry.is_some())
+        | flag(NARROWED, analyze && roots.is_some())
+        | flag(SUPPLIED_STD, names[0] != "std")
+    )
+    let mut sessions: Set[usize] = Set::new()
+    for i in &known.inputs:
+        sessions.insert(i.module)
+    let mut modules: List[Module] = []
+    for (m, module) in placed.iter().enumerate():
+        skim := &skims[m]
+        links := &linked[m]
+        below := module.path.strip_prefix("${packages[0].root}.").unwrap_or("")
+        entered := (
+            sessions.contains(&m)
+            || is_entered(module, &goal, skim.flags & HAS_TESTS != 0, below)
+        )
+        prints := known.modules[m]._1
+        modules.push(
+            Module {
+                path: module.path,
+                file: module.file,
+                shown: module.shown,
+                package: module.package,
+                unit: links.unit,
+                flags: (
+                    skim.flags
+                    | flag(ENTRY, is_entry(module, &goal))
+                    | flag(ENTERED, entered)
+                    | flag(BROKEN_USE, links.broken)
+                    | flag(READ, links.reached)
+                    | flag(ROOT, narrowed.contains(&module.shown))
+                    | flag(USABLE, !module.entry)
+                    | flag(TEST, module.role == .Test)
+                    | flag(PUBLISHED, links.published)
+                    | flag(INTEGRATION, module.role == .Test && root_of(module.file)._0 == .Test)
+                    | flag(EXECUTABLE, module.role == .Exe)
+                    | flag(TASK, module.role == .Task)
+                ),
+                source: skim.source,
+                base: module.base,
+                floor: module.floor,
+                access: module.access,
+                prints: if prints == module.path: .None else: .Some(prints),
+                main: skim.main,
+                uses: links.library.clone(),
+                test_uses: links.test_uses.clone(),
+            }
+        )
+
+    let mut project = new_project(packages, modules, units)
+    project.flags = flags
+    project.fuel = fuel
+    project.language = known.language.clone()
+    project.library = known.library
+    project.inputs = known.inputs
+    project.asks = asks
+    project.offset = offset
+    let mut host = profile.unwrap_or_else(default_profile)
+    project.runtime = host.len()
+    for p in &project.packages:
+        for owner in p.host.as_ref():
+            for (path, _, library) in &owner.listed:
+                path := "${p.root}.$path"
+                host.push(path)
+                let (module, name) = split(path)
+                project.provided.push((module, name, library.unwrap_or("-")))
+    for path in &host:
+        project.host.push(split(*path))
+        let (module, name) = split(wire_path(*path))
+        if project.module(module).is_some():
+            project.declared.get_or_insert(module, []).push(name)
+    given := Given {
+        flags,
+        toolchain,
+        root: known.root,
+        settings: known.settings,
+        fuel,
+        hosts: known.entry,
+        packages: [for (p, package) in built.iter().enumerate() => KeyedPackage {
+            # Two packages of one name never share a row
+            # (`module.dep.identity`).
+            key: if p == 0: known.package else: package_key(package.identity),
+            fetched: records[p]._0,
+            partial: records[p]._1,
+            record: records[p]._2,
+            requires: package.requires.clone(),
+            roots: package_roots(&project, p),
+        }],
+        modules: [for (m, module) in project.modules.iter().enumerate() => Keyed {
+            path: module.path,
+            file: module.file,
+            package: module.package,
+            unit: module.unit,
+            flags: module.flags,
+            len: skims[m].len,
+            source: module.source,
+            tokens: skims[m].tokens,
+            api: skims[m].api,
+            docs: skims[m].docs,
+            templates: skims[m].templates,
+            publication: linked[m].publication,
+            roots: module_roots(&project, m),
+            boundary: known.modules[m]._0,
+            uses: module.uses.clone(),
+            test_uses: module.test_uses.clone(),
+            spelled: linked[m].spelled.clone(),
+            test_spelled: linked[m].test_spelled.clone(),
+            near: [for d in &linked[m].deps if linked[*d].unit == module.unit => *d],
+        }],
+        units: project.units.clone(),
+        order,
+        language: known.language,
+        runtime: known.runtime,
+        entry: entry.unwrap_or(NONE),
+        input: known.input,
+        library: known.library,
+        inputs: project.inputs.clone(),
+        kept,
+        reused,
+    }
+    .Some((project, given))

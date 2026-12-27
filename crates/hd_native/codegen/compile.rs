@@ -9,9 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::translate::Sources;
+use super::translate::{Functions, Sources};
 
 pub struct Compiler {
+    /// The program that `rustc` runs under, as cargo's `build.rustc-wrapper`:
+    /// a compiler cache gives a part whose text did not change.
+    pub wrapper: Option<String>,
     pub rustc: String,
     /// The directory of the libraries; each stage's sources have one in it.
     pub out: PathBuf,
@@ -36,28 +39,19 @@ impl Compiler {
             }
         }
         self.each(stages, |(stage, sources)| {
-            let text = format!("{USES}{}", sources.small);
-            self.library(
-                &format!("{stage}_small"),
-                &format!("{stage}/small.rs"),
-                &text,
-                &[RT],
-            );
+            let name = format!("{stage}_small");
+            self.functions(&name, stage, "small", USES, &sources.small, &[RT]);
         });
         let mut parts = Vec::new();
         for (stage, sources) in stages {
             parts.extend((sources.parts.iter().enumerate()).map(|part| (*stage, part)));
         }
-        self.each(&parts, |(stage, (index, text))| {
+        self.each(&parts, |(stage, (index, functions))| {
             let small = format!("{stage}_small");
-            let text = format!("{USES}use hd_{small}::*;\n{text}");
-            let source = format!("{stage}/part{index}.rs");
-            self.library(
-                &format!("{stage}_part{index}"),
-                &source,
-                &text,
-                &[RT, &small],
-            );
+            let uses = format!("{USES}use hd_{small}::*;\n");
+            let (part, below) = (format!("part{index}"), [RT, &small]);
+            let name = format!("{stage}_{part}");
+            self.functions(&name, stage, &part, &uses, functions, &below);
         });
         self.each(stages, |(stage, sources)| {
             let mut text = format!("{USES}use hd_{stage}_small::*;\n{}", sources.root);
@@ -100,18 +94,46 @@ impl Compiler {
         path
     }
 
+    /// Compiles `functions` to the library `hd_NAME`, over those `below`: the
+    /// file `STAGE/FILE.rs` includes those of the functions.
+    fn functions(
+        &self,
+        name: &str,
+        stage: &str,
+        file: &str,
+        uses: &str,
+        functions: &Functions,
+        below: &[&str],
+    ) {
+        let mut text = format!("{uses}{}", functions.head);
+        for (index, functions) in functions.files.iter().enumerate() {
+            let included = format!("{file}_{index}.rs");
+            self.write(&format!("{stage}/{included}"), functions.as_bytes());
+            let _ = writeln!(text, "include!({included:?});");
+        }
+        self.library(name, &format!("{stage}/{file}.rs"), &text, below);
+    }
+
     /// Compiles `text`, in the file `source`, to the library `hd_NAME`, over
     /// those `below`.
     fn library(&self, name: &str, source: &str, text: &str, below: &[&str]) {
         let source = self.write(source, text.as_bytes());
         self.rustc(&format!("hd_{name}"), &source, below, |command| {
-            command.arg("--crate-type=rlib");
+            // `sccache` keeps only what names its output.
+            command.args(["--crate-type=rlib", "--emit=link"]);
         });
     }
 
     /// Runs `rustc` on `source`, the crate `name` over those `below`.
     pub fn rustc(&self, name: &str, source: &Path, below: &[&str], more: impl Fn(&mut Command)) {
-        let mut command = Command::new(&self.rustc);
+        let mut command = match &self.wrapper {
+            Some(wrapper) => {
+                let mut command = Command::new(wrapper);
+                command.arg(&self.rustc);
+                command
+            }
+            None => Command::new(&self.rustc),
+        };
         command
             .args(["--edition=2024", "--cap-lints=allow", "--crate-name", name])
             // Wasm's arithmetic wraps.

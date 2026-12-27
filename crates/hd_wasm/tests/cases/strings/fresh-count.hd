@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: wasmtime release
-# A concatenation owns a new buffer or the reserved empty string.
-# The mixed join can carry an interior view and keeps the generic count.
+# After a literal, a concatenation owns a new buffer. After a string it may lie
+# in that one's, so it keeps the generic count, as the mixed join's view does.
 fn fresh(name: string) -> usize:
     text := "hello " + name
     text.len()

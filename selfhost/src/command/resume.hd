@@ -4,9 +4,21 @@
 ## status 1.
 ##
 ## Cost: the compiler reads the run; a list reads each run's two small files.
-use pkg.command.compile.{Builds, Kept, Refusal, Status, cancel, providers, resume, runs}
-use pkg.command.loaded.{alone, load}
+use pkg.command.compile.{
+    Builds,
+    Kept,
+    Library,
+    Pinned,
+    Refusal,
+    Status,
+    cancel,
+    pinned,
+    resume,
+    runs,
+}
+use pkg.command.loaded.{alone, load, one}
 use pkg.command.places.here
+use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{Reporter, fail}
 use pkg.command.words.{Flag, Flags, Words}
 use pkg.deps.machine.Machine
@@ -109,10 +121,10 @@ fn resumed!(
         if !options.json:
             eprintln("cancelled durable run $id")
         return .Ok(())
-    let program: Result[u64, string]? = .None
-    for (package, file) in providers!(root, id)?:
-        program = .Some(loaded!(package, file))
-    allowed(id, resume!(root, id, options.time_limit, options.json, program)?)
+    let libraries: Result[List[Library], string]? = .None
+    for run in pinned!(root, id)?:
+        libraries = .Some(libraries_of!(&run))
+    allowed(id, resume!(root, id, options.time_limit, options.json, libraries)?)
 
 fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
     match refusal:
@@ -120,18 +132,19 @@ fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
         .Some(.Missing) => .Err("no durable run has the id $id")
         .Some(.For(why)) => .Err("durable run $id: $why")
 
-## The number of the program that has a run's host providers.
-fn loaded!(
-    package: string?,
-    file: string,
-) -> Result[u64, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    match package:
-        .None =>
-            alone!(file, .None, &Builds {}).map(fn(found): found.number)
-        .Some(directory) =>
-            for found in load!([directory], &Builds {})?:
-                return .Ok(found.number)
-            .Err("no package is in `$directory`")
+## The C libraries that provide the host traits of `run`, which only Wasmtime
+## goes on with, chosen again as its start chose them.
+fn libraries_of!(
+    run: &Pinned,
+) -> Result[List[Library], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    let mut hosts = Hosts.Packages([])
+    match run.package:
+        .None => _ := alone!(run.file, .None, &Builds {})?
+        .Some(directory) => hosts = .Packages(one(load!([directory], &Builds {})?)?.homes)
+    consent := Consent::new(&run.grants, &[])
+    select!(.Wasmtime, &run.contract, &run.tables, &hosts, &consent)
+        .map(fn(found): found.libraries)
+        .map_err(fn(report): report.message)
 
 ## The run `id`, or without it the stopped run that started last.
 fn chosen!(root: string, id: string?) -> Result[string, string] $ Launcher:
@@ -192,7 +205,8 @@ fn number(value: u64) -> Json:
     .Number(Number::from_u64(value))
 
 tests:
-    use pkg.command.testing.{KeptAs, SHOP, World}
+    use pkg.command.testing.{DISK, KeptAs, LIBRARY, SHOP, World}
+    use pkg.host_abi.c.Table
     use std.testing.it_each
 
     fn world!() -> World:
@@ -239,10 +253,10 @@ tests:
         one := "1".repeat(32)
         two := "2".repeat(32)
         for (line, jobs) in [
-            ("", ["runs /work", "providers /work $one", "resume /work $one"]),
+            ("", ["runs /work", "pinned /work $one", "resume /work $one"]),
             (
                 "$two --time-limit 2s --format json",
-                ["providers /work $two", "resume /work $two limit=2000 json"],
+                ["pinned /work $two", "resume /work $two limit=2000 json"],
             ),
         ]:
             assert_equal(world.run!(run, line), (0, "", ""))
@@ -250,17 +264,24 @@ tests:
 
     it("the program of a run's host providers is loaded again"):
         world := world!()
+        world.write!("/work/hd.toml", "$SHOP$DISK")
+        world.write!(LIBRARY, "elf")
+        world.compiler.with_trait()
+        world.compiler.tables = [
+            Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
+        ]
         id := "0".repeat(32)
-        for (package, file, program) in [
-            (Option.Some("/work"), "src/main.hd", "program=0"),
-            (Option.None, "/work/a.hd", "program=0"),
-            (Option.Some("/none"), "src/main.hd", "unloaded="),
+        library := "hd:pkg:disk,disk,shop,x86_64-unknown-linux-gnu,$LIBRARY"
+        for (package, file, provided) in [
+            (Option.Some("/work"), "src/main.hd", "library=$library"),
+            (Option.None, "/work/a.hd", "unprovided=no selected package manifest"),
+            (Option.Some("/none"), "src/main.hd", "unprovided="),
         ]:
             world.compiler.providers = .Some((package, file))
             assert_equal(world.run!(run, id), (0, "", ""))
             jobs := world.compiler.lines()
             assert_equal(jobs.len(), 3, jobs.join("; "))
-            assert(jobs[2].starts_with("resume /work $id $program"), jobs[2])
+            assert(jobs[2].starts_with("resume /work $id $provided"), jobs[2])
 
     it("a run is cancelled"):
         world := world!()

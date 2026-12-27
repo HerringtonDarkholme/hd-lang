@@ -2,13 +2,13 @@
 (module
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $q.b.0 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $q.b.0 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32) (local $t7 i32)
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
     i32.const 2
     i32.const 0
@@ -46,6 +46,7 @@
     local.set $t3
     local.set $t4
     local.set $t5
+    local.set $t6
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
     local.get $t0
     ;; 18 |     let (l, r) = dup(&q)
@@ -53,14 +54,13 @@
     local.get $q.b.0
     i32.const 2
     drop
-    local.set $t6
+    local.set $t7
     drop
     call $rt:release_ref
-    local.get $t6
+    local.get $t7
     call $rt:release_ref
     ;; 19 |     println("${l.a}${r.b}")
-    local.set $t0
-    local.set $q.b.0
+    local.tee $t0
     i32.const 0
     i32.const 0
     ;; 18 |     let (l, r) = dup(&q)
@@ -68,49 +68,44 @@
     local.get $t4
     ;; 19 |     println("${l.a}${r.b}")
     drop
-    local.set $t6
+    local.set $t7
     drop
     call $rt:release_ref
-    local.get $t6
+    local.get $t7
     call $rt:release_ref
     ;; 18 |     let (l, r) = dup(&q)
+    local.get $t6
+    local.get $t1
     local.get $t3
     local.get $t2
     ;; 19 |     println("${l.a}${r.b}")
     i32.const 0
     i32.const 0
     drop
-    local.set $t6
+    local.set $t7
     drop
     call $rt:release_ref
-    local.get $t6
+    local.get $t7
     call $rt:release_ref
-    local.get $t0
-    local.get $t1
     i32.add
+    local.set $q.b.0
+    ;; 18 |     let (l, r) = dup(&q)
+    local.get $t6
+    ;; 19 |     println("${l.a}${r.b}")
+    local.get $q.b.0
+    i32.const 0
+    call $text_after
     local.tee $t2
-    i32.const 16
-    local.set $t3
-    if
-      local.get $t2
-      i32.const 0
-      call $rt:new
-      local.set $t3
-    end
-    local.get $t3
-    local.tee $t4
-    local.get $q.b.0
     local.get $t0
-    call $rt:memory_copy/0/0
-    local.get $q.b.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $q.b.0
+      local.get $t0
       call $rt:release_ref
     end
-    local.get $t4
-    local.get $t0
+    ;; 18 |     let (l, r) = dup(&q)
+    local.get $t6
+    ;; 19 |     println("${l.a}${r.b}")
     i32.add
     local.get $text.0
     local.get $t1
@@ -122,18 +117,18 @@
       local.get $text.0
       call $rt:release_ref
     end
-    local.get $t3
     local.get $t2
+    local.get $q.b.0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
-    local.get $t3
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
-      call $rt:release_known
+      local.get $t2
+      call $rt:release_ref
     end
   )
   (func $dup'2 (param $p i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32)

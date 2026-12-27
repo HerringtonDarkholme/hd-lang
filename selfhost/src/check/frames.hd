@@ -2,8 +2,8 @@
 ## stand (`cli.test.report.frame`): a section of the module's `check` entry, so
 ## that a report reads no body and parses no file.
 ##
-## Cost: the path of each body, and for each body a sort of the nodes that its
-## instructions name and a binary search for each.
+## Cost: the path of each body, one step for each instruction and a binary
+## search for each node that they name.
 use pkg.check.code_lines.CodeLines
 use pkg.resolve.item.{Generic, Item}
 use pkg.resolve.names.Names
@@ -15,20 +15,26 @@ use pkg.types.pool.TyData
 use pkg.types.wire.Writer
 
 ## A body as its frames name it: its definition, its profile's flag where it is
-## one of a configured pair, and the nodes of its instructions, or `.None` for a
-## derived instance, whose nodes are of its template's file.
+## one of a configured pair, the node of each of its instructions, or `.None`
+## for a derived instance, whose nodes are of its template's file, and its
+## operations whose `usize` type is a literal's default, each with the name of
+## the local that it reads, or "" for none.
 pub struct Framed:
     pub def: u32
     pub profile: u8
     pub nodes: List[u32]?
+    pub fallback: List[(u32, string)] = []
 
 # The flag of a body whose frames a report leaves out (`fn.caller.frames`).
 let HIDDEN_FRAME: u8 = 1
 
-## Writes for each of `bodies` its path, the segments of its name in the module
-## (`List`, `remove`), and its flags; then for each whether it is a derived
-## instance, and its nodes in order, each with the code line and the newlines
-## after that line's start where its frame stands ([`CodeLines.site`]).
+## Writes for each of `bodies` its path, its name in the module (`List.remove`),
+## its flags and its fallbacks, then where its instructions stand as runs of
+## those that follow one another on one line: how many each has, its code line
+## and the newlines after that line's start ([`CodeLines.site`]). The code line
+## is counted from two: 0 is that of an instruction that no source writes, and 1
+## a place before the first code line. The instructions after the last run are
+## of no source either.
 ##
 ## An item's segment is its name and an implementation's that of the type it is
 ## for, which `items`, the module's, tell. A hidden segment, as that of a
@@ -63,26 +69,51 @@ pub fn write_frames(
             at = names.paths.parent(at)
         segments.reverse()
         w.str(names.path(b.def))
-        w.len(segments.len())
-        for s in segments:
-            w.str(s)
+        w.str(segments.join("."))
         w.u8(b.profile | (if tracked.contains_key(&b.def): HIDDEN_FRAME else: 0))
-    w.len(bodies.len())
-    for b in bodies:
-        w.u8(if b.nodes.is_none(): 1 else: 0)
-        let mut nodes: List[u32] = b.nodes.clone().unwrap_or([])
+        w.len(b.fallback.len())
+        for (i, local) in &b.fallback:
+            w.u32(i)
+            w.str(local)
+        runs := w.bytes.len()
+        w.u32(0)
+        match &b.nodes:
+            .Some(nodes) => write_runs(nodes, src, lines, w)
+            .None => pass
+        w.close(runs)
+
+type Site = (u64, u64)
+
+let NOWHERE: Site = (0, 0)
+
+fn write_runs(nodes: &List[u32], src: &Src, lines: &CodeLines, w: &mut Writer) -> void:
+    known := src.parse.tree.kind.len()
+    let mut last = NONE
+    let mut here = NOWHERE
+    let run: u64 = 0
+    let mut started = NOWHERE
+    for n in nodes:
         # An expression's instructions follow one another.
-        nodes.dedup()
-        nodes.sort()
-        nodes.dedup()
-        # An instruction that no source writes has no node.
-        nodes.truncate(nodes.partition_point(fn(n): usize(*n) < src.parse.tree.kind.len()))
-        w.len(nodes.len())
-        for n in nodes:
-            let (line, newlines) = lines.site(standing(src, usize(n)))
-            w.u32(n)
-            w.u32(line)
-            w.u32(newlines)
+        if *n != last:
+            last = *n
+            here = if usize(*n) >= known: NOWHERE else: placed(lines.site(standing(src, usize(*n))))
+        if here != started:
+            write_run(run, started, w)
+            started = here
+            run = 0
+        run += 1
+    write_run(run, started, w)
+
+fn placed(site: (u32, u32)) -> Site:
+    let (line, newlines) = site
+    (if line == NONE: 1 else: u64(line) + 2, u64(newlines))
+
+fn write_run(n: u64, at: Site, w: &mut Writer) -> void:
+    if n == 0:
+        return
+    w.small(n)
+    w.small(at._0)
+    w.small(at._1)
 
 # The byte where a frame in the node `n` stands: a call at the end of its
 # arguments, after which it panics, one with a trailing callback at the end of

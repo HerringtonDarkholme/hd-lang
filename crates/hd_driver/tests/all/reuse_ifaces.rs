@@ -62,7 +62,7 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
 #[test]
 fn later_members_build_each_root_interface_and_header_once_across_roles() {
     let store = MemoryStore::default();
-    let seed = Reuse::for_checks();
+    let seed = Reuse::default();
     assert!(seed.for_member().is_none());
     build(MAIN, &store, &Goal::Analyze, Some(&seed));
 
@@ -87,9 +87,8 @@ fn reused_roles_publish_the_same_records_cold_and_after_an_edit() {
     let separate = MemoryStore::default();
     let edited = MAIN.replace("-> i32:\n    41", "-> i64:\n    41");
     for text in [MAIN, edited.as_str(), MAIN] {
-        let reuse = Reuse::for_checks();
-        // A named set is eligible for the whole-package result, like
-        // each member on disk. Compare that entry as well as unit rows.
+        let reuse = Reuse::default();
+        // A named set has its own records, like each member on disk.
         let mut src = MemorySources::named("workspace-role");
         src.insert("main.hd", text);
         let check = |store: &MemoryStore, goal: &Goal, reuse| {
@@ -100,18 +99,11 @@ fn reused_roles_publish_the_same_records_cold_and_after_an_edit() {
             };
             build_packages(&host, "app", &packages, goal)
         };
-        let replay = Reuse::for_checks();
-
         for goal in [Goal::Analyze, Goal::CheckTests] {
             let a = check(&shared, &goal, Some(&reuse));
             let b = check(&separate, &goal, None);
             assert!(!b.diags.has_errors(), "{}", b.render());
             assert_eq!(a.render(), b.render());
-            assert_eq!(a.counters.hit("package"), b.counters.hit("package"));
-            assert_eq!(
-                check(&shared, &goal, Some(&replay)).counters.hit("package"),
-                1
-            );
             if matches!(goal, Goal::CheckTests) {
                 assert!(a.counters.ifaces_built.is_empty());
             }
@@ -127,21 +119,6 @@ fn reused_roles_publish_the_same_records_cold_and_after_an_edit() {
             }
         }
     }
-    // A caller requesting a full Output must bypass the package hit.
-    let mut src = MemorySources::named("workspace-role");
-    src.insert("main.hd", MAIN);
-    let host = hd_testkit::serial_host(&src, &separate);
-    let full = Reuse::default();
-    let packages = Packages {
-        reuse: Some(&full),
-        ..Packages::default()
-    };
-    assert_eq!(
-        build_packages(&host, "app", &packages, &Goal::Analyze)
-            .counters
-            .hit("package"),
-        0
-    );
 }
 
 #[test]

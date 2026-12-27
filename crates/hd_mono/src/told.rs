@@ -14,8 +14,8 @@ use hd_tir::{Body, NONE, SourceAt};
 use hd_types::wire::{Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::Collected;
 use crate::layout::Sub;
+use crate::{Collected, Providers};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -122,7 +122,11 @@ impl<B> Words<'_, '_, B> {
     fn program(&mut self, out: &mut Collected<B>) -> Option<Named<B>> {
         self.all(|w| w.instance(out))?;
         out.inits = self.all(|w| Some(w.r.hash()))?;
-        out.traits = self.all(Self::def)?;
+        out.providers = match self.r.u8() {
+            0 => Providers::None,
+            1 => Providers::Libraries,
+            _ => Providers::Other,
+        };
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
         let bodies = self.all(|w| Some((w.row(), w.body()?)))?;
         Some(Named { supplied, bodies })

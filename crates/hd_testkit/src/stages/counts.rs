@@ -7,8 +7,6 @@ use std::fmt::Write as _;
 /// never searches WAT text or guesses values from numbered locals.
 pub(super) fn view(p: &super::Program, at: super::Build) -> String {
     let built = super::inspection::build(p, at);
-    let mut pool = hd_driver::PositionPool::default();
-    let positions = built.positions(&mut pool);
     let mut out = super::Dump::new(p);
     // A `std` build's case is a module of the standard library.
     let (prefix, case) = if at.std {
@@ -16,6 +14,7 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
     } else {
         ("app/", "main.hd")
     };
+    let spans = super::spans::Spans::of(&built, case);
     for f in &built.instruction_origins {
         let Some(item) = &f.item else {
             continue;
@@ -23,12 +22,7 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
         if !item.starts_with(prefix) {
             continue;
         }
-        let span = |origin: Option<u32>| {
-            origin
-                .and_then(|i| positions.span(item, i))
-                .filter(|(file, _, _)| *file == case)
-                .map(|(_, lo, hi)| (lo as usize, hi as usize))
-        };
+        let span = |origin: Option<u32>| spans.span(item, origin?);
         // The function belongs to the subject when any instruction does;
         // its operations with no source position print at its last line.
         let Some(last) = f

@@ -73,7 +73,7 @@ fn leads_to(t: &Table, m: usize, refs: &Refs, file: bool) -> List[usize]:
     for r in &refs.refs:
         paths.push(r.path)
     if file:
-        paths.extend(refs.test_paths.clone())
+        paths.extend([for r in &refs.test_refs => r.path])
     let mut out: List[usize] = []
     for path in &paths:
         for to in t.module_of_use(*path):

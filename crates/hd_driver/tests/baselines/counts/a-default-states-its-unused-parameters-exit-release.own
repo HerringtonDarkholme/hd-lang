@@ -62,8 +62,8 @@ fn join(
 >   local $1 first: string [param read]
 >   local $2 second: string [param read]
 >   local $3 limit: usize [param read captured]
->   %0 = Retain %44 Entry local $1 #0 : ()
->   %1 = Retain %44 Entry local $2 #0 : ()
+>   %0 = Retain %46 Entry local $1 #0 : ()
+>   %1 = Retain %46 Entry local $2 #0 : ()
     log: *mut List[string],
     first: string,
     second: string = note(log, "second"),
@@ -126,27 +126,29 @@ fn join(
 >   %21 = Prim Add [%20 %12] : usize
 >   %22 = Prim Add [%21 1:usize] : usize
 >   %23 = Prim Add [%22 %18] : usize
->   %24 = Call std/text/impl StringBuilder.value_new[] (%23) : string
->   %25 = Read copy [%24] : string
->   %26 = Retain %25 Value #0 : ()
->   %27 = Call std/text/impl StringBuilder.value_at[] (%25) : usize
->   %28 = Read move [%3] : string
->   %29 = Intrinsic Empty [] : ()
->   %30 = Call std/text/impl StringBuilder.room_text[] (%27, 0:usize, %28) : ()
->   %31 = Call std/text/impl StringBuilder.room_text[] (%27, %19, " ") : ()
->   %32 = Read move [%8] : string
->   %33 = Intrinsic Empty [] : ()
->   %34 = Call std/text/impl StringBuilder.room_text[] (%27, %20, %32) : ()
->   %35 = Call std/text/impl StringBuilder.room_text[] (%27, %21, " ") : ()
->   %36 = Call std/text/impl StringBuilder.room_unsigned[] (%27, %22, %16, %18) : ()
->   %37 = Read move [%24] : string
->   %38 = Intrinsic Empty [] : ()
->   %39 = Intrinsic ParamOwned [0:i32] : bool
->   %40 = Drop [$0] : ()
->   %41 = Block - : ()
->   %42 = If %39 [%41 -] : ()
->   %43 = Release %44 Exit local $0 #2 : ()
->   %44 = Block %37 : string
+>   %24 = Read copy [%3] : string
+>   %25 = Retain %24 Value #0 : ()
+>   %26 = Call std/text/impl StringBuilder.value_after[] (%23, %24, %7) : string
+>   %27 = Read copy [%26] : string
+>   %28 = Retain %27 Value #0 : ()
+>   %29 = Call std/text/impl StringBuilder.value_at[] (%27) : usize
+>   %30 = Read move [%3] : string
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Call std/text/impl StringBuilder.room_first[] (%29, 0:usize, %30) : ()
+>   %33 = Call std/text/impl StringBuilder.room_text[] (%29, %19, " ") : ()
+>   %34 = Read move [%8] : string
+>   %35 = Intrinsic Empty [] : ()
+>   %36 = Call std/text/impl StringBuilder.room_text[] (%29, %20, %34) : ()
+>   %37 = Call std/text/impl StringBuilder.room_text[] (%29, %21, " ") : ()
+>   %38 = Call std/text/impl StringBuilder.room_unsigned[] (%29, %22, %16, %18) : ()
+>   %39 = Read move [%26] : string
+>   %40 = Intrinsic Empty [] : ()
+>   %41 = Intrinsic ParamOwned [0:i32] : bool
+>   %42 = Drop [$0] : ()
+>   %43 = Block - : ()
+>   %44 = If %41 [%43 -] : ()
+>   %45 = Release %46 Exit local $0 #2 : ()
+>   %46 = Block %39 : string
 >   exit sub 0 drops [$1 $2 $3]
 >   storage sub 0: $3 slot
 

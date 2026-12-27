@@ -1,0 +1,80 @@
+# test: an operand that copies a part of a value is read before a later operand moves the whole value
+# Spec lang/13 ref.move.sites: `a` moves where it is written, after `a.name` was copied; the copy keeps its string.
+# expect-stdout: <n1> <n1>
+# expect-stdout: <n2> <n2>
+# expect-stdout: <n3> <n3>
+# expect-stdout: <n4> <n4>
+# expect-stdout: <n5> <n5> <n5>
+# expect-stdout: <n6> <n6> t6
+# expect-stdout: <n7> <n7>
+# expect-stdout: <n8> <n8>
+struct Named:
+    name: string
+    of: List[u64]
+
+struct Outer:
+    inner: Named
+    tag: string
+
+struct Both:
+    name: string
+    of: Named
+
+enum Shape:
+    Empty
+    Two(string, Named)
+
+fn made(n: u64) -> Named:
+    Named { name: "n$n", of: [n] }
+fn kept(name: string, of: Named) -> string:
+    "<$name> <${of.name}>"
+fn twice(a: string, b: string, of: Named) -> string:
+    "<$a> ${kept(b, of)}"
+fn same(of: Named) -> Named:
+    of
+
+fn call() -> string:
+    a := made(1)
+    kept(a.name, a)
+
+fn pair() -> string:
+    a := made(2)
+    t := (a.name, a)
+    "<${t._0}> <${t._1.name}>"
+
+fn literal() -> string:
+    a := made(3)
+    b := Both { name: a.name, of: a }
+    "<${b.name}> <${b.of.name}>"
+
+fn payload() -> string:
+    a := made(4)
+    match Shape.Two(a.name, a):
+        .Two(name, of) => kept(name, of)
+        .Empty => ""
+
+fn repeated() -> string:
+    a := made(5)
+    twice(a.name, a.name, a)
+
+fn nested() -> string:
+    a := Outer { inner: made(6), tag: "t6" }
+    text := kept(a.inner.name, a.inner)
+    "$text ${a.tag}"
+
+fn through_a_call() -> string:
+    a := made(7)
+    kept(a.name, same(a))
+
+fn parameter(a: Named) -> string:
+    kept(a.name, a)
+
+pub fn main() -> void $ Console:
+    println(call())
+    println(pair())
+    println(literal())
+    println(payload())
+    println(repeated())
+    println(nested())
+    println(through_a_call())
+    println(parameter(made(8)))

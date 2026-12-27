@@ -96,6 +96,7 @@ pub fn for_module(
 
 tests:
     use pkg.command.machine.FakeLauncher
+    use pkg.host_abi.schema.{Identity, Interface}
     use std.host.ScriptedEnv
     use std.testing.it_each
 
@@ -117,4 +118,35 @@ tests:
                     "${debug(&choice.engine)}${(if choice.named: ", named" else: "")}"
                 .Err(why) => why
         assert_equal(said, row._3)
+    )
+
+    it_each("a package host trait chooses the engine, unless one is named", [
+        # Without a trait to provide, the command's engine stays.
+        (Engine.Wasmtime, false, "", "", "Engine.Wasmtime"),
+        (Engine.Node, false, "", "", "Engine.Node"),
+        (Engine.Wasmtime, false, "Server", "", "Engine.Node"),
+        (Engine.Wasmtime, false, "Lamp Server", "Lamp", "Engine.Node"),
+        (Engine.Node, false, "Lamp Server", "Lamp Server", "Engine.Wasmtime"),
+        (Engine.Node, true, "Lamp", "Lamp", "Engine.Node"),
+        (Engine.Wasmtime, true, "Lamp", "Lamp", "Engine.Wasmtime"),
+        (Engine.Wasmtime, true, "Lamp Server", "Lamp", "\"sdk@1.2.0/Server\""),
+    ], body=fn!(row: (Engine, bool, string, string, string)):
+        words := fn(text: string) -> List[string]:
+            text.split(" ").filter(fn(word): word != "").collect()
+        interface := fn(trait_path: string, handle: bool) -> Interface:
+            identity := Identity { package: "sdk", version: "1.2.0", trait_path }
+            Interface { identity, module: trait_path, selectors: [], handle, methods: [] }
+        roots := [for name in words(row._2) => interface(name, false)]
+        contract := Contract { interfaces: [interface("Handle", true), roots...] }
+        tables := [for name in words(row._3) => Table {
+            module: name,
+            trait_name: name,
+            handle: false,
+            methods: [],
+        }]
+        said := $.with(Launcher=box(FakeLauncher {})):
+            match for_module(Choice { engine: row._0, named: row._1 }, &contract, &tables):
+                .Ok(engine) => debug(&engine)
+                .Err(report) => report.message
+        assert(said.contains(row._4), said)
     )

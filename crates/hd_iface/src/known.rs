@@ -13,73 +13,14 @@ use hd_intern::{PathKind, PathTable};
 pub const CORE_MODULE: &str = "std.core";
 pub(crate) const TASK_MODULE: &str = "std.task";
 pub(crate) const OPS_MODULE: &str = "std.ops";
-pub const TESTING_MODULE: &str = "std.testing";
+const TESTING_MODULE: &str = "std.testing";
 /// The property engine, a program of std alone whose entry is `step`
 /// (`std-testing.runner.engine`).
 pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
-pub const CHECKED_MODULE: &str = "std.rt.checked";
-pub const RUNTIME_MODULE: &str = "std.rt";
-/// The runtime allocator's module.
-pub const ALLOC_MODULE: &str = "std.rt.alloc";
-/// The hooks of the checked runtime's report, which only a build that asks
-/// for the report links (#2308).
-pub const REPORT_MODULE: &str = "std.rt.checked_report";
+const CHECKED_MODULE: &str = "std.rt.checked";
+const RUNTIME_MODULE: &str = "std.rt";
 pub(crate) const FORMAT_MODULE: &str = "std.format";
-pub(crate) const OPTION_MODULE: &str = "std.option";
-pub(crate) const RESULT_MODULE: &str = "std.result";
-pub(crate) const TEXT_MODULE: &str = "std.text";
-pub const NUM_MODULE: &str = "std.num";
-
-/// The modules that hold the inherent implementations of the built-in
-/// constructors: the primitives, `Option` and `Result`
-/// (`selfhost/src/resolve/inherent.hd` has the home of each).
-pub const BUILTIN_HOMES: &[&str] = &[
-    NUM_MODULE,
-    CORE_MODULE,
-    TEXT_MODULE,
-    OPTION_MODULE,
-    RESULT_MODULE,
-];
-
-/// The modules that declare what the compiler names, in Rust and in its
-/// stages (`selfhost/src/resolve/names.hd`, `selfhost/src/program/facts.hd`),
-/// with the modules around them: prerequisites of every program. `std.simd`
-/// (`types.simd.known`), `std.durable` (`annot.step.recognized`) and
-/// `std.sync` are not among them, as no language rule needs one in every
-/// program: one that uses none of them never builds it, and the names in it
-/// then match nothing.
-pub const ITEM_MODULES: &[&str] = &[
-    "std.cmp",
-    "std.collections",
-    "std.collections.list",
-    "std.collections.map",
-    "std.convert",
-    "std.core",
-    "std.encoding",
-    "std.encoding.serde",
-    "std.error",
-    "std.format",
-    "std.hash",
-    "std.host",
-    "std.iter",
-    "std.meta",
-    "std.num",
-    "std.ops",
-    "std.process",
-    "std.remote",
-    "std.rt",
-    "std.rt.alloc",
-    "std.rt.checked",
-    "std.rt.cycle",
-    "std.rt.entry",
-    "std.rt.hash",
-    "std.rt.hint",
-    "std.rt.memory",
-    "std.task",
-    "std.testing",
-    "std.text",
-];
 
 /// The std items and modules the compiler gives meaning to.
 #[derive(Clone, Debug)]
