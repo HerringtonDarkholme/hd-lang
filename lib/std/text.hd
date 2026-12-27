@@ -50,7 +50,7 @@ use std.ops.{Template, str_prefix}
 use std.format.DebugWriter
 use std.num.{Integer, ParseNumberError}
 use std.rt.TextBuffer
-use std.rt.{new_string, string_bytes, copy, load_u64, store_u8, Ptr}
+use std.rt.{new_string, new_string_after, string_bytes, copy, load_u64, store_u8, Ptr}
 use std.meta.{cold, inline}
 use std.float_text_internal.parse_decimal
 use std.rt.{
@@ -1661,11 +1661,19 @@ impl StringBuilder:
     fn value_new(size: usize) -> string:
         new_string(size)
 
+    # The result of a literal that starts with the string `first`, of `width`
+    # bytes: they are there already, so `room_first` writes nothing.
+    fn value_after(size: usize, first: string, width: usize) -> string:
+        new_string_after(size, first, width)
+
     # The address `room_*` writes a sized result's pieces from.
     fn value_at(result: string) -> usize:
         string_bytes(result).address
 
     # Each `room_*` writes a measured piece into a sized result from `value_at`.
+    fn room_first(_at: usize, _offset: usize, _text: string) -> void:
+        pass
+
     fn room_text(at: usize, offset: usize, text: string) -> void:
         copy(at + offset, string_bytes(text).address, bytes_len(text))
 

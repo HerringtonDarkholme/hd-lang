@@ -41,7 +41,7 @@
       i32.or
       i32.store $heap offset=12
     end
-    i32.const 572 ;; &"offline"
+    i32.const 600 ;; &"offline"
     i32.const 7
     local.get $frame
     if
@@ -1107,7 +1107,7 @@
             i32.store $heap offset=8
     ;; 11 |         let failed: Result[i32, string] = .Err("offline")
             local.get $t1
-            i32.const 532 ;; &vtable[main#2]
+            i32.const 560 ;; &vtable[main#2]
             i32.store $heap offset=16
     ;; 8 |     let base: i32 = 40
           end

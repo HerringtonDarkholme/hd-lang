@@ -2,7 +2,6 @@
 std/rt.alloc/class_of#0
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
-std/text/impl StringBuilder.value_at#0
 app/main/computed.n#0
 std/rt.alloc/release_acyclic#0
 app/main/computed#0
@@ -12,6 +11,8 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/rt.alloc/returned#0
+std/console/line_of#0
+std/text/impl string.len#0
 app/main/retry#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
@@ -19,10 +20,7 @@ std/rt.alloc/head#0
 std/rt.alloc/class_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
-std/text/impl StringBuilder.value_new#0
-std/text/impl StringBuilder.room_text#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
@@ -40,11 +38,11 @@ rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
 rt:panic_with
-rt:release_ref
 rt:str
+rt:release_ref
+rt:panic#2
 rt:fmt_i64
 rt:panic_str
-rt:panic#2
 rt:entry_init
 rt:collect_poll
 rt:to_buf

@@ -40,7 +40,7 @@
             br_if 0
             br 1
           end
-          i32.const 308 ;; &"nothing"
+          i32.const 336 ;; &"nothing"
           i32.const 7
           i32.const 1
           call_indirect $table0 (param i32 i32)
@@ -216,9 +216,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 315 ;; &"index-out-of-bounds"
+            i32.const 343 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 334 ;; &"list index out of bounds"
+            i32.const 362 ;; &"list index out of bounds"
             i32.const 24
             i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -230,7 +230,7 @@
           i32.const 8
           i32.mul
           i32.add
-          i32.const 304 ;; &vtable[clear#adapter]
+          i32.const 332 ;; &vtable[clear#adapter]
           call $"impl[T] Maybe[T].update[string]"
     ;; 66 |     for i in 0..xs.len():
           br 1

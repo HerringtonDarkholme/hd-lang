@@ -45,7 +45,7 @@
     local.get $alias
     i32.load $heap
     local.get $alias
-    i32.const 293 ;; &"changed"
+    i32.const 323 ;; &"changed"
     i32.store $heap
     local.get $alias
     i32.const 7

@@ -86,7 +86,7 @@
     local.get $t1
     i32.store $heap
     local.get $t0
-    i32.const 512 ;; &vtable[rt:handle_slot]
+    i32.const 540 ;; &vtable[rt:handle_slot]
     local.get $t0
     call $retain
     call $"host_provider[Console]"

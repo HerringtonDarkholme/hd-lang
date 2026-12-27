@@ -460,7 +460,10 @@ helpers (`lib/std/text.hd`): each piece's width is measured first, then
 one `value_new` allocates the result and `room_text`, `room_signed`,
 `room_unsigned` or `room_char` writes each piece at its offset from
 `value_at`, in source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
-`Ck::string_expr`). A constant interpolation is a string constant. There
+`Ck::string_expr`). When the first piece is a string value, as in
+`"$text, $n"`, `value_after` allocates instead: the result starts with that
+string's bytes, in its own buffer when there is room behind them, and
+`room_first` stands where the piece's write would. A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
 `b.push("x $y")` is checked as a string build and an ordinary push. In

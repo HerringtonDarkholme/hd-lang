@@ -91,6 +91,7 @@ pub use std.rt.memory.{
     most_values,
     needs_drop,
     new_string,
+    new_string_after,
     room,
     room_bytes,
     room_of_run,

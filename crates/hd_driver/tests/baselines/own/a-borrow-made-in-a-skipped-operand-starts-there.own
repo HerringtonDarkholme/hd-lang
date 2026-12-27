@@ -8,7 +8,7 @@ fn greeting(input: string) -> string:
 >   local $0 input: string [param read]
 >   local $1 args: List[string] [:= read assigned captured]
 >   local $2 name: string [:= read assigned]
->   %0 = Retain %66 Entry local $0 #0 : ()
+>   %0 = Retain %68 Entry local $0 #0 : ()
     args := input.split(",").collect::[List[string]]()
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -16,9 +16,9 @@ fn greeting(input: string) -> string:
 >   %4 = Call std/iter/Iterator.collect for Split [string, List[string]] via Impl (%3) : List[string]
 >   %5 = Box #1 #0 : ()
 >   %6 = Store [$1] %4 : ()
->   %64 = Read move [%55] : string
->   %65 = Intrinsic Empty [] : ()
->   %66 = Block %64 : string
+>   %66 = Read move [%57] : string
+>   %67 = Intrinsic Empty [] : ()
+>   %68 = Block %66 : string
     msg := if args.len() < 2 || (name := args[1]) == "": "usage" else: "hello $name"
 >   %7 = Ref local frame [$1] : &List[string]
 >   %8 = Call std/collections.list/impl[T] List[T].len[string] (%7) : usize
@@ -69,14 +69,16 @@ fn greeting(input: string) -> string:
 >   %52 = Prim Add [0:usize %45] : usize
 >   %53 = Prim Add [%52 1:usize] : usize
 >   %54 = Prim Add [%53 %51] : usize
->   %55 = Call std/text/impl StringBuilder.value_new[] (%54) : string
->   %56 = Read copy [%55] : string
->   %57 = Retain %56 Value #0 : ()
->   %58 = Call std/text/impl StringBuilder.value_at[] (%56) : usize
->   %59 = Read move [%41] : string
->   %60 = Intrinsic Empty [] : ()
->   %61 = Call std/text/impl StringBuilder.room_text[] (%58, 0:usize, %59) : ()
->   %62 = Call std/text/impl StringBuilder.room_text[] (%58, %52, " ") : ()
->   %63 = Call std/text/impl StringBuilder.room_unsigned[] (%58, %53, %50, %51) : ()
+>   %55 = Read copy [%41] : string
+>   %56 = Retain %55 Value #0 : ()
+>   %57 = Call std/text/impl StringBuilder.value_after[] (%54, %55, %45) : string
+>   %58 = Read copy [%57] : string
+>   %59 = Retain %58 Value #0 : ()
+>   %60 = Call std/text/impl StringBuilder.value_at[] (%58) : usize
+>   %61 = Read move [%41] : string
+>   %62 = Intrinsic Empty [] : ()
+>   %63 = Call std/text/impl StringBuilder.room_first[] (%60, 0:usize, %61) : ()
+>   %64 = Call std/text/impl StringBuilder.room_text[] (%60, %52, " ") : ()
+>   %65 = Call std/text/impl StringBuilder.room_unsigned[] (%60, %53, %50, %51) : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot
