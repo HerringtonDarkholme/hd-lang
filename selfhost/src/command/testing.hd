@@ -595,11 +595,16 @@ impl Compiler:
         .Ok(w.bytes)
 
     fn module(*mut self, r: &mut Reader, w: &mut Writer) -> string:
-        program := " ${r.u64()}${shown(text(r), "entry")}${flag(r, "release")}${flag(r, "checked")}${engine(r)}"
+        entry := " ${r.u64()}${shown(text(r), "entry")}"
+        checked := r.u8() == 1
+        release := r.u8() == 1
+        # A development build has every check.
+        profile := if !release: "" else if checked: " release checked" else: " release"
+        program := "$entry$profile${engine(r)}"
         features := match r.u8():
             0 => " own"
             1 => " portable"
-            _ => " chosen"
+            _ => " by host:${engine(r)}${engine(r)}${engine(r)}"
         c_tables := r.u8() == 1
         image := flag(r, "image")
         epochs := if image == "": "" else: flag(r, "epochs")

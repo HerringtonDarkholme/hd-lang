@@ -69,11 +69,6 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
-/// The end of a command line that names no command: the list of them.
-fn usage() -> ExitCode {
-    launcher::command(&[])
-}
-
 /// Installs the stages, as `hd` does before a command that compiles, for a
 /// test that calls the driver itself.
 ///
@@ -217,7 +212,8 @@ fn dispatch_command() -> ExitCode {
         #[cfg(feature = "wasmtime")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
-                return usage();
+                // The list of the commands.
+                return launcher::command(&[]);
             };
             return selfhost::ship(Path::new(&dir))
                 .map_or_else(|error| fail(&error), |()| ExitCode::SUCCESS);
@@ -510,16 +506,6 @@ pub(crate) fn executor_of(threads: usize) -> Executor {
     }
 }
 
-/// The build profile `--release` selects (`cli.profile.default`,
-/// `cli.profile.release`, `cli.profile.release.hd-file`).
-fn profile_of(release: bool) -> BuildProfile {
-    if release {
-        BuildProfile::Release
-    } else {
-        BuildProfile::Checked
-    }
-}
-
 /// The optimization level `--release` selects (`cli.profile.pipeline.one`).
 pub(crate) const fn level_of(release: bool) -> OptLevel {
     if release {
@@ -547,22 +533,6 @@ impl Pipeline {
             target: engine.target(),
             level: level_of(release),
             features: None,
-        }
-    }
-
-    /// A named engine is final. With no flag the linked host contract
-    /// can select a different engine (cli.host.package.native-cli-choice).
-    fn for_run(choice: engine::Choice, release: bool) -> Self {
-        let targets = choice.targets();
-        let features =
-            |engine: engine::EngineKind| hd_driver::WasmFeatures::for_target(engine.target());
-        Self {
-            features: (!choice.named).then(|| hd_driver::HostTargets {
-                default: features(targets.default),
-                native: features(targets.native),
-                external: features(targets.external),
-            }),
-            ..Self::of(choice.kind, release)
         }
     }
 }
@@ -687,7 +657,7 @@ mod stored_artifact_tests {
         store: &CountingStore,
     ) -> (Vec<report::Diag>, Vec<u8>, usize) {
         store.reset();
-        let settings = (profile_of(false), pipeline);
+        let settings = (BuildProfile::Checked, pipeline);
         let (diags, artifact) = built::artifact(program, settings, place, store).expect("a build");
         (diags, artifact.expect("built").wasm, store.gets())
     }
@@ -723,13 +693,14 @@ mod stored_artifact_tests {
             .join("../../spec/conformance/cli/widening-product-portable-host");
         let program = load(&root);
         let store = CountingStore::default();
-        let pipeline = Pipeline::for_run(
-            engine::Choice {
-                kind: engine::EngineKind::Wasmtime,
-                named: false,
-            },
-            false,
-        );
+        let features = |target| hd_driver::WasmFeatures::for_target(target);
+        let pipeline = Pipeline {
+            features: Some(hd_driver::HostTargets {
+                external: features(EngineTarget::V8),
+                ..hd_driver::HostTargets::fixed(features(EngineTarget::Wasmtime))
+            }),
+            ..Pipeline::of(engine::EngineKind::Wasmtime, false)
+        };
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);
         assert_eq!(take_built(), [pipeline]);

@@ -427,7 +427,7 @@ tests:
         (
             "",
             [
-                "module 0 entry=src/main.hd node chosen",
+                "module 0 entry=src/main.hd node by host: node wasmtime node",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop() node limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 site=/tmp/hd-run-0 0/0",
             ],
@@ -443,7 +443,7 @@ tests:
         (
             "seed --release",
             [
-                "module 0 entry=tasks/seed.hd release node chosen",
+                "module 0 entry=tasks/seed.hd release node by host: node wasmtime node",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 seed() node optimized here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
             ],
