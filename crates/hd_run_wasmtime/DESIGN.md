@@ -58,13 +58,13 @@ signed-integer and `write_str` methods in `lib/std/core/mod.hd`.
 
 **The import list** is the only source of a module's capability needs
 ([`cli.cap.total.needs`](../../spec/cli/command-line.md#r-cli.cap.total.needs);
-`hd_run::needs`). Each capability trait's methods are imported from
-module `hd:<Key>`, with `Key` as in the grant table (`hd:Console`,
-`hd:FsRead`, `hd:Http`). Non-capability imports use `hd:rt`, `hd:prim`,
+`Said.needs` of `selfhost/src/host_abi/module.hd`). Each capability trait's
+methods are imported from module `hd:<Key>`, with `Key` as in the grant table
+(`hd:Console`, `hd:FsRead`, `hd:Http`). Non-capability imports use `hd:rt`, `hd:prim`,
 `hd:TestRunner`, `hd:TestExecution` and `hd:TestEngine`.
 
 `hd FILE.wasm` treats a module with an import outside the ABI table
-(`hd_host_abi::is_known_import`) as not built by `hd`
+(`Said.unknown`, there) as not built by `hd`
 ([`cli.wasm.not-hd.detect`](../../spec/cli/command-line.md#r-cli.wasm.not-hd.detect)).
 
 ## 17. Host Interface And Embedding
@@ -101,7 +101,7 @@ and the `hd:prim` imports. `hd_host_abi::table` is the copy that the Rust
 crates read, generated from it.
 
 `hd_wasm` generates the hd-side provider stubs from the table, and
-`is_known_import` reads the table's import names. Std's capability traits
+`Said.unknown` reads the table's import names. Std's capability traits
 remain declared in `lib/std`, and `selfhost/src/host_abi/agrees.hd` checks
 the table against them: every row is a method of the trait it names, every
 method a host must provide has a row, and no method takes a signed scalar.
@@ -149,7 +149,7 @@ wasmtime, never enabled by the default host.
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish` (`hd_host_abi::RUNTIME_IMPORTS`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a

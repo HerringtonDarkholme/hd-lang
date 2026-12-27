@@ -555,7 +555,12 @@ fn make(
         };
         answer.len_of(&modules);
         for wasm in modules {
-            put_needs(&mut answer, wasm.as_deref().filter(|_| spec.here));
+            // What an integration test or a doc test needs of its host.
+            let hosted = wasm.as_deref().filter(|_| spec.here);
+            answer.u8(hosted.is_some().into());
+            if let Some(wasm) = hosted {
+                crate::asked::build::put_said(&mut answer, wasm);
+            }
             let frames = Frames {
                 positions: Arc::clone(&positions),
                 table: OnceLock::new(),
@@ -648,34 +653,6 @@ fn put_case(w: &mut Writer, case: &TestCase) {
     w.str("");
     w.u32(0);
     put_text(w, None);
-}
-
-/// What the module `wasm` needs of the program that starts it (`Program` of
-/// `test_jobs.hd`): the host traits, and the source paths of each package host
-/// trait. No cases of a program without one run when a need is denied
-/// (`cli.cap.total.test`).
-fn put_needs(w: &mut Writer, wasm: Option<&[u8]>) {
-    w.str("");
-    put_text(w, None);
-    let needs = wasm.map(|wasm| {
-        let contract = crate::host_contract(wasm)?;
-        let imports = hd_run::module_imports(wasm).map_err(|e| format!("the built module: {e}"))?;
-        Ok::<_, String>((hd_run::needs(&imports), contract))
-    });
-    let (fault, needs, contract) = match needs {
-        None => (None, Vec::new(), None),
-        Some(Ok((needs, contract))) => (None, needs, contract),
-        Some(Err(why)) => (Some(why), Vec::new(), None),
-    };
-    put_text(w, fault.as_deref());
-    put_texts(w, &needs);
-    let traits = contract.iter().flat_map(|c| &c.interfaces);
-    let traits: Vec<_> = traits.filter(|i| !i.handle).collect();
-    w.len_of(&traits);
-    for interface in traits {
-        put_texts(w, &interface.selectors);
-    }
-    w.u32(0);
 }
 
 /// The package at `at`, whose cases run.

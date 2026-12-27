@@ -695,15 +695,6 @@ fn build_output(
     out
 }
 
-/// Compiles a program to Wasm bytes, reporting diagnostics.
-/// The package host contract of a built module, when it declares one
-/// with interfaces: one walk over the module's section headers.
-pub(crate) fn host_contract(wasm: &[u8]) -> Result<Option<hd_host_abi::schema::Contract>, String> {
-    hd_host_abi::schema::from_wasm(wasm)
-        .map(|c| c.filter(|c| !c.interfaces.is_empty()))
-        .map_err(|e| format!("the built host contract: {e}"))
-}
-
 pub(crate) use hd_stages::node::publish;
 
 #[cfg(all(test, unix))]

@@ -149,27 +149,18 @@ pub fn module_exports(wasm: &[u8]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The first import that `hd` provides no host function for
-/// (`cli.wasm.not-hd.detect`), or `None`.
-#[must_use]
-pub fn unknown_import(imports: &[(String, String)]) -> Option<&(String, String)> {
-    imports
-        .iter()
-        .find(|(m, n)| !hd_host_abi::is_known_import(m, n))
-}
-
-/// The host capability traits a module needs: those whose methods its
-/// imports name (`cli.cap.total.needs`), each once, in table order.
-#[must_use]
-pub fn needs(imports: &[(String, String)]) -> Vec<&'static str> {
-    hd_host_abi::TABLE
-        .iter()
-        .map(|t| t.key)
-        .filter(|key| {
-            let module = format!("hd:{key}");
-            imports.iter().any(|(m, _)| *m == module)
-        })
-        .collect()
+/// The sections of `wasm` that say what it needs and what it is, each its id
+/// and its body: its imports, its exports and the custom sections `named`
+/// (`selfhost/src/host_abi/module.hd` reads them).
+///
+/// cost: a step for each section, and the name of each custom one.
+pub fn sections_of<'a>(wasm: &'a [u8], named: &[&str]) -> Result<Vec<(u8, &'a [u8])>, String> {
+    let is_named = |body| (Bytes { b: body, at: 0 }.name()).is_ok_and(|n| named.contains(&&*n));
+    Ok(all_sections(wasm)?
+        .into_iter()
+        .filter(|&(id, _, body)| matches!(id, 2 | 7) || (id == 0 && is_named(body)))
+        .map(|(id, _, body)| (id, body))
+        .collect())
 }
 
 /// The original module offsets of the length-prefixed function bodies.
@@ -225,7 +216,7 @@ pub fn metadata_projection(wasm: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{module_exports, module_imports, needs, unknown_import};
+    use super::{module_exports, module_imports, sections_of};
 
     #[test]
     fn shared_integer_reader_keeps_heap_types_and_decode_errors() {
@@ -276,11 +267,6 @@ mod tests {
         let imports = module_imports(&m).expect("imports");
         assert_eq!(imports.len(), 3);
         assert_eq!(imports[0].0, "hd:Console");
-        assert_eq!(needs(&imports), ["Console"]);
-        assert_eq!(
-            unknown_import(&imports).map(|(m, _)| m.as_str()),
-            Some("env")
-        );
         assert!(module_imports(b"not wasm").is_err());
         // An export section with `hd.init`, a function.
         let mut e = b"\0asm\x01\0\0\0".to_vec();
@@ -288,5 +274,14 @@ mod tests {
         e.extend(b"hd.init");
         e.extend([0, 0]);
         assert_eq!(module_exports(&e).expect("exports"), ["hd.init"]);
+        // Those that say what a module is.
+        let ids = |wasm, named| {
+            let sections = sections_of(wasm, named).expect("sections");
+            sections.iter().map(|s| s.0).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&m, &[]), [2]);
+        assert_eq!(ids(&m, &["y", "x"]), [0, 2]);
+        assert_eq!(ids(&e, &["x"]), [7]);
+        assert!(sections_of(b"not wasm", &[]).is_err());
     }
 }

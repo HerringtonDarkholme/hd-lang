@@ -233,37 +233,3 @@ pub static HANDLES: &[HostTrait] = &[
         HostMethod { name: "UdpSocket.dispose", params: &[Codec::Scalar(Scalar::I32)], result: Codec::Void, wait: Wait::May, resource: None },
     ] },
 ];
-
-/// Non-capability import modules (§16.4).
-pub const RUNTIME_MODULES: &[&str] = &[
-    "hd:rt",
-    "hd:TestRunner",
-    "hd:TestExecution",
-    "hd:TestEngine",
-];
-
-/// The runtime's own imports, of module `hd:rt` (§17.2).
-pub const RUNTIME_IMPORTS: &[&str] = &[
-    "block",
-    "abort",
-    "stderr",
-    "stdout",
-    "panic",
-    "fact",
-    "hash_seed",
-    "path_is_windows",
-    "heap",
-    "thread_spawn",
-    "thread_watch.start",
-    "thread_watch.finish",
-    "step_mode",
-    "step.start",
-    "step.finish",
-];
-
-/// The host primitives, imports of module `hd:prim`.
-pub const PRIMITIVES: &[&str] = &[
-    "string_lower",
-    "string_upper",
-    "snapshot_update",
-];

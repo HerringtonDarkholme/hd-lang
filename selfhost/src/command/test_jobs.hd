@@ -17,7 +17,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place, put_maybe, put_place}
-use pkg.command.compile.{Builds, Providers, asked, job, put_text}
+use pkg.command.compile.{Builds, asked, fault_of, job, put_text, read_said}
 use pkg.command.denied.Needs
 use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
 use pkg.command.engine.Engine
@@ -370,8 +370,21 @@ fn compiled(r: &mut Reader) -> Compiled:
     uses := [for _ in 0..r.count() => places(r)]
     cases := [for _ in 0..r.count() => case(r)]
     needs := [for _ in 0..r.count() => named_needs(r)]
-    modules := [for _ in 0..r.count() => program(r)]
+    modules := [for _ in 0..r.count() => module(r)]
     Compiled { file, reports, toolchain, pipeline, files, uses, cases, needs, modules }
+
+## What a module needs of the program that starts it; nothing of one that only
+## has unit tests, which have no host.
+fn module(r: &mut Reader) -> Program:
+    let mut program = Program { name: "" }
+    if flag(r):
+        match read_said(r):
+            .Ok(said) =>
+                roots := said.contract.interfaces.iter().filter(fn(i): !i.handle)
+                packages := roots.map(fn(i): i.selectors.clone()).collect()
+                program.needs = Needs { host: said.needs(), packages }
+            .Err(why) => program.fault = .Some(fault_of(why))
+    program
 
 fn named_needs(r: &mut Reader) -> (string, List[string]):
     file := r.str()
@@ -398,7 +411,7 @@ pub fn put_planned(w: &mut Writer, planned: &Planned) -> void:
         put_flag(w, record.whole)
         w.hash(record.cases)
 
-pub fn put_program(w: &mut Writer, program: &Program) -> void:
+fn put_program(w: &mut Writer, program: &Program) -> void:
     w.str(program.name)
     put_text(w, program.doc)
     put_text(w, program.fault)

@@ -2,16 +2,7 @@
 ## read it.
 use std.text.StringBuilder
 use pkg.host_abi.names.rust_literal
-use pkg.host_abi.table.{
-    Codec,
-    HostMethod,
-    HostTrait,
-    PRIMITIVES,
-    RUNTIME_ABI_REVISION,
-    RUNTIME_IMPORTS,
-    RUNTIME_MODULES,
-    Table,
-}
+use pkg.host_abi.table.{Codec, HostMethod, HostTrait, RUNTIME_ABI_REVISION, Table}
 
 ## The widest line of the repository's Rust, which rustfmt keeps.
 pub let WIDTH: usize = 100
@@ -52,9 +43,6 @@ fn traits(out: *mut StringBuilder, list: &List[HostTrait]) -> void:
             out.push(method(m))
         out.push("    ] },\n")
 
-fn strings(list: &List[string]) -> string:
-    [for s in list => "    ${rust_literal(*s)},\n"].join("")
-
 HEAD := """//! The host call table, generated from `selfhost/src/host_abi/table.hd` by
 //! `tests/abi_model.rs`. Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi
 //! --test abi_model` rewrites it, and the text there says what each part is.
@@ -79,17 +67,5 @@ pub fn rust_table(table: &Table) -> string:
         "];\n\n/// Host handles (§17.4), named `<Trait>.<method>`.\npub static HANDLES: &[HostTrait] = &[\n",
     )
     traits(out, &table.handles)
-    out.push(
-        "];\n\n/// Non-capability import modules (§16.4).\npub const RUNTIME_MODULES: &[&str] = &[\n",
-    )
-    out.push(strings(&RUNTIME_MODULES))
-    out.push(
-        "];\n\n/// The runtime's own imports, of module `hd:rt` (§17.2).\npub const RUNTIME_IMPORTS: &[&str] = &[\n",
-    )
-    out.push(strings(&RUNTIME_IMPORTS))
-    out.push(
-        "];\n\n/// The host primitives, imports of module `hd:prim`.\npub const PRIMITIVES: &[&str] = &[\n",
-    )
-    out.push(strings(&PRIMITIVES))
     out.push("];\n")
     out.build()

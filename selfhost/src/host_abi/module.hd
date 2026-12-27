@@ -1,0 +1,288 @@
+## What a linked module says of itself to who starts it: the host traits that
+## it needs, its package host traits with their C tables, whether it is
+## optimized, and whether `hd` wrote it (`cli.cap.total.needs`,
+## `cli.wasm.not-hd.detect`). All of it is in the module's sections, so it is
+## alike for a program built from source and for a prebuilt one
+## (`cli.cap.total.any-module`).
+##
+## Cost: one pass over those sections, and two lookups for each import.
+use pkg.host_abi.c.{Table, decode as decode_tables}
+use pkg.host_abi.schema.{Contract, decode as decode_contract}
+use pkg.host_abi.table.{PRIMITIVES, RUNTIME_IMPORTS, RUNTIME_MODULES, TABLE}
+use pkg.types.wire.{Reader, reader}
+use std.collections.Set
+
+# The sections of the import and of the export list. A custom section has the
+# number 0 and a name.
+let IMPORTS: u8 = 2
+let EXPORTS: u8 = 7
+
+## What the sections of a module hold.
+pub struct Said:
+    ## Each import, by its module and its name.
+    pub imports: List[(string, string)] = []
+    pub exports: List[string] = []
+    ## Its package host traits.
+    pub contract: Contract = Contract {}
+    ## The C table of each C-bound one.
+    pub tables: List[Table] = []
+    pub optimized: bool = false
+
+## Why the sections do not read.
+@derive(Eq, Debug)
+pub enum Fault:
+    ## The import or the export list.
+    Invalid(why: string)
+    ## What the compiler adds.
+    Metadata(why: string)
+
+## What `sections` say, each its number and its bytes: those that
+## `hd_run::sections_of` picks of a module.
+pub fn said(sections: &List[(u8, List[u8])]) -> Result[Said, Fault]:
+    let mut out = Said {}
+    let mut met: Set[string] = Set::new()
+    for (id, bytes) in sections:
+        let mut r = reader(bytes.clone())
+        if id == IMPORTS:
+            for _ in 0..r.small():
+                import := read_import(&mut r).map_err(fn(why): Fault.Invalid(why))?
+                out.imports.push(import)
+        else if id == EXPORTS:
+            for _ in 0..r.small():
+                if !r.ok():
+                    break
+                out.exports.push(name(&mut r))
+                _ := (r.u8(), r.small())
+        else:
+            custom := name(&mut r)
+            if !met.insert(custom):
+                return .Err(.Metadata("a second section `$custom`"))
+            out.custom(custom, r.rest()).map_err(fn(why): Fault.Metadata(why))?
+        if !r.ok():
+            return .Err(.Invalid("a section ends early"))
+    out.bound().map_err(fn(why): Fault.Metadata(why))?
+    .Ok(out)
+
+fn name(r: &mut Reader) -> string:
+    n := usize(r.small())
+    string::from_utf8_lossy(r.raw(n))
+
+# The module and the name of the next import, past what it imports.
+fn read_import(r: &mut Reader) -> Result[(string, string), string]:
+    import := (name(r), name(r))
+    if !r.ok():
+        return .Err("a section ends early")
+    match r.u8():
+        # A function, by its type.
+        0 => _ := r.small()
+        # A table.
+        1 =>
+            value_type(r)
+            limits(r)
+        # A memory.
+        2 => limits(r)
+        # A global, and whether it changes.
+        3 =>
+            value_type(r)
+            _ := r.u8()
+        # A tag, by its type.
+        4 => _ := (r.u8(), r.small())
+        kind => return .Err("an import of unknown kind $kind")
+    .Ok(import)
+
+# One byte, or a reference type: `(ref null? ht)`.
+fn value_type(r: &mut Reader) -> void:
+    kind := r.u8()
+    if kind == 0x63 || kind == 0x64:
+        _ := r.small()
+
+fn limits(r: &mut Reader) -> void:
+    flags := r.u8()
+    _ := r.small()
+    if flags & 1 != 0:
+        _ := r.small()
+
+impl Said:
+    # Takes the custom section `name`.
+    fn custom(&mut self, name: string, bytes: List[u8]) -> Result[void, string]:
+        match name:
+            "hd.capabilities" => self.contract = decode_contract(bytes)?
+            "hd.c" => self.tables = decode_tables(bytes)?
+            "hd.build" =>
+                if bytes != [1, 0] && bytes != [1, 1]:
+                    return .Err("invalid build profile section; rebuild the module")
+                self.optimized = bytes == [1, 1]
+            _ => ()
+        .Ok(())
+
+    # Whether each C table is of an interface of the contract, in its role.
+    fn bound(&self) -> Result[void, string]:
+        let mut interfaces: Set[(string, bool)] = Set::new()
+        for interface in &self.contract.interfaces:
+            _ := interfaces.insert((interface.module, interface.handle))
+        for table in &self.tables:
+            # Only the first table of an interface finds it.
+            if !interfaces.remove(&(table.module, table.handle)):
+                return .Err(
+                    "a C table names no interface of the package host contract, or one twice",
+                )
+        .Ok(())
+
+    ## The host traits of std whose methods it imports, by their names in a
+    ## grant, in the order of the table.
+    pub fn needs(&self) -> List[string]:
+        let mut modules: Set[string] = Set::new()
+        for (module, _) in &self.imports:
+            _ := modules.insert(module)
+        [for t in &TABLE.traits if modules.contains(&"hd:${t.key}") => t.key]
+
+    ## The first import that neither `hd` nor a package host trait of the
+    ## module has.
+    pub fn unknown(&self) -> (string, string)?:
+        let mut known: Set[(string, string)] = Set::new()
+        for t in TABLE.traits.iter().chain(&TABLE.handles):
+            for method in &t.methods:
+                known.extend(calls("hd:${t.key}", method.name, method.waits))
+        for name in &RUNTIME_IMPORTS:
+            _ := known.insert(("hd:rt", *name))
+        for name in &PRIMITIVES:
+            _ := known.insert(("hd:prim", *name))
+        for interface in &self.contract.interfaces:
+            if interface.handle:
+                _ := known.insert((interface.module, "\$release"))
+            for method in &interface.methods:
+                known.extend(calls(interface.module, method.name, method.suspends))
+        self.imports.iter()
+            .copied()
+            .find(fn(import):
+                let (module, _) = import
+                # A test program's, whose names no table has.
+                tested := module != "hd:rt" && RUNTIME_MODULES.contains(&module)
+                !tested && !known.contains(import)
+            )
+
+# The imports that the method `name` of a host trait makes: a pair when it may
+# wait.
+fn calls(module: string, name: string, waits: bool) -> List[(string, string)]:
+    if waits: [(module, "$name.start"), (module, "$name.finish")] else: [(module, name)]
+
+tests:
+    use pkg.host_abi.bytes.Writer
+    use pkg.host_abi.c.encode
+    use pkg.host_abi.schema.{Identity, Interface, Method, Value}
+    use std.testing.it_each
+
+    fn custom(name: string, bytes: List[u8]) -> (u8, List[u8]):
+        let mut w = Writer {}
+        w.text(name)
+        w.bytes.extend(bytes)
+        (0, w.bytes)
+
+    # The import section of `rows`: a module, a name, and what follows them.
+    fn imported(rows: &List[(string, string, List[u8])]) -> (u8, List[u8]):
+        let mut w = Writer {}
+        w.len(rows.len())
+        for (module, name, rest) in rows:
+            w.text(module)
+            w.text(name)
+            w.bytes.extend(rest.clone())
+        (IMPORTS, w.bytes)
+
+    # `pkg.disk.Disk` with a call that waits and one that does not.
+    fn contract(handle: bool = false) -> Contract:
+        let mut contract = Contract {}
+        nothing := contract.add(Value.Void)
+        method := fn(name: string, suspends: bool):
+            Method { name, member: name, params: [], result: nothing, suspends }
+        identity := Identity { package: "shop", version: "", trait_path: "disk.Disk" }
+        contract.interfaces.push(
+            Interface {
+                identity,
+                module: "hd:pkg:disk",
+                selectors: ["pkg.disk.Disk"],
+                handle,
+                methods: [method("free", false), method("read", true)],
+            },
+        )
+        contract
+
+    fn table() -> Table:
+        Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] }
+
+    it("reads each kind of import and the exports"):
+        let mut exports = Writer {}
+        exports.len(2)
+        for (name, index) in [("hd.init", 3u32), ("hd.poll", 300)]:
+            exports.text(name)
+            exports.byte(0)
+            exports.number(index)
+        imports := imported(
+            &[
+                ("hd:Net", "f", [0, 0x80, 1]),
+                ("hd:rt", "heap", [2, 3, 1, 2]),
+                ("env", "t", [1, 0x64, 0x6E, 0, 1]),
+                ("env", "g", [3, 0x7F, 0]),
+                ("hd:Clock", "e", [4, 0, 5]),
+            ],
+        )
+        found := said(&[imports, (EXPORTS, exports.bytes), custom("hd.build", [1, 1])]).unwrap()
+        assert_equal(
+            found.imports.map(fn(import): "${import._0} ${import._1}").join(", "),
+            "hd:Net f, hd:rt heap, env t, env g, hd:Clock e",
+        )
+        assert_equal(&found.exports, &["hd.init", "hd.poll"])
+        assert(found.optimized)
+        # Each once, as the table has them.
+        both := [for t in &TABLE.traits if t.key == "Net" || t.key == "Clock" => t.key]
+        assert_equal(found.needs(), both)
+
+    it_each("the first import that `hd` lacks is told", [
+        ([("hd:Clock", "now"), ("hd:FsRead", "read_text.start")], ""),
+        ([("hd:Clock", "now.start")], "hd:Clock now.start"),
+        ([("hd:FsRead", "read_text")], "hd:FsRead read_text"),
+        ([("hd:rt", "block"), ("hd:rt", "nothing")], "hd:rt nothing"),
+        ([("hd:prim", "string_lower"), ("hd:Net", "UdpSocket.close")], ""),
+        ([("hd:TestRunner", "anything"), ("env", "x"), ("env", "y")], "env x"),
+        ([("hd:pkg:disk", "free"), ("hd:pkg:disk", "read.finish")], ""),
+        ([("hd:pkg:disk", "read")], "hd:pkg:disk read"),
+        ([("hd:pkg:disk", "\$release")], "hd:pkg:disk \$release"),
+    ], body=fn!(row: (List[(string, string)], string)):
+        imports := row._0.map(fn(name): (name._0, name._1, [0u8, 0]))
+        found := said(&[imported(&imports), custom("hd.capabilities", contract().encode())])
+        unknown := found.unwrap().unknown()
+        assert_equal(unknown.map_or("", fn(import): "${import._0} ${import._1}"), row._1)
+    )
+
+    it("a handle is released"):
+        found := Said { imports: [("hd:pkg:disk", "\$release")], contract: contract(handle=true) }
+        assert(found.unknown().is_none())
+
+    it("a section that does not read is told"):
+        why := fn(sections: List[(u8, List[u8])]) -> Fault: said(&sections).err().unwrap()
+        cut := "a section ends early"
+        assert_equal(why([(IMPORTS, [1, 9, 97])]), .Invalid(cut))
+        # A count that the bytes cannot hold ends at once.
+        assert_equal(why([(IMPORTS, [0xFF, 0xFF, 0xFF, 0xFF, 0x0F])]), .Invalid(cut))
+        assert_equal(why([(EXPORTS, [0xFF, 0xFF, 0xFF, 0xFF, 0x0F])]), .Invalid(cut))
+        assert_equal(why([imported(&[("a", "b", [9])])]), .Invalid("an import of unknown kind 9"))
+        assert_equal(
+            why([custom("hd.build", [1, 0]), custom("hd.build", [1, 0])]),
+            .Metadata("a second section `hd.build`"),
+        )
+        assert_equal(
+            why([custom("hd.build", [1, 2])]),
+            .Metadata("invalid build profile section; rebuild the module"),
+        )
+        assert_equal(
+            why([custom("hd.capabilities", [9, 9, 9, 9])]),
+            .Metadata("unsupported package host ABI version"),
+        )
+
+    it("a C table is of one interface"):
+        known := custom("hd.capabilities", contract().encode())
+        of := fn(tables: List[Table]): said(&[known.clone(), custom("hd.c", encode(&tables))])
+        found := of([table()]).unwrap()
+        assert_equal((found.tables.len(), found.contract.interfaces.len()), (1, 1))
+        assert(of([table(), table()]).is_err())
+        assert(of([Table { ...table(), handle: true }]).is_err())
+        assert(said(&[custom("hd.c", encode(&[table()]))]).is_err())

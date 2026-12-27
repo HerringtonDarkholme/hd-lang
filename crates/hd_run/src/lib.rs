@@ -34,7 +34,7 @@ pub use grant::{
     lexical_path, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
-pub use imports::{metadata_projection, module_exports, module_imports, needs, unknown_import};
+pub use imports::{metadata_projection, module_exports, module_imports, sections_of};
 
 use std::task::Poll;
 
