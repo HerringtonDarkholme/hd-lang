@@ -225,6 +225,20 @@ impl SourceSet for DiskSources {
         }
         Some(bytes)
     }
+    /// The bytes kept of a file that is UTF-8 are its text's from here on, so
+    /// the process holds each file once.
+    fn text(&self, path: &str) -> Option<Arc<str>> {
+        let bytes = self.read(path)?;
+        let text: Arc<str> = Arc::from(String::from_utf8_lossy(&bytes));
+        if let Ok(mut read) = self.read.lock()
+            && let Some(kept) = read.get_mut(path)
+            && Arc::ptr_eq(kept, &bytes)
+            && **kept == *text.as_bytes()
+        {
+            *kept = Arc::from(Arc::clone(&text));
+        }
+        Some(text)
+    }
     fn identity(&self) -> Option<Hash128> {
         self.identity
     }
@@ -727,7 +741,9 @@ impl Program {
 /// package stage's.
 #[cfg(test)]
 mod loads {
-    use super::{Path, Program, load_alone, programs};
+    #[cfg(unix)]
+    use super::load_alone;
+    use super::{Path, Program, programs};
 
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
@@ -740,6 +756,7 @@ mod loads {
     }
 
     /// The file `target` alone.
+    #[cfg(unix)]
     pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
         let path = std::path::absolute(target).map_err(|e| e.to_string())?;
@@ -757,10 +774,12 @@ mod loads {
         }
     }
 }
+#[cfg(all(test, unix))]
+pub(crate) use loads::load_file;
+#[cfg(test)]
+pub(crate) use loads::load_package;
 #[cfg(all(test, feature = "wasmtime"))]
 pub(crate) use loads::load_session;
-#[cfg(test)]
-pub(crate) use loads::{load_file, load_package};
 
 #[cfg(test)]
 mod host_declaration_tests {

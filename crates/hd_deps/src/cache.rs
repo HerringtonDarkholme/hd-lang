@@ -11,7 +11,10 @@ fn set_writable(path: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
 }
 
+// Windows has only the read-only attribute, so clearing it opens no file to
+// other users, as it would on Unix.
 #[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)]
 fn set_writable(path: &Path) -> std::io::Result<()> {
     let mut p = std::fs::metadata(path)?.permissions();
     p.set_readonly(false);

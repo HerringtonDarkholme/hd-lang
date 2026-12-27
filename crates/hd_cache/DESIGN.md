@@ -322,15 +322,20 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   toolchain and layout; packs did not change `LAYOUT_VERSION`. Pack IDs and offsets are
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
-- **One pending batch, one pack.** `DeferredStore` retains a command's writes
-  in memory, and its reads see those waiting entries. A key written again
-  before the batch is sent keeps its first place and takes the new bytes,
-  so a batch writes each key once. After reporting, it
-  sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
-  data pack; the default batch implementation preserves individual put order
-  for memory/browser stores. Explicit publishes can create more than one
-  pack in a command, except beside other runs (next item). A same-key update
-  replaces that key's index location; keys are not assumed insert-only.
+- **One pending batch, one pack.** `DeferredStore` retains a command's
+  writes in memory, and its reads see those waiting entries. A key written
+  again before the batch is sent keeps its first place and takes the new
+  bytes, so a batch writes each key once. After reporting, or when 16 MiB
+  wait (`WAITING_BYTES`), it sends the pending batch to
+  `CacheStore::put_many`. What the inner store took of a batch sent for its
+  size is then forgotten, since a read finds it there: a cold check of the
+  compiler's own sources puts 106 MB, all of which it held at its peak
+  before. RocksDB's `write_buffer_size` bounds its memtable for the same
+  reason. `DiskStore` writes one data pack; the default batch implementation
+  preserves individual put order for memory/browser stores. Explicit
+  publishes can create more than one pack in a command, except beside other
+  runs (next item). A same-key update replaces that key's index location;
+  keys are not assumed insert-only.
 - **A large entry has its own pack.** An entry of 1 MiB or more gets a pack
   of its own, whose ID ends in `a10e`. Those are the entries of a whole
   program or source set, which each edit writes again. In one pack with a

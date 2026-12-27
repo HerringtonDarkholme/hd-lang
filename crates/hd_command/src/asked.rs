@@ -298,7 +298,7 @@ pub(crate) fn ask(kind: Question, holds: Vec<u8>) -> Result<Vec<u8>, String> {
 
 /// Runs `job` for a test, whose program gives `answer` to each question about
 /// links, and says of each `hd.toml` that nothing goes there.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn told<T>(answer: &[u8], job: impl FnOnce() -> T) -> T {
     // One job asks at a time.
     static ONE: Mutex<()> = Mutex::new(());

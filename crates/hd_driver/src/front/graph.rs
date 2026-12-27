@@ -59,6 +59,11 @@ pub(crate) struct Loop {
     pub(crate) uses: Vec<OnceLock<(Hash128, Hash128)>>,
     /// The jobs of several modules that did not start yet, by number.
     pub(crate) judges: Mutex<HashMap<usize, String>>,
+    /// The units that no job is left of, in the order that the loop said so.
+    pub(crate) settled: Mutex<Vec<u32>>,
+    /// Whether the run reads the builds of its units after the loop
+    /// ([`Run::doc_scopes`]), so that no unit is said to be settled.
+    keeps: bool,
 }
 
 #[derive(Default)]
@@ -74,7 +79,7 @@ struct Steps {
 }
 
 impl Loop {
-    pub(crate) fn new(threads: usize, modules: usize, units: usize) -> Self {
+    pub(crate) fn new(threads: usize, modules: usize, units: usize, keeps: bool) -> Self {
         Self {
             own: (threads > 1).then(|| selfhost::Session::holding(1)),
             steps: Mutex::new(Steps {
@@ -86,6 +91,8 @@ impl Loop {
             checks: (0..modules).map(|_| OnceLock::new()).collect(),
             uses: (0..units).map(|_| OnceLock::new()).collect(),
             judges: Mutex::default(),
+            settled: Mutex::default(),
+            keeps,
         }
     }
 }
@@ -387,6 +394,8 @@ impl Run<'_> {
                 15 => {
                     let _ = self.init_runs[at].set(decode_runs(r.blob())?);
                 }
+                16 if self.looping.keeps => {}
+                16 => lock(&self.looping.settled).push(u32_of(at)),
                 _ => {
                     lock(&self.counters).key_steps = at;
                     sp.add(TaskKind::PackageResult, &[]);

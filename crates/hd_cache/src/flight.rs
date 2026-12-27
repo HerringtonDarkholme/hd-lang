@@ -210,13 +210,14 @@ impl<S: CacheStore> CacheStore for FlightRun<'_, S> {
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.store.inner.touch(kind, key);
     }
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
-        self.store.inner.put_many(entries);
+    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
+        let took = self.store.inner.put_many(entries);
         for (kind, key, _) in entries {
             if self.store.kinds.contains(kind) {
                 self.store.wrote((*kind, *key));
             }
         }
+        took
     }
 }
 
