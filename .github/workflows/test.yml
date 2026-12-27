@@ -1342,7 +1342,10 @@ jobs:
       # The install's one large crate, hd_native, takes most of the job, and
       # nothing else runs here, so cargo has the runner's four cores.
       - name: Package and verify the crates
+        # The check installs hd twice, and each link with the ThinLTO that a
+        # user gets takes 15 processor minutes. The release links with it.
         env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_BUILD_JOBS: 4
         run: bash scripts/hd-tools.sh publish-crates
 

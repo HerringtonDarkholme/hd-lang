@@ -76,6 +76,14 @@ pub struct Tables:
     ## What an earlier collection's scans asked for, by item, arguments and
     ## sub-body.
     pub traces: Map[(u32, u32, u32), *Trace] = {}
+    ## Whether calls may run copies: by item, the parameters its exclusive
+    ## copy relies on and those its promoted copy takes by value. Each copy
+    ## runs the item's own body.
+    pub copies: bool = false
+    pub relies: Map[u32, u64] = {}
+    pub by_value: Map[u32, u64] = {}
+    ## What the planner says of an item's body.
+    pub plans: Map[u32, *BodyPlan] = {}
 
 pub struct TableEnv:
     pub tables: Tables
@@ -306,16 +314,16 @@ impl ProgramEnv for TableEnv:
             .None => []
 
     fn copies(&self) -> bool:
-        false
+        self.tables.copies
 
     fn tears_down(&self) -> bool:
         self.tables.checked
 
     fn exclusive_relies(&self, pool: *mut Pool, def: u32, args: u32) -> u64?:
-        .None
+        self.tables.relies.get(&def).copied()
 
     fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> Held?:
-        .None
+        .Some(Held { body: *self.tables.bodies.get(&def)? })
 
     fn promoted_body(
         &self,
@@ -326,7 +334,10 @@ impl ProgramEnv for TableEnv:
         want: u64,
         held: u64,
     ) -> (u64, Held)?:
-        .None
+        by_value := want & *self.tables.by_value.get(&def)?
+        if by_value == 0:
+            return .None
+        .Some((by_value, Held { body: *self.tables.bodies.get(&def)? }))
 
     fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
         .Ok(.None)
@@ -407,7 +418,7 @@ impl ProgramEnv for TableEnv:
 
 impl Planner for TableEnv:
     fn plan(&self, def: u32, b: &Body) -> *BodyPlan?:
-        .None
+        self.tables.plans.get(&def).copied()
 
     fn spec_depth(&self) -> u32:
-        0
+        2

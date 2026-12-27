@@ -52,7 +52,7 @@ use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
 use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
-use pkg.program.memory.read_mask
+use pkg.program.memory.{read_mask, read_takes}
 use pkg.program.written.{Says, dispatcher, family, written}
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
@@ -79,6 +79,8 @@ pub struct Start:
     printed: Printed
     # The paths of the traits that the packages' `[host]` tables list.
     hosts: Set[string]
+    # Whether a job of one body asks, which has no question of a collection's.
+    alone: bool = false
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -104,18 +106,29 @@ pub struct Asked:
     depths: *mut Depths
     # What the scans of an instance's sub-bodies ask for (`pkg.mono.scans`).
     traces: *mut Map[(u32, u32, u32), *Trace]
+    # The instances whose scan has what it starts with.
+    begun: *mut Set[Item]
     # The body of an instance whose scans are here in place of it.
     absent: *Body
     checked: *mut Map[u32, (*Body)?]
     shapes: *mut Map[u32, (*Body)?]
     closed: *mut Map[u32, List[u32]]
     reprs: *mut Map[u32, u32]
-    relies: *mut Map[Item, u64?]
+    copies: *mut Map[Item, Copies]
     exclusives: *mut Map[Item, Held?]
     # Per item, type arguments, whether of the exclusive copy, and the
     # parameters its call may pass by value and lend with no count.
     promoted: *mut Map[(u32, u32, bool, u64, u64), (u64, Held)?]
     rows: *mut Map[Item, List[u32]]
+
+# What the copies of an instance's body may rely on, a bit a parameter: those
+# that no other name reaches, where it has an exclusive copy; and those that it
+# can take by value, and that its exclusive copy can.
+@derive(Clone)
+struct Copies:
+    relies: u64
+    takes: u64
+    exclusive_takes: u64
 
 # What the bodies of one answer name: declarations, and trait methods of
 # implementations chosen for them.
@@ -238,6 +251,7 @@ pub fn std_start(paths: &mut Paths) -> Start:
         root: "",
         printed: Printed {},
         hosts: Set::new(),
+        alone: true,
     }
 
 ## The program as `build`'s driver answers for it, with no answer yet.
@@ -257,12 +271,13 @@ pub fn over(
         nodes: box({}),
         depths: box(depths()),
         traces: box({}),
+        begun: box(Set::new()),
         absent: box(unsent()),
         checked: box({}),
         shapes: box({}),
         closed: box({}),
         reprs: box({}),
-        relies: box({}),
+        copies: box({}),
         exclusives: box({}),
         promoted: box({}),
         rows: box({}),
@@ -292,6 +307,23 @@ impl Asked:
     # Whether `def` is a body with no declaration, as a default's is.
     fn bare(&self, def: u32) -> bool:
         self.build.raw(def).item.is_none()
+
+    # The body of `def` as it is checked, by the question that every job may
+    # ask.
+    fn source(&self, def: u32) -> *Body?:
+        match self.shapes.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut called = Called {}
+        let found: (*Body)? = match self.build.body(def):
+            .Some(checked) =>
+                self.callees(&checked.body, &mut called)
+                .Some(box(checked.body.clone()))
+            .None => .None
+        let mut shapes = self.shapes
+        shapes[def] = found
+        self.meet(called)
+        found
 
     # Adds every declaration `b` calls to `into`.
     fn callees(&self, b: &Body, into: &mut Called) -> void:
@@ -351,14 +383,15 @@ impl Asked:
             .TraitValue(def, _, _) => called.defs.push(def)
             _ => pass
 
-    # Whether an answer took `at`'s body, or in place of one that is only
-    # `scanned`, what its scans ask for.
+    # Whether an answer took `at`'s body, or for one to be `scanned`, what the
+    # scan starts with: a call may read a body before its instance is scanned.
     fn took(&self, at: &Item, scanned: bool) -> bool:
+        if scanned:
+            return self.begun.contains(at)
         match self.nodes.get(at):
-            .Some(.Traced(_)) if !scanned => pass
-            .Some(_) => return true
-            .None => pass
-        at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
+            .Some(.Traced(_)) => false
+            .Some(_) => true
+            .None => at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
 
     # Asks for `next`'s bodies together, those no earlier question took, and
     # when they are `scanned` next, what a scan starts with: the types that
@@ -412,14 +445,21 @@ impl Asked:
             for def in &items:
                 if r.u8() != 0:
                     closed[*def] = types(&mut r, &tables)
+            let mut begun = self.begun
+            for at in &wanted:
+                begun.insert(*at)
+            let mut came: Set[Item] = Set::new()
             for _ in 0..r.count():
                 at := wanted[usize(r.u32())]
-                nodes[at] = .Traced(r.u32())
+                held := r.u32()
+                if !nodes.contains_key(&at):
+                    nodes[at] = .Traced(held)
+                came.insert(at)
                 called.defs.push(at._0)
                 self.keep_traces(&mut r, at, &mut called, &mut own)
+            # Those have no body in the answer.
+            wanted.retain(fn(at): !came.contains(at))
         let mut checked = self.checked
-        # Those that came with their scans have no body in the answer.
-        wanted.retain(fn(at): !self.took(at, scanned))
         for (def, args) in &wanted:
             called.defs.push(def)
             # Nothing, a body, or an error's number.
@@ -485,6 +525,23 @@ impl Asked:
         match self.bodies(kind, q)?:
             .Some(all) if all.len() == 1 => .Ok(all[0].clone())
             _ => bug("`$kind` gave no body")
+
+    fn copies_of(&self, def: u32, args: u32) -> Copies:
+        match self.copies.get(&(def, args)):
+            .Some(known) => return known.clone()
+            .None => pass
+        let mut q = self.question()
+        q.def(def)
+        q.list(args)
+        let mut r = q.ask("c_copies")
+        relies := read_mask(&mut r)
+        let (takes, exclusive_takes) = read_takes(&mut r)
+        if !r.ok():
+            self.failed("a call's loans")
+        found := Copies { relies, takes, exclusive_takes }
+        let mut copies = self.copies
+        copies[(def, args)] = found.clone()
+        found
 
     # The prelude's name of `def`, which a program cannot give another
     # declaration.
@@ -801,6 +858,8 @@ impl ProgramEnv for Asked:
         paths.segment(root) == "std"
 
     fn body(&self, def: u32) -> *Body?:
+        if self.start.alone:
+            return self.source(def)
         self.fetch(&[(def, EMPTY_LIST)], &[], false)
         self.checked.get(&def).copied().unwrap_or(.None)
 
@@ -808,19 +867,7 @@ impl ProgramEnv for Asked:
         d := self.of(def)
         if d.arguments == 0 || self.bare(def):
             return self.body(def)
-        match self.shapes.get(&def):
-            .Some(known) => return *known
-            .None => pass
-        let mut called = Called {}
-        let found: (*Body)? = match self.build.body(def):
-            .Some(checked) =>
-                self.callees(&checked.body, &mut called)
-                .Some(box(checked.body.clone()))
-            .None => .None
-        let mut shapes = self.shapes
-        shapes[def] = found
-        self.meet(called)
-        found
+        self.source(def)
 
     fn closed_types(&self, _pool: *mut Pool, def: u32) -> List[u32]:
         match self.closed.get(&def):
@@ -844,10 +891,8 @@ impl ProgramEnv for Asked:
     fn instance_body(&self, _pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
         if args == EMPTY_LIST:
             return .Ok(.None)
-        # One that came with its scans lacks one that no build has made.
         if !self.took(&(def, args), false):
-            whole := self.nodes.contains_key(&(def, args))
-            self.fetch(&[(def, args)], &[], !whole)
+            self.fetch(&[(def, args)], &[], false)
         match self.nodes.get(&(def, args)):
             .Some(.Body(held)) => .Ok(.Some(held.clone()))
             .Some(.Failed(error)) => .Err(.Driver(error))
@@ -868,20 +913,8 @@ impl ProgramEnv for Asked:
         self.start.checked
 
     fn exclusive_relies(&self, _pool: *mut Pool, def: u32, args: u32) -> u64?:
-        match self.relies.get(&(def, args)):
-            .Some(known) => return *known
-            .None => pass
-        let mut q = self.question()
-        q.def(def)
-        q.list(args)
-        let mut r = q.ask("c_relies")
-        mask := read_mask(&mut r)
-        let found: u64? = if mask != 0: .Some(mask) else: .None
-        if !r.ok():
-            self.failed("a call's loans")
-        let mut relies = self.relies
-        relies[(def, args)] = found
-        found
+        relies := self.copies_of(def, args).relies
+        if relies != 0: .Some(relies) else: .None
 
     fn exclusive_body(&self, _pool: *mut Pool, def: u32, args: u32) -> Held?:
         match self.exclusives.get(&(def, args)):
@@ -907,6 +940,9 @@ impl ProgramEnv for Asked:
         held: u64,
     ) -> (u64, Held)?:
         if !self.pipeline.has(F_ARG_PROMOTE) || self.of(def).suspends():
+            return .None
+        known := self.copies_of(def, args)
+        if want & (if exclusive: known.exclusive_takes else: known.takes) == 0:
             return .None
         key := (def, args, exclusive, want, held)
         match self.promoted.get(&key):

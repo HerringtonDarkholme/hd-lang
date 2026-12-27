@@ -209,7 +209,7 @@ fn install!(
     args: List[string],
     environment: List[(string, string?)],
 ) -> Result[void, ToolError] $ Process + Clock + Console:
-    _ := command!(root, ["cargo", args...], environment, seconds=1800, echo=true)?
+    _ := command!(root, ["cargo", args...], environment, seconds=3600, echo=true)?
     .Ok(())
 
 fn smoke!(
@@ -257,6 +257,9 @@ pub fn main() -> void \$ Console:
                 "the installed hd did not run its std.regex program: ${first.stderr}${first.stdout}",
             ),
         )
+    compiled := work.join("cache/native/stages")
+    if stat!(compiled).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(.Host("a first run made images in $compiled that cargo install did not make"))
     marker := "## Quote text for literal use in a regular expression."
     if (
         string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)
@@ -344,6 +347,23 @@ pub fn run!(
     ) => line]
     write_text!(host.join("ship-host.txt"), kept.join("\n") + "\n")
         .map_err(fn(error): ToolError.Host("$error"))?
+    # `cargo install` takes the profile and the features of hd-lang's own
+    # manifest.
+    lang := stage.join("crates/hd-lang")
+    own_manifest := lang.join("Cargo.toml")
+    added := read_text!(lang.join("published.toml")).map_err(fn(error): ToolError.Host("$error"))?
+    own := read_text!(own_manifest).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(own_manifest, own + added).map_err(fn(error): ToolError.Host("$error"))?
+    # How often each branch of the stages ran, for crates/hd_native/codegen.
+    profile := root.join("target/profile/stages.profdata")
+    if stat!(profile).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        into := stage.join("crates/hd_native/profile")
+        create_dir_all!(into).map_err(fn(error): ToolError.Host("$error"))?
+        copy!(profile, into.join("stages.profdata")).map_err(fn(error): ToolError.Host("$error"))?
+    else if publish:
+        return .Err(.Host("no $profile; write it with: bash scripts/hd-profile.sh"))
+    else:
+        println("no $profile, so the installed hd is built without it (scripts/hd-profile.sh)")
     metadata := decode::[Metadata](
         command!(
             root,
