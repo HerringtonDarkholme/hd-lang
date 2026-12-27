@@ -5,7 +5,7 @@
 // ABI model (gen/abi.ts, over wire.ts's encoding of §17.4); the providers
 // that need nothing from the platform (`Console`, `Clock`, `Random`,
 // `Args`, `rt`, `prim`, and the test and property runners' hooks); and the
-// entry driver of crates/hd_wasm/DESIGN.md §14.4. It uses web-standard APIs
+// entry driver of docs/compiler/wasm.md §14.4. It uses web-standard APIs
 // only. A platform layer (node.ts, web.ts) adds the providers that touch
 // the machine by passing `layer` to `createCoreHost`.
 //
@@ -262,7 +262,7 @@ Error.stackTraceLimit = Infinity;
 
 // The Wasm frames of a trap's stack, innermost first, as [function index,
 // module byte offset] pairs from V8's `wasm-function[i]:0xOFF`; the test
-// command maps them through the module's line table (crates/hd_wasm/DESIGN.md §15.9).
+// command maps them through the module's line table (docs/compiler/wasm.md §15.9).
 const wasmFrames = (error: Dynamic): [number, number][] =>
   Array.from(
     String(error.stack ?? "").matchAll(/wasm-function\[(\d+)\]:0x([0-9a-f]+)/g),
@@ -1412,7 +1412,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
   // threads; a platform without them refuses each (module.rt.thread.spawn).
   let heap: WebAssembly.Memory | null = env.heap ?? null;
   Object.defineProperty(imports["hd:rt"], "heap", {
-    // The module's own import type (`shared_heap` in hd_wasm's module.rs).
+    // The module's own import type (`shared_heap` in hd_driver::wasm's module.rs).
     get: () =>
       (heap ??= memory64(env.module)
         ? new WebAssembly.Memory({

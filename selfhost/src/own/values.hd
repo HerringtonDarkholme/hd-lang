@@ -1,4 +1,4 @@
-## Value locals: a port of `hd_tir::own::values`. A local is a **place**
+## Value locals: a port of `hd_driver::tir::own::values`. A local is a **place**
 ## when its storage is reached other than by reading or storing it whole or
 ## by a field path: a `Ref` rooted at it with no dereference on the way, a
 ## closure that shares it, or a store into a variant of it. One defined in

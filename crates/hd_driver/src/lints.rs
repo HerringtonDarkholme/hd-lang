@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use hd_diag::DiagBuf;
+use hd_base::diag::DiagBuf;
 
 use crate::Run;
 

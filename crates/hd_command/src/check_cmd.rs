@@ -9,10 +9,11 @@ use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
+use hd_driver::sched::pool::{After, Jobs};
 use hd_driver::{Goal, Host, Output, Reuse};
 use hd_project::SourceSet as _;
 
-use crate::report::{self, Diag};
+use crate::report::Diag;
 use crate::{Wall, asked, disk, doc_job, executor, test_cmd};
 
 /// The targets of the last `check`, which later jobs name by their places.
@@ -29,7 +30,6 @@ struct Target {
 
 /// One check of a scope (`Role` of `check_jobs.hd`).
 struct Role {
-    target: usize,
     scope: usize,
     docs: Vec<(String, String)>,
     roots: Option<Vec<String>>,
@@ -102,20 +102,36 @@ fn place(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
-/// `check roles`: runs the roles that the job names, and answers with what each
-/// found.
+/// The roles of one target, which run one after the other, and the earlier
+/// works that they wait for (`Work` of `check_jobs.hd`).
+struct Work {
+    target: usize,
+    after: Vec<After>,
+    roles: Vec<Role>,
+}
+
+/// `check roles`: runs the works that the job names, and answers with what each
+/// role found.
 pub(crate) fn roles(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let roles: Vec<Role> = (0..r.count()).map(|_| role(&mut r)).collect();
+    let width = r.u32() as usize;
+    let works: Vec<Work> = (0..r.count()).map(|_| work(&mut r)).collect();
     asked::whole(&r)?;
     let targets = held();
-    let there = |role: &Role| {
-        (targets.get(role.target)).is_some_and(|target| role.scope < target.scopes.len())
+    let there = |work: &Work| {
+        let target = targets.get(work.target);
+        target.is_some_and(|t| work.roles.iter().all(|role| role.scope < t.scopes.len()))
     };
-    if !roles.iter().all(there) {
+    if !works.iter().all(there) {
         return Err("internal: no such check".to_owned());
     }
     let store = crate::last_store();
-    let found = ran(&targets, roles, &store, None);
+    // The load of the machine counts only for works beside each other.
+    let threads = if width > 1 {
+        width.min(crate::default_jobs())
+    } else {
+        1
+    };
+    let found = ran(&targets, &works, threads, &store);
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
     crate::publish_last(store);
     let mut out = Writer::default();
@@ -126,14 +142,31 @@ pub(crate) fn roles(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+fn work(r: &mut Reader<'_>) -> Work {
+    let target = r.u32() as usize;
+    let after = (0..r.count()).map(|_| {
+        // The first work has ended before any other starts.
+        let at = (r.u32() as usize).saturating_sub(1);
+        if r.u8() == 1 {
+            After::Done(at)
+        } else {
+            After::Ready(at)
+        }
+    });
+    Work {
+        target,
+        after: after.collect(),
+        roles: (0..r.count()).map(|_| role(r)).collect(),
+    }
+}
+
 fn role(r: &mut Reader<'_>) -> Role {
-    let (target, scope) = (r.u32() as usize, r.u32() as usize);
+    let scope = r.u32() as usize;
     let docs = (0..r.count()).map(|_| (r.str().to_owned(), r.str().to_owned()));
     let docs = docs.collect();
     let roots = (r.u8() == 1).then(|| strings(r));
     let mut flag = || r.u8() == 1;
     Role {
-        target,
         scope,
         docs,
         roots,
@@ -174,22 +207,16 @@ fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reus
         Goal::Analyze
     };
     let out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
-    found(program, role, sources, out)
+    found(role, sources, out)
 }
 
-fn found(
-    program: &disk::Program,
-    role: &Role,
-    sources: &disk::DiskSources,
-    mut out: Output,
-) -> Vec<u8> {
+fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(&out.counters.modules_checked);
     for module in &out.counters.modules_checked {
         w.str(module);
     }
-    let as_written = program.as_written.as_deref();
-    let mut reports = report::from_output(&out, as_written);
+    let mut reports = out.reports.clone();
     reports.extend(out.ungranted.iter().cloned());
     let failed = reports.iter().any(Diag::is_error);
     w.bytes.extend(hd_driver::diagnostics::encode(&reports));
@@ -213,8 +240,7 @@ fn found(
         w.u32(span.lo);
         w.u32(span.hi);
     }
-    let findings = report::from_output(&out, as_written);
-    w.bytes.extend(hd_driver::diagnostics::encode(&findings));
+    w.bytes.extend(hd_driver::diagnostics::encode(&out.reports));
     let own: hd_base::HashSet<String> = if role.texts {
         sources.list().into_iter().map(|entry| entry.path).collect()
     } else {
@@ -233,42 +259,23 @@ fn found(
     let links = role.links && !failed;
     w.u8(u8::from(links));
     if links {
-        doc_job::material(Some(program), &out, &mut w);
+        doc_job::exported(&out, &mut w);
     }
     w.bytes
 }
 
-/// What each of `roles` found, those of a target together. A target's roles run
-/// one after the other, and share what they read of other packages.
-///
-/// One snapshot for the command. The first target fills it, and later ones
-/// validate their own keys. Keep the first compilation on its normal pool so a
-/// cold standard library can use the entire job budget.
-fn ran(
-    targets: &[Target],
-    roles: Vec<Role>,
-    store: &dyn CacheStore,
-    jobs: Option<usize>,
-) -> Vec<Vec<u8>> {
-    // cost: one slot for each role. The results are in the order of the roles.
-    let results: Vec<_> = (0..roles.len())
-        .map(|_| std::sync::OnceLock::new())
-        .collect();
-    let mut works: Vec<(usize, Vec<(usize, Role)>)> = Vec::new();
-    for (i, role) in roles.into_iter().enumerate() {
-        match works
-            .last_mut()
-            .filter(|(target, _)| *target == role.target)
-        {
-            Some((_, roles)) => roles.push((i, role)),
-            None => works.push((role.target, vec![(i, role)])),
-        }
-    }
+/// What each role of `works` found, in their order. The first work runs alone,
+/// on the whole job budget, and fills the snapshot that later ones validate
+/// their own keys in, such as a cold standard library. The others then run on
+/// `threads`.
+fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStore) -> Vec<Vec<u8>> {
     let Some(Target { reuse: shared, .. }) = targets.first() else {
         return Vec::new();
     };
-    let run = |(target, roles): (usize, Vec<(usize, Role)>), ready: &dyn Fn()| {
-        let target = &targets[target];
+    let results: Vec<Mutex<Vec<Vec<u8>>>> = works.iter().map(|_| Mutex::default()).collect();
+    let run = |at: usize, ready: &dyn Fn()| {
+        let work = &works[at];
+        let target = &targets[work.target];
         let member = (targets.len() > 1 && target.scopes.len() > 1)
             .then(|| shared.for_member())
             .flatten();
@@ -277,100 +284,29 @@ fn ran(
         } else {
             (target.scopes.len() > 1).then_some(&target.reuse)
         });
-        for (i, role) in roles {
+        let found = work.roles.iter().map(|role| {
+            // The library is checked, and no other work reads the test code.
             if role.tests {
                 ready();
             }
-            let set = results[i].set(run(target, &role, store, reuse));
-            set.expect("one result for a role");
-        }
+            run(target, role, store, reuse)
+        });
+        let found = found.collect();
+        *results[at].lock().unwrap_or_else(PoisonError::into_inner) = found;
     };
-    // One seed and at least two remaining jobs are needed to overlap work.
-    let jobs = jobs.unwrap_or_else(|| {
-        if works.len() < 3 {
-            1
-        } else {
-            crate::default_jobs()
-        }
-    });
-    let mut works = works.into_iter();
-    if jobs > 1
-        && let Some(first) = works.next()
-    {
-        run(first, &|| {});
-    }
-    if jobs <= 1 || works.len() <= 1 {
-        works.for_each(|work| run(work, &|| {}));
+    if threads <= 1 {
+        (0..works.len()).for_each(|at| run(at, &|| {}));
     } else {
-        let works = works.map(|work| (work.0, work));
-        schedule_members(targets, works, jobs, run);
+        run(0, &|| {});
+        let mut graph = Jobs::default();
+        for work in &works[1..] {
+            graph.add(&work.after);
+        }
+        hd_driver::sched::pool::run_pool(graph, threads, &|at, ready| run(at + 1, ready));
     }
-    let results = results.into_iter();
-    results
-        .map(|found| found.into_inner().expect("every role ran"))
+    (results.into_iter())
+        .flat_map(|found| found.into_inner().unwrap_or_else(PoisonError::into_inner))
         .collect()
-}
-
-/// Like Cargo's `Artifact::Metadata`, make the library available to
-/// dependent members as soon as its own check ends. Test diagnostics
-/// remain local to their member. No worker waits for that.
-/// cost: O(members + edges) space and construction, and O(members log
-/// members) time. Keep the same worker limit as whole-member jobs.
-fn schedule_members<Work: Send>(
-    targets: &[Target],
-    pending: impl ExactSizeIterator<Item = (usize, Work)>,
-    jobs: usize,
-    run: impl Fn(Work, &dyn Fn()) + Sync,
-) {
-    use hd_sched::pool::{After, Jobs};
-    let mut graph = Jobs::default();
-    let n = pending.len();
-    let mut owners: hd_base::HashMap<_, (usize, bool)> = hd_base::HashMap::default();
-    let mut extended = vec![false; n];
-    let mut slots = Vec::with_capacity(n);
-    for (i, (target, job)) in pending.enumerate() {
-        let Target {
-            program, scopes, ..
-        } = &targets[target];
-        let mut chained = false;
-        let mut after = Vec::new();
-        for dep in &program.deps {
-            let Some(&(p, tests)) = dep.sources.identity().and_then(|key| owners.get(&key)) else {
-                continue;
-            };
-            if !chained && !extended[p] {
-                chained = true;
-                extended[p] = true;
-            }
-            after.push(if tests {
-                After::Ready(p)
-            } else {
-                After::Done(p)
-            });
-        }
-        graph.add(&after);
-        if let Some(key) = program.sources.identity() {
-            owners.insert(key, (i, scopes.len() > 1));
-        }
-        slots.push(std::sync::Mutex::new(Some(job)));
-    }
-    // Retain the whole-member chain cover as the pool budget. A
-    // library may now wake a successor during its own test check,
-    // without growing the worker pool or forking a nested graph.
-    let width = extended.into_iter().filter(|used| !used).count();
-    let exec = |i: usize, ready: &dyn Fn()| {
-        let job = slots[i]
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            .expect("one job per workspace member");
-        run(job, ready);
-    };
-    if width <= 1 {
-        (0..slots.len()).for_each(|i| exec(i, &|| {}));
-    } else {
-        hd_sched::pool::run_pool(graph, jobs.min(width), &exec);
-    }
 }
 
 #[cfg(all(test, unix))]
@@ -401,9 +337,8 @@ mod tests {
         Target::new(program, vec![tests, Vec::new()])
     }
 
-    fn role(target: usize, scope: usize, lints: bool) -> Role {
+    fn role(scope: usize, lints: bool) -> Role {
         Role {
-            target,
             scope,
             docs: Vec::new(),
             roots: None,
@@ -435,24 +370,26 @@ mod tests {
             write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
             write(&root, "src/f0/mod.hd", "pub fn zero() -> i32: 0\n");
         }
-        let check = |names: &[&str], store: &hd_cache::MemoryStore, jobs| {
+        let check = |names: &[&str], store: &hd_cache::MemoryStore, threads| {
             let targets: Vec<Target> = (names.iter())
                 .map(|name| target(disk::load_package(&dir.join(name)).expect("package")))
                 .collect();
-            let roles = |lints| {
-                let roles = (0..targets.len()).flat_map(|t| [(t, 0), (t, 1)]);
-                let roles = roles.map(|(t, s)| {
-                    let mut role = role(t, s, lints);
-                    if role.tests {
-                        let doc = "use pkg.f0.{nothing}\n".to_owned();
-                        role.docs.push(("tests/$doc0.hd".to_owned(), doc));
+            let works = |lints| {
+                let work = |target| {
+                    let mut tests = role(1, lints);
+                    let doc = "use pkg.f0.{nothing}\n".to_owned();
+                    tests.docs.push(("tests/$doc0.hd".to_owned(), doc));
+                    Work {
+                        target,
+                        // `last` waits for the library of `apple`.
+                        after: Vec::from_iter((target == 4).then_some(After::Ready(1))),
+                        roles: vec![role(0, lints), tests],
                     }
-                    role
-                });
-                roles.collect()
+                };
+                (0..targets.len()).map(work).collect::<Vec<_>>()
             };
-            let mut found = ran(&targets, roles(false), store, Some(jobs));
-            found.extend(ran(&targets, roles(true), store, Some(jobs)));
+            let mut found = ran(&targets, &works(false), threads, store);
+            found.extend(ran(&targets, &works(true), threads, store));
             found
         };
         // The process keeps std's names once it has them, and only the check
@@ -480,51 +417,6 @@ mod tests {
                     "different cache payload at {key:?} with {jobs} workers"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn library_notifications_stay_within_the_workspace_job_budget() {
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-        let dir = scratch("check-library-budget");
-        let names = ["base", "left", "right", "leaf", "other"];
-        for (i, name) in names.iter().enumerate() {
-            let root = dir.join(name);
-            let deps = match i {
-                1 | 2 => "[dependencies]\nbase = { path = \"../base\" }\n",
-                3 => {
-                    "[dependencies]\nleft = { path = \"../left\" }\nright = { path = \"../right\" }\n"
-                }
-                _ => "",
-            };
-            write(
-                &root,
-                "hd.toml",
-                &format!("[package]\nname = \"{name}\"\n{deps}"),
-            );
-            write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
-        }
-        let targets = names.map(|name| {
-            let program = disk::load_package(&dir.join(name)).expect("package");
-            target(program)
-        });
-        for jobs in [2, 3, 8] {
-            let active = AtomicUsize::new(0);
-            let ready = names.map(|_| AtomicBool::new(false));
-            let works = (0..names.len()).map(|i| (i, i));
-            schedule_members(&targets, works, jobs, |i, release| {
-                assert!(active.fetch_add(1, SeqCst) < jobs);
-                match i {
-                    1 | 2 => assert!(ready[0].load(SeqCst)),
-                    3 => assert!(ready[1].load(SeqCst) && ready[2].load(SeqCst)),
-                    _ => {}
-                }
-                assert!(!ready[i].swap(true, SeqCst));
-                release();
-                active.fetch_sub(1, SeqCst);
-            });
-            assert!(ready.iter().all(|flag| flag.load(SeqCst)));
-            assert_eq!(active.load(SeqCst), 0);
         }
     }
 }

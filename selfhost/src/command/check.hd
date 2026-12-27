@@ -178,12 +178,13 @@ fn named_by!(
         _ =>
             single := alone!(file, .None, &options.builds)?
             unit := Unit {
-                number: single.number,
-                basis: single.basis.clone(),
+                number: single.subject.number,
+                basis: single.subject.basis.clone(),
                 root: "",
                 alone: true,
+                written: .Some(file),
             }
-            .Ok([Target { unit, problems: single.problems }])
+            .Ok([Target { unit, problems: single.subject.problems }])
 
 ## The check of `package`, which is in the directory `root`, or of its `file`.
 fn target(package: Loaded, root: string, file: string? = .None, member: string? = .None) -> Target:
@@ -356,7 +357,7 @@ tests:
     it_each("a job names what the command line does", [
         (
             "--tests --jobs 2 --target=wasm64",
-            " target=wasm64 jobs=2 /work",
+            " jobs=2 target=wasm64 /work",
             " 0( | ) documented",
             " 0.0 0.1 tests",
         ),

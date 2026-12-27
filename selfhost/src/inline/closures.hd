@@ -1,5 +1,5 @@
 ## Copies of small local closures at their calls: a port of
-## `hd_tir::inline::closures`. A literal whose every use is a visible call
+## `hd_driver::tir::inline::closures`. A literal whose every use is a visible call
 ## or an unchanging alias is copied at each call; a value that escapes
 ## keeps its environment and its ownership contract.
 use std.collections.Set

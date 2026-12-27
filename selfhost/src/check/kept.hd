@@ -7,7 +7,7 @@
 ## the form that a later session loads, and hashes it for the queries that read
 ## it.
 ##
-## The sections of the entry (`crates/hd_tir/DESIGN.md` §4.13.1), where a byte
+## The sections of the entry (`docs/compiler/tir.md` §4.13.1), where a byte
 ## of the file is as [`CodeLines.write`] writes it and a string has its length
 ## before it:
 ##
@@ -18,7 +18,8 @@
 ## 2. its items, in the bytes of `encode_items`: those of its test cases and the
 ##    methods that its derivations add are among them, and a callable that
 ##    writes no result or row has the one that its body gives;
-## 3. its bodies: a count, and for each its key ([`Whole.key`]) and its bytes
+## 3. its bodies: a count, and for each its key ([`Whole.key`]), its profile's
+##    flag where it is one of a configured pair, else 0, and its bytes
 ##    (`pkg.tir.wire`). None for a module with an error;
 ## 4. its test cases, when the job asks for them, and what the entry points in
 ##    it need (`check.starts`);
@@ -187,17 +188,13 @@ pub struct Open:
 # A body of the entry.
 struct Whole:
     # The hash of its definition's path, which a program's bodies are found by.
-    # One of a configured pair has that and its profile's name hashed.
+    # A configured pair has one, and a program the body of its profile.
     key: Hash128
     # Empty for a body with an error.
     bytes: List[u8]
     framed: Framed
 
-# The profiles as the store's keys name them, and their flags in the names of
-# frames: bit 0 is another's.
-fn profile_name(line: string) -> string:
-    if line == ".Debug": "checked" else: "release"
-
+# The profiles' flags, which the names of frames have too: bit 0 is another's.
 fn profile_flag(line: string) -> u8:
     if line == ".Debug": 2 else: 4
 
@@ -257,14 +254,8 @@ impl Entry:
         nodes: List[u32]?,
         fallback: List[(u32, string)],
     ) -> void:
-        let key = self.names.paths.hash(def)
-        let flag: u8 = 0
-        for line in profile:
-            let mut h = tagged("cfg-body-v1")
-            h.hash(key)
-            h.str(profile_name(line))
-            key = finish(&h)
-            flag = profile_flag(line)
+        key := self.names.paths.hash(def)
+        flag := profile.map_or(0, profile_flag)
         self.bodies.push(
             Whole { key, bytes, framed: Framed { def, profile: flag, nodes, fallback } },
         )
@@ -442,6 +433,7 @@ fn entry_sections(
         init := names.child(names.item(asked.path, "init"), HIDDEN, "init")
         for b in &e.bodies:
             content.hash(b.key)
+            content.u8(b.framed.profile)
             content.hash(tir_hash(&b.bytes))
             starts = starts || b.framed.def == init
     frames := if kept: frame_section(e, items) else: no_rows(2)
@@ -520,6 +512,7 @@ fn body_section(bodies: &mut List[Whole]) -> List[u8]:
     w.len(bodies.len())
     for b in bodies:
         w.hash(b.key)
+        w.u8(b.framed.profile)
         w.take_blob(replace(&mut b.bytes, []))
     w.bytes
 

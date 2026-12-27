@@ -1,5 +1,5 @@
 ## The producer of an enum a decision takes apart: a join whose every way
-## out is a known constructor (`hd_opt::known_ctor::producer`). GHC's
+## out is a known constructor (`hd_driver::opt::known_ctor::producer`). GHC's
 ## case-of-known-constructor over a join, or LLVM's threading of a switch
 ## on a phi of constants, starts from it.
 use pkg.opt.types.Types

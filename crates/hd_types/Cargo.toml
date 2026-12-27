@@ -13,7 +13,6 @@ testing = []
 
 [dependencies]
 hd_base = { workspace = true }
-hd_intern = { workspace = true }
 
 [lints]
 workspace = true

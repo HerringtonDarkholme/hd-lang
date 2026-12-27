@@ -5,8 +5,19 @@
 ## (`cli.build.native.*`).
 ##
 ## Cost: the compiler's builds, and the texts that they make.
-use pkg.command.basis.{Basis, Place}
-use pkg.command.compile.{CTables, Features, How, Image, Module, module, native, package, write}
+use pkg.command.basis.Place
+use pkg.command.compile.{
+    CTables,
+    Features,
+    How,
+    Image,
+    Module,
+    Subject,
+    module,
+    native,
+    package,
+    write,
+}
 use pkg.command.engine.{Engine, for_module}
 use pkg.command.keep.{Kept, keep, kept_reports, one, reports_bytes}
 use pkg.command.loaded.{Package, load, no_package, worked_on}
@@ -40,9 +51,7 @@ use std.time.Clock
 
 ## What `artifact!` makes of a program.
 pub struct Wanted:
-    pub program: u64
-    ## None when nothing is kept of it.
-    pub basis: Basis? = .None
+    pub of: Subject
     ## The file of its entry module.
     pub entry: string
     pub c_tables: bool = false
@@ -105,10 +114,7 @@ pub fn artifact!(
         c_tables: wanted.c_tables,
         image: if image: .Some(Image { epochs: wanted.epochs, there: .Some(out) }) else: .None
     }
-    found := unless_failed(
-        module!(wanted.program, &wanted.basis, .Some(wanted.entry), &how),
-        reporter,
-    )?
+    found := unless_failed(module!(&wanted.of, .Some(wanted.entry), &how), reporter)?
     let (reports, built) = match found:
         (reports, .Some(built)) if built.image =>
             if (
@@ -117,10 +123,7 @@ pub fn artifact!(
             ):
                 return unless_reported(&reports, .Some(built), reporter)
             how.image = .Some(Image { epochs: wanted.epochs })
-            unless_failed(
-                module!(wanted.program, &wanted.basis, .Some(wanted.entry), &how),
-                reporter,
-            )?
+            unless_failed(module!(&wanted.of, .Some(wanted.entry), &how), reporter)?
         found => found
     let mut built = unless_reported(&reports, built, reporter)?
     if image && !runs_here(wanted, options, &built):
@@ -230,8 +233,7 @@ fn package_!(
         return unless_failed(write_header!(found, c_tables), reporter)
     for executable in &program.executables:
         wanted := Wanted {
-            program: found.number,
-            basis: found.basis.clone(),
+            of: found.subject(),
             entry: executable.file,
             c_tables: binds_c,
             root: found.files.directory,
@@ -262,7 +264,7 @@ fn library!(found: &Package, c_tables: bool) -> Result[(List[Report], CTables?),
         for bytes in one!(place)?:
             for reports in kept_reports(bytes):
                 return .Ok((reports, .None))
-    let (reports, tables) = package!(found.number, c_tables)?
+    let (reports, tables) = package!(&found.subject(), c_tables)?
     failed := reports.any(fn(report): report.is_error() && report.code.is_none())
     for place in place:
         if !failed:
@@ -314,8 +316,7 @@ fn file!(
         return .Err(reporter.fail(no_package("build")))
     for package in unless_failed(load!([root], &options.builds), reporter)?:
         wanted := Wanted {
-            program: package.number,
-            basis: package.basis.clone(),
+            of: package.subject(),
             entry: found.listed,
             root,
             name: full.file_stem().unwrap_or(""),
@@ -354,7 +355,7 @@ tests:
         (
             "--release --jobs 3 --target wasm64",
             [
-                "programs target=wasm64 jobs=3 /work",
+                "programs jobs=3 target=wasm64 /work",
                 "module 0 entry=src/main.hd release node portable",
                 "write 7 /work/build/release/shop.wasm",
             ],

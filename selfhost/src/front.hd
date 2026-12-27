@@ -44,7 +44,7 @@
 ## left, which the loop says (`Do.Settled`): what the checks of its
 ## dependents read is its interface. The rest is freed with the
 ## instance, when the run ends. Its requests and columns are in
-## `crates/hd_iface/DESIGN.md` §4.13.
+## `docs/compiler/resolution.md` §4.13.
 ##
 ## A module comes from the build of its unit. When this instance did not build
 ## the unit, or the run wants the module's tests, the one module is lowered

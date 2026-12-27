@@ -258,16 +258,15 @@ impl Desk {
 }
 
 /// What a session in `cwd` uses: the package `program`, or outside any only
-/// `std`. The command has reported the package's problems.
+/// `std`.
 fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, String> {
-    let Some(mut program) = program else {
-        return disk::no_package(cwd);
-    };
-    program.problems.clear();
-    Ok(program.with_entry("src/lib.hd"))
+    program.map_or_else(
+        || disk::no_package(cwd),
+        |program| Ok(program.with_entry("src/lib.hd")),
+    )
 }
 
-/// The pipeline of every module a session builds (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the
+/// The pipeline of every module a session builds (`docs/compiler/optimizer.md` (optimization pipelines) §5): the
 /// REPL runs unoptimized, on the default backend.
 #[cfg(all(test, feature = "wasmtime"))]
 pub(crate) const PIPELINE: crate::Pipeline =
@@ -449,8 +448,7 @@ impl Shell {
         let out = hd_driver::build_packages(&host, &self.program.package, &packages, &goal);
         crate::note_built(&out);
         let file = hd_project::repl_file(number);
-        let mut found = hd_driver::diagnostics::for_input(report::from_output(&out, None), &file);
-        report::relocate(&mut found, |f| self.program.sources.display(f));
+        let mut found = hd_driver::diagnostics::for_input(out.reports.clone(), &file);
         self.built = None;
         if !found.iter().any(report::Diag::is_error) {
             match out.wasm {

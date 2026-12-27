@@ -1,5 +1,5 @@
 # std.rt.tail: the room after a string, which its next continuation takes
-# (crates/hd_wasm/DESIGN.md §23.15). A runtime module, so only std may use
+# (docs/compiler/wasm.md §23.15). A runtime module, so only std may use
 # it (spec/lang/10-modules.md#r-module.rt.std-only).
 #
 # `left + right` starts with the bytes of `left`. A string's bytes never

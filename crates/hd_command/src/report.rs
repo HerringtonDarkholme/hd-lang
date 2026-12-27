@@ -8,29 +8,11 @@ use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::Writer;
 use hd_driver::diagnostics::encode;
-pub(crate) use hd_driver::diagnostics::{Diag, Edit, Fix, from_output, quote};
+pub(crate) use hd_driver::diagnostics::{Diag, quote};
 use hd_run::RawFrame;
 
 use crate::asked::build::put_sections;
 use crate::stage_jobs::Jobs;
-
-/// Renames the files of diagnostics and their fix-its, as a package with
-/// another source root names them on disk (`DiskSources::display`).
-pub(crate) fn relocate(diags: &mut [Diag], display: impl Fn(&str) -> String) {
-    for d in diags {
-        if let Some(f) = &mut d.file {
-            *f = display(f);
-        }
-        for label in &mut d.labels {
-            if let Some(file) = &mut label.file {
-                *file = display(file);
-            }
-        }
-        for e in d.fixes.iter_mut().flat_map(|f| &mut f.edits) {
-            e.file = display(&e.file);
-        }
-    }
-}
 
 /// The jobs of `selfhost/src/diag/jobs.hd`, which says what each holds.
 const LINES: u8 = 0;
@@ -251,50 +233,5 @@ impl Reporter {
             eprint!("{}", summary.line());
         }
         std::process::ExitCode::from(status)
-    }
-}
-
-/// Reads `--format VALUE` or `--format=VALUE` at `args[i]`: `Some(json)` and
-/// how many words it took, or `None` when `args[i]` is another word.
-pub(crate) fn format_flag(
-    args: &[std::ffi::OsString],
-    i: usize,
-) -> Option<Result<(bool, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (value, used) = if text == "--format" {
-        match args.get(i + 1) {
-            Some(v) => (v.to_string_lossy().into_owned(), 2),
-            None => return Some(Err("`--format` needs a value".to_owned())),
-        }
-    } else {
-        (text.strip_prefix("--format=")?.to_owned(), 1)
-    };
-    Some(match value.as_str() {
-        "json" => Ok((true, used)),
-        "text" => Ok((false, used)),
-        _ => Err(format!("`--format` takes `text` or `json`, not `{value}`")),
-    })
-}
-
-#[cfg(test)]
-mod label_tests {
-    use super::*;
-
-    #[test]
-    fn relocation_updates_secondary_source_paths() {
-        let mut diag = Diag::error(None, "overlap").at("src/a.hd", Some(1));
-        diag.labels.push(hd_driver::diagnostics::Label {
-            message: "other implementation".into(),
-            file: Some("src/b.hd".into()),
-            line: Some(3),
-            column: Some(1),
-            end_line: Some(4),
-            end_column: Some(1),
-        });
-        let mut diags = vec![diag];
-        relocate(&mut diags, |file| format!("member/{file}"));
-        assert_eq!(diags[0].file.as_deref(), Some("member/src/a.hd"));
-        assert_eq!(diags[0].labels[0].file.as_deref(), Some("member/src/b.hd"));
-        assert_eq!(diags[0].labels[0].line, Some(3));
     }
 }

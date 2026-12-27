@@ -357,7 +357,7 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
 #[test]
 fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
     use hd_cache::EntryKind;
-    use hd_intern::{PathTable, ShardedInterner};
+    use hd_types::intern::{PathTable, ShardedInterner};
     let src = MemorySources::default();
     let pool = hd_types::InternPool::new();
     let paths = PathTable::new();
@@ -384,7 +384,7 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
                 // needs a slot in dev, but its value lives in the key.
                 let tables = (&pool, &paths, &syms);
                 let known = &[hd_types::Ty::VOID];
-                let Some((body, _)) = hd_tir::Body::read(wire, tables, known) else {
+                let Some((body, _)) = hd_driver::tir::Body::read(wire, tables, known) else {
                     continue;
                 };
                 let path = hd_base::PathId::from_raw(body.item.raw());

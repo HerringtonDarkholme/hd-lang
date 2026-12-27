@@ -1,5 +1,5 @@
 ## What the link reads of a whole program, found once it is collected: the
-## types whose existing objects it can write (`crates/hd_wasm/DESIGN.md`
+## types whose existing objects it can write (`docs/compiler/wasm.md`
 ## §23.28), the flag methods on a call cycle
 ## (`annot.bound.recursive.flag`), the instances that complete at once
 ## (#2419), and the methods driven through a trait value (§23.39). LLVM's

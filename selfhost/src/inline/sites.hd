@@ -1,5 +1,5 @@
 ## Whether one call takes a prepared copy, and how its parameters bind: the
-## half of `inline_round` in `hd_opt::inline` after the callee's copy is
+## half of `inline_round` in `hd_driver::opt::inline` after the callee's copy is
 ## known. The copy is priced as this site's arguments simplify it, as
 ## LLVM's `CallAnalyzer` prices a callee.
 use std.collections.Set

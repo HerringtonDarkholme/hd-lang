@@ -1,4 +1,4 @@
-## The parser (`crates/hd_syntax/DESIGN.md` §4.4):
+## The parser (`docs/compiler/syntax.md` §4.4):
 ## recursive descent over the token stream that the layout cursor
 ## interleaves with `NEWLINE`, `INDENT` and `DEDENT`, writing events that
 ## [`build`] turns into the green tree. Each diagnostic comes from the
@@ -374,7 +374,7 @@ pub struct Parse:
     pub tokens: TokenBuf
     pub tree: GreenTree
     ## Every diagnostic, the lexer's included, sorted by start and then
-    ## by code (`hd_diag::Code` order), one per start and code.
+    ## by code (`hd_base::diag::Code` order), one per start and code.
     pub diagnostics: List[Diagnostic]
     ## The root's children but `use` and error nodes, in order.
     pub items: List[usize]

@@ -1,6 +1,6 @@
 ## The compiler's driver as a stage that `hd` runs sees it: the jobs it
 ## gives, and its answers to what the stage asks, through the host trait
-## (`crates/hd_iface/DESIGN.md` §4.13).
+## (`docs/compiler/resolution.md` §4.13).
 use std.mem.replace
 use pkg.host.Compiler
 use pkg.resolve.hints.{ImportIndex, read_index}

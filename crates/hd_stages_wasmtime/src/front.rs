@@ -1,5 +1,5 @@
 //! The compiler's side of the front stage (#3389,
-//! `crates/hd_iface/DESIGN.md` §4.13): the native provider of the
+//! `docs/compiler/resolution.md` §4.13): the native provider of the
 //! stage's host trait, and the instance that takes one run's jobs
 //! ([`Front`]). The other programs that take jobs run the same way.
 //!

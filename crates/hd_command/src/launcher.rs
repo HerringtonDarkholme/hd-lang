@@ -32,9 +32,6 @@ use crate::{HD_FAILURE, disk, fail};
 #[cfg(feature = "wasmtime")]
 mod native;
 
-/// The commands that are still in Rust. The program has every other one.
-pub(crate) const IN_RUST: [&str; 2] = ["--version", "fix"];
-
 /// Runs the program with the words `args` and its standard streams on `io`, in
 /// a unit test of its REPL, which is at `desk`.
 #[cfg(all(test, feature = "wasmtime"))]
@@ -174,7 +171,7 @@ impl Answer {
         wait: Box<dyn FnOnce() -> Answered + Send>,
         reply: impl FnOnce(Answered) + Send + 'static,
     ) {
-        let thread = std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
+        let thread = std::thread::Builder::new().stack_size(hd_driver::sched::pool::WORKER_STACK);
         // Where no thread starts, `reply` is dropped, and the call fails.
         // cost: one thread for each wait on another process or on the compiler.
         let _ = thread.spawn(move || reply(wait()));

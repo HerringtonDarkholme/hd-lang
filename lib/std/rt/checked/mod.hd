@@ -1,5 +1,5 @@
 # std.rt.checked: the checked runtime of the linear-memory backend
-# (crates/hd_wasm/DESIGN.md §23.24), which a checked build links
+# (docs/compiler/wasm.md §23.24), which a checked build links
 # in place of std.rt.alloc's counts. A runtime module, so only std may use
 # it (spec/lang/10-modules.md#r-module.rt.std-only).
 #
@@ -259,7 +259,7 @@ fn known_payload(address: usize) -> void:
         fail("known payload ${address} is not at the block start ${block + 8}")
 
 # A known payload whose count word is zero is a static object or one in a
-# frame slot (a closure environment, crates/hd_wasm/DESIGN.md), which the
+# frame slot (a closure environment, docs/compiler/wasm.md), which the
 # fast path leaves alone too. A frame slot may lie inside a thread's stack
 # block, so neither the block-start audit nor that block's count applies.
 fn zero_count(address: usize) -> bool:

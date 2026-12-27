@@ -40,7 +40,7 @@ impl Walking {
     fn number(&mut self, n: Node) -> u32 {
         *self.numbers.entry(n).or_insert_with(|| {
             self.nodes.push(n);
-            hd_tir::u32_of(self.nodes.len() - 1)
+            crate::tir::u32_of(self.nodes.len() - 1)
         })
     }
 
@@ -161,7 +161,7 @@ impl Env<'_> {
             }
             vec![self.reach(n)]
         } else {
-            hd_sched::par_map(nodes, |&n| run.with_env(p, |env| env.reach(n)))
+            crate::sched::par_map(nodes, |&n| run.with_env(p, |env| env.reach(n)))
         };
         if !whole {
             // What this walk takes itself is not probed for a later one.
@@ -231,7 +231,7 @@ impl Env<'_> {
         if let [c] = components {
             own(self, c);
         } else {
-            hd_sched::par_map(components, |c| run.with_env(p, |env| own(env, c)));
+            crate::sched::par_map(components, |c| run.with_env(p, |env| own(env, c)));
         }
     }
 
@@ -337,7 +337,7 @@ impl Env<'_> {
             fresh
         };
         run.name_all(p, &fresh, false);
-        let found = hd_sched::par_map(&fresh, |&n| {
+        let found = crate::sched::par_map(&fresh, |&n| {
             let taken = |env: &Env<'_>| (!run.is_owned(p, n)).then(|| env.take_alone(n, false));
             run.with_env(p, taken).flatten()
         });

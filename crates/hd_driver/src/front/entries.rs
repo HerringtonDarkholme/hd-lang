@@ -1,6 +1,8 @@
 //! The forms the front half's entries are stored in.
 
-use super::{BuildProfile, Hash128, InitRun, Item, Names, Reader, Writer};
+use std::ops::Range;
+
+use super::{BuildProfile, Hash128, InitRun, Reader, Writer};
 
 /// Reads the runs of an `order` job (`selfhost/src/check/together.hd`): one list
 /// per module cycle of the unit.
@@ -32,67 +34,45 @@ pub(crate) fn join_sections(sections: &[impl AsRef<[u8]>]) -> Vec<u8> {
     w.bytes
 }
 
-/// Each TIR body of a `check` entry: its item's path hash, and where its
-/// wire bytes are in the entry. Decodes no body; `None` when the entry is
-/// malformed.
-pub(crate) fn body_index(entry: &[u8]) -> Option<Vec<(Hash128, std::ops::Range<usize>)>> {
-    let mut r = Reader::new(entry);
-    let mut section = None;
-    for i in 0..r.count() {
-        let b = r.blob();
-        if i == 3 {
-            section = Some((r.pos() - b.len(), b));
-            break;
-        }
-    }
-    let (start, section) = section?;
-    let mut r = Reader::new(section);
+/// Each TIR body of a `check` entry that a program of the build profile
+/// `profile` may have: its item's path hash, and where its wire bytes are in the
+/// entry. Decodes no body; `None` when the entry is malformed.
+pub(crate) fn body_index(
+    entry: &[u8],
+    profile: BuildProfile,
+) -> Option<Vec<(Hash128, Range<usize>)>> {
+    let section = section_at(entry, 3)?;
+    let mut r = Reader::new(entry.get(section.clone())?);
     let mut out = Vec::new();
     for _ in 0..r.count() {
-        let item = r.hash();
+        let (item, of) = (r.hash(), r.u8());
         let bytes = r.blob();
-        let end = start + r.pos();
-        out.push((item, end - bytes.len()..end));
+        let end = section.start + r.pos();
+        if runs_in(of, profile) {
+            out.push((item, end - bytes.len()..end));
+        }
     }
     r.ok().then_some(out)
 }
 
-/// The profile-specific key of one checked configured body. Check entries
-/// keep both keys; `Collect` aliases only the active one to `canonical`.
-pub(crate) fn cfg_body_key(canonical: Hash128, profile: BuildProfile) -> Hash128 {
-    let mut key = hd_base::StableHasher::new("cfg-body-v1");
-    key.hash(canonical);
-    key.str(profile.name());
-    key.finish()
-}
-
-/// The canonical body keys owned by a configured callable: its function
-/// body, parameter defaults, and function-facts body.
-pub(crate) fn configured_body_keys(names: &Names<'_>, item: &Item) -> Vec<Hash128> {
-    if !item.configured() {
-        return Vec::new();
-    }
-    let mut defs = vec![item.def];
-    if let Some(sig) = item.sig() {
-        for ((name, _), has_default) in sig.params.iter().zip(&sig.defaults) {
-            if *has_default {
-                defs.push(crate::check::init::default_body_def(
-                    names,
-                    item.def,
-                    names.text(*name),
-                ));
-            }
-        }
-    }
-    if item.fn_attrs().is_some_and(|a| a.has_facts) {
-        defs.push(names.member(item.def, hd_intern::PathKind::Hidden, "facts"));
-    }
-    defs.into_iter().map(|def| names.path_hash(def)).collect()
+/// Whether a program of the build profile `profile` may have a body whose flag
+/// is `of`: 0, or for one of a configured pair its own profile's
+/// (`profile_flag` of `selfhost/src/check/kept.hd`).
+pub(crate) const fn runs_in(of: u8, profile: BuildProfile) -> bool {
+    let own = match profile {
+        BuildProfile::Checked => 2,
+        BuildProfile::Release => 4,
+    };
+    of == 0 || of == own
 }
 
 /// Where a check entry's items section lies in the entry.
-pub(crate) fn item_section(entry: &[u8]) -> Option<std::ops::Range<usize>> {
-    let bytes = *split_sections(entry)?.get(2)?;
+pub(crate) fn item_section(entry: &[u8]) -> Option<Range<usize>> {
+    section_at(entry, 2)
+}
+
+fn section_at(entry: &[u8], number: usize) -> Option<Range<usize>> {
+    let bytes = *split_sections(entry)?.get(number)?;
     let start = bytes.as_ptr() as usize - entry.as_ptr() as usize;
     Some(start..start + bytes.len())
 }

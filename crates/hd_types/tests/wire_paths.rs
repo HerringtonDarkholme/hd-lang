@@ -3,7 +3,7 @@ use hd_base::{
     wire::{Reader, Writer},
     work,
 };
-use hd_intern::{PathKind, PathTable, ShardedInterner};
+use hd_types::intern::{PathKind, PathTable, ShardedInterner};
 use hd_types::{
     InternPool,
     wire::{TableWriter, Tables},

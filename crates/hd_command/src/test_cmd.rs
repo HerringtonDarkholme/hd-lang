@@ -426,7 +426,7 @@ pub(crate) struct Built {
 /// What names one program's panic frames (`cli.test.report.frame`): what its
 /// build knows of its bodies. The program `hd` asks for its line table at the
 /// program's first trap and keeps it for every case after it
-/// (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
+/// (`docs/compiler/wasm.md` §15.9, Q2).
 struct Frames(Arc<hd_driver::Positions>);
 
 /// The files that a package's builds read, each once.
@@ -484,7 +484,7 @@ fn make(
     let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
     let clock = Wall(Instant::now());
     let executor = if o.jobs == 1 {
-        Executor::Serial(hd_sched::SerialOrder::Priority)
+        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
     } else {
         Executor::Pool(o.jobs)
     };
@@ -522,13 +522,7 @@ fn make(
         };
         let mut out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
         crate::note_built(&out);
-        put_made(
-            &mut answer,
-            &mut files,
-            &mut out,
-            spec.file.as_deref(),
-            program,
-        );
+        put_made(&mut answer, &mut files, &mut out, spec.file.as_deref());
         // Only a property case reads the classes, once per program.
         let property = out.tests.iter().any(|c| c.kind.starts_with("it_prop"));
         let positions = Arc::new(out.positions(&mut positions));
@@ -572,15 +566,9 @@ fn make(
 
 /// What the compiler says of the program `file` besides its modules
 /// (`Compiled` of `test_jobs.hd`).
-fn put_made(
-    w: &mut Writer,
-    files: &mut Files,
-    out: &mut hd_driver::Output,
-    file: Option<&str>,
-    program: &disk::Program,
-) {
+fn put_made(w: &mut Writer, files: &mut Files, out: &mut hd_driver::Output, file: Option<&str>) {
     put_text(w, file);
-    let mut reports = report::from_output(out, program.as_written.as_deref());
+    let mut reports = out.reports.clone();
     reports.append(&mut out.ungranted);
     w.bytes.extend(hd_driver::diagnostics::encode(&reports));
     w.hash(out.toolchain);

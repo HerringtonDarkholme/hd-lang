@@ -7,9 +7,9 @@ use std::thread::ThreadId;
 
 use hd_base::{Hash128, HashMap};
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 #[derive(Default)]
 struct Claims {

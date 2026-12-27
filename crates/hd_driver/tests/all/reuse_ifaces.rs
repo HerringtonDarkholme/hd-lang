@@ -4,9 +4,9 @@
 //! moved is built as usual.
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, Packages, Reuse, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn build(main: &str, store: &dyn CacheStore, goal: &Goal, reuse: Option<&Reuse>) -> Output {
     let mut src = MemorySources::default();
@@ -200,7 +200,7 @@ fn assert_anonymous_warm_reads(text: &str) {
 #[test]
 fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<(), String> {
     use hd_base::Span;
-    use hd_diag::FixSafety;
+    use hd_base::diag::FixSafety;
 
     fn analyze(text: &str, store: &MemoryStore, order: SerialOrder) -> Result<Output, String> {
         let case = hd_testkit::stages::parse(text)?;

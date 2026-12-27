@@ -1,7 +1,7 @@
 ## The counts of results that copy borrowed bits, as statements: each
 ## result that owns a count its bits don't carry gets a `Retain` right after
 ## it, as Swift's `OwnershipModelEliminator` splits `load [copy]` into a
-## load and a `strong_retain`. A port of `hd_tir::own::retains` and
+## load and a `strong_retain`. A port of `hd_driver::tir::own::retains` and
 ## `ref_copy`.
 ##
 ## A count that a statement would take back at once is not written: the

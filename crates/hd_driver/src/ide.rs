@@ -10,7 +10,6 @@
 
 use std::sync::Arc;
 
-use hd_iface::MarkKind;
 use hd_project::{Overlay, repl_input};
 
 use crate::{CheckOutput, Counters, Goal, Host, Packages, Run, Stage, Texts};
@@ -186,9 +185,8 @@ impl Run<'_> {
         let names = self.names();
         let marked: hd_base::HashSet<_> = (self.table.units.iter())
             .filter_map(|unit| self.iface_of(unit.id))
-            .flat_map(|iface| iface.items.module_marks())
-            .filter(|(_, mark)| mark.kind == MarkKind::Deprecated)
-            .map(|(module, _)| names.path(*module).replace('/', "."))
+            .flat_map(|iface| iface.deprecated())
+            .map(|module| names.path(*module).replace('/', "."))
             .collect();
         let modules = &self.table.modules;
         let root = (modules.iter().find(|x| x.package == 0))

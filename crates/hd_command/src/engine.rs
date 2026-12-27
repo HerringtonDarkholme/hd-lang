@@ -93,7 +93,7 @@ impl EngineKind {
     }
 
     /// The target a build that this engine runs is tuned for
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5).
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
     pub(crate) const fn target(self) -> EngineTarget {
         match self {
             Self::Node => EngineTarget::V8,

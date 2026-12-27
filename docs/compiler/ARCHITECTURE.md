@@ -11,17 +11,17 @@ or the spec, the code and the spec win.
 
 `hd_driver` runs one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
-(`hd_syntax`). `selfhost/src/modules` maps files to modules, units and packages.
+(`hd_base::syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, which
-`hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
-those interfaces and emits one typed IR (TIR, `hd_tir`) per body; the
+`hd_driver::iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
+those interfaces and emits one typed IR (TIR, `hd_driver::tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
 initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
-`hd_opt` picks by engine target and level. The driver then instantiates
+`hd_driver::opt` picks by engine target and level. The driver then instantiates
 each instance's body and runs the folds, the inliner and the ownership
-passes on it, and `hd_wasm` emits and links one RC-managed Wasm module.
+passes on it, and `hd_driver::wasm` emits and links one RC-managed Wasm module.
 The CLI runs it on V8 through Node (`host/*.ts`), or in process on
 wasmtime (`hd_run_wasmtime`) when built with the `wasmtime` feature. Every stage boundary goes through the caller's cache store.
 
@@ -33,8 +33,6 @@ Shared base:
 
 - `hd_base`: IDs, spans, stable hashes, wire helpers, and the build
   profile, engine target and level. Leaf crate.
-- `hd_intern`: interned strings and stable paths.
-- `hd_diag`: diagnostic codes and records, for the stages still in Rust.
 - `hd_types`: the type pool, unification, rows, the trait solver and the
   entry-local tables that carry types into cache entries.
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
@@ -44,9 +42,9 @@ Shared base:
 
 Front half:
 
-- `hd_syntax`: a parsed file's bytes, diagnostics and skim, as the lexer, the
-  skim and the parser give them, which are written in hd (`selfhost/src/syntax/`).
-  [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
+- `hd_base::syntax`: a parsed file's bytes, diagnostics and skim, as the lexer,
+  the skim and the parser give them, which are written in hd
+  (`selfhost/src/syntax/`). [Syntax](syntax.md)
 - `hd_project`: a manifest's data, and the modules, units and package
   graph as data, which `selfhost/src/modules` finds in the front stage as a run opens
   (`selfhost/src/graph/open.hd`).
@@ -55,34 +53,34 @@ Front half:
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
   the front stage's program that `hd_stages` holds.
-- `hd_iface`: a unit's interface and a module's scope as the Rust stages
-  read them, and the overlap check. [DESIGN.md](../../crates/hd_iface/DESIGN.md)
+- `hd_driver::iface`: what the driver reads of a unit's interface, a row per
+  declaration. [Resolution](resolution.md)
 - `selfhost/src/structure`: the bodies the compiler writes itself, as TIR:
   the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
   codecs, the `Unique` walk, and the methods of remote traits. The front
   stage makes a derivation's, the opt stage the others.
 - `selfhost/src/check`: the checker, which gives the errors, typed bodies
   and facts. `hd_driver::check` reads them. [Type checking](type-checking.md)
-- `hd_tir`: TIR columns, builder, verifier, printer, wire form and TIR
-  hash. [DESIGN.md](../../crates/hd_tir/DESIGN.md)
+- `hd_driver::tir`: a typed body as its bytes, with what the driver asks of one.
+  Its builder, verifier and printer are `selfhost/src/tir`. [TIR](tir.md)
 
 Back half:
 
 - `selfhost/src/mono`: reachable-instance collection and monomorphization.
   [Back half](back-half.md#13-monomorphization-and-merging)
-- `hd_opt`: the pipelines keyed by (engine target, level) with the body
-  passes they plan, the inliner and the whole-program analyses.
-  [DESIGN.md](../../crates/hd_opt/DESIGN.md)
-- `hd_wasm`: linear-memory emission, linking, the runtime pieces it
-  generates, and each target's lowering profile.
-  [DESIGN.md](../../crates/hd_wasm/DESIGN.md)
+- `hd_driver::opt`: the pipelines keyed by (engine target, level). The body
+  passes they plan, the inliner and the whole-program analyses are
+  `selfhost/src/opt`. [Optimizer](optimizer.md)
+- `hd_driver::wasm`: the engine's features and what tools read of a module.
+  Emission and linking are `selfhost/src/emit` and `selfhost/src/link`.
+  [Wasm](wasm.md)
 
 Services, driver and runtime:
 
 - `hd_cache`: the `CacheStore` interface, its memory and disk stores,
   entry framing and key rules. [DESIGN.md](../../crates/hd_cache/DESIGN.md)
-- `hd_sched`: the threads of a run and the batched maps of a task.
-  Leaf crate. [DESIGN.md](../../crates/hd_sched/DESIGN.md)
+- `hd_driver::sched`: the threads of a run and the batched maps of a task.
+  [Scheduler](scheduler.md)
 - `hd_driver`: the threads, bytes and store of a run, whose loop is
   `selfhost/src/graph`; assembles every output.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
@@ -107,7 +105,7 @@ Tools and front ends:
   from `hd_command` with `dist`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
   hashes, `hd.sum` and the version cache, in the program `hd`, which gives
-  the driver what it loaded. `hd_deps` reads that, and loads native std
+  the driver what it loaded. `hd_project::deps` reads that, and loads native std
   sources lazily from their generated manifest. Rust tests, which have no
   program `hd`, load packages with its `testing` stage.
 - `selfhost/src/fmt`: the formatter, in the program `hd`.
@@ -137,8 +135,8 @@ Tools and front ends:
 ## Invariants
 
 - **TIR is the contract between the halves.** The back half (`selfhost/src/mono`,
-  `hd_opt`, `hd_wasm`) depends on `hd_tir` and `hd_types`, never on
-  `hd_syntax` or `hd_iface`.
+  `selfhost/src/emit`, `selfhost/src/link`) reads typed bodies, never a
+  parse.
 - **Deterministic output.** Diagnostics are reported in a sorted order,
   and Wasm bytes do not depend on the executor, the thread count
   or task order. `hd_testkit`'s matrix compares the bytes.

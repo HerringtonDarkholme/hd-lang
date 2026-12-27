@@ -1,5 +1,5 @@
 ## Scalar replacement of aggregate locals after inlining, before the
-## ownership passes: a port of `hd_opt::sroa`, whose module comment gives
+## ownership passes: a port of `hd_driver::opt::sroa`, whose module comment gives
 ## the conditions of each step. As LLVM's SROA: a place through a local
 ## reference bound once to `Ref [$x .path]` becomes `[$x .path rest]`; an
 ## address still passed whole to a cold call becomes a temporary's, copied

@@ -1,4 +1,4 @@
-## Shared locals in a dev unit (`crates/hd_wasm/DESIGN.md` §23.44), so the
+## Shared locals in a dev unit (`docs/compiler/wasm.md` §23.44), so the
 ## store keeps the shared form, as rustc keeps a codegen unit's machine code
 ## and not its input. The link's later rewrites (statics, cold calls, constant
 ## reads) replace instructions, never a local's reads or writes. An optimized

@@ -5,9 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::tir::u32_of;
 use hd_base::HashSet;
 use hd_base::wire::{Reader, Writer};
-use hd_tir::u32_of;
 
 use crate::front::HeldIface;
 use crate::{Goal, Packages, Run, lock, selfhost};
@@ -83,7 +83,7 @@ pub struct Session {
     pub(crate) impls: BTreeSet<u32>,
     /// Private linking ABI for initialized REPL modules; absent in what a
     /// build adds without linking.
-    pub(crate) linked: Option<hd_wasm::Session>,
+    pub(crate) linked: Option<crate::wasm::Session>,
 }
 
 /// A REPL input's interface, header findings and `check` entry, as its build read or wrote them ([`Session::inputs`]). An
@@ -117,7 +117,7 @@ impl Session {
     #[must_use]
     pub fn linked() -> Session {
         Session {
-            linked: Some(hd_wasm::Session::default()),
+            linked: Some(crate::wasm::Session::default()),
             ..Session::default()
         }
     }
@@ -163,7 +163,7 @@ impl Run<'_> {
 
     /// What the inputs that this run built bring into the session, with
     /// `linked`, the session's module (`selfhost/src/check/leaves.hd`).
-    pub(crate) fn leaves(&self, linked: hd_wasm::Session) -> Option<Session> {
+    pub(crate) fn leaves(&self, linked: crate::wasm::Session) -> Option<Session> {
         let mut inputs = std::mem::take(&mut *lock(&self.input_entries));
         let mut job = Writer::default();
         job.bytes.extend_from_slice(b"leaves\n");

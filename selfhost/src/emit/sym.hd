@@ -1577,7 +1577,7 @@ impl Coded for Sym:
             6 => .Some(.Loop(read(i)?, read(i)?))
             _ => .None
 
-## Why the code counts or releases there (`hd_tir::own::Reason`).
+## Why the code counts or releases there (`hd_driver::tir::own::Reason`).
 @derive(Eq, Hash, Debug)
 pub enum Reason:
     Stored

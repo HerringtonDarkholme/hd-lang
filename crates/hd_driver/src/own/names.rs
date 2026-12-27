@@ -44,7 +44,7 @@ impl Run<'_> {
             nodes.iter().copied().filter(|n| !named(n)).collect()
         };
         let most = if inlined {
-            (new.len().div_ceil(4 * hd_sched::map_width())).clamp(1, AT_ONCE)
+            (new.len().div_ceil(4 * crate::sched::map_width())).clamp(1, AT_ONCE)
         } else {
             AT_ONCE
         };
@@ -53,7 +53,7 @@ impl Run<'_> {
         if let [part] = &parts[..] {
             name(part);
         } else {
-            hd_sched::par_map(&parts, name);
+            crate::sched::par_map(&parts, name);
         }
     }
 

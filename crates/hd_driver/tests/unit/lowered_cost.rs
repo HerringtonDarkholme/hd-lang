@@ -189,7 +189,7 @@ fn a_stored_unit_emits_again_the_same_on_any_executor() {
         ..hd_driver::Packages::default()
     };
     let pool = hd_driver::Executor::Pool(8);
-    let serial = hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority);
+    let serial = hd_driver::Executor::Serial(hd_driver::sched::SerialOrder::Priority);
     for order in [[serial, pool], [pool, serial]] {
         let store = hd_cache::MemoryStore::default();
         let mut sources = hd_project::MemorySources::default();

@@ -1,6 +1,6 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the `lex` stage,
-//! for `hd_syntax::names`, the front, optimizer and code stages, for the driver
+//! for `hd_base::syntax::names`, the front, optimizer and code stages, for the driver
 //! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
 //! built with it), the host bindings' generators, the ABI model's program,
 //! the one that prints a body and the runners of the stage cases and of the
@@ -239,10 +239,10 @@ static TEXTS: Texts = Texts::new(|| {
     stage.as_ref().map_err(Clone::clone)?.tool(Program::Lex)
 });
 
-/// Gives `hd_syntax` the embedded `lex` stage, in a test whose subject calls
+/// Gives `hd_base::syntax` the embedded `lex` stage, in a test whose subject calls
 /// it.
 pub fn install_lexer() {
-    hd_syntax::install_lexer(hd_syntax::Lexer {
+    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
         reports: |job, ask| TEXTS.reports(job, ask),
         places: |job, ask| TEXTS.places(job, ask),

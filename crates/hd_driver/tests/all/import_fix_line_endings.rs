@@ -3,7 +3,7 @@
 //! form: the same package checked with LF and then CRLF bytes, on one
 //! warm store, gets each file's own edit.
 
-use hd_diag::{Code, DiagBuf};
+use hd_base::diag::{Code, DiagBuf};
 use hd_driver::{Goal, build};
 use hd_project::MemorySources;
 

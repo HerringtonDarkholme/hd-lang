@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: std checked
 # A checked build counts the bytes of its live blocks exactly
-# (crates/hd_wasm/DESIGN.md §23.24): the quarantine's budget reads that
+# (docs/compiler/wasm.md §23.24): the quarantine's budget reads that
 # count. A checked free of a block that no checked allocation counted
 # would take the count below 0, which panics `count-audit` rather than
 # stopping at 0.

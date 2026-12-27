@@ -36,7 +36,7 @@ fn fresh_page() -> usize:
         .None => panic("the heap cannot grow by one page")
 
 # The pages that a checked build's quarantine may keep from a loop's
-# allocations (crates/hd_wasm/DESIGN.md §23.24); an unchecked build has
+# allocations (docs/compiler/wasm.md §23.24); an unchecked build has
 # none. Twice its bytes: the blocks it held when the loop began, of size
 # classes the loop may not allocate, and the loop's own that replace them.
 fn kept_pages() -> usize:

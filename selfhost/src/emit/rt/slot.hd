@@ -1,4 +1,4 @@
-## Vtable slots (`crates/hd_wasm/DESIGN.md` 23.25): a dynamic call lends its
+## Vtable slots (`docs/compiler/wasm.md` 23.25): a dynamic call lends its
 ## receiver and arguments, and a slot gives its target the counts that the
 ## target's own convention asks for.
 ##

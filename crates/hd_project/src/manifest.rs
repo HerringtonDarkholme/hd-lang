@@ -1,5 +1,5 @@
 //! What `hd.toml` says, as `selfhost/src/project` reads it: the package
-//! stage (`hd_deps::stage`) gives these facts as JSON. The rules a manifest
+//! stage (`crate::deps::stage`) gives these facts as JSON. The rules a manifest
 //! can break are there too.
 
 use serde::{Deserialize, Serialize};

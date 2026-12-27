@@ -1,4 +1,4 @@
-## The keys of a link's stored units (#2423, `crates/hd_wasm/DESIGN.md`
+## The keys of a link's stored units (#2423, `docs/compiler/wasm.md`
 ## §23.41): what a unit's emission reads, hashed, as Go's action ID hashes a
 ## compile's inputs, and the reads it records, checked again on reuse, as
 ## rustc's `try_mark_green` checks a work product's.

@@ -45,7 +45,7 @@ pub(super) fn talk(
     *lock(&ASKING) = Some((says.clone(), answers));
     // cost: one thread for each such job.
     std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         .spawn(move || {
             let ends = Ends;
             let answer = job(Reader::new(&holds));

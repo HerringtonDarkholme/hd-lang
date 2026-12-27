@@ -144,7 +144,7 @@ impl Missing:
         # `Hole` and `Poison` stand only where something reported an error,
         # which may be of another unit. With none yet, the run decides when all
         # is checked, and the entry is not stored: it would hide a bug from the
-        # next run (`crates/hd_tir/DESIGN.md` §4.13.11).
+        # next run (`docs/compiler/tir.md` §4.13.11).
         let keeps = self.line.parses
         for path in given.poisoned:
             if (by.ask)("errors").is_empty():

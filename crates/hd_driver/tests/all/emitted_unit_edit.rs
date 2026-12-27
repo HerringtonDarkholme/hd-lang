@@ -916,10 +916,10 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
     for n in [4, 16] {
         let store = hd_testkit::warm_std_store();
         let (cold, made) =
-            hd_wasm::work::count_shims_emitted(|| build(&store, &shim_program(n, "a")));
+            hd_driver::wasm::work::count_shims_emitted(|| build(&store, &shim_program(n, "a")));
         assert!(made >= n as u64, "n = {n}: {made} shims at a cold build");
         let edited = shim_program(n, "b");
-        let (warm, made) = hd_wasm::work::count_shims_emitted(|| build(&store, &edited));
+        let (warm, made) = hd_driver::wasm::work::count_shims_emitted(|| build(&store, &edited));
         assert_eq!(made, 0, "n = {n}: shims emitted at a warm build");
         assert_eq!(
             warm.wasm,
@@ -956,11 +956,11 @@ fn a_warm_link_sends_the_bodies_of_the_units_it_emits_only() {
     for n in [8, 32] {
         let store = hd_testkit::warm_std_store();
         let base = program(n, "\"a\"", "x + 1");
-        let (cold, sent) = hd_wasm::work::count_link_bodies(|| trusting(&store, &base));
+        let (cold, sent) = hd_driver::wasm::work::count_link_bodies(|| trusting(&store, &base));
         assert!(sent >= n as u64, "n = {n}: {sent} bodies cold");
         assert!(cold.wasm.is_some(), "{}", cold.render());
         let noted = program(n, "\"b\"", "x + 1");
-        let (warm, sent) = hd_wasm::work::count_link_bodies(|| trusting(&store, &noted));
+        let (warm, sent) = hd_driver::wasm::work::count_link_bodies(|| trusting(&store, &noted));
         assert_eq!(warm.counters.units_emitted.len(), 2, "n = {n}");
         assert_eq!(
             warm.wasm,

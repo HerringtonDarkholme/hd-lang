@@ -36,7 +36,7 @@ name = "front-stage"
 module = "bin.front_stage"
 
 # Reads and lists the packages of the compiler's Rust tests
-# (`crates/hd_deps`).
+# (`crates/hd_project/src/deps`).
 [[executable]]
 name = "packages-stage"
 module = "bin.packages_stage"

@@ -2,8 +2,8 @@
 //! checked build their allocation and both free paths use the same ledger
 //! as objects, before any room body can be copied into a caller.
 
+use crate::tir::Body;
 use hd_base::{DefId, Hash128, StableHasher};
-use hd_tir::Body;
 
 use crate::Run;
 

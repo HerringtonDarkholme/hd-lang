@@ -1,5 +1,5 @@
-## A unit's interface (`crates/hd_iface/DESIGN.md` §4.10), which
-## `crates/hd_iface/src/iface.rs` reads: the items other units may see, the
+## A unit's interface (`docs/compiler/resolution.md` §4.10), which
+## `crates/hd_driver/src/iface/iface.rs` reads: the items other units may see, the
 ## hashes that key their checks, and the sections beside them.
 ##
 ## rustc's metadata and its `crate_hash` serve one reader; hd follows

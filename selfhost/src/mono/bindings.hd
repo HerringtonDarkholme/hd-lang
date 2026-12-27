@@ -1,6 +1,6 @@
 ## The program's top-level bindings, as its link reads them: those that live
 ## in memory, for some reference is of them or a thread reads them, and those
-## that start with a constant (`crates/hd_wasm/DESIGN.md` §23.20,
+## that start with a constant (`docs/compiler/wasm.md` §23.20,
 ## `module.init.constant`).
 ##
 ## Cost: one look at each binding that an instance gives an address to, and
@@ -29,7 +29,7 @@ pub struct Constant:
     pub several: bool
     pub words: List[u32]
 
-## A binding that lives in static data (`crates/hd_wasm/DESIGN.md` §23.20): a
+## A binding that lives in static data (`docs/compiler/wasm.md` §23.20): a
 ## reference to it is its address.
 @derive(Eq, Debug)
 pub struct Slot:

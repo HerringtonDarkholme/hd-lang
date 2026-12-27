@@ -3,8 +3,8 @@
 //! the declarations that it names, so an entry keeps them beside it
 //! ([`super::entries`]).
 
+use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
-use hd_tir::Body;
 use hd_types::wire::{TableWriter, Tables};
 
 use super::super::{CacheSection, Run};

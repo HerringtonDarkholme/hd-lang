@@ -2,7 +2,7 @@
 ## entry's row, and the handles that a host method returns. A slot is one host
 ## call for a method that returns at once, and a cold leaf frame for one that
 ## may wait; a method that no reachable code calls links no host method, and
-## its slot traps (`crates/hd_wasm/DESIGN.md` §23.23,
+## its slot traps (`docs/compiler/wasm.md` §23.23,
 ## `crates/hd_run_wasmtime/DESIGN.md` §17.2).
 ##
 ## A trait's methods come from the host ABI's table for std's own, from a C

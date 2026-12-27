@@ -1,5 +1,5 @@
 ## Case of a known constructor after inlining, before the ownership passes:
-## a port of `hd_opt::known_ctor::run`, whose module comment gives the
+## a port of `hd_driver::opt::known_ctor::run`, whose module comment gives the
 ## conditions. A match whose scrutinee is a join of known constructors,
 ## used by nothing but its decision, becomes nested landing blocks, one per
 ## arm some exit reaches, as a Wasm `br_table` lowers to blocks:

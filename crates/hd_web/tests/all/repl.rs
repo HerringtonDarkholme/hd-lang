@@ -95,7 +95,7 @@ fn a_session_returns_one_program_per_input() -> Result<(), String> {
     let codes: Vec<_> = redeclared
         .diagnostics
         .iter()
-        .map(|d| (d.code.map(hd_diag::Code::as_str), d.file.as_deref()))
+        .map(|d| (d.code.map(hd_base::diag::Code::as_str), d.file.as_deref()))
         .collect();
     assert_eq!(codes, [(Some("duplicate-binding"), Some("repl#5"))]);
     // A `let` binding is assigned, not declared again.
@@ -120,7 +120,7 @@ fn a_failed_input_does_not_join() -> Result<(), String> {
         unknown
             .diagnostics
             .iter()
-            .any(|d| d.code.map(hd_diag::Code::as_str) == Some("unknown-name")),
+            .any(|d| d.code.map(hd_base::diag::Code::as_str) == Some("unknown-name")),
         "{:?}",
         errors(&unknown)
     );
@@ -226,7 +226,7 @@ fn dropped_inputs_do_not_commit_their_initialized_module_abi() {
         missing
             .diagnostics
             .iter()
-            .any(|d| d.code.map(hd_diag::Code::as_str) == Some("unknown-name"))
+            .any(|d| d.code.map(hd_base::diag::Code::as_str) == Some("unknown-name"))
     );
 }
 

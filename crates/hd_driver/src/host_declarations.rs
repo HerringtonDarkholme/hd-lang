@@ -2,9 +2,9 @@
 //! manifest's `[host]` table and the traits marked `@host` agree
 //! (`selfhost/src/check/hosts.hd`), and what the packages say of their host
 //! traits (`selfhost/src/graph/hosts.hd`).
+use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, NotImplemented, Span, Stage, StageResult};
-use hd_diag::Code;
 
 use crate::{Run, lock};
 

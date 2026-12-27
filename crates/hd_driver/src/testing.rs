@@ -37,14 +37,14 @@ pub fn modules(packages: &[hd_project::PackageIn<'_>]) -> Result<hd_project::Mod
             store: &hd_cache::MemoryStore::default(),
             toolchain: hd_base::Hash128(0),
         },
-        executor: crate::Executor::Serial(hd_sched::SerialOrder::Priority),
+        executor: crate::Executor::Serial(crate::sched::SerialOrder::Priority),
     };
     Ok(opening.open()?.0.table)
 }
 
 /// Reports the stage stop `e` into `diags`.
 pub fn report_stop(
-    diags: &mut hd_diag::DiagBuf,
+    diags: &mut hd_base::diag::DiagBuf,
     stage: hd_base::Stage,
     e: &hd_base::NotImplemented,
 ) {
@@ -102,27 +102,6 @@ pub fn cache_sections(
     crate::cache_sections(bytes, key, toolchain).map(|s| s.into_iter().map(CacheSection).collect())
 }
 
-/// The declarations of a program, by `DefId`, across checks.
-#[derive(Default)]
-pub struct ProgramItems(crate::ProgramItems);
-
-impl ProgramItems {
-    pub fn add_checked(&mut self, items: hd_iface::Items) {
-        self.0.add(super::ItemSource::Check(Box::new(items)), true);
-    }
-
-    #[must_use]
-    pub fn get(&self, def: hd_base::DefId) -> Option<&hd_iface::Item> {
-        self.0.get(def)
-    }
-
-    /// The `DefId` slots indexed so far.
-    #[must_use]
-    pub fn slots(&self) -> usize {
-        self.0.slots.len()
-    }
-}
-
 /// Whether a run verifies its TIR.
 #[must_use]
 pub const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
@@ -135,10 +114,11 @@ pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u
     out.checks[m].as_ref()
 }
 
-/// The bodies of a checked program entry: each body's key and byte range.
+/// The bodies of a checked program entry, for a checked build: each body's key
+/// and byte range.
 #[must_use]
 pub fn body_index(entry: &[u8]) -> Option<Vec<(hd_base::Hash128, std::ops::Range<usize>)>> {
-    crate::body_index(entry)
+    crate::body_index(entry, hd_base::BuildProfile::Checked)
 }
 
 pub use crate::own::test_hooks::{

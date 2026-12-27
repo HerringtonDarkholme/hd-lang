@@ -1,5 +1,5 @@
 //! The driver's side of the questions about one unit that it asks the front
-//! stage (`crates/hd_iface/DESIGN.md` §4.13), and what the stage reads of an
+//! stage (`docs/compiler/resolution.md` §4.13), and what the stage reads of an
 //! interface. A job names a unit and its modules by their places in the project
 //! (`Run::project`). The interfaces and the parses that it reads follow on
 //! demand, since a unit reads a few of the interfaces its closure holds; rustc's
@@ -8,9 +8,9 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::iface::Names;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, ModuleId};
-use hd_iface::iface::Names;
 use hd_types::impls::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 

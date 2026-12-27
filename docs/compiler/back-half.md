@@ -5,21 +5,21 @@ Part of the [compiler design](ARCHITECTURE.md).
 ## Part D2: The Back Half
 
 The back half monomorphizes, emits RC-managed Wasm and links. Suspension
-lowering and the Wasm layouts are in crates/hd_wasm/DESIGN.md, the
-optimization passes in crates/hd_opt/DESIGN.md. It consumes these
+lowering and the Wasm layouts are in docs/compiler/wasm.md, the
+optimization passes in docs/compiler/optimizer.md. It consumes these
 interfaces and does not reach around them:
 
 | Interface | From | What the back half gets |
 | --- | --- | --- |
-| TIR per body (crates/hd_tir/DESIGN.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
+| TIR per body (docs/compiler/tir.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_driver::tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
-| unit interfaces (crates/hd_iface/DESIGN.md §4.10) | `hd_iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
+| unit interfaces (docs/compiler/resolution.md §4.10) | `hd_driver::iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
-| threads | `hd_sched` | `par_map`, the batched maps of a task |
-| diagnostics | `hd_diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
+| threads | `hd_driver::sched` | `par_map`, the batched maps of a task |
+| diagnostics | `hd_base::diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
 
 ## 11. Back-Half Overview
@@ -52,7 +52,7 @@ no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 `hd_run_wasmtime` compiles and runs outside the task graph.
 
 `Link` emits every instance of the program in one task, on one thread
-(`hd_wasm::build`).
+(`hd_driver::wasm::build`).
 
 ### 11.2 Stages
 
@@ -69,7 +69,7 @@ There is no MIR stage: the checker's TIR is the input of `Collect` and
 ### 11.3 Tasks
 
 The back half is two tasks in a row (`Run::goes` of `hd_driver`,
-crates/hd_sched/DESIGN.md §6.1), after the front half and `PackageResult`: so
+docs/compiler/scheduler.md §6.1), after the front half and `PackageResult`: so
 every module is checked, and so are the headers of every unit.
 
 - `Collect` looks up the program's `link` entry by the program fast key
@@ -100,7 +100,7 @@ every module is checked, and so are the headers of every unit.
     hashes such an edit rechecks one module, which writes an equal
     content hash, and every program hits.
   - **Why positions may stay out.** A TIR hash excludes the span columns
-    (crates/hd_tir/DESIGN.md, "Lifetime And The `tir` Entry"), and code holds
+    (docs/compiler/tir.md, "Lifetime And The `tir` Entry"), and code holds
     no source position: panic sites and statement lines are anchors to a
     TIR instruction, resolved against the current sources only when
     printed (§13.8, "Positions"). So moving code down a file changes no
@@ -109,15 +109,16 @@ every module is checked, and so are the headers of every unit.
 
 ### 11.4 Crates
 
-TIR lives in `hd_tir`; there is no MIR crate. Collection, substitution,
+TIR lives in `selfhost/src/tir`; there is no MIR. Collection, substitution,
 instance keys, the depth limit, row parameters, the plan types and the loans
-are `selfhost/src/mono`'s, and layouts `selfhost/src/emit/layout.hd`'s.
+are `selfhost/src/mono`'s, layouts `selfhost/src/emit/layout.hd`'s, the body
+passes `selfhost/src/opt`'s, and emission and linking `selfhost/src/emit`'s
+and `selfhost/src/link`'s.
 
 | Crate | Holds |
 | --- | --- |
-| `hd_opt` | the pipelines and the body passes (crates/hd_opt/DESIGN.md) |
+| `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
-| `hd_wasm` | linear-memory emission with `wasm-encoder`, runtime helpers, the linker |
 | `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_run_wasmtime` | the wasmtime engine, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
@@ -136,16 +137,16 @@ the inliner at its type arguments, then the ownership passes, on that
 copy (`hd_driver/src/own.rs`; docs/compiler/tiering.md §2.2). Facts that
 need later instructions (last uses, which values are live across a loop
 or a suspension point, where counts go) are decided over that body
-before emission. `hd_wasm` then writes Wasm in one walk over it.
+before emission. `hd_driver::wasm` then writes Wasm in one walk over it.
 
 The one instance pass, `liveness`, which suspension lowering owns, is
-gated to bodies that suspend (`hd_opt::passes`).
+gated to bodies that suspend (`hd_driver::opt::passes`).
 
 ### 12.2 Lowering Rules
 
 The lowering of each TIR form to linear-memory Wasm is
 [docs/compiler/lowering-catalog.md](lowering-catalog.md),
-with the layouts and the runtime in crates/hd_wasm/DESIGN.md §23.
+with the layouts and the runtime in docs/compiler/wasm.md §23.
 
 **Cleanup scopes** are lowered in TIR before the backend sees them, by
 the first ownership pass (`selfhost/src/own/scopes.hd`). A `Scope` with
@@ -169,7 +170,7 @@ Panics run no suite: a panic is a trap
   ([`fn.default.eval`](../../spec/lang/07-functions.md#r-fn.default.eval)),
   so no mutable default is shared between calls. Emission increments the forbidden-context counter around a
   `DefaultCall` whose body makes a call, so an indirect `block_on` or
-  `println` there panics (crates/hd_wasm/DESIGN.md §14.9).
+  `println` there panics (docs/compiler/wasm.md §14.9).
 - **Facts are lazily initialized globals.** A fact
   and a metadata expression are ordinary bodies, run once on first read
   ([`annot.fact.eval.lazy`](../../spec/lang/14-annotations.md#r-annot.fact.eval.lazy),
@@ -180,7 +181,7 @@ Panics run no suite: a panic is a trap
   the getter and never name the storage global, so a new fact elsewhere
   changes no reader's bytes (§13.10); a body calls each getter once on a
   dominating path and reuses the result. The getter runs
-  the body inside the forbidden-context counter (crates/hd_wasm/DESIGN.md §14.9), and
+  the body inside the forbidden-context counter (docs/compiler/wasm.md §14.9), and
   a panic in it is reported as `fact-evaluation-failed` with the original
   category. The flag is three-valued (0, 1 done, 2 running), so a read
   during the fact's own evaluation panics at once, naming it
@@ -263,7 +264,7 @@ Requirement rows never become type arguments
   the key ids of a context, and the rows of the `check` entry. In-run sets
   sort keys by `Ty` value for fast merges, so positional data
   never relies on that order. TIR stores a call's providers as
-  `(key, provider)` pairs (crates/hd_tir/DESIGN.md, callee records), and
+  `(key, provider)` pairs (docs/compiler/tir.md, callee records), and
   emission sorts the pairs by this comparator once per call site.
 - **A concrete row** (`$ Console + Clock`) adds one provider per key,
   in that key order. Each is a trait value of the key's trait. A call
@@ -284,13 +285,13 @@ Requirement rows never become type arguments
 - **Own providers.** A provider pair whose provider is `NONE` passes the
   enclosing sub-body's own provider for that key, exactly as
   `ProviderGet` would. The checker writes such pairs for calls to private
-  callees whose rows were solved after checking (crates/hd_tir/DESIGN.md,
+  callees whose rows were solved after checking (docs/compiler/tir.md,
   callee records).
 - **Cold suspensions** capture their providers in the frame at
   construction ([`req.bind.construction`](../../spec/lang/11-requirements-and-suspension.md#r-req.bind.construction)).
 
 The linear backend's contexts, the one callable ABI of function values,
-`$.Context` values and their counts are crates/hd_wasm/DESIGN.md §23.26.
+`$.Context` values and their counts are docs/compiler/wasm.md §23.26.
 
 ### 12.5 Counted Loops And Checks
 
@@ -343,7 +344,7 @@ separate from the profile:
 - `hd run`, `hd test` and the REPL use the **dev pipeline**: structure
   folds and std/`@inline` inlining, then Cranelift `None`.
 - `--release` selects the **optimized pipeline**: the hd passes of
-  crates/hd_opt/DESIGN.md §3.1, then Cranelift `Speed`. On `hd build`, `hd run` and `hd FILE` it also
+  docs/compiler/optimizer.md §3.1, then Cranelift `Speed`. On `hd build`, `hd run` and `hd FILE` it also
   selects the release profile; `hd test --release` keeps the test
   profile.
 - The optimized pipeline also inlines ordinary user functions and runs
@@ -363,7 +364,7 @@ the baseline emission without any pass is defined there too.
 | `multi` layouts for options, results, tuples and trait values | yes | yes |
 | capture-free closures as constants | yes | yes |
 | instance constant folding after inlining (`CONST_FOLD`) | no | yes |
-| bounded inlining (`hd_opt::inline`) | std and `@inline` callees | all eligible callees |
+| bounded inlining (`hd_driver::opt::inline`) | std and `@inline` callees | all eligible callees |
 | scalar replacement (`SROA`) and known-constructor matches (`KNOWN_CTOR`) | no | yes |
 | known closure calls (`devirt_known`, `closure_spec`) | no | yes |
 | overflow and shift checks | by profile | by profile |
@@ -373,17 +374,17 @@ Inlining copies instance TIR before the ownership passes.
 `closure_spec` specializes a higher-order callee on known closure
 arguments, making calls of those parameters direct. Its defaults are
 `max_insts=64` and `max_depth=2`
-([optimizer budgets](../../crates/hd_opt/DESIGN.md#8-inline-budget)).
+([optimizer budgets](optimizer.md#8-inline-budget)).
 These bound callee instructions and specialized-instance nesting.
 
 ### 12.7 Emission-Time Checks
 
 Emission consumes instance TIR produced by the ownership pipeline.
 Configured TIR verification checks that form
-(crates/hd_tir/DESIGN.md §4.13.11); the emitter does not repeat those
+(docs/compiler/tir.md §4.13.11); the emitter does not repeat those
 assertions. A non-concrete layout, malformed callee record or
 selection outside the impl tables is an internal error. Driver tests
-validate linked modules with `wasmparser` (crates/hd_wasm/DESIGN.md §15.7).
+validate linked modules with `wasmparser` (docs/compiler/wasm.md §15.7).
 
 ### 12.8 Size Versus Speed Policy
 
@@ -422,7 +423,7 @@ lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to W
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted
 threshold. `closure_spec` uses the
-[optimizer defaults](../../crates/hd_opt/DESIGN.md#8-inline-budget).
+[optimizer defaults](optimizer.md#8-inline-budget).
 
 ## 13. Monomorphization And Merging
 
@@ -692,7 +693,7 @@ growing type) has no finite instance set.
 - The diagnostic `instantiation-too-deep` points at the generic call that grows the type, and shows the first
   three and the last instance of the chain, with types printed in full.
   A derive instance's body is its template method's, so its call stands
-  in the template's module (`hd_tir::SourceAt`), not the deriving one's.
+  in the template's module (`hd_driver::tir::SourceAt`), not the deriving one's.
 - This is a build error, reported by `hd build`, `hd run` and `hd test`,
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row
@@ -710,7 +711,7 @@ growing type) has no finite instance set.
   trait itself that keeps one (below), in declaration order, then the
   address of each direct supertrait's own vtable at the same type, in
   declared order
-  (`selfhost/src/tables/slots.hd`; crates/hd_wasm/DESIGN.md §23.8).
+  (`selfhost/src/tables/slots.hd`; docs/compiler/wasm.md §23.8).
   Supertrait slots are never copied, so a diamond such as
   `Error < Display & Inspectable` shares one `Display` vtable. A
   coercion to a trait value never allocates a vtable.
@@ -748,7 +749,7 @@ growing type) has no finite instance set.
   call is in one link.
   wasm-opt's `--remove-unused-module-elements` keeps every function a
   table segment names, so it cannot drop these bodies after the fact.
-- **Trait values** are `(data, vtable)` pairs (crates/hd_wasm/DESIGN.md
+- **Trait values** are `(data, vtable)` pairs (docs/compiler/wasm.md
   §23.19). A call through a trait value loads the slot from the vtable
   and makes one `call_indirect`.
 - **Bindings live in the vtable key.** A `dyn Tr[A,
@@ -904,7 +905,7 @@ Cost: one walk of every body and one map entry per function.
 ### 13.8 Positions
 
 **Recursive descriptors.** A type naming a recursion group
-([crates/hd_wasm/DESIGN.md §15.3](../../crates/hd_wasm/DESIGN.md#153-recursive-types)) is
+([docs/compiler/wasm.md §15.3](wasm.md#153-recursive-types)) is
 the group and a member index.
 
 **Stable numbering.** An emitted body holds no
@@ -958,11 +959,11 @@ count.
 ### 13.10 The Link Step
 
 `Link(P)` emits every instance of the program in one task, on one
-thread (`hd_wasm::build`), and links them into one module.
+thread (`hd_driver::wasm::build`), and links them into one module.
 
 - **Order.** Instances, runtime helpers, imports and static data are
   numbered in content order, so the bytes do not depend on threads or
-  task order (crates/hd_wasm/DESIGN.md §15.8). The order does not keep
+  task order (docs/compiler/wasm.md §15.8). The order does not keep
   indices stable: inserting a function with a smaller key renumbers every
   later one, which wasmtime's per-function cache abstracts for `call`.
 - **Function table.** One active element segment fills the table with
@@ -972,13 +973,13 @@ thread (`hd_wasm::build`), and links them into one module.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
   (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
-  test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
+  test entries (docs/compiler/wasm.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one
   `hd.init`; each runs exactly the init groups its module reaches, in
   the module cycles' order (docs/compiler/engines-and-test-runner.md §19.1).
 - **Custom sections**: `hd.lines`, then the compact `hd.names` in a
   release build, so release omits the standard `name` section, or `name`
-  otherwise (crates/hd_wasm/DESIGN.md §15.9).
+  otherwise (docs/compiler/wasm.md §15.9).
 
 The `link` entry is keyed by `prog_key` (§11.3). Link is serial per
 program and linear in output size.
@@ -989,7 +990,7 @@ Check builds an `ItemRef` node for a function used as a value
 (`selfhost/src/check/fnref.hd`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
-(crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
+(docs/compiler/wasm.md §23.19); no new runtime form.
 
 For each reference kind of spec 07 (`fn.ref.*`, generic function
 values):
@@ -1022,7 +1023,7 @@ Wasm shape: the reference value is a function value `(code,
 environment)` whose code is the adapter's function-table slot and whose
 environment holds the bound receiver, if any, or is 0. A call is one
 `call_indirect`, or a direct call when collection knows the target
-(crates/hd_wasm/DESIGN.md §23.19).
+(docs/compiler/wasm.md §23.19).
 
 Footprint per adapter: one Wasm function (a forwarder, tens of bytes;
 its type section entry dedups at link) plus, for bound references, the
@@ -1109,7 +1110,7 @@ across call sites at the same instantiation and folded when identical
 (§13.7).
 
 Resolve lowers each error type's
-headers as ordinary impls (`ImplKind::Error` in `hd_iface`), and the
+headers as ordinary impls (`ImplKind::Error` in `hd_driver::iface`), and the
 checker writes their bodies directly (`selfhost/src/check/error.hd`) rather
 than instantiating a std template: a message needs its variant's scope
 (named, `_N` and shared members, not `self`) and its source spans for
@@ -1120,7 +1121,7 @@ type with no cause omits `cause` and takes the trait default.
 
 Values of sub-word integers live as `i32` scalars in
 locals, packed `i8`/`i16` only in fields and array elements
-(crates/hd_wasm/DESIGN.md). Field and array loads sign- or zero-extend, so
+(docs/compiler/wasm.md). Field and array loads sign- or zero-extend, so
 every sequence below starts from a full-width exact value.
 
 Per operation and width, with `w` the bit width and `m` the mask:
@@ -1225,7 +1226,7 @@ The spec has three profiles: debug (checked), release (wrapping) and
 test (always checked), and a separate, unobservable pipeline choice (dev
 or optimized). The driver takes the profile as a build input
 (`Packages::build_profile`) and the pipeline as a target and level
-(crates/hd_opt/DESIGN.md §5); `hd test --release` stays checked and only
+(docs/compiler/optimizer.md §5); `hd test --release` stays checked and only
 switches pipelines. The profile joins `prog_key`, and the
 pipeline hash joins every key, so debug, release and test entries, and
 dev and optimized ones, never share cache entries. Keying is enough: a

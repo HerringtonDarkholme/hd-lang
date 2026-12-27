@@ -6,13 +6,21 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Source discovery, modules, folders and the package graph (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Source discovery, modules, the package graph, the packages that `hd` loaded, and std on disk (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 hd_base = { workspace = true }
-hd_diag = { workspace = true }
-hd_syntax = { workspace = true }
+hd_stages = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+
+[features]
+# The packages stage of Rust tests.
+testing = ["dep:hd_stages", "dep:serde_json"]
+
+[dev-dependencies]
+hd_stages = { path = "../hd_stages", features = ["testing"] }
+hd_testkit = { path = "../hd_testkit" }
 
 [lints]
 workspace = true

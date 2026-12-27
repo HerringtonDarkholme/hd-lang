@@ -30,11 +30,11 @@
 use std::cell::Cell;
 use std::sync::{Mutex, PoisonError};
 
+use crate::tir::Body;
+use crate::tir::body::Names;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
-use hd_tir::Body;
-use hd_tir::body::Names;
 use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables, Told};
 

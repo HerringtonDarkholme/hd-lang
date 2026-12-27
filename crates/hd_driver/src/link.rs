@@ -2,7 +2,7 @@
 //! and the owned bodies of its instances. The link itself is one job of the
 //! code stage (`selfhost/src/link/program.hd`); this is the driver's side: the
 //! job, the entries of the unit store that it asks for (#2423,
-//! `crates/hd_wasm/DESIGN.md` §23.41), the requests to the emitter, which hold
+//! `docs/compiler/wasm.md` §23.41), the requests to the emitter, which hold
 //! bodies that the driver has, and what a REPL session keeps of it.
 //!
 //! An entry's key is `unit`; its sections are the instances that the unit's
@@ -12,10 +12,10 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
@@ -43,7 +43,7 @@ impl Run<'_> {
             // Each chunk links its own copy of the code its cases share, from
             // the owned bodies the run holds once; the chunks link at once.
             let numbered: Vec<_> = chunks.iter().enumerate().collect();
-            let built = hd_sched::par_map(&numbered, |&(k, c)| self.link_program(p, c, k));
+            let built = crate::sched::par_map(&numbered, |&(k, c)| self.link_program(p, c, k));
             let Some(wasm) = built.into_iter().collect::<Option<Vec<Vec<u8>>>>() else {
                 return;
             };
@@ -199,7 +199,7 @@ const VECTOR: u8 = 4;
 /// What the job made.
 struct Linked {
     wasm: Vec<u8>,
-    functions: Vec<hd_wasm::FunctionOrigins>,
+    functions: Vec<crate::wasm::FunctionOrigins>,
     /// The linker's form of what a session's modules define, with this one.
     form: Vec<u8>,
 }
@@ -229,7 +229,7 @@ impl<'r, 'a> Link<'r, 'a> {
         run: &'r Run<'a>,
         (p, env): (&'r ProgramTables, &'r Env<'r>),
         (c, chunk): (&'r CollectOut, usize),
-        features: hd_wasm::WasmFeatures,
+        features: crate::wasm::WasmFeatures,
     ) -> StageResult<Self> {
         let fixture = matches!(run.goal, Goal::Fixture { .. });
         let session = run.session.is_some();
@@ -278,7 +278,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// Cost: the job, one copy of each question and of its answer, and one of
     /// the units' bytes, which the jobs of its crew are cut from.
     fn make(&self) -> StageResult<Linked> {
-        let threads = hd_sched::map_width();
+        let threads = crate::sched::map_width();
         // Two workers a thread, so that a slow core leaves no thread idle for
         // long. Alone, the instance that links does all the work itself.
         let workers = if threads == 1 { 1 } else { 2 * threads };
@@ -332,7 +332,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.hash(self.fingerprint());
         w.hash(self.program());
         let session = run.session.and_then(|s| s.linked.as_ref());
-        w.blob(session.map_or(&[], hd_wasm::Session::form));
+        w.blob(session.map_or(&[], crate::wasm::Session::form));
         self.write_bodies(&mut w);
         w.blob(&c.file);
         Ok((w.finish(), told))
@@ -366,7 +366,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            hd_sched::par_map(&self.bodies, |&(body, first)| self.body_hash(body, first))
+            crate::sched::par_map(&self.bodies, |&(body, first)| self.body_hash(body, first))
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
@@ -405,7 +405,7 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// The hash of everything `body` holds but its node indices
-    /// (`hd_tir::body::tir_hash`), and every declaration it names, with its
+    /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
     /// ancestors; `first` is an instance that runs it. An owned form's comes with
     /// the bytes the store holds or was given (`own::kept::Named`); a body the
     /// link changed or generated is encoded.
@@ -461,7 +461,7 @@ impl<'r, 'a> Link<'r, 'a> {
             let size = u32_of(held.bytes.len() - from - 4);
             held.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
         }
-        hd_wasm::work::link_bodies(bodies.len());
+        crate::wasm::work::link_bodies(bodies.len());
         let mut w = Writer::default();
         w.u32(REQUEST_VERSION);
         w.blob(&settings);
@@ -478,7 +478,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// The entries of the units keyed `keys` ([`GET`]), but one whose reads of
     /// other bodies have another answer now.
     fn entries(&self, keys: &[u8]) -> Vec<u8> {
-        let entries = hd_sched::par_map(keys.as_chunks::<16>().0, |key| {
+        let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             let sections = self.run.lookup(EntryKind::Unit, key)?;
             let [_, _, _, reads] = &sections[..] else {
@@ -499,7 +499,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// What the store has under each of `keys` of what an earlier link made of
     /// a unit ([`MADE`]). The stage checks what it was made from.
     fn made(&self, keys: &[u8]) -> Vec<u8> {
-        let entries = hd_sched::par_map(keys.as_chunks::<16>().0, |key| {
+        let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             self.run.lookup(EntryKind::Linked, key)
         });
@@ -522,7 +522,7 @@ impl<'r, 'a> Link<'r, 'a> {
         if !r.ok() {
             return None;
         }
-        hd_sched::par_map(&entries, |(key, entry)| {
+        crate::sched::par_map(&entries, |(key, entry)| {
             self.run.put(EntryKind::Linked, *key, &[entry]);
         });
         Some(())
@@ -544,7 +544,7 @@ impl<'r, 'a> Link<'r, 'a> {
         if !r.ok() || !r.at_end() {
             return None;
         }
-        hd_sched::par_map(&units, |(key, [insts, types, unit], rows, stated)| {
+        crate::sched::par_map(&units, |(key, [insts, types, unit], rows, stated)| {
             let mut reads = self.env.p.copies.reads(stated);
             for &row in rows {
                 self.read_body(row, &mut reads);
@@ -576,7 +576,7 @@ impl<'r, 'a> Link<'r, 'a> {
         let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
         let shims = r.count();
         let worked = r.u32() as usize;
-        let functions = hd_wasm::read_origins(&mut r).ok_or_else(another_form)?;
+        let functions = crate::wasm::read_origins(&mut r).ok_or_else(another_form)?;
         let form = r.blob().to_vec();
         if !r.ok() {
             return Err(another_form());
@@ -595,8 +595,8 @@ impl<'r, 'a> Link<'r, 'a> {
     /// Says what the link did: `HD_WORK`, the trace and the run's counters.
     fn count(&self, steps: u64, reused: usize, emitted: &[u32], shims: usize) {
         use hd_base::work::{Counter, add};
-        hd_wasm::work::emission(steps);
-        hd_wasm::work::shims_emitted(shims);
+        crate::wasm::work::emission(steps);
+        crate::wasm::work::shims_emitted(shims);
         add(Counter::UnitsReused, reused as u64);
         add(Counter::UnitsEmitted, emitted.len() as u64);
         add(Counter::StageUnits, (emitted.len() + shims) as u64);
@@ -635,7 +635,7 @@ impl<'r, 'a> Link<'r, 'a> {
         let Some(at) = self.c.collected.instances.get(row as usize) else {
             return error;
         };
-        hd_wasm::locate_instance_layout_error(
+        crate::wasm::locate_instance_layout_error(
             error,
             || self.env.source_span(at.origin),
             || self.env.source_span(SourceAt::decl(at.item)),
@@ -773,7 +773,7 @@ impl Serves<'_, '_, '_> {
             return Err(another_form());
         }
         let (link, runner) = (self.link, self.runner);
-        let answers = hd_sched::par_map(&asked, |&(bodies, rest)| {
+        let answers = crate::sched::par_map(&asked, |&(bodies, rest)| {
             let _span = hd_base::trace::span("phase", || {
                 format!("link: emit units of {} bodies", bodies.len() / 4)
             });

@@ -1,4 +1,4 @@
-## The modules of a build's packages (`crates/hd_iface/DESIGN.md` §4.7):
+## The modules of a build's packages (`docs/compiler/resolution.md` §4.7):
 ## every file in a package's scope is one, named by its path. A package's
 ## name does not tell it from another (`module.dep.identity`), so its modules
 ## start with a root of its own.

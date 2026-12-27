@@ -2,7 +2,7 @@
 //! Unicode; `selfhost/src/modules/graph_test.hd` holds the other cases.
 
 use hd_base::SliceSort as _;
-use hd_diag::Code;
+use hd_base::diag::Code;
 use hd_driver::testing::modules;
 use hd_project::{MemorySources, PackageIn, Scope, SourceSet};
 

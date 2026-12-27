@@ -32,7 +32,7 @@ use crate::node::exit_unusable;
 
 /// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
-    hd_syntax::install_lexer(hd_syntax::Lexer {
+    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
         reports: |job, ask| TEXTS.reports(job, ask),
         places: |job, ask| TEXTS.places(job, ask),
@@ -393,7 +393,7 @@ fn uncached_images() -> Option<&'static Path> {
 /// Removes the images this process kept for itself, at its end.
 pub(crate) fn finish() {
     if let Some(Some(dir)) = UNCACHED.get() {
-        let _ = hd_deps::cache::remove_tree(dir);
+        let _ = hd_project::deps::cache::remove_tree(dir);
     }
 }
 

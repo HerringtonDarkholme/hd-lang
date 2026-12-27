@@ -17,9 +17,9 @@
 //! | Variable | What it does |
 //! | --- | --- |
 //! | `HD_CONFORMANCE_ONLY=a,b` | takes the cases whose path or rule contains a part, and prints why each other than a pass is none. Only CI (`CI=true`) runs the suite without it, or with it more than half of the suite. It also names std's modules (`std/`, `std-doc/`) and the places of the examples |
-//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `wasmtime`, which runs each program on both engines, fails when they differ, and judges by Wasmtime; `wasmtime-only`. Each engine runs a build made for it (`crates/hd_opt/DESIGN.md` §5, Q3). Both need `--features wasmtime` |
+//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `wasmtime`, which runs each program on both engines, fails when they differ, and judges by Wasmtime; `wasmtime-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features wasmtime` |
 //! | `HD_CONFORMANCE_PIPELINE` | `dev`, the default, or `optimized` |
-//! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`crates/hd_wasm/DESIGN.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
+//! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`docs/compiler/wasm.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
 //! | `HD_CONFORMANCE_TARGET` | `wasm32`, the default, or `wasm64`, for the cases whose `# fixture-target:` allows it |
 //! | `HD_CONFORMANCE_PHASE=runtime` | takes only the cases that run. The others only check, so one mode of CI has them |
 //! | `HD_CONFORMANCE_TIER` | `lang` or `std`: takes only that tier's runtime cases, and reports their times |
@@ -42,14 +42,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hd_base::Hash128;
+use hd_base::diag::Severity;
 use hd_cache::{CacheStore, EntryKind, MemoryStore, SingleFlight};
-use hd_diag::Severity;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
     Packages, Reuse, ScenarioHold, WasmTarget, build_packages,
 };
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use hd_stages::testing::CONFORMANCE;
 use hd_testkit::runner::{self, Answer};
 use serde::{Deserialize, Serialize};
@@ -555,7 +555,7 @@ fn run(part: &Value) {
     let plan = result(ask(&suite, &plan));
     // The stack that `hd` gives its command thread, under which the compiler
     // takes a chain of `grammar.limit.chain`'s 10,000 links.
-    let stack = hd_sched::pool::WORKER_STACK;
+    let stack = hd_driver::sched::pool::WORKER_STACK;
     // The drop of Wasmtime's code cache, after the run, writes its sizes.
     #[cfg(feature = "wasmtime")]
     let (stack, _code) = if plan["wasmtime"] == true {

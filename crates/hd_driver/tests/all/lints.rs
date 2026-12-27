@@ -1,12 +1,12 @@
 //! What a run that lints (`Packages::lints`) finds, keeps and reads again.
 //! The findings of each rule are hd's own tests (`selfhost/src/lint`).
 
+use hd_base::diag::Code;
 use hd_base::{Hash128, SliceSort as _};
 use hd_cache::{CacheStore, EntryKind, LAYOUT_VERSION, MemoryStore, encode_entry};
-use hd_diag::Code;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Dependency, Executor, Goal, Host, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const NEVER_MUTATED: &str = include_str!("../programs/lints/never_mutated.hd");
 

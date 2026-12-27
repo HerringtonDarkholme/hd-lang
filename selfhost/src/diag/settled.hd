@@ -22,7 +22,7 @@ use std.collections.Set
 use std.text.StringBuilder
 
 # What the message of an error in the compiler itself starts with, whose code
-# is `unsupported` (`hd_diag::INTERNAL_ERROR`). The specification has no code
+# is `unsupported` (`hd_base::diag::INTERNAL_ERROR`). The specification has no code
 # for a compiler's bug, so none is shown.
 let INTERNAL_ERROR: string = "internal-error: "
 

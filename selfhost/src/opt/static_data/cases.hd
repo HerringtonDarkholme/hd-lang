@@ -1,4 +1,4 @@
-## Bodies the static data tests build, as `hd_opt::static_data`'s own tests
+## Bodies the static data tests build, as `hd_driver::opt::static_data`'s own tests
 ## do. The record's type is opaque to the pass: any type stands in.
 use std.collections.Map
 use std.testing.{assert, assert_equal}

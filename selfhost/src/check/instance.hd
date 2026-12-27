@@ -1,5 +1,5 @@
 ## The bodies that the derivations of a module add to it
-## (`crates/hd_tir/DESIGN.md` §4.13.9): the instances of the template methods,
+## (`docs/compiler/tir.md` §4.13.9): the instances of the template methods,
 ## and the methods of the `Structure` that they call.
 ##
 ## A template's method is checked once, for every `T` with a `Structure`

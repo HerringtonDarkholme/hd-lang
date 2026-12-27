@@ -2,9 +2,9 @@
 //!
 //! Cost: one row per distinct type, once, with an explicit stack.
 
+use crate::intern::{PathTable, ShardedInterner};
 use hd_base::wire::Writer;
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_intern::{PathTable, ShardedInterner};
 
 use crate::wire::TableWriter;
 use crate::{InternPool, Ty};
@@ -50,9 +50,9 @@ impl Contents {
 
 #[cfg(test)]
 mod tests {
+    use crate::intern::PathKind;
     use hd_base::DefId;
     use hd_base::PathId;
-    use hd_intern::PathKind;
 
     use super::*;
     use crate::{Prim, TyData, TyList};

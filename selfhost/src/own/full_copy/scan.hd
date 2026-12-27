@@ -1,5 +1,5 @@
 ## Finds full copies from a fresh allocation before ownership elaboration: a
-## port of `hd_tir::own::full_copy`. As LLVM `MemCpyOpt`'s
+## port of `hd_driver::tir::own::full_copy`. As LLVM `MemCpyOpt`'s
 ## `performCallSlotOptzn`, it requires the original base and the full extent.
 ## Here both are dynamic values, often carried through inlined scope results
 ## and parameter locals. This is only the source's proof: moving the writes

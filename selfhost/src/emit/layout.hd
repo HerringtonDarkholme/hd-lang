@@ -1,5 +1,5 @@
 ## Type layouts: the sizes, offsets, niches and enum encodings that the
-## ownership passes and the backend read (`crates/hd_wasm/DESIGN.md`
+## ownership passes and the backend read (`docs/compiler/wasm.md`
 ## §23._3, §23.14).
 ##
 ## A type's [`Mem`] lists its scalar values as leaves, in the order its

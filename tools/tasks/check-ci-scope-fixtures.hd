@@ -154,7 +154,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_base/src/lib.rs",
             "crates/hd_testkit/src/lib.rs",
             "crates/hd_node/src/lib.rs",
-            "crates/hd_sched/src/lib.rs",
+            "crates/hd_driver/src/sched.rs",
             "crates/hd_wat/src/lib.rs",
             "crates/hd_web/src/lib.rs",
             "spec/lang/01-lexical.md",
@@ -177,7 +177,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("crates/hd_base/src/lib.rs", ("true", "true")),
         ("crates/hd_testkit/src/lib.rs", ("true", "true")),
         ("crates/hd_node/src/lib.rs", ("true", "true")),
-        ("crates/hd_sched/src/lib.rs", ("true", "true")),
+        ("crates/hd_driver/src/sched.rs", ("true", "true")),
         ("crates/hd_wat/src/lib.rs", ("false", "false")),
         ("crates/hd_web/src/lib.rs", ("false", "false")),
         # Spec chapters and CLI cases feed only the driver tests: the

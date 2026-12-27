@@ -1,5 +1,5 @@
 //! The deep hashes of a program's declarations, which its stored bodies'
-//! and units' keys hold (#2423, #3342, `crates/hd_wasm/DESIGN.md` §23.41):
+//! and units' keys hold (#2423, #3342, `docs/compiler/wasm.md` §23.41):
 //! a unit's emission reads the program's declarations its code names (a
 //! callee's signature, a type's fields, an impl's head), so its key holds
 //! those, each by its deep hash, not one hash of every declaration. Adding
@@ -10,6 +10,7 @@
 //! they give. This gives the jobs the modules' bytes and answers by path
 //! hash. A key's part is then one probe per declaration it names.
 
+use crate::iface::Names;
 use hd_base::sharded::Memo;
 use hd_base::wire::Reader;
 use hd_base::{
@@ -17,7 +18,6 @@ use hd_base::{
     StageResult,
 };
 use hd_cache::EntryKind;
-use hd_iface::Names;
 use hd_types::part_sets::PartSets;
 use hd_types::{InternPool, Ty, TyData};
 use std::sync::Arc;
@@ -69,9 +69,9 @@ impl Env<'_> {
         sources: impl Iterator<Item = &'s ItemSource>,
     ) -> StageResult<Decls> {
         let sources: Vec<(bool, &[u8])> = sources
-            .filter_map(|source| {
+            .map(|source| {
                 let replaces = matches!(source, ItemSource::Check(_));
-                Some((replaces, source.items().stored()?))
+                (replaces, source.items().stored())
             })
             .collect();
         if sources.is_empty() {
@@ -93,8 +93,8 @@ impl Env<'_> {
             }
             Err(owed) => Some(owed),
         };
-        let parts = divided(&sources, hd_sched::task_threads());
-        let read = hd_sched::par_map(&parts, |part| self.fingerprints(part));
+        let parts = divided(&sources, crate::sched::task_threads());
+        let read = crate::sched::par_map(&parts, |part| self.fingerprints(part));
         let read = read.into_iter().collect::<StageResult<Vec<_>>>()?;
         let (rows, made) = self.deep_hashes(&read)?;
         if let Some(owed) = &owed {
@@ -181,7 +181,7 @@ struct TypeDefs(Memo<Ty, Arc<[DefId]>, PartSets<DefId>>);
 
 impl Default for TypeDefs {
     fn default() -> Self {
-        TypeDefs(Memo::new(hd_sched::map_width()))
+        TypeDefs(Memo::new(crate::sched::map_width()))
     }
 }
 
@@ -225,5 +225,5 @@ fn own_defs(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, parts: &mut Vec<Ty>
         | TyData::Infer(_)
         | TyData::Canon(_) => {}
     }
-    hd_iface::ty_parts(pool, t, defs, parts);
+    crate::iface::ty_parts(pool, t, defs, parts);
 }

@@ -14,23 +14,14 @@ in each crate's `Cargo.toml`.
 
 | Crate | Role | Design |
 | --- | --- | --- |
-| `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
-| `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
-| `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
-| `hd_syntax` | A parsed file's columns, diagnostics and skim; the design of the lexer, layout, parser and green tree | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_project` | A manifest's data, and the modules, units and package graph as data | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
-| `hd_types` | Type storage, rows, impl tables | [Types](../docs/compiler/data-structures.md#34-types), [type checking](../docs/compiler/type-checking.md) |
+| `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; diagnostic codes and records (`diag`); a parsed file's columns, diagnostics and skim (`syntax`); leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures), [diagnostics](../docs/compiler/tir.md#414-diagnostics), [syntax](../docs/compiler/syntax.md#4-front-half-stages) |
+| `hd_project` | A manifest's data, and the modules, units and package graph as data; the packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`), as the driver takes them, and std on disk (`deps`) | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_types` | Interned strings and stable paths (`intern`), type storage, rows, impl tables | [Interners](../docs/compiler/data-structures.md#33-interners), [types](../docs/compiler/data-structures.md#34-types), [type checking](../docs/compiler/type-checking.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
-| `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
-| `hd_tir` | Typed IR, builder, verifier, printer, wire form | [TIR](hd_tir/DESIGN.md#41311-the-typed-ir-tir), [TIR storage](../docs/compiler/data-structures.md#318-tir) |
-| `hd_opt` | Pipelines and their gates, keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
-| `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
-| `hd_deps` | The packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`: manifests, version selection, `git` fetching, tree hashes, `hd.sum`), as the driver takes them, and std on disk | [Dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
-| `hd_sched` | The threads of a run and the batched maps of a task; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
-| `hd_driver` | The task graph of a run; assembles compiler outputs | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview) |
+| `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
@@ -89,7 +80,7 @@ with `this build of hd has no wasmtime engine; rebuild with --features
 wasmtime`. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
-([optimization pipelines](hd_opt/DESIGN.md), §5): `hd run`,
+([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
 `hd FILE`, `hd test` and `hd build` take the engine from `--engine`, else
 `HD_ENGINE`, else that compiler build's default, so `hd build --engine wasmtime` writes a module
 tuned for wasmtime, which `hd --engine wasmtime FILE.wasm` runs. Every
@@ -208,11 +199,10 @@ check keys, so it cannot reuse an unchecked result.
   crate already has a public `testing` module). Run them with
   `cargo test -p <crate> --test unit`.
 - Compiler output is tested with stage cases: a plain `.hd` file under
-  `crates/<crate>/tests/cases/<topic>/` with its generated output under
-  `tests/baselines/<topic>/`. `hd_syntax` (tokens, tree),
-  `hd_wasm` (wat) and `hd_driver` (tir, diagnostics, counts, layout) each run theirs
-  with `cargo test -p <crate> --test stages` (`hd_syntax`:
-  `cargo test -p hd_syntax --test all stages::`). The runner is hd,
+  `crates/hd_driver/tests/cases/<topic>/` with its generated output under
+  `tests/baselines/<topic>/`. All are `hd_driver`'s: `tests/syntax/` (tokens,
+  tree), `tests/wasm/` (wat) and `tests/` itself (the rest); run them with
+  `cargo test -p hd_driver --test stages`. The runner is hd,
   [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
   build holds: run `scripts/build-stages.sh` after an edit there. It asks
   [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) for the views that
@@ -220,7 +210,7 @@ check keys, so it cannot reuse an unchecked result.
   [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
   case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
-- The parser's corpus and cases are under `crates/hd_syntax/tests/`; the
+- The parser's corpus and cases are under `crates/hd_driver/tests/syntax/`; the
   tests that run over them are `selfhost/tests/{lexer,parser,syntax,skim}.hd`.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
@@ -342,7 +332,7 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
 The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
 Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
 runs their embedded stages: the front stage
-([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
+([docs/compiler/resolution.md §4.13](../docs/compiler/resolution.md#413-the-stage-frame))
 the optimizer stage and the code stage. To try an edit of one, run
 `scripts/build-stages.sh` and build `hd` again.
 

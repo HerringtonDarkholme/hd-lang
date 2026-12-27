@@ -17,6 +17,7 @@ use pkg.deps.sources.{Scope, Sources, list}
 use pkg.deps.sum.{Sum, asset_source}
 use pkg.deps.workspace.{Manifests, Start, default_name, read_sum, shown_from}
 use pkg.diag.record.Report
+use pkg.modules.paths.module_below
 use pkg.project.manifest.{Grant, HostDeclarations, LintTable, Manifest}
 use pkg.project.problems.valid_grants
 use std.collections.Set
@@ -78,6 +79,8 @@ pub struct Program:
     ## Its files, by their place in `Loaded.files`.
     pub files: usize
     pub executables: List[Runnable] = []
+    ## The modules of those below the source root.
+    pub entries: List[string] = []
     pub tasks: List[Runnable] = []
     pub requires: List[(string, usize)] = []
     ## Its dev requirements: only the root's are linked
@@ -267,9 +270,11 @@ impl Loader:
     ## The program of a package with no dependency.
     fn alone(&self, files: usize, manifest: (*Manifest)?) -> Program:
         found := &self.out.files[files]
+        executables := executables(found.name, manifest, &file_set(&found.files))
         Program {
             files,
-            executables: executables(found.name, manifest, &file_set(&found.files)),
+            entries: [for e in &executables if e.file.starts_with("src/") => module_below(e.file)],
+            executables,
             tasks: tasks(&found.files),
         }
 

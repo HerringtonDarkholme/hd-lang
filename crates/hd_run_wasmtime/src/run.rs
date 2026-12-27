@@ -67,7 +67,7 @@ pub fn run_captured_with_profile(
 
 /// [`run_captured`], and the value of the module's exported `i32` global
 /// `global` when the run ends, such as the `join!` child poll count
-/// `hd.all_polls` (`crates/hd_wasm/DESIGN.md` §14.5).
+/// `hd.all_polls` (`docs/compiler/wasm.md` §14.5).
 pub fn run_captured_reading(
     config: EngineConfig,
     wasm: &[u8],

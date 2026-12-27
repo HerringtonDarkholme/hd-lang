@@ -5,9 +5,9 @@
 
 use hd_base::SliceSort;
 use hd_cache::CacheStore;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{ChunkPrice, Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::fmt::Write;
 
 const MATH: &str = include_str!("programs/test_plan/math.hd");

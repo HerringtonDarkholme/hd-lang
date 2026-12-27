@@ -1,5 +1,5 @@
 //! `Body(m)` checks a module's function bodies on the pool in batches
-//! (`crates/hd_tir/DESIGN.md` §4.13.1). The output does not depend on it:
+//! (`docs/compiler/tir.md` §4.13.1). The output does not depend on it:
 //! a serial run and pool runs give the same diagnostics, the same Wasm
 //! and the same cache entries.
 
@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use hd_cache::{CacheStore, EntryKind};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// A module with more bodies than one batch, each outside M1: public
 /// functions, and a trait implementation's methods.

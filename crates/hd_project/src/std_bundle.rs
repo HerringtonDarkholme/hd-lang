@@ -4,7 +4,7 @@
 //! once; reading validates framing, not hashes.
 
 use hd_base::Hash128;
-use hd_syntax::FileSkim;
+use hd_base::syntax::FileSkim;
 use std::ops::Range;
 
 const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";

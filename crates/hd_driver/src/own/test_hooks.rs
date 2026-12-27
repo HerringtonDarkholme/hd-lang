@@ -2,7 +2,7 @@
 //! arms them on its thread; a build it starts takes them into its `Run`
 //! ([`armed`]), so every thread the build's passes run on reads the same
 //! state: a walk or an ownership pass may run on a pool thread
-//! (`hd_sched::par_map`), which the arming thread's locals never reach.
+//! (`crate::sched::par_map`), which the arming thread's locals never reach.
 //! What a check counts is the build's (`Counters`); an unarmed build pays
 //! one flag read per hook.
 //!
@@ -13,7 +13,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use hd_tir::Body;
+use crate::tir::Body;
 
 use super::{ProgramTables, Run, lock};
 
@@ -113,7 +113,6 @@ pub fn verify_stored_bodies() {
 pub struct CallEffect {
     pub caller: String,
     pub method: String,
-    pub operation: Option<hd_base::BuiltinOp>,
     pub declared: bool,
     pub owned: bool,
     pub inliner: bool,
@@ -167,7 +166,6 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base
             |(def, [declared, owned, inliner, discardable])| CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
-                operation: env.p.items.get(def).and_then(hd_iface::Item::builtin),
                 declared,
                 owned,
                 inliner,

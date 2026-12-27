@@ -8,9 +8,9 @@
 ##
 ## Cost: the compiler's check, and for pages one more of the examples in them;
 ## one read of std's sources; and the pages' texts.
-use pkg.command.compile.{Builds, documented, examples, open_std, page_files, std_place}
+use pkg.command.compile.{Builds, Subject, documented, examples, open_std, page_files, std_place}
 use pkg.command.loaded.{load, one}
-use pkg.command.material.{Material, Sources, Std, checked, program, programs}
+use pkg.command.material.{Exported, Material, Sources, Std, checked, program, programs}
 use pkg.command.places.{cache_root, here}
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
 use pkg.command.words.{Flag, Flags, Words}
@@ -160,18 +160,19 @@ fn material!(
     Material,
     Stopped,
 ] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    material_of!(.Some(one(load!([directory], &Builds {})?)?.number), reporter)
+    package := one(load!([directory], &Builds {})?)?
+    .Ok(package.material(exported!(&.Some(package.subject()), reporter)?, &[]))
 
 ## Checks `program`, or std, and prints its reports.
-fn material_of!(
-    program: u64?,
+fn exported!(
+    program: &(Subject?),
     reporter: &mut Reporter,
-) -> Result[Material, Stopped] $ Console + FsRead + Launcher:
-    let (reports, material) = documented!(program)?
+) -> Result[*Exported, Stopped] $ Console + FsRead + Launcher:
+    let (reports, exported) = documented!(program)?
     if reporter.reports(&reports):
         return .Err(.Said)
-    match material:
-        .Some(material) => .Ok(material)
+    match exported:
+        .Some(exported) => .Ok(exported)
         .None => .Err(.Because("the compiler gave nothing to document"))
 
 ## Writes the pages, and opens them if asked to.
@@ -343,14 +344,14 @@ fn std_pages!(
     reporter: &mut Reporter,
     site_nav: string?,
 ) -> Result[Pages, Stopped] $ Console + Env + FsRead + Launcher:
-    material := material_of!(.None, reporter)?
+    exported := exported!(&.None, reporter)?
     std := open_std!(true)?
     bar := Bar {
         site_nav,
         version: .Some($.use(Launcher).version()),
         repository: .Some(STD_REPOSITORY),
     }
-    pages := made!(material.std(&std), bar, std.examples.clone())?
+    pages := made!(exported.std(&std), bar, std.examples.clone())?
     if !pages.export_errors.is_empty():
         return .Err(.Because(pages.export_errors.join("\n")))
     # An include that std could not read stays as written on its page: never
@@ -509,7 +510,7 @@ let STD_TEXT: string = "## @include(\"text.md\")\n\npub fn split() -> void: pass
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.command.testing.{taken, write_material}
+    use pkg.command.testing.{taken, write_exported}
     use pkg.deps.testing.{FakeMachine, answered}
     use pkg.diag.record.{Report, error, write_reports}
     use pkg.syntax.std_manifest.{File, MANIFEST, archive, identity}
@@ -551,10 +552,7 @@ tests:
                         w.u8(0)
                     else:
                         w.u8(1)
-                        let mut files: List[string] = ["src/lib.hd", "src/main.hd"]
-                        for i in 0..n:
-                            files.push("src/m$i.hd")
-                        write_material(&mut w, "shop", "/w", &files, &["shop"], "money", "/m")
+                        write_exported(&mut w, &["shop"])
                 "examples" =>
                     for _ in 0..r.count():
                         w.u8(0)
@@ -580,7 +578,11 @@ tests:
                 for directory in ["/w/src", "/m/src", "/std"]:
                     create_dir_all!(Path(directory)).unwrap()
                 for (path, text) in [
-                    ("/w/hd.toml", "[package]\nname = \"shop\"\n"),
+                    (
+                        "/w/hd.toml",
+                        "[package]\nname = \"shop\"\n[dependencies]\nmoney = { path = \"../m\" }\n",
+                    ),
+                    ("/m/hd.toml", "[package]\nname = \"money\"\n"),
                     ("/w/src/lib.hd", "## Größe. More.\npub fn size() -> i32: +1\n"),
                     ("/w/src/main.hd", "pub fn main() -> void: pass\n"),
                     ("/m/src/lib.hd", "## @include(\"about.md\")\n\nlet a: i32 = 1\n"),

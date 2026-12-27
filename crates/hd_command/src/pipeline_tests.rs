@@ -1,5 +1,5 @@
 //! `hd test` tunes what it builds for the engine that runs it
-//! (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): `--engine NAME`,
+//! (`docs/compiler/optimizer.md` (optimization pipelines) §5): `--engine NAME`,
 //! else `HD_ENGINE`, else Node, at the level `--release` selects. The test
 //! runs the jobs of the command and reads the pipeline that the driver reports
 //! for each build. (`selfhost/src/command` chooses the engine, and how the

@@ -2,9 +2,9 @@
 //! when one job (`selfhost/src/check/reported.hd`) places all of it in the
 //! run's files.
 
+use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
-use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_types::wire::TableWriter;
 
 use crate::{BuildProfile, Run, lock, u32_of};

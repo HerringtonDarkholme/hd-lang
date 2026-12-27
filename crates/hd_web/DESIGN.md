@@ -5,7 +5,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 How the website playground compiles and runs hd with the Rust compiler
 in the browser. The general design is in
 [docs/compiler/design-overview.md §2.1-§2.2](../../docs/compiler/design-overview.md),
-[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (a run on one
+[docs/compiler/scheduler.md §6.2](../../docs/compiler/scheduler.md) (a run on one
 thread) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
 (browser store).
 
@@ -15,7 +15,7 @@ thread) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
 unit, `opt-level = "z"` for every crate, `panic = "abort"`, `strip`), linked with
 `--compress-relocations` by `tools/tasks/build-web-compiler.hd`. It depends on
 `hd_driver` with `default-features = false`, so the driver's `threads`
-feature (which enables `hd_sched/threads` and `Executor::Pool`) and
+feature (which enables `Executor::Pool`) and
 rayon stay out of the wasm tree; `hd_command` turns the feature on. The driver's
 default-enabled `fixtures`, `host-artifacts` and `checked-builds` features
 also stay off: the browser does not request stage fixtures, TIR text views,
@@ -98,7 +98,7 @@ interface CompileResult {
   loads the printer; Run, Check, Test and REPL do not. The WAT panel
   shows “Loading WAT printer…” during the first load. The printer uses
   the same folded `wasmprinter` configuration, with no default features.
-  Names come from the name section `hd_wasm` writes.
+  Names come from the name section `hd_driver::wasm` writes.
 - `hd_wat` owns its input and output buffers. `hd_input(len)` gives the
   input address; `hd_print()` returns 0 for success or 1 for an error.
   `hd_output()` and `hd_output_len()` describe UTF-8 WAT or error text.

@@ -50,12 +50,12 @@ pub(crate) fn artifact(
     store: &dyn CacheStore,
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
     if let Some(wasm) = place.and_then(|place| place.read(store)) {
-        let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
+        let artifact = Artifact {
             wasm,
             text: None,
             c_tables: None,
-        });
-        return Ok((program.problems.clone(), artifact));
+        };
+        return Ok((Vec::new(), Some(artifact)));
     }
     let goal = Goal::Program {
         entry: program.entry.clone(),

@@ -16,7 +16,7 @@ fn installation() -> (PathBuf, PathBuf) {
         },
         |path| {
             let root = PathBuf::from(path);
-            let manifest = root.join(hd_deps::stdlib::MANIFEST);
+            let manifest = root.join(hd_project::deps::stdlib::MANIFEST);
             (root, manifest)
         },
     )
@@ -43,7 +43,7 @@ pub fn copy_std_fixture(destination: &std::path::Path) -> std::io::Result<()> {
         )?;
         std::fs::copy(root.join(file.path), target)?;
     }
-    std::fs::write(destination.join(hd_deps::stdlib::MANIFEST), bytes)
+    std::fs::write(destination.join(hd_project::deps::stdlib::MANIFEST), bytes)
 }
 
 pub fn std_library() -> &'static hd_driver::StandardLibrary {
@@ -55,7 +55,7 @@ pub fn std_library() -> &'static hd_driver::StandardLibrary {
 #[must_use]
 pub fn fresh_std_library() -> hd_driver::StandardLibrary {
     let (root, manifest) = installation();
-    let source = hd_deps::stdlib::StdSources::open(
+    let source = hd_project::deps::stdlib::StdSources::open(
         &root,
         &manifest,
         hd_driver::NATIVE_STD_HASH,

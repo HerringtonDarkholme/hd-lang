@@ -6,11 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap, SliceSort as _, StableHasher};
-use hd_deps::Runnable;
 use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
-use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
-
-use crate::report::{Diag, Edit, Fix};
+use hd_project::{SourceEntry, SourceSet, content_stamp, module_below};
 
 /// This toolchain's version, which a manifest's `[package] hd` minimum is
 /// compared with (`module.toolchain.graph-minimum`).
@@ -65,7 +62,7 @@ impl DiskSources {
     }
 
     /// Adds a file no disk holds, listed at `path` (a doc test's program,
-    /// `crates/hd_tir/DESIGN.md` §4.13.9).
+    /// `docs/compiler/tir.md` §4.13.9).
     pub fn add_synthetic(&mut self, path: &str, text: impl AsRef<[u8]>) {
         let text = text.as_ref();
         self.files.push(SourceEntry {
@@ -104,7 +101,7 @@ impl DiskSources {
     }
 
     /// The files `of` a package, which hold what has the hashes `held`.
-    fn of(of: &hd_deps::Files, held: Option<&[Hash128]>) -> DiskSources {
+    fn of(of: &hd_project::deps::Files, held: Option<&[Hash128]>) -> DiskSources {
         let src = &of.source_directory;
         let mut identity = StableHasher::new("disk-sources");
         identity.str(&of.directory.to_string_lossy());
@@ -133,11 +130,6 @@ impl DiskSources {
     /// Where a listed path is on disk.
     pub fn disk_path(&self, path: &str) -> PathBuf {
         self.root.join(self.display(path))
-    }
-
-    /// The package's directory.
-    pub(crate) fn directory(&self) -> &Path {
-        &self.root
     }
 }
 
@@ -227,28 +219,16 @@ pub struct Program {
     pub dev_requires: Requires,
     /// The packages its path requirements reach.
     pub deps: Vec<DiskPackage>,
-    /// What its manifest breaks (`crates/hd_command/DESIGN.md` §7.1 step 1); any error stops
-    /// the command before compiling.
-    pub problems: Vec<Diag>,
-    /// A single-file program's FILE as the command line wrote it
-    /// (`cli.diagnostic.file`).
-    pub as_written: Option<String>,
     /// Whether it is a single-file program, alone without an `hd.toml`
     /// (`trait.typeid.name.single-file`).
     pub single_file: bool,
-    /// The `[capabilities]` table of its package, the valid keys
-    /// (`cli.cap.source.production`); empty outside a package.
-    pub capabilities: Vec<(String, Grant)>,
-    /// Root-only additional grants for tasks and tests.
-    pub dev_capabilities: Vec<(String, Grant)>,
-    /// Its package's directory, which the table's path entries are
-    /// relative to; `None` outside a package.
-    pub package_dir: Option<PathBuf>,
-    /// What `hd run NAME` can run (`cli.exe.*`, `cli.task.*`).
-    pub executables: Vec<Runnable>,
-    /// Its package's `[build] target` (`cli.target.manifest`); `None`
-    /// outside a package, without the key, or when the key is invalid.
-    pub manifest_target: Option<hd_driver::WasmTarget>,
+    /// The keys of its manifest's `[capabilities]` and `[dev-capabilities]`;
+    /// none for a program that no manifest is about.
+    pub grants: Option<[Vec<String>; 2]>,
+    /// The modules of its executables.
+    pub entries: Vec<String>,
+    /// The Wasm target of its builds.
+    pub target: hd_driver::WasmTarget,
 }
 
 impl Program {
@@ -265,14 +245,10 @@ impl Program {
             requires: Vec::new(),
             dev_requires: Vec::new(),
             deps: Vec::new(),
-            problems: Vec::new(),
-            as_written: None,
             single_file: false,
-            capabilities: Vec::new(),
-            dev_capabilities: Vec::new(),
-            package_dir: None,
-            executables: Vec::new(),
-            manifest_target: None,
+            grants: None,
+            entries: Vec::new(),
+            target: hd_driver::WasmTarget::Wasm32,
         }
     }
 }
@@ -281,7 +257,7 @@ impl Program {
 #[derive(Clone)]
 pub struct DiskPackage {
     pub name: String,
-    /// Its identity, as `hd_deps::Package::identity`.
+    /// Its identity, as `hd_project::deps::Package::identity`.
     pub identity: String,
     pub sources: DiskSources,
     pub requires: Requires,
@@ -305,33 +281,10 @@ impl Program {
         sources.into_iter().any(SourceSet::has_read_errors)
     }
 
-    /// `cli.target.select`: `--target`, else `[build] target`, else Wasm32.
-    fn target(&self) -> hd_driver::WasmTarget {
-        crate::target_flag()
-            .or(self.manifest_target)
-            .unwrap_or(hd_driver::WasmTarget::Wasm32)
-    }
-
-    /// The modules of its executables below `src`.
-    pub(crate) fn entries(&self) -> Vec<String> {
-        (self.executables.iter())
-            .filter(|e| e.file.starts_with("src/"))
-            .map(|e| module_below(&e.file))
-            .collect()
-    }
-
     /// Narrows the sources to one program's (`hd_project::in_program`).
     pub fn only_program(&mut self, entry_file: &str) {
         self.sources
             .retain(|path| hd_project::in_program(entry_file, path));
-    }
-
-    /// The keys of its manifest's two tables of grants; none for a file that no
-    /// manifest is about.
-    fn granted_keys(&self) -> Option<[Vec<String>; 2]> {
-        let keys = |table: &[(String, Grant)]| table.iter().map(|(key, _)| key.clone()).collect();
-        (!self.single_file && self.package_dir.is_some())
-            .then(|| [keys(&self.capabilities), keys(&self.dev_capabilities)])
     }
 
     /// The packages around the root, as the driver takes them.
@@ -345,7 +298,7 @@ impl Program {
                         .map(|dependency| &dependency.sources as &dyn SourceSet),
                 )
                 .collect(),
-            grants: self.granted_keys(),
+            grants: self.grants.clone(),
             // Only `hd build` of a package with a C provider asks for them.
             c_tables: self.c_tables,
             // `HD_WAT` names every function of the module's text.
@@ -369,13 +322,13 @@ impl Program {
                     fetched: d.fetched,
                 })
                 .collect(),
-            entries: self.entries(),
+            entries: self.entries.clone(),
             dev_requires: self.dev_requires.clone(),
             profile: None,
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
-            wasm_target: self.target(),
+            wasm_target: self.target,
             features: None,
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
@@ -393,7 +346,7 @@ impl Program {
     }
 }
 
-/// What the files of a [`hd_deps::Loaded`] hold, by the hash of each
+/// What the files of a [`hd_project::deps::Loaded`] hold, by the hash of each
 /// (`selfhost/src/command/contents.hd`).
 pub(crate) struct Contents {
     /// For each of `files`, the hash of each of its files.
@@ -412,7 +365,7 @@ impl Contents {
 /// The programs of what the program `hd` loaded. Without what the files hold
 /// each is read now, and nothing is kept of the programs.
 pub(crate) fn programs(
-    loaded: hd_deps::Loaded,
+    loaded: hd_project::deps::Loaded,
     contents: Option<&Contents>,
 ) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
@@ -434,7 +387,7 @@ pub(crate) fn programs(
         // leaves out its tests and tasks (`cli.task.no-path`).
         files[d.files].1.partial = true;
     }
-    let program = |p: hd_deps::Program| {
+    let program = |p: hd_project::deps::Program| {
         let (package, sources) = files[p.files].clone();
         let deps = (p.dependencies.into_iter()).map(|d| {
             let (name, sources) = files[d.files].clone();
@@ -454,59 +407,32 @@ pub(crate) fn programs(
             declarations: p.declarations,
             manifest: p.manifest,
         });
-        Program {
+        let base = Program::base(std);
+        Ok(Program {
             package,
-            package_dir: Some(sources.root.clone()),
             sources,
             host_packages: host_packages.collect(),
             entry: "main".to_owned(),
             requires: p.requires,
             dev_requires: p.dev_requires,
             deps: deps.collect(),
-            problems: p.problems.into_iter().map(diag).collect(),
-            capabilities: p.capabilities,
-            dev_capabilities: p.dev_capabilities,
-            executables: p.executables,
-            manifest_target: (p.target).and_then(|t| hd_driver::WasmTarget::parse(&t)),
-            ..Program::base(std)
-        }
+            grants: Some([p.capabilities, p.dev_capabilities].map(|table| {
+                let keys = table.into_iter().map(|(key, _)| key);
+                keys.collect()
+            })),
+            entries: p.entries,
+            target: (p.target.as_deref()).map_or(Ok(base.target), crate::asked::target)?,
+            ..base
+        })
     };
     let programs = loaded.programs.into_iter();
-    Ok(programs.map(|p| p.map(program)).collect())
-}
-
-/// A diagnostic of a package, as a command reports it.
-fn diag(report: hd_deps::Report) -> Diag {
-    let mut out = Diag::error(report.code, &report.message);
-    (out.file, out.line, out.column) = (report.place.file, report.place.line, report.place.column);
-    out.fixes = report
-        .fixes
-        .into_iter()
-        .map(|f| Fix {
-            message: f.message,
-            exact: f.exact,
-            edits: (f.edits.into_iter())
-                .map(|e| Edit {
-                    file: e.file,
-                    start: e.start,
-                    end: e.end,
-                    text: e.text,
-                })
-                .collect(),
-        })
-        .collect();
-    out
+    Ok(programs.map(|p| p.and_then(program)).collect())
 }
 
 /// FILE as a single-file program that holds `bytes`, whether or not a package
 /// has it (`cli.file.run`): only FILE is a source, and it may use only std
 /// (`module.single-file.definition`).
-pub(crate) fn load_alone(
-    target: &Path,
-    bytes: &[u8],
-    found: hd_deps::FileIn,
-) -> Result<Program, String> {
-    let single = found.single?;
+pub(crate) fn load_alone(target: &Path, bytes: &[u8], package: &str) -> Result<Program, String> {
     let root = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -531,13 +457,9 @@ pub(crate) fn load_alone(
     sources.add_synthetic(&name, bytes);
     Ok(Program {
         sources,
-        package: single.name,
+        package: package.to_owned(),
         entry: module_below(&name),
-        problems: single.problems.into_iter().map(diag).collect(),
         single_file: true,
-        as_written: Some(target.to_string_lossy().into_owned()),
-        capabilities: single.capabilities,
-        package_dir: found.package,
         ..Program::base(crate::stdlib::library()?)
     })
 }
@@ -545,9 +467,8 @@ pub(crate) fn load_alone(
 /// A single-file program read from standard input (`cli.stdin.program`):
 /// `bytes` as a synthetic `main.hd`, alone as a file with no `hd.toml`
 /// above it is: no package sources, requirements, or capabilities.
-pub(crate) fn load_text(bytes: &[u8], found: hd_deps::FileIn) -> Result<Program, String> {
+pub(crate) fn load_text(bytes: &[u8], package: &str) -> Result<Program, String> {
     let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
-    let found = found.single?;
     // One name for every standard input: a new text replaces its last-run
     // record instead of adding one.
     let mut sources = DiskSources {
@@ -558,9 +479,8 @@ pub(crate) fn load_text(bytes: &[u8], found: hd_deps::FileIn) -> Result<Program,
     sources.add_synthetic("main.hd", bytes);
     Ok(Program {
         sources,
-        package: found.name,
+        package: package.to_owned(),
         entry: module_below("main.hd"),
-        problems: found.problems.into_iter().map(diag).collect(),
         single_file: true,
         ..Program::base(crate::stdlib::library()?)
     })
@@ -596,24 +516,21 @@ mod loads {
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
-        programs(hd_deps::load(&[root])?, None)?.remove(0)
+        programs(hd_project::deps::load(&[root])?, None)?.remove(0)
     }
 
     /// The file `target` alone.
     #[cfg(unix)]
     pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
-        hd_testkit::install_packages();
-        let path = std::path::absolute(target).map_err(|e| e.to_string())?;
-        let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
         let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
-        load_alone(target, &bytes, found)
+        load_alone(target, &bytes, "alone")
     }
 
     /// The scope of a REPL session that starts in `cwd`.
     #[cfg(feature = "wasmtime")]
     pub(crate) fn load_session(cwd: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
-        match hd_deps::targets(cwd, &[])?.package {
+        match hd_project::deps::targets(cwd, &[])?.package {
             Some(root) => load_package(&root),
             None => super::no_package(cwd),
         }
@@ -657,11 +574,10 @@ mod host_declaration_tests {
             .unwrap();
         }
         let program = load_package(&app).unwrap();
-        assert!(program.problems.is_empty(), "{:?}", program.problems);
         assert_eq!(
-            program.capabilities,
-            [("Process".to_owned(), Grant::Deny)],
-            "a dependency's Process=true cannot override the root deny"
+            program.grants,
+            Some([vec!["Process".to_owned()], Vec::new()]),
+            "a dependency's grants are not the root's"
         );
         let packages = program.packages();
         let hosts = packages.host_packages;

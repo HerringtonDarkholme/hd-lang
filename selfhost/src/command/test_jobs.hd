@@ -17,7 +17,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place, put_maybe, put_place}
-use pkg.command.compile.{Builds, asked, fault_of, job, put_text, read_said}
+use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_text, read_said}
 use pkg.command.denied.Needs
 use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
 use pkg.command.engine.Engine
@@ -64,6 +64,8 @@ pub struct Unit:
     pub problems: List[Report] = []
     ## Its package; none for a file of its own.
     pub package: Package? = .None
+    ## A file of its own, as the command line has it.
+    pub written: string? = .None
 
 impl Unit:
     ## Its files, as the package lists them.
@@ -72,11 +74,24 @@ impl Unit:
             .Some(package) => package.files.files.clone()
             .None => [for file in self.file => file]
 
+    ## The directory of its package and of each that it reaches; nothing for a
+    ## file of its own.
+    pub fn packages(&self) -> List[string]:
+        self.package.as_ref()
+            .map_or([], fn(package):
+                package.homes.map(fn(home): home.directory)
+            )
+
     ## A file that the package lists, below its directory.
     pub fn below(&self, listed: string) -> string:
         match &self.package:
             .Some(package) => Sources { directory: package.files.source_directory }.display(listed)
             .None => listed
+
+    ## A file that a report of the compiler has, below the package's directory,
+    ## or as the command line has it.
+    pub fn named(&self, listed: string) -> string:
+        self.written.map_or(self.below(listed), fn(written): as_written(written, listed))
 
     ## A file below the package's directory, as reports show it.
     pub fn shown(&self, below: string) -> string:
