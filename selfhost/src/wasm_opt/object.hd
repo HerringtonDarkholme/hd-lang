@@ -135,8 +135,9 @@ pub fn encode(f: &Func, places: bool) -> Object:
         if note:
             at += 1
             continue
-        o.relocs.push(reloc(&f.body, at, here))
-        at += width(&f.body, at)
+        n := width(&f.body, at)
+        o.relocs.push(reloc(&f.body, at, n, here))
+        at += n
     o
 
 # How many instructions the relocation at `at` of `body` is: a table slot and
@@ -150,9 +151,9 @@ fn width(body: &List[Ins], at: usize) -> usize:
     added := slot && code_at(body, at + 1) == op.I32_CONST && code_at(body, at + 2) == op.I32_ADD
     if added: 3 else: 1
 
-fn reloc(body: &List[Ins], at: usize, here: u32) -> Reloc:
-    plus := if width(body, at) == 3: arg(&body[at + 1]) else: 0
-    Reloc { at: here, ins: body[at], plus }
+# The relocation of the `n` instructions from `at` on, before byte `here`.
+fn reloc(body: &List[Ins], at: usize, n: usize, here: u32) -> Reloc:
+    Reloc { at: here, ins: body[at], plus: if n == 3: arg(&body[at + 1]) else: 0 }
 
 ## Makes the code of `f` bytes, once and for all: its body keeps only what the
 ## link patches or reads ([`Func.packed`]).
@@ -233,8 +234,12 @@ pub fn patched(f: &Func, code: Packed) -> Object:
         if anchor.is_some() && anchor != last:
             last = anchor
             o.lines.push(Row { at: here, reloc: u32(o.relocs.len()), of: anchor.unwrap() })
-        o.relocs.push(reloc(&f.body, at, here))
-        at += width(&f.body, at)
+        # Code may stand between a slot and a copy that begins by adding a
+        # constant.
+        whole := at + 1 == places.len() || places[at + 1] == places[at]
+        n := if whole: width(&f.body, at) else: 1
+        o.relocs.push(reloc(&f.body, at, n, here))
+        at += n
     let mut code = code
     o.bytes = match out:
         .Some(out) =>

@@ -377,6 +377,7 @@ fn bulk_operations(l: &mut Linker) -> void:
         l.m.funcs[k] = .Some(f)
 
 tests:
+    use pkg.emit.code.I32
     use pkg.emit.layout.Leaf
     use pkg.emit.op
     use pkg.emit.rt.probe.{key, runtime}
@@ -619,10 +620,20 @@ tests:
                 [],
                 "Loop; End; call #0; i32 1; If; call #0; Unreachable; End; call #0",
             )
-            all := [for k in 1u64..5 => Sym.Inst(key(k))]
-            main := unit("main", all, [], "Loop; End; call #0; call #1; call #2; call #3")
-            let mut input = request([small, jumps, hands, far, traps, main], 0, false)
-            input.entry = .Main(key(5), [], .None, .None, .None)
+            # A table slot, and later a copy that begins by adding a constant.
+            let mut adds = unit("adds", [], [], "get 0; i32 1; I32Add")
+            adds.main.params = [I32]
+            adds.main.results = [I32]
+            slots := unit(
+                "slots",
+                [.Inst(key(0)), .Inst(key(5))],
+                [],
+                "Loop; End; slot #0; Drop; i32 8; call #1; Drop",
+            )
+            all := [for k in [1u64, 2, 3, 4, 6] => Sym.Inst(key(k))]
+            main := unit("main", all, [], "Loop; End; call #0; call #1; call #2; call #3; call #4")
+            let mut input = request([small, jumps, hands, far, traps, adds, slots, main], 0, false)
+            input.entry = .Main(key(7), [], .None, .None, .None)
             input.made.roots = [Root { row: [], results: [] }]
             input.verify = true
             input
