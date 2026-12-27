@@ -145,7 +145,7 @@ fn takes_reference(b: &Body, cx: &Owning) -> bool:
 
 # The reference parameters `b` hands to a call, whole or as a part of their
 # referent, where the callee's exclusive copy relies on them: a caller needs a
-# copy of its own to pass that on (`pkg.mono.exclusive.exclusive_call`).
+# copy of its own to pass that on (`pkg.mono.exclusive.exclusive_args`).
 # Cost: one pass over the calls, and a map of the parameters.
 fn forwarded(b: &Body, cx: &Owning) -> u64:
     if b.kind != KIND_FN && b.kind != KIND_DERIVE_INSTANCE:

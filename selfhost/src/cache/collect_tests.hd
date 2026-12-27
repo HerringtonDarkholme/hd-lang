@@ -220,20 +220,30 @@ tests:
 
     it("files of native code go when they were used longest ago"):
         w := world()
-        w.files.create_dir_all!(Path("obj/clpack/ab")).unwrap()
-        for i in 0..4usize:
-            path := Path("obj/clpack/ab/ab00000000000000000000000000000$i")
+        # A directory's files go before another's only by their last use.
+        directories := ["ab", "cd", "ab", "cd"]
+        for (i, at) in directories.iter().enumerate():
+            w.files.create_dir_all!(Path("obj/clpack/$at")).unwrap()
+            path := Path("obj/clpack/$at/${at}00000000000000000000000000000$i")
             w.files.write_bytes!(path, List::filled(100, 0)).unwrap()
             w.files.set_modified(path, Timestamp::from_unix_milliseconds(i64(4 - i) * 1000))
                 .unwrap()
-        done := w.run!(fn!(): collected!(300 * 256))
+        kept := w.run!(fn!(): collected!(800))
+        assert_equal(kept, Collected { before: 400, after: 400 })
+        done := w.run!(fn!(): collected!(600))
         assert_equal(done, Collected { before: 400, after: 200 })
-        assert_equal(names!(w, "obj/clpack/ab").len(), 2)
-        assert(
-            w.files.lstat!(Path("obj/clpack/ab/ab000000000000000000000000000000"))
-                .unwrap()
-                .is_some(),
-        )
+        for (i, at) in directories.iter().enumerate():
+            path := Path("obj/clpack/$at/${at}00000000000000000000000000000$i")
+            assert_equal((i, w.files.lstat!(path).unwrap().is_some()), (i, i < 2))
+
+    it("one large file of native code stays while the cache has the room"):
+        w := world()
+        w.files.create_dir_all!(Path("obj/clpack/ab")).unwrap()
+        path := Path("obj/clpack/ab/ab000000000000000000000000000000")
+        w.files.write_bytes!(path, List::filled(900, 0)).unwrap()
+        done := w.run!(fn!(): collected!(1800))
+        assert_equal(done, Collected { before: 900, after: 900 })
+        assert(w.files.lstat!(path).unwrap().is_some())
 
     it("a collection of no cache makes none"):
         w := world()

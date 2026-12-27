@@ -15,6 +15,7 @@ use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.useful.{Selected, useful}
 use pkg.mono.value.promoted_mask
 use pkg.tir.body.word
+use pkg.types.intern.NONE
 
 # The mark slots of a fact context's signature, past those of the
 # exclusive and promoted copies.
@@ -84,15 +85,22 @@ impl Admission:
 pub fn specialize_facts(cx: &mut Cx, drain: fn(&mut Cx) -> Outcome[void]) -> Outcome[void]:
     if !cx.proves_facts:
         return .Ok(())
+    env := cx.env
+    finds := fn(t: &Target) -> bool:
+        t.call().is_some_and(fn(c): env.is_fact_find(c.item))
+    # Most programs have no find, and then no body is read.
+    if !cx.out.calls.any(fn(calls):
+        calls.values().any(fn(t): finds(*t))
+    ):
+        return .Ok(())
     let mut selected: List[Selected] = []
     for id in 0..cx.out.table.len():
         match cx.out.table.sub[id]:
             .Body(sub) =>
-                match selected_body(cx, word(id)):
+                match selected_body(cx, word(id))?:
                     .Some(body) => selected.push(Selected { id: word(id), body, sub: u32(sub) })
                     .None => pass
             .Adapter => pass
-    env := cx.env
     found := useful(&selected, &cx.out.calls, &cx.ids, fn(d): env.is_fact_find(d))
     if found.flags.is_empty():
         return .Ok(())
@@ -131,14 +139,19 @@ fn signature(cx: &Cx, i: usize) -> (u32, u32, u64):
     (table.item[i], table.args[i], promoted_mask(&table.defaults[i]))
 
 # The body instance `id` runs.
-fn selected_body(cx: &mut Cx, id: u32) -> BodyRef?:
-    match cx.out.bodies.get(&id):
-        .Some(body) => return .Some(*body)
-        .None => pass
+fn selected_body(cx: &mut Cx, id: u32) -> Outcome[BodyRef?]:
     item := cx.out.table.item[usize(id)]
-    match cx.out.supplied_body(cx.pool, item, cx.out.table.args[usize(id)]):
-        .Some(body) => .Some(body)
-        .None => cx.checked(item)
+    let own = cx.out.bodies.get(&id).copied()
+    if own.is_none():
+        own = cx.out.supplied_body(cx.pool, item, cx.out.table.args[usize(id)])
+    let .Some(body) = own else:
+        return .Ok(cx.checked(item))
+    if body.body.item != NONE:
+        return .Ok(own)
+    # One that came with its scans.
+    sent := cx.adopt(cx.env.sent(body.held)?)
+    cx.out.bodies[id] = sent
+    .Ok(.Some(sent))
 
 # The parameters of `base` a candidate may specialize: declared as facts, a
 # reference to them, or a member or variant handle, which carries its facts
@@ -210,7 +223,7 @@ fn plan_candidates(cx: &mut Cx, adm: &mut Admission) -> Outcome[void]:
         adm.next += 1
         base := adm.nodes[id].base
         context := adm.nodes[id].context
-        let .Some(original) = selected_body(cx, base) else:
+        let .Some(original) = selected_body(cx, base)? else:
             continue
         match fold(cx, base, context, original)?:
             .Some(made) =>
@@ -285,7 +298,7 @@ fn register(cx: &mut Cx, id: usize, adm: &mut Admission) -> Outcome[Hash128]:
     copy := cx.ids[&key]
     let body = adm.nodes[id].folded
     if body.is_none():
-        body = selected_body(cx, base)
+        body = selected_body(cx, base)?
     match body:
         .Some(found) => cx.out.bodies[copy] = found
         .None => pass
@@ -313,7 +326,7 @@ fn retarget(cx: &mut Cx, id: u32, adm: &mut Admission) -> Outcome[void]:
             _ => pass
     if !eligible:
         return .Ok(())
-    let .Some(body) = selected_body(cx, id) else:
+    let .Some(body) = selected_body(cx, id)? else:
         return .Ok(())
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     values := fact_proof(cx, body, context, &[])

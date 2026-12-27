@@ -31,7 +31,7 @@ says.
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. A dev build's entry of a whole body also holds what the walk of the program reads of it and what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2) | `Collect`, after the passes on a miss | `Collect`, before running them |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), and a dev build's what the walk of the program reads of it | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -704,7 +704,10 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   checked. A frame read is limited to 64 MiB and to the opened pack's
   bounds; compaction streams payload ranges instead of collecting a whole
   pack in memory. An entry over the limit is left out of its
-  batch, a miss for its next reader; the rest of the batch is kept.
+  batch, a miss for its next reader; the rest of the batch is kept. A
+  caller whose value can be larger stores it in parts, each its own entry
+  under a key made from its bytes, and one entry that lists them
+  (`hd_driver`'s `values.rs`): the build of a large package's tests.
 - **Crash recovery and GC races.** The collection walks with no lock,
   then deletes a pending file only when it can take its lock. A lease is
   locked before it is named `.pending`; a `.new` file an hour old is a
@@ -1014,9 +1017,13 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   A leased pack, a crowded run's open one, is not a source.
 - **Private accounting.** Private Clpack code keeps no size
   record: a command that publishes a loose entry asks for a collection,
-  which lists every loose shard and cleans each one over its share of the
-  cap by its per-shard mtime LRU. Between collections loose bytes may pass
-  the cap by one interval's writes, as ccache's cleanup lags its counters.
+  which lists every loose shard. When all of them together are over half the
+  cap, it removes the files used longest ago, down to 90% of that. The order
+  is over all shards: one file is a whole program's code, and a share of the
+  cap per shard, 40 MiB, removed the 200 MB of a large package's tests after
+  the run that wrote them. Half, so that the packs keep a place. Between
+  collections loose bytes may pass that by one interval's writes, as ccache's
+  cleanup lags its counters.
   A selected root may alias its directory; kind and shard links remain
   excluded. A collection measures the loose bytes first and gives the
   packed store the rest of the cap. Automatic collection counts an
@@ -1070,9 +1077,10 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   tracker, and holds the package-cache lock that other cargos wait for;
   hd's collector holds a lock no publisher or reader takes. ccache keeps
   per-directory size counters and cleans a full directory down to
-  `limit_multiple` of its share; hd cleans its loose shards to a share
-  the same way, without counters. The packed store needs a whole walk to
-  find orphans, so it collects whole, per interval. sccache's single server walks once at startup and
+  `limit_multiple` of its share, since its entries are small; hd's loose
+  files are few and large, so one order covers them, without counters. The
+  packed store needs a whole walk to find orphans, so it collects whole, per
+  interval. sccache's single server walks once at startup and
   evicts on insert; hd has no server, so LRU order lives in the shared
   index. rustc's incremental GC try-locks other sessions' lock files and
   deletes only those it can lock, as hd's lease and collection locks do.

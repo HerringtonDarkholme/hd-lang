@@ -80,9 +80,9 @@ struct Keeping<'a> {
 type Written = Vec<(Vec<u8>, Vec<PathId>)>;
 
 /// What the job of a dev build gives of a body ([`Env::alone_job`]): its owned
-/// form or why it has none, with what the scans of that ask for; the inlined
-/// body's hash, what the walk reads of that, and what the job read.
-type Alone = ((StageResult<Decided>, Vec<u8>), Hash128, Facts, Reads);
+/// form or why it has none; the inlined body's hash, what the walk reads of
+/// that, and what the job read.
+type Alone = (StageResult<Decided>, Hash128, Facts, Reads);
 
 /// What an entry holds of one body of a dev build.
 struct KeptAlone {
@@ -95,6 +95,12 @@ struct KeptAlone {
 /// What the passes made of one member of a component, and the hash of its
 /// owned form.
 type Passed = (Decided, Hash128);
+
+/// What `scans` ask for, without the syntax nodes of a body that may only have
+/// moved in its file.
+fn asks(scans: &[u8]) -> Vec<u8> {
+    Reader::new(scans).blob().to_vec()
+}
 
 /// Where the owned form of a body that the compiler wrote is kept.
 pub(crate) struct Place {
@@ -301,14 +307,15 @@ impl Env<'_> {
     /// form, whose syntax nodes are then others.
     fn recheck_alone(&self, n: Node, kept: &KeptAlone, told: &[u8]) {
         let run = self.run;
-        let asks = |scans: &[u8]| Reader::new(scans).blob().to_vec();
         let same = || {
-            let ((made, scans), hash, facts, _) = self.alone_job(n).ok()??;
-            let made = made.ok()?.body;
-            let (wire, _) = made.stored(run.tables(), run.pool.list_items(n.1)).ok()?;
+            let (made, hash, facts, _) = self.alone_job(n).ok()??;
+            let made = made.ok()?;
+            let (wire, _) = (made.body)
+                .stored(run.tables(), run.pool.list_items(n.1))
+                .ok()?;
             let same = hd_tir::body::tir_hash(&wire) == kept.owned.named.as_ref()?.0
                 && run.tell_inlined(hash, &facts)? == Reader::new(told).blob()
-                && asks(&scans) == asks(&told[kept.scans..]);
+                && asks(&made.scans) == asks(&told[kept.scans..]);
             same.then_some(())
         };
         if same().is_none() {
@@ -316,19 +323,9 @@ impl Env<'_> {
         }
     }
 
-    /// The job of [`Env::own_alone`]: what the passes made of node `n`, with
-    /// what the scans of that ask for, which only the stage reads: first
-    /// without the syntax nodes, and then those.
+    /// The job of [`Env::own_alone`]: what the passes made of node `n`.
     fn alone_job(&self, n: Node) -> StageResult<Option<Alone>> {
-        self.instance_job(n, true, |r, told| {
-            let made = self.read_owned(r, told)?;
-            let scans = if made.is_ok() {
-                r.blob().to_vec()
-            } else {
-                Vec::new()
-            };
-            Some((made, scans))
-        })
+        self.instance_job(n, true, |r, told| self.read_owned(r, told))
     }
 
     /// Inlines and owns node `n` in one job, as a dev build does, whose passes
@@ -344,7 +341,7 @@ impl Env<'_> {
         let run = self.run;
         #[cfg(feature = "testing")]
         super::test_hooks::observe_instance(self, n)?;
-        let Some(((made, scans), hash, facts, reads)) = self.alone_job(n)? else {
+        let Some((made, hash, facts, reads)) = self.alone_job(n)? else {
             return Ok(None);
         };
         run.count_owned(n);
@@ -355,12 +352,12 @@ impl Env<'_> {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
         }
-        if made.is_ok() {
-            self.p.keep_scans(n, &scans);
+        if let Ok(made) = &made {
+            self.p.keep_scans(n, &made.scans);
         }
         let named = (made.as_ref().ok()).and_then(|made| {
             let key = key?;
-            let told = run.tell_alone(hash, &facts, &scans)?;
+            let told = run.tell_alone(hash, &facts, &made.scans)?;
             let made = Keeping {
                 key,
                 nodes: &[n],
@@ -471,8 +468,11 @@ impl Env<'_> {
         let made = made.unwrap_or_else(|e| members.iter().map(|_| Err(e.clone())).collect());
         if let Some(kept) = kept {
             for ((&n, (stored, _)), again) in members.iter().zip(&kept).zip(&made) {
-                let same =
-                    |(made, hash): &Passed| *hash == stored.1 && made.summary == stored.0.summary;
+                let same = |(made, hash): &Passed| {
+                    *hash == stored.1
+                        && made.summary == stored.0.summary
+                        && asks(&made.scans) == asks(&stored.0.scans)
+                };
                 if !again.as_ref().is_ok_and(same) {
                     run.stale(p, "owned form", n);
                 }
@@ -492,6 +492,7 @@ impl Env<'_> {
     /// Records what the passes tell of member `n`.
     fn passed(&self, n: Node, made: StageResult<Passed>, named: Option<Named>) -> Owned {
         let made = made.map(|(made, hash)| {
+            self.p.keep_scans(n, &made.scans);
             if let Some(all) = &self.run.summaries {
                 all.keep(n, made.summary, made.exclusive);
             }
@@ -505,8 +506,8 @@ impl Env<'_> {
     }
 
     /// Keeps component `members`, which the passes made `made` of: of each, its
-    /// hash and its summary, its body, and its exclusive copy where the
-    /// summary relies on parameters.
+    /// hash, its summary and what its scans ask for, its body, and its exclusive
+    /// copy where the summary relies on parameters.
     fn keep_component(
         &self,
         key: Hash128,
@@ -521,6 +522,7 @@ impl Env<'_> {
         for (made, hash) in made {
             told.hash(*hash);
             made.summary.write(&mut told);
+            told.blob(&made.scans);
             bodies.push(&made.body);
             bodies.extend(&made.exclusive);
         }
@@ -551,6 +553,7 @@ impl Env<'_> {
         let mut out = Vec::with_capacity(members.len());
         for _ in members {
             let (hash, summary) = (r.hash(), Summary::read(&mut r));
+            let scans = r.blob().to_vec();
             let (owned, named) = body()?;
             let exclusive = if summary.has_copy() {
                 Some(body()?.0)
@@ -560,6 +563,7 @@ impl Env<'_> {
             let made = Decided {
                 body: owned,
                 summary,
+                scans,
                 exclusive,
             };
             out.push(((made, hash), named));
