@@ -296,8 +296,36 @@ impl Collected:
     ## instance receives lent: `lent` gives what an item's instance at its
     ## arguments receives lent. Swift SIL fixes `@owned` and `@guaranteed`
     ## on each apply operand before `IRGen` the same way, and emission reads
-    ## only these. Cost: one query per instance and per recorded target.
-    pub fn decide_lending[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
+    ## only these. `lent` answers for a list of items at their arguments, each
+    ## there once. Cost: one map lookup per instance and per recorded target.
+    pub fn decide_lending[F < FnMut(&List[(u32, u32)]) -> List[u64]](
+        &mut self,
+        mut lent: F,
+    ) -> void:
+        let mut wanted: List[(u32, u32)] = []
+        let mut places: Map[(u32, u32), usize] = {}
+        # The place in `wanted` of each query, in order.
+        let mut asked: List[usize] = List::with_capacity(self.table.len())
+        self.lend(fn(item: u32, args: u32) -> u64:
+            at := match places.get(&(item, args)):
+                .Some(at) => *at
+                .None =>
+                    at := wanted.len()
+                    wanted.push((item, args))
+                    places[(item, args)] = at
+                    at
+            asked.push(at)
+            0
+        )
+        masks := lent(&wanted)
+        let next: usize = 0
+        self.lend(fn(_item: u32, _args: u32) -> u64:
+            next += 1
+            masks[asked[next - 1]]
+        )
+
+    # Gives each instance and each call what `lent` says, always in one order.
+    fn lend[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
         t := &self.table
         self.table.lent = [for k in 0..t.len() => lent(t.item[k], t.args[k])]
         for k in 0..self.calls.len():
@@ -712,7 +740,15 @@ tests:
                 },
             ),
         }
-        c.decide_lending(fn(item: u32, _args: u32) -> u64: 1u64 << u64(item))
+        let mut asked: List[(u32, u32)] = []
+        c.decide_lending(fn(wanted: &List[(u32, u32)]) -> List[u64]:
+            asked = wanted.clone()
+            wanted.map(fn(w): 1u64 << u64(w._0))
+        )
+        let mut distinct: Set[(u32, u32)] = Set::new()
+        for w in &asked:
+            distinct.insert(*w)
+        assert_equal(distinct.len(), asked.len())
         assert_equal(c.table.lent, [2, 4])
         let mut seen: List[(u32, u64)] = []
         for (_, target) in &c.calls[0]:

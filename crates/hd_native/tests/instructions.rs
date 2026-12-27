@@ -848,6 +848,7 @@ fn every_instruction_gives_what_node_gives() -> Result<()> {
     std::fs::write(out.join("run.mjs"), ON_NODE)?;
     std::fs::write(out.join("run.rs"), IN_RUST)?;
     let compiler = compile::Compiler {
+        wrapper: None,
         rustc: std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned()),
         out: out.clone(),
         flags: vec!["-Copt-level=3".to_owned()],

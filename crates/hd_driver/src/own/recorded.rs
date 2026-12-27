@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_tir::Body;
 
 use super::Node;
+use super::kept::KeptBody;
 use super::reads::{Kind, Reads};
 use crate::{Env, lock};
 
@@ -71,7 +71,7 @@ pub(crate) struct Summaries {
     /// where they would borrow through a `&T` or `&mut T` parameter across a
     /// call that may write (#1118). Collection gives it to the calls whose
     /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_args`).
-    copies: Mutex<HashMap<Node, Arc<Body>>>,
+    copies: Mutex<HashMap<Node, Arc<KeptBody>>>,
     /// The named instances, by their names ([`Env::name`]): a
     /// stored component's recorded read names its callee so (`reads`).
     pub(super) nodes: Mutex<HashMap<Hash128, Node>>,
@@ -102,7 +102,7 @@ impl Summaries {
     }
 
     /// Records what the passes made of `node`.
-    pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<Body>) {
+    pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<KeptBody>) {
         let told = Summary::FACTS.into_iter().zip(summary.0);
         lock(&self.facts).extend(told.map(|(fact, told)| ((node, fact), told)));
         if let Some(copy) = copy {
@@ -110,7 +110,7 @@ impl Summaries {
         }
     }
 
-    pub(crate) fn copy(&self, node: Node) -> Option<Arc<Body>> {
+    pub(crate) fn copy(&self, node: Node) -> Option<Arc<KeptBody>> {
         lock(&self.copies).get(&node).cloned()
     }
 

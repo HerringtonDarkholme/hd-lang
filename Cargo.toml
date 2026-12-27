@@ -108,8 +108,9 @@ lto = "off"
 [profile.release.package."*"]
 codegen-units = 1
 
-# The machine code of the stages takes eight processor minutes to build, so
-# only a shipped `hd` holds it: `hd_native` makes none where it is not
+# The machine code of the stages takes ten processor minutes to build, so
+# only a shipped `hd` holds it, and CI's Linux tests
+# (.github/cargo-tests.toml): `hd_native` makes none where it is not
 # optimized. `cargo install` has these profiles from no workspace, and holds it.
 [profile.release.package.hd_native]
 opt-level = 0

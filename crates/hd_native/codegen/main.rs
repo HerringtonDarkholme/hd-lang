@@ -2,11 +2,15 @@
 //! each one's module is written as Rust (`translate.rs`) and compiled by the
 //! `rustc` that builds `hd` (`compile.rs`), as crates that this one links.
 //!
-//! A build that does not optimize this crate makes none: the release tests'
-//! (the workspace's `Cargo.toml`), or one with debug assertions, which runs its
-//! stages on Node (crates/README.md, "Wasmtime Engine").
+//! A build that does not optimize this crate makes none: the `release`
+//! profile's outside CI's Linux tests (the workspace's `Cargo.toml`), or one
+//! with debug assertions, which runs its stages on Node (crates/README.md,
+//! "Wasmtime Engine").
 //!
-//! cost: eight processor minutes for each build of changed stages.
+//! cost: ten processor minutes for a build of all the stages. Under a compiler
+//! cache, as CI has one, that of the stages that changed.
+
+use std::hash::Hasher as _;
 
 mod compile;
 mod translate;
@@ -25,6 +29,19 @@ const PROFILE: &str = "profile/stages.profdata";
 
 fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|why| panic!("{name}: {why}"))
+}
+
+/// The hash of the libraries in `out` that this crate links by name.
+/// cost: one read of each, under 5 MB in all.
+fn linked(out: &str) -> u64 {
+    let mut hash = std::hash::DefaultHasher::new();
+    let roots = STAGES.map(|(stage, _)| format!("{stage}_root"));
+    for name in roots.iter().map(String::as_str).chain(["native_rt"]) {
+        let library = std::path::Path::new(out).join(format!("libhd_{name}.rlib"));
+        let bytes = std::fs::read(&library);
+        hash.write(&bytes.unwrap_or_else(|why| panic!("{}: {why}", library.display())));
+    }
+    hash.finish()
 }
 
 fn main() {
@@ -62,6 +79,9 @@ fn main() {
     flags.extend(given);
     let out = variable("OUT_DIR");
     let compiler = Compiler {
+        wrapper: std::env::var("RUSTC_WRAPPER")
+            .ok()
+            .filter(|wrapper| !wrapper.is_empty()),
         rustc: variable("RUSTC"),
         out: out.clone().into(),
         flags,
@@ -69,5 +89,9 @@ fn main() {
     };
     compiler.compile(&stages);
     println!("cargo::rustc-link-search={out}");
+    // `sccache` hashes the crates that `--extern` names, not those that a
+    // search path has: without this flag it gives the `hd_native` of other
+    // stages, which `rustc` then refuses to link (E0460).
+    println!("cargo::rustc-cfg=stages=\"{:016x}\"", linked(&out));
     println!("cargo::rustc-cfg=native");
 }

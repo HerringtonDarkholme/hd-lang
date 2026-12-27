@@ -12,6 +12,7 @@ use hd_tir::{Body, SourceAt};
 use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
 
+use super::own::kept::KeptBody;
 use super::{Env, ProgramTables, Run};
 
 pub(super) struct Instance {
@@ -30,7 +31,7 @@ struct Runs {
     /// The row of the first of them in the order of the module.
     first: usize,
     /// `None` for its item's own.
-    body: Option<Arc<Body>>,
+    body: Option<Arc<KeptBody>>,
 }
 
 /// What provides the packages' host traits that a program's entry needs, by
@@ -70,12 +71,12 @@ impl Collected {
         &'a self,
         run: &'a Run<'_>,
         p: &'a ProgramTables,
-    ) -> Option<Vec<(&'a Body, &'a Instance)>> {
+    ) -> Option<Vec<(&'a KeptBody, &'a Instance)>> {
         let one = |of: &'a Runs| {
             let first = &self.instances[of.first];
             let body = match &of.body {
                 Some(body) => body,
-                None => &run.body_of(p, first.item)?.0,
+                None => run.body_of(p, first.item)?,
             };
             Some((body, first))
         };
@@ -103,7 +104,7 @@ impl Env<'_> {
         &self,
         r: &mut Reader<'_>,
         told: &mut Told,
-        held: &[Arc<Body>],
+        held: &[Arc<KeptBody>],
     ) -> Option<(Collected, usize)> {
         let file = r.blob().to_vec();
         let t = self.read_told(r, told)?;
@@ -140,7 +141,8 @@ impl Env<'_> {
         }
         // The bodies made there come last, in their order.
         for &k in &made {
-            bodies[k].body = Some(Arc::new(Body::read_told(r, self.tables(), told)?));
+            let body = Body::read_told(r, self.tables(), told)?;
+            bodies[k].body = Some(Arc::new(body.into()));
         }
         let out = Collected {
             file,
