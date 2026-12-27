@@ -146,7 +146,9 @@ mod seen {
     pub(super) const TAKEN: usize = 6;
     pub(super) const UNMADE: usize = 7;
     pub(super) const CLOSURES: usize = 10;
-    pub(super) const HEAD: usize = 11;
+    /// The hash of which instructions share a syntax node, two words that only
+    /// the hash of the body reads.
+    pub(super) const HEAD: usize = 13;
 }
 
 /// The phase of a body that the ownership passes finished (`ELABORATED` in

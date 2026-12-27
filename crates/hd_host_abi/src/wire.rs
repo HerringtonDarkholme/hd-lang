@@ -145,6 +145,10 @@ impl<'a> Dec<'a> {
 /// it back or fails with the `host-contract` panic.
 pub trait Wire: Sized {
     fn enc(&self, e: &mut Enc);
+    /// At least as many bytes as `enc` writes: each integer counts as the
+    /// widest of its type, so two values that differ only in their numbers,
+    /// as two files' times do, have the same.
+    fn room(&self) -> usize;
     fn dec(d: &mut Dec<'_>) -> Decoded<Self>;
 }
 
@@ -160,6 +164,9 @@ macro_rules! wire_struct {
         impl $crate::wire::Wire for $n {
             fn enc(&self, e: &mut $crate::wire::Enc) {
                 $crate::wire::Wire::enc(&self.0, e);
+            }
+            fn room(&self) -> usize {
+                $crate::wire::Wire::room(&self.0)
             }
             fn dec(d: &mut $crate::wire::Dec<'_>) -> $crate::wire::Decoded<Self> {
                 Ok(Self($crate::wire::Wire::dec(d)?))
@@ -177,6 +184,9 @@ macro_rules! wire_struct {
         impl $(<$($g: $crate::wire::Wire),+>)? $crate::wire::Wire for $n $(<$($g),+>)? {
             fn enc(&self, e: &mut $crate::wire::Enc) {
                 $($crate::wire::Wire::enc(&self.$f, e);)+
+            }
+            fn room(&self) -> usize {
+                0 $(+ $crate::wire::Wire::room(&self.$f))+
             }
             fn dec(d: &mut $crate::wire::Dec<'_>) -> $crate::wire::Decoded<Self> {
                 Ok(Self { $($f: $crate::wire::Wire::dec(d)?),+ })
@@ -209,6 +219,13 @@ macro_rules! wire_enum {
                     })+
                 }
             }
+            fn room(&self) -> usize {
+                match self {
+                    $(Self::$v $({ $($f),+ })? => {
+                        hd_base::leb::len($tag) $($(+ $crate::wire::Wire::room($f))+)?
+                    })+
+                }
+            }
             fn dec(d: &mut $crate::wire::Dec<'_>) -> $crate::wire::Decoded<Self> {
                 Ok(match d.leb()? {
                     $($tag => Self::$v $({ $($f: $crate::wire::Wire::dec(d)?),+ })?,)+
@@ -220,18 +237,28 @@ macro_rules! wire_enum {
 }
 pub(crate) use wire_enum;
 
-/// `value`, encoded.
+/// `value`, encoded, in one allocation that its numbers do not change: a
+/// buffer that grew with a file's times allocated once more or less with the
+/// clock, and `HD_WORK` counts allocations.
+///
+/// cost: two walks of `value`. A number takes up to ten bytes of the buffer
+/// while the reply lives, however small it is.
 pub fn encode<T: Wire>(value: &T) -> Enc {
-    encode_in(value, 0)
-}
-
-/// The same, in a buffer that starts with room for `room` bytes.
-pub fn encode_in<T: Wire>(value: &T, room: usize) -> Enc {
     let mut e = Enc {
-        buf: Vec::with_capacity(room),
+        buf: Vec::with_capacity(value.room()),
     };
     value.enc(&mut e);
     e
+}
+
+/// The bytes that the widest integer of `bits` bits takes.
+const fn widest(bits: u32) -> usize {
+    bits.div_ceil(7) as usize
+}
+
+/// The bytes that `len` bytes take after their length.
+fn counted(len: usize) -> usize {
+    hd_base::leb::len(len as u64) + len
 }
 
 /// A host handle: its handle number.
@@ -242,6 +269,9 @@ impl Wire for Handle {
     fn enc(&self, e: &mut Enc) {
         e.leb(self.0);
     }
+    fn room(&self) -> usize {
+        widest(u64::BITS)
+    }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok(Self(d.leb()?))
     }
@@ -250,6 +280,9 @@ impl Wire for Handle {
 /// `void`, as a result's `T`: no bytes.
 impl Wire for () {
     fn enc(&self, _: &mut Enc) {}
+    fn room(&self) -> usize {
+        0
+    }
     fn dec(_: &mut Dec<'_>) -> Decoded<Self> {
         Ok(())
     }
@@ -258,6 +291,9 @@ impl Wire for () {
 impl Wire for String {
     fn enc(&self, e: &mut Enc) {
         e.str(self);
+    }
+    fn room(&self) -> usize {
+        counted(self.len())
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         d.str()
@@ -273,6 +309,9 @@ macro_rules! narrow {
             fn enc(&self, e: &mut Enc) {
                 e.$put(<$wide>::from(*self));
             }
+            fn room(&self) -> usize {
+                widest(<$t>::BITS)
+            }
             fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
                 Self::try_from(d.$get()?).map_err(|_| decode_error())
             }
@@ -286,6 +325,9 @@ impl Wire for u64 {
     fn enc(&self, e: &mut Enc) {
         e.leb(*self);
     }
+    fn room(&self) -> usize {
+        widest(u64::BITS)
+    }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         d.leb()
     }
@@ -294,6 +336,9 @@ impl Wire for u64 {
 impl Wire for usize {
     fn enc(&self, e: &mut Enc) {
         e.leb(*self as u64);
+    }
+    fn room(&self) -> usize {
+        widest(u64::BITS)
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Self::try_from(d.leb()?).map_err(|_| decode_error())
@@ -304,6 +349,9 @@ impl Wire for i64 {
     fn enc(&self, e: &mut Enc) {
         e.zz(*self);
     }
+    fn room(&self) -> usize {
+        widest(u64::BITS)
+    }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         d.zz()
     }
@@ -313,6 +361,9 @@ impl Wire for i64 {
 impl Wire for Vec<u8> {
     fn enc(&self, e: &mut Enc) {
         e.bytes(self);
+    }
+    fn room(&self) -> usize {
+        counted(self.len())
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok(d.bytes()?.to_vec())
@@ -326,6 +377,9 @@ impl<T: Wire> Wire for Vec<T> {
         for x in self {
             x.enc(e);
         }
+    }
+    fn room(&self) -> usize {
+        hd_base::leb::len(self.len() as u64) + self.iter().map(Wire::room).sum::<usize>()
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         let count = d.leb()?;
@@ -345,6 +399,9 @@ impl<T: Wire> Wire for Option<T> {
                 v.enc(e);
             }
         }
+    }
+    fn room(&self) -> usize {
+        1 + self.as_ref().map_or(0, Wire::room)
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok(match d.tag(2)? {
@@ -368,6 +425,9 @@ impl<T: Wire, E: Wire> Wire for Result<T, E> {
             }
         }
     }
+    fn room(&self) -> usize {
+        1 + self.as_ref().map_or_else(Wire::room, Wire::room)
+    }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok(match d.tag(2)? {
             0 => Ok(T::dec(d)?),
@@ -382,6 +442,9 @@ impl<A: Wire, B: Wire> Wire for (A, B) {
         self.0.enc(e);
         self.1.enc(e);
     }
+    fn room(&self) -> usize {
+        self.0.room() + self.1.room()
+    }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok((A::dec(d)?, B::dec(d)?))
     }
@@ -394,6 +457,9 @@ pub(crate) fn decode_error() -> DecodeError {
 impl Wire for bool {
     fn enc(&self, e: &mut Enc) {
         e.leb(u64::from(*self));
+    }
+    fn room(&self) -> usize {
+        1
     }
     fn dec(d: &mut Dec<'_>) -> Decoded<Self> {
         Ok(d.tag(2)? == 1)

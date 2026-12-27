@@ -117,7 +117,8 @@ pub struct Trace:
 pub struct Tracer:
     pub on: bool
     trace: Trace = Trace {}
-    node: u32 = NONE
+    # How many words there were after the last node; 0 before the first.
+    moved: usize = 0
     # Where the last call that passes a closure counts the steps after it.
     plain: usize? = .None
 
@@ -129,12 +130,19 @@ impl Tracer:
     pub fn stop(&mut self) -> void:
         self.on = false
 
-    ## The next requests are at node `node`, or at none.
+    ## The next requests are at node `node`, or at none. The steps do not say
+    ## whether the last ones were there too: they are kept for every body of the
+    ## same instructions, and the nodes are not.
     pub fn at(&mut self, node: u32) -> void:
-        if self.on && self.node != node:
-            self.node = node
+        if !self.on:
+            return
+        # Nothing was asked at the last node.
+        if self.moved != 0 && self.moved == self.trace.words.len():
+            _ := self.trace.nodes.pop()
+        else:
             self.trace.words.push(AT)
-            self.trace.nodes.push(node)
+        self.trace.nodes.push(node)
+        self.moved = self.trace.words.len()
 
     fn ty(&mut self, step: u32, t: u32) -> void:
         if self.on:

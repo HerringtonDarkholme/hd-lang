@@ -79,6 +79,8 @@ pub struct Start:
     printed: Printed
     # The paths of the traits that the packages' `[host]` tables list.
     hosts: Set[string]
+    # Whether a job of one body asks, which has no question of a collection's.
+    alone: bool = false
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -249,6 +251,7 @@ pub fn std_start(paths: &mut Paths) -> Start:
         root: "",
         printed: Printed {},
         hosts: Set::new(),
+        alone: true,
     }
 
 ## The program as `build`'s driver answers for it, with no answer yet.
@@ -304,6 +307,23 @@ impl Asked:
     # Whether `def` is a body with no declaration, as a default's is.
     fn bare(&self, def: u32) -> bool:
         self.build.raw(def).item.is_none()
+
+    # The body of `def` as it is checked, by the question that every job may
+    # ask.
+    fn source(&self, def: u32) -> *Body?:
+        match self.shapes.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut called = Called {}
+        let found: (*Body)? = match self.build.body(def):
+            .Some(checked) =>
+                self.callees(&checked.body, &mut called)
+                .Some(box(checked.body.clone()))
+            .None => .None
+        let mut shapes = self.shapes
+        shapes[def] = found
+        self.meet(called)
+        found
 
     # Adds every declaration `b` calls to `into`.
     fn callees(&self, b: &Body, into: &mut Called) -> void:
@@ -838,6 +858,8 @@ impl ProgramEnv for Asked:
         paths.segment(root) == "std"
 
     fn body(&self, def: u32) -> *Body?:
+        if self.start.alone:
+            return self.source(def)
         self.fetch(&[(def, EMPTY_LIST)], &[], false)
         self.checked.get(&def).copied().unwrap_or(.None)
 
@@ -845,19 +867,7 @@ impl ProgramEnv for Asked:
         d := self.of(def)
         if d.arguments == 0 || self.bare(def):
             return self.body(def)
-        match self.shapes.get(&def):
-            .Some(known) => return *known
-            .None => pass
-        let mut called = Called {}
-        let found: (*Body)? = match self.build.body(def):
-            .Some(checked) =>
-                self.callees(&checked.body, &mut called)
-                .Some(box(checked.body.clone()))
-            .None => .None
-        let mut shapes = self.shapes
-        shapes[def] = found
-        self.meet(called)
-        found
+        self.source(def)
 
     fn closed_types(&self, _pool: *mut Pool, def: u32) -> List[u32]:
         match self.closed.get(&def):
