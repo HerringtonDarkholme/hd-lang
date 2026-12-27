@@ -108,6 +108,7 @@ hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }
 # The stages on Node, for `node_stages`.
 hd_stages = { path = "../hd_stages", features = ["testing"] }
+hd_stages_wasmtime = { path = "../hd_stages_wasmtime" }
 # The pinned Node (`hd_testkit::node`) for the parity and session tests.
 hd_testkit = { path = "../hd_testkit" }
 

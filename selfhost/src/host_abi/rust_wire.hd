@@ -115,6 +115,14 @@ pub fn wire_types(reach: &Reach) -> Result[string, string]:
     for name in &OWN:
         if reach.knows(*name):
             return .Err("the std type `$name` has the name of an item of the generated Rust")
+    # A durable run loses the handles that its calls made, which it finds in a
+    # result's type alone (`handle_path` of `pkg.durable.imports`).
+    held := reach.holding()
+    for t in &reach.types:
+        if t.decl.is_some() && held.contains(&t.name):
+            return .Err(
+                "the std type `${t.name}` holds a host handle in a field, which a durable run does not find",
+            )
     # What the declarations use of `codec.rs`, in rustfmt's order.
     let (handles, enums, structs) = (false, false, false)
     for t in &reach.types:
@@ -134,15 +142,6 @@ pub fn wire_types(reach: &Reach) -> Result[string, string]:
     out.push("use crate::wire::{${uses.join(", ")}};\n")
     for t in &reach.types:
         out.push("\n${declaration(t, reach)?}")
-    held := [for name in reach.holding() => "    ${rust_literal(name)},\n"].join("")
-    out.push(
-        """
-/// The std types whose value holds a host handle, itself or in a field:
-/// a call that returns one returns a live resource.
-pub const HOLDS_HANDLE: &[&str] = &[
-$held];
-""",
-    )
     .Ok(out.build())
 
 METHODS_HEAD := """//! The host ABI's wasmtime method descriptors, generated from the ABI

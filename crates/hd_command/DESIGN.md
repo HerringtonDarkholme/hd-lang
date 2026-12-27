@@ -506,12 +506,12 @@ Continuing §7.3 at step 4:
 
 Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
-package (`hd_run::runs`): the module's bytes, the resolved grant, the
+package (`selfhost/src/durable/runs.hd`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of
 the selected package providers with the entry whose loading selected
 them.
-`hd` prints the run's id and holds its lock while tier 1
-(`hd_run::durable`) journals each call, a package provider's included.
+`hd` prints the run's id and holds its lock while the durable
+stage (`hd_stages::durable`) journals each call, a package provider's included.
 A durable run needs wasmtime and the portable module. `hd resume` opens
 a stopped run, selects its providers again from the pinned package and
 checks their identities, enters its pinned directory, and runs its

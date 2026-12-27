@@ -1,0 +1,677 @@
+## The jobs of the durable stage (`src/bin/durable_stage.hd`), which the process
+## that runs a durable run asks (`crates/hd_stages/src/durable.rs`). One instance
+## holds one run, from its publication or its opening to its end, or does jobs on
+## the runs of a directory.
+##
+## A job is its number, then its operands; the answer is what the table says.
+## Both are as `hd_base::wire` has them: a text or bytes after a length, a list
+## after its count, an optional after a byte that is 1 when it is there, and
+## `rest` for bytes that end the job or the answer. `now` is the wall clock and
+## the monotonic clock, in nanoseconds, and `scope` a step's op plus 1 with its
+## attempt, or 0 and 0 for the main instance.
+##
+## | Job | Operands | Answer |
+## | --- | --- | --- |
+## | 1 start | now, root, process id: u32, program hash, configuration | refusal, then the run's id: text |
+## | 2 list | root | the runs |
+## | 3 cancel | root, id: text | refusal |
+## | 4 pinned | root, id: text | optional: configuration, the program's path |
+## | 5 open | root, id: text | refusal, then configuration |
+## | 6 go on | now, 0 and the providers served, or 1 and why there are none | refusal, then replaying |
+## | 7 repairs | now | replaying, one past the largest handle, repairs, lost handles |
+## | 8 site | in a step, module, name | the import's site: u32, and whether the host does all its calls |
+## | 9 before | now, scope, polls: u64, site, part, request: rest | replaying, what the host does |
+## | 10 after | scope, polls, site, part, op: u64, reply: rest | |
+## | 11 panicked | op: u64, panic | |
+## | 12 wake | scope, polls, handles: u32 each | |
+## | 13 cancelled | scope, polls | |
+## | 14 end | 0 and the status: u8, or 1 and a panic | optional: why it diverged |
+## | 15 waited | polls | replaying, 0 and handles: u32 each, 1 for a cancel, or 2 and why it diverged |
+## | 16 ended early | how: text | optional: why it diverged |
+## | 17 step | op: u64 | optional: its attempt: u32, its key: text |
+## | 18 rows | root, id: text | each row, as `put_row` has it, for the tests of a host |
+##
+## A refusal is 0 for none, 1 for a run that is not there, or 2 and why. A panic
+## is its category and its message. The answers to 2 and 3 are what the command
+## reads (`pkg.command.compile`), so the process passes them on.
+##
+## Cost: a copy of the job in and of the answer out, about a microsecond, beside
+## the sync that each recorded call waits for.
+use std.mem.replace
+use pkg.durable.engine.{Before, Call, Engine, Now, Part, Repair}
+use pkg.durable.journal.Rows
+use pkg.durable.machine.Host
+use pkg.durable.replay.{Stop, Waited}
+use pkg.durable.rows.{End, Event, FORMAT, Names, Panic, Scope}
+use pkg.durable.runs.{
+    Config,
+    Listed,
+    Opened,
+    Refused,
+    cancel,
+    config_of,
+    journal_of,
+    list,
+    open,
+    parse_id,
+    publish,
+}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.host_abi.table.RUNTIME_ABI_REVISION
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## The state between the jobs of one instance.
+pub struct Jobs:
+    host: *mut Host
+    opened: Opened?
+    engine: Engine?
+
+pub fn jobs(host: *mut Host) -> Jobs:
+    Jobs { host, opened: .None, engine: .None }
+
+fn read_now(r: &mut Reader) -> Now:
+    wall := r.u64()
+    Now { wall, monotonic: r.u64() }
+
+fn read_scope(r: &mut Reader) -> Scope:
+    step := r.u64()
+    Scope { step, attempt: r.u32() }
+
+fn read_part(r: &mut Reader) -> Part:
+    match r.u8():
+        0 => .Call
+        1 => .Start
+        2 => .Finish(r.u32())
+        3 => .Abort(r.u32())
+        4 => .Wait
+        _ => .Release
+
+fn read_call(r: &mut Reader) -> Call:
+    scope := read_scope(r)
+    polls := r.u64()
+    site := r.u32()
+    Call { scope, polls, site, part: read_part(r) }
+
+fn read_panic(r: &mut Reader) -> Panic:
+    category := r.str()
+    Panic { category, message: r.str() }
+
+fn read_maybe[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
+    if r.u8() == 0: .None else: .Some(read(r))
+
+fn read_texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
+    providers := read_texts(r)
+    program := r.str()
+    profile := r.str()
+    limits := [for _ in 0..r.count() => (r.str(), read_maybe(r, read_texts))]
+    consent := [for _ in 0..r.count() => (r.str(), r.u8() == 1)]
+    time_limit_ms := read_maybe(r, fn(r): r.u64())
+    args := read_texts(r)
+    cwd := r.str()
+    package := read_maybe(r, fn(r): r.str())
+    Config {
+        journal: FORMAT,
+        abi: RUNTIME_ABI_REVISION,
+        providers,
+        program,
+        profile,
+        limits,
+        consent,
+        time_limit_ms,
+        args,
+        cwd,
+        package,
+        entry: read_maybe(r, fn(r): r.str()),
+        origin_ns,
+    }
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+fn put_maybe(w: &mut Writer, text: string?) -> void:
+    put_flag(w, text.is_some())
+    for text in text:
+        w.str(text)
+
+fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+fn put_config(w: &mut Writer, config: &Config) -> void:
+    put_texts(w, &config.providers)
+    w.str(config.program)
+    w.str(config.profile)
+    w.len(config.limits.len())
+    for (key, entries) in &config.limits:
+        w.str(key)
+        put_flag(w, entries.is_some())
+        for entries in entries.as_ref():
+            put_texts(w, entries)
+    w.len(config.consent.len())
+    for (key, consents) in &config.consent:
+        w.str(key)
+        put_flag(w, consents)
+    put_flag(w, config.time_limit_ms.is_some())
+    for limit in config.time_limit_ms:
+        w.u64(limit)
+    put_texts(w, &config.args)
+    w.str(config.cwd)
+    put_maybe(w, config.package)
+    put_maybe(w, config.entry)
+
+fn put_panic(w: &mut Writer, why: &Panic) -> void:
+    w.str(why.category)
+    w.str(why.message)
+
+fn put_handles(w: &mut Writer, handles: &List[u32]) -> void:
+    w.len(handles.len())
+    w.words(handles)
+
+fn put_refusal(w: &mut Writer, why: Refused) -> void:
+    match why:
+        .Missing => w.u8(1)
+        _ =>
+            w.u8(2)
+            w.str(why.why())
+
+# The start and the process tell runs apart; a clash fails to publish, and never
+# shares a directory.
+fn id_of(origin: u64, process: u32, cwd: string) -> Hash128:
+    let mut seed = writer()
+    seed.u64(origin)
+    seed.u64(0)
+    seed.u32(process)
+    seed.raw(&cwd.to_utf8())
+    xxh3_128(&seed.bytes)
+
+# A run by the root that holds it and its id.
+fn read_run(r: &mut Reader) -> Result[(string, Hash128), string]:
+    root := r.str()
+    .Ok((root, parse_id(r.str()).ok_or("a malformed run id")?))
+
+# The runs of a directory, as `pkg.command.compile` reads them.
+fn put_runs(w: &mut Writer, runs: List[Listed]) -> void:
+    w.len(runs.len())
+    for run in runs:
+        w.str(run.id.hex())
+        w.str(run.program)
+        w.u64(run.started_ns)
+        w.u64(run.rows)
+        match run.status:
+            .Stopped => w.u8(0)
+            .Running(pid) =>
+                w.u8(1)
+                w.u64(u64(pid.unwrap_or(0)))
+            .Cancelled => w.u8(2)
+            .Finished(.Exit(status)) =>
+                w.u8(3)
+                w.u64(u64(status))
+            .Finished(.Panicked(why)) =>
+                w.u8(4)
+                w.str(why.category)
+            .Incompatible(why) =>
+                w.u8(5)
+                w.str(why)
+            .Corrupt(why) =>
+                w.u8(6)
+                w.str(why)
+
+fn put_before(w: &mut Writer, before: Before) -> void:
+    match before:
+        .Pass => w.u8(0)
+        .Dispatch(op) =>
+            w.u8(1)
+            w.u64(op)
+        .Serve(reply) =>
+            w.u8(2)
+            w.append(reply)
+        .Refuse(why) =>
+            w.u8(3)
+            w.str(why)
+        .Resend(op, request) =>
+            w.u8(4)
+            w.u64(op)
+            w.append(request)
+        .Diverged(why) =>
+            w.u8(5)
+            w.str(why)
+        .Panicked(why) =>
+            w.u8(6)
+            put_panic(w, &why)
+
+fn put_repair(w: &mut Writer, repair: &Repair) -> void:
+    match repair:
+        .Resend(names, handle, woken) =>
+            w.u8(0)
+            w.str(names.module)
+            w.str(names.name)
+            w.u32(handle)
+            put_flag(w, woken)
+        .Settled(handle, woken) =>
+            w.u8(1)
+            w.u32(handle)
+            put_flag(w, woken)
+
+# What a row says to a reader that knows no journal: its kind, where it ends in
+# the file, the op that it is of, that op's import, its bytes (a request, a
+# reply, captures, a value, or a panic), its probes and its handles.
+fn put_row(w: &mut Writer, row: Event, index: u64, end: u64, imports: &mut Map[u64, Names]) -> void:
+    let op = index
+    let mut bytes: List[u8] = []
+    let probes: List[u8]? = .None
+    let mut handles: List[u32] = []
+    w.u8(row.kind())
+    match row:
+        .Intent(_, _, _, request, recorded) =>
+            bytes = request
+            probes = recorded
+        .Result(of, reply) =>
+            op = of
+            bytes = reply
+        .Pending(of, handle) =>
+            op = of
+            handles.push(handle)
+        .Abort(of) => op = of
+        .Wake(_, _, ready) => handles = ready
+        .StepBegin(step, _, _, captures) =>
+            op = step
+            bytes = captures
+        .StepEnd(step, _, .Returned(value)) =>
+            op = step
+            bytes = value
+        .StepEnd(step, _, .Panicked(why)) =>
+            op = step
+            bytes = "${why.category}: ${why.message}".to_utf8()
+        .End(.Exit(status)) => bytes.push(status)
+        .End(.Panicked(why)) => bytes = "${why.category}: ${why.message}".to_utf8()
+        .Header(_, _) => pass
+        .Cancel(_, _) => pass
+    names := imports.get(&op).copied()
+    w.u64(end)
+    w.u64(op)
+    w.str(names.map(fn(n): n.module).unwrap_or(""))
+    w.str(names.map(fn(n): n.name).unwrap_or(""))
+    w.take_blob(bytes)
+    put_flag(w, probes.is_some())
+    for probes in probes:
+        w.take_blob(probes)
+    put_handles(w, &handles)
+
+# The rows of the run `id`'s journal, up to its torn tail.
+fn put_rows(w: &mut Writer, rows: Rows) -> Result[void, string]:
+    let mut rows = rows
+    # By op.
+    let mut imports: Map[u64, Names] = {}
+    while true:
+        let .Some(row) = rows.next().map_err(fn(why): why.why())? else:
+            return .Ok(())
+        index := rows.state.next()
+        rows.commit(&row)
+        match &row:
+            .Intent(_, import, _, _, _) => imports[index] = rows.state.imports()[usize(import)]
+            _ => pass
+        put_row(w, row, index, rows.valid(), &mut imports)
+
+impl Jobs:
+    ## The answer to `job`, or why there is none: a journal that could not be
+    ## written, or a probe that failed.
+    pub fn answer(&mut self, job: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(job)
+        let mut w = writer()
+        kind := r.u8()
+        match kind:
+            1 => self.start(&mut r, &mut w)
+            2 =>
+                put_runs(&mut w, list(self.host, r.str()).map_err(fn(why): why.why())?)
+            3 =>
+                let (root, id) = read_run(&mut r)?
+                match cancel(self.host, root, id):
+                    .Ok(_) => w.u8(0)
+                    .Err(why) => put_refusal(&mut w, why)
+            4 =>
+                let (root, id) = read_run(&mut r)?
+                pins := config_of(self.host, root, id)
+                put_flag(&mut w, pins.is_some())
+                for (config, program) in pins:
+                    put_config(&mut w, &config)
+                    w.str(program)
+            5 =>
+                let (root, id) = read_run(&mut r)?
+                match open(self.host, root, id):
+                    .Ok(run) =>
+                        w.u8(0)
+                        put_config(&mut w, &run.config)
+                        self.opened = .Some(run)
+                    .Err(why) => put_refusal(&mut w, why)
+            6 => self.go_on(&mut r, &mut w)?
+            18 =>
+                let (root, id) = read_run(&mut r)?
+                rows := journal_of(self.host, root, id).map_err(fn(why): why.why())?
+                put_rows(&mut w, rows)?
+            _ =>
+                let .Some(engine) = self.engine.as_mut() else:
+                    return .Err("a durable job needs a run")
+                engine_job(engine, self.host, kind, &mut r, &mut w)?
+        if !r.ok():
+            return .Err("a durable job is malformed")
+        .Ok(w.bytes)
+
+    fn start(&mut self, r: &mut Reader, w: &mut Writer) -> void:
+        now := read_now(r)
+        root := r.str()
+        process := r.u32()
+        program := r.hash()
+        config := read_config(r, now.wall)
+        id := id_of(now.wall, process, config.cwd)
+        match publish(self.host, root, id, program, &config, &now):
+            .Ok(engine) =>
+                w.u8(0)
+                w.str(id.hex())
+                self.engine = .Some(engine)
+            .Err(why) => put_refusal(w, why)
+
+    fn go_on(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
+        now := read_now(r)
+        let providers: Result[List[string], string] = (if r.u8() == 0:
+            .Ok(read_texts(r))
+        else:
+            .Err(r.str()))
+        let .Some(opened) = replace(&mut self.opened, .None) else:
+            return .Err("a durable job needs an open run")
+        match opened.go_on(providers, &now):
+            .Ok(engine) =>
+                w.u8(0)
+                put_flag(w, engine.replaying())
+                self.engine = .Some(engine)
+            .Err(why) => put_refusal(w, why)
+        .Ok(())
+
+fn engine_job(
+    engine: &mut Engine,
+    host: *mut Host,
+    kind: u8,
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Result[void, string]:
+    match kind:
+        7 =>
+            now := read_now(r)
+            repairs := engine.repairs(&now, host)?
+            put_flag(w, engine.replaying())
+            w.u32(repairs.handle_end)
+            w.len(repairs.repairs.len())
+            for repair in &repairs.repairs:
+                put_repair(w, repair)
+            w.len(repairs.lost.len())
+            for (kind, handle) in &repairs.lost:
+                w.str(kind)
+                w.u64(handle)
+        8 =>
+            in_step := r.u8() == 1
+            module := r.str()
+            let (site, passes) = engine.site(Names { module, name: r.str() }, !in_step)
+            w.u32(site)
+            put_flag(w, passes)
+        9 =>
+            now := read_now(r)
+            call := read_call(r)
+            before := engine.before(&call, r.rest(), &now, host)?
+            put_flag(w, engine.replaying())
+            put_before(w, before)
+        10 =>
+            call := read_call(r)
+            op := r.u64()
+            engine.after(&call, op, r.rest())?
+        11 =>
+            op := r.u64()
+            engine.panicked(op, read_panic(r))?
+        12 =>
+            scope := read_scope(r)
+            polls := r.u64()
+            engine.wake(scope, polls, r.words(r.left() / 4))?
+        13 =>
+            scope := read_scope(r)
+            engine.cancel(scope, r.u64())?
+        14 =>
+            let end: End = if r.u8() == 0: .Exit(r.u8()) else: .Panicked(read_panic(r))
+            put_maybe(w, engine.end(end)?)
+        15 =>
+            waited := engine.waited(r.u64())
+            put_flag(w, engine.replaying())
+            match waited:
+                .Ok(.Wake(handles)) =>
+                    w.u8(0)
+                    w.words(&handles)
+                .Ok(.Cancel) => w.u8(1)
+                .Err(.Diverged(why)) =>
+                    w.u8(2)
+                    w.str(why)
+                .Err(.Io(why)) => return .Err(why)
+        16 => put_maybe(w, engine.ended_early(r.str()))
+        17 =>
+            step := engine.step(r.u64())
+            put_flag(w, step.is_some())
+            for (scope, key) in step:
+                w.u32(scope.attempt)
+                w.str(key)
+        _ => return .Err("a durable job is malformed")
+    .Ok(())
+
+tests:
+    use pkg.durable.machine.Machine
+    use pkg.durable.model.{Model, model}
+    use pkg.host.Compiler
+
+    # The process that runs the stage, whose files are a model's, and whose
+    # program's host answers a probe with its arguments.
+    struct Process:
+        files: Model
+        says: List[u8] = []
+
+    impl Process:
+        # Puts what the machine gives for a request, or gives its error.
+        fn serve(&mut self, r: &mut Reader, w: &mut Writer) -> string?:
+            op := r.u8()
+            if op == 15 || (op >= 11 && op <= 13):
+                file := r.u32()
+                return (match op:
+                    11 =>
+                        at := r.u64()
+                        match self.files.read_at(file, at, usize(r.u64())):
+                            .Ok(bytes) =>
+                                w.raw(&bytes)
+                                .None
+                            .Err(why) => .Some(why)
+                    12 => self.files.append(file, &r.rest()).err()
+                    13 => self.files.cut(file, r.u64()).err()
+                    _ =>
+                        self.files.close(file)
+                        .None
+                )
+            path := r.str()
+            match op:
+                1 => put_flag(w, self.files.exists(path))
+                2 => return self.files.make_dir(path).err()
+                3 => return self.files.write(path, &r.rest()).err()
+                4 => return self.files.write_program(path).err()
+                5 =>
+                    match self.files.read(path):
+                        .Ok(bytes) => w.raw(&bytes)
+                        .Err(why) => return .Some(why)
+                6 =>
+                    match self.files.read_program(path):
+                        .Ok(hash) => w.hash(hash)
+                        .Err(why) => return .Some(why)
+                7 =>
+                    match self.files.list(path):
+                        .Ok(names) => put_texts(w, &names)
+                        .Err(why) => return .Some(why)
+                8 => return self.files.rename(path, r.str()).err()
+                9 => return self.files.sync_dir(path).err()
+                10 =>
+                    match self.files.open(path):
+                        .Ok((file, len)) =>
+                            w.u32(file)
+                            w.u64(len)
+                        .Err(why) => return .Some(why)
+                14 =>
+                    match self.files.lock(path):
+                        .Ok(lock) =>
+                            for lock in lock:
+                                w.u32(lock)
+                        .Err(why) => return .Some(why)
+                _ =>
+                    _ := r.str()
+                    w.raw(&r.rest())
+            .None
+
+    impl Compiler for Process:
+        fn ask(&mut self, request: &List[u8]) -> usize:
+            let mut r = reader(request.clone())
+            let mut w = writer()
+            w.u8(0)
+            why := self.serve(&mut r, &mut w)
+            self.says = w.bytes
+            if self.says.len() == 1:
+                self.says = []
+            for why in why:
+                self.says = [1]
+                self.says.extend(why.to_utf8())
+            self.says.len()
+
+        fn answer(&mut self, into: &mut List[u8]) -> void:
+            for (k, b) in self.says.iter().enumerate():
+                into[k] = *b
+
+        fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
+            pass
+
+    fn process() -> *mut Process:
+        let mut files = model()
+        files.program = "wasm".to_utf8()
+        box(Process { files })
+
+    # An instance of the stage in `process`.
+    fn stage(process: *mut Process) -> Jobs:
+        jobs(box(Host { compiler: process }))
+
+    fn job(kind: u8) -> Writer:
+        let mut w = writer()
+        w.u8(kind)
+        w
+
+    fn put_now(w: &mut Writer) -> void:
+        w.u64(1_765_000_000_000_000_000)
+        w.u64(5)
+
+    fn sample() -> Config:
+        Config {
+            journal: FORMAT,
+            abi: RUNTIME_ABI_REVISION,
+            providers: ["a.b"],
+            program: "main.hd",
+            profile: "default",
+            limits: [("Env", .Some(["HOST"])), ("HttpClient", .None)],
+            consent: [("a.B", true)],
+            time_limit_ms: .Some(9),
+            args: ["x"],
+            cwd: "/srv",
+            package: .None,
+            entry: .Some("main.hd"),
+            origin_ns: 1_765_000_000_000_000_000,
+        }
+
+    # A run that starts in `process`: its engine's jobs, and its id.
+    fn started(process: *mut Process) -> (Jobs, string):
+        let mut w = job(1)
+        put_now(&mut w)
+        w.str("/srv")
+        w.u32(7)
+        w.hash(xxh3_128(&"wasm".to_utf8()))
+        put_config(&mut w, &sample())
+        let mut run = stage(process)
+        let mut r = reader(run.answer(w.bytes).unwrap())
+        assert_equal(r.u8(), 0)
+        id := r.str()
+        assert(r.ok() && r.at_end())
+        (run, id)
+
+    fn site() -> List[u8]:
+        let mut w = job(8)
+        w.u8(0)
+        w.str("hd:Env")
+        w.str("get")
+        w.bytes
+
+    # The job for a call of site 0 in the first poll.
+    fn call(kind: u8, rest: string) -> List[u8]:
+        let mut w = job(kind)
+        if kind == 9:
+            put_now(&mut w)
+        w.u64(0)
+        w.u32(0)
+        w.u64(1)
+        w.u32(0)
+        w.u8(0)
+        if kind == 10:
+            w.u64(1)
+        w.raw(&rest.to_utf8())
+        w.bytes
+
+    fn of_run(kind: u8, id: string) -> List[u8]:
+        let mut w = job(kind)
+        w.str("/srv")
+        w.str(id)
+        w.bytes
+
+    # What a job answers with these bytes, then this text.
+    fn says(bytes: &List[u8], text: string) -> List[u8]:
+        let mut w = writer()
+        w.raw(bytes)
+        w.str(text)
+        w.bytes
+
+    it("starts a run, and serves what it recorded to a resume"):
+        process := process()
+        let (run, id) = started(process)
+        let mut run = run
+        assert_equal(run.answer(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(run.answer(call(9, "HOST")), .Ok([0, 1, 1, 0, 0, 0, 0, 0, 0, 0]))
+        assert_equal(run.answer(call(10, "ok")), .Ok([]))
+        assert_equal(
+            stage(process).answer(of_run(5, id)),
+            .Ok(says(&[2], "the run is running in process 77")),
+        )
+        process.files = process.files.crash(false)
+        let mut again = stage(process)
+        let mut r = reader(again.answer(of_run(5, id)).unwrap())
+        assert_equal(r.u8(), 0)
+        assert_equal(read_config(&mut r, sample().origin_ns), sample())
+        assert(r.ok() && r.at_end())
+        let mut w = job(6)
+        put_now(&mut w)
+        w.u8(0)
+        put_texts(&mut w, &["a.b"])
+        assert_equal(again.answer(w.bytes), .Ok([0, 1]))
+        assert_equal(again.answer(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(again.answer(call(9, "HOST")), .Ok([0, 2, 111, 107]))
+        assert_equal(again.answer([14, 0, 3]), .Ok([0]))
+        let mut r = reader(again.answer(of_run(18, id)).unwrap())
+        assert_equal(r.u8(), 0)
+
+    it("answers why a run is refused"):
+        process := process()
+        let absent: string = "00000000000000000000000000000001"
+        let mut jobs = stage(process)
+        assert_equal(jobs.answer(of_run(5, absent)), .Ok([1]))
+        assert_equal(jobs.answer(of_run(3, absent)), .Ok([1]))
+        assert_equal(jobs.answer(of_run(4, absent)), .Ok([0]))
+        assert_equal(jobs.answer(of_run(5, "x")), .Err("a malformed run id"))
+        assert_equal(jobs.answer(site()), .Err("a durable job needs a run"))
+        let (run, _) = started(process)
+        let mut run = run
+        assert_equal(run.answer([17, 0]), .Err("a durable job is malformed"))

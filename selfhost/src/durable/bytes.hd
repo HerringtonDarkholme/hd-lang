@@ -1,0 +1,249 @@
+## The numbers and lengths of a durable run's journal and of a host call's
+## bytes: unsigned LEB128 of up to 64 bits, as `hd_base::leb`, and a length
+## before each run of bytes. `pkg.host_abi.bytes` has 32-bit lengths; a
+## journal's row number and a wake's poll count need 64.
+##
+## Cost: one pass; a read copies what it gives, sixteen bytes at a time.
+use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.byte_slice
+
+@derive(Debug)
+pub struct Writer:
+    pub bytes: List[u8] = []
+
+impl Writer:
+    pub fn new() -> Writer:
+        Writer {}
+
+    pub fn byte(&mut self, value: u8) -> void:
+        self.bytes.push(value)
+
+    pub fn flag(&mut self, value: bool) -> void:
+        self.bytes.push(if value: 1 else: 0)
+
+    ## Seven bits a byte, the lowest first.
+    pub fn uleb(&mut self, value: u64) -> void:
+        let rest = value
+        while rest >= 0x80:
+            self.bytes.push(u8(rest & 0x7F) | 0x80)
+            rest >>= 7
+        self.bytes.push(u8(rest))
+
+    ## A signed number: twice its distance from 0, less one below it.
+    pub fn zigzag(&mut self, value: i64) -> void:
+        self.uleb(u64((value << 1) ^ (value >> 63)))
+
+    ## The four bytes of `value`, the lowest first.
+    pub fn u32(&mut self, value: u32) -> void:
+        for k in 0u32..4:
+            self.bytes.push(u8((value >> (8 * k)) & 0xFF))
+
+    pub fn u64(&mut self, value: u64) -> void:
+        self.u32(u32(value & 0xFFFFFFFF))
+        self.u32(u32(value >> 32))
+
+    pub fn hash(&mut self, value: Hash128) -> void:
+        self.u64(value.lo)
+        self.u64(value.hi)
+
+    ## `bytes` with no length before them, in one copy.
+    pub fn raw(&mut self, bytes: &List[u8]) -> void:
+        self.take(byte_slice(bytes, 0, bytes.len()))
+
+    ## [`Writer.raw`] of bytes that nothing else reads.
+    pub fn take(&mut self, bytes: List[u8]) -> void:
+        let mut bytes = bytes
+        self.bytes.append(&mut bytes)
+
+    ## A length, then the bytes.
+    pub fn blob(&mut self, bytes: &List[u8]) -> void:
+        self.uleb(u64(bytes.len()))
+        self.raw(bytes)
+
+    pub fn text(&mut self, value: string) -> void:
+        self.uleb(u64(value.len()))
+        self.take(value.to_utf8())
+
+    ## 0, or 1 and the text.
+    pub fn maybe(&mut self, value: string?) -> void:
+        self.flag(value.is_some())
+        match value:
+            .Some(text) => self.text(text)
+            .None => pass
+
+    pub fn texts(&mut self, values: &List[string]) -> void:
+        self.uleb(u64(values.len()))
+        for value in values:
+            self.text(*value)
+
+## Reads what [`Writer`] writes. Each read gives `.None` past the end, and for
+## bytes that no writer makes.
+@derive(Debug)
+pub struct Reader:
+    bytes: List[u8]
+    pub at: usize = 0
+
+pub fn reader(bytes: List[u8]) -> Reader:
+    Reader { bytes }
+
+impl Reader:
+    pub fn left(&self) -> usize:
+        self.bytes.len() - self.at
+
+    pub fn at_end(&self) -> bool:
+        self.at == self.bytes.len()
+
+    # Where the next `count` bytes start, moved past.
+    fn pass_over(&mut self, count: usize) -> usize?:
+        if count > self.left():
+            return .None
+        at := self.at
+        self.at += count
+        .Some(at)
+
+    pub fn byte(&mut self) -> u8?:
+        at := self.pass_over(1)?
+        .Some(self.bytes[at])
+
+    pub fn flag(&mut self) -> bool?:
+        match self.byte()?:
+            0 => .Some(false)
+            1 => .Some(true)
+            _ => .None
+
+    # A number of at most `bits` bits, padded or not.
+    fn number(&mut self, bits: u32) -> u64?:
+        let value: u64 = 0
+        let shift: u32 = 0
+        while true:
+            byte := self.byte()?
+            if shift + 7 > bits && (byte >> (bits - shift)) != 0:
+                return .None
+            value |= u64(byte & 0x7F) << shift
+            if byte < 0x80:
+                return .Some(value)
+            shift += 7
+
+    pub fn uleb(&mut self) -> u64?:
+        self.number(64)
+
+    pub fn uleb32(&mut self) -> u32?:
+        .Some(u32(self.number(32)?))
+
+    pub fn zigzag(&mut self) -> i64?:
+        value := self.uleb()?
+        .Some(i64(value >> 1) ^ -i64(value & 1))
+
+    pub fn u32(&mut self) -> u32?:
+        at := self.pass_over(4)?
+        .Some(u32_at(&self.bytes, at))
+
+    pub fn u64(&mut self) -> u64?:
+        lo := u64(self.u32()?)
+        .Some(lo | (u64(self.u32()?) << 32))
+
+    pub fn hash(&mut self) -> Hash128?:
+        lo := self.u64()?
+        .Some(Hash128 { lo, hi: self.u64()? })
+
+    pub fn slice(&mut self, count: usize) -> List[u8]?:
+        at := self.pass_over(count)?
+        .Some(byte_slice(&self.bytes, at, at + count))
+
+    # A length that the bytes left can hold.
+    fn length(&mut self) -> usize?:
+        count := self.uleb()?
+        if count > u64(self.left()):
+            return .None
+        .Some(usize(count))
+
+    pub fn blob(&mut self) -> List[u8]?:
+        count := self.length()?
+        self.slice(count)
+
+    ## Moves past a blob, and gives nothing past the end.
+    pub fn skip_blob(&mut self) -> void?:
+        count := self.length()?
+        _ := self.pass_over(count)?
+        .Some(())
+
+    pub fn text(&mut self) -> string?:
+        string::from_utf8(self.blob()?).ok()
+
+    ## [`Reader.text`] with what is no UTF-8 replaced, as the host's own
+    ## decoder reads a string.
+    pub fn lossy(&mut self) -> string?:
+        .Some(string::from_utf8_lossy(self.blob()?))
+
+    pub fn maybe(&mut self) -> (string?)?:
+        if self.flag()?: .Some(.Some(self.text()?)) else: .Some(.None)
+
+    ## The count of a list whose items take a byte or more each.
+    pub fn count(&mut self) -> usize?:
+        self.length()
+
+    pub fn texts(&mut self) -> List[string]?:
+        let mut out: List[string] = []
+        for _ in 0..self.count()?:
+            out.push(self.text()?)
+        .Some(out)
+
+    ## All that is left.
+    pub fn rest(&mut self) -> List[u8]:
+        at := self.at
+        self.at = self.bytes.len()
+        byte_slice(&self.bytes, at, self.at)
+
+## The four bytes at `at`, the lowest first.
+pub fn u32_at(bytes: &List[u8], at: usize) -> u32:
+    (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+
+tests:
+    fn written(put: fn(&mut Writer) -> void) -> List[u8]:
+        let mut w = Writer::new()
+        put(&mut w)
+        w.bytes
+
+    it("writes and reads numbers of every width"):
+        for value in [0u64, 1, 127, 128, 16_383, 16_384, 0xFFFFFFFF, 0x8000000000000000]:
+            let mut r = reader(written(fn(w): w.uleb(value)))
+            assert_equal((r.uleb(), r.at_end()), (.Some(value), true))
+        for value in [0i64, -1, 1, -64, 64, 10_000_000_000, -9223372036854775808]:
+            let mut r = reader(written(fn(w): w.zigzag(value)))
+            assert_equal((r.zigzag(), r.at_end()), (.Some(value), true))
+        assert_equal(written(fn(w): w.zigzag(-1)), [1])
+        assert_equal(written(fn(w): w.zigzag(1)), [2])
+
+    it("refuses a number that is cut short or too wide"):
+        assert_equal(reader([0x80]).uleb(), .None)
+        assert_equal(reader([]).uleb(), .None)
+        let mut widest = [for _ in 0..9 => u8(255)]
+        widest.push(1)
+        assert_equal(reader(widest.clone()).uleb(), .Some(0xFFFFFFFFFFFFFFFF))
+        widest[9] = 2
+        assert_equal(reader(widest).uleb(), .None)
+        assert_equal(reader([255, 255, 255, 255, 15]).uleb32(), .Some(0xFFFFFFFF))
+        assert_equal(reader([255, 255, 255, 255, 16]).uleb32(), .None)
+
+    it("reads blobs and texts, and refuses a length past the end"):
+        let mut w = Writer::new()
+        w.blob(&[1, 2, 3])
+        w.text("λ")
+        w.maybe(.None)
+        w.maybe(.Some("a"))
+        w.texts(&["x", ""])
+        let mut r = reader(w.bytes)
+        assert_equal(r.blob(), .Some([1, 2, 3]))
+        assert_equal(r.text(), .Some("λ"))
+        assert_equal(r.maybe(), .Some(.None))
+        assert_equal(r.maybe(), .Some(.Some("a")))
+        assert_equal(r.texts(), .Some(["x", ""]))
+        assert(r.at_end())
+        assert_equal(reader([2, 1]).blob(), .None)
+        assert_equal(reader([1, 0xFF]).text(), .None)
+        assert_equal(reader([1, 0xFF]).lossy(), .Some("\u{FFFD}"))

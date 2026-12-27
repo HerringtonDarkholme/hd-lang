@@ -1,0 +1,463 @@
+## The rows of a durable run's journal (`docs/compiler/durable-runs.md`,
+## "Recording"): what each holds, its payload, and the order that the rows of
+## one run keep. `pkg.durable.journal` frames them.
+##
+## # Payloads
+##
+## A uleb is unsigned LEB128. "Bytes" are a uleb length, then the bytes; a
+## text is bytes of UTF-8.
+##
+## | Row | Payload |
+## | --- | --- |
+## | `Header` | format: uleb, run id: 16 bytes |
+## | `Intent` | scope, import: uleb, [module and name: text, when the import is new], request: bytes, probes: 0, or 1 then bytes |
+## | `Result` | op: uleb, reply: bytes |
+## | `Pending` | op: uleb, handle: uleb |
+## | `Abort` | op: uleb |
+## | `Wake` | scope, poll count: uleb, handle count: uleb, handles: uleb each |
+## | `Cancel` | scope, poll count: uleb |
+## | `StepBegin` | attempt: uleb, then the name (text) for attempt 0, else the step's op (uleb); captures: bytes |
+## | `StepEnd` | step: uleb, attempt: uleb, 0 then the value: bytes, or 1 then a panic |
+## | `End` | 0 then the exit status: 1 byte, or 1 then a panic |
+##
+## An operation's identity, its op, is the run's id and the index of the row
+## that started it, and rows never move. A `.start` that does not finish at
+## once is pending on a handle, which its `Pending` row records before the
+## guest sees the handle. A later `Wake` names that handle, and its op's
+## `Result` or `Abort` ends it. While its op is live, a handle names it alone:
+## so the reader maps each handle to its op, and a resume knows which call
+## every handle that the program holds names.
+##
+## A scope is uleb 0 for the main instance, or the step's op plus 1, then its
+## attempt (uleb). A panic is its category, then its message (texts). An
+## import is numbered by the first `Intent` that names it. Request, reply,
+## probes, captures and a step's value are in the import boundary's own
+## encoding: a row stores them whole.
+##
+## The rows follow Restate's journal: one entry per call with its full
+## request, and its completion as a later entry that names it.
+##
+## Cost: a row's check is O(1). A run's state is a byte per row, and an entry
+## per live operation.
+use pkg.durable.bytes.{Reader, Writer}
+use pkg.hash.xxh3.Hash128
+
+## The format number of a `Header` row.
+pub let FORMAT: u64 = 1
+
+## The instance that wrote a row: the run's main one, or an attempt of a step,
+## which runs in its own.
+@derive(Eq, Hash, Debug)
+pub struct Scope:
+    ## 0 for the main instance, else the step's op plus 1.
+    pub step: u64
+    pub attempt: u32
+
+pub let MAIN: Scope = Scope { step: 0, attempt: 0 }
+
+## The scope of attempt `attempt` of the step `op`.
+pub fn step_scope(op: u64, attempt: u32) -> Scope:
+    Scope { step: op + 1, attempt }
+
+impl Scope:
+    pub fn is_main(&self) -> bool:
+        self.step == 0
+
+    pub fn put(&self, out: &mut Writer) -> void:
+        out.uleb(self.step)
+        if !self.is_main():
+            out.uleb(u64(self.attempt))
+
+    pub fn get(r: &mut Reader) -> Scope?:
+        step := r.uleb()?
+        .Some(if step == 0: MAIN else: Scope { step, attempt: r.uleb32()? })
+
+## A panic, as an `End` or a `StepEnd` row records it.
+@derive(Eq, Debug)
+pub struct Panic:
+    pub category: string
+    pub message: string
+
+impl Panic:
+    pub fn put(&self, out: &mut Writer) -> void:
+        out.text(self.category)
+        out.text(self.message)
+
+    pub fn get(r: &mut Reader) -> Panic?:
+        category := r.text()?
+        .Some(Panic { category, message: r.text()? })
+
+## How the main instance ended.
+@derive(Eq, Debug)
+pub enum End:
+    Exit(status: u8)
+    Panicked(panic: Panic)
+
+impl End:
+    pub fn put(&self, out: &mut Writer) -> void:
+        match self:
+            .Exit(status) =>
+                out.byte(0)
+                out.byte(status)
+            .Panicked(why) =>
+                out.byte(1)
+                why.put(out)
+
+    pub fn get(r: &mut Reader) -> End?:
+        if r.flag()?: .Some(.Panicked(Panic::get(r)?)) else: .Some(.Exit(r.byte()?))
+
+## How a step's attempt ended.
+@derive(Eq, Debug)
+pub enum Outcome:
+    ## The step's value, in the boundary's encoding.
+    Returned(value: List[u8])
+    Panicked(panic: Panic)
+
+## An import's module and name.
+@derive(Eq, Hash, Debug)
+pub struct Names:
+    pub module: string
+    pub name: string
+
+## One row.
+@derive(Eq, Debug)
+pub enum Event:
+    Header(format: u64, run: Hash128)
+    ## A host call, before it is dispatched: its import, with its names when
+    ## it is new, its whole request, and the engine's own data for the call:
+    ## what its probes answered, such as a file's state before an append, or a
+    ## sleep's deadline. Replay never serves the probes to the guest.
+    Intent(scope: Scope, import: u32, names: Names?, request: List[u8], probes: List[u8]?)
+    ## The reply of the call that `op` started, before the guest sees it.
+    Result(op: u64, reply: List[u8])
+    ## The `.start` of `op` is pending on `handle`, before the guest sees the
+    ## handle. Its `.finish`'s reply is the op's `Result`.
+    Pending(op: u64, handle: u32)
+    ## The program aborted `op`, before its provider was told to stop. The
+    ## operation gets no later row.
+    Abort(op: u64)
+    ## A wake of `scope` with `handles`, after `poll` polls.
+    Wake(scope: Scope, poll: u64, handles: List[u32])
+    ## The host cancelled `scope`'s root, after `poll` polls.
+    Cancel(scope: Scope, poll: u64)
+    ## An attempt of the step `step` starts. Attempt 0's row is the step's op
+    ## and carries its name; a later attempt keeps the op.
+    StepBegin(step: u64, attempt: u32, name: string?, captures: List[u8])
+    StepEnd(step: u64, attempt: u32, outcome: Outcome)
+    End(end: End)
+
+impl Event:
+    ## The frame's kind byte.
+    pub fn kind(&self) -> u8:
+        match self:
+            .Header(_, _) => 0
+            .Intent(_, _, _, _, _) => 1
+            .Result(_, _) => 2
+            .Abort(_) => 3
+            .Wake(_, _, _) => 4
+            .Cancel(_, _) => 5
+            .StepBegin(_, _, _, _) => 6
+            .StepEnd(_, _, _) => 7
+            .End(_) => 8
+            .Pending(_, _) => 9
+
+    ## Appends the payload.
+    pub fn encode(&self, out: &mut Writer) -> void:
+        match self:
+            .Header(format, run) =>
+                out.uleb(format)
+                out.hash(run)
+            .Intent(scope, import, names, request, probes) =>
+                scope.put(out)
+                out.uleb(u64(import))
+                for names in names.as_ref():
+                    out.text(names.module)
+                    out.text(names.name)
+                out.blob(request)
+                out.flag(probes.is_some())
+                for probes in probes.as_ref():
+                    out.blob(probes)
+            .Result(op, reply) =>
+                out.uleb(op)
+                out.blob(reply)
+            .Pending(op, handle) =>
+                out.uleb(op)
+                out.uleb(u64(handle))
+            .Abort(op) => out.uleb(op)
+            .Wake(scope, poll, handles) =>
+                scope.put(out)
+                out.uleb(poll)
+                out.uleb(u64(handles.len()))
+                for handle in handles:
+                    out.uleb(u64(*handle))
+            .Cancel(scope, poll) =>
+                scope.put(out)
+                out.uleb(poll)
+            .StepBegin(step, attempt, name, captures) =>
+                out.uleb(u64(attempt))
+                match name:
+                    .Some(name) => out.text(name)
+                    .None => out.uleb(step)
+                out.blob(captures)
+            .StepEnd(step, attempt, outcome) =>
+                out.uleb(step)
+                out.uleb(u64(attempt))
+                match outcome:
+                    .Returned(value) =>
+                        out.byte(0)
+                        out.blob(value)
+                    .Panicked(why) =>
+                        out.byte(1)
+                        why.put(out)
+            .End(end) => end.put(out)
+
+## The row of kind `kind` whose payload is all that `r` has left, at `index`
+## of a journal with `imports` imports so far; `.None` for another payload.
+pub fn decode(kind: u8, r: &mut Reader, index: u64, imports: usize) -> Event?:
+    let row: Event = match kind:
+        0 =>
+            format := r.uleb()?
+            .Header(format, r.hash()?)
+        1 =>
+            scope := Scope::get(r)?
+            import := r.uleb32()?
+            let names: Names? = .None
+            if u64(import) == u64(imports):
+                module := r.text()?
+                names = .Some(Names { module, name: r.text()? })
+            request := r.blob()?
+            let probes: List[u8]? = .None
+            if r.flag()?:
+                probes = .Some(r.blob()?)
+            .Intent(scope, import, names, request, probes)
+        2 =>
+            op := r.uleb()?
+            .Result(op, r.blob()?)
+        3 => .Abort(r.uleb()?)
+        4 =>
+            scope := Scope::get(r)?
+            poll := r.uleb()?
+            let mut handles: List[u32] = []
+            for _ in 0..r.count()?:
+                handles.push(r.uleb32()?)
+            .Wake(scope, poll, handles)
+        5 =>
+            scope := Scope::get(r)?
+            .Cancel(scope, r.uleb()?)
+        6 =>
+            attempt := r.uleb32()?
+            if attempt == 0:
+                name := r.text()?
+                .StepBegin(index, 0, .Some(name), r.blob()?)
+            else:
+                step := r.uleb()?
+                .StepBegin(step, attempt, .None, r.blob()?)
+        7 =>
+            step := r.uleb()?
+            attempt := r.uleb32()?
+            outcome := if r.flag()?:
+                Outcome.Panicked(Panic::get(r)?)
+            else:
+                Outcome.Returned(r.blob()?)
+            .StepEnd(step, attempt, outcome)
+        8 => .End(End::get(r)?)
+        9 =>
+            op := r.uleb()?
+            .Pending(op, r.uleb32()?)
+        _ => return .None
+    if r.at_end(): .Some(row) else: .None
+
+## An operation that has not ended.
+@derive(Debug)
+pub struct Live:
+    ## Whether the main instance made it: a call of its own, or a step.
+    pub main: bool
+    ## A call's import; none for a step.
+    pub import: u32?
+    ## The handle that its `.start` is pending on.
+    pub handle: u32?
+    ## Whether a wake named that handle.
+    pub woken: bool
+    ## A step's latest attempt.
+    pub attempt: u32
+
+# What a row is, or what became of the operation that it started: the byte
+# that the state keeps of it.
+let PLAIN: u8 = 0
+let LIVE: u8 = 1
+let DONE: u8 = 2
+let ABORTED: u8 = 3
+let STEP_ENDED: u8 = 4
+
+## The rules of the rows' order, which both sides keep: the writer before it
+## writes a row, and the reader for every row that it takes.
+@derive(Debug)
+pub struct State:
+    # By row.
+    fates: List[u8] = []
+    live: Map[u64, Live] = {}
+    imports: List[Names] = []
+    # The op that each live pending handle names.
+    handles: Map[u32, u64] = {}
+    # One past the largest handle that a `Pending` row named.
+    handle_end: u32 = 0
+    ended: bool = false
+
+impl State:
+    pub fn new() -> State:
+        State {}
+
+    ## The index of the next row.
+    pub fn next(&self) -> u64:
+        u64(self.fates.len())
+
+    pub fn ended(&self) -> bool:
+        self.ended
+
+    pub fn imports(&self) -> &List[Names]:
+        &self.imports
+
+    pub fn handle_end(&self) -> u32:
+        self.handle_end
+
+    ## The live operation `op`.
+    pub fn live(&self, op: u64) -> (&Live)?:
+        self.live.get(&op)
+
+    ## The live operations' ops, in row order.
+    pub fn unfinished(&self) -> List[u64]:
+        let mut ops: List[u64] = [for op in self.live.keys() => *op]
+        ops.sort()
+        ops
+
+    # What the row at `op` is, or became.
+    fn fate(&self, op: u64) -> u8:
+        if op < self.next(): self.fates[usize(op)] else: PLAIN
+
+    ## Whether `scope` may write a row: the main instance, or a step's attempt
+    ## that is still running. A step's instance that goes on after its step was
+    ## aborted writes nothing more.
+    pub fn running(&self, scope: Scope) -> bool:
+        if scope.is_main():
+            return true
+        match self.live.get(&(scope.step - 1)):
+            .Some(live) => live.import.is_none() && live.attempt == scope.attempt
+            .None => false
+
+    fn in_scope(&self, scope: Scope) -> Result[void, string]:
+        if self.running(scope): .Ok(()) else: .Err("it names a step attempt that is not running")
+
+    ## Why `row` cannot be the next one, if it cannot.
+    pub fn check(&self, row: &Event) -> Result[void, string]:
+        if self.ended:
+            return .Err("it follows the run's `End` row")
+        first := self.fates.is_empty()
+        match row:
+            .Header(_, _) =>
+                return if first: .Ok(()) else: .Err("it is a second `Header` row")
+            _ => pass
+        if first:
+            return .Err("the journal does not start with its `Header` row")
+        match row:
+            .Header(_, _) => pass
+            .End(_) => pass
+            .Cancel(scope, _) => self.in_scope(scope)?
+            .Wake(scope, _, _) => self.in_scope(scope)?
+            .Intent(scope, import, names, _, _) =>
+                self.in_scope(scope)?
+                known := u64(import) < u64(self.imports.len())
+                next := u64(import) == u64(self.imports.len())
+                if !(if names.is_some(): next else: known):
+                    return .Err("it names its import out of order")
+            .Result(op, _) =>
+                match self.live.get(&op):
+                    .Some(live) if live.import.is_some() => pass
+                    _ => return .Err("it answers no call that waits for its result")
+            .Pending(op, handle) =>
+                live := self.live.get(&op)
+                # A step instance's handles are its own: only the main
+                # instance's name an op in `handles`.
+                theirs := (match live:
+                    .Some(live) => !live.main && live.handle.is_none()
+                    .None => false)
+                if !theirs && self.handles.contains_key(&handle):
+                    return .Err("its handle is another live call's")
+                match live:
+                    .Some(live) if live.handle.is_none() => pass
+                    _ => return .Err("it is the pending reply of no started call")
+            .Abort(op) =>
+                fate := self.fate(op)
+                if fate != LIVE && fate != DONE:
+                    return .Err("it aborts no live operation")
+            .StepBegin(step, attempt, _, _) =>
+                if attempt == 0:
+                    if step != self.next():
+                        return .Err("a first attempt is not its own step")
+                else:
+                    match self.live.get(&step):
+                        .Some(live) if (
+                            live.import.is_none()
+                            && u64(live.attempt) + 1 == u64(attempt)
+                        ) =>
+                            pass
+                        _ => return .Err("it retries no unfinished step, or skips an attempt")
+            .StepEnd(step, attempt, _) =>
+                if !self.running(step_scope(step, attempt)):
+                    return .Err("it ends no running step attempt")
+        .Ok(())
+
+    # The end of the operation `op`, which is one of `fate`.
+    fn settle(&mut self, op: u64, fate: u8) -> void:
+        self.fates[usize(op)] = fate
+        match self.live.remove(&op):
+            .Some(live) if live.main =>
+                for handle in live.handle.as_ref():
+                    _ := self.handles.remove(handle)
+            _ => pass
+
+    ## Takes `row`, which [`State.check`] passed, once it is durable or read.
+    pub fn commit(&mut self, row: &Event) -> void:
+        index := self.next()
+        let fate = PLAIN
+        match row:
+            .Intent(scope, import, names, _, _) =>
+                fate = LIVE
+                self.live[index] = Live {
+                    main: scope.is_main(),
+                    import: .Some(import),
+                    handle: .None,
+                    woken: false,
+                    attempt: 0,
+                }
+                for names in names.as_ref():
+                    self.imports.push(*names)
+            .StepBegin(step, attempt, _, _) =>
+                if attempt == 0:
+                    fate = LIVE
+                    self.live[index] = Live {
+                        main: true,
+                        import: .None,
+                        handle: .None,
+                        woken: false,
+                        attempt: 0,
+                    }
+                else:
+                    self.live[&step].attempt = attempt
+            .Result(op, _) => self.settle(op, DONE)
+            .Abort(op) => self.settle(op, ABORTED)
+            .StepEnd(step, _, _) => self.settle(step, STEP_ENDED)
+            .Pending(op, handle) =>
+                self.live[&op].handle = .Some(handle)
+                if self.live[&op].main:
+                    self.handles[handle] = op
+                    if handle >= self.handle_end:
+                        self.handle_end = if handle == 0xFFFFFFFF: handle else: handle + 1
+            .Wake(scope, _, handles) =>
+                if scope.is_main():
+                    for handle in handles:
+                        for op in self.handles.get(handle).copied():
+                            self.live[&op].woken = true
+            .End(_) => self.ended = true
+            .Header(_, _) => pass
+            .Cancel(_, _) => pass
+        self.fates.push(fate)

@@ -11,6 +11,8 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+#[cfg(feature = "node")]
+pub mod durable;
 #[cfg(feature = "testing")]
 pub mod examples;
 pub mod fields;
@@ -52,6 +54,9 @@ pub enum Program {
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
+    /// The engine of a durable run, an instance per run ([`durable`]). No
+    /// stage of a build.
+    Durable,
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
@@ -71,9 +76,10 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 7] = [
+    pub const RUN: [Program; 8] = [
         Program::Code,
         Program::Diag,
+        Program::Durable,
         Program::Front,
         Program::Hd,
         Program::HostAbi,
@@ -117,6 +123,7 @@ impl Program {
             Program::Diag => "diag",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
+            Program::Durable => "durable",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",
@@ -136,6 +143,7 @@ impl Program {
             Program::Lex => Some(LEX),
             Program::Diag => Some(DIAG),
             Program::HostAbi => Some(HOST_ABI),
+            Program::Durable => Some(DURABLE),
             Program::Hd => Some(HD),
             Program::AbiModel
             | Program::TirView

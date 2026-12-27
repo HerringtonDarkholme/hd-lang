@@ -77,7 +77,8 @@ impl Made {
             Program::Code => Some(Made::Code),
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
-            Program::Lex
+            Program::Durable
+            | Program::Lex
             | Program::Diag
             | Program::Edit
             | Program::Packages

@@ -1,0 +1,842 @@
+## The file of a durable run's journal: the frame around each row, a writer
+## that makes each row durable before it goes on, and a strict reader that
+## tells a torn tail from damage before the end.
+##
+## # Frames
+##
+## `journal = Header Row*`. Each row is one frame:
+##
+## | Field | Bytes |
+## | --- | --- |
+## | magic `hJ` | 2 |
+## | kind | 1 |
+## | index | 8, little-endian |
+## | payload length | 4, little-endian |
+## | header check | 4: CRC-32 of the fields above |
+## | payload | the length |
+## | row check | 4: the CRC-32 continued over the header check and payload |
+##
+## The `Header` row's checks start as any CRC-32. Every later row's go on from
+## that of the run's id (the run's seed), so a frame copied from another run
+## never passes. The index is the row's position. A payload is guest bytes,
+## which a 32-bit memory bounds, so its length takes 4 bytes.
+##
+## # Durability
+##
+## [`Journal`] writes one frame and syncs it before it goes on, and writes
+## nothing more after a failure. So at most one row is ever not yet durable,
+## and it is the last one. An intent is durable before its call is dispatched,
+## a result before the guest sees it, and an abort before the provider is told
+## to stop, because the caller waits for each.
+##
+## # Reading
+##
+## [`Rows`] takes whole rows in order. At the first bad frame it looks at every
+## later position for a frame header that passes its check. None: the bad
+## bytes are a torn tail ([`Rows.torn`]), for the caller to cut. One: a durable
+## row was damaged, and the read fails. It discards no row and changes
+## nothing. A header that passes is taken as a valid row, so the scan costs a
+## constant per position. A run's seed makes a false one about 2^-48 per
+## position. A frame that passes its checks and breaks the rows' order, or does
+## not decode, is damage as well.
+##
+## References. SQLite's WAL copies its header's salt into every frame, so
+## frames left from an earlier log fail; the run's seed does that here. SQLite's
+## checksums are cumulative and its reader stops at the first bad frame, so it
+## cannot tell damage from a torn tail. These checks are per frame and the
+## header has its own, so the reader can look past a bad frame. The recovery
+## modes of RocksDB's log draw the same line: `kTolerateCorruptedTailRecords`
+## accepts a damaged tail and fails on damage before it.
+##
+## # Cost
+##
+## A row costs its bytes: one encode, one write and one sync. It never rewrites
+## or reads the file again. A read is one pass through a window of the file, so
+## its memory is the window or the widest row, whichever is more: each byte is
+## checked once as part of a row, and a position after a bad frame costs at
+## most a 15-byte check.
+use std.hash.crc32
+use pkg.durable.bytes.{Writer, reader, u32_at}
+use pkg.durable.machine.Machine
+use pkg.durable.rows.{Event, FORMAT, Names, Scope, State, decode}
+use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.byte_slice
+
+# Magic, kind, index and payload length.
+let FIELDS: usize = 2 + 1 + 8 + 4
+# The fields and the header check.
+let HEAD: usize = FIELDS + 4
+# The row check after the payload.
+let CHECK: usize = 4
+
+let MAGIC_0: u8 = 0x68
+let MAGIC_1: u8 = 0x4A
+
+# How much of the file a read asks for at once, unless a row is wider: wide
+# enough that the calls cost less than the checks. A tuning constant.
+let WINDOW: u64 = 1 << 18
+
+# What the checks of the run `run`'s rows after its `Header` start from.
+fn seed(run: Hash128) -> u32:
+    let mut w = Writer::new()
+    w.hash(run)
+    crc32(&w.bytes)
+
+## The frame of `row` at `index` of the journal whose rows' checks start from
+## `seed`.
+fn frame(row: &Event, index: u64, seed: u32) -> Result[List[u8], string]:
+    let mut body = Writer::new()
+    # The header check, which the length decides.
+    body.u32(0)
+    row.encode(&mut body)
+    size := body.bytes.len() - 4
+    if u64(size) > 0xFFFFFFFF:
+        return .Err("a row's payload is larger than a 32-bit memory")
+    let mut out = Writer::new()
+    out.byte(MAGIC_0)
+    out.byte(MAGIC_1)
+    out.byte(row.kind())
+    out.u64(index)
+    out.u32(u32(size))
+    head := crc32(&out.bytes, if index == 0: 0 else: seed)
+    for k in 0u32..4:
+        body.bytes[usize(k)] = u8((head >> (8 * k)) & 0xFF)
+    check := crc32(&body.bytes, head)
+    out.take(body.bytes)
+    out.u32(check)
+    .Ok(out.bytes)
+
+## A new journal of the run `run`: its `Header` row.
+pub fn header_of(run: Hash128) -> Result[List[u8], string]:
+    frame(&.Header(FORMAT, run), 0, 0)
+
+## Why a journal does not read.
+@derive(Eq, Debug)
+pub enum Fault:
+    ## The machine's own error.
+    Io(why: string)
+    ## A damaged row, with its index and byte.
+    Corrupt(why: string)
+
+impl Fault:
+    pub fn why(&self) -> string:
+        match self:
+            .Io(why) => why
+            .Corrupt(why) => why
+
+# A frame header that passed its check.
+struct Head:
+    kind: u8
+    index: u64
+    len: u64
+    check: u32
+
+# A part of the journal's file.
+struct Source:
+    machine: *mut dyn Machine
+    file: u32
+    len: u64
+    # The bytes from `start` on.
+    window: List[u8]
+    start: u64
+
+impl Source:
+    # Where the bytes `at..at + count` of the file start in the window; none
+    # when the file ends before them. cost: the window moves to a row's start,
+    # so a row that it cut is read again, once.
+    fn have(&mut self, at: u64, count: u64) -> Result[usize?, Fault]:
+        if at > self.len || count > self.len - at:
+            return .Ok(.None)
+        if at < self.start || at + count > self.start + u64(self.window.len()):
+            wide := if count > WINDOW: count else: WINDOW
+            left := self.len - at
+            most := usize(if wide < left: wide else: left)
+            self.window = self.machine.read_at(self.file, at, most).map_err(fn(e): Fault.Io(e))?
+            self.start = at
+            if self.window.len() < most:
+                return .Err(.Io("the journal ended while it was read"))
+        .Ok(.Some(usize(at - self.start)))
+
+    # The header of the frame at `at`, if it passes its check from `seed`.
+    fn head(&mut self, at: u64, seed: u32) -> Result[Head?, Fault]:
+        let .Some(k) = self.have(at, u64(HEAD))? else:
+            return .Ok(.None)
+        b := &self.window
+        if b[k] != MAGIC_0 || b[k + 1] != MAGIC_1:
+            return .Ok(.None)
+        check := u32_at(b, k + FIELDS)
+        if crc32(&byte_slice(b, k, k + FIELDS), seed) != check:
+            return .Ok(.None)
+        .Ok(
+            .Some(
+                Head {
+                    kind: b[k + 2],
+                    index: u64(u32_at(b, k + 3)) | (u64(u32_at(b, k + 7)) << 32),
+                    len: u64(u32_at(b, k + 11)),
+                    check,
+                },
+            ),
+        )
+
+## A read of a journal's rows, in order. The caller takes each row with
+## [`Rows.next`] and, once it has looked at the state before it, has the state
+## take it with [`Rows.commit`].
+pub struct Rows:
+    source: Source
+    run: Hash128
+    seed: u32
+    pub state: State
+    # Where the next row starts: the end of the valid ones, at the end.
+    at: u64
+    # Where the row that `next` gave ends.
+    end: u64
+
+## The rows of the run `run`'s journal, an open file of `len` bytes.
+pub fn rows_of(machine: *mut dyn Machine, file: u32, len: u64, run: Hash128) -> Rows:
+    Rows {
+        source: Source { machine, file, len, window: [], start: 0 },
+        run,
+        seed: seed(run),
+        state: State::new(),
+        at: 0,
+        end: 0,
+    }
+
+impl Rows:
+    ## The bytes of the whole rows: a journal goes on there, once its torn tail
+    ## is cut.
+    pub fn valid(&self) -> u64:
+        self.at
+
+    ## The bytes after them: a row whose write or sync a crash interrupted.
+    pub fn torn(&self) -> u64:
+        self.source.len - self.at
+
+    ## Cuts the torn bytes off the file, durably, if there are any.
+    pub fn cut(&self) -> Result[void, string]:
+        if self.torn() > 0: self.source.machine.cut(self.source.file, self.at) else: .Ok(())
+
+    fn corrupt(&self, why: string) -> Fault:
+        .Corrupt("the journal is corrupt at row ${self.state.next()} (byte ${self.at}): $why")
+
+    ## The next row, or none at the end of the valid ones.
+    pub fn next(&mut self) -> Result[Event?, Fault]:
+        at := self.at
+        if at == self.source.len:
+            return .Ok(.None)
+        index := self.state.next()
+        let .Some(head) = self.source.head(at, if index == 0: 0 else: self.seed)? else:
+            return self.tail(at + 1)
+        if head.index != index:
+            return .Err(self.corrupt("its index breaks the row order"))
+        size := u64(HEAD) + head.len + u64(CHECK)
+        let .Some(k) = self.source.have(at, size)? else:
+            # Its header was written and its payload was not.
+            return self.tail(self.source.len)
+        end := k + usize(size)
+        body := byte_slice(&self.source.window, k + FIELDS, end - CHECK)
+        if crc32(&body, head.check) != u32_at(&self.source.window, end - CHECK):
+            return self.tail(at + size)
+        if head.kind > 9:
+            return .Err(self.corrupt("its kind is unknown"))
+        let mut r = reader(body)
+        r.at = HEAD - FIELDS
+        let .Some(row) = decode(head.kind, &mut r, index, self.state.imports().len()) else:
+            return .Err(self.corrupt("its payload does not decode"))
+        match &row:
+            .Header(format, run) if format != FORMAT || run != self.run =>
+                return .Err(self.corrupt("its payload does not decode"))
+            _ => pass
+        for why in self.state.check(&row).err():
+            return .Err(self.corrupt(why))
+        self.end = at + size
+        .Ok(.Some(row))
+
+    ## Takes the row that [`Rows.next`] gave.
+    pub fn commit(&mut self, row: &Event) -> void:
+        self.state.commit(row)
+        self.at = self.end
+
+    # The end of the rows at a bad frame: a torn tail when no frame header from
+    # `scan` on passes its check, else damage.
+    fn tail(&mut self, scan: u64) -> Result[Event?, Fault]:
+        let at = scan
+        while at + u64(HEAD) <= self.source.len:
+            if self.source.head(at, self.seed)?.is_some():
+                return .Err(self.corrupt("it is damaged, and valid rows follow it"))
+            at += 1
+        .Ok(.None)
+
+    ## The rows again from the one after the `Header`, once all were taken: they
+    ## passed their checks, so this reads only what they hold.
+    ##
+    ## cost: a second pass over the file, in place of the rows in memory.
+    pub fn again(&mut self) -> Result[Again, Fault]:
+        source := Source { ...self.source, len: self.at, window: [], start: 0 }
+        let mut rows = Again { source, at: 0, index: 0, imports: 0 }
+        _ := rows.next()?
+        .Ok(rows)
+
+## The rows of a journal that a read has checked, one after the other.
+pub struct Again:
+    source: Source
+    at: u64
+    ## The index of the next row.
+    pub index: u64
+    imports: usize
+
+impl Again:
+    pub fn next(&mut self) -> Result[Event?, Fault]:
+        let .Some(k) = self.source.have(self.at, u64(HEAD))? else:
+            return .Ok(.None)
+        size := u64(HEAD) + u64(u32_at(&self.source.window, k + 11)) + u64(CHECK)
+        let .Some(k) = self.source.have(self.at, size)? else:
+            return .Err(.Io("the journal ended while it was read"))
+        b := &self.source.window
+        let mut r = reader(byte_slice(b, k + HEAD, k + usize(size) - CHECK))
+        let .Some(row) = decode(b[k + 2], &mut r, self.index, self.imports) else:
+            return .Err(.Io("the journal changed while it was read"))
+        match &row:
+            .Intent(_, _, .Some(_), _, _) => self.imports += 1
+            _ => pass
+        self.at += size
+        self.index += 1
+        .Ok(.Some(row))
+
+## A run's journal, open to append: each row is durable when its call gives
+## `.Ok`.
+##
+## A row that the rules refuse (a result for an operation that is not waiting,
+## a row after `End`) is an error and writes nothing. A write or a sync that
+## fails fails this call and every later one, so a partly written row stays the
+## last bytes: a torn tail, which the next read cuts. The run stops and stays
+## resumable.
+pub struct Journal:
+    machine: *mut dyn Machine
+    file: u32
+    pub run: Hash128
+    seed: u32
+    pub state: State
+    # The number of each import.
+    numbers: Map[Names, u32]
+    failed: bool
+
+## Goes on with the journal that `rows` read to its end, whose torn tail is
+## cut. One with no rows, or whose run ended, takes no more.
+pub fn go_on(rows: Rows) -> Result[Journal, string]:
+    if rows.state.next() == 0 || rows.state.ended():
+        return .Err("a journal with no rows, or whose run ended, takes no more rows")
+    let mut numbers: Map[Names, u32] = {}
+    for (k, names) in rows.state.imports().iter().enumerate():
+        numbers[*names] = u32(k)
+    .Ok(
+        Journal {
+            machine: rows.source.machine,
+            file: rows.source.file,
+            run: rows.run,
+            seed: rows.seed,
+            state: rows.state,
+            numbers,
+            failed: false,
+        },
+    )
+
+impl Journal:
+    ## Writes `row` and syncs it; its index.
+    pub fn append(&mut self, row: &Event) -> Result[u64, string]:
+        if self.failed:
+            return .Err("an earlier journal write failed; the journal takes no more rows")
+        self.state.check(row)?
+        index := self.state.next()
+        bytes := frame(row, index, self.seed)?
+        self.failed = true
+        self.machine.append(self.file, &bytes)?
+        self.failed = false
+        self.state.commit(row)
+        .Ok(index)
+
+    ## The number of the import `names`, and its names when no row has them yet:
+    ## what its next `Intent` holds.
+    pub fn import(&mut self, names: Names) -> Result[(u32, Names?), string]:
+        for number in self.numbers.get(&names).copied():
+            return .Ok((number, .None))
+        next := self.state.imports().len()
+        if u64(next) > 0xFFFFFFFF:
+            return .Err("more imports than a module holds")
+        .Ok((u32(next), .Some(names)))
+
+    ## Writes the intent of a call of the import `names`; its op.
+    pub fn intent(
+        &mut self,
+        names: Names,
+        scope: Scope,
+        request: List[u8],
+        probes: List[u8]? = .None,
+    ) -> Result[u64, string]:
+        let (number, new) = self.import(names)?
+        op := self.append(&.Intent(scope, number, new, request, probes))?
+        self.numbers[names] = number
+        .Ok(op)
+
+tests:
+    use pkg.durable.model.{Model, model}
+    use pkg.durable.rows.{End, MAIN, Outcome, Panic, step_scope}
+
+    fn id() -> Hash128:
+        Hash128 { lo: 0xfedcba9876543210, hi: 0x0123456789abcdef }
+    fn other() -> Hash128:
+        Hash128 { lo: 0xfedcba9876543211, hi: 0x0123456789abcdef }
+    fn path() -> string:
+        "/srv/journal"
+
+    # What the writer of hd 0.0.16, in Rust, made of the two rows below: the
+    # format on disk.
+    fn header() -> List[u8]:
+        [
+            104, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 19, 151, 79, 33, 1, 16, 50, 84, 118,
+            152, 186, 220, 254, 239, 205, 171, 137, 103, 69, 35, 1, 205, 95, 229, 141,
+        ]
+    fn intent() -> List[u8]:
+        [
+            104, 74, 1, 1, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0, 0, 148, 42, 72, 94, 0, 0, 8, 104, 100, 58,
+            67, 108, 111, 99, 107, 3, 110, 111, 119, 1, 7, 1, 2, 8, 9, 34, 102, 117, 65,
+        ]
+
+    fn u8s(text: string) -> List[u8]:
+        text.to_utf8()
+
+    fn names(module: string, name: string) -> Names:
+        Names { module, name }
+
+    fn big() -> List[u8]:
+        [for k in 0u32..256 => u8(k)]
+
+    # What a read of a journal's bytes finds.
+    @derive(Eq, Debug)
+    struct Found:
+        rows: List[Event]
+        valid: usize
+        torn: usize
+
+    # A machine that holds `bytes` as the journal.
+    fn holding(bytes: List[u8]) -> *mut Model:
+        let mut m = model()
+        m.set(path(), bytes)
+        box(m)
+
+    fn opened(disk: *mut Model, run: Hash128 = id()) -> Rows:
+        let (file, len) = disk.open(path()).unwrap()
+        rows_of(disk, file, len, run)
+
+    fn all(rows: &mut Rows) -> Result[List[Event], Fault]:
+        let mut out: List[Event] = []
+        while true:
+            match rows.next()?:
+                .Some(row) =>
+                    rows.commit(&row)
+                    out.push(row)
+                .None => return .Ok(out)
+
+    fn read(bytes: List[u8], run: Hash128 = id()) -> Result[Found, Fault]:
+        let mut rows = opened(holding(bytes), run)
+        found := all(&mut rows)?
+        .Ok(Found { rows: found, valid: usize(rows.valid()), torn: usize(rows.torn()) })
+
+    fn state_of(disk: *mut Model) -> State:
+        let mut rows = opened(disk)
+        _ := all(&mut rows).unwrap()
+        rows.state
+
+    # A new journal of `run` on a disk of its own.
+    fn started(run: Hash128 = id()) -> (Journal, *mut Model):
+        disk := holding(header_of(run).unwrap())
+        let mut rows = opened(disk, run)
+        _ := all(&mut rows).unwrap()
+        (go_on(rows).unwrap(), disk)
+
+    fn why(category: string, message: string) -> Panic:
+        Panic { category, message }
+
+    # Writes one of every row and payload: a request and a reply over 8 bytes,
+    # probes and none, an inline completion, two overlapping calls that finish
+    # in the other order, a cancellation, an abort, a step that fails once and
+    # returns, a step that panics, and the run's end.
+    fn every_row() -> (Journal, *mut Model):
+        let (j, disk) = started()
+        let mut j = j
+        clock := names("hd:Clock", "now")
+        sleep := names("hd:Clock", "sleep.start")
+        send := names("hd:Http", "send.start")
+        now := j.intent(clock, MAIN, []).unwrap()
+        _ := j.append(&.Result(now, [1, 2, 3])).unwrap()
+        let probes: List[u8]? = .Some(u8s("inode 7, length 12"))
+        append := j.intent(names("hd:FsWrite", "append_text"), MAIN, big(), probes).unwrap()
+        slept := j.intent(sleep, MAIN, [9], .Some([64, 66, 15, 0, 0, 0, 0, 0])).unwrap()
+        # The append's reply is delivered after the sleep started.
+        _ := j.append(&.Result(append, big().slice(0, 9))).unwrap()
+        _ := j.append(&.Result(slept, [1, 4])).unwrap()
+        again := j.intent(clock, MAIN, []).unwrap()
+        _ := j.append(&.Result(again, [])).unwrap()
+        other := j.intent(clock, MAIN, []).unwrap()
+        _ := j.append(&.Wake(MAIN, 3, [4, 9])).unwrap()
+        _ := j.append(&.Abort(other)).unwrap()
+        _ := j.append(&.Cancel(MAIN, 4)).unwrap()
+        step := j.append(&.StepBegin(j.state.next(), 0, .Some("fetch"), u8s("captures"))).unwrap()
+        first := step_scope(step, 0)
+        _ := j.intent(send, first, u8s("GET /")).unwrap()
+        _ := j.append(&.Wake(first, 1, [2])).unwrap()
+        _ := j.append(&.StepBegin(step, 1, .None, u8s("captures"))).unwrap()
+        retry := step_scope(step, 1)
+        sent := j.intent(send, retry, u8s("GET /")).unwrap()
+        _ := j.append(&.Result(sent, u8s("200"))).unwrap()
+        _ := j.append(&.Cancel(retry, 2)).unwrap()
+        _ := j.append(&.StepEnd(step, 1, .Returned(big()))).unwrap()
+        failing := j.append(&.StepBegin(j.state.next(), 0, .Some("charge"), [])).unwrap()
+        no := Outcome.Panicked(why("explicit-panic", "no"))
+        _ := j.append(&.StepEnd(failing, 0, no)).unwrap()
+        # A start pending on handle 11, then aborted.
+        held := j.intent(sleep, MAIN, [5]).unwrap()
+        _ := j.append(&.Pending(held, 11)).unwrap()
+        _ := j.append(&.Abort(held)).unwrap()
+        _ := j.append(&.End(.Panicked(why("heap-exhausted", "full")))).unwrap()
+        (j, disk)
+
+    fn every_event() -> List[Event]:
+        first := step_scope(13, 0)
+        retry := step_scope(13, 1)
+        get := u8s("GET /")
+        let deadline: List[u8] = [64, 66, 15, 0, 0, 0, 0, 0]
+        [
+            .Header(1, id()),
+            .Intent(MAIN, 0, .Some(names("hd:Clock", "now")), [], .None),
+            .Result(1, [1, 2, 3]),
+            .Intent(
+                MAIN,
+                1,
+                .Some(names("hd:FsWrite", "append_text")),
+                big(),
+                .Some(u8s("inode 7, length 12")),
+            ),
+            .Intent(MAIN, 2, .Some(names("hd:Clock", "sleep.start")), [9], .Some(deadline)),
+            .Result(3, big().slice(0, 9)),
+            .Result(4, [1, 4]),
+            .Intent(MAIN, 0, .None, [], .None),
+            .Result(7, []),
+            .Intent(MAIN, 0, .None, [], .None),
+            .Wake(MAIN, 3, [4, 9]),
+            .Abort(9),
+            .Cancel(MAIN, 4),
+            .StepBegin(13, 0, .Some("fetch"), u8s("captures")),
+            .Intent(first, 3, .Some(names("hd:Http", "send.start")), get.clone(), .None),
+            .Wake(first, 1, [2]),
+            .StepBegin(13, 1, .None, u8s("captures")),
+            .Intent(retry, 3, .None, get, .None),
+            .Result(17, u8s("200")),
+            .Cancel(retry, 2),
+            .StepEnd(13, 1, .Returned(big())),
+            .StepBegin(21, 0, .Some("charge"), []),
+            .StepEnd(21, 0, .Panicked(why("explicit-panic", "no"))),
+            .Intent(MAIN, 2, .None, [5], .None),
+            .Pending(23, 11),
+            .Abort(23),
+            .End(.Panicked(why("heap-exhausted", "full"))),
+        ]
+
+    # The bytes of [`every_row`], and where each row ends.
+    fn every_byte() -> (List[u8], List[usize]):
+        let (_, disk) = every_row()
+        let at = header_of(id()).unwrap().len()
+        let mut ends = [at]
+        for len in &disk.appends:
+            at += len
+            ends.push(at)
+        (disk.bytes(path()), ends)
+
+    it("writes the bytes that the Rust journal wrote"):
+        first := header_of(id()).unwrap()
+        assert_equal(&first, &header())
+        let (j, disk) = started()
+        let mut j = j
+        _ := j.intent(names("hd:Clock", "now"), MAIN, [7], .Some([8, 9])).unwrap()
+        bytes := disk.bytes(path())
+        assert_equal(bytes.slice(first.len(), bytes.len()), intent())
+
+    it("reads back every row and payload"):
+        let (bytes, _) = every_byte()
+        size := bytes.len()
+        found := read(bytes.clone()).unwrap()
+        assert_equal(&found.rows, &every_event())
+        assert_equal((found.valid, found.torn), (size, 0))
+        state := state_of(holding(bytes.clone()))
+        assert(state.ended())
+        assert_equal(
+            state.imports().map(fn(n): n.name),
+            ["now", "append_text", "sleep.start", "send.start"],
+        )
+        assert_equal(state.handle_end(), 12)
+        # Every operation is settled: answered, aborted or an ended step. The
+        # first attempt's call is the step's, which runs again as a whole.
+        let mut main = state.unfinished()
+        main.retain(fn(op): state.live(*op).unwrap().main)
+        assert_equal(main, [])
+        # The second read, which skips the checks, gives the same.
+        let mut rows = opened(holding(bytes))
+        _ := all(&mut rows).unwrap()
+        let mut again = rows.again().unwrap()
+        for want in every_event().slice(1, 27):
+            assert_equal(again.next().unwrap(), .Some(want))
+        assert_equal(again.next().unwrap(), .None)
+
+    it("lists the calls and steps that have no end"):
+        let (j, disk) = started()
+        let mut j = j
+        send := names("hd:Http", "send.start")
+        a := j.intent(send, MAIN, [1]).unwrap()
+        b := j.intent(send, MAIN, [2]).unwrap()
+        _ := j.append(&.Result(a, [3])).unwrap()
+        step := j.append(&.StepBegin(j.state.next(), 0, .Some("turn"), [])).unwrap()
+        inner := j.intent(names("hd:Clock", "now"), step_scope(step, 0), []).unwrap()
+        state := state_of(disk)
+        assert_equal(state.unfinished(), [b, step, inner])
+        assert(state.live(b).unwrap().main)
+        assert(state.live(step).unwrap().import.is_none())
+        assert(!state.live(inner).unwrap().main)
+
+    it("cuts every truncation at a row's end, as a torn tail"):
+        let (bytes, ends) = every_byte()
+        rows := every_event()
+        assert_equal(ends[ends.len() - 1], bytes.len())
+        for cut in 0..bytes.len() + 1:
+            whole := ends.filter(fn(end): *end <= cut).len()
+            valid := if whole == 0: 0 else: ends[whole - 1]
+            assert_equal(
+                read(bytes.slice(0, cut)),
+                .Ok(Found { rows: rows.slice(0, whole), valid, torn: cut - valid }),
+            )
+
+    it("takes a tail of zeros, noise or magic bytes as torn"):
+        let (bytes, ends) = every_byte()
+        last := ends[ends.len() - 2]
+        zeros := List::filled(4096, u8(0))
+        noise := [for k in 0u64..4096 => u8(((k * 2654435761) >> 16) & 0xFF)]
+        magic := [for k in 0..4096 => (if k % 2 == 0: MAGIC_0 else: MAGIC_1)]
+        for tail in [zeros, noise, magic]:
+            # After the whole journal, and after half of its last row.
+            for prefix in [bytes.len(), last + (bytes.len() - last) / 2]:
+                let mut image = bytes.slice(0, prefix)
+                image.extend(tail.clone())
+                size := image.len()
+                found := read(image).unwrap()
+                whole := ends.filter(fn(end): *end <= prefix).len()
+                assert_equal(found.rows.len(), whole)
+                assert_equal((found.valid, found.torn), (ends[whole - 1], size - ends[whole - 1]))
+
+    it("refuses a damaged row with rows after it"):
+        let (bytes, ends) = every_byte()
+        let start: usize = 0
+        for (row, end) in ends.iter().enumerate():
+            for at in start..*end:
+                for bit in [u8(0x01), 0x80]:
+                    let mut image = bytes.clone()
+                    image[at] = image[at] ^ bit
+                    found := read(image)
+                    if *end == bytes.len():
+                        # The last row: no different from a torn write.
+                        found := found.unwrap()
+                        assert_equal((found.valid, found.torn), (start, *end - start))
+                    else:
+                        let .Err(.Corrupt(why)) = found else:
+                            panic("byte $at, bit $bit: a damaged row was taken")
+                        assert(
+                            why.starts_with("the journal is corrupt at row $row (byte $start): "),
+                        )
+            start = *end
+
+    it("refuses another run's journal, and does not cut it"):
+        let (bytes, _) = every_byte()
+        assert_equal(
+            read(bytes, other()),
+            .Err(.Corrupt("the journal is corrupt at row 0 (byte 0): its payload does not decode")),
+        )
+        # A row copied from another run fails its check.
+        let (j, theirs) = started(other())
+        let mut j = j
+        _ := j.intent(names("hd:Clock", "now"), MAIN, []).unwrap()
+        let mut image = header_of(id()).unwrap()
+        header := image.len()
+        copied := theirs.bytes(path())
+        image.extend(copied.slice(header, copied.len()))
+        found := read(image).unwrap()
+        assert_equal((found.rows.len(), found.torn), (1, copied.len() - header))
+
+    it("writes nothing for a row that the rules refuse"):
+        let (j, disk) = started()
+        let mut j = j
+        clock := names("hd:Clock", "now")
+        call := j.intent(clock, MAIN, []).unwrap()
+        step := j.append(&.StepBegin(j.state.next(), 0, .Some("s"), [])).unwrap()
+        len := disk.bytes(path()).len()
+        assert(j.append(&.Result(0, [])).is_err())
+        assert(j.append(&.Result(99, [])).is_err())
+        assert(j.append(&.Result(step, [])).is_err())
+        assert(j.append(&.Abort(0)).is_err())
+        assert(j.append(&.StepBegin(step, 2, .None, [])).is_err())
+        assert(j.append(&.StepBegin(call, 1, .None, [])).is_err())
+        assert(j.append(&.StepEnd(step, 1, .Returned([]))).is_err())
+        assert(j.intent(clock, step_scope(step, 1), []).is_err())
+        assert(j.append(&.Header(1, id())).is_err())
+        assert_equal(disk.bytes(path()).len(), len)
+        # The writer still works, and an aborted call takes no result.
+        _ := j.append(&.Abort(call)).unwrap()
+        assert(j.append(&.Result(call, [])).is_err())
+        assert(j.append(&.Abort(call)).is_err())
+        _ := j.append(&.StepEnd(step, 0, .Returned([]))).unwrap()
+        assert(j.append(&.StepBegin(step, 1, .None, [])).is_err())
+        assert(j.append(&.Abort(step)).is_err())
+        _ := j.append(&.End(.Exit(0))).unwrap()
+        assert(j.append(&.Cancel(MAIN, 0)).is_err())
+        let mut rows = opened(disk)
+        assert_equal(all(&mut rows).unwrap().len(), 6)
+        assert(go_on(rows).is_err())
+
+    # Writes six calls with their results on a disk whose call `fail` after the
+    # start fails: the rows that were acknowledged, and the disk.
+    fn crash(fail: usize) -> (usize, *mut Model):
+        let (j, disk) = started()
+        let mut j = j
+        disk.fail_at = .Some(disk.calls + fail)
+        let acknowledged: usize = 1
+        for k in 0u8..6:
+            let .Ok(op) = j.intent(names("hd:Http", "send"), MAIN, List::filled(20, k)) else:
+                break
+            acknowledged += 1
+            if j.append(&.Result(op, List::filled(30, k))).is_err():
+                break
+            acknowledged += 1
+        # A writer that failed takes no more rows.
+        assert(j.append(&.Cancel(MAIN, 0)).is_err() || acknowledged == 13)
+        (acknowledged, disk)
+
+    it("keeps every acknowledged row after a crash at any write or sync"):
+        let (rows, disk) = crash(1000)
+        assert_equal(rows, 13)
+        full := disk.bytes(path())
+        for fail in 1..25:
+            let (acknowledged, disk) = crash(fail)
+            # A crash loses what no sync covered, or keeps any of it.
+            for keep in [false, true]:
+                image := disk.crash(keep).bytes(path())
+                found := read(image.clone()).unwrap()
+                assert(found.rows.len() >= acknowledged)
+                assert(found.rows.len() <= acknowledged + 1)
+                assert_equal(image.slice(0, found.valid), full.slice(0, found.valid))
+
+    it("goes on after the cut, and names no import again"):
+        let (j, disk) = started()
+        let mut j = j
+        let disk = disk
+        sleep := names("hd:Clock", "sleep.start")
+        a := j.intent(sleep, MAIN, [1], .Some([5])).unwrap()
+        let mut image = disk.bytes(path())
+        whole := image.len()
+        image.extend([0x68, 0x4a, 3, 0, 0])
+        disk = holding(image)
+        let mut rows = opened(disk)
+        _ := all(&mut rows).unwrap()
+        assert_equal((rows.valid(), rows.torn()), (u64(whole), 5))
+        disk.cut(0, rows.valid()).unwrap()
+        let mut j = go_on(rows).unwrap()
+        _ := j.append(&.Result(a, u8s("slept"))).unwrap()
+        before := disk.bytes(path()).len()
+        b := j.intent(sleep, MAIN, [2]).unwrap()
+        assert_equal(disk.bytes(path()).len() - before, 19 + 5 + 4)
+        assert_equal(state_of(disk).unfinished(), [b])
+
+    it("writes each row once, and reads the file about once"):
+        let (j, disk) = started()
+        let mut j = j
+        for k in 0u32..6000:
+            op := j.intent(names("hd:Http", "send"), MAIN, List::filled(40, u8(k & 0xFF))).unwrap()
+            _ := j.append(&.Result(op, List::filled(90, 7))).unwrap()
+        size := disk.bytes(path()).len()
+        header := header_of(id()).unwrap().len()
+        assert_equal(disk.appends.iter().map(fn(n): *n).sum::[usize](), size - header)
+        assert_equal(disk.appends.len(), 12_000)
+        assert(u64(size) > 2 * WINDOW)
+        disk.read = 0
+        let mut rows = opened(disk)
+        assert_equal(all(&mut rows).unwrap().len(), 12_001)
+        assert(disk.read < size + 4 * 200)
+        # A row wider than the window comes whole.
+        wide := List::filled(usize(3 * WINDOW), u8(9))
+        op := j.intent(names("hd:Http", "send"), MAIN, wide.clone()).unwrap()
+        _ := j.append(&.Result(op, [1])).unwrap()
+        let mut rows = opened(disk)
+        found := all(&mut rows).unwrap()
+        assert_equal(&found[12_001], &.Intent(MAIN, 0, .None, wide, .None))
+        assert_equal(&found[12_002], &.Result(op, [1]))
+
+    it("starts with its header"):
+        let mut rows = opened(holding([]))
+        assert_equal(all(&mut rows).unwrap(), [])
+        assert(go_on(rows).is_err())
+
+    it("has a pending start name its handle until its result or its abort"):
+        let (j, disk) = started()
+        let mut j = j
+        send := names("hd:Http", "send.start")
+        a := j.intent(send, MAIN, [1]).unwrap()
+        b := j.intent(send, MAIN, [2]).unwrap()
+        _ := j.append(&.Pending(a, 3)).unwrap()
+        len := disk.bytes(path()).len()
+        # A live handle names one call, and a call is pending once.
+        assert(j.append(&.Pending(b, 3)).is_err())
+        assert(j.append(&.Pending(a, 4)).is_err())
+        assert(j.append(&.Pending(0, 5)).is_err())
+        assert_equal(disk.bytes(path()).len(), len)
+        _ := j.append(&.Pending(b, 7)).unwrap()
+        _ := j.append(&.Wake(MAIN, 1, [7, 99])).unwrap()
+        state := state_of(disk)
+        assert_equal(state.unfinished(), [a, b])
+        assert_equal(
+            (state.live(a).unwrap().handle, state.live(a).unwrap().woken),
+            (.Some(3), false),
+        )
+        assert_equal(
+            (state.live(b).unwrap().handle, state.live(b).unwrap().woken),
+            (.Some(7), true),
+        )
+        assert_equal(state.handle_end(), 8)
+        # Its finish's reply ends the call and frees the handle; an abort does
+        # too.
+        _ := j.append(&.Result(a, [4])).unwrap()
+        _ := j.append(&.Abort(b)).unwrap()
+        assert(j.append(&.Result(b, [5])).is_err())
+        c := j.intent(send, MAIN, [3]).unwrap()
+        _ := j.append(&.Pending(c, 3)).unwrap()
+        let mut rows = opened(disk)
+        _ := all(&mut rows).unwrap()
+        assert_equal(rows.state.unfinished(), [c])
+        assert_equal(rows.state.handle_end(), 8)
+        # A resumed writer keeps the handles: 3 is still live.
+        let mut resumed = go_on(rows).unwrap()
+        d := resumed.intent(send, MAIN, [4]).unwrap()
+        assert(resumed.append(&.Pending(d, 3)).is_err())
+        _ := resumed.append(&.Pending(d, 8)).unwrap()
+
+    it("lets a step's instance use the handles of the main one"):
+        let (j, _) = started()
+        let mut j = j
+        send := names("hd:Http", "send.start")
+        a := j.intent(send, MAIN, [1]).unwrap()
+        _ := j.append(&.Pending(a, 3)).unwrap()
+        step := j.append(&.StepBegin(j.state.next(), 0, .Some("s"), [])).unwrap()
+        inner := j.intent(send, step_scope(step, 0), [1]).unwrap()
+        _ := j.append(&.Pending(inner, 3)).unwrap()
+        _ := j.append(&.Result(inner, [1])).unwrap()
+        # The main instance's 3 is still live.
+        assert(j.append(&.Pending(step, 3)).is_err())
+        _ := j.append(&.Pending(step, 4)).unwrap()
+        _ := j.append(&.StepEnd(step, 0, .Returned([]))).unwrap()
+        b := j.intent(send, MAIN, [1]).unwrap()
+        _ := j.append(&.Pending(b, 4)).unwrap()

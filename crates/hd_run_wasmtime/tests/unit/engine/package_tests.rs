@@ -332,7 +332,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
 
 #[test]
 fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
-    use hd_run::durable::{self, Event, Op, Scope, Tier1, Writer};
+    use hd_stages::durable::Kind;
     let contract = server(sdk());
     let wasm = module(
         &contract,
@@ -359,40 +359,29 @@ fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
             bindings(&contract, &[SERVER], recorder),
         )
         .unwrap();
-    let run = 9;
-    let tier1 = Arc::new(std::sync::Mutex::new(Tier1::new(
-        Writer::create(Vec::new(), run).unwrap(),
-    )));
-    instance.wrap(tier1.clone());
+    let run = super::journaled::Run::fresh(usize::MAX, false);
+    instance.wrap(Arc::clone(&run.engine));
     assert_eq!(instance.init(), Outcome::Exit(0));
     // The provider ran as before.
     assert_eq!(*calls.borrow(), [(0, vec![]), (1, vec![0x2a, 7, 9])]);
-    let journal = durable::read(tier1.lock().unwrap().journal().sink(), run).unwrap();
-    let intent = |import, request: &[u8]| Event::Intent {
-        scope: Scope::Main,
-        import,
-        request: request.to_vec(),
-        probes: None,
-    };
+    let rows = run.journal().rows();
+    let rows: Vec<_> = (rows[1..].iter())
+        .map(|row| {
+            assert_eq!((row.module.as_str(), &row.probes), ("hd:pkg:server", &None));
+            (row.kind.unwrap(), row.op, row.name.as_str(), &row.bytes[..])
+        })
+        .collect();
     // `read`'s reply is its length and bytes; `echo`'s request is the
     // exchange buffer's bytes, and it replies nothing.
     assert_eq!(
-        journal.events()[1..],
+        rows,
         [
-            intent(0, &[]),
-            Event::Result {
-                op: Op(1),
-                reply: vec![3, 0x2a, 7, 9],
-            },
-            intent(1, &[0x2a, 7, 9]),
-            Event::Result {
-                op: Op(3),
-                reply: vec![],
-            },
+            (Kind::Intent, 1, "read", &[][..]),
+            (Kind::Result, 1, "read", &[3, 0x2a, 7, 9]),
+            (Kind::Intent, 3, "echo", &[0x2a, 7, 9]),
+            (Kind::Result, 3, "echo", &[]),
         ]
     );
-    assert_eq!(journal.import(0), Some(("hd:pkg:server", "read")));
-    assert_eq!(journal.import(1), Some(("hd:pkg:server", "echo")));
 }
 
 #[test]

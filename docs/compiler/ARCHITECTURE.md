@@ -86,11 +86,13 @@ Services, driver and runtime:
 - `hd_driver`: the threads, bytes and store of a run, whose loop is
   `selfhost/src/graph`; assembles every output.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
-  driver asks of a stage's runner, and the runner on Node.
+  driver asks of a stage's runner, the runner on Node, and the engine of a
+  durable run on such a stage.
 - `hd_stages_code`: no code; two of the stages' modules, in a published
   package of their own.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
-  test runner core and the live-execution journal and durable runs.
+  test runner core, the live-execution journal, and what a host and the
+  engine of a durable run say to each other.
 - `hd_run_wasmtime`: the wasmtime engine and its host providers; outside the
   default members. [DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md)
 - `hd_stages_wasmtime`: the runner of `hd_stages`' programs on it, in
@@ -121,6 +123,9 @@ Tools and front ends:
   files of the ABI model from it, and the generators of a package's
   JavaScript glue, Rust companion and C header, an hd program that
   `hd_stages` holds.
+- `selfhost/src/durable`: a durable run's journal, what it records, replays
+  and repairs, and its directory, an hd program that `hd_stages` holds.
+  [durable-runs.md](durable-runs.md)
 - `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
   language server behind `hd lsp` and the REPL's rules. The front stage
   answers the questions; the rest is an hd program that `hd_stages` holds.

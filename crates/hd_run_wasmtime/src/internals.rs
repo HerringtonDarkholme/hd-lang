@@ -179,7 +179,6 @@ pub mod codec {
 }
 pub mod fs {
     pub use crate::fs::durable::{Synced, mark, trace};
-    pub use crate::fs::probe;
     pub use crate::fs::sandbox::Sandbox;
     pub mod api {
         pub use crate::fs::api::*;
