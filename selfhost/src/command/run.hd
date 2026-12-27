@@ -410,7 +410,7 @@ fn around!(
     .Err("package host capabilities need an app hd.toml above the Wasm file")
 
 tests:
-    use pkg.command.testing.{DISK, SHOP, World}
+    use pkg.command.testing.{DISK, SHOP, World, Written, custom, exports, imports}
     use pkg.diag.record.Report
     use std.testing.it_each
 
@@ -553,20 +553,23 @@ tests:
     )
 
     it_each("a module that `hd build` did not write is an error", [
-        (1, "a.wasm: why"),
-        (2, "`a.wasm` is not a valid Wasm module: why"),
+        (Written.Unreadable("why"), "a.wasm: why"),
+        (Written.NoModule("why"), "`a.wasm` is not a valid Wasm module: why"),
         (
-            3,
-            "`a.wasm` has no entry export `why`: it was not written by this `hd build`; rebuild it with `hd build`",
+            Written.Sections([]),
+            "`a.wasm` has no entry export `hd.init`: it was not written by this `hd build`; rebuild it with `hd build`",
         ),
-        (4, "`a.wasm` has invalid module metadata: why"),
         (
-            5,
-            "`a.wasm` imports why, which `hd` does not provide: it was not written by this `hd build`; rebuild it with `hd build`",
+            Written.Sections([custom("hd.build", [9])]),
+            "`a.wasm` has invalid module metadata: invalid build profile section; rebuild the module",
         ),
-    ], body=fn!(row: (u8, string)):
+        (
+            Written.Sections([exports(), imports(&[("env", "x")])]),
+            "`a.wasm` imports `env` `x`, which `hd` does not provide: it was not written by this `hd build`; rebuild it with `hd build`",
+        ),
+    ], body=fn!(row: (Written, string)):
         world := shop!()
-        world.compiler.prebuilt = (row._0, "why")
+        world.compiler.prebuilt = row._0
         assert_equal(world.run!(file, "a.wasm"), (101, "", "error: ${row._1}\n"))
     )
 

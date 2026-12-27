@@ -10,8 +10,10 @@ use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.stable.ZERO
 use pkg.host.Launcher
+use pkg.host_abi.bytes.Writer as Bytes
 use pkg.host_abi.c.{Table, encode}
 use pkg.host_abi.schema.{Contract, Identity, Interface}
+use pkg.host_abi.table.TABLE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
 use std.encoding.json.parse
@@ -196,8 +198,7 @@ pub struct Compiler:
     pub text: string? = .None
     ## Whether an image that a job names is there, of the same inputs.
     pub there: bool = false
-    ## The kind of answer to `prebuilt`, and its text.
-    pub prebuilt: (u8, string) = (0, "")
+    pub prebuilt: Written = Written.Module
     ## The status of each durable run, with what is written of it.
     pub runs: List[(u8, KeptAs)] = []
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
@@ -237,6 +238,69 @@ fn write_ran(w: &mut Writer, ran: &Ran, material: List[u8]?) -> void:
     w.u8(if material.is_some(): 1 else: 0)
     for material in material:
         w.bytes.extend(material)
+
+## What a file that a command runs holds.
+pub enum Written:
+    ## The module of every program.
+    Module
+    Unreadable(why: string)
+    ## No sections, for this reason.
+    NoModule(why: string)
+    Sections(sections: List[Section])
+
+## A section of a module: its number and its bytes.
+pub type Section = (u8, List[u8])
+
+## A custom section.
+pub fn custom(name: string, bytes: List[u8]) -> Section:
+    let mut w = Bytes {}
+    w.text(name)
+    w.bytes.extend(bytes)
+    (0, w.bytes)
+
+## The import section with `names`, each a function.
+pub fn imports(names: &List[(string, string)]) -> Section:
+    let mut w = Bytes {}
+    w.len(names.len())
+    for (module, name) in names:
+        w.text(module)
+        w.text(name)
+        w.byte(0)
+        w.len(0)
+    (2, w.bytes)
+
+## The exports of every program.
+pub fn exports() -> Section:
+    let mut w = Bytes {}
+    w.len(2)
+    for name in ["hd.init", "hd.poll"]:
+        w.text(name)
+        w.byte(0)
+        w.len(0)
+    (7, w.bytes)
+
+## Writes what the compiler gives of a module's sections.
+pub fn put_sections(w: &mut Writer, sections: &List[Section]) -> void:
+    w.u8(1)
+    w.len(sections.len())
+    for (id, bytes) in sections:
+        w.u8(id)
+        w.blob(bytes)
+
+## The sections of a module that needs the host traits `needs`.
+pub fn sections(needs: &List[string], contract: &Contract, tables: &List[Table]) -> List[Section]:
+    let mut names: List[(string, string)] = []
+    for need in needs:
+        host := TABLE.traits.find(fn(t): t.key == *need).unwrap()
+        method := &host.methods[0]
+        names.push(("hd:$need", if method.waits: "${method.name}.start" else: method.name))
+    [
+        imports(&names),
+        exports(),
+        custom("hd.capabilities", contract.encode()),
+        custom("hd.c", encode(tables)),
+        custom("hd.build", [1, 1]),
+    ]
 
 ## What is said of a durable run's status.
 pub enum KeptAs:
@@ -440,13 +504,22 @@ impl Compiler:
             "prebuilt" =>
                 path := r.str()
                 image := r.u8() == 1
-                let (kind, why) = self.prebuilt
-                w.u8(kind)
-                if kind == 0:
-                    w.u8(1)
-                    self.put_module(&mut w, image, false)
-                else:
-                    w.str(why)
+                match &self.prebuilt:
+                    .Unreadable(why) =>
+                        w.u8(0)
+                        w.str(why)
+                    .NoModule(why) =>
+                        w.bytes = [1, 0]
+                        w.str(why)
+                        w.u64(7)
+                    .Module =>
+                        w.u8(1)
+                        put_sections(&mut w, &self.sections())
+                        w.u64(7)
+                    .Sections(sections) =>
+                        w.u8(1)
+                        put_sections(&mut w, sections)
+                        w.u64(7)
                 " $path${(if image: " image" else: "")}"
             "check" =>
                 targets := [for _ in 0..r.count() => check_target(&mut r)]
@@ -505,8 +578,7 @@ impl Compiler:
                         for package in package:
                             w.str(package)
                         w.str(file)
-                        w.blob(&self.contract.encode())
-                        w.blob(&encode(&self.tables))
+                        put_sections(&mut w, &self.sections())
                         w.len(1)
                         w.str("pkg.disk.Disk")
                         w.u8(0)
@@ -557,13 +629,12 @@ impl Compiler:
             self.put_module(w, taken, c_tables && !taken)
         "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs${shown(there, "there")}"
 
+    fn sections(&self) -> List[Section]:
+        sections(&self.needs, &self.contract, &self.tables)
+
     fn put_module(*mut self, w: &mut Writer, image: bool, c_tables: bool) -> void:
         w.u8(if image: 1 else: 0)
-        w.len(self.needs.len())
-        for need in &self.needs:
-            w.str(*need)
-        w.blob(&(if self.contract.interfaces.is_empty(): [] else: self.contract.encode()))
-        w.blob(&encode(&self.tables))
+        put_sections(w, &self.sections())
         match self.text:
             .Some(text) =>
                 w.u8(1)

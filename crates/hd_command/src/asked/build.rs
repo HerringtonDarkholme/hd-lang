@@ -213,7 +213,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     if let Some(there) = there {
         out.bytes.extend(encode(&program.problems));
         out.u8(1);
-        describe(&mut out, Module::native(there), None, None)?;
+        describe(&mut out, Module::native(there), None, None);
         return Ok(out.bytes);
     }
     let store = crate::last_store();
@@ -232,43 +232,41 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             key: key.unwrap_or(Hash128(0)),
             ..Module::wasm(wasm)
         };
-        describe(&mut out, module, text.as_deref(), c_tables)?;
+        describe(&mut out, module, text.as_deref(), c_tables);
     }
     crate::publish_last(store);
     Ok(out.bytes)
 }
 
-/// Keeps `module` and says its number, and what it says of itself.
-fn describe(
-    out: &mut Writer,
-    module: Module,
-    text: Option<&str>,
-    c_tables: Option<Vec<u8>>,
-) -> Result<(), String> {
-    said_of(out, &module)?;
+/// Keeps `module` and says its number, whether it is an image, and what it
+/// says of itself.
+fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
+    out.u8(module.native.is_some().into());
+    put_said(out, &module.wasm);
     put_text(out, text);
     put_c_tables(out, c_tables);
     out.u64(kept().add(module));
-    Ok(())
 }
 
-/// Whether it is an image, the std host traits it needs, and the sections of
-/// its package host traits.
-fn said_of(out: &mut Writer, module: &Module) -> Result<(), String> {
-    let imports =
-        hd_run::module_imports(&module.wasm).map_err(|e| format!("the built module: {e}"))?;
-    let metadata = hd_host_abi::schema::module_metadata(&module.wasm)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    out.u8(module.native.is_some().into());
-    let needs = hd_run::needs(&imports);
-    out.len_of(&needs);
-    for need in needs {
-        out.str(need);
+/// What `wasm` says of itself, in the sections that `read_said` of
+/// `selfhost/src/command/compile.hd` reads, or why it has none.
+///
+/// cost: those sections, once.
+pub(crate) fn put_said(out: &mut Writer, wasm: &[u8]) {
+    use hd_host_abi::{c, schema};
+    let named = [schema::SECTION, schema::BUILD_SECTION, c::SECTION];
+    let sections = hd_run::sections_of(wasm, &named);
+    out.u8(sections.is_ok().into());
+    match sections {
+        Ok(sections) => {
+            out.len_of(&sections);
+            for (id, body) in sections {
+                out.u8(id);
+                out.blob(body);
+            }
+        }
+        Err(why) => out.str(&why),
     }
-    let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
-    out.blob(&contract.map_or_else(Vec::new, |c| c.encode()));
-    out.blob(&hd_host_abi::c::encode(&metadata.c_tables));
-    Ok(())
 }
 
 fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<u8>>) {
@@ -341,18 +339,11 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// The module or image that a file has (Prebuilt Modules, `cli.wasm.*`):
-/// what it says of itself, or what is wrong with it. The program words that.
+/// what it says of itself, or why it cannot be read. The program judges that.
 pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let path = PathBuf::from(r.str());
     let image = r.u8() == 1;
     whole(r)?;
-    let mut out = Writer::default();
-    let refused = |tag, why: &str| {
-        let mut out = Writer::default();
-        out.u8(tag);
-        out.str(why);
-        Ok(out.bytes)
-    };
     let module = if image {
         Native::open(&path).map(Module::native)
     } else {
@@ -360,40 +351,15 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             .map(Module::wasm)
             .map_err(|e| e.to_string())
     };
-    let module = match module {
-        Ok(module) => module,
-        Err(why) => return refused(1, &why),
-    };
-    let imports = match hd_run::module_imports(&module.wasm) {
-        Ok(imports) => imports,
-        Err(why) => return refused(2, &why),
-    };
-    let exports = match hd_run::module_exports(&module.wasm) {
-        Ok(exports) => exports,
-        Err(why) => return refused(2, &why),
-    };
-    let entry = ["hd.init", "hd.poll"];
-    if let Some(missing) = entry.iter().find(|e| !exports.iter().any(|x| x == *e)) {
-        return refused(3, missing);
+    let mut out = Writer::default();
+    out.u8(module.is_ok().into());
+    match module {
+        Ok(module) => {
+            put_said(&mut out, &module.wasm);
+            out.u64(kept().add(module));
+        }
+        Err(why) => out.str(&why),
     }
-    let metadata = match hd_host_abi::schema::module_metadata(&module.wasm) {
-        Ok(metadata) => metadata,
-        Err(why) => return refused(4, why),
-    };
-    // One index of the contract's imports, probed once per import.
-    let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
-    let described = contract.as_ref().map(hd_host_abi::schema::Imports::new);
-    let ordinary: Vec<_> = imports
-        .into_iter()
-        .filter(|(m, n)| !described.as_ref().is_some_and(|d| d.describes(m, n)))
-        .collect();
-    if let Some((m, n)) = hd_run::unknown_import(&ordinary) {
-        return refused(5, &format!("`{m}` `{n}`"));
-    }
-    out.u8(0);
-    let optimized = image || metadata.opt_level == OptLevel::Optimized;
-    out.u8(optimized.into());
-    describe(&mut out, module, None, None)?;
     Ok(out.bytes)
 }
 

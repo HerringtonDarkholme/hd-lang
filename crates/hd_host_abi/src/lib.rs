@@ -25,9 +25,7 @@ mod table;
 #[cfg(feature = "wire")]
 pub mod wire;
 
-pub use table::{
-    HANDLES, PRIMITIVES, RUNNERS, RUNTIME_ABI_REVISION, RUNTIME_IMPORTS, RUNTIME_MODULES, TABLE,
-};
+pub use table::{HANDLES, RUNNERS, RUNTIME_ABI_REVISION, TABLE};
 
 /// Scalar Wasm types at the boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,21 +108,6 @@ pub fn imports_of(t: &HostTrait, method: &HostMethod) -> Vec<Import> {
     }
 }
 
-/// `hd FILE.wasm`'s check (§16.4): is this import in the ABI table?
-#[must_use]
-pub fn is_known_import(module: &str, name: &str) -> bool {
-    (module == "hd:rt" && RUNTIME_IMPORTS.contains(&name))
-        || (module == "hd:prim" && PRIMITIVES.contains(&name))
-        || (RUNTIME_MODULES.contains(&module) && module != "hd:rt")
-        || TABLE.iter().chain(HANDLES).any(|t| {
-            t.methods.iter().any(|m| {
-                imports_of(t, m)
-                    .iter()
-                    .any(|i| i.module == module && i.name == name)
-            })
-        })
-}
-
 /// An operation handle (§17.2): 20 bits of slot, 11 of generation; never negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Handle(pub u32);
@@ -149,7 +132,7 @@ impl Handle {
 
 #[cfg(test)]
 mod tests {
-    use super::{Codec, Handle, Scalar, TABLE, imports_of, is_known_import};
+    use super::{Codec, Handle, Scalar, TABLE, imports_of};
 
     #[test]
     fn waiting_methods_import_a_start_finish_pair() {
@@ -160,12 +143,6 @@ mod tests {
             (i[0].module.as_str(), i[0].name.as_str()),
             ("hd:FsRead", "read_text.start")
         );
-        assert!(is_known_import("hd:Clock", "now"));
-        assert!(is_known_import("hd:rt", "block"));
-        assert!(is_known_import("hd:rt", "path_is_windows"));
-        assert!(!is_known_import("hd:rt", "path_is_windows.start"));
-        assert!(!is_known_import("hd:Clock", "now.start"));
-        assert!(!is_known_import("env", "x"));
     }
 
     #[test]

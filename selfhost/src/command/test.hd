@@ -556,10 +556,9 @@ tests:
     use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
     use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
-    use pkg.command.testing.taken
+    use pkg.command.testing.{put_sections, taken}
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
-    use pkg.host_abi.c.encode
     use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
@@ -722,9 +721,7 @@ tests:
                     write_reports(&mut w, &[])
                     w.u8(1)
                     w.u8(0)
-                    w.len(0)
-                    w.blob(&[])
-                    w.blob(&encode(&[]))
+                    put_sections(&mut w, &[])
                     w.u8(0)
                     w.u8(0)
                     w.u64(7)

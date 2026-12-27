@@ -23,7 +23,7 @@
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
-## | `prebuilt` | a path | a [`Module`], or what is wrong with the file |
+## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `digest` | a path | the hash of the file |
@@ -49,8 +49,9 @@ use pkg.disk.std_tree.Place
 use pkg.graph.owners.{Owners, read_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
-use pkg.host_abi.c.{Table, decode as decode_tables}
-use pkg.host_abi.schema.{Contract, decode as decode_contract}
+use pkg.host_abi.c.Table
+use pkg.host_abi.module.{Fault, Said, said}
+use pkg.host_abi.schema.Contract
 use pkg.lsp.server.{Ask, File, Query}
 use pkg.modules.paths.in_program
 use pkg.mono.stable.stable
@@ -370,23 +371,39 @@ pub fn read_text(r: &mut Reader) -> string?:
 
 fn read_module(r: &mut Reader) -> Result[Module, string]:
     image := r.u8() == 1
-    needs := [for _ in 0..r.count() => r.str()]
-    contract := r.blob()
-    tables := r.blob()
+    said := read_said(r)
     text := read_text(r)
     c_tables := read_c_tables(r)
     number := r.u64()
     .Ok(
         Module {
-            number,
-            image,
-            needs,
-            contract: if contract.is_empty(): Contract {} else: decode_contract(contract)?,
-            tables: decode_tables(tables)?,
+            ...module_of(number, image, said.map_err(fault_of)?),
             text,
             c_tables: c_tables.transpose()?,
-        }
+        },
     )
+
+fn module_of(number: u64, image: bool, said: Said) -> Module:
+    Module { number, image, needs: said.needs(), contract: said.contract, tables: said.tables }
+
+## What a module says of itself, from the sections of it that the compiler
+## gives.
+pub fn read_said(r: &mut Reader) -> Result[Said, Fault]:
+    if r.u8() == 0:
+        return .Err(.Invalid(r.str()))
+    let sections: List[(u8, List[u8])] = [for _ in 0..r.count() => section(r)]
+    said(&sections)
+
+fn section(r: &mut Reader) -> (u8, List[u8]):
+    id := r.u8()
+    (id, r.blob())
+
+## Why a module that was just built has no sections to read, which is a fault
+## of `hd`.
+pub fn fault_of(fault: Fault) -> string:
+    match fault:
+        .Invalid(why) => "the built module: $why"
+        .Metadata(why) => "the built host contract: $why"
 
 fn read_c_tables(r: &mut Reader) -> Result[CTables, string]?:
     if r.u8() == 0:
@@ -448,17 +465,26 @@ pub fn prebuilt!(path: string, image: bool) -> Result[Prebuilt, string] $ Launch
     let mut w = job("prebuilt")
     w.str(path)
     w.u8(if image: 1 else: 0)
-    asked!(w, fn(r):
-        match r.u8():
-            0 =>
-                optimized := r.u8() == 1
-                read_module(r).map(fn(module): Prebuilt.Built(optimized, module))
-            1 => .Ok(.Unreadable(r.str()))
-            2 => .Ok(.Invalid(r.str()))
-            3 => .Ok(.NoEntry(r.str()))
-            4 => .Ok(.BadMetadata(r.str()))
-            _ => .Ok(.Unknown(r.str()))
-    )?
+    asked!(w, fn(r) -> Prebuilt:
+        if r.u8() == 0:
+            return .Unreadable(r.str())
+        said := read_said(r)
+        whether(r.u64(), image, said)
+    )
+
+# What the file is whose module is `number` and says `said`, if it reads.
+fn whether(number: u64, image: bool, said: Result[Said, Fault]) -> Prebuilt:
+    said := match said:
+        .Ok(said) => said
+        .Err(.Invalid(why)) => return .Invalid(why)
+        .Err(.Metadata(why)) => return .BadMetadata(why)
+    for entry in ["hd.init", "hd.poll"]:
+        if !said.exports.contains(&entry):
+            return .NoEntry(entry)
+    for (module, name) in said.unknown():
+        return .Unknown("`$module` `$name`")
+    # No image is made of a module that is not optimized.
+    .Built(image || said.optimized, module_of(number, image, said))
 
 ## Where a durable run is kept, and what it starts from again
 ## (`cli.resume.*`).
@@ -657,27 +683,18 @@ pub struct Pinned:
 ## None for a run without package host traits, and for one that `resume!`
 ## refuses.
 pub fn pinned!(root: string, id: string) -> Result[Pinned?, string] $ Launcher:
-    asked!(of_run("pinned", root, id), read_pinned)?
+    asked!(of_run("pinned", root, id), read_pinned)
 
-fn read_pinned(r: &mut Reader) -> Result[Pinned?, string]:
+fn read_pinned(r: &mut Reader) -> Pinned?:
     if r.u8() == 0:
-        return .Ok(.None)
+        return .None
     package := read_text(r)
     file := r.str()
-    contract := r.blob()
-    tables := r.blob()
+    said := read_said(r)
     grants := [for _ in 0..r.count() => read_grant(r)]
-    .Ok(
-        .Some(
-            Pinned {
-                package,
-                file,
-                contract: decode_contract(contract)?,
-                tables: decode_tables(tables)?,
-                grants,
-            },
-        ),
-    )
+    let .Ok(said) = said else:
+        return .None
+    .Some(Pinned { package, file, contract: said.contract, tables: said.tables, grants })
 
 ## Has a stopped run go on as the last thing of this command, which must end
 ## now, unless it is refused. `libraries` provide its host traits, if it has any,

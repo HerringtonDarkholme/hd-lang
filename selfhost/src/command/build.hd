@@ -434,7 +434,15 @@ tests:
         let headers: List[string] = []
         # A module that was there has no tables, so a check finds them.
         for (there, checks) in [(false, 0), (true, 1)]:
-            world := shop!("[host]\n\"disk.Disk\" = { c = \"disk\" }\n")
+            world := World::new!(
+                [
+                    ("/work/hd.toml", "$SHOP[host]\n\"disk.Disk\" = { c = \"disk\" }\n"),
+                    ("/work/src/main.hd", "pass\n"),
+                    ("/work/build/release/shop.host.mjs", ""),
+                    ("/work/build/release/shop.host.rs", ""),
+                ],
+            )
+            world.compiler.with_trait()
             world.compiler.tables = [
                 Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
             ]

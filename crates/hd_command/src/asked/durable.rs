@@ -79,7 +79,8 @@ fn provider_identities(contract: Option<&Contract>, c: &[CLibrary]) -> Vec<Strin
 
 /// Publishes `next` as a durable run. Gives its id, its engine and its lock.
 pub(super) fn start(next: &Next, entry: Entry) -> Result<(String, Held), String> {
-    let contract = crate::host_contract(&next.module.wasm)?;
+    let contract = hd_host_abi::schema::from_wasm(&next.module.wasm)
+        .map_err(|e| format!("the built host contract: {e}"))?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let origin = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -196,10 +197,9 @@ pub(super) fn pinned(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let config = config.filter(|config| !config.identity.providers.is_empty());
     let found = config.and_then(|config| {
         let program = std::fs::read(runs::run_dir(root, id).join("program.wasm")).ok()?;
-        let metadata = hd_host_abi::schema::module_metadata(&program).ok()?;
-        Some((config.entry?, config.package, config.grants, metadata))
+        Some((config.entry?, config.package, config.grants, program))
     });
-    let Some((entry, package, grants, metadata)) = found else {
+    let Some((entry, package, grants, program)) = found else {
         out.u8(0);
         return Ok(out.bytes);
     };
@@ -209,8 +209,7 @@ pub(super) fn pinned(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         package.as_deref().map(Path::to_string_lossy).as_deref(),
     );
     out.str(&entry);
-    out.blob(&metadata.contract.unwrap_or_default().encode());
-    out.blob(&hd_host_abi::c::encode(&metadata.c_tables));
+    super::build::put_said(&mut out, &program);
     let consent: Vec<_> = grants.consent.entries().collect();
     out.len_of(&consent);
     for (key, consents) in consent {

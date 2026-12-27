@@ -22,10 +22,12 @@ use pkg.command.compile.put_text
 use pkg.command.denied.Needs
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
-use pkg.command.test_jobs.{pair, put_case, put_planned, put_program}
+use pkg.command.testing.{put_sections, sections}
+use pkg.command.test_jobs.{pair, put_case, put_planned}
 use pkg.deps.program.{Files, Program as Loaded}
 use pkg.deps.runnable.Runnable
 use pkg.diag.record.{Edit, Fix, error}
+use pkg.host_abi.schema.Contract
 use pkg.types.wire.{Writer, reader, writer}
 use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
 use std.host.ScriptedEnv
@@ -106,7 +108,11 @@ fn put_made(w: &mut Writer, made: &Made) -> void:
                 w.str(*name)
         w.len(program.modules.len())
         for module in &program.modules:
-            put_program(w, module)
+            # Unit tests alone have no host.
+            hosted := !module.needs.host.is_empty()
+            w.u8(if hosted: 1 else: 0)
+            if hosted:
+                put_sections(w, &sections(&module.needs.host, &Contract {}, &[]))
 
 fn at(file: string, line: u64, message: string = "wrong") -> Report:
     line := Option.Some(line)
