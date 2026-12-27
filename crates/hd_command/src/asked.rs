@@ -208,8 +208,6 @@ struct Talk {
 pub(crate) enum Question {
     /// Which links of the documentation it holds lead to nothing.
     Links,
-    /// Where an `hd.toml` lists capabilities that it lacks.
-    Insertion,
     /// Of a REPL's session: to write or read a standard stream.
     #[cfg(not(feature = "wasmtime"))]
     Stream,
@@ -219,7 +217,6 @@ impl Question {
     fn kind(self) -> u8 {
         match self {
             Question::Links => 1,
-            Question::Insertion => 2,
             #[cfg(not(feature = "wasmtime"))]
             Question::Stream => 1,
         }

@@ -134,7 +134,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1196 ;; &"a"
+    i32.const 1164 ;; &"a"
     i32.const 1
     local.get $t2
     local.get $t3
@@ -143,7 +143,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1197 ;; &"b"
+    i32.const 1165 ;; &"b"
     i32.const 1
     local.get $t5
     local.get $t6
@@ -214,7 +214,7 @@
     i32.store $heap offset=60
     local.get $t7
     ;; 13 |     println(m[&"b"][0].n)
-    i32.const 1188 ;; &bytes[8]
+    i32.const 1156 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
     local.set $t2
     i32.const 0
@@ -224,7 +224,7 @@
     if
       i32.const 702 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1198 ;; &"list index out of bounds"
+      i32.const 1166 ;; &"list index out of bounds"
       i32.const 24
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)

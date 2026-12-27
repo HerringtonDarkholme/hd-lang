@@ -17,7 +17,7 @@ const FRONT: u8 = 1;
 const CODE: u8 = 2;
 /// The optimizer's settings follow.
 const OPT: u8 = 3;
-const MODULES: u8 = 4;
+const TEXTS: u8 = 4;
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -104,24 +104,24 @@ impl StageRunner for Page {
     /// Of the `lex` stage, the part that a build uses: its modules.
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         match program {
-            Program::Lex => Ok(Box::new(Modules(*self))),
+            Program::Lex => Ok(Box::new(Texts(*self))),
             _ => Err(absent(program.name())),
         }
     }
 }
 
-/// What finds a build's modules. Each job has an instance that ends with
-/// it, so it does not add to a page's memory: an edit that changes no use
-/// asks for none.
-struct Modules(Page);
+/// What finds a build's modules and the names of a text. Each job has an
+/// instance that ends with it, so it does not add to a page's memory: an edit
+/// that changes no use asks for none.
+struct Texts(Page);
 
-impl Front for Modules {
+impl Front for Texts {
     fn run(
         &mut self,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, String> {
-        self.0.resident(vec![MODULES])?.run(job, serve)
+        self.0.resident(vec![TEXTS])?.run(job, serve)
     }
 }
 

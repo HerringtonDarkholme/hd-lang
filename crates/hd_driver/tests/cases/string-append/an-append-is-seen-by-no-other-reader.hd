@@ -1,0 +1,135 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# An append takes the string out of its place, so every other reader must
+# find what it would have: a copy made before, a suffix that is a part of the
+# string, a call on the right that appends to the same place or replaces its
+# string (the left operand was read first), two names of one object, and a
+# value whose end comes between the append and its store (#3397).
+use std.meta.inline
+
+struct W:
+    n: i32 = 0
+    out: string = ""
+
+struct Item:
+    name: string
+    tags: List[string] = []
+
+struct O:
+    p: *mut W
+    w: W = W {}
+    t: (i32, string) = (1, "t")
+
+let G: string = "g"
+let mut H: W = W { out: "h" }
+
+@inline(.Never)
+fn long() -> string:
+    "0123456789".repeat(5)
+
+@inline(.Never)
+fn item() -> Item:
+    Item { name: long(), tags: [long()] }
+
+@inline(.Never)
+fn touch(w: &mut W) -> string:
+    w.out += "[in]"
+    "[ret]"
+
+@inline(.Never)
+fn replace(w: &mut W) -> string:
+    w.out = long()
+    "[ret]"
+
+@inline(.Never)
+fn viewed(w: &mut W) -> void $ Console:
+    w.out += w.out.slice(1, 3)
+    w.out += w.out
+    snap := w.out
+    w.out += "x"
+    println("${snap} ${w.out}")
+    w.out += touch(w)
+    println(w.out)
+    w.out += replace(w)
+    println(w.out)
+    w.out += item().name
+    println(w.out)
+    w.out = w.out + "a" + w.out.slice(0, 2) + long() + w.out.slice(0, 3)
+    println(w.out)
+
+@inline(.Never)
+fn first(w: &W) -> &string:
+    &w.out
+
+@inline(.Never)
+fn lent(w: *mut W) -> void $ Console:
+    w.out += *first(&*w)
+    w.out = w.out + "-" + *first(&*w)
+    println(w.out)
+
+@inline(.Never)
+fn alias(a: *mut W, b: *mut W) -> void $ Console:
+    a.out += "1"
+    b.out += touch(&mut *a)
+    a.out += b.out
+    println("${a.out} ${b.out}")
+
+fn global() -> void $ Console:
+    G += long()
+    s := G
+    G += G
+    H.out += long()
+    H.out += H.out.slice(0, 4)
+    println("$s $G ${H.out}")
+
+@inline(.Never)
+fn turn(o: &mut O, to: *mut W) -> string:
+    o.p = to
+    "[turned]"
+
+# The call makes the place name another object.
+@inline(.Never)
+fn turned(o: &mut O, to: *mut W) -> void $ Console:
+    from := o.p
+    o.p.out += turn(o, to)
+    println("${from.out} ${o.p.out} ${to.out}")
+
+@inline(.Never)
+fn both(n: i32) -> void $ Console:
+    let mut o = O { p: box(W { out: long() }) }
+    q := o.p
+    for i in 0..n:
+        o.p.out += "$i"
+        o.w.out += "${i}-"
+        o.t._1 += "${i}."
+        q.out += o.t._1
+    println("${o.p.out} ${o.w.out} ${o.t._1}")
+    let mut ws = [W {}, W { out: "z" }]
+    for i in 0..n:
+        ws[1].out += "$i"
+        ws[0].out += ws[1].out
+    println("${ws[0].out} ${ws[1].out}")
+    let mut w = W {}
+    let mut f = fn(t: string) -> void: w.out += t
+    f(long())
+    f("b")
+    println(w.out)
+
+pub fn main() -> void $ Console:
+    let mut w = W { out: long() }
+    viewed(&mut w)
+    let mut v = W { out: "ab" + long() }
+    keep := v
+    v.out += keep.out
+    v.out += "end"
+    println("${keep.out} ${v.out}")
+    lent(box(W { out: long() }))
+    x := box(W { out: "x" })
+    alias(x, x)
+    alias(x, box(W { out: "y" }))
+    let mut o = O { p: box(W { out: long() }) }
+    turned(&mut o, box(W { out: "to" }))
+    shared := box(W { out: o.p.out })
+    turned(&mut o, shared)
+    global()
+    both(4)

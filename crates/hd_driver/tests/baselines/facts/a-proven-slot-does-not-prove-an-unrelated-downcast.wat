@@ -15,9 +15,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 620 ;; &"index-out-of-bounds"
+      i32.const 584 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 639 ;; &"list index out of bounds"
+      i32.const 603 ;; &"list index out of bounds"
       i32.const 24
       i32.const 7
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -37,7 +37,7 @@
         br_if 0
         br 1
       end
-      i32.const 663 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 627 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 8
       call_indirect $table0 (param i32 i32)
@@ -58,7 +58,7 @@
         br_if 0
         br 1
       end
-      i32.const 663 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 627 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 8
       call_indirect $table0 (param i32 i32)
@@ -83,9 +83,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 1052 ;; &"index-out-of-bounds"
+      i32.const 1020 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1071 ;; &"list index out of bounds"
+      i32.const 1039 ;; &"list index out of bounds"
       i32.const 24
       i32.const 7
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -105,7 +105,7 @@
         br_if 0
         br 1
       end
-      i32.const 1095 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 1063 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 8
       call_indirect $table0 (param i32 i32)
@@ -126,7 +126,7 @@
         br_if 0
         br 1
       end
-      i32.const 1095 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 1063 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 8
       call_indirect $table0 (param i32 i32)

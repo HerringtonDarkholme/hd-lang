@@ -6,9 +6,14 @@
 use std::borrow::Cow;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{FileId, NotImplemented, Span, Stage, StageResult};
+use hd_base::{NotImplemented, Stage, StageResult};
 
-use crate::{CapabilityEntry, EntryCapability, Goal, Run, TestCase, u32_of};
+use crate::diagnostics::{Diag, decode};
+use crate::{Goal, Run, TestCase, u32_of};
+
+/// The file of a test case, and how a manifest names a capability that it
+/// needs.
+pub type CaseNeed = (String, Vec<String>);
 
 /// A test case of the plan, with its module and its body's item there.
 #[derive(Clone)]
@@ -44,11 +49,13 @@ impl Run<'_> {
     }
 
     /// Runs the job `head` about the entry points of `modules`, whose answer
-    /// `read` reads one of at a time.
+    /// is what `first` reads, and then a list that `read` reads one of at a
+    /// time.
     fn entries_job<T>(
         &self,
         head: Writer,
         modules: &[(usize, &[u8])],
+        first: impl FnOnce(&mut Reader<'_>),
         read: impl FnMut(&mut Reader<'_>) -> T,
     ) -> StageResult<Vec<T>> {
         let mut job = head;
@@ -62,6 +69,7 @@ impl Run<'_> {
             instance.package("entries", job.bytes, serve)
         })?;
         let mut r = Reader::new(&answer);
+        first(&mut r);
         let mut read = read;
         let all = (0..r.count()).map(|_| read(&mut r)).collect();
         if r.ok() && r.at_end() {
@@ -110,28 +118,33 @@ impl Run<'_> {
                 head.u32(*at);
             }
         }
-        let plan = self.entries_job(head, &modules, |r| {
-            let module = r.u32() as usize;
-            let line = r.u32();
-            let (name, kind) = (r.str().to_owned(), r.str().to_owned());
-            let item = r.str().to_owned();
-            let (ignore, expect_panic) = (optional(r), optional(r));
-            let run = (r.u8() == 1).then(|| (r.u32(), r.u32()));
-            let chunk = r.u32();
-            let path = self.table.modules.get(module).map(|m| m.path.clone());
-            let case = TestCase {
-                module: path.unwrap_or_default(),
-                file: self.table.files.get(module).cloned().unwrap_or_default(),
-                line,
-                name,
-                kind,
-                ignore,
-                expect_panic,
-                run,
-                chunk,
-            };
-            Planned { module, item, case }
-        });
+        let plan = self.entries_job(
+            head,
+            &modules,
+            |_| (),
+            |r| {
+                let module = r.u32() as usize;
+                let line = r.u32();
+                let (name, kind) = (r.str().to_owned(), r.str().to_owned());
+                let item = r.str().to_owned();
+                let (ignore, expect_panic) = (optional(r), optional(r));
+                let run = (r.u8() == 1).then(|| (r.u32(), r.u32()));
+                let chunk = r.u32();
+                let path = self.table.modules.get(module).map(|m| m.path.clone());
+                let case = TestCase {
+                    module: path.unwrap_or_default(),
+                    file: self.table.files.get(module).cloned().unwrap_or_default(),
+                    line,
+                    name,
+                    kind,
+                    ignore,
+                    expect_panic,
+                    run,
+                    chunk,
+                };
+                Planned { module, item, case }
+            },
+        );
         self.stage(Stage::PackageResult, plan)
     }
 
@@ -148,40 +161,40 @@ impl Run<'_> {
             .collect()
     }
 
-    /// The capabilities that the root package's entry points need, on cold and
-    /// warm runs alike, in the order of their places.
-    pub(crate) fn entry_capabilities(&self) -> Vec<EntryCapability> {
+    /// What the root package's entry points need of the host, on cold and warm
+    /// runs alike, when a manifest has `grants`: the report of each need that
+    /// it does not list, and for each need of a test case the case's file and
+    /// how a manifest names it.
+    pub(crate) fn needs(&self, grants: Option<&[Vec<String>; 2]>) -> (Vec<Diag>, Vec<CaseNeed>) {
+        let Some(tables) = grants else {
+            return Default::default();
+        };
         let sound = |m: usize| {
             let checked = self.check[m].get().and_then(Option::as_ref);
             checked.is_some_and(|checked| !checked.has_errors())
         };
         let modules = self.with_entries(sound);
         if modules.is_empty() {
-            return Vec::new();
+            return Default::default();
         }
         let mut head = Writer::default();
         head.bytes.extend_from_slice(b"needs\n");
-        let found = self.entries_job(head, &modules, |r| {
-            let module = r.u32() as usize;
-            let (lo, hi) = (r.u32(), r.u32());
-            let selectors = (0..r.count()).map(|_| r.str().to_owned()).collect();
-            let (entry, name) = (r.u8(), r.str().to_owned());
-            let file = self
-                .table
-                .modules
-                .get(module)
-                .map_or(FileId::NONE, |m| m.file);
-            EntryCapability {
-                span: Span { file, lo, hi },
-                selectors,
-                entry: match entry {
-                    0 => CapabilityEntry::Main,
-                    1 => CapabilityEntry::Task,
-                    _ => CapabilityEntry::Test(name),
-                },
-                written_row: r.u8() == 1,
+        head.u8(1);
+        for keys in tables {
+            head.len_of(keys);
+            for key in keys {
+                head.str(key);
             }
+        }
+        let mut reports = None;
+        let first = |r: &mut Reader<'_>| reports = decode(r.blob());
+        let found = self.entries_job(head, &modules, first, |r| {
+            let module = r.u32() as usize;
+            let names = (0..r.count()).map(|_| r.str().to_owned()).collect();
+            let file = self.table.files.get(module).cloned();
+            (file.unwrap_or_default(), names)
         });
-        self.stage(Stage::PackageResult, found).unwrap_or_default()
+        let found = self.stage(Stage::PackageResult, found).unwrap_or_default();
+        (reports.unwrap_or_default(), found)
     }
 }

@@ -1,8 +1,10 @@
 # @dump: wat counts
 # @build: v8 release
 # Reference and cell appends transfer the destination's existing count to
-# str_append, leaving a zero value for the following replacement store.
-# A call that writes the destination on the RHS keeps the old left value.
+# str_append. Where a call runs between the read and the store, the append
+# first compares the destination with the string it read: a call that wrote
+# the destination keeps the old left value, and the store releases the new
+# one.
 # `run_with` keeps the closure a value, so `current` keeps its cell.
 use std.meta.inline
 

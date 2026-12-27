@@ -38,7 +38,6 @@
 ## | --- | --- | --- |
 ## | 0 | the answer | |
 ## | 1 | the [`Material`] of a package whose links `hd lint` checks | what is wrong with that, or its broken links |
-## | 2 | the text of an `hd.toml`, capabilities it lacks, and whether tests need them | where it lists them, and the text to put there |
 ##
 ## The compiler keeps each program and each module until the command ends, and
 ## a module is written or run from there.
@@ -56,7 +55,6 @@ use pkg.host.Launcher
 use pkg.host_abi.c.{Table, decode as decode_tables}
 use pkg.host_abi.schema.{Contract, decode as decode_contract}
 use pkg.lsp.server.{Ask, File, Query}
-use pkg.project.edit.capability_insertion
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.FsRead
@@ -139,29 +137,13 @@ pub fn talked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ 
         let mut r = reader(said)
         reply := match r.u8():
             0 => return whole(&mut r, read)
-            1 =>
+            _ =>
                 material := whole(&mut r, read_material)?
                 if std.is_none():
                     std = .Some(open_std!(false)?)
                 links!(&material, std.as_ref().unwrap())
-            _ => whole(&mut r, insertion)?
         said = $.use(Launcher).compile!(reply.bytes)?
     panic("a job ends")
-
-## The reply about the capabilities that an `hd.toml` lacks.
-fn insertion(r: &mut Reader) -> Writer:
-    text := r.str()
-    names := [for _ in 0..r.count() => r.str()]
-    let mut answer = writer()
-    match capability_insertion(text, &names, r.u8() == 1):
-        .Some((at, text)) =>
-            answer.u8(1)
-            answer.u32(u32(at))
-            answer.str(text)
-        .None => answer.u8(0)
-    let mut w = job("reply")
-    w.blob(&answer.bytes)
-    w
 
 ## The reply about the links of `material`.
 fn links!(material: &Material, std: &Std) -> Writer $ FsRead:

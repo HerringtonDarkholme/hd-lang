@@ -155,7 +155,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 315 ;; &"work"
+    i32.const 281 ;; &"work"
     i32.store $heap
     local.get $t1
     i32.const 4

@@ -108,7 +108,7 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let mut out = Writer::default();
     let programs = disk::programs(loaded, Some(&contents))?;
     if !tables.is_empty() {
-        let store = hd_cache::DeferredStore::new(crate::disk_store());
+        let store = hd_cache::DeferredStore::new(crate::early_store());
         for (key, table) in tables {
             table_key(key)?.write(&store, TABLE, table);
         }
@@ -136,7 +136,7 @@ pub(super) fn tables(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let keys: Vec<_> = (0..r.count()).map(|_| r.hash()).collect();
     whole(r)?;
     crate::publish_all();
-    let store = crate::disk_store();
+    let store = crate::early_store();
     let mut out = Writer::default();
     out.len_of(&keys);
     for key in keys {

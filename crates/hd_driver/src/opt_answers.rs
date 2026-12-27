@@ -4,7 +4,9 @@
 //! (`selfhost/src/program/items.hd` and `build.hd` read them).
 //!
 //! Every answer is a function of the program alone, never of a summary the
-//! walk is still making, so an instance may keep it. It states what it read
+//! walk is still making, so an instance may keep it. Only whether another
+//! instance made a copy yet ([`super::copies`]) is of the moment, and no
+//! result depends on that. It states what it read
 //! ([`super::own::reads`]), by which a later build knows when to build
 //! what used it again.
 
@@ -31,19 +33,23 @@ pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
     value
 }
 
-/// The bytes a request's hexadecimal digits spell.
-pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
-    let digit = |b: u8| {
-        char::from(b)
-            .to_digit(16)
-            .and_then(|d| u8::try_from(d).ok())
-    };
-    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
-        return None;
-    };
-    (pairs.iter())
-        .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
-        .collect()
+/// A question of a stage (`pkg.program.asker`).
+#[derive(Clone, Copy)]
+pub(super) struct Question<'a> {
+    pub(super) kind: &'a str,
+    /// Its tables and words.
+    pub(super) bytes: &'a [u8],
+}
+
+impl<'a> Question<'a> {
+    /// The question that `request` is: its kind, a space and its bytes.
+    pub(super) fn read(request: &'a [u8]) -> Option<Self> {
+        let at = request.iter().position(|&b| b == b' ')?;
+        Some(Self {
+            kind: str::from_utf8(&request[..at]).ok()?,
+            bytes: &request[at + 1..],
+        })
+    }
 }
 
 impl Env<'_> {
@@ -97,20 +103,17 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answer to a request of the stage, a kind and the hexadecimal of
-    /// its tables and words; `None` for one that does not read, which the
-    /// stage takes as an answer that does not.
+    /// The answer to a question of the stage; `None` for one that does not
+    /// read, which the stage takes as an answer that does not.
     ///
     /// Cost: the answer's own query and the wire form of what it names. A
     /// kept answer is asked for once in an instance's life.
-    pub(super) fn opt_answer(&self, request: &str, told: &mut Told) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(asked.bytes);
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
-        if self.answer(kind, r, &t, &mut w).is_none() || !r.ok() {
+        if self.answer(asked.kind, r, &t, &mut w).is_none() || !r.ok() {
             // The stage reads none of it.
             told.forget(had);
             return None;
@@ -142,6 +145,8 @@ impl Env<'_> {
             "keep_effects" => self.keep_effects(r, t)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
+            "copy" => self.copy_answer(r, t, w)?,
+            "copied" => self.copied_answer(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
             _ => return None,
         }
@@ -154,9 +159,8 @@ impl Env<'_> {
     /// items of many bodies at once, and each body reads its own alone.
     /// `None`, before the answer names a type, for a question that does not
     /// read.
-    pub(super) fn items_answer(&self, words: &str, told: &mut Told) -> Option<Vec<u8>> {
-        let bytes = unhex(words)?;
-        let r = &mut Reader::new(&bytes);
+    pub(super) fn items_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
+        let r = &mut Reader::new(bytes);
         let t = self.read_told(r, told)?;
         let defs = (0..r.count()).map(|_| t.def(r.u32()));
         let defs = defs.collect::<Option<Vec<_>>>()?;
@@ -256,13 +260,15 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         let all = self.run.summaries.as_ref()?;
-        for _ in 0..r.count() {
-            let node = (t.def(r.u32())?, t.list(r.u32())?);
-            if kind == "summarized" {
-                let summary: super::own::EffectWords = std::array::from_fn(|_| r.u32());
-                // The first is kept: a second says the same.
-                all.effects_found(node, summary);
-            } else if let Some(summary) = opt(all.effects_of(node), w) {
+        let node = |r: &mut Reader<'_>| Some((t.def(r.u32())?, t.list(r.u32())?));
+        if kind == "summarized" {
+            let found = (0..r.count()).map(|_| Some((node(r)?, std::array::from_fn(|_| r.u32()))));
+            all.effects_found(found.collect::<Option<_>>()?);
+            return Some(());
+        }
+        let nodes: Vec<_> = (0..r.count()).map(|_| node(r)).collect::<Option<_>>()?;
+        for (node, summary) in nodes.iter().zip(all.effects_of(&nodes)) {
+            if let Some(summary) = opt(summary, w) {
                 for word in summary {
                     w.u32(word);
                 }

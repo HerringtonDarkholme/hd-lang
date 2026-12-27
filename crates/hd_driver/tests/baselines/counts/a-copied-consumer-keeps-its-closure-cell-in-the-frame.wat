@@ -317,7 +317,7 @@
     local.get $stepper
     i32.load $heap
     local.get $stepper
-    i32.const 556 ;; &vtable[reset#1]
+    i32.const 524 ;; &vtable[reset#1]
     i32.store $heap
     local.tee $stepper
     if
@@ -576,9 +576,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 597 ;; &"index-out-of-bounds"
+          i32.const 565 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 616 ;; &"list index out of bounds"
+          i32.const 584 ;; &"list index out of bounds"
           i32.const 24
           i32.const 6
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -920,9 +920,9 @@
                 i32.load $heap offset=8
                 i32.ge_u
                 if
-                  i32.const 597 ;; &"index-out-of-bounds"
+                  i32.const 565 ;; &"index-out-of-bounds"
                   i32.const 19
-                  i32.const 616 ;; &"list index out of bounds"
+                  i32.const 584 ;; &"list index out of bounds"
                   i32.const 24
                   i32.const 6
                   call_indirect $table0 (param i32 i32 i32 i32)

@@ -49,6 +49,8 @@ struct Unit {
     /// Whether FILE is a single-file program (`FileIn::alone`), whose root
     /// is its directory.
     alone: bool,
+    /// The grants of its tests and its tasks.
+    grants: Vec<(String, Grant)>,
 }
 
 /// What every package of a command shares: its options, and across a
@@ -109,6 +111,7 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 file: text(r),
                 member: text(r),
                 alone: flag(r),
+                grants: grants(r),
             };
             Ok((unit, program?))
         })
@@ -242,24 +245,11 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// What the program reads of a package besides its stored plan: where it is,
-/// the grants of its tests, its source files, and the hash of what builds
+/// its source files, and the hash of what builds
 /// and runs them.
 fn put_head(w: &mut Writer, program: &disk::Program, unit: &Unit, o: &Options) {
     w.str(&unit.root.to_string_lossy());
     w.u8(u8::from(program.single_file));
-    let table = program.test_capabilities();
-    w.len_of(&table);
-    for (key, grant) in &table {
-        w.str(key);
-        match grant {
-            Grant::Deny => w.u8(0),
-            Grant::All => w.u8(1),
-            Grant::Scopes(scopes) => {
-                w.u8(2);
-                put_texts(w, scopes);
-            }
-        }
-    }
     let mut sources = Vec::new();
     // Outside a package no record is kept, so nothing asks for them.
     if !program.single_file {
@@ -268,6 +258,12 @@ fn put_head(w: &mut Writer, program: &disk::Program, unit: &Unit, o: &Options) {
     }
     put_texts(w, &sources);
     w.hash(affected::toolchain(program, o.engine));
+}
+
+fn grants(r: &mut Reader<'_>) -> Vec<(String, Grant)> {
+    (0..r.count())
+        .map(|_| (r.str().to_owned(), grant(r)))
+        .collect()
 }
 
 fn grant(r: &mut Reader<'_>) -> Grant {
@@ -896,7 +892,7 @@ fn prepare(
         let mut out = hd_driver::build_packages(&host, package, &packages, &goal);
         crate::note_built(&out);
         let mut found = report::from_output(&out, program.as_written.as_deref());
-        found.extend(crate::caps::required(program, &out));
+        found.append(&mut out.ungranted);
         // `cli.test.program`: the program of a doc test or an integration
         // test file, else one per module of the unit-test program.
         let (doc_record, case_records) = {
@@ -1028,16 +1024,10 @@ fn prepare(
         // case's file (`cli.cap.total.test`).
         let mut rows = Vec::new();
         if path.is_none() {
-            for need in &out.entry_capabilities {
-                let hd_driver::CapabilityEntry::Test(_) = &need.entry else {
-                    continue;
-                };
-                let Some(f) = out.files.get(need.span.file.idx()) else {
-                    continue;
-                };
-                if integration_file(f) {
-                    for s in &need.selectors {
-                        rows.push((s.clone(), program.sources.display(f)));
+            for (file, names) in &out.case_needs {
+                if integration_file(file) {
+                    for name in names {
+                        rows.push((name.clone(), program.sources.display(file)));
                     }
                 }
             }
@@ -1123,12 +1113,13 @@ fn imports(wasm: &[u8], module: &str) -> bool {
 
 /// The package's executables and tasks, built for the test runner's
 /// `Process` provider (`cli.test.process`, `.process.tasks`). Each gets
-/// the package's `[capabilities]` table and no flags, as `hd run NAME`
-/// would (`cli.cap.source.hd-run.entry`). Each child's contract chooses its
+/// the package's `[capabilities]` table, and a task its `task_grants`, and no
+/// flags, as `hd run NAME` would (`cli.cap.source.hd-run.entry`). Each child's contract chooses its
 /// engine independently of the test module (`cli.host.package.native-cli-choice`).
 fn build_programs(
     program: &disk::Program,
     root: &Path,
+    task_grants: &[(String, Grant)],
     (engine, release): (crate::engine::EngineKind, bool),
     rep: &mut report::Reporter,
 ) -> Result<TestPrograms, ExitCode> {
@@ -1138,16 +1129,14 @@ fn build_programs(
     };
     let pipeline = crate::Pipeline::for_run(choice, release);
     let mut list = Vec::new();
-    for r in program.executables.iter().chain(&program.tasks) {
+    let executables = program.executables.iter();
+    let executables = executables.map(|r| (r, program.capabilities.as_slice()));
+    for (r, table) in executables.chain(program.tasks.iter().map(|r| (r, task_grants))) {
         let mut p = program.clone().with_entry(&r.file);
         p.only_program(&r.file);
         // `cli.profile.test`: the executables a test run builds are checked.
         let wasm = crate::compile(&p, (hd_driver::BuildProfile::Checked, pipeline), rep)?;
-        let grants = crate::caps::grants(
-            &p.execution_capabilities(),
-            p.package_dir.as_deref().unwrap_or(root),
-            &[],
-        );
+        let grants = crate::caps::grants(table, p.package_dir.as_deref().unwrap_or(root), &[]);
         let contract = crate::host_contract(&wasm).map_err(|e| rep.fail(&e))?;
         let (tables, mut c) = crate::host_c_tables(&wasm).map_err(|e| rep.fail(&e))?;
         // A Node session runs every child on Node, which binds no C
@@ -1248,7 +1237,6 @@ struct Run {
     limits: ProgramLimits,
     #[cfg(feature = "wasmtime")]
     durable: bool,
-    table: Vec<(String, Grant)>,
     flags: Vec<(String, Grant)>,
 }
 
@@ -1269,9 +1257,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
-    let flags = (0..r.count())
-        .map(|_| (r.str().to_owned(), grant(r)))
-        .collect();
+    let flags = grants(r);
     let root = package.unit.root.clone();
     let cases = (0..r.count())
         .map(|_| {
@@ -1308,7 +1294,6 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         .collect::<Vec<_>>();
     crate::asked::whole(r)?;
     let run = Run {
-        table: package.program.test_capabilities(),
         package,
         limits,
         #[cfg(feature = "wasmtime")]
@@ -1441,6 +1426,7 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
         let programs = build_programs(
             &package.loaded,
             root,
+            &package.unit.grants,
             (options.engine, options.release),
             &mut rep,
         );
@@ -1490,7 +1476,7 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
         } = chosen;
         let temp = temps[program].case(i);
         let grants = if here.is_some() {
-            crate::caps::test_grants(&run.table, root, &run.flags, &temp)
+            crate::caps::test_grants(&package.unit.grants, root, &run.flags, &temp)
         } else {
             hd_run::Grants::default()
         };
@@ -1749,6 +1735,7 @@ pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool
         file: Some(file.to_owned()),
         member: None,
         alone: false,
+        grants: Vec::new(),
     };
     let options = Options {
         filter: None,
@@ -1772,7 +1759,6 @@ pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool
         limits: ProgramLimits::default(),
         #[cfg(feature = "wasmtime")]
         durable: false,
-        table: Vec::new(),
         flags: Vec::new(),
     };
     let chosen = Chosen {
@@ -1832,6 +1818,7 @@ mod stored_build_tests {
             file: file.map(str::to_owned),
             member: None,
             alone: file.is_some(),
+            grants: Vec::new(),
         }
     }
 

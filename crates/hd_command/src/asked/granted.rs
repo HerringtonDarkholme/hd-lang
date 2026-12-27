@@ -32,14 +32,14 @@ pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 fn said(program: &Program) -> Result<Vec<u8>, Vec<Diag>> {
-    let store = crate::disk_store();
+    let store = crate::early_store();
     let host = hd_driver::Host {
         executor: crate::executor(),
         ..hd_driver::Host::serial(program.std, &program.sources, &store)
     };
     let packages = hd_driver::Packages {
         c_tables: false,
-        entry_capabilities: false,
+        grants: None,
         ..program.packages()
     };
     let (output, owners) = hd_driver::package_hosts(&host, &program.package, &packages);

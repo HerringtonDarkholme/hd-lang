@@ -137,7 +137,7 @@ fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<O
     let sources = &program.sources;
     let output = check(program.std, sources, &program.package, packages, store);
     let mut found = report::from_output(&output, program.as_written.as_deref());
-    found.extend(crate::caps::required(program, &output));
+    found.extend(output.ungranted.iter().cloned());
     report::relocate(&mut found, |f| sources.display(f));
     diags.extend(found);
     (diags, Some(output))

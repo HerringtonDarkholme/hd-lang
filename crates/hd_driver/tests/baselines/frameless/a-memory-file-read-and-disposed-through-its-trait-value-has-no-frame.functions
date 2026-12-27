@@ -709,9 +709,9 @@ rt:dec#2
 rt:dec#3
 rt:panic#5
 rt:panic#6
-rt:release_drain
 rt:dyn_slot#0
 rt:dyn_slot#1
+rt:release_drain
 rt:alloc_class/1
 rt:collect
 rt:cycle_trace

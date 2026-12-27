@@ -1,0 +1,312 @@
+## The passes that read one function alone, run on a unit of an optimized build
+## where it is emitted, so the store keeps what they leave: LLVM's `ThinLTO`
+## simplifies a module before it writes the summary and the bitcode, and a link
+## starts from that. A link that finds a unit in the store then pays for none of
+## them, and runs them again on the functions that its own choices change
+## (`pkg.wasm_opt.stored`).
+##
+## They ask what each callee pops and pushes. A link reads that in the callee's
+## function, and a unit has only its callees' names, so it is worked out here
+## from what the request says of each callee. A function that calls one it says
+## too little of is left to the link.
+##
+## Cost: those passes once a function, and a step for each name of the unit.
+use pkg.emit.emitter.Em
+use pkg.emit.request.{READY, ROW_PARAMS, SUSPENDS}
+use pkg.emit.sym.{Global, Helper, Part, Shaped, Sym}
+use pkg.emit.unit.{Func, LOCAL, Unit}
+use pkg.hash.xxh3.Hash128
+use pkg.wasm_opt.alone
+use pkg.wasm_opt.facts.Env
+
+## Runs the passes on each function of `unit` whose callees are all known;
+## `double` is what [`alone.run`] takes. Gives the steps it took.
+pub fn unit(em: &mut Em, unit: &mut Unit, double: bool) -> Result[u64, string]:
+    env := environment(em, unit)?
+    let steps: usize = 0
+    for (_, f) in &mut unit.defines:
+        steps += cleaned(f, &env, double)
+    steps += cleaned(&mut unit.main, &env, double)
+    .Ok(u64(steps))
+
+fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
+    if f.raw.is_some():
+        return 0
+    for i in &f.body:
+        to := match i:
+            .Call(to, _) => to
+            .CallCount(count, _) => count.to
+            _ => continue
+        if env.arity[to & ~LOCAL].is_none():
+            return f.body.len()
+    was := f.body.len()
+    f.note_before_opt()
+    alone.run(f, env, double)
+    f.cleaned = true
+    was
+
+# What the passes ask of the program, by the unit's own numbers.
+fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:
+    let mut env = Env {}
+    for name in &unit.names:
+        env.arity.push(arity(em, unit, name)?)
+    # A unit's parts name each other.
+    for (id, f) in &unit.defines:
+        env.arity[id & ~LOCAL] = .Some((u32(f.params.len()), u32(f.results.len())))
+    for (params, results) in &unit.signatures:
+        env.signatures.push((u32(params.len()), u32(results.len())))
+    for g in 0..unit.globals.len():
+        at := LOCAL | u32(g)
+        match unit.globals[g]:
+            .Stack => env.stack = at
+            .StackLimit => env.limit = at
+            .Tracing => env.tracing = at
+            .HeapFloor => env.floor = at
+            _ => pass
+    .Ok(env)
+
+# What function `name` pops and pushes; `.None` when the request does not say.
+fn arity(em: &mut Em, unit: &Unit, name: &Sym) -> Result[(u32, u32)?, string]:
+    .Ok(
+        match name:
+            .Import(i) => .Some((u32(i.params.len()), u32(i.results.len())))
+            .Helper(h) =>
+                helper(&h).map(fn(n): (u32(n._0), u32(n._1)))
+            .Shim(_, _, width, _) => .Some((width, 0))
+            .CellDrop(_) => .Some((1, 0))
+            .Inst(key) if key == em.key =>
+                .Some((u32(unit.main.params.len()), u32(unit.main.results.len())))
+            .Inst(key) =>
+                match em.link.callee_at(key):
+                    .Some(at) => called(em, at, .None)?
+                    .None => runtime(em, key)
+            .Part(key, part) =>
+                match em.link.callee_at(key):
+                    .Some(at) => called(em, at, .Some(part))?
+                    .None => .None
+    )
+
+# The same of `part` of callee `at`, or of its own function: its parameters,
+# its providers and its context, as `Em.function` has them.
+fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
+    c := &em.link.callees[usize(at)]
+    flags := c.flags
+    ret := c.ret
+    tys := c.params.clone()
+    ways := c.by_address.clone()
+    let mut pops = 2 * c.row.len() + (if flags & ROW_PARAMS != 0: 1 else: 0)
+    worker := match part:
+        .Some(.Indirect) => true
+        _ => false
+    for k in 0..tys.len():
+        pops += if worker && ways[k]: 1 else: em.classes_of(tys[k])?.len()
+    results := em.classes_of(ret)?.len()
+    suspends := flags & SUSPENDS != 0
+    .Ok(
+        match part:
+            .None =>
+                .Some((u32(pops), if suspends: 1 else: u32(results)))
+            # The cold constructor for arguments that its caller lends.
+            .Some(.Lent) => .Some((u32(pops), 1))
+            .Some(.Indirect) =>
+                if ways[tys.len()]: .Some((u32(pops) + 1, 0)) else: .Some((u32(pops), u32(results)))
+            # One that completes at once has no frame.
+            .Some(.Body) if flags & READY != 0 => .Some((u32(pops), u32(results)))
+            .Some(.Body) => .Some((u32(pops) + 1, u32(results) + 1))
+            _ => .None
+    )
+
+# The same of a function of std's runtime that emitted code calls.
+fn runtime(em: &Em, key: Hash128) -> (u32, u32)?:
+    r := &em.link.runtime
+    if [
+        r.retain,
+        r.release,
+        r.retain_known,
+        r.release_known,
+        r.loan_share,
+        r.loan_unshare,
+    ].contains(&key):
+        .Some((1, 0))
+    else if key == r.loan_shared:
+        .Some((1, 1))
+    else if key == r.marking:
+        .Some((0, 1))
+    else:
+        .None
+
+## What a helper pops and pushes; `.None` for one whose counts lie in a boundary
+## type.
+pub fn helper(h: &Helper) -> (usize, usize)?:
+    match h:
+        .MemoryCopy(_, _) => .Some((3, 0))
+        .MemoryFill(_) => .Some((3, 0))
+        .CycleTrace => .Some((3, 0))
+        .CycleRelease => .Some((3, 0))
+        .CycleFree => .Some((3, 0))
+        .FreeClassLoaded => .Some((3, 0))
+        .CanCancel => .Some((0, 1))
+        .CancelEnter => .Some((0, 1))
+        .PathIsWindows => .Some((0, 1))
+        .MapSeed => .Some((0, 1))
+        .AllocClass(_, _) => .Some((0, 1))
+        .Frame(_) => .Some((0, 1))
+        .CancellationRoot => .Some((0, 0))
+        .Teardown => .Some((0, 0))
+        .Collect => .Some((0, 0))
+        .Panic(_) => .Some((0, 0))
+        .ForbidCheck => .Some((0, 0))
+        .Alloc => .Some((1, 1))
+        .Str => .Some((1, 1))
+        .PollCheck => .Some((1, 1))
+        .CancelChild => .Some((1, 1))
+        .CancelCheck => .Some((1, 1))
+        .Opaque => .Some((1, 0))
+        .FreeClass => .Some((1, 0))
+        .FreeFrame => .Some((1, 0))
+        .ReleaseRef => .Some((1, 0))
+        .ReleaseDrain => .Some((1, 0))
+        .RetainKnown => .Some((1, 0))
+        .ReleaseKnown => .Some((1, 0))
+        .Fit => .Some((1, 0))
+        .HostCancel => .Some((1, 0))
+        .PanicStr => .Some((2, 0))
+        .CancelLeave => .Some((2, 0))
+        .PanicWith => .Some((4, 0))
+        .ToBuf => .Some((2, 1))
+        .New => .Some((2, 1))
+        .NewFixed(_) => .Some((2, 1))
+        .CtxFind => .Some((2, 1))
+        .CtxNew => .Some((2, 1))
+        .LebPut => .Some((2, 1))
+        .LebGet => .Some((1, 2))
+        .StrAppend => .Some((4, 2))
+        .FrameEnsure(_) => .Some((4, 2))
+        .FmtInt(_) => .Some((2, 2))
+        .StrEq => .Some((4, 1))
+        .BytesIndex => .Some((4, 1))
+        .BytesMismatch => .Some((4, 1))
+        .BytesIndexPair => .Some((6, 1))
+        .Shaped(of) => shaped(&*of)
+        _ => .None
+
+fn shaped(h: &Shaped) -> (usize, usize)?:
+    match h:
+        .TypeIdOf(_) => .Some((0, 1))
+        .TypeInfo(_) => .Some((0, 1))
+        .ListBuf(_) => .Some((1, 1))
+        .RuntimeType(_) => .Some((1, 1))
+        .DropParts(_, _) => .Some((1, 0))
+        .RetainFields(_, _) => .Some((1, 0))
+        .DropElems(_) => .Some((1, 0))
+        .PackageHandleRelease(_) => .Some((1, 0))
+        .CopyElems(_) => .Some((2, 0))
+        .RowAdapter(row) => .Some((row.params.len(), row.results.len()))
+        .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
+        .DynTrap(params, results) => .Some((params.len(), results.len()))
+        .BytesIndexSet(at) =>
+            .Some((if at.is_some(): 3 else: 7, 1))
+        .HostPrim(_, result) =>
+            .Some((2, if result.is_some(): 1 else: 2))
+        _ => .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.code.{I32, new_code}
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.op
+    use pkg.emit.rt
+    use pkg.emit.rt.probe.runtime as numbered
+    use pkg.emit.rt.program.Program
+    use pkg.tir.body.{Body, KIND_FN}
+
+    fn number(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    # A unit that adds two literals and gives the sum to `to`, and the
+    # emitter it is of.
+    fn made(to: Sym) -> (Unit, Em):
+        let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+        em.link.runtime = numbered(false)
+        let mut code = new_code("sum", [], [], false)
+        code.i32(2)
+        code.i32(3)
+        code.op(op.I32_ADD)
+        code.call(to)
+        (code.finish(), em)
+
+    it("a function whose callees are all known is stored as its own passes leave it"):
+        let (of, em) = made(.Inst(number(3)))
+        let (mut of, mut em) = (of, em)
+        was := of.main.body.len()
+        assert_equal(unit(&mut em, &mut of, true).unwrap(), u64(was))
+        assert(of.main.cleaned)
+        assert_equal((was, of.main.body.len()), (4, 2))
+
+    it("a function that a tool asked about is the same code, and says what it was"):
+        let (of, em) = made(.Inst(number(3)))
+        let (mut of, mut em) = (of, em)
+        let mut mapped = of.clone()
+        mapped.main.origins = .Some([.Some(1), .Some(2), .Some(3), .Some(4)])
+        _ := unit(&mut em, &mut of, true).unwrap()
+        _ := unit(&mut em, &mut mapped, true).unwrap()
+        assert(mapped.main.body == of.main.body)
+        assert_equal(mapped.main.origins_before_opt, [.Some(1), .Some(2), .Some(3), .Some(4)])
+        assert_equal(mapped.main.origins.unwrap().len(), of.main.body.len())
+
+    it("one that calls what the request says too little of is left to the link"):
+        let (of, em) = made(.Inst(number(99)))
+        let (mut of, mut em) = (of, em)
+        _ := unit(&mut em, &mut of, true).unwrap()
+        assert(!of.main.cleaned)
+        assert_equal(of.main.body.len(), 4)
+
+    it("a helper pops and pushes what its function does"):
+        p := Program { runtime: numbered(false), cancellable: true }
+        let helpers: List[Helper] = [
+            .MemoryCopy(0, 0),
+            .MemoryFill(0),
+            .CycleTrace,
+            .CycleRelease,
+            .CycleFree,
+            .FreeClassLoaded,
+            .CanCancel,
+            .CancelEnter,
+            .PathIsWindows,
+            .MapSeed,
+            .AllocClass(1, 16),
+            .CancellationRoot,
+            .Teardown,
+            .Collect,
+            .Panic("why"),
+            .ForbidCheck,
+            .Alloc,
+            .Str,
+            .PollCheck,
+            .CancelChild,
+            .CancelCheck,
+            .Opaque,
+            .FreeClass,
+            .FreeFrame,
+            .ReleaseRef,
+            .ReleaseDrain,
+            .RetainKnown,
+            .ReleaseKnown,
+            .PanicStr,
+            .CancelLeave,
+            .PanicWith,
+            .ToBuf,
+            .New,
+            .NewFixed(16),
+            .CtxFind,
+            .CtxNew,
+            .StrAppend,
+            .FmtInt(true),
+            .StrEq,
+            .BytesIndex,
+            .BytesMismatch,
+            .BytesIndexPair,
+        ]
+        for h in &helpers:
+            f := rt.helper(h, &p).main
+            assert_equal(helper(h), .Some((f.params.len(), f.results.len())), debug(h))

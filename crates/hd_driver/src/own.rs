@@ -70,7 +70,8 @@ pub(super) struct Summaries {
     nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
     /// Per instance, what a call of it does as the inliner reads it, which
     /// one stage found and the others take (`pkg.program.effects`): never
-    /// partial, unlike `recorded`'s memory.
+    /// partial, unlike `recorded`'s memory. Those of a component come and are
+    /// read together, so that a stage never has some of its members alone.
     effects: std::sync::Mutex<HashMap<Node, EffectWords>>,
 }
 
@@ -79,12 +80,19 @@ pub(super) struct Summaries {
 pub(super) type EffectWords = [u32; 15];
 
 impl Summaries {
-    pub(super) fn effects_of(&self, node: Node) -> Option<EffectWords> {
-        lock(&self.effects).get(&node).copied()
+    /// Those of `nodes`, all as they are at one moment.
+    pub(super) fn effects_of(&self, nodes: &[Node]) -> Vec<Option<EffectWords>> {
+        let effects = lock(&self.effects);
+        nodes.iter().map(|n| effects.get(n).copied()).collect()
     }
 
-    pub(super) fn effects_found(&self, node: Node, words: EffectWords) {
-        lock(&self.effects).entry(node).or_insert(words);
+    /// Keeps what one search found, at one moment.
+    pub(super) fn effects_found(&self, found: Vec<(Node, EffectWords)>) {
+        let mut effects = lock(&self.effects);
+        for (node, words) in found {
+            // The first is kept: a second says the same.
+            effects.entry(node).or_insert(words);
+        }
     }
 }
 

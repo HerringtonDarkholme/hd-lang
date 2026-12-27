@@ -68,7 +68,7 @@ test("a stage does its jobs one after another, each asking the compiler inside i
   for (const key of ["a", "b"]) {
     const answer = run(`syntax ${key}`);
     assert.equal(answer.getUint8(0), 0);
-    assert.ok(tagsOf(answer).size > 5);
+    assert.deepEqual([...tagsOf(answer)], [1]);
   }
   assert.equal(requests.length, 2);
 
@@ -109,19 +109,13 @@ test("the optimizer's stage keeps its settings between jobs, and says what does 
   host.end_stage(running);
 });
 
-/** The tags of an answer's columns, each checked to be whole. */
+/** The tags of an answer's columns, which end where it does. */
 function tagsOf(answer: DataView): Set<number> {
   const tags = new Set<number>();
   let at = 1;
   while (at < answer.byteLength) {
-    const [tag, width, bytes] = [0, 4, 8].map((k) => answer.getUint32(at + k, true)) as [
-      number,
-      number,
-      number,
-    ];
-    assert.ok([1, 2, 4].includes(width) && bytes % width === 0);
-    tags.add(tag);
-    at += 12 + bytes;
+    tags.add(answer.getUint32(at, true));
+    at += 8 + answer.getUint32(at + 4, true);
   }
   assert.equal(at, answer.byteLength);
   return tags;

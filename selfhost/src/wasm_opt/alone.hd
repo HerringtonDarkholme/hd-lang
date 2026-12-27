@@ -1,0 +1,22 @@
+## The passes that read nothing but the function: folded constants, and the
+## local rules on what they leave. A unit's functions had them where they were
+## emitted (`pkg.emit.clean`), and a link runs them on the others.
+##
+## Cost: `pkg.wasm_opt.locals`' sweeps, with a walk of the constants before
+## them and one between.
+use pkg.emit.unit.Func
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.constant
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.locals
+
+## Runs them on `f`; `double` says whether `x * 2.0` becomes `x + x`.
+pub fn run(f: &mut Func, env: &Env, double: bool) -> void:
+    _ := literals(f, env, double)
+    # The first sweep brings more literals to their reads.
+    locals.sweeps(f, env, fn(f): literals(f, env, double))
+
+## Folds the constants of `f`, and drops the blocks that no branch names.
+pub fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
+    folds := constant.run(f, &[], double)
+    blocks.run(f, env) || folds

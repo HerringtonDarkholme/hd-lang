@@ -13,7 +13,7 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $closure (result i32)
     ;; 38 |     fn(c, a, b):
-    i32.const 416 ;; &vtable[closure#1]
+    i32.const 384 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 16 |     selected := match k:
@@ -101,7 +101,7 @@
     local.get $c
     if
     else
-      i32.const 420 ;; &"unselected"
+      i32.const 388 ;; &"unselected"
       i32.const 10
       i32.const 2
       call_indirect $table0 (param i32 i32)
@@ -245,9 +245,9 @@
     local.get $b.0
     i32.ge_u
     if
-      i32.const 430 ;; &"index-out-of-bounds"
+      i32.const 398 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 449 ;; &"list index out of bounds"
+      i32.const 417 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
