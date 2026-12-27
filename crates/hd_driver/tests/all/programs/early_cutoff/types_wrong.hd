@@ -1,0 +1,5 @@
+use pkg.a.{Alone, Shift}
+use pkg.between.line
+
+pub fn wrong() -> i64:
+    Alone { n: 1 }.shifted() + line().from.freshed() + line().from.y

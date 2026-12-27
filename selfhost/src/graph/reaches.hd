@@ -5,7 +5,10 @@
 ## unit it uses holds whole.
 
 # The units of a chunk.
-let SIDE: usize = 1024
+let CHUNK: usize = 1024
+
+## The units that one word of a set has: those from a multiple of it on.
+pub let SIDE: usize = 32
 
 ## The units that each unit reaches, itself among them. A set is one word per
 ## chunk, the place of its bits in `chunks`, or 0 for none.
@@ -29,20 +32,26 @@ impl Reaches:
 
     ## Whether the set `set` holds the unit `v`.
     pub fn holds(&self, set: &List[usize], v: usize) -> bool:
-        chunk := set.get(v / SIDE).unwrap_or(0)
-        chunk != 0 && self.chunks[chunk][v % SIDE / 32] >> u32(v % 32) & 1 != 0
+        chunk := set.get(v / CHUNK).unwrap_or(0)
+        chunk != 0 && self.chunks[chunk][v % CHUNK / SIDE] >> u32(v % SIDE) & 1 != 0
+
+    ## Which of the [`SIDE`] units from `at` times that on the unit `u` reaches,
+    ## the first as the lowest bit.
+    pub fn side(&self, u: usize, at: usize) -> u32:
+        chunk := self.sets[u].get(at * SIDE / CHUNK).unwrap_or(0)
+        if chunk == 0: 0 else: self.chunks[chunk][at % (CHUNK / SIDE)]
 
     ## Makes the set of unit `u` from those of the units it uses. Cost: one
     ## step per edge and chunk, and the words of a chunk that two of the units
     ## hold different parts of.
     pub fn make(&mut self, u: usize, uses: &List[usize]) -> void:
         let mut set = self.union(&[for v in uses if *v != u => *v])
-        while set.len() <= u / SIDE:
+        while set.len() <= u / CHUNK:
             set.push(0)
-        let mut own = List::filled(SIDE / 32, 0u32)
-        own[u % SIDE / 32] = 1u32 << u32(u % 32)
+        let mut own = List::filled(CHUNK / SIDE, 0u32)
+        own[u % CHUNK / SIDE] = 1u32 << u32(u % SIDE)
         self.chunks.push(own)
-        set[u / SIDE] = self.join(set[u / SIDE], self.chunks.len() - 1)
+        set[u / CHUNK] = self.join(set[u / CHUNK], self.chunks.len() - 1)
         self.sets[u] = set
 
     ## What the units `of`, whose sets are made, reach. Cost: as [`Reaches.make`].
@@ -63,9 +72,9 @@ impl Reaches:
             return a
         if a == 0:
             return b
-        self.steps += SIDE / 32
+        self.steps += CHUNK / SIDE
         let (ours, theirs) = (&self.chunks[a], &self.chunks[b])
-        both := [for w in 0..SIDE / 32 => ours[w] | theirs[w]]
+        both := [for w in 0..CHUNK / SIDE => ours[w] | theirs[w]]
         if &both == ours:
             return a
         if &both == theirs:
@@ -83,7 +92,7 @@ impl Reaches:
         for (k, chunk) in set.iter().enumerate():
             for (w, bits) in self.chunks[*chunk].iter().enumerate():
                 if *bits != 0:
-                    for b in 0..32:
+                    for b in 0..SIDE:
                         if *bits >> u32(b) & 1 != 0:
-                            out.push(k * SIDE + w * 32 + b)
+                            out.push(k * CHUNK + w * SIDE + b)
         out

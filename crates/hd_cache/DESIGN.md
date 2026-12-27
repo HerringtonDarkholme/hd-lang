@@ -76,20 +76,24 @@ reads_key(F)  = H("iface-reads", toolchain_key, package key, unit path,
                   [(module path, role, api_text_hash) for each file of F], use roots hash)
 iface_key(F)  = H("iface", reads_key(F), [(module path, answer) for each read of F's lowering])
 check_key(m)  = H("check", toolchain_key, package key, module path, role, token_hash(m),
-                  open(own unit), [(visible(F), beside(F)) for each unit F that m reads],
+                  open(own unit), [(found(F), beside(F)) for each unit F that m reads],
                   [spelled(m, M) for each module M that a use of m names],
-                  template text hashes, REPL library and earlier inputs)
+                  called(m), template text hashes, REPL library and earlier inputs)
 strict_check_key(m) = H("strict-check", check_key(m),
                   [(unit path, reads(F), names hash of F's closure) for each unit F that m reads])
-spelled(m, M) = [(name, the hash of the item that it leads to, or that it is no free one)
+spelled(m, M) = [(name, deep(the part that it leads to), or that it leads to none)
                   for each name that a use of m spells of M]; named(M's unit) for a namespace,
                   and the whole closure of a namespace root
-open(F)       = H("open", api_hash(F), visible(F), [beside(G) for F and each unit G it uses])
+deep(p)       = H(the records of the part p, [deep(q) for each part q that they name]);
+                  parts that name each other are one
+called(m)     = [deep of each method of the word w, of a unit that m reaches,
+                  for each word w that m writes after `.` or `::`]
+found(F)      = the sum of the deep of each ambient part of a unit that F reaches
+open(F)       = H("open", api_hash(F), [deep of what F's parts name in other units], found(F),
+                  [beside(G) for F and each unit G it uses])
 beside(F)     = unit path, rest_hash(F), [deep_hash of each unit whose function's closure
                   type a header of F names]
 visible(F)    = H("visible", unit path, visible_hash(F), [visible(G) for G F uses])
-shape(F)      = H("shape", visible_hash(F), rest_hash(F), [(unit path, shape(G)) for each
-                  unit G that what is visible of F names])
 named(F)      = H("named", api_hash(F), [(unit path, deep_hash) for each unit
                   whose function or binding F's interface names])
 reads(F)      = H("reads", named(F), visible(F),
@@ -140,34 +144,45 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   every unit whose impls its check can see. A `tests:` block's uses,
   of the same package or another, make no unit edge
   (`module.cycle.test-code`), so they never widen `closure(m)`.
-- **Early cutoff at an unchanged item.** A check reads interfaces in two
-  ways. By name, it reads the free functions and public bindings that its
-  module's uses spell. Without a name, it reads two things from any unit
-  of `closure(m)`. One is what a named signature's types reach: their
-  fields, methods, traits and impls. The other is what method lookup, the
-  trait solver and the hint that names a trait to `use` read: every
-  implementation (`names.member.known-impl`). So the key folds `visible`
-  for the closure, and `spelled` for the names. `visible_hash` is the
-  interface without its free functions and public bindings, plus its
-  re-exports, and the digest of a unit (`selfhost/src/resolve/digest.hd`)
-  holds a hash of each function and binding apart. A name that a unit
-  exports for another is followed to its declaration. So a new function
-  in `a` rechecks `a` alone, and a signature edit rechecks `a` and the
-  modules that spell the function. A namespace (`use pkg.a`,
-  `use dep.markers as m`) lets a path name anything below it, so it
-  spells every name, and one that is a package's root gives its whole
-  closure. The names come from the module graph
-  (`selfhost/src/modules/spelled.hd`), and a name that is not there is
-  in the key as absent, so declaring it later is a miss. An edit of a
-  type, a trait, a method or an implementation is in `visible`, and
-  rechecks each module whose closure holds it. A unit's header check
-  reads the same two ways, so `hdr_key` folds the same. This is rustc's
-  red-green early cutoff: a re-run query whose result fingerprint is
-  unchanged leaves its dependents green. hd keys a check by the hashes it
-  reads instead of recording each query edge. The split follows GHC's
-  interface hashes: a fingerprint per entity that a module names, and the
-  orphan-instance hash over its transitive imports for what it sees
-  without naming.
+- **Early cutoff at an unchanged item.** A unit's interface is split into
+  parts (`selfhost/src/resolve/parts.hd`): a type, a trait, a free function
+  or binding, and each method of an implementation without a trait. A part
+  is hashed over all that it leads to: a function's over its parameters'
+  types, a type's over its fields' types, a method's over its signature. A
+  check reads the parts that its module's uses spell and that its own
+  unit's interface names, and the methods whose names its module writes.
+  So a new type, trait or function in `a` rechecks `a` alone, a new
+  method the modules that write its name, and an edit of a type the
+  modules that come to it. A path is followed through a re-export to the
+  declaration. A namespace (`use pkg.a`, `use dep.markers as m`) lets a
+  path name anything below it, so it spells every name, and one that is a
+  package's root gives its whole closure. The names come from the module
+  graph (`selfhost/src/modules/spelled.hd`), and one that is not there is
+  in the key as absent, so declaring it later is a miss. A unit's header
+  check reads the same way, so `hdr_key` folds the same. The units of the
+  language are in every key whole.
+- **Where an implementation is read.** One of a trait belongs to its
+  target's part when the unit declares the target, else to the trait's:
+  a check that asks whether a type has a trait came to both. One that
+  belongs to neither, such as an `impl` of one unit's trait for the type
+  of another in a third, is in the unit's ambient part, which every check
+  that reaches the unit reads (`found`).
+- **How methods are read.** The words are those of the module's text after
+  `.` or `::` (`selfhost/src/syntax/skim.hd`), so a method that a check
+  can call is one of them, whatever its receiver's type. The bodies of a
+  template that the module writes out add theirs.
+- **Precedent.** GHC's interface files hold a fingerprint per declaration
+  over those it names, with a cycle of them as one, count an instance with
+  the declaration that anchors it, and give the orphans one hash for all
+  who import them. Scala's Zinc hashes names for members, so that adding
+  one invalidates the sources that write its name. As in rustc's
+  red-green marking, what gave the same fingerprint leaves its dependents
+  green.
+- **Cost.** A unit's parts are hashed as its interface closes, linear in
+  its records and what they name. A key looks once at each name that its
+  module's uses spell and each word that it writes, and at the units with
+  a method of that word by blocks of 32
+  (`selfhost/src/graph/found.hd`).
 - **A report may name anything.** A hint offers a name close to the one
   that was written, a private one, or a trait that no use brings, so what
   a check reported depends on names that no use spells. Such a check
@@ -195,11 +210,12 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   builds F and rewrites the row.
 - **A read's answer.** For a module path: its unit, whether a use may
   name it, whether it is test-only code, and, when its unit's interface
-  was opened, that interface's `shape`. The free functions and bindings
-  that a use of F spells of an opened unit are added, as `spelled`. For
+  was opened, that interface's `rest_hash`. The names that a use of F
+  spells of an opened unit are added, as `spelled`, and the ambient parts
+  of the units that F uses, as `found`. For
   an interface that holds diagnostics, the answer has the opened
   interface's deep hash and names hash (the hash of its private-name and
-  loop-name sections) instead of its `shape`, because a failed lookup
+  loop-name sections) instead of its `rest_hash`, because a failed lookup
   reads those names: `private-import` and `re-export-loop` come from
   them. A unit that F's uses reach but its headers never consult, such
   as one F or a dependency imports only for bodies, is in no read. So an
@@ -220,13 +236,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   argument reads impls owned only through a trait argument, from any
   unit in the asking context's closure
   ([docs/compiler/type-checking.md (trait solver) §3.2](../../docs/compiler/type-checking.md#32-owner-units)).
-  Such an impl's head is in its unit's `api_hash` and deep hash
-  ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
-  which the closure lists hold. So adding one rechecks exactly the
-  contexts whose closure holds its unit.
-- **What the closure list costs.** An edit of a public type, trait,
-  method or implementation misses the key of every module whose closure
-  holds its unit, even modules that never name the edited item.
+  Such an impl belongs to neither its target nor its trait, so it is in
+  its unit's ambient part, which `found` holds. So adding one rechecks
+  exactly the contexts whose closure holds its unit.
 - **Coherence.** A unit's own checks report its overlaps with every
   implementation that its heads can name
   ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),

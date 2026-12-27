@@ -57,6 +57,9 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     flag(&mut out, cases)
     if cases:
         newlines(&mut out, lexed)
+    word(&mut out, u32(skeleton.words.len()))
+    for w in &skeleton.words:
+        word(&mut out, *w)
     out
 
 # Whether a decorator is named `host`. Cost: one look at each token.

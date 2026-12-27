@@ -6,9 +6,10 @@
 ## Precedent: rustc's red-green marking compares fingerprints that its
 ## dependency graph holds, and loads a query's result only when one is asked
 ## for; GHC's interface files hold a fingerprint per exported name for the
-## modules that name it. Cost: linear in the names that a digest holds: those
-## of the free functions and bindings, and no other item's.
+## modules that name it. Cost: linear in the declarations that others may read,
+## and in what those name.
 use pkg.hash.xxh3.Hash128
+use pkg.resolve.parts.{Parts, read_parts}
 use pkg.types.wire.{Reader, Writer}
 
 @derive(Clone)
@@ -17,15 +18,13 @@ pub struct Digest:
     pub api: Hash128
     ## The hash of every item, which coherence and the unit's own checks read.
     pub heads: Hash128
-    ## The hash of what a unit that only reaches this one reads.
+    ## The hash of what a unit that only reaches this one could read.
     pub visible: Hash128
     ## The hash of what is neither visible nor of one name: the lifecycle lines
     ## of its modules.
     pub rest: Hash128
-    ## Its free functions and bindings, which are read by name alone: per module
-    ## that has any, in order, the name of each and the hash of its item, by
-    ## name.
-    pub free: List[(string, List[(string, Hash128)])]
+    ## What it says of each declaration by itself.
+    pub parts: Parts
     ## Each export that is not of its declaration's own module and name: the
     ## module and name, then the unit, module and name of the declaration.
     pub renamed: List[(string, string, string, string, string)]
@@ -36,9 +35,7 @@ pub struct Digest:
     pub implements: bool
     ## The units whose functions or bindings it names, and every unit it names.
     pub values: List[string]
-    ## The units that what is visible of it names, and those of the functions
-    ## whose closures its headers name.
-    pub visits: List[string]
+    ## The units of the functions whose closures its headers name.
     pub closers: List[string]
     pub mentions: List[string]
     ## The modules outside std that declare a template, each with the path of
@@ -63,28 +60,12 @@ fn paths(w: &mut Writer, rows: &List[string]) -> void:
         w.str(*p)
 
 impl Digest:
-    ## The hash of the free function or binding `name` of `module`, if it is
-    ## one. Cost: two searches.
-    pub fn item(&self, module: string, name: string) -> Hash128?:
-        let .Ok(at) = self.free.binary_search_by_key(&module, fn(row): row._0) else:
-            return .None
-        rows := &self.free[at]._1
-        let .Ok(at) = rows.binary_search_by_key(&name, fn(row): row._0) else:
-            return .None
-        .Some(rows[at]._1)
-
     pub fn write(&self, w: &mut Writer) -> void:
         w.hash(self.api)
         w.hash(self.heads)
         w.hash(self.visible)
         w.hash(self.rest)
-        w.len(self.free.len())
-        for (module, rows) in &self.free:
-            w.str(module)
-            w.len(rows.len())
-            for (name, item) in rows:
-                w.str(name)
-                w.hash(item)
+        self.parts.write(w)
         w.len(self.renamed.len())
         for (module, name, unit, at, own) in &self.renamed:
             for part in [module, name, unit, at, own]:
@@ -93,7 +74,6 @@ impl Digest:
         w.u8(if self.reports: 1 else: 0)
         w.u8(if self.implements: 1 else: 0)
         paths(w, &self.values)
-        paths(w, &self.visits)
         paths(w, &self.closers)
         paths(w, &self.mentions)
         pairs(w, &self.templates)
@@ -107,13 +87,12 @@ pub fn read_digest(r: &mut Reader) -> Digest:
         heads: r.hash(),
         visible: r.hash(),
         rest: r.hash(),
-        free: [for _ in 0..r.count() => (r.str(), [for _ in 0..r.count() => (r.str(), r.hash())])],
+        parts: read_parts(r),
         renamed: [for _ in 0..r.count() => (r.str(), r.str(), r.str(), r.str(), r.str())],
         names: r.hash(),
         reports: r.u8() != 0,
         implements: r.u8() != 0,
         values: read_paths(r),
-        visits: read_paths(r),
         closers: read_paths(r),
         mentions: read_paths(r),
         templates: read_pairs(r),
@@ -137,13 +116,21 @@ tests:
             heads: h(2),
             visible: h(3),
             rest: h(5),
-            free: [("a", [("f", h(6)), ("g", h(7))])],
+            parts: Parts {
+                own: [h(6), h(7)],
+                ends: [0, 2],
+                leads: [0, 1],
+                outer: [9],
+                named: [("a", [("f", 0), ("g", 1)])],
+                told: [(8, 1)],
+                methods: [(5, 0)],
+                ambient: .Some(1),
+            },
             renamed: [("a", "g", "b", "b.c", "f")],
             names: h(4),
             reports: true,
             implements: false,
             values: ["a.b"],
-            visits: ["std.cmp"],
             closers: ["a.b"],
             mentions: ["a.b", "std.cmp"],
             templates: [("app.t", "app.t.Show"), ("app.t", "")],
@@ -152,9 +139,6 @@ tests:
         }
         let mut w = writer()
         d.write(&mut w)
-        assert_equal(d.item("a", "g"), .Some(h(7)))
-        assert_equal(d.item("a", "h"), .None)
-        assert_equal(d.item("b", "f"), .None)
         let mut r = reader(w.bytes.clone())
         let mut again = writer()
         read_digest(&mut r).write(&mut again)

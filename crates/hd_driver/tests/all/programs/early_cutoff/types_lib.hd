@@ -1,0 +1,9 @@
+use pkg.alone.alone
+use pkg.calls.calls
+use pkg.derived.derived
+use pkg.field.field
+use pkg.solves.solves
+
+pub fn all() -> i64:
+    _ := derived()
+    alone() + calls() + field() + solves()

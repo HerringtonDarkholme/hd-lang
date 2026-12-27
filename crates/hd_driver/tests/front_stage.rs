@@ -159,6 +159,39 @@ impl Front for BuggyFront {
     }
 }
 
+/// Reads what `Parts.write` in `selfhost/src/resolve/parts.hd` wrote.
+fn parts(r: &mut Reader<'_>) {
+    let count = r.count();
+    for _ in 0..count {
+        r.hash();
+    }
+    let mut leads = 0;
+    for _ in 0..count {
+        leads = r.u32();
+    }
+    for _ in 0..leads {
+        r.u32();
+    }
+    for _ in 0..r.count() {
+        r.u64();
+    }
+    for _ in 0..r.count() {
+        r.str();
+        for _ in 0..r.count() {
+            r.str();
+            r.u32();
+        }
+    }
+    for _ in 0..r.count() {
+        r.u64();
+        r.u32();
+    }
+    for _ in 0..r.count() * 2 {
+        r.u32();
+    }
+    r.u32();
+}
+
 /// The digest of an interface that also names the unit `unit`
 /// (`Digest.write` in `selfhost/src/resolve/digest.hd`).
 fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
@@ -166,22 +199,15 @@ fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
     for _ in 0..4 {
         r.hash();
     }
-    for _ in 0..r.count() {
-        r.str();
-        for _ in 0..r.count() {
-            r.str();
-            r.hash();
-        }
-    }
+    parts(&mut r);
     for _ in 0..r.count() * 5 {
         r.str();
     }
     r.hash();
     r.u8();
     r.u8();
-    // The units of its functions and bindings, those of what is visible of it,
-    // and those of its closures.
-    for _ in 0..3 {
+    // The units of its functions and bindings, and those of its closures.
+    for _ in 0..2 {
         for _ in 0..r.count() {
             r.str();
         }

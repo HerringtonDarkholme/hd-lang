@@ -241,9 +241,14 @@ struct Skim:
     api: Hash128
     docs: Hash128
     templates: Hash128
+    words: *List[u32]
     # As flags of a module.
     flags: u32
     main: (u32, u32, bool)?
+
+fn read_words(r: &mut Reader) -> List[u32]:
+    n := usize(r.u32())
+    r.words(n)
 
 fn read_skim(r: &mut Reader) -> Skim:
     Skim {
@@ -253,6 +258,7 @@ fn read_skim(r: &mut Reader) -> Skim:
         api: r.hash(),
         docs: r.hash(),
         templates: r.hash(),
+        words: box(read_words(r)),
         flags: r.u32(),
         main: main_at(r),
     }
@@ -503,6 +509,7 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
             test_uses: module.test_uses.clone(),
             spelled: linked[m].spelled.clone(),
             test_spelled: linked[m].test_spelled.clone(),
+            words: skims[m].words,
             near: [for d in &linked[m].deps if linked[*d].unit == module.unit => *d],
         }],
         units: project.units.clone(),
