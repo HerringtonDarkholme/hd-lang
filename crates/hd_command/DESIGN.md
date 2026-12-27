@@ -263,8 +263,15 @@ has the last job keep the report.
 compiles its test programs, links them and gives what a report
 and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust. The next job starts the chosen cases on an engine, with `cli.jobs`
-workers, and returns at once. After it, each `tested` job waits for a result
+in Rust.
+
+**The run of the test cases** (`test_run.rs`, `test_run/wasmtime.rs`,
+`selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
+case what it may do, where its temporary directory and its snapshots are, and
+which programs it may start. For Wasmtime a job holds that, and the cases run
+on `cli.jobs` threads. For Node the program writes it as JSON in a directory of
+the run, a job adds the modules there and starts one process, whose lines come
+back as they are. Either job returns at once. After it, each `tested` job waits for a result
 and gives every result that is there, so a slow case holds back no line of
 those before it, and a thousand short ones take a few jobs and not a thousand.
 The program judges the results, prints them in order, keeps the records of
@@ -276,7 +283,12 @@ its launcher.
 **Running and installing** (`selfhost/src/command/{build,run,resume,install}.hd`).
 These read the command line, choose the package, the program, the engine, the
 grants and the time limit, and refuse what cannot run. They word every message
-and pick the status. What Rust keeps is a job each: a module's compile, its
+and pick the status. They resolve what the program may do
+(`command/limits.hd`): the package's table, the flags, and the real path of
+each path entry, which one job looks up for all. For Node they also write the
+directory of the run (`command/node.hd`): the module, the glue of its host
+traits and its configuration. The launcher then starts the engine, hands its
+signals on, and removes that directory. What Rust keeps is a job each: a module's compile, its
 image, its write, a run on an engine, the C libraries that a module needs, the
 hash of a file, and a durable run's record. A module stays in Rust under a
 number from its compile to its run, so no program byte crosses twice. `hd install`

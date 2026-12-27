@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use hd_cache::MemoryStore;
 use hd_host_abi::schema::{Contract, Identity, Interface, Method, Value};
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError};
+use hd_run::{Grants, HostSetup, Instance, Limits, Outcome, StartError};
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, MemorySection, MemoryType, Module as Wasm, StartSection, TypeSection,
@@ -174,15 +174,11 @@ fn guarded(contract: &Contract) -> Vec<u8> {
     )
 }
 
-/// A run whose app manifest's table and flags are `table` and `flags`.
-fn setup_with(table: &[(&str, GrantValue)], flags: &[(&str, GrantValue)]) -> HostSetup {
-    let values = |list: &[(&str, GrantValue)]| -> Vec<(String, GrantValue)> {
-        list.iter()
-            .map(|(key, value)| ((*key).to_owned(), value.clone()))
-            .collect()
-    };
+/// A run whose app says of each source path whether it consents.
+fn setup_with(says: &[(&str, bool)]) -> HostSetup {
+    let consent = says.iter().map(|(path, yes)| ((*path).to_owned(), *yes));
     HostSetup {
-        grants: Grants::with_consent(Consent::new(&values(table), &values(flags))),
+        grants: Grants::with_consent(consent.collect()),
         limits: Limits::default(),
         args: vec![],
         program: "native".into(),
@@ -191,7 +187,7 @@ fn setup_with(table: &[(&str, GrantValue)], flags: &[(&str, GrantValue)]) -> Hos
 
 /// A run whose app manifest consents to the server trait.
 fn setup() -> HostSetup {
-    setup_with(&[(SELECTOR, GrantValue::All)], &[])
+    setup_with(&[(SELECTOR, true)])
 }
 
 fn leak(text: String) -> &'static str {
@@ -324,13 +320,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
         let mut instance = engine
             .instantiate_with_bindings(
                 &module,
-                &setup_with(
-                    &[
-                        (SELECTOR, GrantValue::All),
-                        ("dep.sdk.client.Client", GrantValue::All),
-                    ],
-                    &[],
-                ),
+                &setup_with(&[(SELECTOR, true), ("dep.sdk.client.Client", true)]),
                 HostIo::process(),
                 bindings(&contract, &[SERVER], recorder),
             )
@@ -414,25 +404,15 @@ fn a_registered_provider_without_manifest_consent_is_refused_and_never_called() 
         "package capability {SERVER} is not granted; add `\"{SELECTOR}\" = true` to the app's `[capabilities]` table"
     );
     let denied = format!("package capability denied: {SERVER}, by a `false` grant of `{SELECTOR}`");
-    for (table, flags, want) in [
+    for (says, want) in [
         // No entry at all.
-        (vec![], vec![], &not_granted),
+        (&[][..], &not_granted),
         // Another trait's consent grants nothing to this one.
-        (
-            vec![("dep.sdk.server.Other", GrantValue::All)],
-            vec![],
-            &not_granted,
-        ),
-        // A `--cap` flag cannot replace the manifest (`no-flag-consent`).
-        (vec![], vec![(SELECTOR, GrantValue::All)], &not_granted),
+        (&[("dep.sdk.server.Other", true)], &not_granted),
         // An explicit `false`.
-        (vec![(SELECTOR, GrantValue::Deny)], vec![], &denied),
-        // A flag's `false` wins over the table's `true` (`cli.cap.order.deny`).
-        (
-            vec![(SELECTOR, GrantValue::All)],
-            vec![(SELECTOR, GrantValue::Deny)],
-            &denied,
-        ),
+        (&[(SELECTOR, false)], &denied),
+        // A `false` wins over a `true` (`cli.cap.order.deny`).
+        (&[(SELECTOR, true), (SELECTOR, false)], &denied),
     ] {
         let calls: Calls = Rc::default();
         let recorder = Recorder {
@@ -448,11 +428,11 @@ fn a_registered_provider_without_manifest_consent_is_refused_and_never_called() 
         assert_eq!(
             refusal_in(
                 &wasm,
-                &setup_with(&table, &flags),
+                &setup_with(says),
                 bindings(&contract, &[SERVER], recorder)
             ),
             *want,
-            "table {table:?}, flags {flags:?}"
+            "{says:?}"
         );
         assert!(calls.borrow().is_empty());
     }

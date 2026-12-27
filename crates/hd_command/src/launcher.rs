@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_cache::LockFile;
 use hd_host_abi::schema::Contract;
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Limits, RunEnd};
+use hd_run::{Grants, HostSetup, Limits, RunEnd};
 
 use crate::asked::run::Next;
 use crate::repl::Desk;
@@ -82,14 +82,14 @@ fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
 /// The host of a program with `contract`. It is `hd`, whose own authority is
 /// the user's.
 fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
-    let consents: Vec<(String, GrantValue)> = contract
+    let consent = contract
         .interfaces
         .iter()
         .flat_map(|i| &i.selectors)
-        .map(|selector| (selector.clone(), GrantValue::All))
+        .map(|selector| (selector.clone(), true))
         .collect();
     HostSetup {
-        grants: Grants::with_consent(Consent::new(&consents, &[])),
+        grants: Grants::with_consent(consent),
         limits: Limits::default(),
         args,
         program: "hd".to_owned(),

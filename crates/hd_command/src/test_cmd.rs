@@ -2,27 +2,23 @@
 //! (`docs/compiler/engines-and-test-runner.md` §19): what the program `hd`
 //! asks for while its driver and engines are in Rust. One job says what a
 //! package's files hold, one builds the test programs that the program wants,
-//! one keeps its plan of them, and one runs the cases that it chose, whose
-//! results [`tested`] gives as they end, in the order the workers finish in.
-//! The doc tests, the plan, the choice of the cases, their judgement, the
-//! report, the records of `--affected` and the snapshot updates are hd's
-//! (`selfhost/src/command/{test_plan,test}.hd`); `test_jobs.hd` there says what
-//! each job holds.
+//! one keeps its plan of them, and two say what names their panics.
+//! `test_run.rs` runs their cases. All else is hd's
+//! (`selfhost/src/command/{test_plan,test,test_run}.hd`); `test_jobs.hd` and
+//! `test_run.hd` there say what each job holds.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
 use hd_driver::{Executor, Goal, Host, TestCase};
-use hd_project::{Grant, SourceSet as _};
+use hd_project::SourceSet as _;
 
 use crate::asked::put_text;
-use crate::engine::{
-    CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestProgram, TestPrograms,
-    TestSession,
-};
+use crate::engine::EngineKind;
 use crate::report;
 use crate::{Wall, disk};
 
@@ -45,8 +41,6 @@ struct Unit {
     file: Option<String>,
     /// In workspace mode, the member's directory below the workspace root.
     member: Option<String>,
-    /// The grants of its tests and its tasks.
-    grants: Vec<(String, Grant)>,
 }
 
 /// What every package of a command shares: its options, and across a
@@ -65,8 +59,6 @@ struct Command {
     making: Option<Making>,
     /// The last one built, by its number.
     package: Option<(u32, Arc<Package>)>,
-    /// The results of the cases that run.
-    events: Option<mpsc::Receiver<Vec<u8>>>,
 }
 
 static COMMAND: Mutex<Option<Command>> = Mutex::new(None);
@@ -77,15 +69,15 @@ fn command<T>(then: impl FnOnce(&mut Command) -> Result<T, String>) -> Result<T,
     then(command.as_mut().ok_or("internal: no test command")?)
 }
 
-fn flag(r: &mut Reader<'_>) -> bool {
+pub(crate) fn flag(r: &mut Reader<'_>) -> bool {
     r.u8() == 1
 }
 
-fn text(r: &mut Reader<'_>) -> Option<String> {
+pub(crate) fn text(r: &mut Reader<'_>) -> Option<String> {
     flag(r).then(|| r.str().to_owned())
 }
 
-fn put_texts<T: AsRef<str>>(w: &mut Writer, texts: &[T]) {
+pub(crate) fn put_texts<T: AsRef<str>>(w: &mut Writer, texts: &[T]) {
     w.len_of(texts);
     for text in texts {
         w.str(text.as_ref());
@@ -109,7 +101,6 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 root: PathBuf::from(r.str()),
                 file: text(r),
                 member: text(r),
-                grants: grants(r),
             };
             Ok(unit)
         })
@@ -131,7 +122,6 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         units: units.into_iter().map(Some).collect(),
         making: None,
         package: None,
-        events: None,
     });
     let mut out = Writer::default();
     out.str(&hd);
@@ -150,7 +140,7 @@ struct Making {
 }
 
 /// A package with its test programs built.
-struct Package {
+pub(crate) struct Package {
     shared: Arc<Shared>,
     unit: Unit,
     program: disk::Program,
@@ -159,13 +149,26 @@ struct Package {
     loaded: disk::Program,
     /// What was built, as the program `hd` said it ([`Wanted`]).
     wanted: Vec<u8>,
-    built: Vec<Built>,
+    pub(crate) built: Vec<Built>,
     /// The frames of a stored build's programs, built again on the first
     /// panic that asks for them.
     again: OnceLock<Vec<Option<Frames>>>,
 }
 
 impl Package {
+    pub(crate) fn root(&self) -> &std::path::Path {
+        &self.unit.root
+    }
+
+    pub(crate) fn std(&self) -> &'static hd_driver::StandardLibrary {
+        self.program.std
+    }
+
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn release(&self) -> bool {
+        self.shared.options.release
+    }
+
     /// What names the panics of program `p`. A program whose module differs
     /// when it is built again names none.
     fn frames(&self, p: usize) -> Option<&Frames> {
@@ -341,20 +344,6 @@ pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(Vec::new())
 }
 
-fn grants(r: &mut Reader<'_>) -> Vec<(String, Grant)> {
-    (0..r.count())
-        .map(|_| (r.str().to_owned(), grant(r)))
-        .collect()
-}
-
-fn grant(r: &mut Reader<'_>) -> Grant {
-    match r.u8() {
-        0 => Grant::Deny,
-        1 => Grant::All,
-        _ => Grant::Scopes((0..r.count()).map(|_| r.str().to_owned()).collect()),
-    }
-}
-
 /// What the program `hd` wants built (`Wanted` of `test_jobs.hd`).
 struct Wanted {
     /// The files that no program holds.
@@ -464,22 +453,22 @@ fn chunk_price(engine: crate::engine::EngineKind) -> Option<hd_driver::ChunkPric
 /// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1): the
 /// unit-test program, an integration test file (`module.test.integration`)
 /// or a doc test (`module.test.doc.program`), each built on its own.
-struct Built {
-    wasm: Option<Vec<u8>>,
+pub(crate) struct Built {
+    pub(crate) wasm: Option<Vec<u8>>,
     /// Whether it holds integration tests or a doc test, which run with the
     /// package directory as their working directory and a closed standard
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`); a unit test has
     /// none.
-    here: bool,
+    pub(crate) here: bool,
     /// The integration test file or the doc test, of the test root; empty
     /// for the unit tests.
-    file: String,
+    pub(crate) file: String,
     /// What names its panics' frames, when it was built.
     frames: Option<Frames>,
     /// Its frame classes (`Positions::classes`), which a property
     /// failure's origin reads (`std-testing.prop.origin`): computed when a
     /// property case is built, and stored with the build.
-    classes: Arc<str>,
+    pub(crate) classes: Arc<str>,
 }
 
 /// What names one program's panic frames (`cli.test.report.frame`): what its
@@ -837,211 +826,40 @@ fn put_needs(w: &mut Writer, wasm: Option<&[u8]>) {
     w.u32(0);
 }
 
-/// The package's executables and tasks, which the program `hd` had built, for
-/// the test runner's `Process` provider (`cli.test.process`,
-/// `cli.test.process.tasks`).
-fn children(r: &mut Reader<'_>, directory: &Path) -> Result<Vec<TestProgram>, String> {
-    (0..r.count())
-        .map(|_| {
-            let name = r.str().to_owned();
-            let wasm = crate::asked::module(r)?.wasm;
-            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
-            let engine = crate::asked::engine(r)?;
-            let table = grants(r);
-            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
-            let (providers, c) = crate::asked::run::providers(r);
-            Ok(TestProgram {
-                name,
-                wasm,
-                grants: crate::caps::grants(&table, directory, &[]),
-                providers,
-                #[cfg(feature = "wasmtime")]
-                c,
-                #[cfg(feature = "wasmtime")]
-                engine,
-            })
-        })
-        .collect()
-}
-
-/// The temporary directories of one test program's run
-/// (`cli.test.env.temp-dir`): a fresh root of this process below the
-/// system's temporary directory, and in it one directory per case, which
-/// the host makes on the case's first `temp_dir` call
-/// (`std-testing.runner.temp-dir`). No other case, in this run or another,
-/// shares one. A case's directory is removed once the case ends, and the
-/// root with whatever is left when the run ends
-/// (`cli.test.env.temp-dir.removed`).
-pub(crate) struct TempDirs(PathBuf);
-
-impl TempDirs {
-    pub(crate) fn new() -> Result<TempDirs, String> {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let base = std::env::temp_dir();
-        loop {
-            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = base.join(format!("hd-test-{}-{n}", std::process::id()));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => {
-                    let real = hd_run::canonicalize(&dir).unwrap_or(dir);
-                    return Ok(TempDirs(real));
-                }
-                // A leftover of an earlier process with the same id.
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(format!("{}: {e}", dir.display())),
-            }
-        }
-    }
-
-    /// The directory of the case at `index`.
-    pub(crate) fn case(&self, index: usize) -> PathBuf {
-        self.0.join(index.to_string())
-    }
-
-    /// Removes the directory of a case that ended, passed or failed.
-    pub(crate) fn end(&self, index: usize) {
-        let _ = std::fs::remove_dir_all(self.case(index));
-    }
-}
-
-impl Drop for TempDirs {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// A case that `hd` chose to run, and the program it is in.
-struct Chosen {
-    program: usize,
-    case: hd_run::case::TestCase,
-    /// The file that its `Args.program` returns, for a case of an integration
-    /// test or a doc test, which runs with the package's grants
-    /// (`cli.test.env.args.program`, `cli.test.env.unit`).
-    here: Option<String>,
-}
-
-/// What a run holds besides its cases.
-struct Run {
-    package: Arc<Package>,
-    limits: ProgramLimits,
-    #[cfg(feature = "wasmtime")]
-    durable: bool,
-    flags: Vec<(String, Grant)>,
-}
-
-/// `test run`: starts to run the chosen cases, whose results [`tested`]
-/// gives.
-pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let at = r.u32();
-    let package = command(|command| {
-        let package = command.package.as_ref().filter(|(k, _)| *k == at);
-        Ok(Arc::clone(
-            &package.ok_or("internal: the package is not built")?.1,
-        ))
-    })?;
-    let (update, shrink_fresh) = (flag(r), flag(r));
-    // A durable run is Wasmtime's.
-    #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
-    let durable = flag(r);
-    let limits = ProgramLimits {
-        wall_ms: flag(r).then(|| r.u64()),
-    };
-    let flags = grants(r);
-    let root = package.unit.root.clone();
-    let children = flag(r).then(|| children(r, &root)).transpose()?;
-    let cases = (0..r.count())
-        .map(|_| {
-            let program = r.u32() as usize;
-            let (test, init) = (r.u32(), r.u32());
-            let (kind, expect_panic) = (r.str().to_owned(), text(r));
-            let seed = flag(r).then(|| r.u64().cast_signed());
-            let (module, slug) = (r.str(), r.str().to_owned());
-            let snapshot = Snapshot {
-                folder: format!("__snapshots__/{module}"),
-                regressions: format!("__regressions__/{module}"),
-                root: root.clone(),
-                slug,
-                update,
-            };
-            let here = text(r);
-            let case = hd_run::case::TestCase {
-                test,
-                init,
-                kind,
-                expect_panic,
-                frames: Arc::default(),
-                temp_dir: None,
-                seed,
-                shrink_fresh,
-                snapshot: Some(snapshot),
-            };
-            Chosen {
-                program,
-                case,
-                here,
-            }
-        })
-        .collect::<Vec<_>>();
-    crate::asked::whole(r)?;
-    let run = Run {
-        package,
-        limits,
-        #[cfg(feature = "wasmtime")]
-        durable,
-        flags,
-    };
-    let (tell, events) = mpsc::channel();
+/// The package at `at`, whose cases run.
+pub(crate) fn package(at: u32) -> Result<Arc<Package>, String> {
     command(|command| {
-        command.events = Some(events);
-        Ok(())
-    })?;
-    // cost: one thread for each run of test cases.
-    std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
-        .spawn(move || {
-            // The reports of the build are printed (`crate::publish_last`).
-            crate::join_publishing();
-            // The program has ended when nothing hears of the cases.
-            let tell = |event: Writer| drop(tell.send(event.bytes));
-            run_cases(&run, children, cases, &tell);
-            let mut end = Writer::default();
-            end.u8(END);
-            tell(end);
-        })
-        .map_err(|e| format!("cannot start the tests: {e}"))?;
-    Ok(Vec::new())
+        let package = command.package.as_ref().filter(|(k, _)| *k == at);
+        let (_, package) = package.ok_or("internal: the package is not built")?;
+        Ok(Arc::clone(package))
+    })
 }
 
-/// The kinds of the events of a run (`test_jobs.hd`).
-const END: u8 = 0;
-const CASE: u8 = 1;
-const FAILED: u8 = 2;
-
-/// `tested`: what happened in the run since the last one, waiting until
-/// something has.
-pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+/// `test classes`: the frame classes of each program of a package.
+pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let package = package(r.u32())?;
     crate::asked::whole(r)?;
-    let events = command(|command| Ok(command.events.take()))?;
-    let events = events.ok_or("internal: no cases run")?;
-    let mut out = Vec::new();
-    let mut last = events.recv();
-    // A run that ends without its last event panicked, and said so.
-    let mut ended = last.is_err();
-    while let Ok(event) = last {
-        ended = event.first() == Some(&END);
-        out.extend(event);
-        last = events.try_recv().map_err(|_| mpsc::RecvError);
-    }
-    if out.is_empty() {
-        return Err("internal: the run of the tests ended".to_owned());
-    }
-    if !ended {
-        command(|command| {
-            command.events = Some(events);
-            Ok(())
-        })?;
-    }
-    Ok(out)
+    let mut out = Writer::default();
+    let classes: Vec<_> = package.built.iter().map(|b| &*b.classes).collect();
+    put_texts(&mut out, &classes);
+    Ok(out.bytes)
+}
+
+/// `test frames`: the lines of a panic's frames in a program of a package. A
+/// stored build finds them by building again.
+pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let package = package(r.u32())?;
+    let program = r.u32() as usize;
+    let trap: Vec<_> = (0..r.count()).map(|_| (r.u32(), r.u32())).collect();
+    crate::asked::whole(&r)?;
+    let wasm = package.built.get(program).and_then(|b| b.wasm.as_deref());
+    let lines = match (wasm, package.frames(program)) {
+        (Some(wasm), Some(frames)) => frames.lines(wasm, &trap, &package.program.sources),
+        _ => Vec::new(),
+    };
+    let mut out = Writer::default();
+    put_texts(&mut out, &lines);
+    Ok(out.bytes)
 }
 
 /// `test source`: a source file of the package that ran, as the run compiled
@@ -1065,297 +883,6 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-fn run_cases(
-    run: &Run,
-    children: Option<Vec<TestProgram>>,
-    cases: Vec<Chosen>,
-    tell: &dyn Fn(Writer),
-) {
-    if let Err(why) = try_run(run, children, cases, tell) {
-        let mut event = Writer::default();
-        event.u8(FAILED);
-        event.str(&why);
-        tell(event);
-    }
-}
-
-/// What the cases of a run are run with.
-fn try_run(
-    run: &Run,
-    children: Option<Vec<TestProgram>>,
-    cases: Vec<Chosen>,
-    tell: &dyn Fn(Writer),
-) -> Result<(), String> {
-    let package = &*run.package;
-    let (options, built, root) = (&package.shared.options, &package.built, &package.unit.root);
-    // Per program: its cases, and each one's place in the command's order.
-    let mut running: Vec<Vec<usize>> = built.iter().map(|_| Vec::new()).collect();
-    for (i, chosen) in cases.iter().enumerate() {
-        let program = running.get_mut(chosen.program);
-        program
-            .ok_or("internal: a case of no program".to_owned())?
-            .push(i);
-    }
-    let programs = children
-        .map(|children| TestPrograms::new(options.engine, children, root))
-        .transpose()?;
-    // The property engine (`std.testing.engine`), built once per toolchain
-    // and kept in the cache, when a property case runs.
-    let property = if cases.iter().any(|c| c.case.seed.is_some()) {
-        let clock = Wall(Instant::now());
-        let none = hd_project::MemorySources::default();
-        let store = hd_cache::DeferredStore::new(crate::disk_store());
-        let host = Host {
-            std: package.program.std,
-            render_tir: &[],
-            sources: &none,
-            store: &store,
-            clock: &clock,
-            executor: crate::executor(),
-        };
-        Some(hd_driver::engine_wasm(
-            &host,
-            hd_driver::OptLevel::Optimized,
-        )?)
-    } else {
-        None
-    };
-    let temps: Vec<TempDirs> = built
-        .iter()
-        .map(|_| TempDirs::new())
-        .collect::<Result<_, _>>()?;
-    let mut expected: Vec<Option<String>> = Vec::with_capacity(cases.len());
-    let mut host_cases: Vec<Vec<HostCase>> = built.iter().map(|_| Vec::new()).collect();
-    for (i, chosen) in cases.into_iter().enumerate() {
-        let Chosen {
-            program,
-            mut case,
-            here,
-        } = chosen;
-        let temp = temps[program].case(i);
-        let grants = if here.is_some() {
-            crate::caps::test_grants(&package.unit.grants, root, &run.flags, &temp)
-        } else {
-            hd_run::Grants::default()
-        };
-        case.temp_dir = Some(temp);
-        case.frames = Arc::clone(&built[program].classes);
-        expected.push(case.expect_panic.clone());
-        host_cases[program].push(HostCase {
-            case,
-            program: here.unwrap_or_default(),
-            grants,
-        });
-    }
-    let finish = |p: usize, i: usize, c: &CaseRun| {
-        if c.last() {
-            temps[p].end(i);
-        }
-        tell(ended(package, p, i, c, expected[i].as_deref()));
-    };
-    if options.engine == EngineKind::Node {
-        let children = match &programs {
-            Some(TestPrograms::Node(children)) => Some(children),
-            None => None,
-            Some(TestPrograms::Wasmtime(_)) => {
-                return Err("internal: Wasmtime child programs on Node".to_owned())?;
-            }
-        };
-        let batch = built
-            .iter()
-            .zip(&host_cases)
-            .enumerate()
-            .filter(|(_, (_, cases))| !cases.is_empty())
-            .map(|(program, (prog, cases))| {
-                Ok(crate::node::BatchProgram {
-                    program,
-                    wasm: prog.wasm.as_deref().ok_or(NOT_BUILT)?,
-                    env: crate::node::TestEnv {
-                        cwd: prog.here.then_some(&**root),
-                        programs: children.filter(|_| prog.here),
-                        wall_ms: run.limits.wall_ms,
-                        engine: property.as_deref(),
-                    },
-                    cases,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        return crate::node::run_batch(
-            &batch,
-            options.jobs,
-            root,
-            &mut |program, position, case| {
-                finish(program, running[program][position], &case);
-            },
-        );
-    }
-    let level = crate::level_of(options.release);
-    let session = TestSession::new(
-        options.engine,
-        level,
-        options.jobs,
-        programs.as_ref(),
-        property.as_deref(),
-    )?;
-    let mut prepared = Vec::with_capacity(built.len());
-    // Stable across body edits. A chunk move can change which pack
-    // we search, never which native code Cranelift accepts.
-    let mut stable = hd_base::StableHasher::new("test-package");
-    stable.bytes(root.as_os_str().as_encoded_bytes());
-    let stable = stable.finish();
-    for (chunk, (program, running)) in built.iter().zip(&running).enumerate() {
-        if running.is_empty() {
-            prepared.push(None);
-            continue;
-        }
-        let wasm = program.wasm.as_deref().ok_or(NOT_BUILT.to_owned())?;
-        let mut id = hd_base::StableHasher::new("test-chunk");
-        id.hash(stable);
-        id.str(&program.file);
-        id.u64(chunk as u64);
-        prepared.push(Some(session.prepare(wasm, program.here, id.finish())?));
-    }
-    // Every program's cases form one queue, in program then source
-    // order, shared by up to `jobs` workers: an atomic index, as in
-    // rayon's and Go's test runners. A package of many small test
-    // programs uses every worker (#2634), and a worker that drew a
-    // slow case does not keep cases others could run (#2633). No case
-    // has a known duration to sort by. The program `hd` prints the results
-    // in case order whichever worker ends first.
-    let envs: Vec<TestEnv<'_>> = built
-        .iter()
-        .map(|prog| TestEnv {
-            cwd: prog.here.then_some(&**root),
-            programs: programs.as_ref().filter(|_| prog.here),
-            #[cfg(feature = "wasmtime")]
-            durable: run.durable,
-        })
-        .collect();
-    let queue: Vec<(usize, usize)> = (host_cases.iter().enumerate())
-        .flat_map(|(p, cases)| (0..cases.len()).map(move |k| (p, k)))
-        .collect();
-    let index_of: Vec<hd_base::HashMap<u32, usize>> = (running.iter().zip(&host_cases))
-        .map(|(running, cases)| {
-            let tests = cases.iter().map(|c| c.case.test);
-            tests.zip(running.iter().copied()).collect()
-        })
-        .collect();
-    let taken = AtomicUsize::new(0);
-    let take = || queue.get(taken.fetch_add(1, Ordering::Relaxed)).copied();
-    let workers = options.jobs.min(queue.len()).max(1);
-    let (tx, rx) = mpsc::channel::<Result<(usize, usize, CaseRun), String>>();
-    let mut error = None;
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            let tx = tx.clone();
-            let (envs, session, host_cases, prepared, take, index_of) =
-                (&envs, &session, &host_cases, &prepared, &take, &index_of);
-            let mut builder = std::thread::Builder::new();
-            if let Some(size) = options.engine.worker_stack(level) {
-                builder = builder.stack_size(size);
-            }
-            let worker = builder.spawn_scoped(s, move || {
-                // One session run per stretch of one program's cases;
-                // the first case of another program starts the next.
-                let mut first = take();
-                while let Some((p, k)) = first.take() {
-                    let Some(ready) = &prepared[p] else { break };
-                    let start = std::cell::Cell::new(Some(k));
-                    let other = std::cell::Cell::new(None);
-                    let next = || {
-                        if let Some(k) = start.take() {
-                            return Some(k);
-                        }
-                        match take()? {
-                            (q, k) if q == p => Some(k),
-                            item => {
-                                other.set(Some(item));
-                                None
-                            }
-                        }
-                    };
-                    let r = session.run(
-                        ready,
-                        &envs[p],
-                        &host_cases[p],
-                        &next,
-                        run.limits,
-                        &mut |c: CaseRun| {
-                            if let Some(&i) = index_of[p].get(&c.test) {
-                                let _ = tx.send(Ok((p, i, c)));
-                            }
-                        },
-                    );
-                    if let Err(e) = r {
-                        let _ = tx.send(Err(e));
-                    }
-                    first = other.take();
-                }
-            });
-            if let Err(spawn_error) = worker {
-                error.get_or_insert_with(|| format!("cannot start a test worker: {spawn_error}"));
-            }
-        }
-        drop(tx);
-        for msg in rx {
-            match msg {
-                Ok((p, i, c)) => finish(p, i, &c),
-                Err(e) => {
-                    error.get_or_insert(e);
-                }
-            }
-        }
-    });
-    error.map_or(Ok(()), Err)
-}
-
-const NOT_BUILT: &str = "internal: a test program was not built";
-
-/// The event of a finished case, or of a row of it: the case at `i` of the
-/// chosen ones, in program `p`, which expects the panic `expected`.
-fn ended(package: &Package, p: usize, i: usize, c: &CaseRun, expected: Option<&str>) -> Writer {
-    let mut w = Writer::default();
-    w.u8(CASE);
-    w.u32(small(i));
-    w.u8(u8::from(c.row.is_some()));
-    if let Some((row, rows)) = c.row {
-        w.u32(row);
-        w.u32(rows);
-    }
-    w.u64(c.status.cast_unsigned());
-    w.u8(u8::from(c.trapped));
-    w.str(&c.stderr);
-    for text in [
-        &c.failure,
-        &c.skipped,
-        &c.input,
-        &c.shrink,
-        &c.overruns,
-        &c.notice,
-    ] {
-        put_text(&mut w, text.as_deref());
-    }
-    w.u8(u8::from(c.panic.is_some()));
-    if let Some(panic) = &c.panic {
-        w.str(&panic.category);
-        w.str(&panic.message);
-    }
-    // Only a report shows the frames. A stored build finds them by building
-    // again, so a panic that the case expects does not ask.
-    let shown = c.trapped
-        && c.failure.is_none()
-        && (expected.is_none() || expected != c.panic.as_ref().map(|p| p.category.as_str()));
-    let frames = match (&package.built[p].wasm, shown) {
-        (Some(wasm), true) => (package.frames(p))
-            .map_or_default(|f| f.lines(wasm, &c.frames, &package.program.sources)),
-        _ => Vec::new(),
-    };
-    put_texts(&mut w, &frames);
-    let snapshots: Vec<&str> = c.snapshots.iter().map(|r| r.text.as_str()).collect();
-    put_texts(&mut w, &snapshots);
-    w
-}
-
 /// The job that builds the tests of `hd test FILE` for `engine` in the package
 /// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
@@ -1366,7 +893,6 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
         root: root.to_path_buf(),
         file: Some(file.to_owned()),
         member: None,
-        grants: Vec::new(),
     };
     let options = Options {
         filter: None,
@@ -1382,7 +908,6 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
         units: vec![Some(unit)],
         making: None,
         package: None,
-        events: None,
     });
     build(&mut Reader::new(&0u32.to_le_bytes())).expect("begins");
     let mut wanted = Writer::default();
@@ -1435,7 +960,6 @@ mod stored_build_tests {
             root: root.to_path_buf(),
             file: file.map(str::to_owned),
             member: None,
-            grants: Vec::new(),
         }
     }
 
@@ -1494,7 +1018,7 @@ mod stored_build_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{TempDirs, collapse};
+    use super::collapse;
 
     #[test]
     fn repeated_frames_collapse_into_a_count() {
@@ -1529,23 +1053,5 @@ mod tests {
             collapse(&deep),
             ["f", "... frame repeated 19999 more times"]
         );
-    }
-
-    /// `cli.test.env.temp-dir`, `.temp-dir.removed`.
-    #[test]
-    fn each_case_has_its_own_directory_removed_when_it_ends() {
-        let dirs = TempDirs::new().expect("a root");
-        let other = TempDirs::new().expect("another root");
-        assert_ne!(dirs.case(0), dirs.case(1));
-        assert_ne!(dirs.case(0), other.case(0));
-        std::fs::create_dir_all(dirs.case(0).join("deep")).expect("made");
-        std::fs::write(dirs.case(0).join("deep/f"), "x").expect("written");
-        std::fs::create_dir_all(dirs.case(1)).expect("made");
-        dirs.end(0);
-        assert!(!dirs.case(0).exists());
-        assert!(dirs.case(1).exists());
-        let root = dirs.0.clone();
-        drop(dirs);
-        assert!(!root.exists());
     }
 }

@@ -12,7 +12,6 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
 use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
-use hd_project::Grant;
 use hd_run::artifact::Native;
 use sha2::{Digest as _, Sha256};
 
@@ -398,32 +397,17 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The grants of a package, each path of which is the real one
-/// (`cli.cap.scope.path.relative`).
-pub(super) fn real(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let table = super::run::grants(r)?;
-    let directory = Path::new(r.str());
+/// The real path of each path, as far as it exists
+/// (`cli.cap.scope.path.resolved`).
+///
+/// cost: one resolution for each path.
+pub(super) fn paths(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let paths: Vec<_> = (0..r.count()).map(|_| Path::new(r.str())).collect();
     whole(r)?;
-    let grants = crate::caps::grants(&table, directory, &[]);
     let mut out = Writer::default();
-    out.len_of(&table);
-    for (key, grant) in &table {
-        out.str(key);
-        match grant {
-            Grant::All => out.u8(0),
-            Grant::Deny => out.u8(1),
-            Grant::Scopes(written) => {
-                let entries = match grants.limit(key) {
-                    Some(hd_run::Limit::Entries(entries)) => entries,
-                    _ => written,
-                };
-                out.u8(2);
-                out.len_of(entries);
-                for entry in entries {
-                    out.str(entry);
-                }
-            }
-        }
+    out.len_of(&paths);
+    for path in paths {
+        out.str(&hd_run::resolve_path(path).to_string_lossy());
     }
     Ok(out.bytes)
 }

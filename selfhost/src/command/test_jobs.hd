@@ -1,6 +1,6 @@
-## What `hd test` asks of the compiler and of the engines that run its cases,
-## which are still in Rust (`crates/hd_command/src/test_cmd.rs`). Each is a
-## job as [`pkg.command.compile`] has them:
+## What `hd test` asks of the compiler, which is still in Rust
+## (`crates/hd_command/src/test_cmd.rs`). Each is a job as
+## [`pkg.command.compile`] has them:
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
@@ -9,16 +9,14 @@
 ## | `test build` | a package's number | the [`Flags`] of its files |
 ## | `test programs` | the same, and a [`Wanted`] | what each program is ([`Made`]) |
 ## | `test keep` | the same number, and where to keep the programs that were built | nothing: their cases run next |
-## | `test run` | a [`Run`] | nothing: the cases run while `hd` goes on |
-## | `tested` | | the [`Event`]s since the last one, at least one |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
 ##
-## [`pkg.command.test_plan`] makes the plan of what the first four say.
+## [`pkg.command.test_plan`] makes the plan of what the first four say, and
+## [`pkg.command.test_run`] runs its cases.
 ##
-## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
-## has every event that waits, so many short cases take few jobs.
+## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place, put_maybe, put_place}
-use pkg.command.compile.{Builds, Providers, asked, job, put_engine, put_providers, put_text}
+use pkg.command.compile.{Builds, Providers, asked, job, put_text}
 use pkg.command.denied.Needs
 use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
 use pkg.command.engine.Engine
@@ -205,94 +203,29 @@ pub struct Record:
     ## The hash of its cases as the source writes them.
     pub cases: Hash128 = Hash128 { lo: 0, hi: 0 }
 
-## An executable or a task of the package, which a case may start
-## (`cli.test.process`).
-pub struct Child:
-    pub name: string
-    ## Its module, whose number then names nothing.
-    pub module: u64
-    pub engine: Engine
-    ## Those of `hd run NAME` (`cli.cap.source.hd-run.entry`).
-    pub grants: List[(string, Grant)]
-    pub providers: Providers
-
-## What the cases of a package are run with.
-pub struct Run:
-    pub unit: u32
-    pub update: bool = false
-    pub shrink_fresh: bool = false
-    pub durable: bool = false
-    ## In milliseconds.
-    pub time_limit: u64? = .None
-    pub caps: List[Cap] = []
-    ## Those that its cases may start; none when no case can start any.
-    pub children: List[Child]? = .None
-
-## A case to run, by its place in the plan.
-pub struct Chosen:
-    pub case: usize
-    ## The base seed of a property.
-    pub seed: i64? = .None
-    ## Its name in its snapshot files' names.
-    pub slug: string
-
-pub enum Event:
-    ## Every case ended.
-    End
-    Ended(result: Ended)
-    ## The run itself failed.
-    Failed(why: string)
-
-## A finished case, or a finished row of an `it_each` case.
-pub struct Ended:
-    ## Its place among the chosen cases.
-    pub case: usize
-    ## The row and how many its table has; a table without rows ends once,
-    ## with row 0 of 0.
-    pub row: (u32, u32)? = .None
-    pub status: i64 = 0
-    pub trapped: bool = false
-    pub stderr: string = ""
-    ## Why the runner fails it, whatever the case did.
-    pub failure: string? = .None
-    ## Why it ignored itself.
-    pub skipped: string? = .None
-    ## A failed property's input, and how it was shrunk.
-    pub input: string? = .None
-    pub shrink: string? = .None
-    ## What a property dropped past its draw limit.
-    pub overruns: string? = .None
-    pub notice: string? = .None
-    ## The category and message of its panic, as the host recorded them.
-    pub panic: (string, string)? = .None
-    ## The panic's frames, where a report shows them.
-    pub frames: List[string] = []
-    ## What failing `snapshot` calls recorded in an update run.
-    pub snapshots: List[string] = []
-
-fn flag(r: &mut Reader) -> bool:
+pub fn flag(r: &mut Reader) -> bool:
     r.u8() == 1
 
-fn text(r: &mut Reader) -> string?:
+pub fn text(r: &mut Reader) -> string?:
     if flag(r): .Some(r.str()) else: .None
 
-fn texts(r: &mut Reader) -> List[string]:
+pub fn texts(r: &mut Reader) -> List[string]:
     [for _ in 0..r.count() => r.str()]
 
-fn pair(r: &mut Reader) -> (string, string):
+pub fn pair(r: &mut Reader) -> (string, string):
     first := r.str()
     (first, r.str())
 
-fn numbers(r: &mut Reader) -> (u32, u32)?:
+pub fn numbers(r: &mut Reader) -> (u32, u32)?:
     if !flag(r):
         return .None
     first := r.u32()
     .Some((first, r.u32()))
 
-fn put_flag(w: &mut Writer, flag: bool) -> void:
+pub fn put_flag(w: &mut Writer, flag: bool) -> void:
     w.u8(if flag: 1 else: 0)
 
-fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+pub fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
     w.len(texts.len())
     for text in texts:
         w.str(*text)
@@ -310,9 +243,6 @@ pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[string, string
         w.str(unit.root)
         put_text(&mut w, unit.file)
         put_text(&mut w, unit.member)
-        w.len(unit.grants.len())
-        for (key, grant) in &unit.grants:
-            put_grant(&mut w, key, grant)
     asked!(w, fn(r): r.str())
 
 ## Has the compiler take the programs that an earlier run kept at `place`, which
@@ -494,17 +424,6 @@ fn planned(r: &mut Reader) -> Planned:
     cases := [for _ in 0..r.count() => case(r)]
     Planned { programs, cases, records: [for _ in 0..r.count() => record(r)] }
 
-fn put_grant(w: &mut Writer, key: string, grant: &Grant) -> void:
-    w.str(key)
-    match grant:
-        .Deny => w.u8(0)
-        .All => w.u8(1)
-        .Scopes(entries) =>
-            w.u8(2)
-            w.len(entries.len())
-            for entry in entries:
-                w.str(*entry)
-
 fn program(r: &mut Reader) -> Program:
     name := r.str()
     doc := text(r)
@@ -559,101 +478,6 @@ fn source_of(r: &mut Reader) -> Source:
         0 => .Hash(r.hash())
         1 => .Environment
         _ => .Every
-
-## Starts to run the cases `chosen` of `cases`.
-pub fn start!(
-    run: &Run,
-    cases: &List[Case],
-    chosen: &List[Chosen],
-) -> Result[void, string] $ Launcher:
-    let mut w = job("test run")
-    w.u32(run.unit)
-    put_flag(&mut w, run.update)
-    put_flag(&mut w, run.shrink_fresh)
-    put_flag(&mut w, run.durable)
-    put_flag(&mut w, run.time_limit.is_some())
-    for limit in run.time_limit:
-        w.u64(limit)
-    w.len(run.caps.len())
-    for cap in &run.caps:
-        put_grant(&mut w, cap.key, &cap.grant)
-    put_flag(&mut w, run.children.is_some())
-    for children in run.children.as_ref():
-        w.len(children.len())
-        for child in children:
-            w.str(child.name)
-            w.u64(child.module)
-            put_engine(&mut w, child.engine)
-            w.len(child.grants.len())
-            for (key, grant) in &child.grants:
-                put_grant(&mut w, key, grant)
-            put_providers(&mut w, &child.providers)
-    w.len(chosen.len())
-    for one in chosen:
-        case := &cases[one.case]
-        let (test, init) = case.exports.unwrap_or((0, 0))
-        w.u32(u32(case.program))
-        w.u32(test)
-        w.u32(init)
-        w.str(case.kind)
-        put_text(&mut w, case.expect_panic)
-        put_flag(&mut w, one.seed.is_some())
-        for seed in one.seed:
-            w.u64(u64(seed))
-        w.str(case.snapshots)
-        w.str(one.slug)
-        put_text(&mut w, case.here)
-    asked!(w, fn(_r): ())
-
-## What happened in the run since the last call, which waits until something
-## has.
-pub fn events!() -> Result[List[Event], string] $ Launcher:
-    asked!(job("tested"), fn(r):
-        let mut events: List[Event] = []
-        while r.ok() && !r.at_end():
-            events.push(event(r))
-        events
-    )
-
-fn event(r: &mut Reader) -> Event:
-    match r.u8():
-        0 => .End
-        1 => .Ended(ended(r))
-        _ => .Failed(r.str())
-
-fn ended(r: &mut Reader) -> Ended:
-    case := usize(r.u32())
-    row := numbers(r)
-    status := i64(r.u64())
-    trapped := flag(r)
-    stderr := r.str()
-    failure := text(r)
-    skipped := text(r)
-    input := text(r)
-    shrink := text(r)
-    overruns := text(r)
-    notice := text(r)
-    let panicked: (string, string)? = .None
-    if flag(r):
-        panicked = .Some(pair(r))
-    frames := texts(r)
-    snapshots := texts(r)
-    Ended {
-        case,
-        row,
-        status,
-        trapped,
-        stderr,
-        failure,
-        skipped,
-        input,
-        shrink,
-        overruns,
-        notice,
-        panic: panicked,
-        frames,
-        snapshots,
-    }
 
 ## The source file listed as `path` as the run compiled it, if there is one,
 ## and its path on disk.

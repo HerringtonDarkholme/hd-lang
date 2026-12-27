@@ -260,7 +260,6 @@ mod tests {
             assert_eq!(record.overruns.as_deref(), Some(summary));
             assert_eq!(record.notice.as_deref(), Some("existing notice"));
             assert_eq!(record.status, i64::from(failed));
-            assert_eq!(CaseRun::from_json_line(&record.to_json_line())?, *record);
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 ## `hd test [FILE]` (spec/cli/command-line.md, "Test Runs"): the compiler
 ## builds the test programs of what the command line names, the engines run
-## the cases that are chosen here ([`pkg.command.test_jobs`]), and this
+## the cases that are chosen here ([`pkg.command.test_run`]), and this
 ## judges and prints them ([`pkg.command.test_report`]), keeps the records of
 ## `--affected` ([`pkg.command.test_records`]) and rewrites snapshots
 ## ([`pkg.command.test_update`]).
@@ -10,14 +10,15 @@
 use pkg.command.denied.denied
 use pkg.command.compile.{Builds, How, module}
 use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
+use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, one, whose}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
-use pkg.command.test_jobs.{Case, Child, Chosen, Ended, Plan, Run, Selection, Unit}
-use pkg.command.test_jobs.{events, hold, start}
+use pkg.command.test_jobs.{Case, Plan, Selection, Unit, hold}
+use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
 use pkg.command.test_plan.plan as planned
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
@@ -201,7 +202,7 @@ fn test_unit!(
     options: &Options,
     hd: string,
     report: &mut TestReport,
-) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher:
+) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
     let (reports, built) = match planned!(unit, of, &options.selection, hd):
         .Ok(built) => built
         .Err(why) => return .Err(report.reporter.fail(why))
@@ -393,7 +394,7 @@ fn children!(
     of: &Unit,
     options: &Options,
     report: &mut TestReport,
-) -> Result[List[Child], u8] $ Console + FsRead + Launcher:
+) -> Result[List[Child], u8] $ Console + Env + FsRead + Launcher + Sys:
     let mut children: List[Child] = []
     let .Some(package) = &of.package else:
         return .Ok(children)
@@ -420,14 +421,11 @@ fn children!(
             providers := match select!(engine, &built.contract, &built.tables, &hosts, &consent):
                 .Ok(providers) => providers
                 .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
+            limits := match limits!(grants, of.root, &[], of.root):
+                .Ok(limits) => limits
+                .Err(why) => return .Err(report.reporter.fail(why))
             children.push(
-                Child {
-                    name: runnable.name,
-                    module: built.number,
-                    engine,
-                    grants: grants.clone(),
-                    providers,
-                },
+                Child { name: runnable.name, module: built, engine, limits, consent, providers },
             )
     .Ok(children)
 
@@ -440,7 +438,7 @@ fn run_cases!(
     order: List[usize],
     tested: &mut Tested,
     report: &mut TestReport,
-) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
+) -> Result[void, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
     seeds := order.map(fn(i): base_seed(&plan.cases[*i], options.settings.seed))
     let mut results = Results { cursor: Cursor::new(order.len()), order, seeds }
     let mut chosen: List[Chosen] = []
@@ -466,23 +464,54 @@ fn run_cases!(
     results.print(plan, tested, report)
     if chosen.is_empty():
         return .Ok(())
+    caps := [for cap in &options.settings.caps => (cap.key, cap.grant.clone())]
+    limits := match limits_of!(of, &caps):
+        .Ok(limits) => limits
+        .Err(why) => return .Err(report.reporter.fail(why))
     run := Run {
         unit,
+        root: of.root,
+        engine: options.selection.engine,
+        jobs: options.selection.builds.jobs.unwrap_or(usize($.use(Launcher).default_jobs())),
         update: options.settings.update,
         shrink_fresh: options.shrink_fresh,
         durable: options.durable,
         time_limit: options.settings.time_limit,
-        caps: options.settings.caps.clone(),
+        limits,
+        consent: Consent::new(&of.grants, &options.settings.caps),
         children: if starts(plan, &chosen): .Some(children!(of, options, report)?) else: .None
     }
-    match start!(&run, &plan.cases, &chosen):
-        .Ok(()) => ()
+    let mut cases = match start!(run, &plan.cases, &chosen):
+        .Ok(cases) => cases
         .Err(why) => return .Err(report.reporter.fail(why))
+    ran := follow!(&mut cases, plan, &places, &mut results, options, tested, report)
+    cases.close!()
+    ran
+
+## What an integration test and a doc test may do. A path of `--cap` is relative
+## to the working directory of `hd`.
+fn limits_of!(
+    of: &Unit,
+    caps: &List[(string, Grant)],
+) -> Result[Limits, string] $ Env + Launcher + Sys:
+    limits!(&of.grants, of.root, caps, "${here()?}")
+
+## Prints the outcome of every case of `cases` as they end. `places` has the
+## place in `results` of each.
+fn follow!(
+    cases: &mut Running,
+    plan: &Plan,
+    places: &List[usize],
+    results: &mut Results,
+    options: &Options,
+    tested: &mut Tested,
+    report: &mut TestReport,
+) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
     let mut updates = Updates::new()
     let failure: string? = .None
     let running = true
     while running:
-        happened := match events!():
+        happened := match cases.events!():
             .Ok(happened) => happened
             .Err(why) => return .Err(report.reporter.fail(failure.unwrap_or(why)))
         for event in happened:
@@ -649,21 +678,21 @@ tests:
                         let (number, _root) = (r.u64(), r.str())
                         let (file, member) = (text(&mut r), text(&mut r))
                         units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}")
-                        for _ in 0..r.count():
-                            units.push("${r.str()} ${r.u8()}")
                     w.str("/bin/hd")
                 "test kept" => w.u8(1)
                 "test run" =>
                     _ := r.u32()
-                    for _ in 0..4:
-                        _ := r.u8()
-                    # No flag.
+                    # Neither `--durable` nor a time limit.
+                    _ := (r.u8(), r.u8())
+                    # What the grants say of package host traits.
+                    for _ in 0..r.count():
+                        _ := (r.str(), r.u8())
+                    for _ in 0..r.count():
+                        units.push("${r.str()} is module ${r.u64()}")
+                        # No limit, consent or library.
+                        _ := (r.count(), r.count(), r.count())
+                    # None of them runs on Node.
                     _ := r.count()
-                    if r.u8() == 1:
-                        for _ in 0..r.count():
-                            units.push("${r.str()} is module ${r.u64()} on ${r.u8()}")
-                            # No grant, provider or library.
-                            _ := (r.count(), r.count(), r.count())
                     chosen.push(r.count())
                 "tested" =>
                     if only:
@@ -707,10 +736,10 @@ tests:
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
             Console=console,
-            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "USER": "a" }),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "HD_ENGINE": "wasmtime", "USER": "a" }),
             FsRead=disk,
             FsWrite=disk,
-            Launcher=box(FakeLauncher { compiled: compiler }),
+            Launcher=box(FakeLauncher { compiled: compiler, native: true }),
             Machine=FakeMachine::new(),
             Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
         ):
@@ -795,7 +824,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs tests test kept test run tested tested")
+        assert_equal(did.jobs, "programs tests test kept paths test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -813,7 +842,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
     it("no case runs when a program needs what is denied"):
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
-        assert_equal(did.units, ["0 - -", "Http 0"])
+        assert_equal(did.units, ["0 - -"])
         assert_equal((did.status, did.jobs, did.out), (101, "programs tests test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
@@ -823,8 +852,8 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
-        # Its options: no release, checked, on Node, by its host traits.
-        built := ["0 - -", "0 tasks/seed.hd 0 1 0 2", "seed is module 7 on 0"]
+        # Its options: no release, checked, on Wasmtime, by its host traits.
+        built := ["0 - -", "0 tasks/seed.hd 0 1 1 2", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
         assert_equal(ran!("--filter rows", disk).units, ["0 - -"])

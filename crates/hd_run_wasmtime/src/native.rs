@@ -16,8 +16,8 @@
 //! starts, and runs a registered provider only when the app manifest's
 //! consent in `HostSetup::grants` grants its trait
 //! (`cli.host.package.native-two-keys`): an embedder resolves it from its
-//! manifest with `hd_run::Grants::resolve` or `hd_run::Consent::new`, as
-//! `hd` does from `hd.toml`, and registration grants the guest nothing.
+//! manifest as an `hd_run::Consent`, as `hd` does from `hd.toml`, and
+//! registration grants the guest nothing.
 //! The companion's dispatch decodes each call's arguments and encodes its
 //! result with the codecs of [`wire`]. A suspending method's
 //! [`PendingCall`] is held by the instance's reactor, which its

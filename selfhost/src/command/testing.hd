@@ -2,6 +2,7 @@
 ## asked.
 use pkg.command.check_jobs.Ran
 use pkg.command.machine.FakeLauncher
+use pkg.command.test_jobs.{put_texts, texts}
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
@@ -255,16 +256,18 @@ fn shown(value: string?, name: string) -> string:
         .Some(value) => " $name=$value"
         .None => ""
 
-fn grants(r: &mut Reader) -> string:
-    let said = ""
+## The limits of a program, and the traits whose providers it may load.
+fn limits(r: &mut Reader) -> string:
+    let said = " limits:"
     for _ in 0..r.count():
         said += " ${r.str()}:"
-        match r.u8():
-            0 => said += "all"
-            1 => said += "deny"
-            _ =>
-                entries := [for _ in 0..r.count() => r.str()]
-                said += entries.join(",")
+        if r.u8() == 0:
+            said += "deny"
+        else:
+            said += [for _ in 0..r.count() => r.str()].join(",")
+    said += " consent:"
+    for _ in 0..r.count():
+        said += " ${r.str()}:${r.u8()}"
     said
 
 fn names(r: &mut Reader) -> List[string]:
@@ -358,6 +361,18 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
         "found" => .Some(found(r, &{}))
         "keep" => .Some([])
         "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
+        "paths" =>
+            let mut w = writer()
+            put_texts(&mut w, &texts(r))
+            .Some(w.bytes)
+        "node" =>
+            # `hd` starts processes for the host and hands signals on.
+            let mut w = writer()
+            w.u8(1)
+            w.str("/bin/hd")
+            w.u8(1)
+            w.str("26.0.0")
+            .Some(w.bytes)
         _ => .None
 
 impl Compiler:
@@ -398,6 +413,8 @@ impl Compiler:
                 if !said.is_empty():
                     self.said.push("keep$said")
                 return .Ok([])
+            "paths" => return .Ok(taken(kind, &mut r).unwrap_or([]))
+            "node" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             _ => ()
         said := match kind:
             "programs" =>
@@ -455,15 +472,6 @@ impl Compiler:
                         self.material.clone().filter(fn(_m): role.ends_with(" links"))
                     )
                 roles.join("")
-            "real" =>
-                w.len(2)
-                w.str("Clock")
-                w.u8(0)
-                w.str("FsRead")
-                w.u8(2)
-                w.len(1)
-                w.str("/work/data")
-                "${grants(&mut r)} in ${r.str()}"
             "digest" =>
                 path := r.str()
                 w.str(
@@ -586,21 +594,16 @@ fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
     how := "${engine(setup)}${flag(setup, "optimized")}"
-    table := grants(setup)
-    directory := text(setup)
-    flags := grants(setup)
+    limits := limits(setup)
     let limit = ""
     if setup.u8() == 1:
         limit = " limit=${setup.u64()}"
-    ends := "${shown(text(setup), "profile")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
+    ends := "${shown(text(setup), "profile")}${shown(text(setup), "site")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
     module := r.u64()
-    let provided = ""
-    for _ in 0..r.count():
-        provided += " provider=${[for _ in 0..3 => r.str()].join(",")}"
-    provided += libraries(r)
+    provided := libraries(r)
     here := shown(text(r), "here")
     let durable = ""
     if r.u8() == 1:
         durable = " durable=${r.str()}${shown(text(r), "of")}:${r.str()}"
-    said := " $module $name(${args.join(",")})$how$provided$here$durable${shown(directory, "in")} table:$table caps:$flags$limit$ends"
+    said := " $module $name(${args.join(",")})$how$provided$here$durable$limits$limit$ends"
     (said, durable != "")

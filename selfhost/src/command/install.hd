@@ -21,10 +21,10 @@ use pkg.command.compile.{
     module,
     native,
     prebuilt,
-    real,
     write,
 }
 use pkg.command.engine.{Choice, chosen}
+use pkg.command.limits.real
 use pkg.command.loaded.{Installed, installed}
 use pkg.command.options.Options
 use pkg.command.places.here
@@ -409,7 +409,7 @@ fn compiled!(
     line: &Line,
     choice: Choice,
     reporter: &mut Reporter,
-) -> Result[List[Built], u8] $ Console + FsRead + Launcher:
+) -> Result[List[Built], u8] $ Console + Env + FsRead + Launcher + Sys:
     package := &source.package
     program := &package.program
     if program.unread:
@@ -726,7 +726,6 @@ tests:
             [
                 "programs jobs=0 /work",
                 "module 0 entry=src/main.hd release node own",
-                "real Clock:all FsRead:data in /work",
                 "write 7 $at",
                 "digest $at",
             ],
@@ -743,7 +742,8 @@ tests:
             [
                 "digest $at",
                 "prebuilt $at",
-                "exec 7 shop(a,--release) node optimized table: Clock:all FsRead:/work/data caps: 0/0",
+                "write 7 /tmp/hd-run-0/main.wasm",
+                "exec 7 shop(a,--release) node optimized limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
             ],
         )
 
@@ -753,7 +753,7 @@ tests:
         record := &registry!(&world).commands[&"shop"]
         assert_equal(record.format, "cwasm")
         assert_equal(
-            world.compiler.lines()[3],
+            world.compiler.lines()[2],
             "native 7 /r/installed/${record.generation}/shop.cwasm",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))

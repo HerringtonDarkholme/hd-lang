@@ -1,0 +1,414 @@
+## The run of a package's test cases, which `hd` chose and planned: each in an
+## instance of its own, in one process of Node for all of them
+## ([`pkg.command.node`]) or on the threads of `hd`, which are Wasmtime's. The
+## cases run while this program goes on, by these jobs:
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `test classes` | a package's number | what a property's failure finds its origin by, of each of its test programs |
+## | `test run` | that, a [`Run`] and its cases | nothing: they run on Wasmtime |
+## | `test node` | that, whether a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
+## | `tested` | | what happened since the last one, at least one thing |
+## | `test frames` | a package's and a test program's number, and a trap's frames | the lines of a report |
+##
+## Cost: one step for each case and result. An answer to `tested` has all that
+## waits, so many short cases take few jobs. The cases that ended since the last
+## answer are looked up in one listing of the temporary directories, which holds
+## no more than the cases that run and those.
+use pkg.command.compile.{Module, Providers, asked, job, put_libraries, put_text}
+use pkg.command.engine.Engine
+use pkg.command.limits.{Limits, real_paths}
+use pkg.command.node.{
+    Batch,
+    Closed,
+    HostCase,
+    Placed,
+    Shared,
+    Shown,
+    SnapshotFiles,
+    Started,
+    batch,
+    started,
+}
+use pkg.command.providers.Consent
+use pkg.command.test_jobs.{Case, flag, numbers, pair, put_flag, put_texts, text, texts}
+use pkg.host.Launcher
+use pkg.types.wire.{Reader, Writer}
+use std.collections.Set
+use std.fs.{FsRead, FsWrite, TempDir, list_dir, temp_dir}
+use std.path.Path
+
+## An executable or a task of the package, which a case may start
+## (`cli.test.process`).
+pub struct Child:
+    pub name: string
+    pub module: Module
+    pub engine: Engine
+    ## Those of `hd run NAME` (`cli.cap.source.hd-run.entry`).
+    pub limits: Limits
+    pub consent: Consent
+    pub providers: Providers
+
+## What the cases of a package are run with.
+pub struct Run:
+    pub unit: u32
+    ## The package's directory.
+    pub root: string
+    pub engine: Engine
+    pub jobs: usize
+    pub update: bool = false
+    pub shrink_fresh: bool = false
+    pub durable: bool = false
+    ## In milliseconds.
+    pub time_limit: u64? = .None
+    ## What an integration test and a doc test may do
+    ## (`cli.test.env.grant.combined`); a unit test has no host.
+    pub limits: Limits
+    pub consent: Consent
+    ## Those that its cases may start; none when no case can start any.
+    pub children: List[Child]? = .None
+
+## A case to run, by its place in the plan.
+pub struct Chosen:
+    pub case: usize
+    ## The base seed of a property.
+    pub seed: i64? = .None
+    ## Its name in its snapshot files' names.
+    pub slug: string
+
+pub enum Event:
+    ## Every case ended.
+    End
+    Ended(result: Ended)
+    ## The run itself failed.
+    Failed(why: string)
+
+## A finished case, or a finished row of an `it_each` case.
+pub struct Ended:
+    ## Its place among the chosen cases.
+    pub case: usize
+    ## The row and how many its table has; a table without rows ends once,
+    ## with row 0 of 0.
+    pub row: (u32, u32)? = .None
+    pub status: i64 = 0
+    pub trapped: bool = false
+    pub stderr: string = ""
+    ## Why the runner fails it, whatever the case did.
+    pub failure: string? = .None
+    ## Why it ignored itself.
+    pub skipped: string? = .None
+    ## A failed property's input, and how it was shrunk.
+    pub input: string? = .None
+    pub shrink: string? = .None
+    ## What a property dropped past its draw limit.
+    pub overruns: string? = .None
+    pub notice: string? = .None
+    ## The category and message of its panic, as the host recorded them.
+    pub panic: (string, string)? = .None
+    ## The trap's frames, innermost first: a function's index and a byte
+    ## offset of the module.
+    pub trap: List[(u32, u32)] = []
+    ## The panic's frames, where a report shows them.
+    pub frames: List[string] = []
+    ## What failing `snapshot` calls recorded in an update run.
+    pub snapshots: List[string] = []
+
+impl Ended:
+    ## Whether the case has no more results.
+    pub fn last(&self) -> bool:
+        self.row.is_none_or(fn(row): row._0 + 1 >= row._1)
+
+## What is known of a case beside its result.
+struct Known:
+    program: usize
+    expect_panic: string?
+
+## The cases that run.
+pub struct Running:
+    unit: u32
+    known: List[Known]
+    ## Holds a directory for each case, by its place, which the host makes at
+    ## the case's first `temp_dir!` (`std-testing.runner.temp-dir`). No other
+    ## case shares it, and it goes away once the case has ended
+    ## (`cli.test.env.temp-dir.removed`).
+    temporary: TempDir
+    started: List[Started] = []
+    batch: Batch? = .None
+
+## Starts to run the cases `chosen` of `cases`.
+pub fn start!(
+    run: Run,
+    cases: &List[Case],
+    chosen: &List[Chosen],
+) -> Result[Running, string] $ FsRead + FsWrite + Launcher:
+    temporary := temp_dir!("hd-test-").map_err(fn(e): "$e")?
+    let mut running = Running {
+        unit: run.unit,
+        known: [for one in chosen => Known {
+            program: cases[one.case].program,
+            expect_panic: cases[one.case].expect_panic,
+        }],
+        temporary,
+    }
+    match running.go!(run, cases, chosen):
+        .Ok(()) => .Ok(running)
+        .Err(why) =>
+            running.close!()
+            .Err(why)
+
+impl Running:
+    pub fn close!(&self) -> void:
+        _ := self.temporary.close!()
+        for one in &self.started:
+            one.close!()
+        for batch in self.batch.as_ref():
+            batch.close!()
+
+    fn go!(
+        &mut self,
+        run: Run,
+        cases: &List[Case],
+        chosen: &List[Chosen],
+    ) -> Result[void, string] $ FsWrite + Launcher:
+        # Those of the children that run on Node.
+        let mut native: List[Child] = []
+        for child in run.children.as_ref().unwrap_or(&[]):
+            if child.engine == .Node:
+                self.started.push(
+                    started!(&child.module, child.name, &child.limits, &child.providers)?,
+                )
+            else:
+                native.push(child.clone())
+        real := real_paths!(&[run.root, "${self.temporary.path}"])?
+        let (root, temporary) = (real[0], Path(real[1]))
+        property := chosen.any(fn(one): one.seed.is_some())
+        placed := [for (place, one) in chosen.iter().enumerate() => of_host(
+            &run,
+            &cases[one.case],
+            one,
+            place,
+            root,
+            "${temporary.join("$place")}",
+        )]
+        if run.engine == .Wasmtime:
+            return self.on_wasmtime!(&run, native, placed)
+        shared := Shared {
+            jobs: run.jobs,
+            time_limit: run.time_limit,
+            startable: run.children.as_ref()
+                .map(fn(_all):
+                    self.started.iter().map(fn(one): (one.name, one.startable(run.root))).collect()
+                ),
+            classes: if property: .Some(classes!(run.unit)?) else: .None
+        }
+        batch := batch!(placed, &shared)?
+        let mut w = job("test node")
+        w.u32(run.unit)
+        put_flag(&mut w, property)
+        w.str(batch.directory())
+        w.len(batch.programs.len())
+        for program in &batch.programs:
+            w.u32(u32(*program))
+        self.batch = .Some(batch)
+        asked!(w, fn(_r): ())
+
+    fn on_wasmtime!(
+        &self,
+        run: &Run,
+        native: List[Child],
+        placed: List[Placed],
+    ) -> Result[void, string] $ Launcher:
+        let mut w = job("test run")
+        w.u32(run.unit)
+        put_flag(&mut w, run.durable)
+        put_flag(&mut w, run.time_limit.is_some())
+        for limit in run.time_limit:
+            w.u64(limit)
+        run.consent.write(&mut w)
+        w.len(native.len())
+        for child in native:
+            w.str(child.name)
+            w.u64(child.module.number)
+            child.limits.write(&mut w)
+            child.consent.write(&mut w)
+            put_libraries(&mut w, &child.providers.libraries)
+        w.len(self.started.len())
+        for one in &self.started:
+            w.str(one.name)
+            put_texts(&mut w, &one.words())
+        w.len(placed.len())
+        for one in placed:
+            case := one.case
+            w.u32(u32(one.program))
+            w.u32(case.test)
+            w.u32(case.init)
+            w.str(case.kind)
+            put_text(&mut w, case.expect_panic)
+            put_flag(&mut w, case.seed.is_some())
+            for seed in case.seed:
+                w.u64(u64(seed))
+            put_flag(&mut w, case.shrink_fresh)
+            w.str(case.temp_dir)
+            w.str(case.program)
+            one.limits.write(&mut w)
+            for text in [case.snapshot.shown, one.regressions, case.snapshot.slug]:
+                w.str(text)
+            put_flag(&mut w, case.snapshot.update)
+        asked!(w, fn(_r): ())
+
+    ## What happened in the run since the last call, which waits until something
+    ## has.
+    pub fn events!(&mut self) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher:
+        told := asked!(job("tested"), fn(r):
+            let mut told: List[Told] = []
+            while r.ok() && !r.at_end():
+                told.push(told_by(r))
+            told
+        )?
+        let mut events: List[Event] = []
+        let mut ended: Set[string] = Set::new()
+        for one in told:
+            event := match one:
+                .End => Event.End
+                .Failed(why) => Event.Failed(why)
+                .Ended(result) => Event.Ended(result)
+                .Line(line) => .Ended(self.on_node()?.result(line)?)
+                .Closed(closed) =>
+                    for why in self.on_node()?.failure(&closed):
+                        events.push(.Failed(why))
+                    continue
+            events.push(
+                match event:
+                    .Ended(result) =>
+                        if result.last():
+                            _ := ended.insert("${result.case}")
+                        .Ended(self.with_frames!(result)?)
+                    event => event
+            )
+        self.forget!(ended)
+        .Ok(events)
+
+    fn on_node(&mut self) -> Result[&mut Batch, string]:
+        match self.batch.as_mut():
+            .Some(batch) => .Ok(batch)
+            .None => .Err("internal: no cases run on Node")
+
+    # `ended` with the lines of its frames. A panic that the case expects shows
+    # none, and finding them may mean another build.
+    fn with_frames!(&self, ended: Ended) -> Result[Ended, string] $ Launcher:
+        known := &self.known[ended.case]
+        category := ended.panic.as_ref().map(fn(said): said._0)
+        expected := known.expect_panic.is_some() && known.expect_panic == category
+        if !ended.trapped || ended.failure.is_some() || expected || ended.trap.is_empty():
+            return .Ok(ended)
+        let mut w = job("test frames")
+        w.u32(self.unit)
+        w.u32(u32(known.program))
+        w.len(ended.trap.len())
+        for (function, offset) in &ended.trap:
+            w.u32(function)
+            w.u32(offset)
+        .Ok(Ended { ...ended, frames: asked!(w, texts)? })
+
+    # Removes the directories of the cases `ended`, if they made any.
+    fn forget!(&self, ended: Set[string]) -> void $ FsRead + FsWrite:
+        if ended.is_empty():
+            return
+        for entry in list_dir!(self.temporary.path).unwrap_or([]):
+            if ended.contains(&entry.name):
+                _ := $.use(FsWrite).remove_temp_dir!(self.temporary.path.join(entry.name))
+
+## The case `one` as a host runs it. `root` is the package's real directory, and
+## `own` that of the case.
+fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own: string) -> Placed:
+    let (test, init) = case.exports.unwrap_or((0, 0))
+    snapshots := "__snapshots__/${case.snapshots}"
+    regressions := "__regressions__/${case.snapshots}"
+    limits := if case.here.is_some(): run.limits.of_case(root, own) else: Limits::none()
+    grants := limits.json()
+    Placed {
+        program: case.program,
+        place,
+        here: case.here.is_some(),
+        limits,
+        regressions,
+        case: HostCase {
+            test,
+            init,
+            kind: case.kind,
+            expect_panic: case.expect_panic,
+            temp_dir: own,
+            seed: one.seed,
+            grants,
+            program: case.here.unwrap_or(""),
+            snapshot: SnapshotFiles {
+                dir: "${Path(run.root).join(snapshots)}",
+                shown: snapshots,
+                slug: one.slug,
+                update: run.update,
+            },
+            regression: one.seed.map(fn(_seed):
+                shown := "$regressions/${one.slug}"
+                Shown { file: "${Path(run.root).join(shown)}", shown }
+            ),
+            shrink_fresh: run.shrink_fresh,
+        }
+    }
+
+fn classes!(unit: u32) -> Result[List[string], string] $ Launcher:
+    let mut w = job("test classes")
+    w.u32(unit)
+    asked!(w, texts)
+
+## What the launcher says of the run.
+enum Told:
+    End
+    Failed(why: string)
+    Ended(result: Ended)
+    ## What the host on Node wrote.
+    Line(line: string)
+    Closed(closed: Closed)
+
+fn told_by(r: &mut Reader) -> Told:
+    match r.u8():
+        0 => .End
+        1 => .Ended(ended(r))
+        2 => .Failed(r.str())
+        3 => .Line(r.str())
+        _ =>
+            let code: i64? = if flag(r): .Some(i64(r.u64())) else: .None
+            .Closed(Closed { code, status: r.str(), stderr: r.str() })
+
+fn ended(r: &mut Reader) -> Ended:
+    case := usize(r.u32())
+    row := numbers(r)
+    status := i64(r.u64())
+    trapped := flag(r)
+    stderr := r.str()
+    failure := text(r)
+    skipped := text(r)
+    input := text(r)
+    shrink := text(r)
+    overruns := text(r)
+    notice := text(r)
+    let panicked: (string, string)? = .None
+    if flag(r):
+        panicked = .Some(pair(r))
+    trap := [for _ in 0..r.count() => (r.u32(), r.u32())]
+    snapshots := texts(r)
+    Ended {
+        case,
+        row,
+        status,
+        trapped,
+        stderr,
+        failure,
+        skipped,
+        input,
+        shrink,
+        overruns,
+        notice,
+        panic: panicked,
+        trap,
+        snapshots,
+    }

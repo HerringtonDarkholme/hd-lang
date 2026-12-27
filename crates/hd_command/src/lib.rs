@@ -9,11 +9,11 @@
 
 mod asked;
 mod built;
-mod caps;
 mod check_cmd;
 mod disk;
 mod doc_job;
 mod engine;
+#[cfg(not(feature = "wasmtime"))]
 mod host_text;
 mod launcher;
 #[cfg(any(unix, windows))]
@@ -49,6 +49,7 @@ mod prompt;
 mod repl;
 mod report;
 mod test_cmd;
+mod test_run;
 mod wat;
 mod work;
 
@@ -812,12 +813,19 @@ mod stored_artifact_tests {
             program: "main".to_owned(),
         };
         let kind = engine::EngineKind::default();
+        let site = node::Scratch::new().expect("the host's files");
+        let write = |name, bytes: &[u8]| std::fs::write(site.0.join(name), bytes).expect(name);
+        write("main.wasm", wasm);
+        let end = site.0.join("end.json");
+        let config = serde_json::json!({"program": "main", "grants": {}, "endFile": end});
+        write("config.json", config.to_string().as_bytes());
         let outcome = engine::run(
             kind,
             OptLevel::Dev,
             hd_run::artifact::Image::Wasm(wasm),
             &host,
-            (&[], &[]),
+            Some(site),
+            &[],
             None,
             None,
         )
