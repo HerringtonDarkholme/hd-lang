@@ -2,11 +2,11 @@
 (module
   ;; @helper std/ops/impl[T < Integer] Iterator[T] for RangeFromStepBy[T].next: inlined or removed by this build
   ;; @helper std/ops/range_step_forward: inlined or removed by this build
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]" (param $t0 i32) (result i32 i64) (local $t1 i64) (local $t3 i32) (local $t2 i64) (local $t4 i64)
     block
     ;; (no span)
@@ -133,7 +133,7 @@
     i32.const 40
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -144,10 +144,7 @@
     local.get $step
     i32.eqz
     if
-      i32.const 281 ;; &"step_by requires a nonzero step"
-      i32.const 31
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t0
@@ -191,10 +188,7 @@
     local.get $step
     i32.eqz
     if
-      i32.const 281 ;; &"step_by requires a nonzero step"
-      i32.const 31
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'2
       unreachable
     end
     ;; 15 |     cursor.next()

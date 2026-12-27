@@ -2,17 +2,11 @@
 (module
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $x_of (param $bodies i32) (param $i i32) (result f64) (local $t0 f64)
+  (func $x_of (param $bodies i32) (param $i i32) (result f64)
     ;; 7 |     bodies[i].x
-    block
-      local.get $bodies
-      local.get $i
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]"
-      f64.load $heap
-      i32.const 0
-      local.set $bodies
-      local.set $t0
-    end
-    local.get $t0
+    local.get $bodies
+    local.get $i
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]"
+    f64.load $heap
   )
 )

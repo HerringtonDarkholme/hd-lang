@@ -73,10 +73,6 @@
     local.get $table
     local.get $at.1
     i8x16.swizzle
-    local.set $table
-    local.set $at.0
-    local.get $at.0
-    local.get $table
   )
   (func $swizzled (param $a v128) (param $b v128) (param $c.0 v128) (param $c.1 v128) (param $at v128) (param $short v128) (param $long.0 v128) (param $long.1 v128) (result v128 v128 v128 v128)
     ;; 40 |     (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))

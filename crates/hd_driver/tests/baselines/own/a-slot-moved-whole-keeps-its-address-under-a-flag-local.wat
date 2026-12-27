@@ -17,18 +17,14 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $consume (param $held i32) (result i32)
     ;; 32 |     held.id
-    block
-      local.get $held
-      local.get $held
-      call $rt:release_spilled
-      local.set $held
-    end
     local.get $held
+    local.get $held
+    call $rt:release_spilled
   )
   (func $grow (param $xs i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 28 |     xs.push("g")
     block
-      i32.const 267 ;; &"g"
+      i32.const 441 ;; &"g"
       i32.const 1
       local.set $value.1
       local.set $value.0
@@ -343,7 +339,7 @@
               local.get $self.end
               i32.store $heap offset=8
               local.get $t4
-              i32.const 348 ;; &"a"
+              i32.const 442 ;; &"a"
               i32.const 1
               call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
               i32.const 0
@@ -724,42 +720,30 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Drop for Held.drop" (param $self i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Drop for Held.drop" (param $self i32)
     ;; 22 |         self.id = 0
-    block
-      i32.const 0
-      local.set $t0
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap
-    end
+    local.get $self
+    i32.const 0
+    i32.store $heap
   )
-  (func $bump (param $held i32) (local $t0 i32) (local $t1 i32)
+  (func $bump (param $held i32) (local $t0 i32)
     ;; 25 |     held.id = held.id + 1
-    block
-      local.get $held
-      i32.load $heap
-      local.tee $t0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $held
-      i32.load $heap
-      local.set $t1
-      local.get $held
-      local.get $t0
-      i32.store $heap
+    local.get $held
+    i32.load $heap
+    local.tee $t0
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
     end
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
+    local.get $held
+    local.get $t0
+    i32.store $heap
   )
   (func $moved_then_stored (param $n i32) (result i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $total i32) (local $self.end i32) (local $self.start i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
     ;; 48 |     let mut held = Held { id: 0 }

@@ -5,59 +5,30 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 29 |     read()
-    block
-      local.get $provider0
-      call $retain
-      local.get $provider0
-      local.get $provider0.vtable
-      i32.load $heap
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t1
-      call $retain
-      local.get $t1
-      local.get $t0
-      local.set $provider0
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t2
-      local.get $provider0
-      local.set $provider0.vtable
-      local.tee $t0
-      call $retain
-      local.get $t2
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $provider0
-      local.get $t0
-      local.get $provider0.vtable
-      call $read
-      local.set $provider0
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-    end
     local.get $provider0
+    call $retain
+    local.get $provider0
+    local.get $provider0.vtable
+    i32.load $heap
+    local.set $provider0
+    local.tee $t0
+    call $retain
+    local.get $t0
+    local.get $t0
+    call $rt:release_ref
+    local.get $provider0
+    local.set $provider0.vtable
+    local.tee $provider0
+    call $retain
+    local.get $t0
+    call $rt:release_ref
+    local.get $provider0
+    local.get $provider0.vtable
+    call $read
+    local.get $provider0
+    call $rt:release_ref
   )
 )
 == @build: checked
@@ -66,59 +37,30 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 29 |     read()
-    block
-      local.get $provider0
-      call $retain
-      local.get $provider0
-      local.get $provider0.vtable
-      i32.load $heap
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t1
-      call $retain
-      local.get $t1
-      local.get $t0
-      local.set $provider0
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t2
-      local.get $provider0
-      local.set $provider0.vtable
-      local.tee $t0
-      call $retain
-      local.get $t2
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $provider0
-      local.get $t0
-      local.get $provider0.vtable
-      call $read
-      local.set $provider0
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-    end
     local.get $provider0
+    call $retain
+    local.get $provider0
+    local.get $provider0.vtable
+    i32.load $heap
+    local.set $provider0
+    local.tee $t0
+    call $retain
+    local.get $t0
+    local.get $t0
+    call $rt:release_ref
+    local.get $provider0
+    local.set $provider0.vtable
+    local.tee $provider0
+    call $retain
+    local.get $t0
+    call $rt:release_ref
+    local.get $provider0
+    local.get $provider0.vtable
+    call $read
+    local.get $provider0
+    call $rt:release_ref
   )
 )
 == @build: release
@@ -127,7 +69,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 29 |     read()
     local.get $provider0

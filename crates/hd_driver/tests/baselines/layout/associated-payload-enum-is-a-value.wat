@@ -6,13 +6,11 @@
     i32.const 1
     local.get $n
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $held.value.1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 34 |     held := Holder { value: wrap(+42) }
     i32.const 42
     call $wrap
-    local.set $held.value.1
     ;; 35 |     println(unwrap(held.value))
-    local.get $held.value.1
     call $unwrap
     local.get $provider0
     local.get $provider0.vtable
@@ -22,23 +20,15 @@
     ;; 25 |     match value:
     block
       block
-        block
     ;; 26 |         .Empty => +0
-          local.get $value.0
-          i32.eqz
-          if
-            br 1
-          else
-            br 2
-          end
+        local.get $value.0
+        br_if 1
+        br 0
     ;; 25 |     match value:
-          unreachable
-        end
-        i32.const 0
-        local.set $value.1
-        br 1
+        unreachable
       end
-      br 0
+      i32.const 0
+      return
     end
     local.get $value.1
   )

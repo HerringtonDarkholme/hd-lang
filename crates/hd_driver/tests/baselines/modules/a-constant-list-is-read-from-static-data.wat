@@ -3,26 +3,18 @@
 (module
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $third (result i32) (local $t0 i32)
+  (func $third (result i32)
     ;; 11 |     squares[2]
-    block
-      i32.const 16 ;; &squares
-      i32.const 2
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]"
-      i32.const 0
-      local.set $t0
-      i32.load $heap
-      i32.const 0
-      local.set $t0
-      local.set $t0
-    end
-    local.get $t0
+    i32.const 16 ;; &squares
+    i32.const 2
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]"
+    i32.load $heap
   )
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $third (result i32)
     ;; 11 |     squares[2]
     i32.const 2
@@ -30,12 +22,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 201 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 220 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     i32.const 16 ;; &squares

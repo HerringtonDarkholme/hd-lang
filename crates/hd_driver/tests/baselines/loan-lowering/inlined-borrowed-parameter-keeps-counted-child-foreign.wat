@@ -35,7 +35,7 @@
       local.tee $self
       call $retain_known
       local.get $self
-      i32.const 744 ;; &"child"
+      i32.const 748 ;; &"child"
       i32.const 5
       call $"impl[T] T?.expect[*Node]"
       local.tee $self
@@ -96,7 +96,7 @@
       local.tee $self
       call $rt:retain_known
       local.get $self
-      i32.const 1180 ;; &"child"
+      i32.const 1228 ;; &"child"
       i32.const 5
       call $"impl[T] T?.expect[*Node]"
       local.tee $self
@@ -145,7 +145,7 @@
         br_if 0
         br 1
       end
-      i32.const 636 ;; &"child"
+      i32.const 640 ;; &"child"
       i32.const 5
       i32.const 3
       call_indirect $table0 (param i32 i32)
@@ -189,7 +189,7 @@
         br_if 0
         br 1
       end
-      i32.const 636 ;; &"child"
+      i32.const 640 ;; &"child"
       i32.const 5
       i32.const 3
       call_indirect $table0 (param i32 i32)

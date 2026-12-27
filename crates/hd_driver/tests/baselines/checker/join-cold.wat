@@ -20,29 +20,21 @@
   (import "fixture" "all_polls" (global $all_polls (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $later (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $later (result i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     join(ready())
-    block
-      call $ready
-      local.set $t0
-      i32.const 532 ;; &vtable[later#1]
-      local.tee $t1
-      local.get $t0
-      i32.const 0
-      local.get $t1
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $t2
-      local.get $t1
-      call $rt:release_known
-      i32.const 0
-      local.set $t1
-      local.get $t0
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-    end
-    local.get $t2
+    call $ready
+    local.set $t0
+    i32.const 520 ;; &vtable[later#1]
+    local.tee $t1
+    local.get $t0
+    i32.const 0
+    local.get $t1
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.get $t1
+    call $rt:release_known
+    local.get $t0
+    call $rt:release_known
   )
   (func $later#1'1 (param $frame i32) (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 9 |     join(ready())
@@ -569,7 +561,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $later#1.drop (param $t0 i32) (local $t1 i32)
+  (func $later#1.drop (param $t0 i32)
     ;; 9 |     join(ready())
     local.get $t0
     i32.load $heap offset=12
@@ -580,8 +572,6 @@
       local.get $t0
       i32.load $heap offset=28
       call $rt:release_known
-      i32.const 0
-      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=32

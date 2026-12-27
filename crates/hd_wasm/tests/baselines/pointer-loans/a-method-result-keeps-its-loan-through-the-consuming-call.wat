@@ -113,10 +113,10 @@
 == @build: release
 (module
   (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     observe(p.items.at(0), alias)
     local.get $p
@@ -144,12 +144,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 642 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 661 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $p

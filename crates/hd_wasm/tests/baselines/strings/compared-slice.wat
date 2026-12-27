@@ -42,7 +42,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 0
             call_indirect $table0 
             unreachable
           end
@@ -107,7 +107,7 @@
           end
           local.get $t0
           if
-            i32.const 2
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -140,7 +140,7 @@
       end
       local.get $start'1
       local.get $text.1
-      i32.const 445 ;; &"a"
+      i32.const 409 ;; &"a"
       i32.const 1
       drop
       local.set $start'1
@@ -203,7 +203,7 @@
           end
           local.get $end
           if
-            i32.const 1
+            i32.const 0
             call_indirect $table0 
             unreachable
           end
@@ -268,7 +268,7 @@
           end
           local.get $end
           if
-            i32.const 2
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -313,7 +313,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 0
             call_indirect $table0 
             unreachable
           end
@@ -374,7 +374,7 @@
           end
           local.get $t0
           if
-            i32.const 2
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -414,7 +414,7 @@
       local.set $text.1
       local.get $end
       local.get $start'2
-      i32.const 445 ;; &"a"
+      i32.const 409 ;; &"a"
       i32.const 1
       drop
       local.set $start'2
@@ -483,7 +483,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 0
             call_indirect $table0 
             unreachable
           end
@@ -548,7 +548,7 @@
           end
           local.get $t0
           if
-            i32.const 2
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -581,7 +581,7 @@
       end
       local.get $start
       local.get $holder
-      i32.const 445 ;; &"a"
+      i32.const 409 ;; &"a"
       i32.const 1
       drop
       local.set $start
@@ -635,7 +635,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -674,7 +674,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -692,7 +692,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -721,7 +721,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -760,7 +760,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -781,7 +781,7 @@
     local.get $text.0
     i32.gt_u
     if
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -813,7 +813,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -832,7 +832,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -871,7 +871,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -910,7 +910,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -928,7 +928,7 @@
     i32.const 1
     i32.eq
     local.set $holder
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     local.get $holder
     select
     local.set $start
@@ -965,7 +965,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -1004,7 +1004,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -1022,7 +1022,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -1051,7 +1051,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -1090,7 +1090,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -1111,7 +1111,7 @@
     local.get $text.0
     i32.gt_u
     if
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -1143,7 +1143,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -1162,7 +1162,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -1201,7 +1201,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -1240,7 +1240,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -1258,7 +1258,7 @@
     i32.const 1
     i32.eq
     local.set $holder
-    i32.const 317 ;; &"a"
+    i32.const 328 ;; &"a"
     local.get $holder
     select
     local.set $start

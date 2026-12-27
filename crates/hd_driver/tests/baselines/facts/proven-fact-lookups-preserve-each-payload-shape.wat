@@ -307,7 +307,8 @@
 )
 == @build: v8 release checked
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
@@ -322,7 +323,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
   (func $"read[Payload]'1" (param $t1 i32) (result i32 i32 i64 i32) (local $t0 i32) (local $t2 i32) (local $t4 i64) (local $t3 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
@@ -331,7 +331,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -353,12 +353,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -402,7 +397,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -424,12 +419,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     i32.const 1
@@ -455,7 +445,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -477,12 +467,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -518,7 +503,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -540,12 +525,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -605,7 +585,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -625,12 +605,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     i32.const 1
@@ -647,7 +622,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -669,12 +644,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -704,7 +674,8 @@
 )
 == @build: v8 release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -717,7 +688,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
   (func $"read[Payload]'1" (param $t1 i32) (result i32 i32 i64 i32) (local $t0 i32) (local $t2 i32) (local $t4 i64) (local $t3 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
@@ -726,7 +696,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -748,12 +718,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -795,7 +760,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -817,12 +782,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     i32.const 1
@@ -848,7 +808,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -870,12 +830,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -907,7 +862,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -929,12 +884,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1
@@ -1000,7 +950,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -1020,12 +970,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     i32.const 1
@@ -1042,7 +987,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -1064,12 +1009,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 352 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 371 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 18
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t1

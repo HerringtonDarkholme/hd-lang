@@ -12,7 +12,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 317 ;; &"abcdefg"
+    i32.const 328 ;; &"abcdefg"
     local.get $text.1
     select
     local.set $text.0
@@ -35,7 +35,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 324 ;; &"abcdefgh"
+    i32.const 335 ;; &"abcdefgh"
     local.get $text.1
     select
     i64.load $heap align=1
@@ -50,7 +50,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 332 ;; &"a"
+    i32.const 343 ;; &"a"
     local.get $text.1
     select
     i32.load8_u $heap
@@ -69,7 +69,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 333 ;; &"abc"
+    i32.const 344 ;; &"abc"
     local.get $text.1
     select
     local.set $text.0
@@ -100,7 +100,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 336 ;; &"abcdefghijklmnop"
+    i32.const 347 ;; &"abcdefghijklmnop"
     local.get $text.1
     select
     local.set $text.0
@@ -130,7 +130,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -169,7 +169,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -187,7 +187,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 332 ;; &"a"
+    i32.const 343 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -209,7 +209,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 352 ;; &"ab"
+    i32.const 363 ;; &"ab"
     local.get $text.1
     select
     i32.load16_u $heap align=1
@@ -242,7 +242,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 358 ;; &"abcdefghijklmno"
+    i32.const 369 ;; &"abcdefghijklmno"
     local.get $text.1
     select
     local.set $text.0
@@ -262,7 +262,7 @@
     ;; 36 |     text == "abcdefghijklmnopq"
     local.get $text.0
     local.get $text.1
-    i32.const 373 ;; &"abcdefghijklmnopq"
+    i32.const 384 ;; &"abcdefghijklmnopq"
     i32.const 17
     call $rt:str_eq
   )
@@ -273,7 +273,7 @@
     i32.eq
     local.tee $text.1
     local.get $text.0
-    i32.const 390 ;; &"abcd"
+    i32.const 401 ;; &"abcd"
     local.get $text.1
     select
     i32.load $heap align=1
@@ -293,7 +293,7 @@
     i32.eq
     local.set $text.1
     local.get $text.0
-    i32.const 394 ;; &bytes[7]
+    i32.const 405 ;; &bytes[7]
     local.get $text.1
     select
     local.set $text.0

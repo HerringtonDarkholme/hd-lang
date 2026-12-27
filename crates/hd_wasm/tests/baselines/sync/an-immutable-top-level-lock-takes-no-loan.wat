@@ -2,33 +2,32 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "scope[u64, main#closure1]" (func $"scope[u64, main#closure1]" (param i32) (result i64)))
-  (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
+  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
-  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T < Send & Sync] Mutex[T].new[u64]" (func $"impl[T < Send & Sync] Mutex[T].new[u64]" (param i64) (result i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
+  (import "fixture" "wait" (func $wait (param i32) (result i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "take[u64]" (func $"take[u64]" (param i32) (result i64)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main#2 (param $env i32) (param $ctx i32) (result i64) (local $t0 i64)
+  (import "fixture" "table0" (table $table0 9 funcref))
+  (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
-    block
-      i64.const 2
-      call $add
-      local.set $t0
-    end
-    local.get $t0
+    i64.const 2
+    call $add
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i64) (local $total i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i64) (local $total i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t12 i32) (local $t11 i32) (local $t13 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t14 i64)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
     global.get $stack
     global.get $stack_limit
@@ -45,7 +44,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 6
+      i32.const 4
       call $"scope[u64, main#closure1]"
       local.set $t1
       local.get $t0
@@ -65,12 +64,12 @@
       local.tee $t1
       i32.const 0
       local.set $total
-      call $"impl StringBuilder.unsigned_width"
+      call $unsigned_width
       local.tee $total
       i64.const 1
       call $add
       local.tee $t2
-      call $"impl StringBuilder.unsigned_width"
+      call $unsigned_width
       local.set $t3
       local.set $t4
       i32.const 0
@@ -101,31 +100,128 @@
       end
       local.get $t6
       i32.wrap_i64
-      call $"impl StringBuilder.value_new"
-      local.set $t7
-      local.tee $t8
-      local.tee $t9
-      call $retain
-      local.get $t9
+      local.tee $t7
+      i32.const 0
+      local.set $t8
+      i32.const 0
+      local.set $t9
+      i32.const 16
+      local.set $t10
+      if
+        local.get $t7
+        local.tee $t8
+        i32.const 0
+        local.set $t9
+        i32.const -9
+        i32.gt_u
+        if
+          call $rt:panic'3
+          unreachable
+        end
+        local.get $t8
+        i32.const 8
+        i32.add
+        call $alloc
+        local.tee $t8
+        i32.const 1
+        i32.store $heap
+        local.get $t8
+        local.get $t9
+        i32.store $heap offset=4
+        local.get $t8
+        i32.const 8
+        i32.add
+        local.set $t10
+      end
+      local.get $t10
       local.get $t7
-      call $"impl StringBuilder.value_at"
-      local.tee $t9
+      local.set $t11
+      local.tee $t12
+      local.tee $t13
+      call $retain
+      local.get $t13
+      local.get $t11
+      drop
+      local.tee $t7
+      local.get $t7
+      call $rt:release_ref
+      local.tee $t13
       i32.const 0
       local.get $t1
       local.get $total
-      call $"impl StringBuilder.room_unsigned"
+      local.set $t7
+      local.set $t14
+      local.set $t8
+      local.set $t9
+      local.get $t14
       local.get $t9
+      i64.extend_i32_u
+      local.get $t8
+      i64.extend_i32_u
+      i64.add
+      local.tee $t14
+      i64.const 4294967295
+      i64.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t14
+      i32.wrap_i64
+      local.get $t7
+      call $write_unsigned_sized
+      local.get $t13
       local.get $t4
-      i32.const 756 ;; &" "
+      i32.const 824 ;; &" "
       i32.const 1
-      call $"impl StringBuilder.room_text"
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      i64.extend_i32_u
       local.get $t9
+      i64.extend_i32_u
+      i64.add
+      local.tee $t14
+      i64.const 4294967295
+      i64.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t14
+      i32.wrap_i64
+      local.get $t8
+      local.get $t7
+      call $rt:memory_copy/0/0
+      local.get $t8
+      call $rt:release_ref
+      local.get $t13
       local.get $t5
       local.get $t2
       local.get $t3
-      call $"impl StringBuilder.room_unsigned"
+      local.set $t7
+      local.set $t14
+      local.set $t8
+      local.set $t9
+      local.get $t14
+      local.get $t9
+      i64.extend_i32_u
       local.get $t8
+      i64.extend_i32_u
+      i64.add
+      local.tee $t14
+      i64.const 4294967295
+      i64.gt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t14
+      i32.wrap_i64
       local.get $t7
+      call $write_unsigned_sized
+      local.get $t12
+      local.get $t11
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -135,17 +231,6 @@
     i32.const 16
     i32.add
     global.set $stack
-  )
-  (func $init.init (local $t0 i64)
-    ;; 11 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 16 ;; &TOTAL
-    i64.const 0
-    call $"impl[T < Send & Sync] Mutex[T].new[u64]"
-    local.set $t0
-    i32.store $heap offset=8
-    i32.const 16 ;; &TOTAL
-    local.get $t0
-    i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $t0 i32) (local $body i32) (local $self i32) (local $at i32)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
@@ -172,7 +257,7 @@
       i32.const 8
       i32.add
       local.tee $body
-      i32.const 7
+      i32.const 5
       i32.store $heap
       local.get $body
       local.get $n
@@ -198,7 +283,7 @@
             i32.ne
             if
               local.get $at
-              i32.const 8
+              i32.const 6
               call_indirect $table0 (param i32)
             end
             global.get $held_locks
@@ -263,51 +348,41 @@
     local.get $env
     i64.load $heap offset=8
     local.set $n
-    block
     ;; 15 |         *t += n
-      local.get $t
-      i64.load $heap
-      local.tee $t0
-      local.get $n
-      i64.add
-      local.tee $n
-      local.get $t0
-      i64.lt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t
-      i64.load $heap
-      local.set $t0
-      local.get $t
-      local.get $n
-      i64.store $heap
-    ;; 16 |         *t
-      local.get $t
-      i64.load $heap
-    ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-      local.set $n
-    end
+    local.get $t
+    i64.load $heap
+    local.tee $t0
     local.get $n
+    i64.add
+    local.tee $n
+    local.get $t0
+    i64.lt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t
+    local.get $n
+    i64.store $heap
+    ;; 16 |         *t
+    local.get $t
+    i64.load $heap
   )
-  (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64) (local $t0 i64)
+  (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64) (local $t0 i32)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
-    block
-      local.get $s
-      local.set $env
-      i32.const 0
-      local.set $s
-      i32.const 752 ;; &vtable[main#2]
-      local.set $s
-      local.get $env
-      local.get $s
-      call $"impl['s] Scope['s].spawn[u64]"
-      i32.const 0
-      local.set $env
-      call $"impl[T < Send] Handle[T].join[u64]"
-      local.set $t0
+    local.get $s
+    i32.const 820 ;; &vtable[main#2]
+    call $"impl['s] Scope['s].spawn[u64]"
+    local.tee $t0
+    call $wait
+    i32.eqz
+    if
+      call $rt:panic'4
+      unreachable
     end
     local.get $t0
+    call $"take[u64]"
+    local.get $t0
+    call $rt:release_spilled
   )
 )

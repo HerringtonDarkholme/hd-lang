@@ -11,69 +11,49 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $second (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $b.0 i32) (local $b.1 i32) (local $t5 i32) (local $t4 i32)
+  (func $second (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $b.0 i32) (local $b.1 i32)
     ;; 28 |     match two():
+    i32.const 368 ;; &"a"
+    i32.const 1
+    i32.const 369 ;; &"b"
+    i32.const 1
+    local.set $t0
+    local.set $t1
+    local.set $t2
+    local.set $t3
     block
-      call $two
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
       block
         block
-          block
     ;; 29 |         .Both(_, b) => eat(b)
-            local.get $t3
-            if
-              local.get $t1
-              local.get $t0
-              local.set $b.1
-              local.set $b.0
-              i32.const 0
-              local.set $t1
-              i32.const 0
-              local.set $t0
-              br 1
-            else
-              br 2
-            end
-    ;; 28 |     match two():
-            unreachable
-          end
-    ;; 29 |         .Both(_, b) => eat(b)
-          local.get $b.0
-          local.get $b.1
-          local.set $t4
-          local.set $t5
-          i32.const 0
+          local.get $t3
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t0
+          local.set $b.1
           local.set $b.0
           i32.const 0
-          local.set $b.1
-          local.get $t5
-          local.get $t4
-          call $eat
+          local.set $t1
+          i32.const 0
+          local.set $t0
+          br 0
     ;; 28 |     match two():
-          local.set $b.1
-          br 1
+          unreachable
         end
-        i32.const 0
+    ;; 29 |         .Both(_, b) => eat(b)
+        local.get $b.0
+        local.get $b.1
+        call $eat
+    ;; 28 |     match two():
         local.set $b.1
-        br 0
+        br 1
       end
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $"release_value[Two]"
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
     end
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    call $"release_value[Two]"
     local.get $b.1
   )
   (func $eat (param $t1 i32) (param $t2 i32) (result i32) (local $s i32) (local $t0 i32)
@@ -130,231 +110,132 @@
   )
   (func $speak (param $g.0 i32) (param $g.1 i32) (result i32 i32)
     ;; 50 |     g.greet()
+    local.get $g.0
+    local.get $g.1
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32 i32)
+    local.get $g.0
+    call $rt:release_ref
+  )
+  (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32)
+    ;; 40 |         self.name
+    local.get $self
+    i32.load $heap
+    local.get $self
+    i32.load $heap offset=4
+    local.set $self
+    local.tee $t0
+    call $retain
+    local.get $t0
+    local.get $self
+  )
+  (func $two (result i32 i32 i32 i32)
+    ;; 17 |     .Both("a", "b")
+    i32.const 368 ;; &"a"
+    i32.const 1
+    i32.const 369 ;; &"b"
+    i32.const 1
+  )
+  (func $from_speaker (result i32 i32) (local $g.1 i32) (local $g.0 i32)
+    ;; 53 |     match speaker():
+    call $speaker
+    local.set $g.1
+    local.set $g.0
+    drop
     block
-      local.get $g.0
-      local.get $g.1
-      i32.load $heap
-      call_indirect $table0 (param i32) (result i32 i32)
+      block
+        block
+    ;; 54 |         .Talks(g, _) => speak(g)
+          local.get $g.1
+          i32.eqz
+          br_if 1
+          br 0
+    ;; 53 |     match speaker():
+          unreachable
+        end
+    ;; 54 |         .Talks(g, _) => speak(g)
+        local.get $g.0
+        local.get $g.1
+        call $speak
+    ;; 53 |     match speaker():
+        return
+      end
+      i32.const 0
       local.set $g.1
-      local.get $g.0
-      call $rt:release_ref
+      i32.const 16 ;; &""
       local.set $g.0
     end
     local.get $g.0
     local.get $g.1
   )
-  (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 40 |         self.name
-    block
-      local.get $self
-      i32.load $heap
-      local.get $self
-      i32.load $heap offset=4
-      local.set $self
-      local.tee $t0
-      call $retain
-    end
-    local.get $t0
-    local.get $self
+  (func $take_name (param $p.a.0 i32) (param $p.a.1 i32) (param $p.b.0 i32) (param $p.b.1 i32) (result i32 i32)
+    ;; 64 |     string(p.a)
+    i32.const 0
+    i32.const 0
+    local.get $p.b.0
+    local.get $p.b.1
+    call $"release_value[Pair]"
+    local.get $p.a.0
+    local.get $p.a.1
   )
-  (func $two (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 17 |     .Both("a", "b")
+  (func $speaker (result i32 i32 i32) (local $t0 i32)
+    ;; 47 |     .Talks(box(User { name: "a" }), 1)
+    i32.const 8
+    i32.const 1
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 368 ;; &"a"
+    i32.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=4
+    i32.const 1
+    local.get $t0
+    i32.const 332 ;; &vtable[rt:dyn_slot]
+  )
+  (func $first (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $a.0 i32) (local $a.1 i32)
+    ;; 23 |     match two():
+    i32.const 368 ;; &"a"
+    i32.const 1
+    i32.const 369 ;; &"b"
+    i32.const 1
+    local.set $t0
+    local.set $t1
+    local.set $t2
+    local.set $t3
     block
-      i32.const 384 ;; &"a"
-      i32.const 1
-      i32.const 385 ;; &"b"
-      i32.const 1
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
+      block
+        block
+    ;; 24 |         .Both(a, _) => eat(a)
+          local.get $t3
+          i32.eqz
+          br_if 1
+          local.get $t3
+          local.get $t2
+          local.set $a.1
+          local.set $a.0
+          i32.const 0
+          local.set $t2
+          i32.const 344
+          local.set $t3
+          br 0
+    ;; 23 |     match two():
+          unreachable
+        end
+    ;; 24 |         .Both(a, _) => eat(a)
+        local.get $a.0
+        local.get $a.1
+        call $eat
+    ;; 23 |     match two():
+        local.set $a.1
+        br 1
+      end
     end
     local.get $t3
     local.get $t2
     local.get $t1
     local.get $t0
-  )
-  (func $from_speaker (result i32 i32) (local $g.1 i32) (local $t1 i32) (local $t0 i32) (local $g.0 i32)
-    ;; 53 |     match speaker():
-    block
-      call $speaker
-      local.set $t0
-      local.set $t1
-      local.set $g.1
-      block
-        block
-          block
-    ;; 54 |         .Talks(g, _) => speak(g)
-            local.get $t0
-            if
-              local.get $t1
-              local.get $t0
-              local.set $g.1
-              local.set $g.0
-              i32.const 0
-              local.set $t1
-              i32.const 0
-              local.set $t0
-              i32.const -1
-              local.set $t0
-              br 1
-            else
-              br 2
-            end
-    ;; 53 |     match speaker():
-            unreachable
-          end
-    ;; 54 |         .Talks(g, _) => speak(g)
-          local.get $g.0
-          local.get $g.1
-          local.set $t0
-          local.set $t1
-          i32.const 0
-          local.set $g.0
-          i32.const 0
-          local.set $g.1
-          local.get $t1
-          local.get $t0
-          call $speak
-          local.set $t0
-    ;; 53 |     match speaker():
-          local.set $t1
-          br 1
-        end
-        i32.const 16 ;; &""
-        i32.const 0
-        local.set $t0
-        local.set $t1
-        br 0
-      end
-    end
-    local.get $t1
-    local.get $t0
-  )
-  (func $take_name (param $p.a.0 i32) (param $p.a.1 i32) (param $p.b.0 i32) (param $p.b.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
-    ;; 64 |     string(p.a)
-    block
-      local.get $p.a.0
-      local.get $p.a.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.tee $p.a.0
-      i32.const 0
-      local.tee $p.a.1
-      local.get $p.b.0
-      local.get $p.b.1
-      call $"release_value[Pair]"
-      i32.const 0
-      local.set $p.a.0
-      i32.const 0
-      local.set $p.a.1
-      i32.const 0
-      local.set $p.b.0
-      i32.const 0
-      local.set $p.b.1
-    end
-    local.get $t1
-    local.get $t0
-  )
-  (func $speaker (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 47 |     .Talks(box(User { name: "a" }), 1)
-    block
-      i32.const 384 ;; &"a"
-      i32.const 1
-      local.set $t0
-      local.set $t1
-      i32.const 8
-      i32.const 1
-      call $rt:new/class-1
-      local.tee $t2
-      local.get $t1
-      i32.store $heap
-      local.get $t2
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $t2
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t0
-      i32.const 344 ;; &vtable[rt:dyn_slot]
-      local.set $t0
-      i32.const 0
-      local.set $t1
-      local.set $t1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t2
-    local.get $t1
-    local.get $t0
-  )
-  (func $first (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $a.0 i32) (local $a.1 i32) (local $t5 i32) (local $t4 i32)
-    ;; 23 |     match two():
-    block
-      call $two
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      block
-        block
-          block
-    ;; 24 |         .Both(a, _) => eat(a)
-            local.get $t3
-            if
-              local.get $t3
-              local.get $t2
-              local.set $a.1
-              local.set $a.0
-              i32.const 0
-              local.set $t3
-              i32.const 0
-              local.set $t2
-              i32.const 360
-              local.set $t3
-              br 1
-            else
-              br 2
-            end
-    ;; 23 |     match two():
-            unreachable
-          end
-    ;; 24 |         .Both(a, _) => eat(a)
-          local.get $a.0
-          local.get $a.1
-          local.set $t4
-          local.set $t5
-          i32.const 0
-          local.set $a.0
-          i32.const 0
-          local.set $a.1
-          local.get $t5
-          local.get $t4
-          call $eat
-    ;; 23 |     match two():
-          local.set $a.1
-          br 1
-        end
-        i32.const 0
-        local.set $a.1
-        br 0
-      end
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $"release_value[Two]"
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-    end
+    call $"release_value[Two]"
     local.get $a.1
   )
 )

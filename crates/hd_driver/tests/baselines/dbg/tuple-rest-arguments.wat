@@ -4,85 +4,38 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $function_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $ctx i32) (local $t3 i32)
+  (func $function_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $ctx i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    block
-      local.get $t0
-      local.get $t1
-      local.get $t2
-      local.set $env
-      local.set $ctx
-      local.set $t3
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      local.get $t3
-      local.get $ctx
-      local.get $env
-      i32.const 784 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
-      i32.const 14
-      call $"dbg[(List[string]...)]"
-    end
+    local.get $t0
+    local.get $t1
+    local.get $t2
+    i32.const 832 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+    i32.const 14
+    call $"dbg[(List[string]...)]"
   )
-  (func $direct (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $direct (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32)
     ;; 5 |     dbg(values...)
-    block
-      local.get $values.0.buffer.ptr
-      local.get $values.0.buffer.capacity
-      local.get $values.0.len
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $values.0.buffer.ptr
-      i32.const 0
-      local.set $values.0.buffer.capacity
-      i32.const 0
-      local.set $values.0.len
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i32.const 798 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
-      i32.const 13
-      call $"dbg[(List[string]...)]"
-    end
+    local.get $values.0.buffer.ptr
+    local.get $values.0.buffer.capacity
+    local.get $values.0.len
+    i32.const 846 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+    i32.const 13
+    call $"dbg[(List[string]...)]"
   )
-  (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32) (local $show i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32) (local $t0 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    block
-      i32.const 768 ;; &vtable[function_value#1]
+    i32.const 816 ;; &vtable[function_value#1]
     ;; 9 |     show(values)
-      local.set $t0
-      i32.const 0
-      local.set $show
-      local.get $values.0.buffer.ptr
-      local.get $values.0.buffer.capacity
-      local.get $values.0.len
-      local.set $show
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $values.0.buffer.ptr
-      i32.const 0
-      local.set $values.0.buffer.capacity
-      i32.const 0
-      local.set $values.0.len
-      local.get $t0
-      local.get $t2
-      local.get $t1
-      local.get $show
-      i32.const 0
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32)
+    local.tee $t0
+    local.get $values.0.buffer.ptr
+    local.get $values.0.buffer.capacity
+    local.get $values.0.len
+    i32.const 0
+    local.get $t0
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-      local.get $t0
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-    end
+    local.get $t0
+    call $rt:release_known
   )
 )

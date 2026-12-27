@@ -65,7 +65,7 @@
       i32.add
       local.set $b
       local.get $t0
-      i32.const 328 ;; &"n"
+      i32.const 439 ;; &"n"
       i32.store $heap offset=80
       local.get $t0
       i32.const 1
@@ -192,7 +192,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t14
       local.get $t6
-      i32.const 329 ;; &" "
+      i32.const 440 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t14
@@ -202,7 +202,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t14
       local.get $t9
-      i32.const 329 ;; &" "
+      i32.const 440 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t14
@@ -224,61 +224,43 @@
   )
   (func $hold (param $l i32) (result i32) (local $t0 i32)
     ;; 60 | fn hold(l: Loud) -> i32: l.id
-    block
-      i32.const 1
+    i32.const 1
+    local.get $l
+    i32.load $heap offset=68
+    local.set $t0
+    if
       local.get $l
-      i32.load $heap offset=68
-      local.set $t0
-      if
-        local.get $l
-        call $"release_value[std.rt_tests.stage_case.Loud]"
-      end
+      call $"release_value[std.rt_tests.stage_case.Loud]"
     end
     local.get $t0
   )
-  (func $"impl Drop for Loud.drop" (param $self i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Drop for Loud.drop" (param $self i32)
     ;; 44 |         self.id = 0
-    block
-      i32.const 0
-      local.set $t0
-      local.get $self
-      i32.load $heap offset=68
-      local.set $t1
-      local.get $self
-      local.get $t0
-      i32.store $heap offset=68
-    end
+    local.get $self
+    i32.const 0
+    i32.store $heap offset=68
   )
   (func $loud_on (param $l i32) (param $go i32) (result i32) (local $t0 i32)
     ;; 63 |     if go:
-    block
-      i32.const 1
-      local.set $t0
-      local.get $go
-      if
-    ;; 64 |         return hold(l)
-        local.get $l
-        i32.const 0
-        local.set $t0
-        call $hold
-        local.set $go
-        br 1
-    ;; 63 |     if go:
-      end
-    ;; 65 |     l.big.f1
-      local.get $l
-      i32.load $heap offset=4
-    ;; 63 |     if go:
-      local.get $t0
-      if
-        local.get $l
-        call $"release_value[std.rt_tests.stage_case.Loud]"
-      end
-      i32.const 0
-      local.set $t0
-      local.set $go
-    end
+    i32.const 1
+    local.set $t0
     local.get $go
+    if
+    ;; 64 |         return hold(l)
+      local.get $l
+      call $hold
+      return
+    ;; 63 |     if go:
+    end
+    ;; 65 |     l.big.f1
+    local.get $l
+    i32.load $heap offset=4
+    ;; 63 |     if go:
+    local.get $t0
+    if
+      local.get $l
+      call $"release_value[std.rt_tests.stage_case.Loud]"
+    end
   )
   (func $take (param $t1 i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32)
     ;; 52 | fn take(n: Named) -> i32: i32(n.name.len())
@@ -331,34 +313,25 @@
   )
   (func $moved_on (param $n i32) (param $go i32) (result i32) (local $t0 i32)
     ;; 55 |     if go:
-    block
-      i32.const 1
-      local.set $t0
-      local.get $go
-      if
-    ;; 56 |         return take(n)
-        local.get $n
-        i32.const 0
-        local.set $t0
-        call $take
-        local.set $go
-        br 1
-    ;; 55 |     if go:
-      end
-    ;; 57 |     n.big.f2
-      local.get $n
-      i32.load $heap offset=16
-    ;; 55 |     if go:
-      local.get $t0
-      if
-        local.get $n
-        call $"release_value[std.rt_tests.stage_case.Named]"
-      end
-      i32.const 0
-      local.set $t0
-      local.set $go
-    end
+    i32.const 1
+    local.set $t0
     local.get $go
+    if
+    ;; 56 |         return take(n)
+      local.get $n
+      call $take
+      return
+    ;; 55 |     if go:
+    end
+    ;; 57 |     n.big.f2
+    local.get $n
+    i32.load $heap offset=16
+    ;; 55 |     if go:
+    local.get $t0
+    if
+      local.get $n
+      call $"release_value[std.rt_tests.stage_case.Named]"
+    end
   )
   (func $"keep[std.rt_tests.stage_case.Big]" (param $x i32) (param $t0 i32)
     ;; 49 | fn keep[T](x: T) -> T: x

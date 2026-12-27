@@ -17,7 +17,11 @@ use pkg.emit.sym.{Global, Helper, Part, Shaped, Sym}
 use pkg.emit.unit.{Func, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.wasm_opt.alone
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.ends.is_small
 use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.locals
 use pkg.wasm_opt.stacked
 
 ## Runs the passes on each function of `unit` whose callees are all known;
@@ -30,16 +34,22 @@ pub fn unit(em: &mut Em, unit: &mut Unit, double: bool) -> Result[u64, string]:
     steps += cleaned(&mut unit.main, &env, double)
     .Ok(u64(steps))
 
-fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
-    if f.raw.is_some():
-        return 0
+# Whether what each callee of `f` pops and pushes is known.
+fn knows(f: &Func, env: &Env) -> bool:
     for i in &f.body:
         to := match i:
             .Call(to, _) => to
             .CallCount(count, _) => count.to
             _ => continue
         if env.arity[to & ~LOCAL].is_none():
-            return f.body.len()
+            return false
+    true
+
+fn cleaned(f: &mut Func, env: &Env, double: bool) -> usize:
+    if f.raw.is_some():
+        return 0
+    if !knows(f, env):
+        return f.body.len()
     was := f.body.len()
     f.note_before_opt()
     alone.run(f, env, double)
@@ -60,6 +70,41 @@ pub fn stack(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
         steps += unit.main.body.len()
         stacked.run(&mut unit.main, &env)
     .Ok(u64(steps))
+
+## In a build that is not optimized: makes each function of `unit` short that a
+## link may copy into its callers (`pkg.link.tiny`), so that what they get is
+## what an optimized build would copy. Gives the steps it took.
+##
+## Cost: a walk of the unit, and the passes over these, which have at most
+## [`LONGEST`] instructions.
+pub fn small(em: &mut Em, unit: &mut Unit) -> Result[u64, string]:
+    let at: List[usize] = [for k in 0..unit.defines.len() + 1 if is_small(
+        function(unit, k),
+        false,
+    ) => k]
+    if at.is_empty():
+        return .Ok(0)
+    env := environment(em, unit)?
+    let steps: usize = 0
+    for k in at:
+        f := if k < unit.defines.len(): &mut unit.defines[k]._1 else: &mut unit.main
+        steps += shortened(f, &env)
+        f.small = is_small(f, false)
+    .Ok(u64(steps))
+
+fn function(unit: &Unit, k: usize) -> &Func:
+    if k < unit.defines.len(): &unit.defines[k]._1 else: &unit.main
+
+fn shortened(f: &mut Func, env: &Env) -> usize:
+    if f.raw.is_some() || !knows(f, env):
+        return f.body.len()
+    was := f.body.len()
+    locals.run(f, env)
+    if blocks.run(f, env):
+        locals.run(f, env)
+    coalesce.run(f)
+    f.cleaned = true
+    was
 
 ## What the passes ask of the program, by the unit's own numbers.
 pub fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:
@@ -278,6 +323,13 @@ tests:
         _ := unit(&mut em, &mut of, true).unwrap()
         assert(!of.main.cleaned)
         assert_equal(of.main.body.len(), 4)
+
+    it("a dev build marks each small function, one that only the link can make short too"):
+        for (callee, left) in [(3, 2), (99, 4)]:
+            let (of, em) = made(.Inst(number(callee)))
+            let (mut of, mut em) = (of, em)
+            _ := small(&mut em, &mut of).unwrap()
+            assert_equal((of.main.small, of.main.body.len()), (true, left))
 
     it("a helper pops and pushes what its function does"):
         p := Program { runtime: numbered(false), cancellable: true }

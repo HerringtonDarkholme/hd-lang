@@ -25,7 +25,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 2
+    i32.const 1
     i32.store $heap
     local.get $t0
     local.get $s.0
@@ -40,7 +40,7 @@
     local.get $s.0
     local.get $s.1
     ;; 21 |     add()
-    i32.const 231 ;; &"x"
+    i32.const 265 ;; &"x"
     i32.const 1
     call $rt:str_append
   )

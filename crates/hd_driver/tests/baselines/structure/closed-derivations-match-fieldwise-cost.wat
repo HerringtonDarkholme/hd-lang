@@ -16,7 +16,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"derive Hash for Pair.hash[Sink]" (param $self i32) (param $state i32) (local $t0 i64)
     block
       block
@@ -181,7 +181,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -212,7 +212,7 @@
       local.get $expected'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -236,7 +236,7 @@
       local.get $expected'2
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -254,7 +254,7 @@
       i64.const 98
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -421,7 +421,7 @@
       local.get $alignment'1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 6
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
       unreachable
     end
@@ -440,7 +440,7 @@
       call $rt:release_ref
     end
     ;; 65 |     println("fieldwise Eq Hash Debug")
-    i32.const 760 ;; &"fieldwise Eq Hash Debug"
+    i32.const 788 ;; &"fieldwise Eq Hash Debug"
     i32.const 23
     local.get $provider0
     local.get $provider0.vtable
@@ -543,7 +543,7 @@
     global.set $stack
     block
       block
-        i32.const 783 ;; &"Pair"
+        i32.const 811 ;; &"Pair"
         i32.const 4
         local.set $shape.name.1
         local.set $shape.name.0
@@ -579,7 +579,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        i32.const 787 ;; &"first"
+        i32.const 815 ;; &"first"
         i32.const 5
         local.get $out
         call $"impl DebugStruct.field[&u64]"
@@ -591,7 +591,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        i32.const 792 ;; &"second"
+        i32.const 820 ;; &"second"
         i32.const 6
         local.get $self
         call $"impl DebugStruct.field[&u64]"
@@ -639,7 +639,7 @@
     global.set $stack
     local.get $t0
     local.get $out
-    i32.const 783 ;; &"Pair"
+    i32.const 811 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
@@ -658,7 +658,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 787 ;; &"first"
+    i32.const 815 ;; &"first"
     i32.const 5
     local.get $self
     call $"impl DebugStruct.field[&u64]"
@@ -671,7 +671,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 792 ;; &"second"
+    i32.const 820 ;; &"second"
     i32.const 6
     local.get $self
     call $"impl DebugStruct.field[&u64]"

@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $rounds i64) (local $t4 i64) (local $total i64) (local $t7 i64) (local $t0 i32) (local $t8 i64) (local $length i32) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $destination i32) (local $t6 i32)
     ;; 39 |     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
     global.get $stack
@@ -211,7 +211,7 @@
         local.get $t0
         i32.load $heap offset=8
         local.get $t0
-        i32.const 468 ;; &"fresh"
+        i32.const 456 ;; &"fresh"
         i32.store $heap offset=8
         local.get $t0
         i32.const 5
@@ -525,7 +525,7 @@
     i32.load $heap offset=8
     ;; 35 |     view.text = "fresh"
     local.get $t0
-    i32.const 468 ;; &"fresh"
+    i32.const 456 ;; &"fresh"
     i32.store $heap offset=8
     local.get $t0
     i32.const 5

@@ -124,7 +124,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 1
+    i32.const 0
     i32.store $heap offset=24
     local.get $t0
     ;; 24 |     let mut append = fn(suffix: string) -> void: current += suffix
@@ -174,7 +174,7 @@
     local.get $text
     i32.load $heap
     local.get $text
-    i32.const 307 ;; &"replacement"
+    i32.const 341 ;; &"replacement"
     i32.store $heap
     local.get $text
     i32.const 11
@@ -186,7 +186,7 @@
       local.get $text
       call $rt:release_ref
     end
-    i32.const 318 ;; &"!"
+    i32.const 352 ;; &"!"
     i32.const 1
   )
   (func $changed_rhs (param $text i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
@@ -295,7 +295,7 @@
     i64.store $heap offset=16
     local.get $t0
     ;; 18 |     let mut append = fn() -> void: current += suffix
-    i32.const 2
+    i32.const 1
     ;; 19 |     run(append)
     i32.store $heap offset=24
     local.get $t0

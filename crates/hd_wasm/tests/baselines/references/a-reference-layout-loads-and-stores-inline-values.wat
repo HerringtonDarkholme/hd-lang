@@ -56,28 +56,26 @@
   )
   (func $copy (param $source i32) (result i32 i32 i32 i64 f64) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64)
     ;; 10 |     *source
-    block
-      local.get $source
-      i32.load $heap
-      local.get $source
-      i32.load $heap offset=4
-      local.get $source
-      i32.load $heap offset=24
-      local.get $source
-      i64.load $heap offset=8
-      local.get $source
-      f64.load $heap offset=16
-      local.set $t0
-      local.set $t1
-      local.set $source
-      local.set $t2
-      local.tee $t3
-      local.get $t2
-      local.get $source
-      local.get $t1
-      local.get $t0
-      call $"retain_value[Record]"
-    end
+    local.get $source
+    i32.load $heap
+    local.get $source
+    i32.load $heap offset=4
+    local.get $source
+    i32.load $heap offset=24
+    local.get $source
+    i64.load $heap offset=8
+    local.get $source
+    f64.load $heap offset=16
+    local.set $t0
+    local.set $t1
+    local.set $source
+    local.set $t2
+    local.tee $t3
+    local.get $t2
+    local.get $source
+    local.get $t1
+    local.get $t0
+    call $"retain_value[Record]"
     local.get $t3
     local.get $t2
     local.get $source

@@ -183,13 +183,13 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     let f = shift::[i32]
     i32.const 8
     i32.const 0
     call $rt:new/class-1
     local.tee $f
-    i32.const 2
+    i32.const 0
     i32.store $heap
     local.get $f
     local.get $offset
@@ -218,7 +218,12 @@
         local.get $f
         local.get $offset
         i32.const 0
-        call $"total#1[i32]"
+        drop
+        local.set $t1
+        local.set $t2
+        local.get $t1
+        local.get $t2
+        i32.load $heap offset=4
     ;; 16 |         sum += a + b
         i32.add
         i32.add

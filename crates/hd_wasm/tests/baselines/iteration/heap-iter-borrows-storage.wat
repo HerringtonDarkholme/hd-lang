@@ -493,8 +493,8 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $first (param $heap i32) (result i32 i32) (local $self.end i32) (local $cursor.end i32)
     ;; 7 |     let mut cursor = heap.iter()
     local.get $heap
@@ -521,12 +521,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 189 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 208 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       i32.const 1

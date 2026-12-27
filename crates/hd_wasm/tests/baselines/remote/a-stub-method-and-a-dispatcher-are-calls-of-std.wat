@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
-  (import "fixture" "serve_args[(i64)]" (func $"serve_args[(i64)]" (param i32) (result i32 i64)))
+  (import "fixture" "wire_read_from[(i64)]" (func $"wire_read_from[(i64)]" (param i32) (result i32 i64)))
   (import "fixture" "impl Users for Table.count" (func $"impl Users for Table.count" (param i32 i32 i64) (result i32 i32 i32 i32 i64 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -244,7 +244,9 @@
               if
                 local.get $t1
                 i32.load $heap offset=4
-                call $"serve_args[(i64)]"
+                i32.const 8
+                i32.add
+                call $"wire_read_from[(i64)]"
                 local.set $t11
                 local.get $t1
                 local.get $t11

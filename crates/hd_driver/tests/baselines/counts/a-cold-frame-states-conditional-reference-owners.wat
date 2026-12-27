@@ -754,7 +754,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 8
+            i32.const 7
             i32.store $heap
             local.get $t1
             local.get $t5

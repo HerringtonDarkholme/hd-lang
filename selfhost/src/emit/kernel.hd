@@ -65,6 +65,13 @@ fn all(em: &mut Em, args: &List[u32]) -> Result[void, string]:
         em.push(*a)?
     .Ok(())
 
+# The text of `r` when it is a string literal. A panic with one is a call of the
+# helper that holds its report: the caller pushes no address and no length, and
+# has one call where a cold function of the table takes five instructions.
+fn written(em: &Em, r: u32) -> string?:
+    let (t, bits) = em.b.const_of(r)?
+    if em.link.cx.strip(t) == u32(pool.STRING): em.b.strings.get(usize(bits)) else: .None
+
 ## Lowers call `i` of the intrinsic `key` at the type arguments `targs`.
 pub fn intrinsic(
     em: &mut Em,
@@ -107,8 +114,12 @@ pub fn intrinsic(
             em.store(i)?
         return .Ok(())
     if key == "panic":
-        all(em, args)?
-        em.code.panic_with(Helper.PanicWith, 4)
+        match (written(em, args[0]), written(em, args[1])):
+            (.Some(category), .Some("")) => em.code.panic(category.clone())
+            (.Some(category), .Some(message)) => em.code.panic("$category: $message")
+            _ =>
+                all(em, args)?
+                em.code.panic_with(Helper.PanicWith, 4)
         return .Ok(())
     if key == "ptr_ref" || key == "ptr_mut":
         em.comp(args[0], 0)?
@@ -207,8 +218,11 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
             return em.store(i)
         .None => pass
     if key == "panic_message":
-        all(em, args)?
-        em.code.panic_with(Helper.PanicStr, 2)
+        match written(em, args[0]):
+            .Some(message) => em.code.panic("explicit-panic: $message")
+            .None =>
+                all(em, args)?
+                em.code.panic_with(Helper.PanicStr, 2)
         return .Ok(())
     if key == "bytes_at":
         return text.at(em, i, args[0], args[1], !cleared(em, i))

@@ -22,8 +22,6 @@ fn retryable!(error: &E) -> bool:
 > std/rt_tests.stage_case/retryable
 >   release counted reference (by design)
 > std/rt_tests.stage_case/retryable
->   release counted reference (by design)
-> std/rt_tests.stage_case/retryable
 >   release counted reference (last use)
 > std/rt_tests.stage_case/retryable
 >   retain counted reference (by design)

@@ -544,7 +544,7 @@
             i32.store $heap offset=28
             local.get $t6
             local.set $b.0
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             call $alloc
             local.tee $alignment
             i32.const 1
@@ -2339,7 +2339,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 15
+            i32.const 14
             i32.store $heap
             local.get $t1
             local.get $t5

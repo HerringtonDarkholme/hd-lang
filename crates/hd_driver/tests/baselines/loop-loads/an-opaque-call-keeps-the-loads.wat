@@ -4,9 +4,9 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 10 |     println("${k}")
     local.get $k
@@ -128,12 +128,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 341 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 360 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic
           unreachable
         end
         local.get $s

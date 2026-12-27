@@ -26,9 +26,17 @@ use pkg.wasm_opt.ins.{
 ## The most instructions of a function whose calls become copies.
 pub let SMALL: usize = 8
 
+## The most of one that no pass has shortened, those that cost nothing included
+## (`pkg.wasm_opt.ends.is_small`).
+pub let LONGEST: usize = 64
+
 ## The anchor of a call that has no place in the source: no body has such an
 ## instruction, so a trace leaves its frame out.
 pub let NOWHERE: u32 = INLINED - 1
+
+# The most instructions of a copy beside its callee's: a block, its end and a
+# return.
+let AROUND: usize = 3
 
 # How many classes a local can have, which bounds the locals of the copies in
 # one function.
@@ -90,15 +98,10 @@ impl Scratch:
 # count is that count, and any other brings the counts of its own. A call that
 # only a `wrapper` makes for its callers is listed at theirs.
 fn noted(f: &mut Func, t: &Tiny, at: usize, wrapper: bool) -> List[u32?]:
+    # Those of a packed function are places in its code.
     origin := match &f.origins:
-        .Some(all) => all[at]
-        .None => return []
-    if f.packed.is_some():
-        # These are places in its code.
-        return List::filled(
-            t.enter.len() + t.code.len() + (if t.block.is_some(): 2 else: 0),
-            origin,
-        )
+        .Some(all) if f.packed.is_none() => all[at]
+        _ => return []
     source := match origin:
         .Some(at) => f.source_origin(at)
         .None => .None
@@ -170,38 +173,50 @@ fn note(f: &mut Func, n: CountOrigin) -> u32?:
 impl Copies:
     ## Makes each call in `f` of a small function a copy of it. `had` is how many
     ## frames and paths the function has beside those that `f` lists. A
-    ## `wrapper` does the counts of its callers.
-    pub fn apply(&self, f: &mut Func, had: (u32, u32), wrapper: bool) -> void:
+    ## `wrapper` does the counts of its callers. `jumped` says that each marked
+    ## call of `f` is a jump already.
+    pub fn apply(&self, f: &mut Func, had: (u32, u32), wrapper: bool, jumped: bool) -> void:
         if self.of.is_empty():
             return
-        let any = false
+        # How many instructions the copies have.
+        let more: usize = 0
         for i in &f.body:
             match i:
-                .Call(to, _) => any = any || self.of[to].is_some()
+                .Call(to, _) =>
+                    match &self.of[to]:
+                        .Some(t) => more += t.enter.len() + t.code.len() + AROUND
+                        .None => pass
                 _ => pass
-        if !any || f.locals.len() + SMALL * CLASSES > self.locals:
+        if more == 0 || f.locals.len() + SMALL * CLASSES > self.locals:
             return
         let mut scratch = Scratch {}
         let mut frames = Frames { had }
-        let mut e = edit(f, 0)
+        let mut e = edit(f, more)
         # The anchor that a panic in the function's own next call shows: a call
         # without one shows the last before it, so after a copy each says its own.
         let own = NOWHERE
         # The one that the last call written shows.
         let mut shown = NOWHERE
+        let mut out: List[Ins] = []
         for k in 0..e.body.len():
             i := e.body[k]
             if !is_call(code(&i)):
                 continue
             own = call_anchor(&i).unwrap_or(own)
-            let found: (&Tiny)? = match i:
-                .Call(to, _) if code_at(&e.body, k + 1) != op.UNREACHABLE => self.of[to].as_ref()
+            # The copy of a call that is a jump returns.
+            jumps := jumped && is_tail(&i)
+            let small: (&Tiny)? = match i:
+                .Call(to, _) if !traps_after(f, &e.body, k) => self.of[to].as_ref()
                 _ => .None
+            # What such a copy jumps to would keep this function's frame.
+            found := small.filter(fn(t): !jumps || !t.code.any(is_tail))
             let .Some(t) = found else:
                 e.body[k] = anchored(&i, own, &mut shown, is_tail(&i))
                 continue
             locals := scratch.take(f, &t.classes)
-            let mut out: List[Ins] = [for i in &t.enter => moved(i, &locals)]
+            out.clear()
+            for i in &t.enter:
+                out.push(moved(i, &locals))
             match &t.block:
                 .Some(b) => out.push(b)
                 .None => pass
@@ -217,6 +232,8 @@ impl Copies:
                 out.push(anchored(j, last, &mut shown, is_tail(&i) && is_tail(j)))
             if t.block.is_some():
                 out.push(ins(op.END))
+            if jumps:
+                out.push(ins(op.RETURN))
             e.upto(k)
             rows := noted(f, t, k, wrapper)
             if rows.is_empty():
@@ -230,6 +247,19 @@ impl Copies:
                 .Some(statics) => statics.extend(t.refs.clone())
                 .None => pass
         e.finish(f)
+
+# The byte of an `unreachable`.
+let TRAP: u8 = 0
+
+# Whether a trap comes after instruction `k` of `body`, that of `f`. That of a
+# packed function is in its code.
+fn traps_after(f: &Func, body: &List[Ins], k: usize) -> bool:
+    match (&f.packed, &f.origins):
+        (.Some(packed), .Some(places)) =>
+            at := usize(places[k].unwrap_or(0))
+            alone := k + 1 == body.len() || places[k + 1] != places[k]
+            alone && at < packed.bytes.len() && packed.bytes[at] == TRAP
+        _ => code_at(body, k + 1) == op.UNREACHABLE
 
 # The frames that the copies in one function made.
 struct Frames:
@@ -310,3 +340,37 @@ impl Coded for Tiny:
                 refs: read(i)?,
             },
         )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.I32
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.ins.set
+    use pkg.wasm_opt.object.{encode, pack, patched}
+
+    # What copies of functions 1 and 2, of bodies `one` and `two` with a local
+    # each, make of a function of body `body`.
+    fn copied(body: string, packs: bool, one: string, two: string) -> Func:
+        let mut f = case(1, 1, body)
+        if packs:
+            pack(&mut f)
+        of := fn(body: string) -> Tiny?:
+            .Some(Tiny { enter: [set(0)], code: case(0, 1, body).body, classes: [I32] })
+        Copies { of: [.None, of(one), of(two)], locals: 1000 }.apply(&mut f, (0, 0), false, packs)
+        f
+
+    it("a packed function takes a copy as its instructions do"):
+        made := fn(packs: bool) -> Func:
+            copied(
+                "get 0; i32 7; I32Add; call 1; Drop; i32 9; call 2; I32Eqz; call 0",
+                packs,
+                "get 0; get 0; I32Mul",
+                "get 0; call 0; i32 3",
+            )
+        let mut f = made(true)
+        code := f.packed.take().unwrap()
+        assert_equal(patched(&f, code).bytes, encode(&made(false), false).bytes)
+
+    it("a copy at a jump of a packed function returns, and one with a jump is none"):
+        f := copied("get 0; jump 1; get 0; jump 2", true, "get 0; call 0", "get 0; jump 0")
+        assert_equal(text(&f), "set 2; get 2; call 0; Return; call 2 tail")

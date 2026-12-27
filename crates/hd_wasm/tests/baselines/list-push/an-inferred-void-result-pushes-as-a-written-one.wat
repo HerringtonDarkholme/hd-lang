@@ -183,10 +183,10 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $either (param $out i32) (param $value i32) (local $size i32)
     ;; 15 |     let done = if value > 0: out.push(value) else: out.reserve(1)
     local.get $value
@@ -205,12 +205,7 @@
         i32.sub
         i32.gt_u
         if
-          i32.const 16 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 139 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic
           unreachable
         end
         local.get $out
@@ -252,12 +247,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 139 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $out
@@ -294,12 +284,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 139 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $out

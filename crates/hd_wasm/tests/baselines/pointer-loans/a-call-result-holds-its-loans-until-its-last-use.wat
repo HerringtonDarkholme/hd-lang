@@ -8,12 +8,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Outer.slot" (param $self i32) (result i32)
     ;; 12 |         self.next
-    block
-      local.get $self
-      i32.load $heap
-      local.tee $self
-      call $retain_known
-    end
+    local.get $self
+    i32.load $heap
+    local.tee $self
+    call $retain_known
     local.get $self
   )
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $r i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -71,7 +69,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 357 ;; &"b"
+      i32.const 345 ;; &"b"
       i32.const 1
       local.set $t1
       local.tee $t3

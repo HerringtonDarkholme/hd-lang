@@ -75,65 +75,44 @@
       call $rt:release_ref
     end
   )
-  (func $plain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t0 i32) (local $t1 i32)
+  (func $plain (param $page i32) (param $more.0 i32) (param $more.1 i32)
     ;; 19 |     page.text += more
-    block
-      local.get $page
-      i32.load $heap
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $t0
-      local.get $more.0
-      local.get $more.1
-      call $rt:str_append
-      local.set $more.1
-      local.set $t0
-      local.get $page
-      i32.load $heap
-      local.set $t1
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t1
-      local.get $page
-      local.get $t0
-      i32.store $heap
-      local.get $page
-      local.get $more.1
-      i32.store $heap offset=4
-      local.get $more.0
-      call $rt:release_ref
-    end
+    local.get $page
+    local.get $page
+    i32.load $heap
+    local.get $page
+    i32.load $heap offset=4
+    local.get $more.0
+    local.get $more.1
+    call $rt:str_append
+    local.set $more.1
+    i32.store $heap
+    local.get $page
+    local.get $more.1
+    i32.store $heap offset=4
+    local.get $more.0
+    call $rt:release_ref
   )
-  (func $mark (param $page i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $mark (param $page i32) (result i32 i32) (local $t0 i32)
     ;; 15 |     page.size += 1
-    block
-      local.get $page
-      i32.load $heap offset=8
-      local.tee $t0
-      i32.const 2147483646
-      i32.gt_s
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $page
-      i32.load $heap offset=8
-      local.set $t1
-      local.get $page
-      local.get $t0
-      i32.store $heap offset=8
-      i32.const 265 ;; &"!"
-      i32.const 1
-      local.set $page
-      local.set $t0
+    local.get $page
+    i32.load $heap offset=8
+    local.tee $t0
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
     local.get $page
+    local.get $t0
+    i32.store $heap offset=8
+    i32.const 299 ;; &"!"
+    i32.const 1
   )
   (func $chain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 25 |     page.text = page.text + more + "\n"

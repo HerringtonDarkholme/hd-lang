@@ -4,47 +4,37 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $depth (param $node i32) (result i32)
     ;; 9 |     match node.next:
+    local.get $node
+    i32.load $heap
+    local.set $node
     block
-      local.get $node
-      i32.load $heap
-      local.set $node
       block
         block
-          block
     ;; 10 |         .None => 1
-            local.get $node
-            i32.eqz
-            if
-              br 1
-            else
-              br 2
-            end
+          local.get $node
+          br_if 1
+          br 0
     ;; 9 |     match node.next:
-            unreachable
-          end
-          i32.const 1
-          local.set $node
-          br 1
-        end
-    ;; 11 |         .Some(next) => 1 + depth(next)
-        local.get $node
-        call $depth
-        i32.const 0
-        local.set $node
-        local.tee $node
-        i32.const 2147483646
-        i32.gt_s
-        if
-          call $rt:panic
           unreachable
         end
         i32.const 1
-        local.get $node
-        i32.add
-    ;; 9 |     match node.next:
-        local.set $node
-        br 0
+        return
       end
+    ;; 11 |         .Some(next) => 1 + depth(next)
+      local.get $node
+      call $depth
+      local.tee $node
+      i32.const 2147483646
+      i32.gt_s
+      if
+        call $rt:panic
+        unreachable
+      end
+      i32.const 1
+      local.get $node
+      i32.add
+    ;; 9 |     match node.next:
+      local.set $node
     end
     local.get $node
   )

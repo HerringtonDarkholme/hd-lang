@@ -7,11 +7,11 @@
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
@@ -403,12 +403,7 @@
       i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 628 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 647 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 5
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'1
         unreachable
       end
       local.get $t0
@@ -421,12 +416,7 @@
       i32.load $heap offset=260
       i32.ge_u
       if
-        i32.const 628 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 647 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 5
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'1
         unreachable
       end
       local.get $t0
@@ -447,7 +437,7 @@
       i32.gt_u
       i32.or
       if
-        call $rt:panic
+        call $rt:panic'2
         unreachable
       end
       local.get $t2

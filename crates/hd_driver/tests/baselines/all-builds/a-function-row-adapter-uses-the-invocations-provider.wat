@@ -10,13 +10,13 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     block
-      i32.const 512 ;; &vtable[original#adapter]
+      i32.const 500 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
       local.tee $callback
-      i32.const 7
+      i32.const 6
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -37,7 +37,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 500 ;; &vtable[]
+      i32.const 488 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -83,7 +83,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 500 ;; &vtable[]
+      i32.const 488 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -128,13 +128,13 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     block
-      i32.const 948 ;; &vtable[original#adapter]
+      i32.const 980 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
       i32.const -2147450878
       call $rt:new
       local.tee $callback
-      i32.const 7
+      i32.const 6
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -155,7 +155,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 936 ;; &vtable[]
+      i32.const 968 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -201,7 +201,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 936 ;; &vtable[]
+      i32.const 968 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -246,17 +246,17 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $callback
-    i32.const 7
+    i32.const 6
     i32.store $heap
     local.get $callback
-    i32.const 404 ;; &vtable[original#adapter]
+    i32.const 392 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
     ;; 30 |     $.with(Named=box(S { n: 4 })):
@@ -280,7 +280,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t2
-    i32.const 392 ;; &vtable[]
+    i32.const 380 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -331,7 +331,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 392 ;; &vtable[]
+    i32.const 380 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -390,17 +390,17 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
     i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 7
+    i32.const 6
     i32.store $heap
     local.get $callback
-    i32.const 836 ;; &vtable[original#adapter]
+    i32.const 872 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
     ;; 30 |     $.with(Named=box(S { n: 4 })):
@@ -424,7 +424,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t2
-    i32.const 824 ;; &vtable[]
+    i32.const 860 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor
@@ -481,7 +481,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $t1
-    i32.const 824 ;; &vtable[]
+    i32.const 860 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t0
     global.get $heap_floor

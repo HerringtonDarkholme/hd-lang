@@ -2,19 +2,11 @@
 (module
   (import "fixture" "skip" (func $skip (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (func $stop (param $reason.0 i32) (param $reason.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+  (func $stop (param $reason.0 i32) (param $reason.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 7 |     skip(reason)
     block
       local.get $reason.0
       local.get $reason.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $reason.0
-      i32.const 0
-      local.set $reason.1
-      local.get $t1
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $skip

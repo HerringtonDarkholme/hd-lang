@@ -83,6 +83,9 @@ pub struct Module:
     ## Which of them the workers keep until [`ends`]: only the instructions
     ## that name something are here (`Func.thin`).
     pub away: List[bool] = []
+    ## Whether each marked call of a function is a jump already
+    ## ([`first_jumps`]).
+    pub jumped: List[bool] = []
     pub parts: Parts? = .None
     ## Which functions are entered only a few times and have a loop, by symbol,
     ## where the settings ask (`pkg.wasm_opt.entered`).
@@ -136,13 +139,20 @@ pub fn verify(m: &mut Module, step: &string) -> void:
 fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
     if !m.check.on:
         return
+    all := m.check.jumps
     for k in 0..m.funcs.len():
+        m.check.jumps = all || m.has_jumps(k)
         match &m.funcs[k]:
             .Some(f) if !m.bodies.holds(u32(k)) && !m.is_away(k) && f.packed.is_none() =>
                 m.check.after(step, f, env)
             _ => pass
+    m.check.jumps = all
 
 impl Module:
+    ## Whether each marked call of function `k` is a jump already.
+    pub fn has_jumps(&self, k: usize) -> bool:
+        k < self.jumped.len() && self.jumped[k] || self.is_packed(k)
+
     ## Whether function `k` is in `final`, or is packed, which only one is that
     ## the link lowers nothing in.
     pub fn is_final(&self, k: usize) -> bool:
@@ -340,6 +350,20 @@ pub fn ends(m: &mut Module, calls: Calls) -> List[Ended]:
         return []
     parts.ends(&Ends { calls, results: results(m), env: environment(m) }, &mut m.check)
 
+## Makes the jumps of each function of `m` but those of `skip`, by symbol, whose
+## marked calls all are jumps ([`tail.run_all`]), as the emitter has where it
+## packed one.
+pub fn first_jumps(m: &mut Module, skip: &List[bool]) -> void:
+    env := environment(m)
+    results := results(m)
+    m.jumped = List::filled(m.funcs.len(), false)
+    for k in 0..m.funcs.len():
+        if m.is_away(k) || m.is_packed(k) || k < skip.len() && skip[k]:
+            continue
+        match &mut m.funcs[k]:
+            .Some(f) if f.raw.is_none() => m.jumped[k] = tail.run_all(f, u32(k), &results, &env)
+            _ => pass
+
 ## Makes each call that the program marks as a jump, and that nothing follows,
 ## one. A build without the other passes does this too: a program may rest on
 ## it to run in bounded stack.
@@ -357,7 +381,7 @@ pub fn jumps(m: &mut Module) -> void:
 
 # What the passes ask about the symbols, signatures and globals of `m`. It
 # names the globals that a pass reads, so it adds the ones `m` does not have.
-fn environment(m: &mut Module) -> Env:
+pub fn environment(m: &mut Module) -> Env:
     let mut env = Env {}
     for k in 0..m.names.len():
         env.arity.push(

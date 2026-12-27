@@ -3,11 +3,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled))
   (func $take_empty (result i32) (local $t0 i32)
     ;; 32 |     0
-    block
-      call $rt:release_spilled
-      i32.const 0
-      local.set $t0
-    end
+    call $rt:release_spilled
     local.get $t0
   )
 )

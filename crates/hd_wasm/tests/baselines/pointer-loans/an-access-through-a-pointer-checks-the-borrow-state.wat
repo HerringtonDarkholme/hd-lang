@@ -54,7 +54,7 @@
       local.set $t0
       local.set $held
     ;; 31 |     other.lead = box(User { name: "d", age: +0 })
-      i32.const 627 ;; &"d"
+      i32.const 615 ;; &"d"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -95,7 +95,7 @@
       i32.store $heap
       call $rt:release_known
     ;; 32 |     *held = box(User { name: "c", age: +0 })
-      i32.const 628 ;; &"c"
+      i32.const 616 ;; &"c"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -149,79 +149,60 @@
       call $rt:release_known
     end
   )
-  (func $plain (param $p i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $plain (param $p i32)
     ;; 47 |     p.name = "b"
-    block
-      local.get $p
-      i32.const 629 ;; &"b"
-      i32.const 1
-      local.set $t0
-      local.tee $t1
-      call $retain
-      i32.load $heap
-      local.get $p
-      i32.load $heap offset=4
-      local.set $t2
-      local.get $p
-      local.get $t1
-      i32.store $heap
-      local.get $p
-      local.get $t0
-      i32.store $heap offset=4
-      call $rt:release_ref
-      local.get $p
-      call $rt:release_known
-    end
+    local.get $p
+    i32.const 617 ;; &"b"
+    call $retain
+    i32.load $heap
+    local.get $p
+    i32.const 617 ;; &"b"
+    i32.store $heap
+    local.get $p
+    i32.const 1
+    i32.store $heap offset=4
+    call $rt:release_ref
+    local.get $p
+    call $rt:release_known
   )
-  (func $write (param $u i32) (local $t0 i32) (local $t1 i32)
+  (func $write (param $u i32)
     ;; 35 |     u.age = +2
-    block
-      i32.const 2
-      local.get $u
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.set $t0
-      local.get $u
-      i32.load $heap offset=8
-      local.set $t1
-      local.get $u
-      local.get $t0
-      i32.store $heap offset=8
-      local.get $u
-      call $rt:release_known
+    local.get $u
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $u
+    i32.const 2
+    i32.store $heap offset=8
+    local.get $u
+    call $rt:release_known
   )
   (func $mutate (param $u i32) (local $t0 i32)
     ;; 41 |     set(&mut u.age)
-    block
-      local.get $u
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t0
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $u
-      i32.const 8
-      i32.add
-      call $set
-      i32.const 0
-      local.set $t0
-      local.get $u
-      call $rt:release_known
+    local.get $u
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t0
+    i32.ne
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $u
+    i32.const 8
+    i32.add
+    call $set
+    local.get $u
+    call $rt:release_known
   )
   (func $read (param $t i32) (result i32) (local $t0 i32)
     ;; 38 |     t.lead.age
@@ -349,7 +330,7 @@
         unreachable
       end
       local.get $other
-      i32.const 629 ;; &"b"
+      i32.const 617 ;; &"b"
       i32.const 1
       local.set $t1
       local.tee $t2
@@ -573,17 +554,10 @@
       call $rt:release_known
     end
   )
-  (func $set (param $slot i32) (local $t0 i32) (local $t1 i32)
+  (func $set (param $slot i32)
     ;; 44 |     *slot = +3
-    block
-      i32.const 3
-      local.set $t0
-      local.get $slot
-      i32.load $heap
-      local.set $t1
-      local.get $slot
-      local.get $t0
-      i32.store $heap
-    end
+    local.get $slot
+    i32.const 3
+    i32.store $heap
   )
 )

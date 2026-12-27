@@ -15,7 +15,7 @@
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32)
     ;; 15 |     let value = box(Link { next: .None })
     i32.const 4
@@ -112,7 +112,7 @@
         i64.const 10
         i64.rem_u
         i32.wrap_i64
-        i32.const 255 ;; &"owned "
+        i32.const 255
         i32.and
         i32.const 48
         i32.add
@@ -165,7 +165,7 @@
     if
       local.get $t0
       local.get $t1
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
@@ -215,7 +215,7 @@
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 15 |     let value = box(Link { next: .None })
     i32.const 4
@@ -369,7 +369,7 @@
         i64.const 10
         i64.rem_u
         i32.wrap_i64
-        i32.const 255 ;; &"owned "
+        i32.const 255
         i32.and
         i32.const 48
         i32.add
@@ -422,7 +422,7 @@
     if
       local.get $t0
       local.get $t1
-      i32.const 5
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return

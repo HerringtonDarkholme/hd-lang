@@ -3,20 +3,9 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (func $"impl Token.take" (param $this i32) (result i32)
     ;; 25 |         let mut held = this
-    block
-      local.get $this
-      i32.const 0
-      local.set $this
-      local.tee $this
-    ;; 27 |         held.id = 0
-      i32.const 0
-      local.tee $this
-      call $rt:release_spilled
-      i32.const 0
-      local.set $this
-    ;; 25 |         let mut held = this
-      local.set $this
-    end
     local.get $this
+    ;; 27 |         held.id = 0
+    i32.const 0
+    call $rt:release_spilled
   )
 )

@@ -4,7 +4,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "hd:rt/block" (func $hd:rt/block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
@@ -146,7 +147,7 @@
     ;; 14 |     match block_on(fetch(key)):
     global.get $forbid
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     i32.const 0
@@ -203,12 +204,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 476 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 4
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $log
@@ -224,7 +220,7 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.const 465 ;; &"constructed"
+    i32.const 565 ;; &"constructed"
     i32.store $heap
     local.get $t3
     i32.const 11
@@ -237,7 +233,7 @@
     ;; 27 |     match block_on(pending):
     global.get $forbid
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     block
@@ -303,7 +299,7 @@
     ;; 20 |     match block_on(pending):
     global.get $forbid
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     ;; 19 |     let pending: Suspend[string] = fetch(key)

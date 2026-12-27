@@ -3,24 +3,18 @@
 (module
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[std.simd.Simd[u8, 16], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[std.simd.Simd[u8, 16], usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $second (param $items i32) (result v128) (local $t0 v128)
+  (func $second (param $items i32) (result v128)
     ;; 42 |     items[1]
-    block
-      local.get $items
-      i32.const 1
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.simd.Simd[u8, 16], usize]"
-      v128.load $heap
-      local.set $t0
-      i32.const 0
-      local.set $items
-    end
-    local.get $t0
+    local.get $items
+    i32.const 1
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.simd.Simd[u8, 16], usize]"
+    v128.load $heap
   )
 )
 == @build: std,release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
   (func $second (param $items i32) (result v128)
     ;; 42 |     items[1]
     i32.const 1
@@ -28,12 +22,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 7
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $items

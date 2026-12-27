@@ -3,6 +3,7 @@
   (import "fixture" "signed_width" (func $signed_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $hours (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
@@ -54,12 +55,7 @@
     i64.const 2562047
     i64.gt_s
     if
-      i32.const 319 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 335 ;; &"integer overflow"
-      i32.const 16
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $count
@@ -90,7 +86,7 @@
         local.set $t2
       end
       local.get $t2
-      i32.const 351 ;; &"Duration::seconds with a negative count: "
+      i32.const 341 ;; &"Duration::seconds with a negative count: "
       i32.const 41
       memory.copy $heap $heap
       local.get $t2
@@ -108,12 +104,7 @@
     i64.const 9223372036
     i64.gt_s
     if
-      i32.const 319 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 335 ;; &"integer overflow"
-      i32.const 16
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $count
@@ -130,12 +121,7 @@
     i64.sub
     i64.gt_s
     if
-      i32.const 319 ;; &"integer-overflow"
-      i32.const 16
-      i32.const 335 ;; &"integer overflow"
-      i32.const 16
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $a

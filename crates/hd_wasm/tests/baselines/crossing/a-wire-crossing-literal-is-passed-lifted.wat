@@ -87,20 +87,30 @@
     local.get $t2
     local.get $t3
   )
-  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32)
+  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const 0
-    i32.const 476 ;; &vtable[demo#1]
+    i32.const 528 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
     drop
-    i32.const 476 ;; &vtable[demo#1]
+    i32.const 528 ;; &vtable[demo#1]
     local.get $side
     local.get $photo.width
     local.get $photo.pixels.buffer.ptr
     local.get $photo.pixels.buffer.capacity
     local.get $photo.pixels.len
     i32.const 0
-    call $demo#1
+    drop
+    local.set $t0
+    local.set $t1
+    local.set $t2
+    drop
+    local.set $t3
+    drop
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    local.get $t0
     local.set $photo.width
     local.set $photo.pixels.buffer.ptr
     local.set $photo.pixels.buffer.capacity

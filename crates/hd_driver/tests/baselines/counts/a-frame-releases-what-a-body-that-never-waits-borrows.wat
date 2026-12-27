@@ -27,7 +27,7 @@
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
   (import "fixture" "all_polls" (global $all_polls (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t7 i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     n := box::[Note](Note { text: "n" })
     global.get $stack
@@ -92,7 +92,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 499 ;; &"n"
+            i32.const 612 ;; &"n"
             i32.const 1
             local.set $provider0
             local.set $provider0.vtable
@@ -748,13 +748,6 @@
   (func $main.drop (param $t0 i32)
     ;; 20 |     n := box::[Note](Note { text: "n" })
     local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
-    local.get $t0
     i32.load $heap offset=24
     call $rt:release_ref
   )
@@ -775,18 +768,18 @@
     ;; 13 |     n.text = "m"
     block
       local.get $n
-      i32.const 579 ;; &"m"
+      i32.const 613 ;; &"m"
       i32.const 1
       local.set $t0
       local.set $t0
-      i32.const 579 ;; &"m"
+      i32.const 613 ;; &"m"
       call $retain
       i32.load $heap
       local.get $n
       i32.load $heap offset=4
       local.set $t0
       local.get $n
-      i32.const 579 ;; &"m"
+      i32.const 613 ;; &"m"
       i32.store $heap
       local.get $n
       i32.const 1
@@ -950,7 +943,7 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
-    call $other'2
+    i32.const 1
     local.set $t1
     local.get $t0
     local.get $t0
@@ -976,23 +969,6 @@
       local.get $t2
       i32.or
       i32.store $heap offset=12
-    end
-  )
-  (func $other.drop (param $t0 i32)
-    ;; 17 |     1
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
     end
   )
   (func $other'1 (result i32)

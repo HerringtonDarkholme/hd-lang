@@ -19,66 +19,54 @@
       block
         block
           block
-            block
     ;; 29 |         .Maybe(.Some(x)) => x
-              local.get $a
-              i32.load $heap
-              local.set $y
+            local.get $a
+            i32.load $heap
+            local.set $y
+            block
               block
                 block
-                  block
-                    local.get $y
-                    i32.eqz
-                    br_if 4
-                    local.get $y
-                    i32.const 2
-                    i32.eq
-                    br_if 0
-                    br 1
-                  end
-    ;; 31 |         .Must(y) => y
-                  local.get $a
-                  i32.load $heap offset=4
-                  local.set $y
-    ;; 29 |         .Maybe(.Some(x)) => x
-                  br 4
+                  local.get $y
+                  i32.eqz
+                  br_if 4
+                  local.get $y
+                  i32.const 2
+                  i32.eq
+                  br_if 0
+                  br 1
                 end
+    ;; 31 |         .Must(y) => y
                 local.get $a
                 i32.load $heap offset=4
                 local.set $y
-                br 1
+    ;; 29 |         .Maybe(.Some(x)) => x
+                br 4
               end
-    ;; 28 |     match a:
-              unreachable
+              local.get $a
+              i32.load $heap offset=4
+              local.set $y
+              br 1
             end
-            br 2
+    ;; 28 |     match a:
+            unreachable
           end
-          i32.const 1
-          local.set $y
-          br 1
+          br 2
         end
-        br 0
+        i32.const 1
+        return
       end
     end
     local.get $y
   )
-  (func $load (param $slot i32) (result i32 i32) (local $t0 i32)
+  (func $load (param $slot i32) (result i32 i32)
     ;; 40 |     slot[0]
-    block
-      local.get $slot
-      i32.const 0
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32??, usize]"
-      local.tee $slot
-      i32.load $heap
-      local.get $slot
-      i32.load $heap offset=4
-      local.set $slot
-      i32.const 0
-      local.set $t0
-      local.set $t0
-    end
-    local.get $t0
     local.get $slot
+    i32.const 0
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32??, usize]"
+    local.tee $slot
+    i32.load $heap
+    local.get $slot
+    i32.load $heap offset=4
   )
   (func $read_a (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 22 |     match a:
@@ -109,10 +97,8 @@
           br 2
         end
         i32.const 1
-        local.set $a.1
-        br 1
+        return
       end
-      br 0
     end
     local.get $a.1
   )
@@ -124,16 +110,13 @@
           block
     ;; 14 |         .Some(.Some(x)) => x
             block
-              block
-                local.get $v.0
-                i32.eqz
-                br_if 3
-                local.get $v.0
-                i32.const 2
-                i32.eq
-                br_if 4
-                br 0
-              end
+              local.get $v.0
+              i32.eqz
+              br_if 2
+              local.get $v.0
+              i32.const 2
+              i32.eq
+              br_if 3
               br 1
             end
     ;; 13 |     match v:
@@ -142,12 +125,10 @@
           br 2
         end
         i32.const 1
-        local.set $v.1
-        br 1
+        return
       end
       i32.const 0
-      local.set $v.1
-      br 0
+      return
     end
     local.get $v.1
   )

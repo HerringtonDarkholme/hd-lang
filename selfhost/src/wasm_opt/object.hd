@@ -19,7 +19,7 @@ use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.encode.{instruction, locals}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins, Packed}
-use pkg.types.bytes_out.{BytesOut, byte_slice}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at, opens}
 
 ## The instruction `ins`, which names what the link numbers, before byte `at`.
@@ -189,11 +189,15 @@ pub fn patched(f: &Func, code: Packed) -> Object:
     let mut o = Object {}
     let .Some(places) = &f.origins else:
         panic("a packed function has the places of its body")
-    # Whether the bytes are not `code`'s own; then how many of those are in them.
-    let changed = f.locals.len() != usize(code.locals)
+    # The bytes, once they are not `code`'s own; then how many of those are in
+    # them.
+    let mut out: BytesOut? = .None
     let from: usize = 0
-    if changed:
-        locals(&mut o.bytes, f)
+    # What an instruction is, before it goes there.
+    let mut one: List[u8] = []
+    if f.locals.len() != usize(code.locals):
+        locals(&mut one, f)
+        out = .Some(begun(&one, &code, f.body.len()))
         from = usize(code.head)
     let mut last: u32? = .None
     let at: usize = 0
@@ -203,13 +207,18 @@ pub fn patched(f: &Func, code: Packed) -> Object:
         own := match i:
             .Op(_) => true
             _ => false
-        if changed || own:
-            o.bytes.append(&mut byte_slice(&code.bytes, from, place))
-            from = place
-            changed = true
+        if own && out.is_none():
+            out = .Some(begun(&[], &code, f.body.len()))
+        match &mut out:
+            .Some(out) =>
+                out.bytes(&code.bytes, from, place)
+                from = place
+            .None => pass
         match i:
             .Op(x) =>
-                instruction(&mut o.bytes, f, &x)
+                one.clear()
+                instruction(&mut one, f, &x)
+                out.as_mut().unwrap().bytes(&one, 0, one.len())
                 at += 1
                 continue
             # A note to the link's own passes.
@@ -217,7 +226,9 @@ pub fn patched(f: &Func, code: Packed) -> Object:
                 at += 1
                 continue
             _ => pass
-        here := u32(if changed: o.bytes.len() else: place)
+        here := match &out:
+            .Some(out) => u32(out.written())
+            .None => u32(place)
         anchor := call_anchor(i)
         if anchor.is_some() && anchor != last:
             last = anchor
@@ -225,11 +236,20 @@ pub fn patched(f: &Func, code: Packed) -> Object:
         o.relocs.push(reloc(&f.body, at, here))
         at += width(&f.body, at)
     let mut code = code
-    if changed:
-        o.bytes.append(&mut byte_slice(&code.bytes, from, code.bytes.len()))
-    else:
-        o.bytes = replace(&mut code.bytes, [])
+    o.bytes = match out:
+        .Some(out) =>
+            let mut out = out
+            out.bytes(&code.bytes, from, code.bytes.len())
+            out.done()
+        .None => replace(&mut code.bytes, [])
     o
+
+# The bytes of a patched `code` with `more` instructions, which begin with
+# `head`.
+fn begun(head: &List[u8], code: &Packed, more: usize) -> BytesOut:
+    let mut out = bytes_out(head.len() + code.bytes.len() + 2 * more)
+    out.bytes(head, 0, head.len())
+    out
 
 impl Object:
     ## Appends the code to `out`, with each relocation as `write` writes it, and
@@ -303,7 +323,6 @@ tests:
     use std.testing.assert_equal
     use pkg.emit.code.{I32, I64}
     use pkg.emit.unit.Site
-    use pkg.types.bytes_out.bytes_out
     use pkg.wasm_opt.case
     use pkg.wasm_opt.ins.{call, i32c}
 

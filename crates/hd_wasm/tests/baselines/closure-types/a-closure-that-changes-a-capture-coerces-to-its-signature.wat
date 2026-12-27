@@ -11,7 +11,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64) (local $t3 i32)
     ;; 9 |     let mut n = 0
     block
@@ -24,7 +24,7 @@
     ;; 10 |     bump := fn() -> void: n += 1
       local.get $n
       call $retain_known
-      i32.const 5
+      i32.const 3
       local.get $n
       local.set $bump.0
     ;; 11 |     run(bump)
@@ -85,38 +85,33 @@
   )
   (func $run (param $step i32)
     ;; 6 |     step()
-    block
-      local.get $step
-      i32.const 0
-      local.get $step
-      i32.load $heap
-      call_indirect $table0 (param i32 i32)
-      local.get $step
-      call $rt:release_known
-    end
+    local.get $step
+    i32.const 0
+    local.get $step
+    i32.load $heap
+    call_indirect $table0 (param i32 i32)
+    local.get $step
+    call $rt:release_known
   )
   (func $main#1 (param $env i32) (param $ctx i32)
     ;; 10 |     bump := fn() -> void: n += 1
     local.get $env
     i32.load $heap offset=4
-    local.set $env
-    block
-      local.get $env
-      i32.load $heap
-      local.tee $ctx
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $ctx
-      i32.const 1
-      i32.add
-      local.set $ctx
-      local.get $env
-      local.get $ctx
-      i32.store $heap
+    local.tee $env
+    i32.load $heap
+    local.tee $ctx
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $ctx
+    i32.const 1
+    i32.add
+    local.set $ctx
+    local.get $env
+    local.get $ctx
+    i32.store $heap
   )
 )

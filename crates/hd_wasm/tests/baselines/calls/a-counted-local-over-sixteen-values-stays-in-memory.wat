@@ -202,7 +202,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t14
       local.get $t6
-      i32.const 451 ;; &" "
+      i32.const 439 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t14
@@ -212,7 +212,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t14
       local.get $t9
-      i32.const 451 ;; &" "
+      i32.const 439 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t14
@@ -227,20 +227,10 @@
       call $"println[string]"
     end
   )
-  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 40 | fn keep(s: string) -> string: s
-    block
-      local.get $s.0
-      local.get $s.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $s.0
-      i32.const 0
-      local.set $s.1
-    end
-    local.get $t1
-    local.get $t0
+    local.get $s.0
+    local.get $s.1
   )
   (func $mk_outer (param $t1 i32) (param $t2 i32) (local $x i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32)
     ;; 38 | fn mk_outer(x: i32) -> Outer: Outer { inner: mk(x), v: x * 2, tag: "t${x}" }
@@ -335,7 +325,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $t9
       i32.const 0
-      i32.const 452 ;; &"t"
+      i32.const 440 ;; &"t"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t9
@@ -898,7 +888,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $t24
       i32.const 0
-      i32.const 453 ;; &"n"
+      i32.const 441 ;; &"n"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t24

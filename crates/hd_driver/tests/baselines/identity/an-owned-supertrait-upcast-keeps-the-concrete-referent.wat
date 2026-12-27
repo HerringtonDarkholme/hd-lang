@@ -5,56 +5,25 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $make (result i32 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $make (result i32 i32) (local $t0 i32)
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
-    block
-      i32.const 3
-      local.set $t0
-      i32.const 4
-      i32.const 0
-      call $rt:new/class-1
-      local.tee $t1
-      local.get $t0
-      i32.store $heap
-      local.get $t1
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      i32.const 516 ;; &vtable[]
-      local.set $t0
-      i32.const 0
-      local.set $t1
+    i32.const 4
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 3
+    i32.store $heap
+    local.get $t0
     ;; 14 |     original
-      local.get $t0
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
-      local.get $t2
-      local.tee $t0
-      call $retain
-      local.get $t0
-      local.get $t1
-      i32.load $heap offset=4
-      local.set $t3
-      local.set $t4
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
+    call $retain
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
-      local.get $t2
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-    end
-    local.get $t4
-    local.get $t3
+    local.get $t0
+    i32.const 504 ;; &vtable[]
+    ;; 14 |     original
+    i32.load $heap offset=4
+    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    local.get $t0
+    call $rt:release_ref
   )
 )
 == @build: checked
@@ -63,55 +32,24 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $make (result i32 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $make (result i32 i32) (local $t0 i32)
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
-    block
-      i32.const 3
-      local.set $t0
-      i32.const 4
-      i32.const 0
-      call $rt:new
-      local.tee $t1
-      local.get $t0
-      i32.store $heap
-      local.get $t1
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      i32.const 948 ;; &vtable[]
-      local.set $t0
-      i32.const 0
-      local.set $t1
+    i32.const 4
+    i32.const 0
+    call $rt:new
+    local.tee $t0
+    i32.const 3
+    i32.store $heap
+    local.get $t0
     ;; 14 |     original
-      local.get $t0
-      local.set $t1
-      local.set $t2
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
-      local.get $t2
-      local.tee $t0
-      call $retain
-      local.get $t0
-      local.get $t1
-      i32.load $heap offset=4
-      local.set $t3
-      local.set $t4
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
+    call $retain
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
-      local.get $t2
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-    end
-    local.get $t4
-    local.get $t3
+    local.get $t0
+    i32.const 984 ;; &vtable[]
+    ;; 14 |     original
+    i32.load $heap offset=4
+    ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
+    local.get $t0
+    call $rt:release_ref
   )
 )

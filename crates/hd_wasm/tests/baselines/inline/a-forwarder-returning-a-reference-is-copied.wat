@@ -3,13 +3,10 @@
 (module
   (import "fixture" "get" (func $get (param i32 i64) (result i32)))
   (func $use_get (param $values i32) (result i64)
-    block
     ;; 16 |     found := get(values, 3)
-      local.get $values
-      i64.const 3
-      call $get
-      ;; ...
-    end
+    local.get $values
+    i64.const 3
+    call $get
     ;; ...
   )
 )

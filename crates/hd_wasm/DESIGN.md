@@ -2386,6 +2386,26 @@ references, and open values.
   `PartialInlining`, took off 4% of the compiler's calls and 0.3 to 2% of
   its time, by the order of the functions: too little for its 250 lines.
 
+  A dev build makes the same copies, by what a function costs instead of
+  its length, since no pass has cleaned its code: a constant, a move
+  between locals, a bracket and an arm that ends in a trap cost nothing
+  in machine code, as LLVM's `InlineCost` has free instructions. One that
+  costs at most 8, has no loop and has at most 64 instructions is small
+  (`wasm_opt/ends.hd`, `is_small`). The emitter runs the local rules on
+  those alone (`emit/clean.hd`, `small`), so the store keeps what each
+  caller gets, and a link pays for no pass. It also decides there which
+  are small: a stored function too large then stays a call, however small
+  its folded code is. A packed function (§23.45) takes a copy as
+  instructions that `patched` splices into its bytes. The link makes the
+  jumps of unpacked functions before the copies, as packing has made
+  them, so a build that shows its instructions to a tool has the bytes of
+  one that does not. At a jump the copy returns; one that would itself
+  jump stays a call, since its frame would stay. `hd test` of two of the compiler's own test files
+  takes 35 to 42% less time. Limits of 12 and 20 ran no faster and took
+  Cranelift longer, and 5 ran 11% slower. A fixture of a dev build
+  (`tests/cases`) and an audited build have no copies: each shows a
+  function's own code.
+
 ### 23.31 Parameter And Projection Loans
 
 The borrow pass lends a read through a `&T` or `&mut T` parameter from

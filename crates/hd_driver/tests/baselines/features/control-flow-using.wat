@@ -2,10 +2,11 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
@@ -14,7 +15,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
     ;; 16 |         self.log.push(self.name)
     local.get $self'1
@@ -56,12 +56,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'1
         unreachable
       end
       local.get $self'2
@@ -229,7 +224,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     global.get $stack
@@ -295,12 +290,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'1
             unreachable
           end
           local.get $log

@@ -153,6 +153,11 @@ pub struct Func:
     ## Whether the function is as the passes that read it alone leave it
     ## (`pkg.wasm_opt.alone`).
     pub cleaned: bool = false
+    ## Whether a link of a build that is not optimized may copy the function
+    ## into its callers, by its size as the emitter leaves it
+    ## (`pkg.emit.clean.small`). One that is not small may be packed, and stays
+    ## a call where a tool has its instructions too.
+    pub small: bool = false
     ## Its code, when `body` holds only the instructions that name what the link
     ## numbers, and the constant and the sum right after a table slot.
     ## `origins[k]` is then the byte of the code before which `body[k]` comes,
@@ -829,6 +834,7 @@ impl Func:
         self.count_sites.put(o)
         self.reason.put(o)
         self.names_counts.put(o)
+        self.small.put(o)
         self.raw.put(o)
         self.at.put(o)
         self.inlined.put(o)
@@ -900,6 +906,7 @@ fn next_rest(i: &mut In) -> Func?:
             count_sites: read(i)?,
             reason: read(i)?,
             names_counts: read(i)?,
+            small: read(i)?,
             raw: read(i)?,
             at: read(i)?,
             inlined: read(i)?,

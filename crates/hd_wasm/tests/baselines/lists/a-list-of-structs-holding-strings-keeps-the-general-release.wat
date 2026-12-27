@@ -31,7 +31,7 @@
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
     local.get $text.0
     local.get $text.1
-    i32.const 483 ;; &","
+    i32.const 533 ;; &","
     i32.load8_u $heap
     local.tee $text.0
     local.get $text.0
@@ -46,7 +46,7 @@
     i32.const 3
     i32.const 0
     i32.const 0
-    i32.const 1
+    i32.const 0
     call $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]"
     local.tee $text.0
     call $rt:release_spilled

@@ -2,9 +2,9 @@
 (module
   ;; @helper std/collections.list/impl[T] List[T].truncate: inlined or removed by this build
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $truncate (param $values i32) (param $keep i32) (local $index'1 i32) (local $index'2 i32)
     ;; 8 |     values.truncate(keep)
     block
@@ -49,12 +49,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 231 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 250 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $values

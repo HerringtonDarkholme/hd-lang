@@ -138,14 +138,10 @@
     ;; (no span)
       local.get $t0
       call $"impl[T] Buffer[T].capacity[()]"
-      i32.const 0
-      local.set $t1
       local.tee $t1
       local.get $t2
       i32.ge_u
-      if
-        br 1
-      end
+      br_if 0
       local.get $t1
       local.get $t2
       call $growth_capacity
@@ -153,8 +149,6 @@
       local.get $t0
       local.get $t2
       call $"impl[T] Buffer[T].grow[i32]"
-      i32.const 0
-      local.set $t0
     end
   )
   (func $"impl[T] Buffer[T].grow[i32]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -233,14 +227,10 @@
     ;; (no span)
       local.get $t0
       call $"impl[T] Buffer[T].capacity[()]"
-      i32.const 0
-      local.set $t1
       local.tee $t1
       local.get $t2
       i32.ge_u
-      if
-        br 1
-      end
+      br_if 0
       local.get $t1
       local.get $t2
       call $growth_capacity
@@ -248,8 +238,6 @@
       local.get $t0
       local.get $t2
       call $"impl[T] Buffer[T].grow[()]"
-      i32.const 0
-      local.set $t0
     end
   )
   (func $push_i32 (param $values i32) (param $value i32) (local $size i32) (local $t1 i32) (local $t0 i32)

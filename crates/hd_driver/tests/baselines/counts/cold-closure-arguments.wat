@@ -1745,7 +1745,7 @@
             i32.const 8
             i32.add
             local.tee $t4
-            i32.const 12
+            i32.const 11
             i32.store $heap
             local.get $t4
             local.get $t1
@@ -2265,7 +2265,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 13
+            i32.const 12
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -3256,7 +3256,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 15
+            i32.const 14
             i32.store $heap
             local.get $t5
             local.get $keys.buffer.capacity

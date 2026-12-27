@@ -2,51 +2,21 @@
 (module
   (import "fixture" "two[string]" (func $"two[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (func $"first[string]" (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $"first[string]" (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
     ;; 16 |     two(a, b).a
-    block
-      local.get $a.0
-      local.get $a.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $a.0
-      i32.const 0
-      local.set $a.1
-      local.get $b.0
-      local.get $b.1
-      local.set $a.0
-      local.set $a.1
-      i32.const 0
-      local.set $b.0
-      i32.const 0
-      local.set $b.1
-      local.get $t1
-      local.get $t0
-      local.get $a.1
-      local.get $a.0
-      call $"two[string]"
-      local.set $a.0
-      local.set $a.0
-      local.set $a.1
-      local.set $b.0
-      local.set $b.1
-      local.get $b.0
-      local.get $a.1
-      local.set $b.1
-      local.set $t0
-      i32.const 0
-      local.set $b.0
-      i32.const 0
-      local.set $a.1
-      local.get $a.0
-      call $rt:release_ref
-      i32.const 0
-      local.set $a.0
-      i32.const 0
-      local.set $a.0
-    end
-    local.get $t0
+    local.get $a.0
+    local.get $a.1
+    local.get $b.0
     local.get $b.1
+    call $"two[string]"
+    drop
+    local.set $a.0
+    local.set $a.1
+    local.set $b.0
+    drop
+    local.get $a.0
+    call $rt:release_ref
+    local.get $b.0
+    local.get $a.1
   )
 )

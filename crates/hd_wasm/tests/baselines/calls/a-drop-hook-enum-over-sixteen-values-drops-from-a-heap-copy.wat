@@ -3,12 +3,8 @@
   (import "fixture" "release_value[std.rt_tests.stage_case.Holder]" (func $"release_value[std.rt_tests.stage_case.Holder]" (param i32)))
   (func $consume (param $h i32) (result i32)
     ;; 46 | fn consume(h: Holder) -> i32: 1
-    block
-      local.get $h
-      call $"release_value[std.rt_tests.stage_case.Holder]"
-      i32.const 1
-      local.set $h
-    end
     local.get $h
+    call $"release_value[std.rt_tests.stage_case.Holder]"
+    i32.const 1
   )
 )

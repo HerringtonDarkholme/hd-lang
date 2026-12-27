@@ -354,7 +354,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 667 ;; &"after the loop"
+      i32.const 719 ;; &"after the loop"
       i32.const 14
       call $"impl Slots.push"
     ;; 26 |     for round in 0..2:
@@ -375,17 +375,17 @@
 (module
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 26 |     for round in 0..2:
     block
@@ -456,12 +456,7 @@
             i32.load $heap offset=8
             i32.ge_u
             if
-              i32.const 663 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 682 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 2
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'1
               unreachable
             end
             local.get $p
@@ -574,7 +569,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $p
@@ -584,12 +579,12 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     end
     local.get $alias
-    i32.const 706 ;; &"after the loop"
+    i32.const 758 ;; &"after the loop"
     i32.const 14
     call $"impl[T] List[T].push[string]"
   )

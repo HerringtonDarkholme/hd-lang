@@ -16,7 +16,7 @@
     i32.load $heap
     local.get $s
     i32.load $heap offset=4
-    i32.const 307 ;; &"x"
+    i32.const 341 ;; &"x"
     i32.const 1
     call $rt:str_append
     local.set $t0

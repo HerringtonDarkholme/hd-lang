@@ -6,33 +6,25 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Child.terminate" (param $t0 i32) (local $t1 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.load $heap
-      local.get $t0
-      i32.load $heap offset=4
-      local.set $t0
-      local.tee $t1
-      call $retain
-      local.get $t1
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32)
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-    end
+    local.get $t0
+    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=4
+    local.set $t0
+    local.tee $t1
+    call $retain
+    local.get $t1
+    local.get $t0
+    i32.load $heap
+    call_indirect $table0 (param i32)
+    local.get $t1
+    call $rt:release_ref
   )
   (func $terminate (param $child i32)
     ;; 9 |     child.terminate()
-    block
-      local.get $child
-      call $"impl Child.terminate"
-    end
+    local.get $child
+    call $"impl Child.terminate"
   )
 )
 == @build: checked
@@ -42,32 +34,24 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Child.terminate" (param $t0 i32) (local $t1 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.load $heap
-      local.get $t0
-      i32.load $heap offset=4
-      local.set $t0
-      local.tee $t1
-      call $retain
-      local.get $t1
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32)
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-    end
+    local.get $t0
+    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=4
+    local.set $t0
+    local.tee $t1
+    call $retain
+    local.get $t1
+    local.get $t0
+    i32.load $heap
+    call_indirect $table0 (param i32)
+    local.get $t1
+    call $rt:release_ref
   )
   (func $terminate (param $child i32)
     ;; 9 |     child.terminate()
-    block
-      local.get $child
-      call $"impl Child.terminate"
-    end
+    local.get $child
+    call $"impl Child.terminate"
   )
 )

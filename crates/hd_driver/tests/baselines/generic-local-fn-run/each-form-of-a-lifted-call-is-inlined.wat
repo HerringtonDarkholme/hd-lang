@@ -23,12 +23,17 @@
     local.get $n
     i32.add
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m i32) (local $s.0 i32) (local $s.1 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $value'5 i64) (local $width'3 i32) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $destination i32) (local $at i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m i32) (local $s.0 i32) (local $s.1 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $value'5 i64) (local $width'3 i32) (local $value'6 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $destination i32) (local $at i32) (local $t0 i32) (local $t1 i32)
     ;; 40 |     let (s, m) = nested("s", 2)
-    i32.const 356 ;; &"s"
+    i32.const 344 ;; &"s"
     i32.const 1
     i32.const 2
-    call $"nested[string]"
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    local.get $t0
+    local.get $t0
+    i32.add
     local.set $m
     local.set $s.1
     local.set $s.0
@@ -113,7 +118,7 @@
     local.set $m
     i32.const 5
     local.set $t0
-    i32.const 352 ;; &vtable[recursive#1]
+    i32.const 340 ;; &vtable[recursive#1]
     local.get $t0
     local.get $t0
     i32.const 0
@@ -144,38 +149,38 @@
     local.get $width'1
     i32.const 1
     i32.add
-    local.tee $t1
+    local.tee $t2
     local.get $width'2
     i32.add
-    local.tee $t2
-    i32.const 1
-    i32.add
     local.tee $t3
-    local.get $s.1
+    i32.const 1
     i32.add
     local.tee $t4
-    i32.const 1
+    local.get $s.1
     i32.add
     local.tee $t5
-    local.get $m
-    i32.add
-    local.tee $t6
     i32.const 1
     i32.add
+    local.tee $t6
+    local.get $m
+    i32.add
     local.tee $t7
-    local.get $width'3
+    i32.const 1
     i32.add
     local.tee $t8
+    local.get $width'3
+    i32.add
+    local.tee $t9
     i32.const 16
-    local.set $t9
+    local.set $t10
     if
-      local.get $t8
+      local.get $t9
       i32.const 0
       call $rt:new
-      local.set $t9
+      local.set $t10
     end
-    local.get $t9
-    local.tee $t10
+    local.get $t10
+    local.tee $t11
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -228,13 +233,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t10
+    local.get $t11
     local.get $width'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t1
+    local.get $t11
+    local.get $t2
     i32.add
     local.set $width'1
     local.get $value'2
@@ -288,13 +293,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t10
-    local.get $t2
+    local.get $t11
+    local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t3
+    local.get $t11
+    local.get $t4
     i32.add
     local.get $s.0
     local.get $s.1
@@ -306,13 +311,13 @@
       local.get $s.0
       call $rt:release_ref
     end
-    local.get $t10
-    local.get $t4
+    local.get $t11
+    local.get $t5
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t5
+    local.get $t11
+    local.get $t6
     i32.add
     local.set $s.1
     local.get $value'3
@@ -366,13 +371,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t10
-    local.get $t6
+    local.get $t11
+    local.get $t7
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t7
+    local.get $t11
+    local.get $t8
     i32.add
     local.set $m
     local.get $value'4
@@ -426,23 +431,23 @@
       i32.const 45
       i32.store8 $heap
     end
+    local.get $t10
     local.get $t9
-    local.get $t8
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 40 |     let (s, m) = nested("s", 2)
-    local.get $t9
+    local.get $t10
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t9
+      local.get $t10
       call $rt:release_known
     end
   )
   (func $recursive (param $n i32) (result i32)
     ;; 37 |     down(n, n)
-    i32.const 352 ;; &vtable[recursive#1]
+    i32.const 340 ;; &vtable[recursive#1]
     local.get $n
     local.get $n
     i32.const 0
@@ -464,7 +469,7 @@
     i32.sub
     local.set $env
     i32.const 1
-    i32.const 352 ;; &vtable[recursive#1]
+    i32.const 340 ;; &vtable[recursive#1]
     local.get $v
     local.get $env
     i32.const 0

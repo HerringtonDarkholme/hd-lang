@@ -5,16 +5,12 @@
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $"invoke[{open row}]" (param $callback i32) (param $ctx i32) (result i32)
     ;; 6 |     callback()
-    block
-      local.get $callback
-      local.get $ctx
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
     local.get $callback
+    local.get $ctx
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $callback
+    call $rt:release_known
   )
 )

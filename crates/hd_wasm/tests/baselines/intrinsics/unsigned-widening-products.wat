@@ -323,34 +323,24 @@
   )
   (func $short_product (param $a i32) (param $b i32) (result i32 i32)
     ;; 9 |     a.widening_mul(b)
-    block
-      block
-        local.get $a
-        local.get $b
-        i32.mul
-        local.tee $a
-        i32.const 65535
-        i32.and
-        local.get $a
-        i32.const 16
-        local.tee $a
-        i32.const 32
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $a
-        i32.shr_u
-        i32.const 65535
-        i32.and
-        local.set $a
-        local.set $b
-        br 0
-      end
-    end
-    local.get $b
     local.get $a
+    local.get $b
+    i32.mul
+    local.tee $a
+    i32.const 65535
+    i32.and
+    local.get $a
+    i32.const 16
+    i32.const 32
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    i32.const 16
+    i32.shr_u
+    i32.const 65535
+    i32.and
   )
   (func $high_product (param $a i64) (param $b i64) (result i64) (local $t0 i64) (local $t1 i64) (local $t2 i64) (local $t3 i64)
     ;; 24 |     a.widening_mul(b)._1
@@ -733,8 +723,7 @@
     ;; 21 |     a.widening_mul(b)._0
     local.get $a
     local.get $b
-    i64.mul_wide_u
-    local.set $a
+    i64.mul
   )
   (func $word_product (param $a i32) (param $b i32) (result i32 i32) (local $product i64)
     ;; 12 |     a.widening_mul(b)
@@ -773,39 +762,27 @@
     local.get $a
     local.get $b
     i64.mul_wide_u
-    local.set $a
-    local.get $a
   )
   (func $short_product (param $a i32) (param $b i32) (result i32 i32)
     ;; 9 |     a.widening_mul(b)
-    block
-      block
-        local.get $a
-        local.get $b
-        i32.mul
-        local.tee $a
-        i32.const 65535
-        i32.and
-        local.get $a
-        i32.const 16
-        local.tee $a
-        i32.const 32
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $a
-        i32.shr_u
-        i32.const 65535
-        i32.and
-        local.set $a
-        local.set $b
-        br 0
-      end
-    end
-    local.get $b
     local.get $a
+    local.get $b
+    i32.mul
+    local.tee $a
+    i32.const 65535
+    i32.and
+    local.get $a
+    i32.const 16
+    i32.const 32
+    i32.ge_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    i32.const 16
+    i32.shr_u
+    i32.const 65535
+    i32.and
   )
   (func $high_product (param $a i64) (param $b i64) (result i64)
     ;; 24 |     a.widening_mul(b)._1
@@ -813,7 +790,7 @@
     local.get $b
     i64.mul_wide_u
     local.set $a
-    local.set $b
+    drop
     local.get $a
   )
 )

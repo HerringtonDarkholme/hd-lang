@@ -388,7 +388,7 @@
       call $rt:release_known
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 601 ;; &"a"
+    i32.const 637 ;; &"a"
     i32.const 1
     i32.const 3
     i32.const 0
@@ -548,7 +548,7 @@
     local.get $t1
     i32.store $heap offset=8
     ;; 23 |     read(&x)
-    i32.const 560 ;; &vtable[borrowed#1]
+    i32.const 596 ;; &vtable[borrowed#1]
     local.get $t0
     i32.const 8
     i32.add

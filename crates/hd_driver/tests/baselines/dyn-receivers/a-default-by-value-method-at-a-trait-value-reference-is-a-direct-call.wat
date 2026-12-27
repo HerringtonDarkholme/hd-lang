@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $t0 i32) (local $found i32)
     ;; 13 |         let mut cursor = self
     global.get $stack
@@ -120,7 +120,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16
     call $alloc
     local.tee $block
     i32.const 1
@@ -150,7 +150,7 @@
     local.get $block
     i32.add
     local.tee $t1
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16
     local.set $t2
     if
       local.get $t1
@@ -224,7 +224,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 468 ;; &vtable[rt:dyn_slot]
+    i32.const 520 ;; &vtable[rt:dyn_slot]
     call $counted
     local.get $t0
     i32.load $heap offset=44

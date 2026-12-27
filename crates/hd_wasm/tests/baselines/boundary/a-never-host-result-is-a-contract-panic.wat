@@ -2,26 +2,6 @@
 (module
   (import "fixture" "hd:Vault/stop" (func $hd:Vault/stop (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
-    ;; 13 |     $.use(Vault).stop()
-    block
-      local.get $provider0
-      local.get $provider0.vtable
-      local.set $provider0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t0
-      local.get $provider0
-      i32.load $heap
-      call_indirect $table0 (param i32)
-      unreachable
-    end
-  )
   (func $rt:hd:Vault/stop (param $t0 i32)
     ;; (no span)
     call $hd:Vault/stop

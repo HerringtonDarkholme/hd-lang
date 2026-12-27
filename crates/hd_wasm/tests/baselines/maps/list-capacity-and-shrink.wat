@@ -12,30 +12,18 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $shrink (param $items i32)
     ;; 10 |     items.shrink_to_fit()
-    block
-      local.get $items
-      call $"impl[T] List[T] #2.shrink_to_fit[string]"
-    end
+    local.get $items
+    call $"impl[T] List[T] #2.shrink_to_fit[string]"
   )
   (func $capacity (param $items i32) (result i32)
     ;; 7 |     items.capacity()
-    block
-      local.get $items
-      call $"impl[T] List[T].capacity[string]"
-      local.set $items
-    end
     local.get $items
+    call $"impl[T] List[T].capacity[string]"
   )
   (func $"impl[T] List[T].capacity[string]" (param $t0 i32) (result i32)
-    block
     ;; (no span)
-      local.get $t0
-      call $"impl[T] Buffer[T].capacity[string]"
-      i32.const 0
-      local.set $t0
-      local.set $t0
-    end
     local.get $t0
+    call $"impl[T] Buffer[T].capacity[string]"
   )
   (func $"impl[T] List[T] #2.shrink_to_fit[string]" (param $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i64)
     ;; (no span)

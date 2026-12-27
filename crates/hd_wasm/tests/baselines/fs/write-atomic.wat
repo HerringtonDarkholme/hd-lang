@@ -753,7 +753,7 @@
                     i32.const 7
                     i32.add
                     local.tee $t5
-                    i32.const 16
+                    i32.const 16 ;; &".hd-tmp"
                     local.set $provider0
                     if
                       local.get $t5

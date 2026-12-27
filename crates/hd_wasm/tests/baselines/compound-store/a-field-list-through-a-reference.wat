@@ -206,16 +206,16 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32)
     ;; 15 |     let mut tape = Tape {}
     global.get $forbid
@@ -235,12 +235,7 @@
     local.get $tape.cells.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $tape.cells.buffer.ptr
@@ -254,12 +249,7 @@
     local.get $tape.cells.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $tape.cells.buffer.ptr
@@ -282,7 +272,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     global.get $stack
@@ -337,12 +327,7 @@
     i32.load $heap offset=12
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $tape

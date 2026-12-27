@@ -13,19 +13,11 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Bag.item_mut" (param $self i32) (param $i i32) (result i32)
     ;; 17 |         &mut self.items[i]
-    block
-      local.get $self
-      i32.const 8
-      i32.add
-      local.get $i
-      call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[std.rt_tests.stage_case.Item, usize]"
-      i32.const 0
-      local.set $self
-      i32.const 0
-      local.set $self
-      local.set $self
-    end
     local.get $self
+    i32.const 8
+    i32.add
+    local.get $i
+    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[std.rt_tests.stage_case.Item, usize]"
   )
   (func $change_then_read (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $kept i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i64)
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }

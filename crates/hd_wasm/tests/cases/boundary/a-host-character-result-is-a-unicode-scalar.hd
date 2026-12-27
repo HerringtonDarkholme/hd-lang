@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: program
+# @build: checked program
 # @profile: serde-vault
 # @helpers: enc dec
 # module.profile.host-result.char and module.profile.host-result.contract-panic:

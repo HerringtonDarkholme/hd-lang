@@ -4,12 +4,12 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i64) (local $t7 i32) (local $t8 i32)
     ;; 26 |     println("${bump()} ${add(2)}")
     i32.const 32 ;; &HITS
@@ -137,7 +137,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -149,7 +149,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 3
+    i32.const 1
     i32.store $heap offset=8
     local.get $t0
     local.get $n
@@ -160,12 +160,7 @@
     i32.const 24
     i32.load $heap
     if
-      i32.const 537 ;; &"borrow-conflict"
-      i32.const 15
-      i32.const 552 ;; &"the thread that holds this Mutex locks it again"
-      i32.const 47
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     i32.const 24

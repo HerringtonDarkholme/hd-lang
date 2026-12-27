@@ -21,6 +21,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
@@ -41,14 +42,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.sub
     local.tee $t0
     global.set $stack
@@ -121,7 +122,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 222 ;; &"\\"
+      i32.const 48 ;; &"\\"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.get $t0
@@ -145,7 +146,7 @@
           i32.eqz
           br_if 1
         end
-        i32.const 1
+        i32.const 0
         call_indirect $table0 
         unreachable
       end
@@ -162,7 +163,7 @@
         i32.const 128
         i32.eq
         if
-          i32.const 2
+          i32.const 1
           call_indirect $table0 
           unreachable
         end
@@ -196,9 +197,9 @@
       else
         local.get $t8
         local.get $t2
-        i32.const 223 ;; &"/"
+        i32.const 49 ;; &"/"
         i32.const 1
-        i32.const 222 ;; &"\\"
+        i32.const 48 ;; &"\\"
         i32.const 1
         i32.const 0
         i32.const 0
@@ -208,7 +209,7 @@
       end
       local.get $t5
       if
-        i32.const 222 ;; &"\\"
+        i32.const 48 ;; &"\\"
         local.set $t1
         i32.const 1
         local.set $t10
@@ -252,7 +253,7 @@
               local.get $t7
               call $rt:release_ref
             end
-            i32.const 224 ;; &"."
+            i32.const 50 ;; &"."
             local.set $t7
             i32.const 1
             local.set $t3
@@ -297,7 +298,7 @@
         if
           local.get $t2
           local.get $t1
-          i32.const 222 ;; &"\\"
+          i32.const 48 ;; &"\\"
           i32.const 1
           call $"impl string.find"
           local.get $t2
@@ -327,7 +328,7 @@
           local.set $t10
           local.tee $t3
           local.get $t10
-          i32.const 225 ;; &":"
+          i32.const 51 ;; &":"
           i32.const 1
           call $"impl string.contains"
           local.get $t3
@@ -390,7 +391,7 @@
           i32.const 1
           select
           i32.const 4
-          i32.const 228 ;; &"\\??\\"
+          i32.const 54 ;; &"\\??\\"
           i32.const 4
           call $rt:bytes_mismatch
           i32.const 4
@@ -431,7 +432,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.add
     global.set $stack
   )
@@ -482,7 +483,7 @@
         i32.eq
         local.tee $t3
         local.get $t2
-        i32.const 224 ;; &"."
+        i32.const 50 ;; &"."
         local.get $t3
         select
         i32.load8_u $heap
@@ -504,7 +505,7 @@
         i32.eq
         local.tee $t3
         local.get $t2
-        i32.const 331 ;; &".."
+        i32.const 72 ;; &".."
         local.get $t3
         select
         i32.load16_u $heap align=1
@@ -526,7 +527,7 @@
               i32.eq
               local.tee $t6
               local.get $t5
-              i32.const 331 ;; &".."
+              i32.const 72 ;; &".."
               local.get $t6
               select
               i32.load16_u $heap align=1
@@ -540,7 +541,7 @@
                 i32.eq
                 local.tee $t3
                 local.get $t5
-                i32.const 224 ;; &"."
+                i32.const 50 ;; &"."
                 local.get $t3
                 select
                 i32.load8_u $heap
@@ -612,12 +613,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 93 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 172 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t4
@@ -692,7 +688,7 @@
       i32.const 1
       select
       i32.const 1
-      i32.const 223 ;; &"/"
+      i32.const 49 ;; &"/"
       i32.const 1
       call $rt:bytes_mismatch
       i32.const 1
@@ -720,7 +716,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    i32.const 223 ;; &"/"
+    i32.const 49 ;; &"/"
     i32.load8_u $heap
     local.tee $t4
     local.get $t4
@@ -782,7 +778,7 @@
             i32.eq
             local.tee $t4
             local.get $t1
-            i32.const 224 ;; &"."
+            i32.const 50 ;; &"."
             local.get $t4
             select
             i32.load8_u $heap
@@ -806,7 +802,7 @@
         i32.eq
         local.tee $t4
         local.get $t1
-        i32.const 331 ;; &".."
+        i32.const 72 ;; &".."
         local.get $t4
         select
         i32.load16_u $heap align=1
@@ -830,7 +826,7 @@
               i32.eq
               local.tee $t4
               local.get $t5
-              i32.const 331 ;; &".."
+              i32.const 72 ;; &".."
               local.get $t4
               select
               i32.load16_u $heap align=1
@@ -903,12 +899,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 93 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 172 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t0
@@ -965,7 +956,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 223 ;; &"/"
+    i32.const 49 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.get $t0
@@ -1000,7 +991,7 @@
       local.get $t2
       i32.eqz
       if
-        i32.const 224 ;; &"."
+        i32.const 50 ;; &"."
         local.set $t4
         i32.const 1
         local.set $t3
@@ -1056,6 +1047,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
@@ -1076,14 +1068,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1156,7 +1148,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 222 ;; &"\\"
+      i32.const 48 ;; &"\\"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.get $t0
@@ -1180,7 +1172,7 @@
           i32.eqz
           br_if 1
         end
-        i32.const 1
+        i32.const 0
         call_indirect $table0 
         unreachable
       end
@@ -1197,7 +1189,7 @@
         i32.const 128
         i32.eq
         if
-          i32.const 2
+          i32.const 1
           call_indirect $table0 
           unreachable
         end
@@ -1231,9 +1223,9 @@
       else
         local.get $t8
         local.get $t2
-        i32.const 223 ;; &"/"
+        i32.const 49 ;; &"/"
         i32.const 1
-        i32.const 222 ;; &"\\"
+        i32.const 48 ;; &"\\"
         i32.const 1
         i32.const 0
         i32.const 0
@@ -1243,7 +1235,7 @@
       end
       local.get $t5
       if
-        i32.const 222 ;; &"\\"
+        i32.const 48 ;; &"\\"
         local.set $t1
         i32.const 1
         local.set $t10
@@ -1287,7 +1279,7 @@
               local.get $t7
               call $rt:release_ref
             end
-            i32.const 224 ;; &"."
+            i32.const 50 ;; &"."
             local.set $t7
             i32.const 1
             local.set $t3
@@ -1332,7 +1324,7 @@
         if
           local.get $t2
           local.get $t1
-          i32.const 222 ;; &"\\"
+          i32.const 48 ;; &"\\"
           i32.const 1
           call $"impl string.find"
           local.get $t2
@@ -1362,7 +1354,7 @@
           local.set $t10
           local.tee $t3
           local.get $t10
-          i32.const 225 ;; &":"
+          i32.const 51 ;; &":"
           i32.const 1
           call $"impl string.contains"
           local.get $t3
@@ -1425,7 +1417,7 @@
           i32.const 1
           select
           i32.const 4
-          i32.const 228 ;; &"\\??\\"
+          i32.const 54 ;; &"\\??\\"
           i32.const 4
           call $rt:bytes_mismatch
           i32.const 4
@@ -1466,7 +1458,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 48
+    i32.const 48 ;; &"\\"
     i32.add
     global.set $stack
   )
@@ -1517,7 +1509,7 @@
         i32.eq
         local.tee $t3
         local.get $t2
-        i32.const 224 ;; &"."
+        i32.const 50 ;; &"."
         local.get $t3
         select
         i32.load8_u $heap
@@ -1539,7 +1531,7 @@
         i32.eq
         local.tee $t3
         local.get $t2
-        i32.const 331 ;; &".."
+        i32.const 72 ;; &".."
         local.get $t3
         select
         i32.load16_u $heap align=1
@@ -1561,7 +1553,7 @@
               i32.eq
               local.tee $t6
               local.get $t5
-              i32.const 331 ;; &".."
+              i32.const 72 ;; &".."
               local.get $t6
               select
               i32.load16_u $heap align=1
@@ -1575,7 +1567,7 @@
                 i32.eq
                 local.tee $t3
                 local.get $t5
-                i32.const 224 ;; &"."
+                i32.const 50 ;; &"."
                 local.get $t3
                 select
                 i32.load8_u $heap
@@ -1647,12 +1639,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 93 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 172 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t4
@@ -1727,7 +1714,7 @@
       i32.const 1
       select
       i32.const 1
-      i32.const 223 ;; &"/"
+      i32.const 49 ;; &"/"
       i32.const 1
       call $rt:bytes_mismatch
       i32.const 1
@@ -1755,7 +1742,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    i32.const 223 ;; &"/"
+    i32.const 49 ;; &"/"
     i32.load8_u $heap
     local.tee $t4
     local.get $t4
@@ -1817,7 +1804,7 @@
             i32.eq
             local.tee $t4
             local.get $t1
-            i32.const 224 ;; &"."
+            i32.const 50 ;; &"."
             local.get $t4
             select
             i32.load8_u $heap
@@ -1841,7 +1828,7 @@
         i32.eq
         local.tee $t4
         local.get $t1
-        i32.const 331 ;; &".."
+        i32.const 72 ;; &".."
         local.get $t4
         select
         i32.load16_u $heap align=1
@@ -1865,7 +1852,7 @@
               i32.eq
               local.tee $t4
               local.get $t5
-              i32.const 331 ;; &".."
+              i32.const 72 ;; &".."
               local.get $t4
               select
               i32.load16_u $heap align=1
@@ -1938,12 +1925,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 93 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 172 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t0
@@ -2000,7 +1982,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 223 ;; &"/"
+    i32.const 49 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.get $t0
@@ -2035,7 +2017,7 @@
       local.get $t2
       i32.eqz
       if
-        i32.const 224 ;; &"."
+        i32.const 50 ;; &"."
         local.set $t4
         i32.const 1
         local.set $t3

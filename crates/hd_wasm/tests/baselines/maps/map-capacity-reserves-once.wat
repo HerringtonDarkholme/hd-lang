@@ -12,24 +12,10 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reserved (param $capacity i32) (result i32 i32 i32 i32 i32 i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
+  (func $reserved (param $capacity i32) (result i32 i32 i32 i32 i32 i64)
     ;; 7 |     Map::with_capacity(capacity)
-    block
-      local.get $capacity
-      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]"
-      local.set $t0
-      local.set $capacity
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-    end
-    local.get $t4
-    local.get $t3
-    local.get $t2
-    local.get $t1
     local.get $capacity
-    local.get $t0
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, usize]"
   )
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]" (param $t0 i32) (param $t1 i32) (local $t2 i32) (local $t3 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32)
     block
@@ -95,11 +81,9 @@
   )
   (func $reserve (param $items i32) (param $additional i32)
     ;; 10 |     items.reserve(additional)
-    block
-      local.get $items
-      local.get $additional
-      call $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]"
-    end
+    local.get $items
+    local.get $additional
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]"
   )
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]" (param $t13 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t0 i32)
     ;; (no span)

@@ -25,7 +25,6 @@ fn moved(x: S1) -> S0:
 > app/main/moved
 >   release ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) (last use)
 >   release (string, string, string, string, string, string, string, string, string) (last use)
->   release (string, string, string, string, string, string, string, string, string) (last use)
 
 fn copied(x: &S1) -> S0:
     return x._0
@@ -75,7 +74,6 @@ fn moved(x: S1) -> S0:
     return x._0
 > app/main/moved
 >   release ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) (last use)
->   release (string, string, string, string, string, string, string, string, string) (last use)
 >   release (string, string, string, string, string, string, string, string, string) (last use)
 
 fn copied(x: &S1) -> S0:

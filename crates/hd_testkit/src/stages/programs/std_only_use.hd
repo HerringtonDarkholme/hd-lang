@@ -1,4 +1,6 @@
+use std.meta.inline
 use std.rt.memory.size_of
 
+@inline(.Never)
 pub fn main() -> void $ Console:
     println(size_of::[u64]())

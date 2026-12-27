@@ -3,68 +3,36 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    block
-      block
-        local.get $x
-        i32.const 2
-        i32.xor
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      block
-        local.get $x
-        i32.const 4
-        i32.xor
-        local.set $t1
-        br 0
-      end
-    end
+    local.get $x
+    i32.const 2
+    i32.xor
+    local.get $x
+    i32.const 4
+    i32.xor
     local.get $x
     call $outlined
-    local.set $x
-    local.get $t0
-    local.get $t1
-    local.get $x
   )
 )
 == @build: checked
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    block
-      block
-        local.get $x
-        i32.const 2
-        i32.xor
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      block
-        local.get $x
-        i32.const 4
-        i32.xor
-        local.set $t1
-        br 0
-      end
-    end
+    local.get $x
+    i32.const 2
+    i32.xor
+    local.get $x
+    i32.const 4
+    i32.xor
     local.get $x
     call $outlined
-    local.set $x
-    local.get $t0
-    local.get $t1
-    local.get $x
   )
 )
 == @build: release
@@ -125,68 +93,36 @@
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    block
-      block
-        local.get $x
-        i32.const 2
-        i32.xor
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      block
-        local.get $x
-        i32.const 4
-        i32.xor
-        local.set $t1
-        br 0
-      end
-    end
+    local.get $x
+    i32.const 2
+    i32.xor
+    local.get $x
+    i32.const 4
+    i32.xor
     local.get $x
     call $outlined
-    local.set $x
-    local.get $t0
-    local.get $t1
-    local.get $x
   )
 )
 == @build: std checked
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $decisions (param $x i32) (result i32 i32 i32 i32)
     ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
     local.get $x
     call $ordinary
-    block
-      block
-        local.get $x
-        i32.const 2
-        i32.xor
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      block
-        local.get $x
-        i32.const 4
-        i32.xor
-        local.set $t1
-        br 0
-      end
-    end
+    local.get $x
+    i32.const 2
+    i32.xor
+    local.get $x
+    i32.const 4
+    i32.xor
     local.get $x
     call $outlined
-    local.set $x
-    local.get $t0
-    local.get $t1
-    local.get $x
   )
 )
 == @build: std release

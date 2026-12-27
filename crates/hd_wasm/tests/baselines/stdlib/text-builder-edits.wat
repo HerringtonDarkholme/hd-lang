@@ -6,16 +6,18 @@
   ;; @helper std/text/impl StringBuilder.insert: inlined or removed by this build
   ;; @helper std/text/impl StringBuilder.pop: inlined or removed by this build
   ;; @helper std/text/impl StringBuilder.truncate: inlined or removed by this build
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl TextBuffer #2.pop" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
@@ -142,10 +144,7 @@
         br_if 0
         br 1
       end
-      i32.const 16 ;; &"invalid UTF-8 in StringBuilder"
-      i32.const 30
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $t0
@@ -191,12 +190,7 @@
     local.get $t3
     i32.eqz
     if
-      i32.const 95 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 114 ;; &"StringBuilder.insert requires a scalar boundary"
-      i32.const 47
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t4
@@ -271,7 +265,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'3
       unreachable
     end
     local.get $t0
@@ -302,7 +296,7 @@
       i32.const 65536
       i32.ne
       if
-        call $rt:panic'2
+        call $rt:panic'4
         unreachable
       end
       local.get $t0
@@ -346,7 +340,7 @@
         i32.and
         i32.ne
         if
-          call $rt:panic'1
+          call $rt:panic'3
           unreachable
         end
         local.get $length
@@ -379,7 +373,7 @@
           i32.and
           i32.ne
           if
-            call $rt:panic'1
+            call $rt:panic'3
             unreachable
           end
           local.get $builder
@@ -403,12 +397,7 @@
         local.get $byte
         i32.eqz
         if
-          i32.const 95 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 744 ;; &"StringBuilder.truncate requires a scalar boundary"
-          i32.const 49
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'5
           unreachable
         end
         local.get $builder
@@ -420,7 +409,7 @@
         local.get $t1
         i32.ne
         if
-          call $rt:panic'3
+          call $rt:panic'6
           unreachable
         end
         local.get $builder

@@ -74,21 +74,17 @@
           local.get $value
           f32.const -0x1.99999ap-4
           f32.eq
-          if
-            br 1
-          else
-            br 2
-          end
+          i32.eqz
+          br_if 1
+          br 0
     ;; 6 |     match value:
           unreachable
         end
         i32.const 7
-        local.set $t0
-        br 1
+        return
       end
       i32.const 9
-      local.set $t0
-      br 0
+      return
     end
     local.get $t0
   )

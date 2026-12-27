@@ -2,18 +2,19 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $closure (result i32)
     ;; 38 |     fn(c, a, b):
-    i32.const 384 ;; &vtable[closure#1]
+    i32.const 488 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 16 |     selected := match k:
@@ -101,10 +102,7 @@
     local.get $c
     if
     else
-      i32.const 388 ;; &"unselected"
-      i32.const 10
-      i32.const 2
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $a.1
@@ -117,7 +115,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     global.get $stack
@@ -125,7 +123,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16
     call $alloc
     local.tee $block
     i32.const 1
@@ -245,12 +243,7 @@
     local.get $b.0
     i32.ge_u
     if
-      i32.const 398 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 417 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 1
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.set $a.0

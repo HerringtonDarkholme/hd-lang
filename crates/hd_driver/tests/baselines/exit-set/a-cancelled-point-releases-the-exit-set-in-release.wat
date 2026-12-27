@@ -468,7 +468,7 @@
           local.get $at
           i32.eqz
           if
-            i32.const 680 ;; &"x"
+            i32.const 728 ;; &"x"
             i32.const 1
             local.get $t1
             i32.load $heap offset=8
@@ -721,7 +721,7 @@
           local.get $frame
           local.get $frame
           i32.load $heap offset=12
-          i32.const 64 ;; &"heap-exhausted"
+          i32.const 64
           i32.or
           i32.store $heap offset=12
         end

@@ -109,55 +109,17 @@
     local.get $t4
     local.get $t3
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (result i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (result i32 i32 i32 i32 i32)
     ;; 24 |     from_json(value)
-    block
-      local.get $value.0
-      local.get $value.1
-      local.get $value.2
-      local.get $value.3
-      local.get $value.4
-      local.get $value.5
-      local.get $value.6
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.1
-      i32.const 0
-      local.set $value.2
-      i32.const 0
-      local.set $value.3
-      i32.const 0
-      local.set $value.4
-      i64.const 0
-      local.set $value.5
-      f64.const 0x0p+0
-      local.set $value.6
-      local.get $t6
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $"from_json[Leaf]"
-      local.set $value.0
-      local.set $value.1
-      local.set $value.2
-      local.set $value.3
-      local.set $value.4
-    end
-    local.get $value.4
-    local.get $value.3
-    local.get $value.2
+    local.get $value.0
     local.get $value.1
+    local.get $value.2
+    local.get $value.3
+    local.get $value.4
+    local.get $value.5
+    local.get $value.6
+    call $"from_json[Leaf]"
+    local.set $value.0
     local.get $value.0
   )
 )
@@ -271,62 +233,24 @@
     local.get $t4
     local.get $t3
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (result i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (result i32 i32 i32 i32 i32)
     ;; 24 |     from_json(value)
-    block
-      local.get $value.0
-      local.get $value.1
-      local.get $value.2
-      local.get $value.3
-      local.get $value.4
-      local.get $value.5
-      local.get $value.6
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.1
-      i32.const 0
-      local.set $value.2
-      i32.const 0
-      local.set $value.3
-      i32.const 0
-      local.set $value.4
-      i64.const 0
-      local.set $value.5
-      f64.const 0x0p+0
-      local.set $value.6
-      local.get $t6
-      local.get $t5
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $"from_json[Leaf]"
-      local.set $value.0
-      local.set $value.1
-      local.set $value.2
-      local.set $value.3
-      local.set $value.4
-    end
-    local.get $value.4
-    local.get $value.3
-    local.get $value.2
+    local.get $value.0
     local.get $value.1
+    local.get $value.2
+    local.get $value.3
+    local.get $value.4
+    local.get $value.5
+    local.get $value.6
+    call $"from_json[Leaf]"
+    local.set $value.0
     local.get $value.0
   )
 )
 == @build: release
 (module
   (import "fixture" "impl Deserializer for JsonReader.text" (func $"impl Deserializer for JsonReader.text" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl JsonReader.fail" (func $"impl JsonReader.fail" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i32 i32 i64 f64 i32)))
@@ -373,7 +297,7 @@
       local.get $t0
       local.get $t1
       local.get $t2
-      call $"impl Deserializer for JsonReader.invalid"
+      call $"impl JsonReader.fail"
       local.set $t8
       local.set $t9
       local.set $t5
@@ -426,7 +350,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 488 ;; &"Leaf"
+    i32.const 540 ;; &"Leaf"
     i32.const 4
     call $"read_parsed[Leaf, std.encoding.json.JsonReader]"
     local.set $value.0

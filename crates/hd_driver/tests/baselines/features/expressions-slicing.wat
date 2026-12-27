@@ -117,7 +117,7 @@
     local.get $s.1
     i32.gt_u
     if
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -149,7 +149,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end
@@ -183,7 +183,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -200,7 +200,7 @@
       i32.const 128
       i32.eq
       if
-        i32.const 2
+        i32.const 1
         call_indirect $table0 
         unreachable
       end

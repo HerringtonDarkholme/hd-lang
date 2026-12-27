@@ -88,6 +88,9 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     release` builds as `--release` does, `checked` links the checked
     runtime, and `tests` makes `diagnostics`, `spans` and `fixed` check
     the `tests:` blocks (`hd check --tests`).
+  - A `dev` view shows each function's own code. The link's copies of small
+    functions (`selfhost/src/link/tiny.hd`) are in a `release` view and in a
+    program (`# @build: program`); `checked program` has none.
 - **The subject** (optional): a caret line `#^^^` under the code it marks,
   or a `# subject` line before a statement (it covers the lines indented
   deeper after it). Without a marker the whole file is dumped, each source

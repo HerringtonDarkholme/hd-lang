@@ -2,49 +2,26 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (func $"impl Pair.take" (param $this.token i32) (param $this.n i32) (result i32) (local $held.token i32) (local $held.n i32) (local $t0 i64)
+  (func $"impl Pair.take" (param $this.token i32) (param $this.n i32) (result i32) (local $t0 i64)
     ;; 31 |         let mut held = this
-    block
-      local.get $this.token
-      local.get $this.n
-      local.set $held.n
-      local.set $held.token
-      i32.const 0
-      local.set $this.token
-      i32.const 0
-      local.set $this.n
-      local.get $held.token
-    ;; 33 |         held.token.id = 0
-      i32.const 0
-      local.set $held.token
-    ;; 34 |         id + held.n
-      local.set $this.token
-      local.get $held.n
-      local.set $this.n
-      local.get $held.token
-      local.get $held.n
-      call $rt:release_spilled
-      i32.const 0
-      local.set $held.token
-      i32.const 0
-      local.set $held.n
-      local.get $this.token
-      i64.extend_i32_u
-      local.get $this.n
-      i64.extend_i32_u
-      i64.add
-      local.tee $t0
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-    ;; 31 |         let mut held = this
-      local.set $this.token
-    end
     local.get $this.token
+    ;; 33 |         held.token.id = 0
+    i32.const 0
+    ;; 34 |         id + held.n
+    local.get $this.n
+    call $rt:release_spilled
+    i64.extend_i32_u
+    local.get $this.n
+    i64.extend_i32_u
+    i64.add
+    local.tee $t0
+    i64.const 4294967295
+    i64.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t0
+    i32.wrap_i64
   )
 )

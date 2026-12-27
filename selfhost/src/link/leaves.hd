@@ -18,6 +18,7 @@ use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     NONE,
     STATIC,
+    VTABLE,
     arg,
     call_anchor,
     code,
@@ -25,6 +26,7 @@ use pkg.wasm_opt.ins.{
     ins,
     is_void,
     number_const,
+    static_const,
 }
 
 ## Makes each such call what it runs, but in the functions that the workers
@@ -34,8 +36,9 @@ pub fn run(l: &mut Linker) -> Calls:
     for k in 0..l.m.funcs.len():
         if l.m.is_away(k):
             continue
+        jumped := l.m.has_jumps(k)
         match &mut l.m.funcs[k]:
-            .Some(f) => calls.apply(f)
+            .Some(f) => calls.apply(f, jumped)
             .None => pass
     calls
 
@@ -53,6 +56,18 @@ fn found(l: &Linker) -> Calls:
             _ => pass
     instead(l, &to)
 
+## Whether the calls of function `id`, which is `f`, stay calls. The program says
+## so of some (`annot.inline.never`): one that suspends is the parts of its
+## instance. And a later input of a session calls what names data: a copy would
+## bring the data again, and the memory of a session would grow with each input.
+pub fn keeps_calls(l: &Linker, id: u32, f: &Func) -> bool:
+    if l.extends && f.body.any(fn(i): static_const(code(i)) || code(i) == VTABLE):
+        return true
+    match &l.m.names[id]:
+        .Inst(key) => l.never.contains(&key)
+        .Part(key, _) => l.never.contains(&key)
+        _ => false
+
 fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
     n := closed(&f.body)
     if (
@@ -63,9 +78,8 @@ fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
         || l.action(id).is_some()
     ):
         return .None
-    match &l.m.names[id]:
-        .Inst(key) if l.never.contains(&key) => return .None
-        _ => pass
+    if keeps_calls(l, id, f):
+        return .None
     let mut out: List[Ins] = List::filled(f.params.len(), ins(op.DROP))
     for i in f.body.iter().take(n):
         c := code(i)

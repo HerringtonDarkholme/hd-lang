@@ -5,7 +5,6 @@ app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/claim#0
 app/main/derive PartialOrd for Row.partial_cmp#0
-std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/console/println#0 [bool]
 std/rt.alloc/start#0
@@ -13,24 +12,26 @@ std/rt.alloc/free_block#0
 std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:panic#0
-rt:panic_with
 rt:panic#1
-rt:panic_str
+rt:panic#2
+rt:panic#3
+rt:panic#4
 rt:release_known
 rt:entry_init
 rt:collect_poll
 rt:to_buf
 rt:dec#0
 rt:leb_get
-rt:panic#2
+rt:panic#5
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:panic#3
-rt:panic#4
+rt:panic#6
+rt:panic_with
+rt:panic#7
 rt:release_drain
 rt:new
-rt:panic#5
+rt:panic#8
 rt:memory_fill/0/0
 rt:memory_copy/0/0
 rt:memory_copy/0/1

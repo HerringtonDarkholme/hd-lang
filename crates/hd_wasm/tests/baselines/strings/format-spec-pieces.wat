@@ -68,30 +68,20 @@
     i32.add
     global.set $stack
   )
-  (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32)
     ;; 14 |     "${s:.3}"
-    block
-      local.get $s.0
-      local.get $s.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $s.0
-      i32.const 0
-      local.set $s.1
-      local.get $t1
-      local.get $t0
-      i32.const 3
-      call $"impl StringBuilder #2.char_prefix"
-      local.set $s.0
-      local.tee $s.1
-      local.tee $t0
-      call $retain
-      local.get $t0
-      local.get $s.0
-      call $"impl StringBuilder.text_width"
-      local.set $t0
-    end
+    local.get $s.0
+    local.get $s.1
+    i32.const 3
+    call $"impl StringBuilder #2.char_prefix"
+    local.set $s.0
+    local.tee $s.1
+    local.tee $t0
+    call $retain
+    local.get $t0
+    local.get $s.0
+    call $"impl StringBuilder.text_width"
+    drop
     local.get $s.1
     local.get $s.0
   )

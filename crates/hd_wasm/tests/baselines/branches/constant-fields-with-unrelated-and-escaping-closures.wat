@@ -45,7 +45,7 @@
     i32.const 32770
     call $rt:new/class-1
     local.tee $delta
-    i32.const 1
+    i32.const 0
     i32.store $heap
     local.get $delta
     ;; 29 |     let mut change = fn() -> void:
@@ -137,7 +137,7 @@
         i64.const 0
         i64.store $heap
         local.get $t0
-        i32.const 2
+        i32.const 1
         i32.store $heap offset=8
         local.get $t0
         local.get $action.1

@@ -973,7 +973,7 @@
             i32.add
             local.tee $t6
     ;; 30 |     run := fn!() -> i64: read!(&tally)
-            i32.const 15
+            i32.const 14
     ;; 31 |     run!()
             i32.store $heap
             local.get $t6
@@ -2114,7 +2114,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 16
+            i32.const 15
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -3719,7 +3719,7 @@
             i32.add
             local.tee $t5
     ;; 24 |     let mut run = fn!() -> void: bump!(&mut tally)
-            i32.const 18
+            i32.const 17
     ;; 25 |     run!()
             i32.store $heap
             local.get $t5

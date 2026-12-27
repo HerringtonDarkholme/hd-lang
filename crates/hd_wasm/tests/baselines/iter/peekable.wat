@@ -251,14 +251,10 @@
   )
   (func $next_non_space#1 (param $env i32) (param $character i32) (param $ctx i32) (result i32)
     ;; 11 |     cursor.next_if(fn(character): character != ' ')
-    block
-      local.get $character
-      i32.load $heap
-      i32.const 32
-      i32.ne
-      local.set $env
-    end
-    local.get $env
+    local.get $character
+    i32.load $heap
+    i32.const 32
+    i32.ne
   )
 )
 == @build: release

@@ -4,7 +4,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "assert_equal.reason[i64]" (func $"assert_equal.reason[i64]" (param i64 i64) (result i32 i32)))
   (import "fixture" "assert_equal[i64]" (func $"assert_equal[i64]" (param i64 i64 i32 i32)))
-  (import "fixture" "assert_equal.reason[f64?]" (func $"assert_equal.reason[f64?]" (param i32 f64 i32 f64) (result i32 i32)))
   (import "fixture" "assert_equal[f64?]" (func $"assert_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "impl f64.from_bits" (func $"impl f64.from_bits" (param i64) (result f64)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]" (param i32) (result i32 i32 i32)))
@@ -152,7 +151,12 @@
       local.get $nan
       local.get $t3
       local.get $t4
-      call $"assert_equal.reason[f64?]"
+      drop
+      drop
+      drop
+      drop
+      i32.const 16 ;; &""
+      i32.const 0
       local.set $t5
       local.set $t6
       local.get $t2
@@ -175,7 +179,12 @@
       local.get $nan
       local.get $t3
       local.get $t4
-      call $"assert_equal.reason[f64?]"
+      drop
+      drop
+      drop
+      drop
+      i32.const 16 ;; &""
+      i32.const 0
       local.set $t5
       local.set $t6
       local.get $t2
@@ -201,7 +210,12 @@
       local.get $t4
       local.get $t3
       local.get $t7
-      call $"assert_equal.reason[f64?]"
+      drop
+      drop
+      drop
+      drop
+      i32.const 16 ;; &""
+      i32.const 0
       local.set $t5
       local.set $t6
       local.get $t2
@@ -224,7 +238,12 @@
       local.get $t4
       local.get $t3
       local.get $t7
-      call $"assert_equal.reason[f64?]"
+      drop
+      drop
+      drop
+      drop
+      i32.const 16 ;; &""
+      i32.const 0
       local.set $t5
       local.set $t6
       local.get $t2
@@ -247,7 +266,12 @@
       local.get $nan
       local.get $t3
       local.get $t4
-      call $"assert_equal.reason[f64?]"
+      drop
+      drop
+      drop
+      drop
+      i32.const 16 ;; &""
+      i32.const 0
       local.set $t5
       local.set $t6
       local.get $t2
@@ -520,51 +544,44 @@
     global.set $stack
   )
   (func $scalar_sort (param $values i32)
-    block
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
-      local.get $values
-      i32.const 4
+    local.get $values
+    i32.const 3
     ;; (no span)
-      call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
-    end
+    call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)
     ;; 27 |     min_partial(left, right)
     local.get $left
     local.get $right
     call $"min_partial[f64]"
-    local.set $left
-    local.get $left
   )
   (func $scalar_sort#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
-    block
-      local.get $left
-      i64.load $heap
-      local.set $t0
-      local.get $right
-      i64.load $heap
-      local.set $t1
-      i32.const 1
-      local.get $t0
-      local.get $t1
-      i64.gt_s
-      i32.add
-      local.get $t0
-      local.get $t1
-      i64.lt_s
-      i32.sub
-      local.set $env
-    end
-    local.get $env
+    local.get $left
+    i64.load $heap
+    local.set $t0
+    local.get $right
+    i64.load $heap
+    local.set $t1
+    i32.const 1
+    local.get $t0
+    local.get $t1
+    i64.gt_s
+    i32.add
+    local.get $t0
+    local.get $t1
+    i64.lt_s
+    i32.sub
   )
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -605,7 +622,7 @@
     i32.const 96
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -625,7 +642,7 @@
       i64.const -4
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -718,7 +735,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 4
+    i32.const 3
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
     ;; 42 |     assert_equal(values[0], -4i64)
     i32.const 0
@@ -726,12 +743,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 165 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 184 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t0
@@ -746,7 +758,7 @@
       i64.const -4
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -756,12 +768,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 165 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 184 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t0
@@ -776,7 +783,7 @@
       i64.const 1
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -786,12 +793,7 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 165 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 184 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'2
       unreachable
     end
     local.get $t0
@@ -806,7 +808,7 @@
       i64.const 3
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -868,7 +870,7 @@
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
     ;; (no span)
-    i32.const 4
+    i32.const 3
     return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)

@@ -247,22 +247,17 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i64 i64) (result i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $copy_after_element_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 20 |     items[at].left = 11
     local.get $at
     local.get $values.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $values.buffer.ptr
@@ -293,22 +288,17 @@
 )
 == @build: wasmtime release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i64 i64) (result i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $copy_after_element_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 20 |     items[at].left = 11
     local.get $at
     local.get $values.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $values.buffer.ptr

@@ -115,7 +115,7 @@
             i32.store $heap offset=4
             local.get $s.0
     ;; 45 |         tagged()
-            i32.const 504 ;; &vtable[rt:dyn_slot]
+            i32.const 540 ;; &vtable[rt:dyn_slot]
             call $tagged'1
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
             local.get $s.0
@@ -1908,7 +1908,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 12
+            i32.const 11
             i32.store $heap
             local.get $t1
             local.get $t5

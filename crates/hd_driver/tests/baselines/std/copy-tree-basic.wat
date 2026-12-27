@@ -13,22 +13,22 @@
         ;; ...
         block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 7571 ;; &"source"
+          i32.const 7775 ;; &"source"
           i32.const 6
           local.set $self.2'1
           local.set $self.2'1
-          i32.const 7577 ;; &"destination"
+          i32.const 7781 ;; &"destination"
           i32.const 11
           local.set $self.1'1
           local.set $self.1'1
-          i32.const 7571 ;; &"source"
+          i32.const 7775 ;; &"source"
           i32.const 6
-          i32.const 7577 ;; &"destination"
+          i32.const 7781 ;; &"destination"
           i32.const 11
           local.get $self.0'1
-          i32.const 6996 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          i32.const 7200 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
           local.get $self.0'2
-          i32.const 7028 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
+          i32.const 7232 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
           local.set $self.1'2
           local.set $message.1
@@ -54,7 +54,7 @@
           local.tee $message.0
           local.tee $message.1
           local.set $self.1'2
-          i32.const 7588 ;; &"copy tree"
+          i32.const 7792 ;; &"copy tree"
           i32.const 9
           local.set $self.1'2
           local.set $message.1
@@ -134,7 +134,7 @@
                   end
                   br 1
                 end
-                i32.const 7588 ;; &"copy tree"
+                i32.const 7792 ;; &"copy tree"
                 local.set $message.1
                 i32.const 0
                 local.tee $message.1
@@ -142,7 +142,7 @@
                 local.get $self.2'1
                 i32.const 0
                 local.set $provider0
-                i32.const 7052 ;; &vtable[rt:dyn_slot]
+                i32.const 7256 ;; &vtable[rt:dyn_slot]
                 local.set $provider0
                 i32.const 0
                 local.set $provider0.vtable
@@ -150,11 +150,11 @@
                 i32.const 0
                 local.tee $provider0
                 local.set $provider0
-                i32.const 7588 ;; &"copy tree"
+                i32.const 7792 ;; &"copy tree"
                 i32.const 9
                 local.get $provider0.vtable
-                i32.const 7052 ;; &vtable[rt:dyn_slot]
-                i32.const 78
+                i32.const 7256 ;; &vtable[rt:dyn_slot]
+                i32.const 76
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -187,22 +187,22 @@
         ;; ...
         block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 8007 ;; &"source"
+          i32.const 8211 ;; &"source"
           i32.const 6
           local.set $self.2'1
           local.set $self.2'1
-          i32.const 8013 ;; &"destination"
+          i32.const 8217 ;; &"destination"
           i32.const 11
           local.set $self.1'1
           local.set $self.1'1
-          i32.const 8007 ;; &"source"
+          i32.const 8211 ;; &"source"
           i32.const 6
-          i32.const 8013 ;; &"destination"
+          i32.const 8217 ;; &"destination"
           i32.const 11
           local.get $self.0'1
-          i32.const 7432 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          i32.const 7636 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
           local.get $self.0'2
-          i32.const 7464 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
+          i32.const 7668 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
           local.set $self.1'2
           local.set $message.1
@@ -228,7 +228,7 @@
           local.tee $message.0
           local.tee $message.1
           local.set $self.1'2
-          i32.const 8024 ;; &"copy tree"
+          i32.const 8228 ;; &"copy tree"
           i32.const 9
           local.set $self.1'2
           local.set $message.1
@@ -308,7 +308,7 @@
                   end
                   br 1
                 end
-                i32.const 8024 ;; &"copy tree"
+                i32.const 8228 ;; &"copy tree"
                 local.set $message.1
                 i32.const 0
                 local.tee $message.1
@@ -316,7 +316,7 @@
                 local.get $self.2'1
                 i32.const 0
                 local.set $provider0
-                i32.const 7488 ;; &vtable[rt:dyn_slot]
+                i32.const 7692 ;; &vtable[rt:dyn_slot]
                 local.set $provider0
                 i32.const 0
                 local.set $provider0.vtable
@@ -324,11 +324,11 @@
                 i32.const 0
                 local.tee $provider0
                 local.set $provider0
-                i32.const 8024 ;; &"copy tree"
+                i32.const 8228 ;; &"copy tree"
                 i32.const 9
                 local.get $provider0.vtable
-                i32.const 7488 ;; &vtable[rt:dyn_slot]
-                i32.const 78
+                i32.const 7692 ;; &vtable[rt:dyn_slot]
+                i32.const 76
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -358,14 +358,14 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $value.0 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-    i32.const 2747 ;; &"source"
+    i32.const 2915 ;; &"source"
     i32.const 6
-    i32.const 2753 ;; &"destination"
+    i32.const 2921 ;; &"destination"
     i32.const 11
     ;; ...
-    i32.const 2544 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+    i32.const 2712 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
     ;; ...
-    i32.const 2576 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+    i32.const 2744 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
     call $copy_dir_all
     local.set $t0
     local.set $t1
@@ -403,11 +403,11 @@
       local.get $error
       local.get $t0
       i32.store $heap offset=12
-      i32.const 2764 ;; &"copy tree"
+      i32.const 2932 ;; &"copy tree"
       i32.const 9
       local.get $error
-      i32.const 2600 ;; &vtable[rt:dyn_slot]
-      i32.const 35
+      i32.const 2768 ;; &vtable[rt:dyn_slot]
+      i32.const 33
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

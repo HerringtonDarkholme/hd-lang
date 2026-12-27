@@ -4,6 +4,7 @@
   (import "fixture" "new_block[bool]" (func $"new_block[bool]" (result i32)))
   (import "fixture" "hd:rt/thread_spawn" (func $hd:rt/thread_spawn (param i32) (result i32)))
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "detach" (func $detach (result i32)))
@@ -25,7 +26,7 @@
     local.tee $t1
     local.get $t2
     local.get $t1
-    i32.const 192 ;; &vtable[std/rt.thread/run#adapter]
+    i32.const 544 ;; &vtable[std/rt.thread/run#adapter]
     i32.store $heap offset=8
     i32.store $heap offset=20
     local.get $t1
@@ -55,12 +56,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 220 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 269 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 3
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $t3
@@ -155,7 +151,7 @@
   )
   (func $run (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
-    i32.const 4
+    i32.const 3
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
   (func $run#2 (param $env i32) (param $ctx i32) (result i32)
@@ -165,7 +161,7 @@
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     local.get $s
-    i32.const 216 ;; &vtable[run#2]
+    i32.const 568 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
     return_call $"impl[T < Send] Handle[T].join[bool]"
   )

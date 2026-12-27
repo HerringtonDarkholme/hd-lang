@@ -5,12 +5,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $drop_res (param $r.0 i32) (param $r.1 i32) (param $r.2 i32)
     ;; 40 |     ()
-    block
-      local.get $r.0
-      local.get $r.1
-      local.get $r.2
-      call $"release_value[Result[string, LoadErr]]"
-    end
+    local.get $r.0
+    local.get $r.1
+    local.get $r.2
+    call $"release_value[Result[string, LoadErr]]"
   )
   (func $area (param $s i32) (result f64) (local $a i32) (local $r f64) (local $h f64) (local $b i32) (local $t0 i64)
     ;; 18 |     match s:
@@ -139,55 +137,33 @@
     local.get $h
   )
   (func $is_some (param $v i32) (result i32)
-    ;; 45 |         .None => false
-    block
     ;; 43 |     match v:
-      local.get $v
-    ;; 44 |         .Some(_) => true
-      if (result i32)
-        i32.const 1
-      else
-        i32.const 0
-      end
-    ;; 45 |         .None => false
-      local.set $v
-    end
     local.get $v
+    ;; 44 |         .Some(_) => true
+    i32.const 0
+    i32.ne
   )
-  (func $code_of (param $r i32) (result i32) (local $e.msg.0 i32)
+  (func $code_of (param $r i32) (result i32)
     ;; 35 |     match r:
     block
       block
         block
-          block
     ;; 36 |         .Ok(_) => 0
-            local.get $r
-            i32.load $heap
-            i32.eqz
-            if
-              br 1
-            else
+          local.get $r
+          i32.load $heap
+          i32.eqz
+          br_if 0
     ;; 37 |         .Err(e) => e.code
-              local.get $r
-              i32.load $heap offset=8
-              local.get $r
-              i32.load $heap
-              local.get $r
-              i32.load $heap offset=4
-              local.set $r
-              local.set $e.msg.0
-              local.set $r
-    ;; 36 |         .Ok(_) => 0
-              br 2
-            end
-    ;; 35 |     match r:
-            unreachable
-          end
-          i32.const 0
+          local.get $r
+          i32.load $heap offset=8
           local.set $r
+    ;; 36 |         .Ok(_) => 0
           br 1
+    ;; 35 |     match r:
+          unreachable
         end
-        br 0
+        i32.const 0
+        return
       end
     end
     local.get $r
@@ -197,28 +173,21 @@
     block
       block
         block
-          block
     ;; 26 |         .Rect(w, _) => w
-            local.get $s
-            i32.load $heap
-            i32.const 1
-            i32.eq
-            if
-              local.get $s
-              f64.load $heap offset=8
-              local.set $w
-              br 1
-            else
-              br 2
-            end
+          local.get $s
+          i32.load $heap
+          i32.const 1
+          i32.eq
+          i32.eqz
+          br_if 1
+          local.get $s
+          f64.load $heap offset=8
+          local.set $w
+          br 0
     ;; 25 |     match s:
-            unreachable
-          end
-          br 1
+          unreachable
         end
-        f64.const 0x0p+0
-        local.set $w
-        br 0
+        br 1
       end
     end
     local.get $w

@@ -1115,12 +1115,12 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
   (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s2 i32) (local $capacity'3 i32) (local $alignment i32) (local $s5 i32) (local $t1 i32) (local $capacity'1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $capacity'2 i32) (local $t4 i32) (local $t5 i32) (local $capacity'4 i32) (local $s0 i32) (local $s1 i32)
     ;; (no span)
     global.get $stack
@@ -1129,7 +1129,7 @@
     i32.const 240
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -1360,12 +1360,7 @@
             i32.load $heap offset=16
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $s0
@@ -1384,12 +1379,7 @@
             i32.load $heap offset=40
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $s1
@@ -1408,12 +1398,7 @@
             i32.load $heap offset=64
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $s2
@@ -1432,12 +1417,7 @@
             i32.load $heap offset=88
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $capacity'3
@@ -1456,12 +1436,7 @@
             i32.load $heap offset=112
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $alignment
@@ -1480,12 +1455,7 @@
             i32.load $heap offset=136
             i32.ge_u
             if
-              i32.const 286 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 536 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $s5

@@ -215,7 +215,9 @@ fn built_size(source: &str) -> (usize, usize) {
 
 /// #1800 draft 56: the scale programs the checker guards also build, and
 /// their emitted bytes and instances grow at most linearly with their size
-/// (a quarter's slack over the size ratio; std's runtime is a constant).
+/// (a quarter's slack over the size ratio; std's runtime is a constant). A
+/// chain of functions that only call the next is copied away, so its size need
+/// not grow.
 #[test]
 fn scale_programs_build_linearly() {
     let programs: [ScaleProgram; 4] = [
@@ -232,7 +234,7 @@ fn scale_programs_build_linearly() {
         let large = 2 * small;
         let ((b0, f0), (b1, f1)) = (built_size(&generate(small)), built_size(&generate(large)));
         assert!(
-            b1 > b0 && b1 * small <= 5 * b0 * large / 4,
+            b1 >= b0 && b1 * small <= 5 * b0 * large / 4,
             "{name}: {b0} and {b1} bytes at {small} and {large}",
         );
         assert!(

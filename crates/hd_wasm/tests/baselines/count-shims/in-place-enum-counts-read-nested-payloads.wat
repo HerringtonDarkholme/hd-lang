@@ -24,7 +24,7 @@
     global.set $stack
     block
       local.get $t0
-      i32.const 341 ;; &"gone"
+      i32.const 329 ;; &"gone"
       i32.store $heap offset=8
       local.get $t0
       i32.const 4
@@ -72,25 +72,23 @@
   )
   (func $copy (param $value i32) (param $t0 i32)
     ;; 32 |     *value
-    block
+    local.get $t0
+    local.get $value
+    i32.const 96
+    memory.copy $heap $heap
+    local.get $t0
+    i32.load $heap
+    local.set $value
+    i64.const 11
+    local.get $value
+    i64.extend_i32_u
+    i64.shr_u
+    i32.wrap_i64
+    i32.const 1
+    i32.and
+    if
       local.get $t0
-      local.get $value
-      i32.const 96
-      memory.copy $heap $heap
-      local.get $t0
-      i32.load $heap
-      local.set $value
-      i64.const 11
-      local.get $value
-      i64.extend_i32_u
-      i64.shr_u
-      i32.wrap_i64
-      i32.const 1
-      i32.and
-      if
-        local.get $t0
-        call $"retain_value[Result[S?, string]]"
-      end
+      call $"retain_value[Result[S?, string]]"
     end
   )
   (func $"retain_value[Result[S?, string]]" (param $t0 i32) (local $t1 i32)
@@ -162,18 +160,15 @@
     end
   )
   (func $"retain_value[S?]" (param $t0 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (param $t8 i32) (param $t9 i64) (param $t10 i64) (param $t1 i32) (param $t11 i32) (param $t2 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.const 2
-      i32.ne
-      if
-        local.get $t1
-        call $retain
-        local.get $t2
-        call $retain
-      else
-      end
+    local.get $t0
+    i32.const 2
+    i32.ne
+    if
+      local.get $t1
+      call $retain
+      local.get $t2
+      call $retain
     end
   )
   (func $"release_value[Result[S?, string]]" (param $t0 i32) (local $t1 i32)
@@ -245,18 +240,15 @@
     end
   )
   (func $"release_value[S?]" (param $t0 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (param $t8 i32) (param $t9 i64) (param $t10 i64) (param $t1 i32) (param $t11 i32) (param $t2 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.const 2
-      i32.ne
-      if
-        local.get $t1
-        call $rt:release_ref
-        local.get $t2
-        call $rt:release_ref
-      else
-      end
+    local.get $t0
+    i32.const 2
+    i32.ne
+    if
+      local.get $t1
+      call $rt:release_ref
+      local.get $t2
+      call $rt:release_ref
     end
   )
 )

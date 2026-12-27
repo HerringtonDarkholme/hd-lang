@@ -31,12 +31,12 @@
   )
   (func $tags (param $k i32) (result i32)
     ;; 14 |     tag(4, k) + tag(true, 2)
-    i32.const 240 ;; &vtable[tags#1]
+    i32.const 228 ;; &vtable[tags#1]
     i32.const 4
     local.get $k
     i32.const 0
     call $"tags#1[bool]"
-    i32.const 252 ;; &vtable[tags#1]
+    i32.const 240 ;; &vtable[tags#1]
     i32.const 1
     i32.const 2
     i32.const 0

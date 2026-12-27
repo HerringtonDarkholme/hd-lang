@@ -10,16 +10,13 @@
     ;; 10 |     read := fn() -> Choice: value
     local.get $env
     i32.load $heap offset=4
+    local.tee $env
+    i32.load $heap
+    local.get $env
+    i32.load $heap offset=4
     local.set $env
-    block
-      local.get $env
-      i32.load $heap
-      local.get $env
-      i32.load $heap offset=4
-      local.set $env
-      local.tee $ctx
-      call $retain
-    end
+    local.tee $ctx
+    call $retain
     local.get $ctx
     local.get $env
   )
@@ -40,11 +37,11 @@
     ;; 10 |     read := fn() -> Choice: value
       local.get $value
       call $retain_known
-      i32.const 6
+      i32.const 5
       local.get $value
       local.set $seed
     ;; 11 |     value = ._1("changed")
-      i32.const 304 ;; &"changed"
+      i32.const 292 ;; &"changed"
       i32.const 7
       local.set $t0
       local.set $t1

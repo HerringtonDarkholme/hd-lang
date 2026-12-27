@@ -2,21 +2,21 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32)
     ;; 9 |     b.push("w${u64(i) * 7919 % 50_021}")
     local.get $i
@@ -107,7 +107,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -151,7 +151,7 @@
     i32.const 1
     local.set $t1
     local.tee $alignment'2
-    i32.const 405 ;; &"north"
+    i32.const 500 ;; &"north"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -191,7 +191,7 @@
     i32.const 8
     i32.add
     local.tee $alignment'2
-    i32.const 410 ;; &"south"
+    i32.const 505 ;; &"south"
     i32.store $heap
     local.get $alignment'2
     i32.const 5
@@ -263,12 +263,7 @@
             i32.const 2
             i32.ge_u
             if
-              i32.const 415 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 434 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 1
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $names.buffer.ptr
@@ -304,7 +299,7 @@
             i32.const 1
             i32.add
             local.tee $text.1
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             local.set $text.0'2
             if
               local.get $text.1
@@ -435,7 +430,7 @@
     end
     ;; 18 |     b.build()
     local.get $t2
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.get $t2
     ;; 12 |     let mut names: List[string] = []
     if

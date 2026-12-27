@@ -111,17 +111,16 @@
     local.get $t0
     i32.store $heap
   )
-  (func $bump (local $t0 i32)
+  (func $bump
     ;; 14 |     COUNT = COUNT + 1
     global.get $COUNT
-    local.tee $t0
     i32.const 2147483646
     i32.gt_s
     if
       call $rt:panic'3
       unreachable
     end
-    local.get $t0
+    global.get $COUNT
     i32.const 1
     i32.add
     global.set $COUNT

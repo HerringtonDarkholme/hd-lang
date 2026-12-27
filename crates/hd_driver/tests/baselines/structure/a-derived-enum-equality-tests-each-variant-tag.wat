@@ -13,6 +13,8 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -21,7 +23,6 @@
   (import "fixture" "Marked.structure member facts 0 0#once" (global $"Marked.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
   (func $stamp (result i32)
     ;; 32 |     evaluations += 1
     global.get $evaluations
@@ -469,7 +470,7 @@
       global.set $stack
       return
     end
-    i32.const 685 ;; &"Marked.value"
+    i32.const 877 ;; &"Marked.value"
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
@@ -528,7 +529,7 @@
     ;; 37 |     @stamp()
     local.get $t1
     ;; 35 | @derive(Eq)
-    i32.const 568 ;; &vtable[rt:type_id]
+    i32.const 760 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -667,12 +668,7 @@
                         local.set $other
                         br 1
                       end
-                      i32.const 697 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 723 ;; &"the value does not hold the variant `Circle`"
-                      i32.const 44
-                      i32.const 7
-                      call_indirect $table0 (param i32 i32 i32 i32)
+                      call $rt:panic'3
                       unreachable
                     end
                     local.get $self
@@ -728,12 +724,7 @@
                       local.set $t0
                       br 1
                     end
-                    i32.const 697 ;; &"structure-variant-mismatch"
-                    i32.const 26
-                    i32.const 767 ;; &"the value does not hold the variant `Rect`"
-                    i32.const 42
-                    i32.const 7
-                    call_indirect $table0 (param i32 i32 i32 i32)
+                    call $rt:panic'4
                     unreachable
                   end
                   local.get $value
@@ -772,12 +763,7 @@
                       local.set $other
                       br 1
                     end
-                    i32.const 697 ;; &"structure-variant-mismatch"
-                    i32.const 26
-                    i32.const 767 ;; &"the value does not hold the variant `Rect`"
-                    i32.const 42
-                    i32.const 7
-                    call_indirect $table0 (param i32 i32 i32 i32)
+                    call $rt:panic'4
                     unreachable
                   end
                   local.get $self

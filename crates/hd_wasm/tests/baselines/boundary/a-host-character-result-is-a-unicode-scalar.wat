@@ -3,26 +3,16 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 12 |     _ := $.use(Vault).keep('A')
-    block
-      local.get $provider0
-      local.get $provider0.vtable
-      local.set $provider0
-      local.set $t0
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t0
-      i32.const 65
-      local.get $provider0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $provider0
-    end
+    local.get $provider0
+    i32.const 65
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    drop
   )
   (func $rt:enc (param $t0 i32) (param $t1 i32) (result i32)
     ;; (no span)

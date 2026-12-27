@@ -5,8 +5,7 @@
   (func $even (param $n i64) (result i32)
     ;; 7 |     if n == 0:
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 8 |         return true
       i32.const 1

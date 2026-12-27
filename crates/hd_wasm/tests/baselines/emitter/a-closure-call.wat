@@ -5,17 +5,13 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $apply (param $f i32) (param $x i32) (result i32)
     ;; 7 |     f(x)
-    block
-      local.get $f
-      local.get $x
-      i32.const 0
-      local.get $f
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.get $f
-      call $rt:release_known
-      local.set $f
-    end
     local.get $f
+    local.get $x
+    i32.const 0
+    local.get $f
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.get $f
+    call $rt:release_known
   )
 )

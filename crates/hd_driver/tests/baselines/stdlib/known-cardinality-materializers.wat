@@ -2,20 +2,27 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
+  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'8" (func $rt:panic'8))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "rt:panic'9" (func $rt:panic'9))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -36,10 +43,7 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 160 ;; &"windows: size must be positive"
-        i32.const 30
-        i32.const 7
-        call_indirect $table0 (param i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -115,12 +119,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 190 ;; &"span slice out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t0
@@ -137,12 +136,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t0
@@ -235,12 +229,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 214 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 278 ;; &"a buffer does not fit the heap"
-        i32.const 30
-        i32.const 8
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'5
         unreachable
       end
       local.get $t6
@@ -289,12 +278,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t7
@@ -379,12 +363,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 214 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 278 ;; &"a buffer does not fit the heap"
-        i32.const 30
-        i32.const 8
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'5
         unreachable
       end
       local.get $t6
@@ -437,12 +416,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t8
@@ -509,10 +483,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 393 ;; &"chunks: size must be positive"
-      i32.const 29
-      i32.const 7
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'6
       unreachable
     end
     i32.const 4
@@ -547,7 +518,7 @@
       local.get $t1
       i32.eqz
       if
-        call $rt:panic'2
+        call $rt:panic'7
         unreachable
       end
       local.get $t1
@@ -602,12 +573,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 114 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 190 ;; &"span slice out of bounds"
-          i32.const 24
-          i32.const 8
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'3
           unreachable
         end
         local.get $t0
@@ -624,12 +590,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t0
@@ -786,12 +747,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 214 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 278 ;; &"a buffer does not fit the heap"
-        i32.const 30
-        i32.const 8
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'5
         unreachable
       end
       local.get $t6
@@ -828,12 +784,7 @@
         local.get $t4
         i32.ge_u
         if
-          i32.const 114 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 565 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 8
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'8
           unreachable
         end
         local.get $t1
@@ -853,12 +804,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t8
@@ -951,12 +897,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 214 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 278 ;; &"a buffer does not fit the heap"
-        i32.const 30
-        i32.const 8
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'5
         unreachable
       end
       local.get $t9
@@ -1020,12 +961,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t12
@@ -1085,12 +1021,7 @@
           local.get $t2
           i32.ge_u
           if
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 565 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'8
             unreachable
           end
           local.get $t1
@@ -1103,12 +1034,7 @@
           local.get $t4
           i32.ge_u
           if
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 565 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'8
             unreachable
           end
           local.get $t3
@@ -1129,12 +1055,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t12
@@ -1212,12 +1133,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 114 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 633 ;; &"list slice out of bounds"
-      i32.const 24
-      i32.const 8
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'9
       unreachable
     end
     local.get $t1
@@ -1266,12 +1182,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 214 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 278 ;; &"a buffer does not fit the heap"
-        i32.const 30
-        i32.const 8
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'5
         unreachable
       end
       local.get $t6
@@ -1368,12 +1279,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t10
@@ -1432,21 +1338,27 @@
 == @build: release checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (func $"impl[T] List[T].sort_by_key[i32, i32, main#closure3]" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "rt:panic'8" (func $rt:panic'8))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1467,10 +1379,7 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 160 ;; &"windows: size must be positive"
-        i32.const 30
-        i32.const 7
-        call_indirect $table0 (param i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -1540,12 +1449,7 @@
               i32.eqz
               br_if 1
             end
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 190 ;; &"span slice out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'3
             unreachable
           end
           local.get $t0
@@ -1562,12 +1466,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t0
@@ -1677,12 +1576,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t6
@@ -1788,12 +1682,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t7
@@ -1860,10 +1749,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 602 ;; &"chunks: size must be positive"
-      i32.const 29
-      i32.const 7
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'5
       unreachable
     end
     local.get $t0
@@ -1894,7 +1780,7 @@
       local.get $t1
       i32.eqz
       if
-        call $rt:panic'2
+        call $rt:panic'6
         unreachable
       end
       local.get $t1
@@ -1949,12 +1835,7 @@
             i32.eqz
             br_if 1
           end
-          i32.const 114 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 190 ;; &"span slice out of bounds"
-          i32.const 24
-          i32.const 8
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'3
           unreachable
         end
         local.get $t0
@@ -1971,12 +1852,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t0
@@ -2138,12 +2014,7 @@
         local.get $t5
         i32.ge_u
         if
-          i32.const 114 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 804 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 8
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'7
           unreachable
         end
         local.get $t1
@@ -2163,12 +2034,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t7
@@ -2295,12 +2161,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t11
@@ -2360,12 +2221,7 @@
           local.get $t2
           i32.ge_u
           if
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 804 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'7
             unreachable
           end
           local.get $t1
@@ -2378,12 +2234,7 @@
           local.get $t4
           i32.ge_u
           if
-            i32.const 114 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 804 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'7
             unreachable
           end
           local.get $t3
@@ -2404,12 +2255,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 214 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 228 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'4
               unreachable
             end
             local.get $t11
@@ -2487,12 +2333,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 114 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 1065 ;; &"list slice out of bounds"
-      i32.const 24
-      i32.const 8
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'8
       unreachable
     end
     local.get $t1
@@ -2608,12 +2449,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 214 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 228 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 8
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $t9

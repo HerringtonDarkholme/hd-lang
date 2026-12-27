@@ -78,7 +78,7 @@
       i32.load8_u $heap offset=45
       i32.eqz
       if
-        i32.const 1521 ;; &"file was not opened for writing"
+        i32.const 1134 ;; &"file was not opened for writing"
         local.set $t3
         i32.const 31
         local.set $t1
@@ -90,7 +90,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 1946 ;; &"file length exceeds the target address space"
+        i32.const 1472 ;; &"file length exceeds the target address space"
         local.set $t3
         i32.const 44
         local.set $t1
@@ -106,7 +106,7 @@
       i32.const 0
       call $rt:new/class-1
       local.tee $t2
-      i32.const 34
+      i32.const 32
       i32.store $heap
       local.get $t2
       local.get $t1

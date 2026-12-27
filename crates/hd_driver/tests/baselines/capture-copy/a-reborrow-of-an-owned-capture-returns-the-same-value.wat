@@ -3,13 +3,10 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (func $read (param $point i32) (result i32)
-    block
     ;; 8 |     captured0 := *point
-      local.get $point
-      i32.load $heap
-      local.set $point
-      ;; ...
-    end
+    local.get $point
+    i32.load $heap
+    local.set $point
     ;; ...
   )
 )
@@ -17,13 +14,10 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (func $read (param $point i32) (result i32)
-    block
     ;; 8 |     captured0 := *point
-      local.get $point
-      i32.load $heap
-      local.set $point
-      ;; ...
-    end
+    local.get $point
+    i32.load $heap
+    local.set $point
     ;; ...
   )
 )

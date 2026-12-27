@@ -3,131 +3,71 @@
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u8]
 std/rt.cycle/scan#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
-std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.list/list_extend_run#0 [u8]
-std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
-std/rt.memory/run_of_room#0 [u8]
 std/fs/impl OpenOptions.open#0
 std/fs/impl OpenOptions.open#0.poll
 std/fs/impl OpenOptions.open#0.cancel
 std/fs/impl OpenOptions.open#0.drop
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.cycle/keep#0
-std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
-std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
-app/main/main#0
 std/io/error Display for IoError.to_string#0
-std/rt.cycle/item#0
 std/fs/impl OpenOptions.new#0
 std/rt.alloc/full#0
-std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
-std/rt.alloc/returned#0
 std/console/line_of#0
-std/text/impl string.len#0
-std/fs/impl OpenOptions.read#0
-std/fs/impl OpenOptions.write#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/text/impl StringBuilder.push#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
-std/rt.cycle/pop#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
-std/rt.alloc/head#0
 std/rt.cycle/sweep#0
-std/text/impl StringBuilder.room_first#0
-std/path/impl Display for Path.to_string#0
-std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
-std/rt.cycle/paint#0
-std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/rt.entry/host_provider#0 [std.fs.FsWrite]
-std/rt.bytes/collection_capacity_sum#0
-std/rt.cycle/length#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
-std/text/impl StringBuilder.text_width#0
-std/collections.list/impl[T] List[T].len#0 [u8]
-std/text/impl StringBuilder.value_new#0
-std/text/impl StringBuilder.room_text#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
-std/rt.memory/impl[T] Buffer[T].capacity#0 [u8]
-std/rt.cycle/set_item#0
-std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
-std/format/impl Display for usize.to_string#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
-std/rt.alloc/span_pages#0
 std/fs/error Display for FsError.to_string#0
-std/format/format_int#0 [usize]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
-std/rt.alloc/lower_hint#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.cycle/trace_resolved#0
-std/rt.memory/impl[T] Run[T].remaining#0 [u8]
-std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
-std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
-std/rt.bytes/impl TextBuffer.new#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
-std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
-std/rt.memory/copy_bytes#0
-std/rt.memory/impl[T] Run[T].rest#0 [u8]
-std/rt.alloc/crowded#0
-std/rt.memory/impl[T] Buffer[T].at#0 [u8]
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
-std/format/Display.write#0 [std.path.Path]
-std/collections.list/impl[T] List[T].capacity#0 [u8]
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
-std/rt.alloc/set#0
-std/text/impl StringBuilder.value_after#0
 std/rt.cycle/collect#0
-std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.cycle/color#0
-std/rt.alloc/set_head#0
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
-std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:hd:Console/write_sync
@@ -139,88 +79,78 @@ rt:dyn_trap#2
 rt:drive#1
 rt:release_ref
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:release_known
 rt:panic#0
 rt:panic#1
-rt:panic_with
-rt:release_spilled
 rt:panic#2
+rt:release_spilled
+rt:panic#3
 rt:frame_ensure#0
 rt:cancel_child
 rt:frame#0
 rt:frame_ensure#1
 rt:drop#0
-rt:new/class-2
 rt:drop#1
-rt:new/class-3
 rt:frame#1
-rt:new/class-1
-rt:str
-rt:panic_str
+rt:panic#4
+rt:panic#5
+rt:panic#6
 rt:fmt_u64
+rt:panic#7
+rt:panic_str
 rt:entry_init
 rt:collect_poll
 rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
-rt:handle_slot#0
+rt:handle_slot
 rt:release_drain
+rt:panic_with
 rt:to_buf
-rt:panic#3
-rt:hd:FsRead/File.flush
+rt:panic#8
 rt:new
 rt:hd:FsRead/File.flush.poll
 rt:wake_register
 rt:wake_take
-rt:dec#0
 rt:leb_get
-rt:panic#4
+rt:panic#9
+rt:dec#0
 rt:dec#1
-rt:dec#2
 rt:collect
-rt:panic#5
+rt:panic#10
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:wake_remove
 rt:wake_slot
-rt:panic#6
-rt:panic#7
-rt:handle_slot#1
+rt:panic#11
+rt:panic#12
 rt:hd:FsRead/File.read
 rt:hd:FsRead/File.read.poll
+rt:dec#2
 rt:dec#3
-rt:dec#4
-rt:enc#0
-rt:enc#1
+rt:enc
 rt:hd:FsWrite/open_options
+rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:dec#7
 rt:drop#2
 rt:hd:FsWrite/open_options.poll
-rt:enc#2
 rt:leb_put
 rt:fit
+rt:dec#7
 rt:dec#8
-rt:dec#9
-rt:dec#10
-rt:dec#11
-rt:panic#8
+rt:panic#13
 rt:entry_poll
-rt:panic#9
-rt:new/class-7
-rt:opaque
+rt:panic#14
 rt:alloc_class/2
 rt:alloc_class/3
 rt:alloc_class/7
 rt:alloc_class/1
 rt:host_cancel
 rt:free_class_loaded
-rt:free_class
 rt:memory_fill/0/0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -261,7 +191,6 @@ std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
-std/rt.entry/host_provider#0 [std.fs.FsWrite]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/rt.entry/host_provider#0 [std.fs.File]
 std/rt.memory/room#0
@@ -301,9 +230,9 @@ rt:poll_check
 rt:cancel_check
 rt:cancel_leave
 rt:panic#0
-rt:panic_with
-rt:release_spilled#0
 rt:panic#1
+rt:release_spilled#0
+rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
 rt:frame#0
@@ -315,7 +244,11 @@ rt:new/class-2
 rt:drop#1
 rt:release_spilled#1
 rt:frame#1
+rt:panic#3
+rt:panic#4
 rt:fmt_u64
+rt:panic#5
+rt:panic#6
 rt:panic_str
 rt:entry_init
 rt:collect_poll
@@ -323,8 +256,9 @@ rt:wake_mark
 rt:entry_cancel#0
 rt:entry_cancel#1
 rt:release_drain
+rt:panic_with
 rt:to_buf
-rt:panic#2
+rt:panic#7
 rt:hd:FsRead/File.flush
 rt:new
 rt:hd:FsRead/File.flush.poll
@@ -332,18 +266,18 @@ rt:wake_register
 rt:wake_take
 rt:dec#0
 rt:leb_get
-rt:panic#3
+rt:panic#8
 rt:dec#1
 rt:dec#2
 rt:collect
-rt:panic#4
+rt:panic#9
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:wake_remove
 rt:wake_slot
-rt:panic#5
-rt:panic#6
+rt:panic#10
+rt:panic#11
 rt:hd:FsRead/File.read
 rt:hd:FsRead/File.read.poll
 rt:dec#3
@@ -362,9 +296,9 @@ rt:dec#8
 rt:dec#9
 rt:dec#10
 rt:dec#11
-rt:panic#7
+rt:panic#12
 rt:entry_poll
-rt:panic#8
+rt:panic#13
 rt:new/class-7
 rt:opaque
 rt:alloc_class/2

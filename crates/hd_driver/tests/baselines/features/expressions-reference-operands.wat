@@ -13,7 +13,7 @@
     i32.const 3
     i32.eq
     local.set $name
-    i32.const 236 ;; &"ada"
+    i32.const 113 ;; &"ada"
     local.get $name
     select
     local.set $t0

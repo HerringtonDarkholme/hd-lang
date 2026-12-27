@@ -17,6 +17,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
@@ -28,7 +29,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $slots (param $first.0 i32) (param $first.1 i32) (param $last.0 i32) (param $last.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 65 |     Slots { items: [first, last] }
     global.get $stack
@@ -115,7 +115,7 @@
   (func $second (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 48 |     "second-" + "y".repeat(40)
     block
-      i32.const 611 ;; &"y"
+      i32.const 764 ;; &"y"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -227,36 +227,28 @@
       local.set $self
     end
   )
-  (func $"impl Slots.get" (param $self i32) (param $index i32) (result i32 i32) (local $t0 i32)
+  (func $"impl Slots.get" (param $self i32) (param $index i32) (result i32 i32)
     ;; 23 |         if index < self.items.len(): .Some(self.items[index]) else: .None
-    block
-      local.get $index
+    local.get $index
+    local.get $self
+    call $"impl[T] List[T].len[string]"
+    i32.lt_u
+    if
       local.get $self
-      call $"impl[T] List[T].len[string]"
+      local.get $index
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+      local.tee $self
+      i32.load $heap
+      local.get $self
+      i32.load $heap offset=4
+      local.set $self
+      local.tee $index
+      call $retain
+    else
       i32.const 0
-      local.set $t0
-      i32.lt_u
-      if
-        local.get $self
-        local.get $index
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-        i32.const 0
-        local.set $self
-        local.tee $self
-        i32.load $heap
-        local.get $self
-        i32.load $heap offset=4
-        local.set $self
-        local.tee $index
-        call $retain
-        i32.const 0
-        local.set $t0
-      else
-        i32.const 0
-        i32.const 0
-        local.set $self
-        local.set $index
-      end
+      local.set $self
+      i32.const 0
+      local.set $index
     end
     local.get $index
     local.get $self
@@ -301,15 +293,12 @@
       i32.eqz
       if
     ;; 85 |         panic("the reference read another value than its original")
-        i32.const 619 ;; &"the reference read another value than its original"
-        i32.const 50
-        i32.const 1
-        call_indirect $table0 (param i32 i32)
+        call $rt:panic'3
         unreachable
     ;; 84 |     if seen != orig():
       end
     ;; 86 |     println("ok")
-      i32.const 669 ;; &"ok"
+      i32.const 772 ;; &"ok"
       i32.const 2
       local.get $provider0
       local.get $provider0.vtable
@@ -526,7 +515,7 @@
               local.get $self.inclusive
               i32.add
               local.set $self.inclusive
-              i32.const 671 ;; &"j"
+              i32.const 774 ;; &"j"
               i32.const 1
               local.get $self.inclusive
               call $"impl string.repeat"
@@ -628,35 +617,27 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Slots.get_mut" (param $self i32) (param $index i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.get_mut" (param $self i32) (param $index i32) (result i32)
     ;; 29 |         if index < self.items.len(): .Some(&mut self.items[index]) else: .None
-    block
-      local.get $index
+    local.get $index
+    local.get $self
+    call $"impl[T] List[T].len[string]"
+    i32.lt_u
+    if
       local.get $self
-      call $"impl[T] List[T].len[string]"
+      local.get $index
+      call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
+      local.set $self
+    else
       i32.const 0
-      local.set $t0
-      i32.lt_u
-      if
-        local.get $self
-        local.get $index
-        call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $self
-        local.set $self
-      else
-        i32.const 0
-        local.set $self
-      end
+      local.set $self
     end
     local.get $self
   )
   (func $fresh (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
     ;; 51 |     "w-" + "x".repeat(40)
     block
-      i32.const 672 ;; &"x"
+      i32.const 775 ;; &"x"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -763,14 +744,10 @@
   )
   (func $"impl Slots.swap" (param $self i32) (param $left i32) (param $right i32)
     ;; 38 |         self.items.swap(left, right)
-    block
-      local.get $self
-      local.get $left
-      local.get $right
-      call $"impl[T] List[T].swap[string]"
-      i32.const 0
-      local.set $self
-    end
+    local.get $self
+    local.get $left
+    local.get $right
+    call $"impl[T] List[T].swap[string]"
   )
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $seen.1 i32) (local $seen.0 i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $junk i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 74 |     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
@@ -796,7 +773,7 @@
       call $"impl Slots.get_ref"
       i32.const 0
       local.set $seen.1
-      i32.const 675 ;; &"slot"
+      i32.const 778 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $hold_ref
@@ -1046,49 +1023,28 @@
     i32.add
     global.set $stack
   )
-  (func $set (param $slot i32) (param $value.0 i32) (param $value.1 i32) (local $t1 i32) (local $t0 i32)
+  (func $set (param $slot i32) (param $value.0 i32) (param $value.1 i32)
     ;; 54 |     *slot = value
-    block
-      local.get $value.0
-      local.get $value.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.1
-      local.get $slot
-      i32.load $heap
-      local.get $slot
-      i32.load $heap offset=4
-      local.set $value.0
-      local.get $slot
-      local.get $t1
-      i32.store $heap
-      local.get $slot
-      local.get $t0
-      i32.store $heap offset=4
-      call $rt:release_ref
-    end
+    local.get $slot
+    i32.load $heap
+    local.get $slot
+    local.get $value.0
+    i32.store $heap
+    local.get $slot
+    local.get $value.1
+    i32.store $heap offset=4
+    call $rt:release_ref
   )
   (func $"impl Slots.remove" (param $self i32) (param $index i32) (result i32 i32)
     ;; 35 |         self.items.remove(index)
-    block
-      local.get $self
-      local.get $index
-      call $"impl[T] List[T].remove[string]"
-      local.set $self
-      i32.const 0
-      local.set $index
-      local.set $index
-    end
-    local.get $index
     local.get $self
+    local.get $index
+    call $"impl[T] List[T].remove[string]"
   )
   (func $orig (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 45 |     "orig-" + "z".repeat(40)
     block
-      i32.const 679 ;; &"z"
+      i32.const 782 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -1132,57 +1088,39 @@
   )
   (func $"impl Slots.len" (param $self i32) (result i32)
     ;; 20 |         self.items.len()
-    block
-      local.get $self
-      call $"impl[T] List[T].len[string]"
-      i32.const 0
-      local.set $self
-      local.set $self
-    end
     local.get $self
+    call $"impl[T] List[T].len[string]"
   )
-  (func $"impl Slots.get_ref" (param $self i32) (param $index i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.get_ref" (param $self i32) (param $index i32) (result i32)
     ;; 26 |         if index < self.items.len(): .Some(&self.items[index]) else: .None
-    block
-      local.get $index
+    local.get $index
+    local.get $self
+    call $"impl[T] List[T].len[string]"
+    i32.lt_u
+    if
       local.get $self
-      call $"impl[T] List[T].len[string]"
+      local.get $index
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+      local.set $self
+    else
       i32.const 0
-      local.set $t0
-      i32.lt_u
-      if
-        local.get $self
-        local.get $index
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $self
-        local.set $self
-      else
-        i32.const 0
-        local.set $self
-      end
+      local.set $self
     end
     local.get $self
   )
   (func $hold_ref (param $value i32) (result i32)
     ;; 13 |     value
-    block
-    end
     local.get $value
   )
   (func $length (param $slot i32) (result i32 i32) (local $t0 i32)
     ;; 71 |     *slot
-    block
-      local.get $slot
-      i32.load $heap
-      local.get $slot
-      i32.load $heap offset=4
-      local.set $slot
-      local.tee $t0
-      call $retain
-    end
+    local.get $slot
+    i32.load $heap
+    local.get $slot
+    i32.load $heap offset=4
+    local.set $slot
+    local.tee $t0
+    call $retain
     local.get $t0
     local.get $slot
   )

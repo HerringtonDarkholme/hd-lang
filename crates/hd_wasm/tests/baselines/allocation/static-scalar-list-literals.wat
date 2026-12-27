@@ -185,19 +185,11 @@
     i32.add
     global.set $stack
   )
-  (func $top (result f64) (local $t1 f64) (local $t0 i32)
+  (func $top (result f64)
     ;; 7 |     top_values[1]
-    block
-      i32.const 16 ;; &top_values
-      i32.const 1
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
-      i32.const 0
-      local.set $t0
-      f64.load $heap
-      i32.const 0
-      local.set $t0
-      local.set $t1
-    end
-    local.get $t1
+    i32.const 16 ;; &top_values
+    i32.const 1
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
+    f64.load $heap
   )
 )

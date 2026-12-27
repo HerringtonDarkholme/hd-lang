@@ -637,6 +637,8 @@ impl Em:
         if !init && !optimized:
             self.steps += clean.stack(self, &mut unit)?
             self.steps += share.locals(&mut unit)
+            if optimizes():
+                self.steps += clean.small(self, &mut unit)?
             # A tool reads the instructions, and a session's next input may
             # move what they name.
             if !self.link.on(ORIGINS) && !self.link.on(OPEN_WORLD):

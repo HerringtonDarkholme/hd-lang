@@ -57,22 +57,14 @@
       call $rt:release_known
     end
   )
-  (func $bump (param $p i32) (param $other i32) (local $t0 i32) (local $t1 i32)
+  (func $bump (param $p i32) (param $other i32)
     ;; 16 |     p.add(p.n, other)
-    block
-      local.get $p
-      i32.load $heap
-      local.set $t0
-      local.get $other
-      local.set $t1
-      i32.const 0
-      local.set $other
-      local.get $p
-      local.get $t0
-      local.get $t1
-      call $"impl Counter.add"
-      local.get $p
-      call $rt:release_known
-    end
+    local.get $p
+    local.get $p
+    i32.load $heap
+    local.get $other
+    call $"impl Counter.add"
+    local.get $p
+    call $rt:release_known
   )
 )

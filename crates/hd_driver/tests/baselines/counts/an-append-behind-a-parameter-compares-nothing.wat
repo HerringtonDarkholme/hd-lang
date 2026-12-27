@@ -32,7 +32,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 1
+      i32.const 0
       call_indirect $table0 
       unreachable
     end
@@ -71,7 +71,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 2
+      i32.const 1
       call_indirect $table0 
       unreachable
     end

@@ -15,7 +15,7 @@
   )
   (func $"impl Joiner.join.sep" (param $self i32) (result i32 i32)
     ;; 11 |     fn join(&self, sep: string = ", ") -> usize:
-    i32.const 307 ;; &", "
+    i32.const 295 ;; &", "
     i32.const 2
   )
   (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
@@ -50,7 +50,7 @@
     i32.const 8
     i32.add
     drop
-    i32.const 307 ;; &", "
+    i32.const 295 ;; &", "
     i32.const 2
     local.set $t1
     local.set $t2
@@ -92,7 +92,7 @@
     local.get $sep.1
     i32.mul
   )
-  (func $generic_method (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t4 i32)
+  (func $generic_method (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 21 |     j.tagged(s).len()
     global.get $stack
     global.get $stack_limit
@@ -125,7 +125,11 @@
     i32.add
     local.get $s.0
     local.get $s.1
-    call $"impl Joiner.tagged[string]"
+    local.set $t4
+    local.set $t5
+    drop
+    local.get $t5
+    local.get $t4
     local.set $t1
     drop
     local.get $t0

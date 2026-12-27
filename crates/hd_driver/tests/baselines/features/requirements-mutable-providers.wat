@@ -4,6 +4,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -142,12 +143,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 240 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 3
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $self

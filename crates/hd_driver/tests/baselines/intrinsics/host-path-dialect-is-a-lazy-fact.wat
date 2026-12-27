@@ -3,12 +3,12 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "hd:rt/path_is_windows" (func $hd:rt/path_is_windows (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (result i32) (local $expected i32) (local $same i32) (local $self.end i32) (local $self.inclusive i32) (local $self.start i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 13 |     expected := dialect()
     global.get $stack
@@ -216,10 +216,7 @@
       i32.eqz
       if
     ;; 18 |         panic("immutable host fact changed")
-        i32.const 281 ;; &"immutable host fact changed"
-        i32.const 27
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
+        call $rt:panic'3
         unreachable
     ;; 17 |     if !same:
       end
@@ -261,9 +258,9 @@
 )
 == @build: std release checked program
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "hd:rt/path_is_windows" (func $hd:rt/path_is_windows (result i32)))
   (import "fixture" "path_dialect" (global $path_dialect (mut i32)))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (result i32) (local $expected i32) (local $same i32) (local $t0 i32)
     ;; 13 |     expected := dialect()
     call $dialect
@@ -301,10 +298,7 @@
     i32.eqz
     if
     ;; 18 |         panic("immutable host fact changed")
-      i32.const 171 ;; &"immutable host fact changed"
-      i32.const 27
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic
       unreachable
     ;; 17 |     if !same:
     end

@@ -15,9 +15,9 @@ use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.copies.{Copies, SMALL, is_tail}
+use pkg.wasm_opt.copies.{Copies, LONGEST, SMALL, is_tail}
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, ins, is_void, number_const}
+use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, ins, is_void, names_local, number_const}
 use pkg.wasm_opt.object.{Object, encode}
 use pkg.wasm_opt.tail
 use pkg.wasm_opt.tail.Results
@@ -42,6 +42,10 @@ pub struct Calls:
     ## How many inlined frames and paths of frames the link has of each function
     ## that a worker keeps, by symbol, where it has any.
     pub frames: List[(u32, u32)?] = []
+    ## Whether a function's jumps are made before its calls are changed, as they
+    ## are where one is packed: a build that is not optimized gives the same
+    ## bytes for a tool, which gets instructions.
+    pub jumps_first: bool = false
 
 ## What the last steps read of the program.
 pub struct Ends:
@@ -67,11 +71,54 @@ pub fn closed(body: &List[Ins]) -> usize:
         n -= 1
     n
 
-## Whether `pkg.link.tiny` may copy `f`, in an optimized build, or
-## `pkg.link.leaves` take it for a leaf or a forwarder: they read the code of no
-## other function, so the emitter packs none that this names.
+## Whether `f` is small enough for its calls to become copies of it, and has no
+## loop. Code that the passes have not run over is judged by its cost, not its
+## length: most of it moves values between locals.
+pub fn is_small(f: &Func, optimized: bool) -> bool:
+    n := closed(&f.body)
+    if n > (if optimized: SMALL else: LONGEST):
+        return false
+    for i in &f.body:
+        c := code(i)
+        if c == op.LOOP || c == op.BR_TABLE:
+            return false
+    optimized || cost(&f.body, n) <= SMALL
+
+# How many of the first `n` instructions of `body` cost something where they
+# run: a constant, a move between locals and a bracket are nothing in machine
+# code, and an arm that ends in a trap hardly runs.
+fn cost(body: &List[Ins], n: usize) -> usize:
+    let all: usize = 0
+    # What the code before each open arm costs. A block that ends in a trap has
+    # code that runs, up to the branch out of it.
+    let mut before: List[usize?] = []
+    for k in 0..n:
+        c := code(&body[k])
+        if c == op.ELSE || c == op.END:
+            match before.pop():
+                .Some(.Some(start)) if code(&body[k - 1]) == op.UNREACHABLE => all = start
+                _ => pass
+        free := (
+            c == op.ELSE
+            || c == op.END
+            || c == op.BLOCK
+            || c == op.BR
+            || names_local(c)
+            || number_const(c)
+        )
+        if !free:
+            all += 1
+        if c == op.IF || c == op.ELSE:
+            before.push(.Some(all))
+        else if c == op.BLOCK:
+            before.push(.None)
+    all
+
+## Whether `pkg.link.tiny` may copy `f`, or `pkg.link.leaves` take it for a leaf
+## or a forwarder: they read the code of no other function, so the emitter packs
+## none that this names.
 pub fn read_whole(f: &Func, optimized: bool) -> bool:
-    if optimized && closed(&f.body) <= SMALL:
+    if is_small(f, optimized):
         return true
     if !f.locals.is_empty():
         return false
@@ -102,8 +149,9 @@ pub fn lower_counts(f: &mut Func) -> void:
             _ => pass
 
 impl Calls:
-    ## Makes each call in `f` what it runs.
-    pub fn apply(&self, f: &mut Func) -> void:
+    ## Makes each call in `f` what it runs. `jumped` says that each marked call
+    ## is a jump already.
+    pub fn apply(&self, f: &mut Func, jumped: bool) -> void:
         if self.to.is_empty():
             return
         let mut at: List[usize] = []
@@ -127,7 +175,7 @@ impl Calls:
                 .Some(leaf) =>
                     e.upto(k)
                     e.put(&leaf.code, k, k + 1)
-                    if f.packed.is_some() && is_tail(&e.body[k]):
+                    if jumped && is_tail(&e.body[k]):
                         # The jump that the call was.
                         e.one(ins(op.RETURN), k)
                     e.skip(k + 1)
@@ -143,10 +191,12 @@ impl Ends:
     ## The last steps of `f`, function `at`, whose static data the link has.
     pub fn run(&self, at: u32, f: &mut Func, check: &mut Check) -> Ended:
         lower_counts(f)
-        self.calls.apply(f)
+        jumped := self.calls.jumps_first && tail.run_all(f, at, &self.results, &self.env)
+        check.jumps = jumped
+        self.calls.apply(f, jumped)
         check.after(&"the last calls in place", f, &self.env)
         had := self.calls.frames.get_ref(usize(at)).and_then(fn(x): *x).unwrap_or((0, 0))
-        self.calls.copies.apply(f, had, false)
+        self.calls.copies.apply(f, had, false, jumped)
         check.after(&"copies of small functions", f, &self.env)
         _ := tail.run(f, at, &self.results, &self.env)
         check.jumps = true
@@ -201,6 +251,7 @@ impl Coded for Ends:
         put_few(&self.calls.copies.of, o)
         o.w.len(self.calls.copies.locals)
         put_few(&self.calls.frames, o)
+        self.calls.jumps_first.put(o)
         self.results.calls.put(o)
         self.results.signatures.put(o)
         self.env.put(o)
@@ -213,6 +264,7 @@ impl Coded for Ends:
                     to: next_few(i)?,
                     copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
                     frames: next_few(i)?,
+                    jumps_first: read(i)?,
                 },
                 results: Results { calls: read(i)?, signatures: read(i)? },
                 env: read(i)?,
@@ -237,3 +289,28 @@ impl Coded for Ended:
                 frame_paths: read(i)?,
             },
         )
+
+tests:
+    use pkg.wasm_opt.case.case
+    use std.testing.{assert, assert_equal}
+
+    # Whether a function whose body is `text` is small, by its length and by
+    # its cost.
+    fn small(text: string) -> (bool, bool):
+        f := case(1, 1, text)
+        (is_small(&f, true), is_small(&f, false))
+
+    it("moves, constants and an arm that traps cost nothing, and a loop is never small"):
+        adds := fn(n: usize): "I32Add; ".repeat(n)
+        for (text, want) in [
+            (adds(SMALL), (true, true)),
+            (adds(SMALL + 1), (false, false)),
+            ("Block; get 0; set 1; i32 3; Drop; End; ${adds(SMALL - 1)}", (false, true)),
+            ("get 0; If; ${adds(SMALL)}Unreachable; End; ${adds(SMALL - 1)}", (false, true)),
+            ("get 0; If; ${adds(SMALL)}End", (false, false)),
+            # A branch out of a block runs what is before it.
+            ("Block; ${adds(SMALL)}get 0; BrIf 0; Unreachable; End", (false, false)),
+            ("get 0; set 1; ".repeat(LONGEST), (false, false)),
+            ("Loop; End", (false, false)),
+        ]:
+            assert_equal(small(text), want)

@@ -258,7 +258,7 @@ it("writes the positions of a program that derives"):
         assert(customs.contains(&"hd.positions"), profile)
         exits(&root.hd!(["build/$profile/shop.wasm"]), 0)
 
-# Runtime helpers are named by kind (`rt:entry_poll`, `rt:panic#3`), never by
+# Runtime helpers are named by kind (`rt:entry_init`, `rt:panic#3`), never by
 # a dump of a value: no `{`, `[` or `Hash128`, at most 64 characters, and
 # unique within the module.
 it("names the runtime's helpers in short"):
@@ -267,7 +267,7 @@ it("names the runtime's helpers in short"):
     let mut names = [for name in function_names(
         &root.bytes!("build/debug/shop.wasm"),
     ) if name.starts_with("rt:") => name]
-    assert(names.contains(&"rt:entry_poll"), debug(&names))
+    assert(names.contains(&"rt:entry_init"), debug(&names))
     names.sort()
     let mut last = ""
     # cost: linear in the helpers.

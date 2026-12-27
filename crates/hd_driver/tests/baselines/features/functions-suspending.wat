@@ -1034,7 +1034,7 @@
             i32.const 1
             call $rt:new/class-2
             local.tee $key.0
-            i32.const 13
+            i32.const 12
             i32.store $heap
             local.get $key.0
             local.get $t1
@@ -2305,7 +2305,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 14
+            i32.const 13
             i32.store $heap
             local.get $t5
             local.get $t1
@@ -2763,7 +2763,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 15
+            i32.const 14
             i32.store $heap
             local.get $t1
             local.get $t5

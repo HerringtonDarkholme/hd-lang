@@ -9,8 +9,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $name_mut (param $p i32) (result i32)
     ;; 21 |     &mut p.name
-    block
-    end
     local.get $p
   )
   (func $replace (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $d i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)

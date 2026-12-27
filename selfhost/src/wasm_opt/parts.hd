@@ -1086,7 +1086,7 @@ tests:
     # twice more: from the worker, and through the link's own steps.
     it("a part keeps the functions that the link reads only the names of"):
         bodies := [
-            "get 0; i32 1; I32Add; call 1; static 3 0; call 0",
+            "get 0; Loop; End; i32 1; I32Add; call 1; static 3 0; call 0",
             # A leaf and two that hand on their parameter.
             "i32 7",
             "get 0; call 0",

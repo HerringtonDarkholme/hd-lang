@@ -98,7 +98,12 @@ pub fn link(input: Input) -> Result[Linked, string]:
         compares: input.compares,
     }
     optimize(&mut l, &settings)
-    calls := lower(&mut l)?
+    # A fixture of a debug build shows each function's own code.
+    shown := match &input.entry:
+        .Fixture(_) => !l.p.optimized
+        _ => false
+    copied := optimizes() && !l.p.checked() && !shown
+    calls := lower(&mut l, copied)?
     l.m.check.width = .Some(wide.WIDTH)
     module.verify(&mut l.m, &"the last calls in place")
     anchors := match &hooks:
@@ -179,6 +184,9 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
     let mut l = new_linker(p)
     for (key, at) in replace(&mut input.settled.bindings, []):
         l.places[key] = at
+    l.extends = match &input.session:
+        .Some(epoch) => epoch.previous.is_some()
+        .None => false
     l.p.tools = input.tools
     l.m.check.on = input.verify
     l.m.crew = input.crew
@@ -333,8 +341,9 @@ impl['a] Helpers for Named['a]:
 
 # Makes each bulk operation, each wide signature and each call of a trivial
 # function what the final code has; gives what stands for the calls in the
-# functions that the workers keep.
-fn lower(l: &mut Linker) -> Result[Calls, string]:
+# functions that the workers keep. `copied` says that a call of a small function
+# becomes a copy of it.
+fn lower(l: &mut Linker, copied: bool) -> Result[Calls, string]:
     bulk_operations(l)
     module.verify(&mut l.m, &"bulk operations")
     wide.run(l)?
@@ -342,9 +351,13 @@ fn lower(l: &mut Linker) -> Result[Calls, string]:
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
-    copied := optimizes() && l.p.optimized && !l.p.checked()
     small := if copied: tiny.small(l) else: []
+    # The emitter made the jumps of a function that it packed, and a tool's link
+    # has the instructions of the same one.
+    if !l.p.optimized:
+        module.first_jumps(&mut l.m, &small)
     let mut calls = leaves.run(l)
+    calls.jumps_first = !l.p.optimized
     if copied:
         tiny.run(l, &small, &mut calls)
     .Ok(calls)
@@ -367,6 +380,7 @@ tests:
     use pkg.emit.layout.Leaf
     use pkg.emit.op
     use pkg.emit.rt.probe.{key, runtime}
+    use pkg.emit.tables.Root
     use pkg.emit.unit.{Site, Unit}
     use pkg.link.input.Inst
     use pkg.wasm_opt.ins.i32c
@@ -554,7 +568,7 @@ tests:
             "main",
             [.Inst(key(1)), .Inst(key(2)), host("seen"), .Helper(.CanCancel)],
             [.Literal([5, 6, 7, 8], 0)],
-            "i32 8; I32Load 0 2 0; call #2; call #0; call #3; Drop; slot #1; Drop; static #0 0; call #2; call #1",
+            "Loop; End; i32 8; I32Load 0 2 0; call #2; call #0; call #3; Drop; slot #1; Drop; static #0 0; call #2; call #1",
         )
         for k in 0..main.main.body.len():
             match main.main.body[k]:
@@ -566,8 +580,8 @@ tests:
         made := fn() -> Input:
             # The link writes the second one, a leaf, in place of its call.
             leaf := unit("leaf", [], [], "")
-            long := unit("long", [host("seen")], [], "i32 8; I32Load 0 2 0; call #0")
-            twin := unit("twin", [host("seen")], [], "i32 8; I32Load 0 2 0; call #0")
+            long := unit("long", [host("seen")], [], "Loop; End; i32 8; I32Load 0 2 0; call #0")
+            twin := unit("twin", [host("seen")], [], "Loop; End; i32 8; I32Load 0 2 0; call #0")
             let mut input = request([main.clone(), leaf, long, twin], 4, false)
             input.verify = true
             input
@@ -580,12 +594,40 @@ tests:
             "main",
             [.Inst(key(1)), host("seen")],
             [],
-            "i32 8; I32Load 0 2 0; call #1; jump #0",
+            "Loop; End; i32 8; I32Load 0 2 0; call #1; jump #0",
         )
         input := request([main, unit("leaf", [], [], "")], 1, false)
         module := link(packed(input)).unwrap().wasm
         code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
-        assert_equal(code.slice(2, code.len()), [0, 0x41, 8, 0x28, 2, 0, 0x10, 0, 0x0F, 0x0B])
+        assert_equal(
+            code.slice(2, code.len()),
+            [0, 3, 0x40, 0x0B, 0x41, 8, 0x28, 2, 0, 0x10, 0, 0x0F, 0x0B],
+        )
+
+    it("a program has the same copies when its functions are packed"):
+        made := fn() -> Input:
+            seen := host("seen")
+            small := unit("small", [seen.clone()], [], "i32 8; I32Load 0 2 0; call #0")
+            # A jump to it, one to a function that jumps, and a call that a
+            # trap follows.
+            jumps := unit("jumps", [.Inst(key(0))], [], "Loop; End; jump #0")
+            hands := unit("hands", [.Inst(key(0))], [], "i32 8; I32Load 0 2 0; Drop; jump #0")
+            far := unit("far", [.Inst(key(2))], [], "Loop; End; jump #0")
+            traps := unit(
+                "traps",
+                [.Inst(key(0))],
+                [],
+                "Loop; End; call #0; i32 1; If; call #0; Unreachable; End; call #0",
+            )
+            all := [for k in 1u64..5 => Sym.Inst(key(k))]
+            main := unit("main", all, [], "Loop; End; call #0; call #1; call #2; call #3")
+            let mut input = request([small, jumps, hands, far, traps, main], 0, false)
+            input.entry = .Main(key(5), [], .None, .None, .None)
+            input.made.roots = [Root { row: [], results: [] }]
+            input.verify = true
+            input
+        whole := link(made()).unwrap().wasm
+        assert(link(packed(made())).unwrap().wasm == whole)
 
     # What a link reads of a packed function is the names in it, and it writes
     # the rest as a block.
@@ -603,8 +645,8 @@ tests:
         # where they only read.
         for (optimized, times) in [(true, 2500), (false, 13000)]:
             let mut units = units()
-            # `b` shows a frame, and an optimized build copies it into each one
-            # that has a frame already.
+            # `b` shows a frame, and is copied into each one that has a frame
+            # already.
             units[1].main.body[1] = .Call(LOCAL, Site { at: .Some(9), tail: false })
             for k in 0..4:
                 let mut long = unit(
@@ -617,14 +659,22 @@ tests:
                 long.main.frame_paths = ["earlier"]
                 long.main.body.push(.Call(LOCAL | 1, Site { at: .Some(INLINED), tail: false }))
                 units.push(long)
-            made := fn() -> Input: request(units.clone(), 8, optimized)
+            roots := [0u64, 1, 2, 4, 5, 6, 7]
+            all := [for k in 0..roots.len() => "call #$k"].join("; ")
+            units.push(unit("main", [for k in &roots => .Inst(key(*k))], [], all))
+            # A fixture of a debug build has no copies, and a program has.
+            made := fn() -> Input:
+                let mut input = request(units.clone(), 0, optimized)
+                input.entry = .Main(key(8), [], .None, .None, .None)
+                input.made.roots = [Root { row: [], results: [] }]
+                input
             alone := link(stored(made())).unwrap().wasm
             # A frame that was there names its path, and a copy's names `b`'s.
             frames := string::from_utf8_lossy(
                 sections(&alone).find(fn(s): s._0 == "hd.inlined").unwrap()._1
             )
-            for (path, there) in [("\u{7}earlier", true), ("\u{1}b", optimized)]:
-                assert_equal(frames.contains(path), there)
+            for path in ["\u{7}earlier", "\u{1}b"]:
+                assert(frames.contains(path))
             let mut whole = made()
             whole.tools = true
             assert(link(whole).unwrap().wasm == alone)

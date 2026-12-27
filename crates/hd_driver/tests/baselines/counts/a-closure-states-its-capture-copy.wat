@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $plain (result i32)
     ;; 11 |     fn() -> usize: 0
-    i32.const 240 ;; &vtable[plain#1]
+    i32.const 228 ;; &vtable[plain#1]
   )
   (func $plain#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 11 |     fn() -> usize: 0
@@ -26,7 +26,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 5
+    i32.const 4
     i32.store $heap
     local.get $t0
     local.get $count

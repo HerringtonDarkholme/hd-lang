@@ -74,9 +74,9 @@
     local.get $t0
     i32.load $heap offset=16
     i32.const 10
-    i32.const 467 ;; &"t"
+    i32.const 517 ;; &"t"
     i32.const 1
-    i32.const 468 ;; &"l"
+    i32.const 518 ;; &"l"
     i32.const 1
     call $total
     local.set $block

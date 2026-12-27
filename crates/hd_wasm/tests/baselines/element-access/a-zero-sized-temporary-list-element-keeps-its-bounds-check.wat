@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "source" (func $source (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]" (param i32 i32) (result i32)))
-  (import "fixture" "accept" (func $accept (param i32)))
   (import "fixture" "release_value[List[()]]" (func $"release_value[List[()]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -49,7 +48,7 @@
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]"
       i32.const 0
       local.set $index
-      call $accept
+      drop
       i32.const 0
       local.set $index
       i32.const 0

@@ -11,7 +11,7 @@
   )
   (func $use_shown (result i32 i32)
     ;; 34 |     shown("abc")
-    i32.const 231 ;; &"abc"
+    i32.const 108 ;; &"abc"
     i32.const 3
     return_call $"shown[string]"
   )

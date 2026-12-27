@@ -48,7 +48,6 @@ std/rt.alloc/claim#0
 std/collections.list/impl[T, I < Unsigned] IndexSet[I, T] for List[T].index_set#0 [usize, usize]
 app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
-std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
@@ -65,7 +64,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 std/rt.cycle/trace_resolved#0
-std/text/impl StringBuilder.build#0
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
@@ -95,32 +93,38 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 rt:dyn_slot
 rt:hd:Console/write_sync
 rt:release_ref
-rt:panic_str
-rt:release_known
-rt:panic_with
 rt:panic#0
+rt:release_known
 rt:panic#1
-rt:new/class-3
-rt:bytes_index_set
 rt:panic#2
+rt:panic#3
+rt:panic#4
+rt:panic#5
+rt:new/class-3
+rt:panic#6
+rt:bytes_index_set
+rt:panic#7
 rt:release_spilled#0
 rt:fmt_i64
+rt:panic#8
 rt:release_spilled#1
+rt:panic_str
 rt:entry_init
 rt:collect_poll
 rt:to_buf
 rt:dec#0
 rt:leb_get
-rt:panic#3
+rt:panic#9
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:panic#4
-rt:panic#5
+rt:panic#10
+rt:panic_with
+rt:panic#11
 rt:release_drain
 rt:new
 rt:collect
-rt:panic#6
+rt:panic#12
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free

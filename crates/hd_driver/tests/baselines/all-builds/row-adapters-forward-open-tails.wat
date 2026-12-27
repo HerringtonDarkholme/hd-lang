@@ -5,21 +5,17 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"widen[{open row}]" (param $callback i32) (param $ctx i32) (result i32)
     ;; 34 |     callback
-    block
-      local.get $callback
-      local.set $ctx
-      i32.const 0
-      local.set $callback
-      i32.const 8
-      i32.const -2147450878
-      call $rt:new/class-1
-      local.tee $callback
-      i32.const 7
-      i32.store $heap
-      local.get $callback
-      local.get $ctx
-      i32.store $heap offset=4
-    end
+    local.get $callback
+    local.set $ctx
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $callback
+    i32.const 7
+    i32.store $heap
+    local.get $callback
+    local.get $ctx
+    i32.store $heap offset=4
     local.get $callback
   )
 )
@@ -29,21 +25,17 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"widen[{open row}]" (param $callback i32) (param $ctx i32) (result i32)
     ;; 34 |     callback
-    block
-      local.get $callback
-      local.set $ctx
-      i32.const 0
-      local.set $callback
-      i32.const 8
-      i32.const -2147450878
-      call $rt:new
-      local.tee $callback
-      i32.const 7
-      i32.store $heap
-      local.get $callback
-      local.get $ctx
-      i32.store $heap offset=4
-    end
+    local.get $callback
+    local.set $ctx
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new
+    local.tee $callback
+    i32.const 7
+    i32.store $heap
+    local.get $callback
+    local.get $ctx
+    i32.store $heap offset=4
     local.get $callback
   )
 )

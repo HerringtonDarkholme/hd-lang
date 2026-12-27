@@ -268,6 +268,26 @@ tests:
         )
         assert(added.functions.any(fn(f): f._0 == Sym.Inst(key(0))))
 
+    it("a later input copies no small function that names data, which each would hold again"):
+        input := fn(n: u64, previous: Session?) -> Input:
+            let mut input = program(n, [5, 6, 7, 8], previous)
+            input.optimized = true
+            input.insts[0].unit = unit(
+                "shared",
+                [host("seen")],
+                [.Bytes([1, 2, 3, 4], 4)],
+                "static #0 0; call #0",
+            )
+            input
+        held := fn(wasm: &List[u8]) -> List[u8]:
+            sections(wasm).find(fn(part): part._0 == "11").unwrap()._1
+        first := link(input(30, .None)).unwrap()
+        # The first one has only copies, so the second defines the function.
+        second := link(input(31, first.session)).unwrap()
+        assert_equal(held(&second.wasm), [1, 0, 0x23, 0, 0x0B, 8, 1, 2, 3, 4, 5, 6, 7, 8])
+        third := link(input(32, second.session)).unwrap()
+        assert_equal(held(&third.wasm), [1, 0, 0x23, 0, 0x0B, 4, 5, 6, 7, 8])
+
     it("an address in code is the data's place and an offset"):
         let mut l = made(&[(0, 0, "static 0 4; Drop; vtable 0; Drop")])
         l.m.funcs[0].as_mut().unwrap().body[2] = .Static64(

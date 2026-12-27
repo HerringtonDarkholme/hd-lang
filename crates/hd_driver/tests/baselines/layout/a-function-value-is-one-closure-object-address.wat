@@ -7,7 +7,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $double (param $x i32) (result i32)
     ;; 16 |     x * 2
     local.get $x
@@ -323,7 +323,7 @@
   )
   (func $named (result i32 i32)
     ;; 20 |     Handler { run: double, maybe: .None }
-    i32.const 352 ;; &vtable[double#adapter]
+    i32.const 340 ;; &vtable[double#adapter]
     i32.const 0
   )
   (func $call_field'2 (param $h i32) (param $x i32) (result i32)
@@ -343,13 +343,13 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 3
+    i32.const 1
     i32.store $heap
     local.get $t0
     local.get $k
     i32.store $heap offset=4
     local.get $t0
-    i32.const 352 ;; &vtable[double#adapter]
+    i32.const 340 ;; &vtable[double#adapter]
   )
   (func $capturing#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
     ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }

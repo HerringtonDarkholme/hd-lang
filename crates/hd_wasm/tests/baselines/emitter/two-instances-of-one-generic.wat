@@ -6,10 +6,8 @@
     ;; 9 |     identity(identity(Body { x: x, vx: 1.0 }).x)
     local.get $x
     f64.const 0x1p+0
-    local.set $x
-    local.get $x
     call $"identity[Body]"
-    local.set $x
+    drop
     call $"identity[f64]"
   )
 )

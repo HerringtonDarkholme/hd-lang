@@ -6,37 +6,22 @@
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $seen.0 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    block
-      local.get $p
-      call $"impl Slots.get_ref"
-      i32.const 555 ;; &"slot"
-      i32.const 4
-      call $"impl[T] T?.expect[&string]"
-      call $read
-      local.set $seen.0
-      i32.const 0
-      local.set $t0
+    local.get $p
+    call $"impl Slots.get_ref"
+    i32.const 623 ;; &"slot"
+    i32.const 4
+    call $"impl[T] T?.expect[&string]"
+    call $read
     ;; 31 |     alias.push()
-      local.get $alias
-      call $"impl Slots.push"
-    ;; 32 |     seen
-      local.get $seen.0
-      local.set $t0
-      local.set $t1
+    local.get $alias
+    call $"impl Slots.push"
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-      i32.const 0
-      local.set $seen.0
-      i32.const 0
-      local.set $seen.0
-      local.get $p
-      call $rt:release_known
-      local.get $alias
-      call $rt:release_known
-    end
-    local.get $t1
-    local.get $t0
+    local.get $p
+    call $rt:release_known
+    local.get $alias
+    call $rt:release_known
   )
 )
 == @build: checked
@@ -70,7 +55,7 @@
       end
       local.get $p
       call $"impl Slots.get_ref"
-      i32.const 1155 ;; &"slot"
+      i32.const 1223 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $read
@@ -264,6 +249,7 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -279,12 +265,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 515 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 534 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $p
@@ -301,7 +282,7 @@
         br_if 0
         br 1
       end
-      i32.const 558 ;; &"slot"
+      i32.const 627 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)

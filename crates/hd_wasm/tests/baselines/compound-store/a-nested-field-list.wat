@@ -13,28 +13,18 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $Machine.tape (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $Machine.tape (result i32 i32 i32 i32)
     ;; 13 |     tape: Tape = Tape {}
-    block
-      i32.const 0
-      global.get $forbid
-      i32.const 1
-      i32.add
-      global.set $forbid
-      call $Tape.cells
-      global.get $forbid
-      i32.const -1
-      i32.add
-      global.set $forbid
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-    end
-    local.get $t3
-    local.get $t2
-    local.get $t1
-    local.get $t0
+    i32.const 0
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    call $Tape.cells
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $machine i32) (local $t0 i32)
     ;; 19 |     let mut machine = Machine {}
@@ -233,16 +223,16 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $Machine.tape (result i32 i32 i32 i32)
     ;; 13 |     tape: Tape = Tape {}
     global.get $forbid
@@ -275,12 +265,7 @@
     local.get $machine.tape.cells.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $machine.tape.cells.buffer.ptr
@@ -299,12 +284,7 @@
     local.get $machine.tape.cells.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $machine.tape.cells.buffer.ptr
@@ -328,7 +308,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     global.get $stack
@@ -383,12 +363,7 @@
     i32.load $heap offset=12
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'1
       unreachable
     end
     local.get $machine

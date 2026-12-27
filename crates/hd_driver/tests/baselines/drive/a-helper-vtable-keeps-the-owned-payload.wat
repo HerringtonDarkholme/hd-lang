@@ -4,25 +4,13 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $make (param $id i32) (result i32 i32) (local $t0 i32)
     ;; 17 |     box(Worker { id: id })
-    block
-      i32.const 4
-      i32.const 0
-      call $rt:new/class-1
-      local.tee $t0
-      local.get $id
-      i32.store $heap
-      local.get $t0
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $id
-      i32.const 540 ;; &vtable[rt:dyn_trap, rt:block_drive]
-      local.set $id
-      i32.const 0
-      local.set $t0
-      local.set $t0
-    end
-    local.get $t0
+    i32.const 4
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $t0
     local.get $id
+    i32.store $heap
+    local.get $t0
+    i32.const 528 ;; &vtable[rt:dyn_trap, rt:block_drive]
   )
 )

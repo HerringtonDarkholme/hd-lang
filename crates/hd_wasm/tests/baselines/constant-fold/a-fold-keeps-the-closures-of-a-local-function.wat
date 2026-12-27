@@ -14,32 +14,42 @@
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     s := Shelf { item: +7 }
     i32.const 7
     ;; 30 |     println(s.show("e"))
-    i32.const 492 ;; &"e"
+    i32.const 544 ;; &"e"
     i32.const 1
-    call $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]"
     local.set $t0
-    local.tee $t1
+    local.set $t1
+    local.set $t2
+    i32.const 528 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 545 ;; &"q"
+    i32.const 1
+    local.get $t2
+    local.get $t1
     local.get $t0
+    i32.const 0
+    call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
+    local.set $t3
+    local.tee $t4
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 29 |     s := Shelf { item: +7 }
-    local.get $t1
+    local.get $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t4
       call $rt:release_ref
     end
   )
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show[i32, string]" (param $self i32) (param $extra.0 i32) (param $extra.1 i32) (result i32 i32)
     ;; 26 |         both("q", self.item, extra)
-    i32.const 476 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
-    i32.const 493 ;; &"q"
+    i32.const 528 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#1]
+    i32.const 545 ;; &"q"
     i32.const 1
     local.get $self
     local.get $extra.0
@@ -414,7 +424,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $env
-    i32.const 7
+    i32.const 5
     i32.store $heap
     local.get $env
     local.get $v.0
@@ -464,7 +474,7 @@
         call $rt:release_known
       end
     end
-    i32.const 488 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
+    i32.const 540 ;; &vtable[impl[T < Display & 'static & Copy] Shelf[T].show#2]
     i32.const 9
     local.get $v.0
     local.get $v.1
@@ -526,7 +536,7 @@
     i32.const 3
     call $rt:new/class-2
     local.tee $env
-    i32.const 8
+    i32.const 6
     i32.store $heap
     local.get $env
     local.get $w

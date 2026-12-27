@@ -80,7 +80,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $s.0
-    i32.const 324 ;; &vtable[rt:dyn_slot]
+    i32.const 312 ;; &vtable[rt:dyn_slot]
     i32.store $heap offset=28
     local.get $s.0
   )

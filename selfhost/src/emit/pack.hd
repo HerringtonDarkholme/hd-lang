@@ -284,7 +284,7 @@ tests:
         ran(body).main.packed.is_some()
 
     it("a function whose calls are all known keeps its names, and the rest is bytes"):
-        of := ran("get 0; I32Load 0 2 0; call 0")
+        of := ran("Loop; End; get 0; I32Load 0 2 0; call 0")
         assert(of.main.packed.is_some())
         assert_equal(of.main.body.len(), 1)
 
@@ -296,10 +296,10 @@ tests:
     it("one that a link reads or may change has its instructions"):
         # What it calls is not known; a marked call is no jump yet; and the
         # length of a copy is known only when it runs.
-        assert(!packs("get 0; set 1; get 1; call 2"))
-        assert(!packs("get 0; jump 0; get 0; call 0"))
-        assert(!packs("get 0; get 0; get 0; MemoryCopy"))
+        assert(!packs("Loop; End; get 0; set 1; get 1; call 2"))
+        assert(!packs("Loop; End; get 0; jump 0; get 0; call 0"))
+        assert(!packs("Loop; End; get 0; get 0; get 0; MemoryCopy"))
 
     it("a call in tail position is a jump"):
-        of := ran("get 0; I32Load 0 2 0; jump 0")
+        of := ran("Loop; End; get 0; I32Load 0 2 0; jump 0")
         assert(of.main.packed.is_some() && text(&of.main).contains("tail"))

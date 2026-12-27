@@ -10,36 +10,26 @@
           block
     ;; 5 |         0 => 7
             local.get $value
-            i32.const 0
-            i32.eq
-            if
-              br 1
-            else
+            i32.eqz
+            br_if 0
     ;; 6 |         1 => 8
-              local.get $value
-              i32.const 1
-              i32.eq
-              if
-                br 3
-              else
-                br 4
-              end
-    ;; 5 |         0 => 7
-            end
+            local.get $value
+            i32.const 1
+            i32.eq
+            i32.eqz
+            br_if 2
+            br 1
     ;; 4 |     match value:
             unreachable
           end
           i32.const 7
-          local.set $value
-          br 2
+          return
         end
         i32.const 8
-        local.set $value
-        br 1
+        return
       end
       i32.const 9
-      local.set $value
-      br 0
+      return
     end
     local.get $value
   )
@@ -53,7 +43,7 @@
     ;; 11 |         "first" => 7
               local.get $value.0
               local.get $value.1
-              i32.const 265 ;; &"first"
+              i32.const 253 ;; &"first"
               i32.const 5
               drop
               local.set $t0
@@ -84,7 +74,7 @@
     ;; 12 |         "second" => 8
                 local.get $value.0
                 local.get $value.1
-                i32.const 270 ;; &"second"
+                i32.const 258 ;; &"second"
                 i32.const 6
                 drop
                 local.set $value.1

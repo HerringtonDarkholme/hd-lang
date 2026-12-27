@@ -2,17 +2,16 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "calls" (global $calls (mut i32)))
-  (func $count (local $t0 i32)
+  (func $count
     ;; 9 |     calls = calls + 1
     global.get $calls
-    local.tee $t0
     i32.const 2147483646
     i32.gt_s
     if
       call $rt:panic
       unreachable
     end
-    local.get $t0
+    global.get $calls
     i32.const 1
     i32.add
     global.set $calls

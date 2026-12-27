@@ -4,60 +4,32 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
-  (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 5 funcref))
+  (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t0 i32)
     ;; 15 |     callback(arguments...)
-    block
-      local.get $arguments.0.buffer.ptr
+    local.get $arguments.0.buffer.ptr
+    local.set $t0
+    local.get $callback
+    local.get $t0
+    local.get $arguments.0.buffer.capacity
+    local.get $arguments.0.len
+    local.get $arguments.1
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
+    local.set $arguments.0.buffer.ptr
+    i32.const 1
+    if
+    else
+      local.get $t0
       local.get $arguments.0.buffer.capacity
       local.get $arguments.0.len
       local.get $arguments.1
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $arguments.1
-      i32.const 0
-      local.set $arguments.0.buffer.ptr
-      i32.const 0
-      local.set $arguments.0.buffer.capacity
-      i32.const 0
-      local.set $arguments.0.len
-      i32.const 0
-      local.set $arguments.1
-      local.get $callback
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $arguments.0.buffer.ptr
-      i32.const 1
-      if
-      else
-        local.get $t3
-        local.get $t2
-        local.get $t1
-        local.get $t0
-        call $rt:release_spilled
-      end
-      i32.const 0
-      local.set $arguments.1
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      local.get $callback
-      call $rt:release_known
+      call $rt:release_spilled
     end
+    local.get $callback
+    call $rt:release_known
     local.get $arguments.0.buffer.ptr
   )
 )
@@ -66,67 +38,39 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
-  (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 5 funcref))
+  (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t0 i32)
     ;; 15 |     callback(arguments...)
-    block
-      local.get $arguments.0.buffer.ptr
+    local.get $arguments.0.buffer.ptr
+    local.set $t0
+    local.get $callback
+    local.get $t0
+    local.get $arguments.0.buffer.capacity
+    local.get $arguments.0.len
+    local.get $arguments.1
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
+    local.set $arguments.0.buffer.ptr
+    i32.const 1
+    if
+    else
+      local.get $t0
       local.get $arguments.0.buffer.capacity
       local.get $arguments.0.len
       local.get $arguments.1
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $arguments.1
-      i32.const 0
-      local.set $arguments.0.buffer.ptr
-      i32.const 0
-      local.set $arguments.0.buffer.capacity
-      i32.const 0
-      local.set $arguments.0.len
-      i32.const 0
-      local.set $arguments.1
-      local.get $callback
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $arguments.0.buffer.ptr
-      i32.const 1
-      if
-      else
-        local.get $t3
-        local.get $t2
-        local.get $t1
-        local.get $t0
-        call $rt:release_spilled
-      end
-      i32.const 0
-      local.set $arguments.1
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      local.get $callback
-      call $rt:release_known
+      call $rt:release_spilled
     end
+    local.get $callback
+    call $rt:release_known
     local.get $arguments.0.buffer.ptr
   )
 )
 == @build: wasmtime release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback

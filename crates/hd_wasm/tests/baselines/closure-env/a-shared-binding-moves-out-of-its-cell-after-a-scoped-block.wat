@@ -8,26 +8,16 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $show (param $p.n i64) (param $p.name.0 i32) (param $p.name.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $show (param $p.n i64) (param $p.name.0 i32) (param $p.name.1 i32) (result i32 i32)
     ;; 21 |     p.name
-    block
-      local.get $p.name.0
-      local.get $p.name.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $p.name.0
-      i32.const 0
-      local.set $p.name.1
-    end
-    local.get $t1
-    local.get $t0
+    local.get $p.name.0
+    local.get $p.name.1
   )
   (func $init.init (param $provider0 i32) (param $provider0.vtable i32)
     block
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
       i64.const 1
-      i32.const 451 ;; &"a"
+      i32.const 455 ;; &"a"
       i32.const 1
       call $scoped
       local.get $provider0
@@ -75,13 +65,13 @@
       i32.const 32
       i32.add
       local.tee $t2
-      i32.const 2
+      i32.const 0
       i32.store $heap
       local.get $t2
       local.get $photo
       i32.store $heap offset=4
     ;; 25 |     require("positive"):
-      i32.const 452 ;; &"positive"
+      i32.const 456 ;; &"positive"
       i32.const 8
       local.get $t2
       call $"require[fn() -> bool]"
@@ -145,46 +135,32 @@
   )
   (func $"require[fn() -> bool]" (param $message.0 i32) (param $message.1 i32) (param $condition i32)
     ;; 17 |     if !condition():
-    block
-      local.get $condition
-      i32.const 0
-      local.get $condition
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      i32.eqz
-      if
+    local.get $condition
+    i32.const 0
+    local.get $condition
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i32.eqz
+    if
     ;; 18 |         panic(message)
-        local.get $message.0
-        local.get $message.1
-        i32.const 0
-        call_indirect $table0 (param i32 i32)
-        unreachable
-    ;; 17 |     if !condition():
-      end
       local.get $message.0
-      call $rt:release_ref
-      local.get $condition
-      call $rt:release_known
+      local.get $message.1
+      i32.const 1
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    ;; 17 |     if !condition():
     end
+    local.get $message.0
+    call $rt:release_ref
+    local.get $condition
+    call $rt:release_known
   )
   (func $scoped#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 26 |         photo.n > 0
     local.get $env
     i32.load $heap offset=4
-    local.set $env
-    block
-      local.get $env
-      i64.load $heap offset=8
-      local.get $env
-      i32.load $heap
-      local.set $ctx
-      local.get $env
-      i32.load $heap offset=4
-      local.set $env
-      i64.const 0
-      i64.gt_s
-      local.set $env
-    end
-    local.get $env
+    i64.load $heap offset=8
+    i64.const 0
+    i64.gt_s
   )
 )

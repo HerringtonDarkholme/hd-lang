@@ -204,11 +204,11 @@
     local.get $items
     local.get $t0
     local.get $t1
-    i32.const 1
-    local.get $r
-    i32.const 2
     i32.const 0
-    i32.const 3
+    local.get $r
+    i32.const 1
+    i32.const 0
+    i32.const 2
     i32.const 0
     call $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]"
   )

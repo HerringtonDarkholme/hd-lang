@@ -11,7 +11,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
-  (import "fixture" "serve_args[(i64)]" (func $"serve_args[(i64)]" (param i32) (result i32 i64)))
+  (import "fixture" "wire_read_from[(i64)]" (func $"wire_read_from[(i64)]" (param i32) (result i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "serve_ran[Result[i64, string | std.remote.CrossError]]" (func $"serve_ran[Result[i64, string | std.remote.CrossError]]" (param i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32)))
   (import "fixture" "serve_wrong_home" (func $serve_wrong_home (result i32 i32 i32)))
@@ -837,7 +837,9 @@
               if
                 local.get $t1
                 i32.load $heap offset=8
-                call $"serve_args[(i64)]"
+                i32.const 8
+                i32.add
+                call $"wire_read_from[(i64)]"
                 local.set $t12
                 local.get $t1
                 local.get $t12
@@ -1649,7 +1651,9 @@
               if
                 local.get $t1
                 i32.load $heap offset=4
-                call $"serve_args[(i64)]"
+                i32.const 8
+                i32.add
+                call $"wire_read_from[(i64)]"
                 local.set $t11
                 local.get $t1
                 local.get $t11

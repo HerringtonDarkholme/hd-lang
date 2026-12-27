@@ -82,7 +82,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 540 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $value.1
@@ -120,7 +120,7 @@
         end
       end
       local.set $self
-      i32.const 544 ;; &"grown"
+      i32.const 596 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0
@@ -233,13 +233,7 @@
   )
   (func $"unwrap[&string]" (param $value.padding i32) (param $value.value i32) (result i32)
     ;; 30 |     value.value
-    block
-      local.get $value.value
-      i32.const 0
-      local.set $value.value
-      local.set $value.padding
-    end
-    local.get $value.padding
+    local.get $value.value
   )
   (func $through_optional (param $p i32) (param $q i32) (param $alias i32) (result i32 i32) (local $held i32) (local $t2 i32) (local $value.1 i32) (local $t0 i32) (local $value.0 i32) (local $t1 i32) (local $self i32) (local $size i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 38 |     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
@@ -307,7 +301,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 540 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.get $q
@@ -373,7 +367,7 @@
       i32.add
       local.set $t1
       call $"impl Slots.get_ref"
-      i32.const 540 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $"optional[&string]"
@@ -410,7 +404,7 @@
         end
       end
       local.set $self
-      i32.const 544 ;; &"grown"
+      i32.const 596 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0
@@ -554,29 +548,20 @@
     block
       block
         block
-          block
     ;; 25 |         .Some(value) => value
-            local.get $value
-            if
-              br 1
-            else
-              br 2
-            end
+          local.get $value
+          i32.eqz
+          br_if 1
+          br 0
     ;; 24 |     match value:
-            unreachable
-          end
-          br 1
+          unreachable
         end
-    ;; 26 |         .None => fallback
-        local.get $fallback
-    ;; 24 |     match value:
-        i32.const 0
-        local.set $fallback
-        local.set $value
-        br 0
+        br 1
       end
-      i32.const 0
-      local.set $fallback
+    ;; 26 |         .None => fallback
+      local.get $fallback
+    ;; 24 |     match value:
+      local.set $value
     end
     local.get $value
   )
@@ -646,7 +631,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 540 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $held.1
@@ -686,7 +671,7 @@
         end
       end
       local.set $held.0
-      i32.const 544 ;; &"grown"
+      i32.const 596 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0
@@ -799,45 +784,25 @@
     local.get $value.0
     local.get $value.1
   )
-  (func $"impl Slots.get_ref" (param $self i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.get_ref" (param $self i32) (result i32)
     ;; 12 |         if self.items.len() > 0: .Some(&self.items[0]) else: .None
-    block
+    local.get $self
+    call $"impl[T] List[T].len[string]"
+    if
       local.get $self
-      call $"impl[T] List[T].len[string]"
       i32.const 0
-      local.set $t0
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+      local.set $self
+    else
       i32.const 0
-      i32.gt_u
-      if
-        local.get $self
-        i32.const 0
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $self
-        local.set $self
-      else
-        i32.const 0
-        local.set $self
-      end
+      local.set $self
     end
     local.get $self
   )
-  (func $"keep[(usize, &string)]" (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $"keep[(usize, &string)]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 20 |     value
-    block
-      local.get $value.0
-      local.get $value.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.1
-    end
-    local.get $t1
-    local.get $t0
+    local.get $value.0
+    local.get $value.1
   )
 )
 == @build: release
@@ -845,6 +810,8 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
@@ -889,12 +856,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 448 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 467 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $p
@@ -911,9 +873,9 @@
         br_if 0
         br 1
       end
-      i32.const 491 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -940,7 +902,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     end
@@ -958,12 +920,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 500 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $alias
@@ -979,7 +936,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 495 ;; &"grown"
+    i32.const 596 ;; &"grown"
     i32.store $heap
     local.get $t1
     i32.const 5
@@ -1068,12 +1025,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 448 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 467 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $p
@@ -1090,9 +1042,9 @@
         br_if 0
         br 1
       end
-      i32.const 491 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1132,12 +1084,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 448 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 467 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $q
@@ -1154,9 +1101,9 @@
         br_if 0
         br 1
       end
-      i32.const 491 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1183,7 +1130,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     end
@@ -1201,12 +1148,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 500 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $alias
@@ -1222,7 +1164,7 @@
     i32.mul
     i32.add
     local.tee $t2
-    i32.const 495 ;; &"grown"
+    i32.const 596 ;; &"grown"
     i32.store $heap
     local.get $t2
     i32.const 5
@@ -1341,12 +1283,7 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        i32.const 448 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 467 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'2
         unreachable
       end
       local.get $p
@@ -1363,9 +1300,9 @@
         br_if 0
         br 1
       end
-      i32.const 491 ;; &"slot"
+      i32.const 592 ;; &"slot"
       i32.const 4
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1393,7 +1330,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     end
@@ -1411,12 +1348,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 500 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $alias
@@ -1432,7 +1364,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 495 ;; &"grown"
+    i32.const 596 ;; &"grown"
     i32.store $heap
     local.get $t1
     i32.const 5

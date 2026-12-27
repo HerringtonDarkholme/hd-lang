@@ -7,39 +7,26 @@
   (import "fixture" "server_provider[std.http.WireServer]" (func $"server_provider[std.http.WireServer]" (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (param $provider2 i32) (param $provider2.vtable i32)
-    ;; 11 |     _ := $.use(Http)
-    block
-      i32.const 0
-      local.set $provider1
-      i32.const 0
-      local.set $provider1.vtable
-    ;; 12 |     _ := $.use(HttpServer)
-      i32.const 0
-      local.set $provider2
-      i32.const 0
-      local.set $provider2.vtable
     ;; 13 |     println("ok")
-      i32.const 1620 ;; &"ok"
-      i32.const 2
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
-    ;; 11 |     _ := $.use(Http)
-    end
+    i32.const 1388 ;; &"ok"
+    i32.const 2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
   )
   (func $rt:entry_poll (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     i32.const 0
-    i32.const 1580 ;; &vtable[]
+    i32.const 1348 ;; &vtable[]
     call $"host_provider[Console]"
     i32.const 0
-    i32.const 1580 ;; &vtable[]
+    i32.const 1348 ;; &vtable[]
     call $"host_provider[std.http.WireHttp]"
     local.set $t0
     local.tee $t1
     local.get $t0
     i32.const 0
-    i32.const 1580 ;; &vtable[]
+    i32.const 1348 ;; &vtable[]
     call $"server_provider[std.http.WireServer]"
     local.set $t0
     local.tee $t2
@@ -61,7 +48,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (param $provider2 i32) (param $provider2.vtable i32)
     ;; 13 |     println("ok")
-    i32.const 1332 ;; &"ok"
+    i32.const 1184 ;; &"ok"
     i32.const 2
     local.get $provider0
     local.get $provider0.vtable
@@ -70,16 +57,16 @@
   (func $rt:entry_poll (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     i32.const 0
-    i32.const 1292 ;; &vtable[]
+    i32.const 1144 ;; &vtable[]
     call $"host_provider[Console]"
     i32.const 0
-    i32.const 1292 ;; &vtable[]
+    i32.const 1144 ;; &vtable[]
     call $"host_provider[std.http.WireHttp]"
     local.set $t0
     local.tee $t1
     local.get $t0
     i32.const 0
-    i32.const 1292 ;; &vtable[]
+    i32.const 1144 ;; &vtable[]
     call $"server_provider[std.http.WireServer]"
     local.set $t0
     local.tee $t2

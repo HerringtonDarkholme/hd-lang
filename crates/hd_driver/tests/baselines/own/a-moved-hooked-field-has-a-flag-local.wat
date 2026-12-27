@@ -3,62 +3,44 @@
   (import "fixture" "take" (func $take (param i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32)))
-  (func $split (param $pair.left.name.0 i32) (param $pair.left.name.1 i32) (param $pair.right.name.0 i32) (param $pair.right.name.1 i32) (param $early i32) (local $t0 i32) (local $t1 i32)
+  (func $split (param $pair.left.name.0 i32) (param $pair.left.name.1 i32) (param $pair.right.name.0 i32) (param $pair.right.name.1 i32) (param $early i32) (local $t0 i32)
     ;; 36 |     if early:
-    block
-      i32.const 1
-      local.set $t0
-      i32.const 1
-      local.get $early
-      if
+    i32.const 1
+    local.set $t0
+    i32.const 1
+    local.get $early
+    if
     ;; 37 |         take(pair.left)
+      local.get $pair.left.name.0
+      local.get $pair.left.name.1
+      i32.const 0
+      local.set $pair.left.name.0
+      i32.const 0
+      local.set $pair.left.name.1
+      i32.const 0
+      local.set $t0
+      call $take
+    ;; 36 |     if early:
+    end
+    if
+      local.get $t0
+      if
         local.get $pair.left.name.0
         local.get $pair.left.name.1
-        local.set $early
-        local.set $t1
-        i32.const 0
-        local.set $pair.left.name.0
-        i32.const 0
-        local.set $pair.left.name.1
-        i32.const 0
-        local.set $t0
-        local.get $t1
-        local.get $early
-        call $take
-    ;; 36 |     if early:
-      end
-      if
+        local.get $pair.right.name.0
+        local.get $pair.right.name.1
+        call $rt:release_spilled'1
+      else
         local.get $t0
         if
           local.get $pair.left.name.0
           local.get $pair.left.name.1
-          local.get $pair.right.name.0
-          local.get $pair.right.name.1
-          call $rt:release_spilled'1
-          i32.const 0
-          local.set $pair.left.name.0
-          i32.const 0
-          local.set $pair.left.name.1
-          i32.const 0
-          local.set $pair.right.name.0
-          i32.const 0
-          local.set $pair.right.name.1
-        else
-          local.get $t0
-          if
-            local.get $pair.left.name.0
-            local.get $pair.left.name.1
-            call $rt:release_spilled'2
-          end
-          local.get $pair.right.name.0
-          local.get $pair.right.name.1
           call $rt:release_spilled'2
         end
+        local.get $pair.right.name.0
+        local.get $pair.right.name.1
+        call $rt:release_spilled'2
       end
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
     end
   )
 )

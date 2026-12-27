@@ -60,7 +60,7 @@
           end
         end
         local.set $change
-        i32.const 710 ;; &"alias"
+        i32.const 762 ;; &"alias"
         i32.const 5
         local.set $value.1
         local.set $value.0
@@ -170,7 +170,7 @@
       local.get $p
       i32.store $heap offset=8
       local.get $t1
-      i32.const 715 ;; &"held"
+      i32.const 767 ;; &"held"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -263,7 +263,7 @@
         end
       end
       local.set $self'1
-      i32.const 719 ;; &"after"
+      i32.const 771 ;; &"after"
       i32.const 5
       local.set $value.1
       local.set $t1
@@ -374,7 +374,7 @@
         end
       end
       local.set $self'2
-      i32.const 724 ;; &"again"
+      i32.const 776 ;; &"again"
       i32.const 5
       local.set $self'1
       local.set $value.1
@@ -623,25 +623,18 @@
   )
   (func $"impl Slots.first" (param $self i32) (result i32)
     ;; 11 |         &self.items[0]
-    block
-      local.get $self
-      i32.const 0
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      i32.const 0
-      local.set $self
-      i32.const 0
-      local.set $self
-      local.set $self
-    end
     local.get $self
+    i32.const 0
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
   )
 )
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
@@ -652,11 +645,11 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
     ;; 18 |     if change:
     local.get $change
@@ -698,12 +691,7 @@
         i32.sub
         i32.gt_u
         if
-          i32.const 64 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 113 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 2
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'3
           unreachable
         end
         local.get $alias
@@ -719,7 +707,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 633 ;; &"alias"
+      i32.const 728 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -740,7 +728,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'3
+      call $rt:panic'4
       unreachable
     end
     global.get $stack
@@ -773,7 +761,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 638 ;; &"held"
+    i32.const 733 ;; &"held"
     i32.const 4
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -870,12 +858,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 64 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 113 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'3
         unreachable
       end
       local.get $t3
@@ -891,7 +874,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 642 ;; &"after"
+    i32.const 737 ;; &"after"
     i32.store $heap
     local.get $t1
     i32.const 5
@@ -956,12 +939,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 64 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 113 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'3
         unreachable
       end
       local.get $t3
@@ -977,7 +955,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 647 ;; &"again"
+    i32.const 742 ;; &"again"
     i32.store $heap
     local.get $t1
     i32.const 5
@@ -1131,12 +1109,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 652 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 671 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic'5
       unreachable
     end
     local.get $self

@@ -11,6 +11,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "decode_component" (func $decode_component (param i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
@@ -21,7 +22,7 @@
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[u8]" (func $"impl[T] Buffer[T].at[u8]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "url_encoded_byte" (func $url_encoded_byte (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[u8]]" (func $"release_value[std.collections.list.ListIntoIter[u8]]" (param i32)))
   (import "fixture" "url_ascii_text" (func $url_ascii_text (param i32 i32 i32) (result i32 i32)))
@@ -35,11 +36,12 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "continuation_byte" (func $continuation_byte (param i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "continuation_byte" (func $continuation_byte (param i32) (result i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl string.split" (func $"impl string.split" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
@@ -91,7 +93,7 @@
       i32.load $heap offset=4
       local.set $t2
       local.get $t2
-      i32.const 191 ;; &"/"
+      i32.const 50 ;; &"/"
       i32.const 1
       drop
       local.set $t2
@@ -135,7 +137,7 @@
       end
       local.get $t2
       if
-        i32.const 191 ;; &"/"
+        i32.const 50 ;; &"/"
         i32.const 1
         local.set $t2
         local.set $t3
@@ -196,7 +198,7 @@
             block
               local.get $t6
               local.get $t7
-              i32.const 141 ;; &"."
+              i32.const 49 ;; &"."
               i32.const 1
               drop
               local.set $t4
@@ -221,7 +223,7 @@
               else
                 local.get $t6
                 local.get $t7
-                i32.const 192 ;; &".."
+                i32.const 51 ;; &".."
                 i32.const 2
                 drop
                 local.set $t4
@@ -249,13 +251,13 @@
               end
               unreachable
             end
-            i32.const 194 ;; &"%2E"
+            i32.const 53 ;; &"%2E"
             i32.const 3
             local.set $t4
             local.set $t5
             br 2
           end
-          i32.const 197 ;; &"%2E%2E"
+          i32.const 56 ;; &"%2E%2E"
           i32.const 6
           local.set $t4
           local.set $t5
@@ -369,10 +371,7 @@
           local.set $t4
           br 1
         end
-        i32.const 203 ;; &"encoded path preserves UTF-8"
-        i32.const 28
-        i32.const 10
-        call_indirect $table0 (param i32 i32)
+        call $rt:panic'2
         unreachable
         br 0
       end
@@ -558,7 +557,7 @@
                     i32.const -2
                     i32.gt_u
                     if
-                      call $rt:panic'2
+                      call $rt:panic'3
                       unreachable
                     end
                     local.get $t3
@@ -640,7 +639,7 @@
     block
       i32.const 1
       local.set $text.1
-      i32.const 1680 ;; &"a/b +"
+      i32.const 1808 ;; &"a/b +"
       i32.const 5
       local.get $text.1
       call $encode_component
@@ -670,7 +669,7 @@
       local.set $text.0
       local.set $t1
       local.set $value.0
-      i32.const 1685 ;; &"encoded component"
+      i32.const 1813 ;; &"encoded component"
       i32.const 17
       local.set $message.1
       local.set $message.0
@@ -762,7 +761,7 @@
             i32.const 0
             local.set $message.1
             local.get $error
-            i32.const 1600 ;; &vtable[rt:dyn_slot]
+            i32.const 1728 ;; &vtable[rt:dyn_slot]
             local.set $t0
             i32.const 0
             local.set $text.1
@@ -771,7 +770,7 @@
             local.get $provider0
             local.get $text.1
             local.get $t0
-            i32.const 22
+            i32.const 20
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -805,7 +804,7 @@
       local.get $provider0.vtable
       call $"println[string]"
     ;; 13 |     let mut url = Url::parse("https://host/a/").expect("URL")
-      i32.const 1702 ;; &"https://host/a/"
+      i32.const 1830 ;; &"https://host/a/"
       i32.const 15
       local.get $t0
       i32.const 168
@@ -815,7 +814,7 @@
       i32.const 168
       i32.add
       local.set $text.1
-      i32.const 1717 ;; &"URL"
+      i32.const 1845 ;; &"URL"
       i32.const 3
       local.set $text.1
       local.set $text.0
@@ -946,7 +945,7 @@
             i32.const 0
             local.set $text.1
             local.get $value.0
-            i32.const 1600 ;; &vtable[rt:dyn_slot]
+            i32.const 1728 ;; &vtable[rt:dyn_slot]
             local.set $t0
             i32.const 0
             local.set $text.0
@@ -955,7 +954,7 @@
             local.get $provider0
             local.get $text.0
             local.get $t0
-            i32.const 22
+            i32.const 20
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -992,7 +991,7 @@
       i32.add
       local.tee $text.1
     ;; 14 |     url.push_segment("a/b")
-      i32.const 1720 ;; &"a/b"
+      i32.const 1848 ;; &"a/b"
       i32.const 3
       call $"impl Url.push_segment"
       i32.const 0
@@ -1040,7 +1039,7 @@
       local.get $text.0
       i32.store $heap offset=8
       local.get $text.1
-      i32.const 1723 ;; &"|"
+      i32.const 1851 ;; &"|"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.set $text.0
@@ -1121,7 +1120,7 @@
         br 1
       end
       local.get $t3
-      i32.const 191 ;; &"/"
+      i32.const 50 ;; &"/"
       i32.const 1
       call $"impl string.starts_with"
       i32.const 0
@@ -1157,7 +1156,7 @@
             end
             local.get $t6
             if
-              i32.const 16
+              i32.const 14
               call_indirect $table0 
               unreachable
             end
@@ -1175,7 +1174,7 @@
               local.get $t1
               i32.ge_u
               if
-                call $rt:panic'3
+                call $rt:panic'4
                 unreachable
               end
               local.get $t6
@@ -1199,7 +1198,7 @@
                 local.get $t1
                 i32.ge_u
                 if
-                  call $rt:panic'3
+                  call $rt:panic'4
                   unreachable
                 end
                 local.get $t4
@@ -1217,7 +1216,7 @@
             end
             local.get $t6
             if
-              i32.const 17
+              i32.const 15
               call_indirect $table0 
               unreachable
             end
@@ -1234,7 +1233,7 @@
             i32.gt_u
             i32.or
             if
-              call $rt:panic'4
+              call $rt:panic'5
               unreachable
             end
             local.get $t2
@@ -1308,7 +1307,7 @@
       local.set $t1
       local.get $t3
       local.get $t2
-      i32.const 191 ;; &"/"
+      i32.const 50 ;; &"/"
       i32.const 1
       call $"impl string.split"
       local.set $t1
@@ -1433,10 +1432,7 @@
                   local.set $t4
                   br 1
                 end
-                i32.const 427 ;; &"encoded path segment preserves UTF-8"
-                i32.const 36
-                i32.const 10
-                call_indirect $table0 (param i32 i32)
+                call $rt:panic'6
                 unreachable
                 br 0
               end
@@ -1486,7 +1482,7 @@
                   i32.const -2
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t6
@@ -1662,7 +1658,7 @@
                   i32.const -3
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t2
@@ -1683,7 +1679,7 @@
                   i32.const -2
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t2
@@ -1716,7 +1712,7 @@
                   i32.const -3
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t2
@@ -1749,7 +1745,7 @@
                   i32.const 15
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t6
@@ -1761,7 +1757,7 @@
                   i32.const 255
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.set $t6
@@ -1798,7 +1794,7 @@
                       i32.const -2
                       i32.gt_u
                       if
-                        call $rt:panic'2
+                        call $rt:panic'3
                         unreachable
                       end
                       local.get $t7
@@ -1820,7 +1816,7 @@
                   i32.const -4
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t2
@@ -1879,7 +1875,7 @@
                       i32.const -2
                       i32.gt_u
                       if
-                        call $rt:panic'2
+                        call $rt:panic'3
                         unreachable
                       end
                       local.get $t7
@@ -1901,7 +1897,7 @@
                   i32.const -2
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t2
@@ -2026,7 +2022,7 @@
                   i64.const 4294967295
                   i64.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t11
@@ -2036,7 +2032,7 @@
                   i32.const -2
                   i32.gt_u
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t3
@@ -2091,16 +2087,19 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "url_component_byte" (func $url_component_byte (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "url_encoded_byte" (func $url_encoded_byte (param i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "impl string.from_utf8" (func $"impl string.from_utf8" (param i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl UrlWire for Url.escaped_path" (func $"impl UrlWire for Url.escaped_path" (param i32) (result i32 i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[std.url.UrlError]" (func $"release_value[std.url.UrlError]" (param i32 i32 i32 i32)))
   (import "fixture" "impl Url.parse" (func $"impl Url.parse" (param i32 i32 i32)))
@@ -2108,10 +2107,12 @@
   (import "fixture" "release_value[std.url.Url]" (func $"release_value[std.url.Url]" (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
+  (import "fixture" "rt:panic'7" (func $rt:panic'7))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -2177,12 +2178,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t9
@@ -2266,10 +2262,7 @@
         br_if 0
         br 1
       end
-      i32.const 231 ;; &"URI encoding contains only ASCII"
-      i32.const 32
-      i32.const 2
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $t3
@@ -2289,7 +2282,7 @@
     i32.const 1
     i32.eq
     local.set $t3
-    i32.const 301 ;; &"/"
+    i32.const 54 ;; &"/"
     local.get $t3
     select
     local.set $t4
@@ -2335,7 +2328,7 @@
           br 2
         end
       end
-      i32.const 301 ;; &"/"
+      i32.const 54 ;; &"/"
       local.set $t1
       i32.const 1
       local.set $t5
@@ -2358,7 +2351,7 @@
             i32.eq
             local.tee $t2
             local.get $t7
-            i32.const 166 ;; &"."
+            i32.const 50 ;; &"."
             local.get $t2
             select
             i32.load8_u $heap
@@ -2371,7 +2364,7 @@
             i32.eq
             local.tee $t2
             local.get $t7
-            i32.const 302 ;; &".."
+            i32.const 55 ;; &".."
             local.get $t2
             select
             i32.load16_u $heap align=1
@@ -2382,13 +2375,13 @@
             br_if 2
             br 1
           end
-          i32.const 304 ;; &"%2E"
+          i32.const 57 ;; &"%2E"
           i32.const 3
           local.set $t2
           local.set $t3
           br 2
         end
-        i32.const 307 ;; &"%2E%2E"
+        i32.const 60 ;; &"%2E%2E"
         i32.const 6
         local.set $t2
         local.set $t3
@@ -2480,10 +2473,7 @@
         br_if 0
         br 1
       end
-      i32.const 313 ;; &"encoded path preserves UTF-8"
-      i32.const 28
-      i32.const 2
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'4
       unreachable
     end
     local.get $t0
@@ -2581,12 +2571,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t9
@@ -2670,10 +2655,7 @@
         br_if 0
         br 1
       end
-      i32.const 231 ;; &"URI encoding contains only ASCII"
-      i32.const 32
-      i32.const 2
-      call_indirect $table0 (param i32 i32)
+      call $rt:panic'3
       unreachable
     end
     local.get $t7
@@ -2699,7 +2681,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1568 ;; &"a/b +"
+    i32.const 1696 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -2792,13 +2774,13 @@
         end
         br 1
       end
-      i32.const 1573 ;; &"encoded component"
+      i32.const 1701 ;; &"encoded component"
       i32.const 17
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1560 ;; &vtable[rt:dyn_slot]
-      i32.const 6
+      i32.const 1688 ;; &vtable[rt:dyn_slot]
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2826,7 +2808,7 @@
       call $skipped_test
     end
     ;; 13 |     let mut url = Url::parse("https://host/a/").expect("URL")
-    i32.const 1590 ;; &"https://host/a/"
+    i32.const 1718 ;; &"https://host/a/"
     i32.const 15
     local.get $t0
     i32.const 168
@@ -2926,13 +2908,13 @@
         memory.copy $heap $heap
         br 1
       end
-      i32.const 1605 ;; &"URL"
+      i32.const 1733 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 128
       i32.add
-      i32.const 1560 ;; &vtable[rt:dyn_slot]
-      i32.const 6
+      i32.const 1688 ;; &vtable[rt:dyn_slot]
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2953,7 +2935,7 @@
     i32.const 8
     i32.add
     ;; 14 |     url.push_segment("a/b")
-    i32.const 1608 ;; &"a/b"
+    i32.const 1736 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -3004,7 +2986,7 @@
     local.get $t0
     i32.const 104
     i32.add
-    i32.const 1611 ;; &"|"
+    i32.const 1739 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t1
@@ -3097,12 +3079,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3
@@ -3209,12 +3186,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3
@@ -3332,12 +3304,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t13
@@ -3403,12 +3370,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t13
@@ -3502,12 +3464,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3
@@ -3615,7 +3572,7 @@
           i32.gt_u
           i32.or
           if
-            call $rt:panic'2
+            call $rt:panic'6
             unreachable
           end
           local.get $t2
@@ -3623,7 +3580,7 @@
           i32.const 1
           select
           i32.const 1
-          i32.const 301 ;; &"/"
+          i32.const 54 ;; &"/"
           i32.const 1
           call $rt:bytes_mismatch
           i32.const 1
@@ -3641,7 +3598,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 4
+              i32.const 2
               call_indirect $table0 
               unreachable
             end
@@ -3675,7 +3632,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 5
+              i32.const 3
               call_indirect $table0 
               unreachable
             end
@@ -3720,7 +3677,7 @@
       i32.const 4
       call $room
       local.set $t2
-      i32.const 301 ;; &"/"
+      i32.const 54 ;; &"/"
       i32.load8_u $heap
       local.tee $t3
       local.get $t3
@@ -3820,10 +3777,7 @@
               br_if 0
               br 1
             end
-            i32.const 619 ;; &"encoded path segment preserves UTF-8"
-            i32.const 36
-            i32.const 2
-            call_indirect $table0 (param i32 i32)
+            call $rt:panic'7
             unreachable
           end
           local.get $t6
@@ -3836,12 +3790,7 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 167 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 181 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 3
-              call_indirect $table0 (param i32 i32 i32 i32)
+              call $rt:panic'2
               unreachable
             end
             local.get $t7
@@ -3995,12 +3944,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3
@@ -4107,12 +4051,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3
@@ -4230,12 +4169,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t13
@@ -4301,12 +4235,7 @@
                 i32.sub
                 i32.gt_u
                 if
-                  i32.const 167 ;; &"heap-exhausted"
-                  i32.const 14
-                  i32.const 181 ;; &"collection capacity does not fit the address space"
-                  i32.const 50
-                  i32.const 3
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 local.get $t13
@@ -4400,12 +4329,7 @@
               local.get $t1
               i32.ge_u
               if
-                i32.const 96 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 142 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 3
-                call_indirect $table0 (param i32 i32 i32 i32)
+                call $rt:panic'5
                 unreachable
               end
               local.get $t3

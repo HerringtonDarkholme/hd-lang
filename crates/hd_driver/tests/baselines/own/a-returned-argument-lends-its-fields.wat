@@ -6,24 +6,14 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
-    block
-      local.get $value
-      i32.const 0
-      local.set $value
-      local.get $provider0
-      local.get $provider0.vtable
-      call $announce
-      local.tee $value
-      call $"impl string.len"
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $value
-      call $rt:release_known
-      i32.const 0
-      local.set $value
-    end
+    local.get $value
     local.get $provider0
+    local.get $provider0.vtable
+    call $announce
+    local.tee $value
+    call $"impl string.len"
+    local.get $value
+    call $rt:release_known
   )
 )
 == @build: checked
@@ -33,24 +23,14 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
-    block
-      local.get $value
-      i32.const 0
-      local.set $value
-      local.get $provider0
-      local.get $provider0.vtable
-      call $announce
-      local.tee $value
-      call $"impl string.len"
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $value
-      call $rt:release_known
-      i32.const 0
-      local.set $value
-    end
+    local.get $value
     local.get $provider0
+    local.get $provider0.vtable
+    call $announce
+    local.tee $value
+    call $"impl string.len"
+    local.get $value
+    call $rt:release_known
   )
 )
 == @build: release

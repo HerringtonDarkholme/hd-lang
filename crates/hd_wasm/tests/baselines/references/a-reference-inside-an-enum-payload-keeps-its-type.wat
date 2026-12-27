@@ -5,25 +5,17 @@
   (func $read_wrapped (param $wrapped i32) (result i32)
     ;; 12 |     match wrapped:
     block
-      block
-        block
     ;; 13 |         .Ref(value) => value.x
-          local.get $wrapped
-          i32.load $heap
-          local.set $wrapped
+      local.get $wrapped
+      i32.load $heap
+      local.set $wrapped
     ;; 12 |     match wrapped:
-          br 0
-          unreachable
-        end
-    ;; 13 |         .Ref(value) => value.x
-        local.get $wrapped
-        i32.load $heap
-    ;; 12 |     match wrapped:
-        local.set $wrapped
-        br 0
-      end
+      br 0
+      unreachable
     end
+    ;; 13 |         .Ref(value) => value.x
     local.get $wrapped
+    i32.load $heap
   )
 )
 == @build: checked
@@ -32,25 +24,17 @@
   (func $read_wrapped (param $wrapped i32) (result i32)
     ;; 12 |     match wrapped:
     block
-      block
-        block
     ;; 13 |         .Ref(value) => value.x
-          local.get $wrapped
-          i32.load $heap
-          local.set $wrapped
+      local.get $wrapped
+      i32.load $heap
+      local.set $wrapped
     ;; 12 |     match wrapped:
-          br 0
-          unreachable
-        end
-    ;; 13 |         .Ref(value) => value.x
-        local.get $wrapped
-        i32.load $heap
-    ;; 12 |     match wrapped:
-        local.set $wrapped
-        br 0
-      end
+      br 0
+      unreachable
     end
+    ;; 13 |         .Ref(value) => value.x
     local.get $wrapped
+    i32.load $heap
   )
 )
 == @build: release

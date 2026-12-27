@@ -87,7 +87,7 @@
     local.get $second.0
     local.get $second.1
     local.get $t0
-    i32.const 4
+    i32.const 3
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
     local.get $t0
     if
@@ -116,7 +116,7 @@
     local.set $t0
     local.get $value
     local.get $t0
-    i32.const 5
+    i32.const 4
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
     if
@@ -147,7 +147,7 @@
     local.get $value.0
     local.get $value.1
     local.get $t0
-    i32.const 6
+    i32.const 5
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $t0
     if
@@ -241,7 +241,7 @@
     ;; 37 |     length(value) + value.len()
     local.get $value.0
     local.get $value.1
-    i32.const 7
+    i32.const 6
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $value.1
     i32.add
@@ -328,7 +328,7 @@
     local.get $values.buffer.capacity
     local.get $values.len
     local.get $t0
-    i32.const 8
+    i32.const 7
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
     local.get $t0
     if

@@ -39,7 +39,7 @@
   )
   (func $retaining_value (result i32)
     ;; 29 |     retaining
-    i32.const 240 ;; &vtable[retaining#adapter]
+    i32.const 228 ;; &vtable[retaining#adapter]
   )
   (func $moving (param $callback i32) (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (result i32 i32 i32)
     ;; 38 |     callback(value)
@@ -68,7 +68,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 4
+    i32.const 3
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -90,7 +90,7 @@
   )
   (func $reader_value (result i32)
     ;; 26 |     reader
-    i32.const 252 ;; &vtable[reader#adapter]
+    i32.const 240 ;; &vtable[reader#adapter]
   )
   (func $duplicate (param $callback i32) (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 32 |     callback(value, value)

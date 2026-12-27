@@ -35,7 +35,7 @@
     i32.const 7
     i32.store $heap offset=8
     ;; 18 |     invoke(fn(): reference.x)
-    i32.const 1
+    i32.const 0
     ;; 17 |     reference := &point
     local.get $t0
     i32.const 8

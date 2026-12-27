@@ -78,13 +78,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 404 ;; &"<"
+    i32.const 454 ;; &"<"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 405 ;; &">"
+    i32.const 455 ;; &">"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -94,7 +94,7 @@
     local.get $t0
     i32.load $heap offset=16
     local.tee $block'1
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16
     call $alloc
     local.tee $block'2
     i32.const 1
@@ -181,13 +181,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 406 ;; &"select * from users where id = "
+    i32.const 456 ;; &"select * from users where id = "
     i32.const 31
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.const 0
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -196,7 +196,7 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     call $alloc
     local.tee $block
     i32.const 1

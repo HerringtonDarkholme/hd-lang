@@ -6,104 +6,75 @@
   (import "fixture" "impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]" (func $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]" (param i32) (result v128)))
   (func $overflowing#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
-    block
-      local.get $i
-      i32.const 255
-      i32.and
-      local.tee $env
-      i32.const 2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $env
-      i32.const 100
-      i32.mul
-      local.set $env
+    local.get $i
+    i32.const 255
+    i32.and
+    local.tee $env
+    i32.const 2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $env
+    i32.const 100
+    i32.mul
   )
-  (func $ramp (result v128) (local $t1 v128) (local $t0 i32)
+  (func $ramp (result v128)
     ;; 11 |     Simd::[u8, 16]::from_fn(fn(i): u8(i) * 3 + 1)
-    block
-      i32.const 396 ;; &vtable[ramp#1]
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-      v128.const i32x4 0x0a070401 0x1613100d 0x221f1c19 0x2e2b2825
-      local.set $t1
-    end
-    local.get $t1
+    i32.const 384 ;; &vtable[ramp#1]
+    call $rt:release_known
+    v128.const i32x4 0x0a070401 0x1613100d 0x221f1c19 0x2e2b2825
   )
   (func $signs#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)
-    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
-    block
     ;; 15 |         if i % 2 == 0: -1 else: i32(i)
-      local.get $i
-      i32.const 1
-      i32.and
-      i32.const 0
-      i32.eq
-      if
-        i32.const -1
-        local.set $i
-      else
-      end
-    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
+    local.get $i
+    i32.const 1
+    i32.and
+    i32.eqz
+    if
+      i32.const -1
+      local.set $i
     end
+    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
     local.get $i
   )
-  (func $overflowing (result v128) (local $t0 v128)
+  (func $overflowing (result v128)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
-    block
-      i32.const 408 ;; &vtable[overflowing#1]
-      call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
-      local.set $t0
-    end
-    local.get $t0
+    i32.const 396 ;; &vtable[overflowing#1]
+    call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
   )
   (func $ramp#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)
     ;; 11 |     Simd::[u8, 16]::from_fn(fn(i): u8(i) * 3 + 1)
-    block
-      local.get $i
-      i32.const 255
-      i32.and
-      local.tee $env
-      i32.const 85
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $env
-      i32.const 3
-      i32.mul
-      local.tee $env
-      i32.const 254
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $env
-      i32.const 1
-      i32.add
-      local.set $env
+    local.get $i
+    i32.const 255
+    i32.and
+    local.tee $env
+    i32.const 85
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
     end
     local.get $env
-  )
-  (func $signs (result v128) (local $t1 v128) (local $t0 i32)
-    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
-    block
-      i32.const 420 ;; &vtable[signs#1]
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
-      v128.const i32x4 0xffffffff 0x00000001 0xffffffff 0x00000003
-      local.set $t1
+    i32.const 3
+    i32.mul
+    local.tee $env
+    i32.const 254
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
     end
-    local.get $t1
+    local.get $env
+    i32.const 1
+    i32.add
+  )
+  (func $signs (result v128)
+    ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
+    i32.const 408 ;; &vtable[signs#1]
+    call $rt:release_known
+    v128.const i32x4 0xffffffff 0x00000001 0xffffffff 0x00000003
   )
 )
 == @build: release
@@ -137,7 +108,7 @@
   )
   (func $overflowing (result v128)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
-    i32.const 288 ;; &vtable[overflowing#1]
+    i32.const 276 ;; &vtable[overflowing#1]
     call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
   )
   (func $ramp#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)

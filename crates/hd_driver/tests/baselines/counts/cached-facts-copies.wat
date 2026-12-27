@@ -55,7 +55,7 @@
       global.set $stack
       return
     end
-    i32.const 560 ;; &"Record.name"
+    i32.const 608 ;; &"Record.name"
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
@@ -75,7 +75,7 @@
     call $rt:new/class-1
     local.tee $t1
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 571 ;; &"mark"
+    i32.const 619 ;; &"mark"
     i32.store $heap
     local.get $t1
     i32.const 4
@@ -109,7 +109,7 @@
     ;; 35 |     name = [Mark { label: "mark" }]
     local.get $t1
     ;; 31 | struct Record:
-    i32.const 448 ;; &vtable[rt:type_id]
+    i32.const 496 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -176,7 +176,7 @@
   )
   (func $inspect_field (result i32)
     ;; 38 |     Record { name: "name" }.has_facts()
-    i32.const 575 ;; &"name"
+    i32.const 623 ;; &"name"
     i32.const 4
     call $"impl HasFacts for Record by Structure.has_facts"
   )

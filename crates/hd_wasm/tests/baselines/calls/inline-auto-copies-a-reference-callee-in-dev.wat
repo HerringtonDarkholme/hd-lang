@@ -6,49 +6,27 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $read (param $values i32) (result i32) (local $index i32) (local $t0 i32)
     ;; 11 |     first(values)
-    block
-      block
-        block
-          i32.const 0
-          local.set $index
-          block
-            block
-              local.get $values
-              i32.load $heap offset=8
-              local.set $t0
-              i32.const 0
-              local.get $t0
-              i32.ge_u
-              if
-                i32.const 0
-                i32.const 0
-                local.set $t0
-                local.set $index
-              else
-                local.get $values
-                i32.const 0
-                call $"impl[T] Buffer[T].at[i32]"
-                i32.const 0
-                local.set $t0
-                call $"copy_clone[i32]"
-                local.set $t0
-                i32.const 0
-                local.set $index
-                i32.const 1
-                local.set $index
-              end
-              br 0
-            end
-          end
-          local.get $index
-          local.get $t0
-          i32.const 0
-          call $"impl[T] T?.unwrap_or[i32]"
-          local.set $values
-          br 0
-        end
-      end
-    end
     local.get $values
+    i32.load $heap offset=8
+    local.set $t0
+    i32.const 0
+    local.get $t0
+    i32.ge_u
+    if
+      i32.const 0
+      local.set $t0
+    else
+      local.get $values
+      i32.const 0
+      call $"impl[T] Buffer[T].at[i32]"
+      call $"copy_clone[i32]"
+      local.set $t0
+      i32.const 1
+      local.set $index
+    end
+    local.get $index
+    local.get $t0
+    i32.const 0
+    call $"impl[T] T?.unwrap_or[i32]"
   )
 )

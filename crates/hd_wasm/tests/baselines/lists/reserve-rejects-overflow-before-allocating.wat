@@ -8,26 +8,22 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T] List[T].reserve[usize]" (param $t0 i32) (param $t1 i32)
-    block
     ;; (no span)
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t1
+    call $collection_capacity_sum
+    local.tee $t1
+    local.get $t0
+    call $"impl[T] List[T].capacity[usize]"
+    i32.gt_u
+    if
       local.get $t0
-      i32.load $heap offset=8
-      local.get $t1
-      call $collection_capacity_sum
-      local.tee $t1
       local.get $t0
       call $"impl[T] List[T].capacity[usize]"
-      i32.gt_u
-      if
-        local.get $t0
-        local.get $t0
-        call $"impl[T] List[T].capacity[usize]"
-        local.get $t1
-        call $growth_capacity
-        call $"impl[T] Buffer[T].grow[usize]"
-        i32.const 0
-        local.set $t0
-      end
+      local.get $t1
+      call $growth_capacity
+      call $"impl[T] Buffer[T].grow[usize]"
     end
   )
   (func $"impl[T] Buffer[T].grow[usize]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -103,10 +99,8 @@
   )
   (func $reserve (param $items i32) (param $additional i32)
     ;; 7 |     items.reserve(additional)
-    block
-      local.get $items
-      local.get $additional
-      call $"impl[T] List[T].reserve[usize]"
-    end
+    local.get $items
+    local.get $additional
+    call $"impl[T] List[T].reserve[usize]"
   )
 )

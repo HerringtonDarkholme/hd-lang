@@ -212,7 +212,7 @@
               local.get $self.inclusive
               i32.add
               local.set $self.inclusive
-              i32.const 727 ;; &"x"
+              i32.const 795 ;; &"x"
               i32.const 1
               local.get $self.inclusive
               call $"impl string.repeat"
@@ -331,8 +331,6 @@
   )
   (func $fwd (param $value i32) (result i32)
     ;; 23 |     value
-    block
-    end
     local.get $value
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $p i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
@@ -372,7 +370,7 @@
       local.get $t3
       local.get $p
       i32.store $heap offset=8
-      i32.const 732 ;; &"z"
+      i32.const 800 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -479,28 +477,18 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Slots.get_ref" (param $self i32) (result i32) (local $t0 i32)
+  (func $"impl Slots.get_ref" (param $self i32) (result i32)
     ;; 11 |         if self.items.len() > 0: .Some(&self.items[0]) else: .None
-    block
+    local.get $self
+    call $"impl[T] List[T].len[string]"
+    if
       local.get $self
-      call $"impl[T] List[T].len[string]"
       i32.const 0
-      local.set $t0
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+      local.set $self
+    else
       i32.const 0
-      i32.gt_u
-      if
-        local.get $self
-        i32.const 0
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-        i32.const 0
-        local.set $self
-        i32.const 0
-        local.set $self
-        local.set $self
-      else
-        i32.const 0
-        local.set $self
-      end
+      local.set $self
     end
     local.get $self
   )
@@ -570,7 +558,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 742 ;; &"slot"
+      i32.const 810 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $value
@@ -710,7 +698,7 @@
       i32.add
       local.set $t1
       call $"impl Slots.get_ref"
-      i32.const 742 ;; &"slot"
+      i32.const 810 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $fwd

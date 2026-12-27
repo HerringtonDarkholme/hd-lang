@@ -110,7 +110,7 @@
                 br_table 1 2 0
               end
               local.get $t1
-              i32.const 10
+              i32.const 9
               i32.store $heap offset=32
     ;; 29 |     a := total(text(1), nap!(first))
               i32.const 1
@@ -936,7 +936,7 @@
     local.get $env
     i32.load $heap offset=28
     local.set $env
-    i32.const 712 ;; &"cleanup"
+    i32.const 720 ;; &"cleanup"
     i32.const 7
     local.get $ctx
     local.get $env

@@ -13,8 +13,8 @@ Each optimization is preferably a single pass, so that passes compose.
 - **Two pipelines.** The **dev** pipeline (`hd run`, `hd test`, the
   REPL) runs no planned body passes, and compiles with Cranelift
   `OptLevel::None` on wasmtime. It still runs the inliner and the
-  structure folds before the ownership passes, and the link-time Wasm
-  cleanup (§2.2). The **optimized** pipeline (`--release`) adds hd's own
+  structure folds before the ownership passes, the link-time Wasm
+  cleanup, and the link's copies of small functions (§2.2). The **optimized** pipeline (`--release`) adds hd's own
   body passes and release summaries, then Cranelift `OptLevel::Speed`.
   Layouts are the same in both.
 - **Profile and pipeline are separate.** The profile (checked or
@@ -90,6 +90,12 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   `static_values`, `count_tests::lower`, the
   `locals` fixpoints, `tables::lower`) runs only in optimized builds.
   A dev build trades a larger, slower `.wasm` for less compile time.
+- The link's copies of small functions (`selfhost/src/link/tiny.hd`), as
+  in release: `xs[i]` is otherwise three calls. A copy costs Cranelift
+  about what the call and its function do, so this takes no longer to
+  compile. The emitter runs the `locals` passes on the functions that
+  are small enough to be copied, and on no other. The page's compiler
+  has no copies (`opt/dev_builds.hd`).
 - Cranelift `OptLevel::None` with the backtracking register allocator
   (`hd_run_wasmtime::EngineConfig::pipeline`). On V8, Liftoff and tier-up
   already give a fast first tier. V8 tiers a function up at its next call

@@ -4,10 +4,10 @@
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_default.into (param $source i32) (param $fresh i32) (result i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
     i32.const 4
@@ -166,12 +166,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 231 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 1
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $into
@@ -254,12 +249,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 231 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 1
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic
         unreachable
       end
       local.get $fresh
@@ -275,7 +265,7 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.const 281 ;; &"held"
+    i32.const 331 ;; &"held"
     i32.store $heap
     local.get $t3
     i32.const 4

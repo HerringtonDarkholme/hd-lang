@@ -339,7 +339,7 @@
               call $is_meta_character
               if
                 local.get $t2
-                i32.const 573 ;; &"\\"
+                i32.const 400 ;; &"\\"
                 i32.const 1
                 call $"impl StringBuilder.push"
               end
@@ -392,25 +392,11 @@
     i32.add
     global.set $stack
   )
-  (func $literal (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $literal (param $text.0 i32) (param $text.1 i32) (result i32 i32)
     ;; 7 |     escape(text)
-    block
-      local.get $text.0
-      local.get $text.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $text.0
-      i32.const 0
-      local.set $text.1
-      local.get $t1
-      local.get $t0
-      call $escape
-      local.set $text.0
-      local.set $text.1
-    end
-    local.get $text.1
     local.get $text.0
+    local.get $text.1
+    call $escape
   )
 )
 == @build: release
@@ -422,7 +408,7 @@
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -710,7 +696,7 @@
       call $rt:release_ref
     end
     local.get $t2
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.get $t2
     if
       local.get $t2

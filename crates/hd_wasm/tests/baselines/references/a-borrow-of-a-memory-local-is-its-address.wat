@@ -210,76 +210,48 @@
     local.get $t16
     i32.store $heap offset=124
   )
-  (func $make0 (result i32 i32) (local $t0 i32)
+  (func $make0 (result i32 i32)
     ;; 12 |     (1, 2)
     i32.const 1
     i32.const 2
-    local.set $t0
-    local.get $t0
   )
-  (func $make3 (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32)
+  (func $make3 (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; 21 |     (make2(), make2())
     call $make2
     local.set $t0
     local.set $t1
     local.set $t2
+    call $make2
     local.set $t3
     local.set $t4
     local.set $t5
     local.set $t6
-    call $make2
     local.set $t7
     local.set $t8
     local.set $t9
     local.set $t10
-    local.set $t11
-    local.set $t12
-    local.set $t13
-    local.set $t14
-    local.get $t6
-    local.get $t5
-    local.get $t4
-    local.get $t3
     local.get $t2
     local.get $t1
     local.get $t0
-    local.get $t14
-    local.get $t13
-    local.get $t12
-    local.get $t11
     local.get $t10
     local.get $t9
     local.get $t8
     local.get $t7
-  )
-  (func $make2 (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
-    ;; 18 |     (make1(), make1())
-    call $make1
-    local.set $t0
-    local.set $t1
-    local.set $t2
-    call $make1
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.set $t6
-    local.get $t2
-    local.get $t1
-    local.get $t0
     local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
   )
-  (func $make1 (result i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $make2 (result i32 i32 i32 i32 i32 i32 i32 i32)
+    ;; 18 |     (make1(), make1())
+    call $make1
+    call $make1
+  )
+  (func $make1 (result i32 i32 i32 i32)
     ;; 15 |     (make0(), make0())
-    call $make0
-    local.set $t0
-    call $make0
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    local.get $t2
-    local.get $t1
+    i32.const 1
+    i32.const 2
+    i32.const 1
+    i32.const 2
   )
 )

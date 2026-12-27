@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -44,18 +44,16 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    block
-      i32.const 460 ;; &vtable[main#1]
-      call $outer
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[i32]"
-    end
+    i32.const 448 ;; &vtable[main#1]
+    call $outer
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[i32]"
   )
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     block
-      i32.const 5
+      i32.const 4
       local.get $callback
       i32.const 0
       local.set $callback
@@ -88,39 +86,27 @@
   )
   (func $invoke (param $callback i32) (result i32)
     ;; 12 |     callback()
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
     local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $callback
+    call $rt:release_known
   )
   (func $leaf (param $callback i32) (result i32)
     ;; 8 |     callback()
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
     local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $callback
+    call $rt:release_known
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    block
-      i32.const 7
-      local.set $env
-    end
-    local.get $env
+    i32.const 7
   )
   (func $middle#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
@@ -169,7 +155,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -206,18 +192,16 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    block
-      i32.const 896 ;; &vtable[main#1]
-      call $outer
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[i32]"
-    end
+    i32.const 928 ;; &vtable[main#1]
+    call $outer
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[i32]"
   )
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     block
-      i32.const 5
+      i32.const 4
       local.get $callback
       i32.const 0
       local.set $callback
@@ -250,39 +234,27 @@
   )
   (func $invoke (param $callback i32) (result i32)
     ;; 12 |     callback()
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
     local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $callback
+    call $rt:release_known
   )
   (func $leaf (param $callback i32) (result i32)
     ;; 8 |     callback()
-    block
-      local.get $callback
-      i32.const 0
-      local.get $callback
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.get $callback
-      call $rt:release_known
-      local.set $callback
-    end
     local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.get $callback
+    call $rt:release_known
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    block
-      i32.const 7
-      local.set $env
-    end
-    local.get $env
+    i32.const 7
   )
   (func $middle#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
@@ -332,7 +304,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $outer'1 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
     local.get $callback
@@ -359,7 +331,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 428 ;; &vtable[main#1]
+    i32.const 416 ;; &vtable[main#1]
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
@@ -408,7 +380,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 2
+    i32.const 1
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -497,7 +469,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 4
+    i32.const 2
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -559,7 +531,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $outer'1 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
     local.get $callback
@@ -586,7 +558,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 860 ;; &vtable[main#1]
+    i32.const 896 ;; &vtable[main#1]
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
@@ -740,7 +712,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 4
+    i32.const 3
     i32.store $heap offset=8
     local.get $t0
     local.get $callback

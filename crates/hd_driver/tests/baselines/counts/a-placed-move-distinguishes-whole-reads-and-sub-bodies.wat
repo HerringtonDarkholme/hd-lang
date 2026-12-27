@@ -10,28 +10,14 @@
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $"same[std.rt_tests.stage_case.Item]" (param $a i32) (param $b i32) (result i32)
     ;; 13 |     a is b
-    block
-      local.get $a
-      local.get $b
-      i32.eq
-      local.set $a
-    end
     local.get $a
+    local.get $b
+    i32.eq
   )
-  (func $keep (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $keep (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 17 |     value
-    block
-      local.get $value.0
-      local.get $value.1
-      local.set $t0
-      local.set $t1
-      i32.const 0
-      local.set $value.0
-      i32.const 0
-      local.set $value.1
-    end
-    local.get $t1
-    local.get $t0
+    local.get $value.0
+    local.get $value.1
   )
   (func $projected (param $t1 i32) (param $t2 i32) (result i32 i32) (local $value i32) (local $t0 i32)
     ;; 27 |     _ := same(&value, &value)
@@ -64,7 +50,7 @@
     block
       local.get $value
       local.get $value
-      i32.const 3
+      i32.const 2
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t1
       i32.const 0
@@ -93,13 +79,9 @@
     i32.add
     global.set $stack
   )
-  (func $nested (result i32) (local $t0 i32)
+  (func $nested (result i32)
     ;; 31 |     fn(value: string) -> string:
-    block
-      i32.const 228 ;; &vtable[nested#1]
-      local.set $t0
-    end
-    local.get $t0
+    i32.const 340 ;; &vtable[nested#1]
   )
   (func $nested#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
     ;; 31 |     fn(value: string) -> string:
@@ -118,7 +100,7 @@
     ;; 32 |         _ := same(&value, &value)
       local.get $env
       local.get $env
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       i32.const 0
@@ -178,7 +160,7 @@
     block
       local.get $value
       local.get $value
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t1
       i32.const 0
@@ -195,7 +177,7 @@
       call $retain
       local.get $t2
       local.get $t1
-      i32.const 5
+      i32.const 4
       call_indirect $table0 (param i32 i32) (result i32 i32)
       local.set $t1
     ;; 23 |     (first, value)

@@ -2,41 +2,36 @@
 == @build: std
 (module
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (func $main (local $t0 i32)
+  (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
     i32.const 0
     i32.const -1
     i32.xor
     i32.const 1
     call $collection_capacity_sum
-    local.set $t0
+    drop
   )
 )
 == @build: std,checked
 (module
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
-  (func $main (local $t0 i32)
+  (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
     i32.const 0
     i32.const -1
     i32.xor
     i32.const 1
     call $collection_capacity_sum
-    local.set $t0
+    drop
   )
 )
 == @build: std,checked,release
 (module
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (func $main
     ;; 6 |     _ := collection_capacity_sum(~usize(0), 1)
     block
-      i32.const 66 ;; &"heap-exhausted"
-      i32.const 14
-      i32.const 80 ;; &"collection capacity does not fit the address space"
-      i32.const 50
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
   )

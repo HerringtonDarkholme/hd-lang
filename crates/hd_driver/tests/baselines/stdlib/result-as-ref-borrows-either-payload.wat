@@ -2,57 +2,44 @@
 == @build: dev
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32) (local $t0 i32)
+  (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_ref()
-    block
-      local.get $value
-      call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
-      local.set $value
-      local.set $t0
-    end
-    local.get $t0
     local.get $value
+    call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
   )
   (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
         block
-          block
     ;; (no span)
-            local.get $t0
-            i32.load $heap
-            i32.eqz
-            if
-              local.get $t0
-              i32.const 4
-              i32.add
-              local.set $t0
-              br 1
-            else
-              local.get $t0
-              i32.const 4
-              i32.add
-              local.set $t0
-              br 2
-            end
-            unreachable
-          end
           local.get $t0
-          local.set $t1
-          i32.const 0
-          local.set $t0
-          i32.const 0
-          local.set $t0
-          br 1
+          i32.load $heap
+          i32.eqz
+          if
+            local.get $t0
+            i32.const 4
+            i32.add
+            local.set $t0
+            br 1
+          else
+            local.get $t0
+            i32.const 4
+            i32.add
+            local.set $t0
+            br 2
+          end
+          unreachable
         end
         local.get $t0
         local.set $t1
         i32.const 0
         local.set $t0
-        i32.const 1
-        local.set $t0
-        br 0
+        br 1
       end
+      local.get $t0
+      local.set $t1
+      i32.const 1
+      local.set $t0
     end
     local.get $t0
     local.get $t1
@@ -61,57 +48,44 @@
 == @build: checked
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32) (local $t0 i32)
+  (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_ref()
-    block
-      local.get $value
-      call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
-      local.set $value
-      local.set $t0
-    end
-    local.get $t0
     local.get $value
+    call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
   )
   (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
         block
-          block
     ;; (no span)
-            local.get $t0
-            i32.load $heap
-            i32.eqz
-            if
-              local.get $t0
-              i32.const 4
-              i32.add
-              local.set $t0
-              br 1
-            else
-              local.get $t0
-              i32.const 4
-              i32.add
-              local.set $t0
-              br 2
-            end
-            unreachable
-          end
           local.get $t0
-          local.set $t1
-          i32.const 0
-          local.set $t0
-          i32.const 0
-          local.set $t0
-          br 1
+          i32.load $heap
+          i32.eqz
+          if
+            local.get $t0
+            i32.const 4
+            i32.add
+            local.set $t0
+            br 1
+          else
+            local.get $t0
+            i32.const 4
+            i32.add
+            local.set $t0
+            br 2
+          end
+          unreachable
         end
         local.get $t0
         local.set $t1
         i32.const 0
         local.set $t0
-        i32.const 1
-        local.set $t0
-        br 0
+        br 1
       end
+      local.get $t0
+      local.set $t1
+      i32.const 1
+      local.set $t0
     end
     local.get $t0
     local.get $t1

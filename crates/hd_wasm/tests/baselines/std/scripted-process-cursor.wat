@@ -13,10 +13,13 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
@@ -29,7 +32,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -388,12 +390,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 7
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $t1
@@ -904,10 +901,7 @@
             local.set $t22
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
-          i32.const 25
-          i32.const 8
-          call_indirect $table0 (param i32 i32)
+          call $rt:panic'5
           unreachable
         end
         br 1
@@ -936,7 +930,7 @@
           local.get $t5
           i32.load $heap offset=96
           local.get $t24
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16
           i32.mul
           i32.add
           local.set $t24
@@ -1295,7 +1289,7 @@
                 local.get $t5
                 i32.load $heap offset=96
                 local.get $t1
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16
                 i32.mul
                 i32.add
                 local.set $t1
@@ -1388,7 +1382,7 @@
             local.get $t5
             i32.load $heap offset=96
             local.get $t32
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             i32.mul
             i32.add
             local.set $t34
@@ -1404,10 +1398,7 @@
                 local.set $t34
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
-              i32.const 25
-              i32.const 8
-              call_indirect $table0 (param i32 i32)
+              call $rt:panic'5
               unreachable
             end
             br 1
@@ -1493,7 +1484,7 @@
             local.get $t25
             i32.load $heap
             local.get $t26
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             i32.mul
             i32.add
             local.set $t26
@@ -1851,7 +1842,7 @@
                   local.get $t25
                   i32.load $heap
                   local.get $t21
-                  i32.const 16 ;; &"heap-exhausted"
+                  i32.const 16
                   i32.mul
                   i32.add
                   local.set $t21
@@ -1945,7 +1936,7 @@
                 local.get $t25
                 i32.load $heap
                 local.get $t23
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16
                 i32.mul
                 i32.add
                 local.get $t27
@@ -2039,12 +2030,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 7
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'6
           unreachable
         end
         i64.const 239
@@ -2916,12 +2902,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 7
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $t1
@@ -3432,10 +3413,7 @@
             local.set $t23
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
-          i32.const 25
-          i32.const 8
-          call_indirect $table0 (param i32 i32)
+          call $rt:panic'5
           unreachable
         end
         br 1
@@ -3464,7 +3442,7 @@
           local.get $t9
           i32.load $heap offset=32
           local.get $t25
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           i32.mul
           i32.add
           local.set $t25
@@ -3823,7 +3801,7 @@
                 local.get $t9
                 i32.load $heap offset=32
                 local.get $t22
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16 ;; &""
                 i32.mul
                 i32.add
                 local.set $t22
@@ -3916,7 +3894,7 @@
             local.get $t9
             i32.load $heap offset=32
             local.get $t33
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.mul
             i32.add
             local.set $t35
@@ -3932,10 +3910,7 @@
                 local.set $t35
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
-              i32.const 25
-              i32.const 8
-              call_indirect $table0 (param i32 i32)
+              call $rt:panic'5
               unreachable
             end
             br 1
@@ -4021,7 +3996,7 @@
             local.get $t26
             i32.load $heap
             local.get $t28
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.mul
             i32.add
             local.set $t28
@@ -4379,7 +4354,7 @@
                   local.get $t26
                   i32.load $heap
                   local.get $t21
-                  i32.const 16 ;; &"heap-exhausted"
+                  i32.const 16 ;; &""
                   i32.mul
                   i32.add
                   local.set $t21
@@ -4473,7 +4448,7 @@
                 local.get $t26
                 i32.load $heap
                 local.get $t25
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16 ;; &""
                 i32.mul
                 i32.add
                 local.get $t27
@@ -4567,12 +4542,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 7
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'6
           unreachable
         end
         local.get $t23
@@ -4674,7 +4644,7 @@
               end
               i32.const 0
               local.set $t27
-              i32.const 16 ;; &"heap-exhausted"
+              i32.const 16 ;; &""
               local.set $t28
             end
             i32.const 0
@@ -4765,11 +4735,14 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, usize]" (param i32)))
+  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
@@ -4782,7 +4755,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
   (func $run_sample'1 (param $script i32) (param $command i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; 16 |     script.run!(command)
     local.get $script
@@ -5186,12 +5158,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 7
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $t1
@@ -5949,10 +5916,7 @@
             local.set $t22
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
-          i32.const 25
-          i32.const 8
-          call_indirect $table0 (param i32 i32)
+          call $rt:panic'5
           unreachable
         end
         br 1
@@ -5981,7 +5945,7 @@
           local.get $t5
           i32.load $heap offset=96
           local.get $t3
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16
           i32.mul
           i32.add
           local.set $t24
@@ -6589,7 +6553,7 @@
                 local.get $t5
                 i32.load $heap offset=96
                 local.get $t28
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16
                 i32.mul
                 i32.add
                 local.set $t28
@@ -6682,7 +6646,7 @@
             local.get $t5
             i32.load $heap offset=96
             local.get $t31
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             i32.mul
             i32.add
             local.set $t33
@@ -6698,10 +6662,7 @@
                 local.set $t33
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
-              i32.const 25
-              i32.const 8
-              call_indirect $table0 (param i32 i32)
+              call $rt:panic'5
               unreachable
             end
             br 1
@@ -6787,7 +6748,7 @@
             local.get $t24
             i32.load $heap
             local.get $t3
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16
             i32.mul
             i32.add
             local.set $t29
@@ -7394,7 +7355,7 @@
                   local.get $t24
                   i32.load $heap
                   local.get $t30
-                  i32.const 16 ;; &"heap-exhausted"
+                  i32.const 16
                   i32.mul
                   i32.add
                   local.set $t30
@@ -7487,7 +7448,7 @@
                 local.get $t24
                 i32.load $heap
                 local.get $t11
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16
                 i32.mul
                 i32.add
                 local.get $t25
@@ -7606,12 +7567,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 7
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'6
           unreachable
         end
         i64.const 239
@@ -8554,12 +8510,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 179 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 7
-        call_indirect $table0 (param i32 i32 i32 i32)
+        call $rt:panic'4
         unreachable
       end
       local.get $t1
@@ -9319,10 +9270,7 @@
             local.set $t23
             br 1
           end
-          i32.const 229 ;; &"map found a deleted entry"
-          i32.const 25
-          i32.const 8
-          call_indirect $table0 (param i32 i32)
+          call $rt:panic'5
           unreachable
         end
         br 1
@@ -9351,7 +9299,7 @@
           local.get $t9
           i32.load $heap offset=32
           local.get $t1
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           i32.mul
           i32.add
           local.set $t25
@@ -9959,7 +9907,7 @@
                 local.get $t9
                 i32.load $heap offset=32
                 local.get $t29
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16 ;; &""
                 i32.mul
                 i32.add
                 local.set $t29
@@ -10052,7 +10000,7 @@
             local.get $t9
             i32.load $heap offset=32
             local.get $t32
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.mul
             i32.add
             local.set $t34
@@ -10068,10 +10016,7 @@
                 local.set $t34
                 br 1
               end
-              i32.const 229 ;; &"map found a deleted entry"
-              i32.const 25
-              i32.const 8
-              call_indirect $table0 (param i32 i32)
+              call $rt:panic'5
               unreachable
             end
             br 1
@@ -10157,7 +10102,7 @@
             local.get $t24
             i32.load $heap
             local.get $t1
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.mul
             i32.add
             local.set $t30
@@ -10764,7 +10709,7 @@
                   local.get $t24
                   i32.load $heap
                   local.get $t31
-                  i32.const 16 ;; &"heap-exhausted"
+                  i32.const 16 ;; &""
                   i32.mul
                   i32.add
                   local.set $t31
@@ -10857,7 +10802,7 @@
                 local.get $t24
                 i32.load $heap
                 local.get $t3
-                i32.const 16 ;; &"heap-exhausted"
+                i32.const 16 ;; &""
                 i32.mul
                 i32.add
                 local.get $t25
@@ -10976,12 +10921,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 254 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 273 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 7
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'6
           unreachable
         end
         local.get $t23
@@ -11083,7 +11023,7 @@
               end
               i32.const 0
               local.set $t29
-              i32.const 16 ;; &"heap-exhausted"
+              i32.const 16 ;; &""
               local.set $t30
             end
             i32.const 0

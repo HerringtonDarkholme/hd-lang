@@ -5,13 +5,13 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
     ;; 19 |     let mut items = values
     global.get $stack
@@ -90,12 +90,7 @@
           call $"impl[T] List[T].len[Pair]"
           i32.ge_u
           if
-            i32.const 66 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 85 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'2
             unreachable
           end
           local.get $values.buffer.capacity
@@ -160,7 +155,7 @@
       i64.const 0
       i64.lt_s
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     ;; 19 |     let mut items = values
@@ -178,13 +173,13 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
     ;; 19 |     let mut items = values
     global.get $stack
@@ -263,12 +258,7 @@
           call $"impl[T] List[T].len[Pair]"
           i32.ge_u
           if
-            i32.const 256 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 275 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'2
             unreachable
           end
           local.get $values.buffer.capacity
@@ -333,7 +323,7 @@
       i64.const 0
       i64.lt_s
       if
-        call $rt:panic'2
+        call $rt:panic'3
         unreachable
       end
     ;; 19 |     let mut items = values
@@ -347,22 +337,17 @@
 )
 == @build: release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $values.buffer.ptr
@@ -400,22 +385,17 @@
 )
 == @build: wasmtime release
 (module
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
     i32.ge_u
     if
-      i32.const 467 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 486 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
+      call $rt:panic
       unreachable
     end
     local.get $values.buffer.ptr

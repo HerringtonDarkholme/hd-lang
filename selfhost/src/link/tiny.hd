@@ -13,6 +13,12 @@
 ## call becomes at most `SMALL` instructions and `SMALL` frames of a trace,
 ## however deep the chain.
 ##
+## In a build that is not optimized no pass has cleaned the code, so a function
+## counts by what it costs where it runs (`pkg.wasm_opt.ends.is_small`), as
+## LLVM's `InlineCost` has free instructions. The emitter has shortened those
+## that are small so (`pkg.emit.clean.small`), and what they become with copies
+## in them is copied as it is.
+##
 ## A copy that panics gives the trace that the call gave: a call in it stands
 ## for the callee's frame and then for the caller's (`Func.inlined`). A tool
 ## that lists the counts finds in it each one that the call did, or that the
@@ -25,12 +31,18 @@
 use pkg.emit.op
 use pkg.emit.op.{BLOCK_EMPTY, BLOCK_RESULT, Op, with}
 use pkg.emit.unit.{CountAction, Func, Ins}
+use pkg.link.leaves.keeps_calls
 use pkg.link.linker.Linker
 use pkg.link.origins
 use pkg.link.wide.MAX_LOCALS
 use pkg.tir.body.INLINED
 use pkg.wasm_opt.copies.{Copies, SMALL, Tiny, moved}
-use pkg.wasm_opt.ends.{Calls, closed}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.locals
+use pkg.wasm_opt.module.environment
+use pkg.wasm_opt.ends.{Calls, closed, is_small}
 use pkg.wasm_opt.ins.{
     COUNT,
     NONE,
@@ -56,7 +68,9 @@ pub fn small(l: &Linker) -> List[bool]:
     for id in 0..l.m.funcs.len():
         out.push(
             match &l.m.funcs[id]:
-                .Some(f) if !l.m.is_away(id) => fits(f) && !kept(l, u32(id))
+                .Some(f) if !l.m.is_away(id) && f.packed.is_none() =>
+                    chosen := l.p.optimized || f.small || !f.coalesced
+                    chosen && fits(f, l.p.optimized) && !keeps_calls(l, u32(id), f)
                 _ => false
         )
     out
@@ -64,6 +78,8 @@ pub fn small(l: &Linker) -> List[bool]:
 ## Copies each function of `small` into its callers, but for those that the
 ## workers keep: `calls` gets what they copy.
 pub fn run(l: &mut Linker, small: &List[bool], calls: &mut Calls) -> void:
+    optimized := l.p.optimized
+    let env = if optimized: Env {} else: environment(&mut l.m)
     n := l.m.funcs.len()
     let mut copies = Copies { of: List::filled(n, .None), locals: MAX_LOCALS }
     # Callees first; a call of one that is still on the way stays.
@@ -90,41 +106,46 @@ pub fn run(l: &mut Linker, small: &List[bool], calls: &mut Calls) -> void:
                     wrapper := origins.is_wrapper(l, id)
                     match &mut l.m.funcs[id]:
                         .Some(f) =>
-                            copies.apply(f, (0, 0), wrapper)
-                            if fits(f):
-                                copies.of[id] = .Some(prepared(f, action))
+                            copies.apply(f, (0, 0), wrapper, false)
+                            if !optimized && f.raw.is_none() && !f.cleaned:
+                                tidy(f, &env)
+                            if fits(f, optimized):
+                                copies.of[id] = prepared(f, action)
                         .None => pass
     calls.frames.resize(n, .None)
     for id in 0..n:
         wrapper := origins.is_wrapper(l, u32(id))
         away := l.m.is_away(id)
+        jumped := l.m.has_jumps(id)
         match &mut l.m.funcs[id]:
             .Some(f) if away =>
                 had := (u32(f.inlined.len()), u32(f.frame_paths.len()))
                 if had != (0, 0):
                     calls.frames[id] = .Some(had)
-            .Some(f) if !seen[id] && f.raw.is_none() => copies.apply(f, (0, 0), wrapper)
+            .Some(f) if !seen[id] && f.raw.is_none() => copies.apply(f, (0, 0), wrapper, jumped)
             _ => pass
     calls.copies = copies
 
-# Whether the program says that the calls of function `id` stay.
-fn kept(l: &Linker, id: u32) -> bool:
-    match &l.m.names[id]:
-        .Inst(key) => l.never.contains(&key)
-        _ => false
+# Runs on `f`, a function of the link's own, the passes that make a copy short,
+# which the emitter ran on a unit's.
+fn tidy(f: &mut Func, env: &Env) -> void:
+    locals.run(f, env)
+    if blocks.run(f, env):
+        locals.run(f, env)
+    coalesce.run(f)
 
 # Whether a call of `f` may be a copy. One that ends in a trap is where a
 # panic starts: it hardly runs, and its caller is better without it.
-fn fits(f: &Func) -> bool:
+fn fits(f: &Func, optimized: bool) -> bool:
     n := closed(&f.body)
-    if n > SMALL || f.raw.is_some() || f.results.len() > 1:
+    if !is_small(f, optimized) || f.raw.is_some():
         return false
     if n > 0 && code(&f.body[n - 1]) == op.UNREACHABLE:
         return false
     let frames: usize = 0
     for i in f.body.iter().take(n):
         c := code(i)
-        if c == op.LOOP || c == op.BR_TABLE || c == COUNT:
+        if c == COUNT:
             return false
         # A copy writes each frame that a call in it stands for.
         let at = if is_call(c): call_anchor(i).unwrap_or(NONE) else: NONE
@@ -144,8 +165,9 @@ fn below(f: &Func, at: usize, small: &List[bool], seen: &List[bool]) -> (u32, us
             _ => pass
     .None
 
-# What a copy of `f` is made of.
-fn prepared(f: &Func, action: CountAction?) -> Tiny:
+# What a copy of `f` is made of. One that gives many values and returns early
+# has none: a block of many values would need a signature.
+fn prepared(f: &Func, action: CountAction?) -> Tiny?:
     np := f.params.len()
     let mut classes = f.params.clone()
     classes.extend(f.locals.clone())
@@ -177,6 +199,8 @@ fn prepared(f: &Func, action: CountAction?) -> Tiny:
         # The function's own label is the copy's block.
         returns = returns || (c == op.BR || c == op.BR_IF) && arg(i) == depth
         body.push(*i)
+    if returns && f.results.len() > 1:
+        return .None
     let mut enter: List[Ins] = []
     for k in 0..np:
         p := np - 1 - k
@@ -227,29 +251,34 @@ fn prepared(f: &Func, action: CountAction?) -> Tiny:
         .Some(all) =>
             [for k in n - body.len()..n => origins.count_note(f, all[k]).map(fn(c): c.clone())]
         .None => []
-    Tiny {
-        enter: [for i in &enter => moved(i, &to)],
-        code: [for i in &body => moved(i, &to)],
-        block,
-        classes: kept,
-        path,
-        inlined: f.inlined.clone(),
-        paths: f.frame_paths.clone(),
-        refs: f.data_refs.clone(),
-        action,
-        counts,
-    }
+    .Some(
+        Tiny {
+            enter: [for i in &enter => moved(i, &to)],
+            code: [for i in &body => moved(i, &to)],
+            block,
+            classes: kept,
+            path,
+            inlined: f.inlined.clone(),
+            paths: f.frame_paths.clone(),
+            refs: f.data_refs.clone(),
+            action,
+            counts,
+        },
+    )
 
 tests:
     use pkg.emit.unit.{CountOrigin, Site}
-    use pkg.wasm_opt.ins.CALL
+    use pkg.wasm_opt.ins.{CALL, call}
+    use pkg.emit.sym.Sym
+    use pkg.emit.tables.TOOLCHAIN
     use pkg.emit.rt.probe.key
     use pkg.link.probe.{body, made}
-    use pkg.wasm_opt.case.text
+    use pkg.wasm_opt.case.{case, text}
     use std.testing.{assert, assert_equal}
 
-    # Copies the small functions of `l`.
+    # Copies the small functions of `l`, which the passes have run over.
     fn copied(l: &mut Linker) -> void:
+        l.p.optimized = true
         small := small(l)
         run(l, &small, &mut Calls {})
 
@@ -316,14 +345,61 @@ tests:
             "i32 5; I32Eqz; tee 0; get 0; I32Add; I32Eqz; tee 0; get 0; I32Add; Drop",
         )
 
+    it("a function that gives many values is copied when it only ends at its end"):
+        for (text, main) in [
+            ("get 1; get 0", "i32 5; i32 6; set 0; set 1; get 0; get 1; I32Sub; Drop"),
+            ("get 1; get 0; BrIf 0; get 0", "i32 5; i32 6; call 1; I32Sub; Drop"),
+        ]:
+            let mut l = made(&[(0, 0, "i32 5; i32 6; call 1; I32Sub; Drop"), (2, 0, text)])
+            l.m.funcs[1].as_mut().unwrap().results = [0, 0]
+            copied(&mut l)
+            assert_equal(body(&l, 0), main)
+
+    # Function 0 of the program of `bodies`, which no pass has run over, once
+    # each small one is copied. Each other function gives a value.
+    fn written(bodies: &List[(usize, usize, string)]) -> string:
+        let mut l = made(bodies)
+        for k in 1..bodies.len():
+            l.m.funcs[k].as_mut().unwrap().results = [0]
+        small := small(&l)
+        run(&mut l, &small, &mut Calls {})
+        body(&l, 0)
+
+    it("without the passes a function is judged by what it costs, and copied short"):
+        # `xs[i]` as a debug build writes it, with the call of its length.
+        index := (
+            "Block; Block; Br 0; End; get 0; call 2; set 2; get 1; get 2; I32GeU; set 2; get 2; "
+            + "If; i32 9; i32 9; i32 9; call 3; Unreachable; End; "
+            + "get 0; I32Load 0 2 0; get 1; i32 4; I32Mul; I32Add; set 1; End; get 1"
+        )
+        len := "Block; get 0; I32Load 0 2 8; set 0; End; get 0"
+        # A caller of another size stays as it is.
+        assert_equal(
+            written(
+                &[
+                    (2, 1, "Loop; End; get 0; get 1; call 1; Drop"),
+                    (2, 1, index),
+                    (1, 0, len),
+                    (3, 0, "Loop; End; Unreachable"),
+                ],
+            ),
+            "Loop; End; get 0; get 1; set 3; set 4; get 3; get 4; I32Load 0 2 8; I32GeU; "
+            + "If; i32 9; i32 9; i32 9; call 3; Unreachable; End; "
+            + "get 4; I32Load 0 2 0; get 3; i32 4; I32Mul; I32Add; Drop",
+        )
+
     it("a function too big, with a loop, that ends in a trap or keeps its calls is called"):
         big := [for k in 0..=SMALL => "i32 $k"].join("; ")
         for text in [big, "Loop; Br 0; End; i32 1", "i32 1; Drop; Unreachable"]:
             assert_equal(main_of(&[(0, 0, "call 1; Drop"), (0, 0, text)]), "call 1; Drop")
         let mut l = made(&[(0, 0, "call 1"), (0, 0, "i32 1; Drop")])
         l.never.insert(key(1))
+        # Its poll, or the body of one that never waits, is as much its own.
+        part := l.name(&Sym.Part(key(1), .Body))
+        l.define(part, case(0, 0, "i32 1; Drop"), TOOLCHAIN)
+        l.m.funcs[0].as_mut().unwrap().body.push(call(part))
         copied(&mut l)
-        assert_equal(body(&l, 0), "call 1")
+        assert_equal(body(&l, 0), "call 1; call 2")
         # So is any whose call a trap follows.
         assert_equal(
             main_of(&[(0, 0, "call 1; Unreachable"), (0, 0, "i32 1")]),
@@ -336,24 +412,32 @@ tests:
         # Each adds to what the next gives.
         for k in 1..n:
             bodies.push((1, 0, if k + 1 == n: "get 0" else: "get 0; call ${k + 1}; I32Eqz; I32Eqz"))
-        let mut l = made(&bodies)
-        for k in 1..n:
-            l.m.funcs[k].as_mut().unwrap().results = [0]
-        copied(&mut l)
-        # No function got more than one copy of a small one.
-        let total: usize = 0
-        for k in 1..n:
-            total += l.func(u32(k)).unwrap().body.len()
-        assert(total <= n * 2 * SMALL)
-        # What the calls from the first one on run is a third of the chain.
-        let ran: usize = 0
-        let at: u32? = .Some(1)
-        while true:
-            let .Some(id) = at else:
-                break
-            ran += 1
-            at = l.func(id).unwrap().body.iter().find(fn(i): code(*i) == CALL).map(fn(i): arg(i))
-        assert(ran * 3 < n)
+        for optimized in [true, false]:
+            let mut l = made(&bodies)
+            for k in 1..n:
+                l.m.funcs[k].as_mut().unwrap().results = [0]
+            l.p.optimized = optimized
+            small := small(&l)
+            run(&mut l, &small, &mut Calls {})
+            # No function got more than one copy of a small one.
+            let total: usize = 0
+            for k in 1..n:
+                total += l.func(u32(k)).unwrap().body.len()
+            assert(total <= n * 2 * SMALL)
+            # What the calls from the first one on run is a third of the chain.
+            let ran: usize = 0
+            let at: u32? = .Some(1)
+            while true:
+                let .Some(id) = at else:
+                    break
+                ran += 1
+                at = l.func(id)
+                    .unwrap()
+                    .body
+                    .iter()
+                    .find(fn(i): code(*i) == CALL)
+                    .map(fn(i): arg(i))
+            assert(ran * 3 < n)
         # Nor do the frames of a chain that only calls grow with its depth.
         let mut l = made(
             &[for k in 0..n => (0, 0, if k + 1 == n: "Loop; End" else: "call ${k + 1}")]

@@ -24,13 +24,13 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 323 ;; &"a"
+    i32.const 311 ;; &"a"
     i32.store $heap
     local.get $t0
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 324 ;; &"o"
+    i32.const 312 ;; &"o"
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -76,7 +76,7 @@
     local.get $t0
     i32.load $heap
     local.get $t0
-    i32.const 325 ;; &"b"
+    i32.const 313 ;; &"b"
     i32.store $heap
     local.get $t0
     i32.const 1

@@ -2,45 +2,27 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $cell (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $cell (result i32) (local $t0 i32)
     ;; 12 |     box(Cell { value: "a" })
-    block
-      i32.const 304 ;; &"a"
-      i32.const 1
-      local.set $t0
-      local.set $t1
-      i32.const 8
-      i32.const 1
-      call $rt:new/class-1
-      local.tee $t2
-      local.get $t1
-      i32.store $heap
-      local.get $t2
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $t2
-      i32.const 0
-      local.set $t2
-      local.set $t0
-    end
+    i32.const 8
+    i32.const 1
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 292 ;; &"a"
+    i32.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=4
     local.get $t0
   )
-  (func $node (result i32) (local $t0 i32) (local $t1 i32)
+  (func $node (result i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |     box(Node { next: .None })
-    block
-      i32.const 0
-      local.set $t0
-      i32.const 4
-      i32.const -2147450879
-      call $rt:new/class-1
-      local.tee $t1
-      local.get $t0
-      i32.store $heap
-      local.get $t1
-      i32.const 0
-      local.set $t1
-      local.set $t0
-    end
+    i32.const 4
+    i32.const -2147450879
+    call $rt:new/class-1
+    local.tee $t0
+    local.get $t1
+    i32.store $heap
     local.get $t0
   )
 )

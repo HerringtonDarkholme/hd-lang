@@ -53,7 +53,7 @@
                 br_if 1
               end
               i32.const 0
-              i32.const 99 ;; &"offset"
+              i32.const 50 ;; &"offset"
               i32.const 6
               local.set $t8
               local.set $t9
@@ -358,7 +358,7 @@
                 br_if 1
               end
               i32.const 0
-              i32.const 99 ;; &"offset"
+              i32.const 50 ;; &"offset"
               i32.const 6
               local.set $t8
               local.set $t9

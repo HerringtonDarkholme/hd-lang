@@ -72,25 +72,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 972 ;; &"aa"
+      i32.const 1076 ;; &"aa"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 974 ;; &"ab"
+      i32.const 1078 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 976 ;; &"bbb"
+      i32.const 1080 ;; &"bbb"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 979 ;; &"cc"
+      i32.const 1083 ;; &"cc"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -480,7 +480,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 981 ;; &"new"
+      i32.const 1085 ;; &"new"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -618,7 +618,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 984 ;; &"empty"
+      i32.const 1088 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -1045,11 +1045,9 @@
   )
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
-    block
-      local.get $items
-      i32.const 9
-      call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
-    end
+    local.get $items
+    i32.const 7
+    call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
     ;; 11 |     items.binary_search_by_key(&value, fn(item): *item)
@@ -1079,7 +1077,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 10
+      i32.const 8
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
@@ -1097,25 +1095,13 @@
   )
   (func $compact#1 (param $env i32) (param $item i32) (param $ctx i32) (result i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
-    block
-      local.get $item
-      i32.const 0
-      local.set $item
-      call $"impl string.len"
-      i32.const 0
-      local.set $env
-      local.set $env
-    end
-    local.get $env
+    local.get $item
+    call $"impl string.len"
   )
   (func $search#1 (param $env i32) (param $item i32) (param $ctx i32) (result i32)
     ;; 11 |     items.binary_search_by_key(&value, fn(item): *item)
-    block
-      local.get $item
-      i32.load $heap
-      local.set $env
-    end
-    local.get $env
+    local.get $item
+    i32.load $heap
   )
 )
 == @build: checked
@@ -1191,25 +1177,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1576 ;; &"aa"
+      i32.const 1680 ;; &"aa"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1578 ;; &"ab"
+      i32.const 1682 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1580 ;; &"bbb"
+      i32.const 1684 ;; &"bbb"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1583 ;; &"cc"
+      i32.const 1687 ;; &"cc"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1599,7 +1585,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 1585 ;; &"new"
+      i32.const 1689 ;; &"new"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1737,7 +1723,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 1588 ;; &"empty"
+      i32.const 1692 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -2164,11 +2150,9 @@
   )
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
-    block
-      local.get $items
-      i32.const 9
-      call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
-    end
+    local.get $items
+    i32.const 7
+    call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
     ;; 11 |     items.binary_search_by_key(&value, fn(item): *item)
@@ -2198,7 +2182,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 10
+      i32.const 8
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
@@ -2216,30 +2200,18 @@
   )
   (func $compact#1 (param $env i32) (param $item i32) (param $ctx i32) (result i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
-    block
-      local.get $item
-      i32.const 0
-      local.set $item
-      call $"impl string.len"
-      i32.const 0
-      local.set $env
-      local.set $env
-    end
-    local.get $env
+    local.get $item
+    call $"impl string.len"
   )
   (func $search#1 (param $env i32) (param $item i32) (param $ctx i32) (result i32)
     ;; 11 |     items.binary_search_by_key(&value, fn(item): *item)
-    block
-      local.get $item
-      i32.load $heap
-      local.set $env
-    end
-    local.get $env
+    local.get $item
+    i32.load $heap
   )
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
@@ -2257,10 +2229,13 @@
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[string]" (func $"impl[T < Debug] Debug for List[T].debug[string]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T] #2.splice[string, List[string]]" (func $"impl[T] List[T] #2.splice[string, List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[T] for ListDrain[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[T] for ListDrain[T, 'a].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -2268,7 +2243,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $alignment'1 i32) (local $t1 i32) (local $t3 i32) (local $range.start i32) (local $alignment'2 i32) (local $t4 i32) (local $t2 i32)
     ;; 25 |     let mut items = ["aa", "ab", "bbb", "cc"]
     global.get $stack
@@ -2277,7 +2251,7 @@
     i32.const 184
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -2310,25 +2284,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 912 ;; &"aa"
+    i32.const 1024 ;; &"aa"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 914 ;; &"ab"
+    i32.const 1026 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 916 ;; &"bbb"
+    i32.const 1028 ;; &"bbb"
     i32.const 3
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 919 ;; &"cc"
+    i32.const 1031 ;; &"cc"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -2381,7 +2355,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 7
+    i32.const 5
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
     ;; 28 |     println(debug(&items))
     local.get $t0
@@ -2868,12 +2842,7 @@
                     i32.eqz
                     br_if 1
                   end
-                  i32.const 114 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 921 ;; &"span slice out of bounds"
-                  i32.const 24
-                  i32.const 6
-                  call_indirect $table0 (param i32 i32 i32 i32)
+                  call $rt:panic'2
                   unreachable
                 end
                 br 1
@@ -3066,7 +3035,7 @@
     i32.const 72
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -3100,7 +3069,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 945 ;; &"new"
+      i32.const 1033 ;; &"new"
       i32.const 3
       call $"impl[T] List[T].push[string]"
       local.get $t0
@@ -3186,7 +3155,7 @@
       i32.const 32
       i32.add
       call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
-      i32.const 948 ;; &"empty"
+      i32.const 1036 ;; &"empty"
       local.set $block
       i32.const 5
       local.set $items
@@ -3206,7 +3175,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -3251,12 +3220,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 114 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 268 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 6
-          call_indirect $table0 (param i32 i32 i32 i32)
+          call $rt:panic'3
           unreachable
         end
         local.get $part.items
@@ -3288,12 +3252,7 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 160 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 313 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 6
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'4
             unreachable
           end
           local.get $out.len
@@ -3351,7 +3310,7 @@
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 7
+    i32.const 5
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $t0 i32)
@@ -3362,7 +3321,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -3380,7 +3339,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 10
+    i32.const 8
     call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
     local.get $t0
     i32.const 16

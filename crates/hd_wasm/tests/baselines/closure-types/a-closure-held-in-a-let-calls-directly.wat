@@ -12,7 +12,7 @@
     local.tee $remaining
     call $unsigned_width
     local.set $destination
-    i32.const 2
+    i32.const 0
     i32.const 3
     i32.const 4
     call $"apply[main#closure1]"

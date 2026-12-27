@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: program
+# @build: checked program
 # @profile: serde-vault
 # @helpers: hd:Vault/root hd:Node/next dec
 # expected: `next` decodes its result as a handle of the vtable it is a

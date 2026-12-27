@@ -23,7 +23,7 @@
     local.get $xs.buffer.capacity
     i32.const 0
     local.get $xs.len
-    i32.const 3
+    i32.const 2
     return_call $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]"
   )
   (func $loud#2 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32)

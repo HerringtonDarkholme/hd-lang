@@ -553,13 +553,13 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "arrange[probe_range_sort#closure1]" (func $"arrange[probe_range_sort#closure1]" (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe_range_sort (param $n i32) (result i32) (local $t2 i32) (local $capacity i32) (local $t0 i32) (local $sum i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
@@ -568,7 +568,7 @@
     i32.const 40
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -587,7 +587,7 @@
     ;; 29 |     for i in 0..n:
     i32.const 0
     ;; ...
-    i32.const 2
+    i32.const 1
     call $"arrange[probe_range_sort#closure1]"
     block
       ;; ...
@@ -662,12 +662,7 @@
           i32.load $heap offset=16
           i32.ge_u
           if
-            i32.const 236 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 485 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
+            call $rt:panic'2
             unreachable
           end
           local.get $sum

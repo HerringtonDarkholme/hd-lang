@@ -5,37 +5,22 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $read (param $value i32) (result i32)
     ;; 8 |     *value
-    block
-      local.get $value
-      i32.load $heap
-      local.set $value
-    end
     local.get $value
+    i32.load $heap
   )
-  (func $main_like (param $value i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $main_like (param $value i32) (result i32) (local $t0 i32)
     ;; 11 |     let saved = box(value)
-    block
-      i32.const 4
-      i32.const 0
-      call $rt:new/class-1
-      local.tee $t0
-      local.get $value
-      i32.store $heap
-      local.get $t0
-      i32.const 0
-      local.set $t0
-      local.tee $value
-    ;; 12 |     read(saved)
-      call $read
-      local.set $t0
-    ;; 11 |     let saved = box(value)
-      i32.const 0
-      local.set $t1
-      local.get $value
-      call $rt:release_known
-      i32.const 0
-      local.set $value
-    end
+    i32.const 4
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $t0
+    local.get $value
+    i32.store $heap
     local.get $t0
+    ;; 12 |     read(saved)
+    call $read
+    ;; 11 |     let saved = box(value)
+    local.get $t0
+    call $rt:release_known
   )
 )

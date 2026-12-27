@@ -8,7 +8,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -31,7 +31,7 @@
     local.tee $t0
     global.set $stack
     ;; 19 |     for f in line.split(","):
-    i32.const 451 ;; &","
+    i32.const 501 ;; &","
     i32.load8_u $heap
     local.tee $t1
     local.get $t1
@@ -293,7 +293,7 @@
     end
     ;; 15 |     sb.build()
     local.get $t0
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.get $t0
     ;; 11 |     sb := StringBuilder::new()
     if

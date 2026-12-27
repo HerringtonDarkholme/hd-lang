@@ -6,7 +6,7 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $value i32) (local $total i32) (local $t1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
-    i32.const 240 ;; &vtable[kept#1]
+    i32.const 228 ;; &vtable[kept#1]
     local.set $f
     ;; 9 |     for i in +0..n:
     block
@@ -42,7 +42,7 @@
               i32.const 32770
               call $rt:new/class-1
               local.tee $t1
-              i32.const 2
+              i32.const 1
               i32.store $heap
               local.get $t1
               local.get $value

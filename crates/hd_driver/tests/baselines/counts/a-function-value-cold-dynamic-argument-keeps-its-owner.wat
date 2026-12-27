@@ -39,7 +39,7 @@
     i32.const -2147483647
     call $rt:new/class-2
     local.tee $t0
-    i32.const 6
+    i32.const 5
     i32.store $heap
     local.get $t0
     local.get $dynamic.0

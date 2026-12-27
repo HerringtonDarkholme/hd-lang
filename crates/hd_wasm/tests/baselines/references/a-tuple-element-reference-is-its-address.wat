@@ -6,16 +6,10 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $second (param $t i32) (result i32)
     ;; 6 |     read(&t._1)
-    block
-      local.get $t
-      i32.const 4
-      i32.add
-      call $read
-      i32.const 0
-      local.set $t
-      local.set $t
-    end
     local.get $t
+    i32.const 4
+    i32.add
+    call $read
   )
   (func $first_of_local (result i32) (local $t2 i32) (local $t1 i32) (local $pair i32) (local $t0 i32)
     ;; 9 |     pair := (+3, +4)
@@ -68,11 +62,7 @@
   )
   (func $read (param $p i32) (result i32)
     ;; 3 |     *p
-    block
-      local.get $p
-      i32.load $heap
-      local.set $p
-    end
     local.get $p
+    i32.load $heap
   )
 )
