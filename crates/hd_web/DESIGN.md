@@ -213,7 +213,7 @@ Before it instantiates a program, the runner reads
 `WebAssembly.Module.imports` (`unboundTraits`). A `hd:<Trait>` module the
 playground does not bind is refused: "main needs FsRead, which the
 playground does not provide". This mirrors the CLI's startup refusal
-(`hd_command::caps::refusal`).
+(`selfhost/src/command/denied.hd`).
 
 The output uses scalar Wasm, linear memories and a function table. The
 browser must support the emitted multi-memory and multi-value features.

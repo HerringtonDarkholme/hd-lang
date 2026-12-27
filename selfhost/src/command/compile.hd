@@ -24,7 +24,8 @@
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path | a [`Module`], or what is wrong with the file |
-## | `real` | the grants of a package and its directory | the same, each path of which is the real one |
+## | `paths` | paths | the real path of each, as far as it exists |
+## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
 ## | `runs` | where durable runs are kept | each [`Kept`] run |
@@ -40,6 +41,8 @@
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.Engine
+use pkg.command.limits.Limits
+use pkg.command.providers.Consent
 use pkg.command.material.{Material, Std, read_material}
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
@@ -362,7 +365,7 @@ pub fn module!(
     )?
     .Ok((reports, module.transpose()?))
 
-fn read_text(r: &mut Reader) -> string?:
+pub fn read_text(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
 
 fn read_module(r: &mut Reader) -> Result[Module, string]:
@@ -492,17 +495,6 @@ pub struct Library:
     pub triple: string
     pub path: string
 
-## The grants `table` of the package in `directory`, each path of which is the
-## real one.
-pub fn real!(
-    table: &List[(string, Grant)],
-    directory: string,
-) -> Result[List[(string, Grant)], string] $ Launcher:
-    let mut w = job("real")
-    put_grants(&mut w, table)
-    w.str(directory)
-    asked!(w, fn(r): [for _ in 0..r.count() => read_grant(r)])
-
 fn read_grant(r: &mut Reader) -> (string, Grant):
     key := r.str()
     grant := match r.u8():
@@ -525,12 +517,11 @@ pub struct Start:
     pub args: List[string]
     pub engine: Engine
     pub optimized: bool
-    pub providers: Providers = Providers {}
-    ## Its package's grants, whose paths are relative to `directory`, and
-    ## those of `--cap`, whose paths are to where it starts.
-    pub table: List[(string, Grant)] = []
-    pub directory: string? = .None
-    pub flags: List[(string, Grant)] = []
+    pub limits: Limits
+    pub consent: Consent
+    pub libraries: List[Library] = []
+    ## On Node, the directory that [`pkg.command.node.ready`] made.
+    pub site: string? = .None
     ## In milliseconds.
     pub time_limit: u64? = .None
     pub profile: string? = .None
@@ -542,27 +533,7 @@ pub struct Start:
     pub errors: u64 = 0
     pub warnings: u64 = 0
 
-pub fn put_grants(w: &mut Writer, grants: &List[(string, Grant)]) -> void:
-    w.len(grants.len())
-    for (key, grant) in grants:
-        w.str(key)
-        match grant:
-            .All => w.u8(0)
-            .Deny => w.u8(1)
-            .Scopes(entries) =>
-                w.u8(2)
-                w.len(entries.len())
-                for entry in entries:
-                    w.str(*entry)
-
-pub fn put_providers(w: &mut Writer, providers: &Providers) -> void:
-    w.len(providers.modules.len())
-    for provider in &providers.modules:
-        for text in [provider.module, provider.grant, provider.path]:
-            w.str(text)
-    put_libraries(w, &providers.libraries)
-
-fn put_libraries(w: &mut Writer, libraries: &List[Library]) -> void:
+pub fn put_libraries(w: &mut Writer, libraries: &List[Library]) -> void:
     w.len(libraries.len())
     for l in libraries:
         for text in [l.module, l.name, l.package, l.triple, l.path]:
@@ -578,20 +549,20 @@ pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
         setup.str(*arg)
     put_engine(&mut setup, start.engine)
     setup.u8(if start.optimized: 1 else: 0)
-    put_grants(&mut setup, &start.table)
-    put_text(&mut setup, start.directory)
-    put_grants(&mut setup, &start.flags)
+    start.limits.write(&mut setup)
+    start.consent.write(&mut setup)
     setup.u8(if start.time_limit.is_some(): 1 else: 0)
     for limit in start.time_limit:
         setup.u64(limit)
     put_text(&mut setup, start.profile)
+    put_text(&mut setup, start.site)
     setup.u8(if start.json: 1 else: 0)
     setup.u64(start.errors)
     setup.u64(start.warnings)
     let mut w = job("exec")
     w.blob(&setup.bytes)
     w.u64(start.module)
-    put_providers(&mut w, &start.providers)
+    put_libraries(&mut w, &start.libraries)
     put_text(&mut w, start.here)
     match &start.durable:
         .None => w.u8(0)

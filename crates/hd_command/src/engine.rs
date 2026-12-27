@@ -4,9 +4,8 @@
 //! profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
 //! `FsWrite`, `Process`, `Random`, `Sys`, `Http`, `Net` and their handle traits; a
 //! package host trait selects Node before startup unless `--engine` names
-//! Wasmtime, or every one has a C provider, which selects Wasmtime. Tests use shared
-//! prepared programs and typed named children on Wasmtime, while Node
-//! keeps its existing subprocess protocol.
+//! Wasmtime, or every one has a C provider, which selects Wasmtime. `test_run.rs`
+//! runs the cases of `hd test`.
 //!
 //! The wasmtime engine is the `wasmtime` cargo feature, off by default.
 //! The `dist` feature enables it for the optimized shipped compiler; developer
@@ -20,139 +19,14 @@ use hd_driver::{EngineTarget, OptLevel};
 use hd_run::journal::End;
 use hd_run::{HostSetup, Limits, RunEnd};
 
-pub(crate) use crate::node::{CaseRun, HostCase, Snapshot};
-
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;
 #[cfg(feature = "wasmtime")]
-pub(crate) use wasmtime::code_cache;
+pub(crate) use wasmtime::{code_cache, libraries, worker_stack};
 
 /// A durable run's engine, as the host holds it
 /// (`hd_run_wasmtime::Wrapped`).
 pub(crate) type DurableEngine = std::sync::Arc<std::sync::Mutex<dyn hd_run::durable::Engine>>;
-
-/// Named test children stay typed on the native engine; only Node needs
-/// its private scratch-file configuration.
-pub(crate) enum TestPrograms {
-    Node(crate::node::Programs),
-    Wasmtime(wasmtime::Programs),
-}
-
-pub(crate) struct TestProgram {
-    pub(crate) name: String,
-    pub(crate) wasm: Vec<u8>,
-    pub(crate) grants: hd_run::Grants,
-    pub(crate) providers: Vec<crate::node::HostProvider>,
-    /// The libraries of its C-bound root traits, when it runs on Wasmtime.
-    #[cfg(feature = "wasmtime")]
-    pub(crate) c: Vec<crate::node::CLibrary>,
-    #[cfg(feature = "wasmtime")]
-    pub(crate) engine: EngineKind,
-}
-
-impl TestPrograms {
-    pub(crate) fn new(
-        kind: EngineKind,
-        list: Vec<TestProgram>,
-        cwd: &std::path::Path,
-    ) -> Result<Self, String> {
-        match kind {
-            EngineKind::Node => crate::node::Programs::new(&list, cwd).map(Self::Node),
-            EngineKind::Wasmtime => wasmtime::Programs::new(list, cwd).map(Self::Wasmtime),
-        }
-    }
-}
-
-pub(crate) struct TestEnv<'a> {
-    pub(crate) cwd: Option<&'a std::path::Path>,
-    pub(crate) programs: Option<&'a TestPrograms>,
-    /// `hd test --durable` (`cli.test.durable`), which only Wasmtime runs.
-    #[cfg(feature = "wasmtime")]
-    pub(crate) durable: bool,
-}
-
-pub(crate) enum PreparedCases<'a> {
-    Node(&'a [u8]),
-    Wasmtime(wasmtime::Prepared),
-}
-
-/// One engine and compiled child-program list for a package's test run.
-/// Every test module is prepared before any guest starts.
-pub(crate) enum TestSession {
-    /// Node, with the property engine's module when a property case runs.
-    Node(Option<Vec<u8>>),
-    Wasmtime(Box<wasmtime::Session>),
-}
-
-impl TestSession {
-    pub(crate) fn new(
-        kind: EngineKind,
-        level: OptLevel,
-        jobs: usize,
-        programs: Option<&TestPrograms>,
-        property: Option<&[u8]>,
-    ) -> Result<Self, String> {
-        match kind {
-            EngineKind::Node => Ok(Self::Node(property.map(<[u8]>::to_vec))),
-            EngineKind::Wasmtime => wasmtime::Session::new(level, jobs, programs, property)
-                .map(|session| Self::Wasmtime(Box::new(session))),
-        }
-    }
-
-    pub(crate) fn prepare<'a>(
-        &self,
-        wasm: &'a [u8],
-        integration: bool,
-        program: hd_base::Hash128,
-    ) -> Result<PreparedCases<'a>, String> {
-        match self {
-            Self::Node(_) => Ok(PreparedCases::Node(wasm)),
-            Self::Wasmtime(session) => session
-                .prepare(wasm, integration, program)
-                .map(PreparedCases::Wasmtime),
-        }
-    }
-
-    /// Runs `cases[k]` for each `k` that `next` hands out, until it hands
-    /// out none: workers that share one `next` share the cases as a queue.
-    pub(crate) fn run(
-        &self,
-        prepared: &PreparedCases<'_>,
-        env: &TestEnv<'_>,
-        cases: &[HostCase],
-        next: &dyn Fn() -> Option<usize>,
-        limits: ProgramLimits,
-        done: &mut dyn FnMut(CaseRun),
-    ) -> Result<(), String> {
-        match (self, prepared) {
-            (Self::Node(engine), PreparedCases::Node(wasm)) => {
-                let programs = match env.programs {
-                    Some(TestPrograms::Node(programs)) => Some(programs),
-                    None => None,
-                    Some(TestPrograms::Wasmtime(_)) => {
-                        return Err("internal: Wasmtime child programs on Node".into());
-                    }
-                };
-                let env = crate::node::TestEnv {
-                    cwd: env.cwd,
-                    programs,
-                    wall_ms: limits.wall_ms,
-                    engine: engine.as_deref(),
-                };
-                // One Node process per case: `hd test` runs Node cases
-                // through `node::run_batch`, so only a direct caller pays it.
-                while let Some(k) = next() {
-                    crate::node::run_cases(wasm, &env, std::slice::from_ref(&cases[k]), done)?;
-                }
-                Ok(())
-            }
-            (Self::Wasmtime(session), PreparedCases::Wasmtime(prepared)) => {
-                session.run(prepared, env, cases, next, limits, done)
-            }
-            _ => Err("internal: prepared tests belong to another engine".into()),
-        }
-    }
-}
 
 /// The explicit program limit, which has no default (`cli.limit.none`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -272,7 +146,8 @@ impl Choice {
 /// Runs a built program to its end on `kind`, with the process's standard
 /// streams, with the Wasm frames of the trap it ended in, innermost first
 /// (empty when it ended any other way). `level` selects wasmtime's engine
-/// options.
+/// options. On Node the program and its configuration are in the directory
+/// `site`, which the run removes.
 ///
 /// An unhandled Ctrl-C ends `hd` by the signal (`cli.cancel.kill`): on
 /// wasmtime at once, the children's groups first (`hd_run::groups`); on
@@ -284,7 +159,8 @@ pub(crate) fn run(
     level: OptLevel,
     image: hd_run::artifact::Image<'_>,
     host: &HostSetup,
-    (providers, c): (&[crate::node::HostProvider], &[crate::node::CLibrary]),
+    site: Option<crate::node::Scratch>,
+    c: &[crate::node::CLibrary],
     sampling: Option<&Path>,
     durable: Option<&DurableEngine>,
 ) -> Result<RunEnd, String> {
@@ -296,10 +172,11 @@ pub(crate) fn run(
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine wasmtime`".into());
             }
-            let hd_run::artifact::Image::Wasm(wasm) = image else {
+            let hd_run::artifact::Image::Wasm(_) = image else {
                 return Err("a .cwasm module requires wasmtime; build `--format wasm` for a portable module".into());
             };
-            crate::node::run(wasm, host, providers)
+            let site = site.ok_or("internal: the program has no directory to run in")?;
+            Ok(crate::node::run(site, &host.args))
         }
         EngineKind::Wasmtime => {
             // The native engine binds the C providers `c` and refuses any
@@ -523,7 +400,7 @@ const CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl NodeSession {
     fn new(io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
-        let scratch = crate::node::Scratch::new(&[])?;
+        let scratch = crate::node::Scratch::new()?;
         let mut command = crate::node::node_command();
         // Node exits on its own once the session returns: `process.exit`
         // can deadlock Node v26 in its platform shutdown, a main thread
@@ -933,7 +810,7 @@ mod tests {
     #[test]
     fn a_session_node_that_never_exits_after_close_is_killed() {
         use std::time::{Duration, Instant};
-        let scratch = crate::node::Scratch::new(&[]).unwrap();
+        let scratch = crate::node::Scratch::new().unwrap();
         let mut command = crate::node::node_command();
         command.args([
             "--eval",
@@ -969,7 +846,7 @@ mod tests {
     #[test]
     fn a_session_close_waits_for_the_exit_once() {
         use std::time::{Duration, Instant};
-        let scratch = crate::node::Scratch::new(&[]).unwrap();
+        let scratch = crate::node::Scratch::new().unwrap();
         // cost: one shell process for this test.
         let mut command = std::process::Command::new("sh");
         command.args(["-c", "head -n 1 > /dev/null; sleep 0.3"]);
@@ -1002,35 +879,6 @@ mod tests {
     #[test]
     fn developer_and_test_builds_default_to_node() {
         assert_eq!(EngineKind::default(), EngineKind::Node);
-    }
-
-    #[cfg(feature = "wasmtime")]
-    #[test]
-    fn native_named_children_retain_modules_and_grants_without_node_configuration() {
-        use super::TestPrograms;
-        let grants = hd_run::Grants::with_limits(vec![("Env".into(), hd_run::Limit::Deny)]);
-        let list = vec![super::TestProgram {
-            name: "tool".to_owned(),
-            wasm: vec![0, 97, 115, 109],
-            grants: grants.clone(),
-            providers: Vec::new(),
-            c: Vec::new(),
-            engine: EngineKind::Wasmtime,
-        }];
-        let programs = TestPrograms::new(
-            EngineKind::Wasmtime,
-            list,
-            std::path::Path::new("unused-native-cwd"),
-        )
-        .unwrap();
-        let TestPrograms::Wasmtime(programs) = programs else {
-            panic!("native children must not use Node's scratch configuration");
-        };
-        let list = programs.native;
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].0, "tool");
-        assert_eq!(list[0].1, [0, 97, 115, 109]);
-        assert_eq!(list[0].2, grants);
     }
 
     #[cfg(not(feature = "wasmtime"))]

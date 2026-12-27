@@ -24,11 +24,11 @@ fn lookup_and_every_command_use_explicit_ordered_search() -> Result<(), Box<dyn 
     let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let denied = [
-        ("Env".to_owned(), hd_run::GrantValue::Deny),
-        ("Sys".to_owned(), hd_run::GrantValue::Deny),
+        ("Env".to_owned(), hd_run::Limit::Deny),
+        ("Sys".to_owned(), hd_run::Limit::Deny),
     ];
     let setup = hd_run::HostSetup {
-        grants: hd_run::Grants::resolve(&denied, root.path(), &[], root.path()),
+        grants: hd_run::Grants::with_limits(denied),
         limits: hd_run::Limits::default(),
         program: String::new(),
         args: vec![

@@ -10,12 +10,11 @@ fn runtime_path_fact_is_the_native_dialect_without_grants() -> Result<(), Box<dy
     let store = hd_cache::MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
     let denied = [
-        ("Env".to_owned(), hd_run::GrantValue::Deny),
-        ("Sys".to_owned(), hd_run::GrantValue::Deny),
+        ("Env".to_owned(), hd_run::Limit::Deny),
+        ("Sys".to_owned(), hd_run::Limit::Deny),
     ];
-    let base = std::path::Path::new(".");
     let setup = hd_run::HostSetup {
-        grants: hd_run::Grants::resolve(&denied, base, &[], base),
+        grants: hd_run::Grants::with_limits(denied),
         limits: hd_run::Limits::default(),
         args: Vec::new(),
         program: String::new(),

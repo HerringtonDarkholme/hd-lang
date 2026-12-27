@@ -9,7 +9,7 @@ use super::{
     open, open_with, parse_id, publish, run_dir,
 };
 use crate::durable::{self, End, Event, Scope, Sink};
-use crate::{Consent, GrantValue, Grants, Limit};
+use crate::{Grants, Limit};
 
 const ID: u128 = 0x00ab_cdef_0123_4567_89ab_cdef_0123_4567;
 
@@ -18,13 +18,12 @@ fn config() -> RunConfig {
         ("Fs".to_owned(), Limit::Entries(vec!["/srv/data".into()])),
         ("Net".to_owned(), Limit::Deny),
     ]);
-    grants.consent = Consent::new(
-        &[
-            ("pkg.Thumbs".to_owned(), GrantValue::All),
-            ("pkg.Other".to_owned(), GrantValue::Deny),
-        ],
-        &[],
-    );
+    grants.consent = [
+        ("pkg.Thumbs".to_owned(), true),
+        ("pkg.Other".to_owned(), false),
+    ]
+    .into_iter()
+    .collect();
     RunConfig {
         identity: Identity::current(vec!["pkg.Thumbs@1".into()]),
         program: "resize.hd".into(),

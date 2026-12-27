@@ -1,32 +1,25 @@
-//! Node execution for hd run and hd test.
+//! Node's processes: the one that runs a program, and the one that runs the
+//! cases of `hd test`. The program `hd` writes what each reads, in a directory
+//! that has the host's own files from here ([`site`]).
 //! The JS host (`host/*.ts`) is embedded as plain JavaScript, stripped of
 //! its types at build time (`build.rs`), so the binary is relocatable and
 //! no run pays Node's type stripping.
 
-use hd_host_abi::schema::Interface;
-use hd_run::{Grants, HostSetup, Limit, LoadError, RunEnd};
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use hd_base::wire::{Reader, Writer};
+use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[cfg(not(feature = "wasmtime"))]
 use crate::report::quote;
 
-use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, OLD_NODE, no_node, spawn};
+use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
 
 /// `node` with the stack of the programs it runs.
 pub(crate) fn node_command() -> Command {
     hd_stages::node::command(node_program())
-}
-
-/// A provider selected from the declaring package after root manifest consent.
-#[derive(Clone)]
-pub struct HostProvider {
-    pub module: String,
-    pub grant_path: String,
-    pub path: PathBuf,
 }
 
 /// The library of one C-bound root trait, selected from its declaring
@@ -49,88 +42,58 @@ pub struct CLibrary {
 /// The target triple this `hd` runs on, whose folder holds a C provider.
 pub(crate) const TARGET_TRIPLE: &str = env!("HD_TARGET_TRIPLE");
 
-fn validate(wasm: &[u8], providers: &[HostProvider]) -> Result<(), LoadError> {
-    if wasm.get(..4) != Some(b"\0asm") {
-        return Err(LoadError::NotHd("not a Wasm module".into()));
-    }
-    let artifacts = hd_driver::host_artifacts(wasm).map_err(|e| LoadError::Engine(e.to_owned()))?;
-    // The root interfaces by namespace, once (`Contract::validate` keeps
-    // namespaces unique): each provider is one lookup, not a scan.
-    let roots: BTreeMap<&str, &Interface> = artifacts
-        .as_ref()
-        .into_iter()
-        .flat_map(|a| &a.contract.interfaces)
-        .filter(|i| !i.handle)
-        .map(|i| (i.module.as_str(), i))
-        .collect();
-    let mut registered = std::collections::BTreeSet::new();
-    for provider in providers {
-        let Some(interface) = roots
-            .get(provider.module.as_str())
-            .filter(|i| i.selectors.contains(&provider.grant_path))
-        else {
-            return Err(LoadError::Engine(
-                "selected provider names no required package capability".into(),
-            ));
-        };
-        if !registered.insert(&interface.module) {
-            return Err(LoadError::Engine(format!(
-                "duplicate provider for {}",
-                interface.identity.trait_path
-            )));
+/// `node`: writes the host's files in the directory of a run. The answer is what
+/// else the program `hd` tells the host: the program that starts a process in a
+/// group of its own, whether signals are handed on in `signals.bin`, and the
+/// oldest Node that the host runs on.
+///
+/// cost: one write for each of the host's files.
+pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let directory = Path::new(r.str());
+    crate::asked::whole(r)?;
+    write_host(directory)?;
+    let mut out = Writer::default();
+    crate::asked::put_text(&mut out, launcher().as_deref());
+    out.u8(cfg!(unix).into());
+    out.str(NODE_ENGINE);
+    Ok(out.bytes)
+}
+
+fn write_host(directory: &Path) -> Result<(), String> {
+    for (name, text) in HOST {
+        let path = directory.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
-    }
-    for interface in roots.into_values() {
-        if !registered.contains(&interface.module) {
-            return Err(LoadError::Engine(format!(
-                "missing package host provider for {}; grant the trait in the app's `[capabilities]` table",
-                interface.identity.trait_path
-            )));
-        }
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
 }
 
-/// A scratch directory with the host scripts and the module, removed on
-/// drop. Each is unique, so parallel test workers do not share one.
+/// Node process groups and Jobs receive the launcher explicitly; the
+/// standalone JS host never searches PATH or compiler caches for one.
+fn launcher() -> Option<String> {
+    if !cfg!(any(unix, windows)) {
+        return None;
+    }
+    let executable = std::env::current_exe().ok()?;
+    Some(executable.to_string_lossy().into_owned())
+}
+
+/// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    /// cost: with package host traits, one start of the program that writes
-    /// their glue.
-    pub(crate) fn new(wasm: &[u8]) -> Result<Self, String> {
-        let artifacts = if wasm.is_empty() {
-            None
-        } else {
-            hd_driver::host_artifacts(wasm).map_err(str::to_owned)?
-        };
-        let glue = artifacts
-            .map(|a| crate::host_text::javascript(&a))
-            .transpose()?;
-        Self::with_glue(wasm, glue.as_deref())
-    }
-
-    /// A directory for `wasm`, whose package host traits have `glue`.
-    fn with_glue(wasm: &[u8], glue: Option<&str>) -> Result<Self, String> {
+    pub(crate) fn new() -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("hd-run-{}-{n}", std::process::id()));
         let s = Scratch(dir);
-        for (name, text) in HOST {
-            let path = s.0.join(name);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        s.write("main.wasm", wasm)?;
-        if let Some(glue) = glue {
-            s.write("main.host.mjs", glue.as_bytes())?;
-        }
+        write_host(&s.0)?;
         Ok(s)
     }
 
+    #[cfg(not(feature = "wasmtime"))]
     fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
         let path = self.0.join(name);
         std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -144,30 +107,20 @@ impl Drop for Scratch {
     }
 }
 
-pub(crate) fn run(
-    wasm: &[u8],
-    host: &HostSetup,
-    providers: &[HostProvider],
-) -> Result<RunEnd, String> {
-    validate(wasm, providers).map_err(|err| format!("load: {err:?}"))?;
-    Ok(match Scratch::new(wasm) {
-        Ok(dir) => execute(dir, host, providers),
-        Err(error) => RunEnd::Internal(error),
-    })
-}
-
 /// Runs the program `hd`, whose one host trait `root` is the launcher's
 /// (`host/launcher.ts`), through its `glue`. `handed` is the file for what the
 /// command runs last.
 #[cfg(not(feature = "wasmtime"))]
 pub(crate) fn run_program(
     wasm: &[u8],
-    host: &HostSetup,
-    root: &Interface,
+    host: &hd_run::HostSetup,
+    root: &hd_host_abi::schema::Interface,
     glue: &str,
     handed: &Path,
 ) -> Result<RunEnd, String> {
-    let dir = Scratch::with_glue(wasm, Some(glue))?;
+    let dir = Scratch::new()?;
+    dir.write("main.wasm", wasm)?;
+    dir.write("main.host.mjs", glue.as_bytes())?;
     let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
     let mut flags = quote(&handed.to_string_lossy());
     if crate::CACHE_WARNED.is_completed() {
@@ -186,52 +139,55 @@ pub(crate) fn run_program(
         quote(crate::disk::TOOLCHAIN),
         crate::default_jobs(),
     );
-    let provider = HostProvider {
-        module: root.module.clone(),
-        grant_path: root.selectors.first().cloned().unwrap_or_default(),
-        path: dir.write("provider.mjs", provider.as_bytes())?,
+    let path = |name: &str| quote(&dir.0.join(name).to_string_lossy());
+    // The host's files that the program `hd` names for the user's program
+    // (`selfhost/src/command/node.hd`).
+    let signals = if cfg!(unix) {
+        format!(
+            ",\"signalFile\":{},\"childGroups\":{}",
+            path("signals.bin"),
+            path("groups.bin")
+        )
+    } else {
+        String::new()
     };
-    Ok(execute(dir, host, &[provider]))
+    let config = format!(
+        "{{\"program\":{},\"grants\":{{}},\"processLauncher\":{},\"endFile\":{}{signals},\"hostProviders\":[{{\"module\":{},\"grantPath\":{},\"path\":{}}}]}}",
+        quote(&host.program),
+        quote(&hd.to_string_lossy()),
+        path("end.json"),
+        quote(&root.module),
+        quote(root.selectors.first().map_or("", String::as_str)),
+        path("provider.mjs"),
+    );
+    dir.write("provider.mjs", provider.as_bytes())?;
+    dir.write("config.json", config.as_bytes())?;
+    Ok(run(dir, &host.args))
 }
 
-/// Runs the whole program in one Node process, with our standard
-/// streams, so it reads our input (`ConsoleInput`) and writes as it
-/// goes. Its configuration holds its `Args.program` and its grant.
+/// Runs the program in `dir` with `args` in one Node process, with our
+/// standard streams, so it reads our input (`ConsoleInput`) and writes as it
+/// goes. `config.json` there holds its `Args.program` and its grant.
 /// A host that cannot exit after a time-limit panic, because a worker
 /// thread is blocked in a system call, kills its own process; the
 /// run's status is then in `end.json`, not in the exit status.
-fn execute(dir: Scratch, host: &HostSetup, providers: &[HostProvider]) -> RunEnd {
-    let config = dir.0.join("config.json");
+pub(crate) fn run(dir: Scratch, args: &[String]) -> RunEnd {
     let end = dir.0.join("end.json");
     #[cfg(unix)]
-    let relay = match SignalRelay::new(dir.0.join("signals.bin")) {
+    let relay = match SignalRelay::new(&dir.0.join("signals.bin")) {
         Ok(relay) => relay,
         Err(error) => return RunEnd::Internal(error),
     };
-    let text = run_config(
-        &host.program,
-        &host.grants,
-        host.limits.wall_ms,
-        Some(&end),
-        providers,
-    );
-    #[cfg(unix)]
-    let text = relay.configure(text);
     #[cfg(unix)]
     let groups = ChildGroups(dir.0.join("groups.bin"));
-    #[cfg(unix)]
-    let text = groups.configure(text);
-    if let Err(e) = std::fs::write(&config, text) {
-        return RunEnd::Internal(format!("{}: {e}", config.display()));
-    }
     let _ = std::io::stdout().flush();
     // cost: one Node process per program run.
     let mut command = node_command();
     command
         .arg(dir.0.join("run.js"))
         .arg(dir.0.join("main.wasm"))
-        .arg(&config)
-        .args(&host.args);
+        .arg(dir.0.join("config.json"))
+        .args(args);
     // cost: one Node process per program run, O(argv/config bytes) setup.
     let status = spawn(command, true).and_then(|mut child| {
         #[cfg(unix)]
@@ -303,17 +259,6 @@ struct ChildGroups(PathBuf);
 
 #[cfg(unix)]
 impl ChildGroups {
-    /// `config`, the host's JSON configuration, with the file.
-    fn configure(&self, mut config: String) -> String {
-        config.pop();
-        let _ = write!(
-            config,
-            ",\"childGroups\":{}}}",
-            quote(&self.0.to_string_lossy())
-        );
-        config
-    }
-
     /// Sends SIGKILL to each recorded group whose leader the host had not
     /// reaped. cost: linear in the records, one read of the file.
     fn kill(&self) {
@@ -352,7 +297,6 @@ pub(crate) const FORWARD: nix::sys::signal::Signal = nix::sys::signal::Signal::S
 struct SignalRelay {
     state: std::sync::Arc<std::sync::Mutex<SignalRelayState>>,
     _subscriptions: Vec<hd_run::signals::Subscription>,
-    path: PathBuf,
 }
 #[cfg(unix)]
 struct SignalRelayState {
@@ -363,9 +307,9 @@ struct SignalRelayState {
 }
 #[cfg(unix)]
 impl SignalRelay {
-    fn new(path: PathBuf) -> Result<Self, String> {
+    fn new(path: &Path) -> Result<Self, String> {
         use std::sync::{Arc, Mutex, PoisonError};
-        let file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
+        let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
         let state = Arc::new(Mutex::new(SignalRelayState {
             pid: None,
             file,
@@ -392,19 +336,7 @@ impl SignalRelay {
         Ok(Self {
             state,
             _subscriptions: subscriptions,
-            path,
         })
-    }
-    /// `config`, a host configuration's JSON object, with the relay's file
-    /// as its `signalFile` (`signals.ts`).
-    fn configure(&self, mut config: String) -> String {
-        config.pop();
-        let _ = write!(
-            config,
-            ",\"signalFile\":{}}}",
-            quote(&self.path.to_string_lossy())
-        );
-        config
     }
     /// Forwards to `child` from now on, and wakes it for any signal heard
     /// before it started.
@@ -518,17 +450,11 @@ impl TestHost {
     fn new(dir: &Path) -> Result<Self, String> {
         Ok(Self {
             #[cfg(unix)]
-            relay: SignalRelay::new(dir.join("signals.bin"))?,
+            relay: SignalRelay::new(&dir.join("signals.bin"))?,
         })
     }
-    /// `config`, the host's JSON configuration, with the relay's file.
-    fn configure(&self, config: String) -> String {
-        #[cfg(unix)]
-        let config = self.relay.configure(config);
-        config
-    }
     /// Spawns `command` and attaches the relay to it.
-    /// cost: one process per call; callers start one per test command or program.
+    /// cost: one process per call, which a package's tests make once.
     fn spawn(&self, command: Command) -> Result<NodeChild, String> {
         let child = spawn(command, false).map_err(|e| format!("node: {e}"))?;
         #[cfg(unix)]
@@ -546,11 +472,6 @@ impl TestHost {
         #[cfg(not(unix))]
         let status = child.wait();
         status.map_err(|e| format!("node: {e}"))
-    }
-    /// Stops a host that broke its protocol.
-    fn kill(&self, child: &mut NodeChild) {
-        let _ = child.kill();
-        let _ = self.wait(child);
     }
     /// See [`SignalRelay::end_as_host`].
     fn end(self, status: std::process::ExitStatus) {
@@ -587,258 +508,6 @@ fn interrupted(status: std::process::ExitStatus) -> bool {
     }
 }
 
-pub use hd_run::case::{CaseRun, Snapshot, TestCase};
-
-/// One case as the test host runs it, with its grant and its program.
-pub struct HostCase {
-    pub case: TestCase,
-    pub grants: Grants,
-    /// What its `Args.program` returns: an integration test case's or a
-    /// doc test's file relative to the package directory
-    /// (`cli.test.env.args.program`); empty for a unit test.
-    pub program: String,
-}
-
-/// What the cases of one test program share (Test Environments): an
-/// integration test's or a doc test's working directory, the package
-/// directory (`cli.test.env.cwd`). Every case's program arguments are
-/// empty (`cli.test.env.args`) and its standard input is closed
-/// (`cli.test.env.stdin`); its `Args.program` is its own
-/// ([`HostCase::program`]).
-pub struct TestEnv<'a> {
-    pub cwd: Option<&'a Path>,
-    /// The programs its `Process` provider starts by name, an integration
-    /// test's or a doc test's (`cli.test.process`).
-    pub programs: Option<&'a Programs>,
-    /// The `--time-limit` in milliseconds that each case gets on its own
-    /// (`cli.limit.test`).
-    pub wall_ms: Option<u64>,
-    /// The property engine's module (`std.testing.engine`), when a
-    /// property case runs.
-    pub engine: Option<&'a [u8]>,
-}
-
-/// The test host's configuration: the program's shared environment, with
-/// `node`, the oldest Node the host runs on, then each case's.
-fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option<&Path>) -> String {
-    let programs = env.programs.map_or("null", |p| p.json.as_str());
-    let engine = engine.map_or(String::new(), |path| {
-        format!("\"engine\":{},", quote(&path.to_string_lossy()))
-    });
-    let launcher = process_launcher();
-    let limit = env
-        .wall_ms
-        .map_or(String::new(), |ms| format!("\"timeLimitMs\":{ms},"));
-    let frames = cases.first().map_or("", |c| &c.case.frames);
-    let mut out = format!(
-        "{{\"program\":{},\"args\":[],\"node\":{},{limit}{engine}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
-        quote(cases.first().map_or("", |c| &c.program)),
-        quote(node),
-        quote(frames)
-    );
-    let or_null = |text: Option<String>| text.unwrap_or_else(|| "null".to_owned());
-    for (
-        i,
-        HostCase {
-            case: c,
-            grants,
-            program,
-        },
-    ) in cases.iter().enumerate()
-    {
-        if i > 0 {
-            out.push(',');
-        }
-        let seed = c.seed.map_or_else(|| "null".to_owned(), |s| s.to_string());
-        let snapshot = c.snapshot.as_ref().map(|s| {
-            format!(
-                "{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}}",
-                quote(&s.dir().to_string_lossy()),
-                quote(&s.folder),
-                quote(&s.slug),
-                s.update
-            )
-        });
-        // A property case's regression file (`std-testing.prop.regression-file`).
-        let regression = c.regression().map(|(file, shown)| {
-            format!(
-                "{{\"file\":{},\"shown\":{}}}",
-                quote(&file.to_string_lossy()),
-                quote(&shown)
-            )
-        });
-        // `--shrink-fresh` (`cli.test.shrink-fresh`), only when given.
-        let fresh = if c.shrink_fresh {
-            ",\"shrinkFresh\":true"
-        } else {
-            ""
-        };
-        let _ = write!(
-            out,
-            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"program\":{},\"snapshot\":{},\"regression\":{}{fresh}}}",
-            c.test,
-            c.init,
-            quote(&c.kind),
-            or_null(c.expect_panic.as_deref().map(quote)),
-            or_null(c.temp_dir.as_ref().map(|d| quote(&d.to_string_lossy()))),
-            grants_json(grants),
-            quote(program),
-            or_null(snapshot),
-            or_null(regression),
-        );
-    }
-    out.push_str("]}");
-    out
-}
-
-/// The package's executables and tasks as the test runner's `Process`
-/// provider starts them (`cli.test.process`, `.process.tasks`): each built
-/// module, with the run host and a configuration of its `Args.program` and
-/// grant, in a scratch directory that lives as long as this value.
-pub struct Programs {
-    _dirs: Vec<Scratch>,
-    json: String,
-    #[cfg(feature = "wasmtime")]
-    commands: Vec<(String, Vec<String>)>,
-}
-
-impl Programs {
-    /// `list` holds each program's name, module and grant; each runs with
-    /// `cwd`, the package directory, as its working directory
-    /// (`cli.test.process.cwd`).
-    pub(crate) fn new(list: &[crate::engine::TestProgram], cwd: &Path) -> Result<Programs, String> {
-        let mut dirs = Vec::with_capacity(list.len());
-        let mut json = String::from("{");
-        #[cfg(feature = "wasmtime")]
-        let mut commands = Vec::with_capacity(list.len());
-        for (i, child) in list.iter().enumerate() {
-            let crate::engine::TestProgram {
-                name,
-                wasm,
-                grants,
-                providers,
-                ..
-            } = child;
-            // Each contract needs its own generated main.host.mjs beside
-            // the runner, as an ordinary Node program does.
-            let dir = Scratch::new(wasm)?;
-            let module = dir.0.join("main.wasm");
-            let config = dir.0.join(format!("program-{i}.json"));
-            std::fs::write(&config, run_config(name, grants, None, None, providers))
-                .map_err(|e| format!("{}: {e}", config.display()))?;
-            #[cfg(feature = "wasmtime")]
-            commands.push((
-                name.clone(),
-                vec![
-                    dir.0.join("run.js").to_string_lossy().into_owned(),
-                    module.to_string_lossy().into_owned(),
-                    config.to_string_lossy().into_owned(),
-                ],
-            ));
-            if i > 0 {
-                json.push(',');
-            }
-            let _ = write!(
-                json,
-                "{}:{{\"host\":{},\"wasm\":{},\"config\":{},\"cwd\":{}}}",
-                quote(name),
-                quote(&dir.0.join("run.js").to_string_lossy()),
-                quote(&module.to_string_lossy()),
-                quote(&config.to_string_lossy()),
-                quote(&cwd.to_string_lossy())
-            );
-            dirs.push(dir);
-        }
-        json.push('}');
-        Ok(Programs {
-            _dirs: dirs,
-            json,
-            #[cfg(feature = "wasmtime")]
-            commands,
-        })
-    }
-
-    #[cfg(feature = "wasmtime")]
-    pub(crate) fn commands(&self) -> &[(String, Vec<String>)] {
-        &self.commands
-    }
-}
-
-/// Node process groups and Jobs receive the launcher explicitly; the standalone
-/// JS host never searches PATH or compiler caches for one.
-fn process_launcher() -> String {
-    #[cfg(any(unix, windows))]
-    if let Ok(executable) = std::env::current_exe() {
-        return format!(
-            ",\"processLauncher\":{}",
-            quote(&executable.to_string_lossy())
-        );
-    }
-    String::new()
-}
-
-/// The run host's configuration (`run.ts`): the program's `Args.program`,
-/// its grant, its time limit in milliseconds and the optional run end file.
-fn run_config(
-    program: &str,
-    grants: &Grants,
-    wall_ms: Option<u64>,
-    end: Option<&Path>,
-    providers: &[HostProvider],
-) -> String {
-    let launcher = process_launcher();
-    let limit = wall_ms.map_or(String::new(), |ms| format!(",\"timeLimitMs\":{ms}"));
-    let files = end.map_or(String::new(), |path| {
-        format!(",\"endFile\":{}", quote(&path.to_string_lossy()))
-    });
-    let mut text = format!(
-        "{{\"program\":{},\"grants\":{}{limit}{files}{launcher}}}",
-        quote(program),
-        grants_json(grants)
-    );
-    if !providers.is_empty() {
-        text.pop();
-        text.push_str(",\"hostProviders\":[");
-        for (n, r) in providers.iter().enumerate() {
-            if n != 0 {
-                text.push(',');
-            }
-            let _ = write!(
-                text,
-                "{{\"module\":{},\"grantPath\":{},\"path\":{}}}",
-                quote(&r.module),
-                quote(&r.grant_path),
-                quote(&r.path.to_string_lossy())
-            );
-        }
-        text.push_str("]}");
-    }
-    text
-}
-
-/// A grant as the JS host reads it: each trait with a limit, as `false`
-/// for a total deny or the list of its entries; a trait it leaves out has
-/// no limit (`cli.cap.order.default`).
-fn grants_json(g: &Grants) -> String {
-    let mut out = String::from("{");
-    for (i, (key, limit)) in g.limits().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&quote(key));
-        out.push(':');
-        match limit {
-            Limit::Deny => out.push_str("false"),
-            Limit::Entries(list) => {
-                let items: Vec<String> = list.iter().map(|e| quote(e)).collect();
-                let _ = write!(out, "[{}]", items.join(","));
-            }
-        }
-    }
-    out.push('}');
-    out
-}
-
 /// Ends `hd` as `hd run` does when there is no Node, or one too old:
 /// nothing it compiles can go on, and it is no compiler bug to report.
 pub(crate) fn exit_unusable(why: &str) {
@@ -861,92 +530,33 @@ pub(crate) fn node_program() -> &'static std::ffi::OsStr {
     }
 }
 
-/// Runs `cases` of a test program in one Node process, each in a fresh
-/// instance, and hands each result to `done` as it ends.
-pub fn run_cases(
-    wasm: &[u8],
-    env: &TestEnv<'_>,
-    cases: &[HostCase],
-    done: &mut dyn FnMut(CaseRun),
-) -> Result<(), String> {
-    run_host(wasm, env, cases, done, NODE_ENGINE)
+/// What a host that ran test cases did, once it has ended.
+pub(crate) struct Closed {
+    pub(crate) code: Option<i32>,
+    /// The same in words, or the signal that ended it.
+    pub(crate) status: String,
+    pub(crate) stderr: String,
 }
 
-/// One module and its isolated case environments in a Node command batch.
-pub(crate) struct BatchProgram<'a> {
-    pub program: usize,
-    pub wasm: &'a [u8],
-    pub env: TestEnv<'a>,
-    pub cases: &'a [HostCase],
-}
-
-/// One host process for the command; its workers share each compiled module.
-/// The package directory is common to integration/doc tests; unit tests have
-/// no host provider (`cli.test.env.cwd`). Each result lookup is a hash lookup,
-/// after indexing each case once, rather than scanning all tests per result.
+/// Runs the test programs that `batch.json` in the directory `dir` names, in
+/// the working directory `cwd`, and hands each line that the host writes to
+/// `heard`. One host process has them all, and its workers share each compiled
+/// module.
+///
+/// cost: one Node process, and one step for each line.
 pub(crate) fn run_batch(
-    programs: &[BatchProgram<'_>],
-    jobs: usize,
+    dir: &Path,
     cwd: &Path,
-    done: &mut dyn FnMut(usize, usize, CaseRun),
-) -> Result<(), String> {
-    let dir = Scratch::new(&[])?;
-    let mut manifest = format!(
-        "{{\"node\":{},\"jobs\":{},\"programs\":[",
-        quote(NODE_ENGINE),
-        jobs.max(1)
-    );
-    let mut tests = Vec::with_capacity(programs.len());
-    // The property engine's module, written once for the batch.
-    let engine = match programs.iter().find_map(|p| p.env.engine) {
-        Some(bytes) => {
-            let path = dir.0.join("engine.wasm");
-            std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-            Some(path)
-        }
-        None => None,
-    };
-    for (index, program) in programs.iter().enumerate() {
-        let wasm = dir.0.join(format!("program-{index}.wasm"));
-        let config = dir.0.join(format!("program-{index}.json"));
-        std::fs::write(&wasm, program.wasm)
-            .map_err(|error| format!("{}: {error}", wasm.display()))?;
-        std::fs::write(
-            &config,
-            host_config(
-                &program.env,
-                program.cases,
-                NODE_ENGINE,
-                engine.as_deref().filter(|_| program.env.engine.is_some()),
-            ),
-        )
-        .map_err(|error| format!("{}: {error}", config.display()))?;
-        if index > 0 {
-            manifest.push(',');
-        }
-        let _ = write!(
-            manifest,
-            "{{\"wasm\":{},\"config\":{}}}",
-            quote(&wasm.to_string_lossy()),
-            quote(&config.to_string_lossy())
-        );
-        tests.push((
-            program.program,
-            program.cases.iter().map(|case| case.case.test).collect(),
-        ));
-    }
-    manifest.push_str("]}");
-    let host = TestHost::new(&dir.0)?;
-    let config = dir.0.join("batch.json");
-    std::fs::write(&config, host.configure(manifest))
-        .map_err(|error| format!("{}: {error}", config.display()))?;
+    heard: &mut dyn FnMut(&str),
+) -> Result<Closed, String> {
+    let host = TestHost::new(dir)?;
     // cost: one Node process per hd test command, shared by all programs;
     // compiled module storage is linear in the command's module bytes.
     let mut command = node_command();
     command
-        .arg(dir.0.join("test.js"))
+        .arg(dir.join("test.js"))
         .arg("--batch")
-        .arg(config)
+        .arg(dir.join("batch.json"))
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -960,9 +570,16 @@ pub(crate) fn run_batch(
         // the host before it closes stdout.
         // cost: one drain thread per Node process, reading diagnostic bytes once.
         let diagnostics = scope.spawn(move || std::io::read_to_string(stderr));
-        let read = read_batch_results(BufReader::new(stdout), &tests, done);
-        if read.is_err() {
-            let _ = child.kill();
+        let mut unread = None;
+        for line in BufReader::new(stdout).lines() {
+            match line {
+                Ok(line) => heard(&line),
+                Err(error) => {
+                    let _ = child.kill();
+                    unread = Some(format!("node: {error}"));
+                    break;
+                }
+            }
         }
         let status = host.wait(&mut child)?;
         host.end(status);
@@ -970,182 +587,17 @@ pub(crate) fn run_batch(
             .join()
             .map_err(|_| "node: diagnostic reader failed".to_owned())?
             .map_err(|error| format!("node: {error}"))?;
-        if status.code() == Some(OLD_NODE) {
-            return Err(format!("node: {}", stderr.trim()));
-        }
-        let seen = read?;
-        let expected: usize = programs.iter().map(|program| program.cases.len()).sum();
-        if seen != expected {
-            let reason = if stderr.trim().is_empty() {
-                status.to_string()
-            } else {
-                stderr.trim().to_owned()
-            };
-            return Err(format!(
-                "node: the test host stopped after {seen} of {expected} cases: {reason}"
-            ));
-        }
-        Ok(())
+        unread.map_or(Ok(()), Err)?;
+        Ok(Closed {
+            code: status.code(),
+            status: status.to_string(),
+            stderr,
+        })
     })
-}
-
-/// Index once; one lookup and constant bookkeeping per result, including rows.
-fn read_batch_results(
-    input: impl BufRead,
-    tests: &[(usize, Vec<u32>)],
-    done: &mut dyn FnMut(usize, usize, CaseRun),
-) -> Result<usize, String> {
-    let mut index = hd_base::HashMap::default();
-    for (program, (_, cases)) in tests.iter().enumerate() {
-        for (position, &test) in cases.iter().enumerate() {
-            if index.insert((program, test), (position, false)).is_some() {
-                return Err("node: duplicate case in a test batch".to_owned());
-            }
-        }
-    }
-    let mut seen = 0;
-    for line in input.lines() {
-        let line = line.map_err(|error| format!("node: {error}"))?;
-        let (program, result) = line
-            .split_once('\t')
-            .ok_or_else(|| format!("node: unreadable batch result `{line}`"))?;
-        let program: usize = program
-            .parse()
-            .map_err(|_| format!("node: unreadable batch program `{program}`"))?;
-        let result = CaseRun::from_json_line(result)
-            .map_err(|e| format!("node: unreadable batch result `{line}`: {e}"))?;
-        let Some((position, ended)) = index.get_mut(&(program, result.test)) else {
-            return Err(format!(
-                "node: a result of a case the batch was not given `{line}`"
-            ));
-        };
-        if *ended {
-            return Err(format!(
-                "node: the batch reported a case again after it ended `{line}`"
-            ));
-        }
-        if result.last() {
-            *ended = true;
-            seen += 1;
-        }
-        done(tests[program].0, *position, result);
-    }
-    Ok(seen)
-}
-
-/// [`run_cases`] on a host that refuses a Node older than `node`.
-fn run_host(
-    wasm: &[u8],
-    env: &TestEnv<'_>,
-    cases: &[HostCase],
-    done: &mut dyn FnMut(CaseRun),
-    node: &str,
-) -> Result<(), String> {
-    let dir = Scratch::new(wasm)?;
-    let config = dir.0.join("config.json");
-    let engine = match env.engine {
-        Some(bytes) => {
-            let path = dir.0.join("engine.wasm");
-            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-            Some(path)
-        }
-        None => None,
-    };
-    let host = TestHost::new(&dir.0)?;
-    std::fs::write(
-        &config,
-        host.configure(host_config(env, cases, node, engine.as_deref())),
-    )
-    .map_err(|e| format!("{}: {e}", config.display()))?;
-    // cost: one Node process per test program, which runs its cases.
-    let mut command = node_command();
-    command
-        .arg(dir.0.join("test.js"))
-        .arg(dir.0.join("main.wasm"))
-        .arg(&config);
-    if let Some(cwd) = env.cwd {
-        command.current_dir(cwd);
-    }
-    // cost: the one Node process of this test program.
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // cost: one Node process for this run/batch, O(argv/config bytes) setup.
-    let mut child = host.spawn(command)?;
-    let stdout = child.stdout.take().ok_or("node: no standard output")?;
-    let tests: Vec<u32> = cases.iter().map(|c| c.case.test).collect();
-    let read = read_results(BufReader::new(stdout), &tests, done);
-    let seen = match read {
-        Ok(seen) => seen,
-        Err(e) => {
-            // The host broke its protocol; it has nothing more to say.
-            host.kill(&mut child);
-            return Err(e);
-        }
-    };
-    // Standard output has ended, so the host is writing only diagnostics.
-    let mut stderr = Vec::new();
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut stderr);
-    }
-    let stderr = String::from_utf8_lossy(&stderr);
-    let status = host.wait(&mut child)?;
-    host.end(status);
-    // A Node older than package.json's `engines.node` ran no case, and
-    // its host says why (`host/test.ts`).
-    if status.code() == Some(OLD_NODE) {
-        return Err(format!("node: {}", stderr.trim()));
-    }
-    if seen != cases.len() {
-        let reason = match stderr.trim() {
-            "" => status.to_string(),
-            text => text.to_owned(),
-        };
-        return Err(format!(
-            "node: the test host stopped after {seen} of {} cases: {reason}",
-            cases.len()
-        ));
-    }
-    Ok(())
-}
-
-/// Reads the test host's result lines for the cases `tests` (their test
-/// export indices), hands each result to `done`, and returns how many
-/// cases ended. A case ends once, with its only result or its table's
-/// last row; a result after that, or of a case the host was not given,
-/// is an error.
-fn read_results(
-    input: impl BufRead,
-    tests: &[u32],
-    done: &mut dyn FnMut(CaseRun),
-) -> Result<usize, String> {
-    let mut ended = vec![false; tests.len()];
-    let mut seen = 0;
-    for line in input.lines() {
-        let line = line.map_err(|e| format!("node: {e}"))?;
-        let r = CaseRun::from_json_line(&line)
-            .map_err(|e| format!("node: unreadable result `{line}`: {e}"))?;
-        let at = tests.iter().position(|t| *t == r.test).ok_or_else(|| {
-            format!("node: a result of a case the test host was not given `{line}`")
-        })?;
-        if ended[at] {
-            return Err(format!(
-                "node: the test host reported a case again after it ended `{line}`"
-            ));
-        }
-        if r.last() {
-            ended[at] = true;
-            seen += 1;
-        }
-        done(r);
-    }
-    Ok(seen)
 }
 
 #[cfg(test)]
 mod tests {
-
     /// A group is live from its record to its negation; a reaped group
     /// that a reused ID starts again is live again, and a torn record is
     /// left out.
@@ -1211,16 +663,10 @@ mod tests {
         }
         Ok(())
     }
-    use super::read_batch_results;
-    use std::fmt::Write as _;
-    use std::path::{Path, PathBuf};
 
-    use hd_run::{Grants, Limit};
+    use std::path::Path;
 
-    use super::{
-        HOST, HostCase, Snapshot, TestCase, TestEnv, host_config, process_launcher, read_results,
-        run_host,
-    };
+    use super::HOST;
 
     /// The embedded host is plain JavaScript (#1697): its entry points are
     /// shipped, and no shipped module names a relative `.ts` module, which
@@ -1248,244 +694,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Each case ends once (#161): the host's stream that once reported a
-    /// time-limit cut twice is an error, never `2 of 1 cases`.
-    #[test]
-    fn counts_each_case_once() {
-        let cut = r#"{"test":3,"status":3,"trapped":true,"stdout":"","stderr":"","us":550000}"#;
-        let rows = [
-            r#"{"test":5,"row":0,"rows":2,"status":0,"trapped":false,"stdout":"","stderr":"","us":1}"#,
-            r#"{"test":5,"row":1,"rows":2,"status":0,"trapped":false,"stdout":"","stderr":"","us":1}"#,
-        ];
-        let mut got = Vec::new();
-        let input = format!("{cut}\n{}\n{}\n", rows[0], rows[1]);
-        let seen = read_results(input.as_bytes(), &[3, 5, 7], &mut |r| got.push(r.test));
-        assert_eq!(seen, Ok(2));
-        assert_eq!(got, [3, 5, 5]);
-
-        let twice = format!("{cut}\n{cut}\n");
-        let mut got = Vec::new();
-        let seen = read_results(twice.as_bytes(), &[3], &mut |r| got.push(r.test));
-        assert_eq!(
-            seen,
-            Err(format!(
-                "node: the test host reported a case again after it ended `{cut}`"
-            ))
-        );
-        assert_eq!(got, [3]);
-
-        let stranger = read_results(cut.as_bytes(), &[4], &mut |_| {});
-        assert!(stranger.is_err());
-    }
-
-    #[test]
-    fn routes_batch_results_without_cross_program_case_collisions() {
-        let tests = [(4, vec![3, 5]), (9, vec![3])];
-        let row = |program, test, extra: &str| {
-            format!(
-                "{program}\t{{\"test\":{test},\"status\":0,\"trapped\":false,\"stdout\":\"\",\"stderr\":\"\",\"us\":1{extra}}}\n"
-            )
-        };
-        let input = [
-            row(1, 3, ""),
-            row(0, 5, ",\"row\":0,\"rows\":2"),
-            row(0, 3, ""),
-            row(0, 5, ",\"row\":1,\"rows\":2"),
-        ]
-        .concat();
-        let mut got = Vec::new();
-        let seen = read_batch_results(input.as_bytes(), &tests, &mut |program, position, case| {
-            got.push((program, position, case.test));
-        });
-        assert_eq!(seen, Ok(3));
-        assert_eq!(got, [(9, 0, 3), (4, 1, 5), (4, 0, 3), (4, 1, 5)]);
-        for invalid in [
-            row(2, 3, ""),
-            row(0, 7, ""),
-            [row(0, 3, ""), row(0, 3, "")].concat(),
-            "bad\n".to_owned(),
-        ] {
-            assert!(read_batch_results(invalid.as_bytes(), &tests, &mut |_, _, _| {}).is_err());
-        }
-        assert!(read_batch_results("".as_bytes(), &[(0, vec![3, 3])], &mut |_, _, _| {}).is_err());
-    }
-
-    #[test]
-    fn batch_results_index_cases_once_at_width_1000_and_10000() {
-        for count in [1000u32, 10000] {
-            let tests = [(7, (0..count).collect())];
-            let mut input = String::new();
-            for test in (0..count).rev() {
-                let _ = writeln!(
-                    input,
-                    "0\t{{\"test\":{test},\"status\":0,\"trapped\":false,\"stdout\":\"\",\"stderr\":\"\",\"us\":1}}"
-                );
-            }
-            let mut results = 0;
-            let seen =
-                read_batch_results(input.as_bytes(), &tests, &mut |program, position, case| {
-                    assert_eq!(program, 7);
-                    assert_eq!(position, case.test as usize);
-                    results += 1;
-                });
-            assert_eq!(seen, Ok(count as usize));
-            assert_eq!(results, count);
-        }
-    }
-
-    /// The host refuses a Node older than the one it names before it
-    /// compiles the program (#2049), and `hd test` reports its message
-    /// alone; a newer Node goes on, to no case here.
-    #[test]
-    fn refuses_an_older_node() {
-        let env = TestEnv {
-            cwd: None,
-            programs: None,
-            wall_ms: None,
-            engine: None,
-        };
-        let run = |node: &str| run_host(b"\0asm\x01\0\0\0", &env, &[], &mut |_| {}, node);
-        let refused = run("999.0.0").unwrap_err();
-        assert!(
-            refused.starts_with("node: hd test runs on Node 999.0.0 or newer, and `node` is "),
-            "{refused}"
-        );
-        assert_eq!(run("1.0.0"), Ok(()));
-    }
-
-    #[test]
-    fn writes_the_host_config() {
-        let cases = [HostCase {
-            case: TestCase {
-                test: 2,
-                init: 1,
-                kind: "it_prop".into(),
-                expect_panic: Some("explicit-panic".into()),
-                frames: "hsu".into(),
-                temp_dir: Some(PathBuf::from("/tmp/hd-test-1-0/4")),
-                seed: Some(9),
-                shrink_fresh: false,
-                snapshot: Some(Snapshot {
-                    root: PathBuf::from("/pkg"),
-                    folder: "__snapshots__/tests.report".into(),
-                    regressions: "__regressions__/tests.report".into(),
-                    slug: "sums-prices".into(),
-                    update: false,
-                }),
-            },
-            grants: Grants::with_limits(vec![
-                ("Console".into(), Limit::Deny),
-                ("FsWrite".into(), Limit::Entries(vec!["/tmp/a\"b".into()])),
-            ]),
-            program: "tests/report.hd".into(),
-        }];
-        let env = TestEnv {
-            cwd: Some(Path::new("/pkg")),
-            programs: None,
-            wall_ms: Some(300),
-            engine: None,
-        };
-        // `Path::join` writes the platform separator after the root, so
-        // Windows has `/pkg\__snapshots__` (JSON-escaped below).
-        let sep = if cfg!(windows) { r"\\" } else { "/" };
-        let launcher = process_launcher();
-        assert_eq!(
-            host_config(&env, &cases, "26.13.1", None),
-            format!(
-                r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"program":"tests/report.hd","snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
-            )
-        );
-    }
-
-    #[test]
-    fn promise_package_hosts_complete_inside_block_on_in_every_pipeline()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use hd_driver::{BuildProfile, EngineTarget, OptLevel};
-        let fixture = std::path::Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../spec/conformance/cli/host-binding-block-on-promise"
-        ));
-        let scratch = hd_testkit::Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "block-on-package-promises",
-        );
-        for name in ["hd.toml", "src/main.hd", "provider.ts"] {
-            let path = scratch.join(name);
-            std::fs::create_dir_all(path.parent().ok_or("fixture parent")?)?;
-            std::fs::copy(fixture.join(name), path)?;
-        }
-        let program = crate::disk::load_package(scratch.path())?;
-        let store = hd_cache::DeferredStore::new(crate::disk_store());
-        let clock = crate::Wall(std::time::Instant::now());
-        let host = hd_driver::Host {
-            clock: &clock,
-            executor: crate::executor(),
-            ..hd_testkit::serial_host(&program.sources, &store)
-        };
-        for (profile, level, checked) in [
-            (BuildProfile::Checked, OptLevel::Dev, false),
-            (BuildProfile::Checked, OptLevel::Optimized, true),
-            (BuildProfile::Release, OptLevel::Optimized, false),
-        ] {
-            let packages = hd_driver::Packages {
-                build_profile: profile,
-                target: EngineTarget::V8,
-                level,
-                checked,
-                report: checked,
-                verify_own: true,
-                ..program.packages()
-            };
-            let mut reporter = crate::report::Reporter::stderr(false);
-            let out = hd_driver::build_packages(
-                &host,
-                &program.package,
-                &packages,
-                &hd_driver::Goal::Program {
-                    entry: program.entry.clone(),
-                },
-            );
-            assert!(!reporter.diags(&crate::report::from_output(&out, None)));
-            let setup = crate::asked::run::Setup {
-                program: "main.hd".to_owned(),
-                args: Vec::new(),
-                engine: crate::engine::EngineKind::Node,
-                optimized: level == OptLevel::Optimized,
-                table: program.capabilities.clone(),
-                directory: program.package_dir.clone(),
-                flags: Vec::new(),
-                limits: crate::engine::ProgramLimits {
-                    wall_ms: Some(2000),
-                },
-                profile: None,
-                reporter,
-            };
-            let module = crate::asked::build::Module::wasm(out.wasm.ok_or("compiled fixture")?);
-            let contract = crate::host_contract(&module.wasm)?.ok_or("a host trait")?;
-            let next = crate::asked::run::Next {
-                host: setup.host(),
-                engine: setup.engine,
-                optimized: setup.optimized,
-                profile: None,
-                reporter: setup.reporter,
-                providers: vec![super::HostProvider {
-                    module: contract.interfaces[0].module.clone(),
-                    grant_path: contract.interfaces[0].selectors[0].clone(),
-                    path: scratch.join("provider.ts"),
-                }],
-                module,
-                c: Vec::new(),
-                durable: None,
-            };
-            let code = next.run();
-            assert_eq!(
-                code,
-                std::process::ExitCode::SUCCESS,
-                "{profile:?} {level:?}"
-            );
-        }
-        Ok(())
     }
 }

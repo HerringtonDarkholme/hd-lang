@@ -12,7 +12,7 @@ use hd_driver::ide::Query;
 
 use crate::engine::EngineKind;
 use crate::repl::Desk;
-use crate::{check_cmd, disk, doc_job, lsp_job, stdlib, test_cmd};
+use crate::{check_cmd, disk, doc_job, lsp_job, stdlib, test_cmd, test_run};
 
 pub(crate) mod build;
 pub(crate) mod cache;
@@ -45,8 +45,11 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "test build" => test_cmd::build(&mut r),
         "test programs" => deep(test_cmd::programs, r.rest()),
         "test keep" => test_cmd::keep(&mut r),
-        "test run" => test_cmd::run(&mut r),
-        "tested" => test_cmd::tested(&mut r),
+        "test classes" => test_cmd::classes(&mut r),
+        "test frames" => deep(test_cmd::frames, r.rest()),
+        "test run" => test_run::on_wasmtime(&mut r),
+        "test node" => test_run::on_node(&mut r),
+        "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
         "std" => whole(&r).and_then(|()| doc_job::std()),
         "doc" => deep(
@@ -113,7 +116,8 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "write" => build::write(&mut r),
         "native" => build::native(&mut r),
         "prebuilt" => build::prebuilt(&mut r),
-        "real" => build::real(&mut r),
+        "paths" => build::paths(&mut r),
+        "node" => crate::node::site(&mut r),
         "digest" => build::digest(&mut r),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
@@ -140,12 +144,8 @@ pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
     Err("a malformed job for the compiler".to_owned())
 }
 
-/// The engine that a job names.
-pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
-    build::engine(r)
-}
-
 /// The module that a job names, which nothing names after it.
+#[cfg(feature = "wasmtime")]
 pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
     let at = build::number(r);
     build::kept().take(at)

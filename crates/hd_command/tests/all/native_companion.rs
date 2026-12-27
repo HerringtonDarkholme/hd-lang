@@ -97,7 +97,7 @@ fn leak(text: String) -> &'static str {
 
 #[test]
 fn the_companion_of_a_wasmtime_build_answers_its_guest() {
-    use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance as _, Limits, Outcome};
+    use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
     use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine, native};
 
     let root = package("native-companion-run", MANIFEST, MAIN);
@@ -163,10 +163,7 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
     // The app manifest consents to the trait (`native-two-keys`): a
     // registration alone grants nothing.
     let setup = HostSetup {
-        grants: Grants::with_consent(Consent::new(
-            &[("pkg.main.Server".to_owned(), GrantValue::All)],
-            &[],
-        )),
+        grants: Grants::with_consent([("pkg.main.Server".to_owned(), true)].into_iter().collect()),
         limits: Limits::default(),
         args: vec![],
         program: "probe".into(),

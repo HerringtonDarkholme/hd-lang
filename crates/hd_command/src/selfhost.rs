@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
+#[cfg(not(feature = "wasmtime"))]
 use hd_stages::host_abi::HostAbi;
 
 use crate::node::exit_unusable;
@@ -157,6 +158,7 @@ fn tool_runner(
 }
 
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).
+#[cfg(not(feature = "wasmtime"))]
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }

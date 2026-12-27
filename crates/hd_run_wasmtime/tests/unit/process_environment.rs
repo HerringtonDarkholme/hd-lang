@@ -70,7 +70,7 @@ fn snapshots_merge_only_effective_edits_and_keep_owned_values() {
 fn granted_path_get_and_snapshot_share_windows_name_comparison()
 -> Result<(), Box<dyn std::error::Error>> {
     use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Packages};
-    use hd_run::{GrantValue, Grants, HostSetup, Limits};
+    use hd_run::{Grants, HostSetup, Limit, Limits};
     // Type-check this entire regression on every host; execute Windows
     // environment semantics only on Windows, without cross-linking ring.
     if !cfg!(windows) {
@@ -115,12 +115,10 @@ fn granted_path_get_and_snapshot_share_windows_name_comparison()
         assert!(!out.diags.has_errors(), "{}", out.render());
         for spelling in ["Path", "PATH"] {
             let setup = HostSetup {
-                grants: Grants::resolve(
-                    &[("Env".into(), GrantValue::Scopes(vec![spelling.into()]))],
-                    std::path::Path::new("."),
-                    &[],
-                    std::path::Path::new("."),
-                ),
+                grants: Grants::with_limits([(
+                    "Env".into(),
+                    Limit::Entries(vec![spelling.into()]),
+                )]),
                 limits: Limits::default(),
                 args: Vec::new(),
                 program: String::new(),

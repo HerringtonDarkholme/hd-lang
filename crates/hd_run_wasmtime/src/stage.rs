@@ -174,29 +174,27 @@ impl Stage {
         };
         // Every trait but the stage's streams is totally denied, so a
         // stage that reached one anyway sees `NotGranted`.
-        // Its own host trait is the one the compiler provides, so the
-        // stage consents to it, as an app's manifest does.
-        let own = module.2.iter().flat_map(|p| {
-            p.contract()
-                .interfaces
-                .iter()
-                .filter(|i| !i.handle)
-                .flat_map(|i| i.selectors.iter())
-                .map(|s| (s.clone(), hd_run::GrantValue::All))
-        });
-        let table: Vec<(String, hd_run::GrantValue)> = hd_host_abi::TABLE
+        let denied = hd_host_abi::TABLE
             .iter()
             .filter(|t| !STAGE_TRAITS.contains(&t.key))
-            .map(|t| (t.key.to_owned(), hd_run::GrantValue::Deny))
-            .chain(own)
+            .map(|t| (t.key.to_owned(), hd_run::Limit::Deny));
+        let mut grants = Grants::with_limits(denied);
+        // Its own host trait is the one the compiler provides, so the
+        // stage consents to it, as an app's manifest does.
+        grants.consent = module
+            .2
+            .iter()
+            .flat_map(|p| &p.contract().interfaces)
+            .filter(|i| !i.handle)
+            .flat_map(|i| &i.selectors)
+            .map(|s| (s.clone(), true))
             .collect();
-        let here = std::path::Path::new("");
         Ok(Stage {
             name: name.to_owned(),
             engine,
             module,
             linked: prepared,
-            grants: Grants::resolve(&table, here, &[], here),
+            grants,
         })
     }
 
