@@ -773,7 +773,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
- "wasmparser 0.261.0",
  "wasmprinter 0.261.0",
  "windows-sys 0.61.2",
 ]

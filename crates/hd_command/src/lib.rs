@@ -50,7 +50,6 @@ mod repl;
 mod report;
 mod test_cmd;
 mod test_run;
-mod wat;
 mod work;
 
 use std::ffi::OsString;

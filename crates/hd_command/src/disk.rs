@@ -349,7 +349,7 @@ impl Program {
             // Only `hd build` of a package with a C provider asks for them.
             c_tables: self.c_tables,
             // `HD_WAT` names every function of the module's text.
-            instruction_origins: crate::wat::requested(),
+            instruction_origins: crate::built::writes_text(),
             test_chunks: None,
             std_leaf: None,
             checked: false,

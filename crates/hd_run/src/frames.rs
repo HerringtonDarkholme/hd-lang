@@ -173,6 +173,13 @@ impl LineTable {
             .or_else(|| self.names.get(&index).map(String::as_str))
     }
 
+    /// Each defined function that has a name, for a native profiler: its index
+    /// in the module and the name.
+    pub fn function_names(&self) -> impl Iterator<Item = (u32, &str)> {
+        let defined = u32::try_from(self.starts.len()).unwrap_or(u32::MAX);
+        (0..defined).filter_map(|at| Some((self.imports + at, self.defined_function_name(at)?)))
+    }
+
     /// The row of each frame that lands on one, as function index and row: the
     /// one with the greatest offset at or below the frame's address (§15.9,
     /// Q1). A frame in a function without rows, such as a runtime helper or a
@@ -260,6 +267,13 @@ fn cut_custom(wasm: &mut Vec<u8>, target: &str) {
 /// `hd.positions` holds the frames it names.
 pub fn cut_inlined(wasm: &mut Vec<u8>) {
     cut_custom(wasm, "hd.inlined");
+}
+
+/// Puts the custom section `names`, from its id on, in place of the module's
+/// `name` section.
+pub fn set_names(wasm: &mut Vec<u8>, names: &[u8]) {
+    cut_custom(wasm, "name");
+    wasm.extend_from_slice(names);
 }
 
 /// A module without its `hd.names` section, which `hd build` drops once
@@ -360,6 +374,8 @@ mod tests {
         assert_eq!(table.defined_function_name(1), Some("app/main/f#0"));
         assert_eq!(table.defined_function_name(2), None);
         assert_eq!(table.defined_function_name(u32::MAX), None);
+        let names: Vec<_> = table.function_names().collect();
+        assert_eq!(names, [(1, "g"), (2, "app/main/f#0")]);
         Ok(())
     }
 

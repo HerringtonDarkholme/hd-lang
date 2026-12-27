@@ -52,6 +52,7 @@ use pkg.host.Launcher
 use pkg.host_abi.c.Table
 use pkg.host_abi.module.{Fault, Said, said}
 use pkg.host_abi.schema.Contract
+use pkg.host_abi.sections.{Section, read_section}
 use pkg.lsp.server.{Ask, File, Query}
 use pkg.modules.paths.in_program
 use pkg.mono.stable.stable
@@ -391,12 +392,8 @@ fn module_of(number: u64, image: bool, said: Said) -> Module:
 pub fn read_said(r: &mut Reader) -> Result[Said, Fault]:
     if r.u8() == 0:
         return .Err(.Invalid(r.str()))
-    let sections: List[(u8, List[u8])] = [for _ in 0..r.count() => section(r)]
+    let sections: List[Section] = [for _ in 0..r.count() => read_section(r)]
     said(&sections)
-
-fn section(r: &mut Reader) -> (u8, List[u8]):
-    id := r.u8()
-    (id, r.blob())
 
 ## Why a module that was just built has no sections to read, which is a fault
 ## of `hd`.

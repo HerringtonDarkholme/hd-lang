@@ -2,9 +2,9 @@
 # reports.
 #
 # One instance serves a command. It asks for its next job
-# (`pkg.diag.jobs`) and gives its text in column 1. An empty job ends it.
+# (`pkg.diag.jobs`) and gives its answer in column 1. An empty job ends it.
 #
-# Cost: O(the reports and the text). Nothing stays between jobs.
+# Cost: O(a job and its answer). Nothing stays between jobs.
 use pkg.diag.jobs.run
 use pkg.host.Compiler
 
@@ -15,4 +15,4 @@ pub fn main() -> void $ Compiler:
         compiler.answer(&mut job)
         if job.is_empty():
             return
-        compiler.bytes(1, &run(job).to_utf8())
+        compiler.bytes(1, &run(job))
