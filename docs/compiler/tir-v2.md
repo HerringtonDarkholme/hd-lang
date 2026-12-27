@@ -619,12 +619,14 @@ receiver read is then the local's last access, so move takes it, or a
 reference takes the local's own count (`Ref take`), as in
 `p := m.infos[i].position; m.at(p)`. Read first, it would copy `m`.
 
-Nothing between may store to the local, take a reference to it,
-capture it other than by copy, change a collection, or suspend; when a
-reference or a shared capture elsewhere may reach the local, no call or
-store may stand between either. The place is the local or a field path
-of it: an element's index check may panic, and a dereference reads
-memory a call may change. A read has no effect, so the program computes
+Nothing between may store to the local, move an overlapping place out
+of it, take a `&mut` to it, capture it other than by copy, change a
+collection, or suspend; when a reference or a shared capture elsewhere
+may reach the local, no call or store may stand between either. The
+place is the local or a field path of it: an element's index check may
+panic, and a dereference reads memory a call may change. A move leaves
+its place empty, so in `f(a.name, a)`, where `a` is not copied, the
+name is copied first. A read has no effect, so the program computes
 the same values. The pass rebuilds a body only when it moves a read.
 
 ### Insertion
