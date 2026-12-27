@@ -1411,7 +1411,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
-          key: ${{ needs.dedupe.outputs.deps }}
+          # Cargo builds a dependency again when its linker is another
+          # (.github/cargo-host-tests.toml).
+          key: ${{ needs.dedupe.outputs.deps }}${{ runner.os == 'Windows' && '-lld' || '' }}
 
       # The explicit key is also rust-cache's restore prefix. On a
       # dependency edit an exact miss otherwise recompiles every crate
