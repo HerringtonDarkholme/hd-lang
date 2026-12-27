@@ -124,10 +124,8 @@ impl Leaving:
         out.names = sorted(&names)
         let code = false
         for iface in self.store.units.get_mut(&unit):
-            out.implements = (
-                !iface.of_traits.is_empty()
-                || !iface.without_trait.is_empty()
-                || !iface.templates.is_empty()
+            out.implements = [&iface.of_traits, &iface.without_trait, &iface.templates].any(
+                fn(list): !list.is_empty()
             )
             if iface.declares_code():
                 code = true

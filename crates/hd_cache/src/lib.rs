@@ -19,33 +19,10 @@ pub use store::{
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
-/// toolchain key, so a layout change misses instead of misreading. The number
-/// is the one that `selfhost/src/cache/keys.hd` holds.
-pub const LAYOUT_VERSION: u16 =
-    layout_version(include_str!("../../../selfhost/src/cache/keys.hd").as_bytes());
-
-/// The number after `LAYOUT_VERSION: u16 = ` in `source`. The build fails when
-/// it is not there.
-const fn layout_version(source: &[u8]) -> u16 {
-    let mark = b"pub let LAYOUT_VERSION: u16 = ";
-    let (mut at, mut found) = (0, 0);
-    while found < mark.len() {
-        found = if source[at] == mark[found] {
-            found + 1
-        } else {
-            (source[at] == mark[0]) as usize
-        };
-        at += 1;
-    }
-    let first = at;
-    let mut number = 0;
-    while source[at].is_ascii_digit() {
-        number = number * 10 + (source[at] - b'0') as u16;
-        at += 1;
-    }
-    assert!(at > first, "the number of the layout");
-    number
-}
+/// toolchain key, so a layout change misses instead of misreading. It is the
+/// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
+/// (`the_layout_has_one_number`).
+pub const LAYOUT_VERSION: u16 = 59;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.
@@ -138,6 +115,18 @@ pub fn task_depth() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Read as the test runs: the file is in no published crate.
+    #[test]
+    fn the_layout_has_one_number() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../selfhost/src/cache/keys.hd"
+        );
+        let source = std::fs::read_to_string(path).expect("the keys that hd makes");
+        let line = format!("pub let LAYOUT_VERSION: u16 = {LAYOUT_VERSION}\n");
+        assert!(source.contains(&line), "{path} has another number");
+    }
 
     #[test]
     fn task_depth_counts_nested_tasks_and_unwinds() {
