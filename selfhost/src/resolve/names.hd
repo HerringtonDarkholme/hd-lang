@@ -1,5 +1,5 @@
 ## The tables a run's name resolution interns into, shared by every stage
-## of it, as `hd_iface::Names` is by the Rust stages: the stable paths (with
+## of it, as `hd_driver::iface::Names` is by the Rust stages: the stable paths (with
 ## their symbols), the type pool, and the std items the compiler recognizes.
 ##
 ## A definition is its path's id in `Paths`, so two definitions are one
@@ -11,7 +11,7 @@
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, new_pool}
 
-## Path kinds, as `hd_intern::PathKind`.
+## Path kinds, as `hd_types::intern::PathKind`.
 pub let PACKAGE: u8 = 0
 pub let MODULE: u8 = 1
 pub let ITEM: u8 = 2

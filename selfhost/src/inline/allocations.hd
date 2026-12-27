@@ -1,5 +1,5 @@
 ## Deletes the raw allocations nothing observes, with the accesses to them:
-## a port of `hd_opt::dead::allocations`, LLVM `InstCombine`'s
+## a port of `hd_driver::opt::dead::allocations`, LLVM `InstCombine`'s
 ## `isAllocSiteRemovable`. A fresh address is one origin; its uses are
 ## walked in instruction order, and the whole group stays when one of them
 ## observes or escapes the address. An argument with an effect is still
@@ -15,7 +15,7 @@ use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
 
-## What a call does to raw memory (`hd_tir::own::CallMemory`).
+## What a call does to raw memory (`hd_driver::tir::own::CallMemory`).
 @derive(Eq)
 pub enum CallMemory:
     ## Nothing known: an ordinary call.

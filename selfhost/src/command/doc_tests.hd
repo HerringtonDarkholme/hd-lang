@@ -116,7 +116,7 @@ pub fn hold!(reads: &List[Read], root: string) -> bool $ FsRead:
 ## The documentation of the sources of `unit`, or of its FILE's
 ## (`cli.test.doc.default`), whose files have `flags`, or what is wrong with the
 ## lines that include a file. The doc tests are those that `wanted` takes, each
-## with a program below `tests/` (`crates/hd_tir/DESIGN.md` §4.13.9). `texts` is
+## with a program below `tests/` (`docs/compiler/tir.md` §4.13.9). `texts` is
 ## read in place of what the files that it lists hold.
 pub fn documented![F < Fn(&DocTest) -> bool](
     unit: &Unit,

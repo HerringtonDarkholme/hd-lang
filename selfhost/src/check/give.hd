@@ -1,5 +1,5 @@
 ## The checked bodies of some of a unit's modules
-## (`crates/hd_tir/DESIGN.md` §4.13.1): for each module what [`module_given`]
+## (`docs/compiler/tir.md` §4.13.1): for each module what [`module_given`]
 ## gives, and only when the job asks for it, what the linter finds in it
 ## ([`ModIn.lints`]), nothing in one with an error; or for a module that an
 ## editor asks about ([`ModIn.names`], [`ModIn.complete`]) the answer, which

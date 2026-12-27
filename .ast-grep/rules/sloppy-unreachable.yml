@@ -7,14 +7,12 @@ language: Rust
 severity: error
 message: "`unreachable!` asserts a case away; make the type exclude it"
 files:
-  - crates/hd_syntax/src/**/*.rs
-  - crates/hd_iface/src/**/*.rs
+  - crates/hd_base/src/syntax.rs
+  - crates/hd_base/src/syntax/**/*.rs
   - crates/hd_types/src/**/*.rs
-  - crates/hd_tir/src/**/*.rs
-  - crates/hd_opt/src/**/*.rs
-  - crates/hd_wasm/src/**/*.rs
   - crates/hd_driver/src/**/*.rs
 ignores:
+  - crates/hd_types/src/intern/**
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs
   - crates/*/src/**/test_*.rs

@@ -1,4 +1,4 @@
-# Reads and lists packages for the compiler's Rust tests (`crates/hd_deps`),
+# Reads and lists packages for the compiler's Rust tests (`crates/hd_project/src/deps`),
 # which have no program `hd` to do it: what is on disk, and nothing of git, the
 # version cache or the network.
 #

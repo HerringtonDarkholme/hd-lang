@@ -1,5 +1,5 @@
 ## Which copies a call may take: a port of the decisions of
-## `hd_opt::inline`, apart from the order of the work (`driver`). A copy is
+## `hd_driver::opt::inline`, apart from the order of the work (`driver`). A copy is
 ## made at a site when its price is at most the site's threshold, both in
 ## Wasm instructions, as LLVM's `InlineCost.cpp` decides for its own units.
 use std.collections.Set

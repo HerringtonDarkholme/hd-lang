@@ -170,7 +170,7 @@ fn session_on(
         let dir = dir.to_string_lossy().into_owned();
         // A worker's stack, as `hd` itself has.
         std::thread::Builder::new()
-            .stack_size(hd_sched::pool::WORKER_STACK)
+            .stack_size(hd_driver::sched::pool::WORKER_STACK)
             // cost: one thread for each test's session.
             .spawn(move || crate::launcher::command_at(&["--terminal", &dir], io, &desk))
             .expect("a thread")
@@ -233,7 +233,7 @@ fn write_files(dir: &Path, files: &[(&str, &str)]) {
 }
 
 /// A session builds its program for wasmtime, in the dev pipeline
-/// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5), on the
+/// (`docs/compiler/optimizer.md` (optimization pipelines) §5), on the
 /// linear backend.
 #[test]
 fn a_session_builds_for_wasmtime_in_the_dev_pipeline() {

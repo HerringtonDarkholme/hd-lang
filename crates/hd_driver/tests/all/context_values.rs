@@ -1,4 +1,4 @@
-//! Context values in bodies (`crates/hd_tir/DESIGN.md` §4.13.4 and `docs/compiler/back-half.md`
+//! Context values in bodies (`docs/compiler/tir.md` §4.13.4 and `docs/compiler/back-half.md`
 //! §12.4, "Context values"; spec 11 "Reusable Contexts"): `$.context`
 //! builds a value of `$.Context[$ Row]`, one provider per key, and
 //! `$.with(ctx...)` installs its providers. Entries apply left to right

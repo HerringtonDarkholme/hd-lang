@@ -1,5 +1,5 @@
 ## The std names every module sees (`module.prelude.*`), as
-## `crates/hd_iface/src/known.rs` has them.
+## `crates/hd_driver/src/iface/known.rs` has them.
 pub let CORE_MODULE: string = "std.core"
 pub let TESTING_MODULE: string = "std.testing"
 pub let RUNTIME_MODULE: string = "std.rt"

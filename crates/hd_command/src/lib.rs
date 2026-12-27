@@ -85,7 +85,7 @@ pub fn install_stages() -> Result<(), String> {
 }
 
 /// Runs the command on a thread with a pool worker's stack
-/// (`hd_sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
+/// (`hd_driver::sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
 /// which run on this thread, take the chains a worker takes
 /// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
 /// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
@@ -95,7 +95,7 @@ pub fn main() -> ExitCode {
     let trace = work::start_trace();
     let status = match std::thread::Builder::new()
         .name("main".to_owned())
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         // cost: one thread per `hd` process, whatever the input.
         .spawn(command_main)
     {
@@ -529,7 +529,7 @@ pub(crate) fn executor_of(threads: usize) -> Executor {
     if threads > 1 {
         Executor::Pool(threads)
     } else {
-        Executor::Serial(hd_sched::SerialOrder::Priority)
+        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
     }
 }
 
@@ -552,7 +552,7 @@ pub(crate) const fn level_of(release: bool) -> OptLevel {
     }
 }
 
-/// The pipeline a build runs (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the engine target it is
+/// The pipeline a build runs (`docs/compiler/optimizer.md` (optimization pipelines) §5): the engine target it is
 /// tuned for and the optimization level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pipeline {

@@ -1,4 +1,4 @@
-## Dead code elimination over a checked body: a port of `hd_opt::dead` and
+## Dead code elimination over a checked body: a port of `hd_driver::opt::dead` and
 ## its `results`. Deletes each value with no effect that nothing uses,
 ## what only it used, the stores of locals nothing reads, a scope that
 ## runs nothing with an effect, a closure's code with its last closure,

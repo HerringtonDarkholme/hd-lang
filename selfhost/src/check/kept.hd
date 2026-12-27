@@ -7,7 +7,7 @@
 ## the form that a later session loads, and hashes it for the queries that read
 ## it.
 ##
-## The sections of the entry (`crates/hd_tir/DESIGN.md` §4.13.1), where a byte
+## The sections of the entry (`docs/compiler/tir.md` §4.13.1), where a byte
 ## of the file is as [`CodeLines.write`] writes it and a string has its length
 ## before it:
 ##

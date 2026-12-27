@@ -1,5 +1,5 @@
 ## Which mutable parameters a component of the call graph only appends to: a
-## port of `hd_tir::own::full_copy::append`. As in LLVM's `FunctionAttrs`,
+## port of `hd_driver::tir::own::full_copy::append`. As in LLVM's `FunctionAttrs`,
 ## each parameter starts with the property and loses it at the first use that
 ## breaks it, so a cycle keeps it only when all its uses do. What is lost is a
 ## may-effect, which [`pkg.own.memory_effects.solve`] spreads.

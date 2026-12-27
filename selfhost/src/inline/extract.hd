@@ -1,5 +1,5 @@
 ## Sparse copies of sub-bodies: a port of the extraction half of
-## `hd_tir::inline::closures`. An index groups an enclosing body's rows by
+## `hd_driver::tir::inline::closures`. An index groups an enclosing body's rows by
 ## sub-body once; a copy then takes only a sub-body's instructions, records
 ## and referenced locals.
 use std.collections.Set

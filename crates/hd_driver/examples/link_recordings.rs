@@ -34,7 +34,7 @@ fn main() {
         .expect("usage: link_recordings DIR");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         .spawn(move || record_all(&root, Path::new(&dir)))
         .expect("the builds' thread")
         .join()

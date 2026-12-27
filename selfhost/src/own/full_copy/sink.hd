@@ -1,5 +1,5 @@
 ## What a small byte-buffer helper does, proved from its checked body: a port
-## of `hd_tir::own::full_copy::sink`. As LLVM's `MemCpyOpt` does for a call
+## of `hd_driver::tir::own::full_copy::sink`. As LLVM's `MemCpyOpt` does for a call
 ## slot, it describes effects and no method names. The caller supplies the
 ## actions already proved of the callees and which types are byte buffers;
 ## an effect or control flow it doesn't know leaves the body `Other`.

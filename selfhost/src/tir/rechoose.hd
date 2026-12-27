@@ -1,4 +1,4 @@
-## Choosing bound trait calls again: a port of `hd_tir::inline::rechoose`.
+## Choosing bound trait calls again: a port of `hd_driver::tir::inline::rechoose`.
 use std.ops.FnMut
 use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_IMPL, is_call, word}
 

@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
-# The program of `hd_wasm` case
+# The program of `hd_driver::wasm` case
 # `references/a-cold-local-trait-reference-owns-its-fresh-temporary`, run: the
 # exit audit of the checked builds finds no owner left.
 use std.meta.cold

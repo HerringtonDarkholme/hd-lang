@@ -67,7 +67,7 @@ pub struct Diagnostic:
     pub code: string
     pub message: string
     pub error: bool
-    ## A compiler bug (`hd_diag::DiagBuf::internal_error`).
+    ## A compiler bug (`hd_base::diag::DiagBuf::internal_error`).
     pub internal: bool = false
     pub file: string? = .None
     ## The first byte of it.

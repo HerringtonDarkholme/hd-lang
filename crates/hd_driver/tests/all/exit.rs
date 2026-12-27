@@ -6,9 +6,9 @@
 use std::path::Path;
 
 use hd_cache::CacheStore;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn sources() -> MemorySources {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))

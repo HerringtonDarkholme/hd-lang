@@ -1,5 +1,5 @@
 ## What a caller's body says of a call's callee and arguments: a port of
-## the free functions of `hd_opt::inline`. Every mask has a bit for each of
+## the free functions of `hd_driver::opt::inline`. Every mask has a bit for each of
 ## the first 64 arguments, the width of a call's argument masks.
 use std.collections.Set
 use std.ops.{Fn, FnMut}

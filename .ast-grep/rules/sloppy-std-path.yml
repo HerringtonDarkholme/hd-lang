@@ -7,17 +7,15 @@ language: Rust
 severity: error
 message: "the compiler names a std item by path; go through a known-items entry or a general rule"
 files:
-  - crates/hd_syntax/src/**/*.rs
-  - crates/hd_iface/src/**/*.rs
+  - crates/hd_base/src/syntax.rs
+  - crates/hd_base/src/syntax/**/*.rs
   - crates/hd_types/src/**/*.rs
-  - crates/hd_tir/src/**/*.rs
-  - crates/hd_opt/src/**/*.rs
-  - crates/hd_wasm/src/**/*.rs
   - crates/hd_driver/src/**/*.rs
 ignores:
+  - crates/hd_types/src/intern/**
   # The known-items table is where std items are named by path, once each: the
   # message's own remedy. Every other path string is the sloppy kind.
-  - crates/hd_iface/src/known.rs
+  - crates/hd_driver/src/iface/known.rs
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs
   - crates/*/src/**/test_*.rs

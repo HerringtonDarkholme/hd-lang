@@ -1,7 +1,7 @@
 ## What a program's signatures say of its calls: which slots a trait's tables
 ## have and where each lies, what a call through a trait value passes its
 ## slot, and the walks from one table to another
-## (`crates/hd_wasm/DESIGN.md` §23.8, §23.19, §23.39). The declarations are
+## (`docs/compiler/wasm.md` §23.8, §23.19, §23.39). The declarations are
 ## answered as `pkg.mono.asked` asks for them, and which methods the program's
 ## calls name is in its file (`pkg.mono.file`).
 ##

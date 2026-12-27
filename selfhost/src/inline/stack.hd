@@ -1,5 +1,5 @@
 ## The inliner's stack of copies: a port of `Stack` and `CycleMarks` in
-## `hd_opt::inline`. Ancestors are found by key, never by a walk of the
+## `hd_driver::opt::inline`. Ancestors are found by key, never by a walk of the
 ## stack's depth, and each cycle marks each active frame at most once.
 use std.cmp.min
 use std.collections.Set

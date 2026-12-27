@@ -37,7 +37,7 @@ fn build_by(
         out.diags
             .code
             .iter()
-            .all(|c| *c == hd_diag::Code::DerivationLineDrift),
+            .all(|c| *c == hd_base::diag::Code::DerivationLineDrift),
         "{}",
         out.render()
     );

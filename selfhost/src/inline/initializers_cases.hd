@@ -1,4 +1,4 @@
-## Tests of the initializers' walk and budget, as `hd_opt`'s own.
+## Tests of the initializers' walk and budget, as `hd_driver::opt`'s own.
 use std.testing.{assert, assert_equal}
 use pkg.inline.initializers.{Evaluator, Pending, ensure, rounds}
 use pkg.inline.memo.{Answer, Initializers, Need, Use}

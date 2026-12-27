@@ -6,13 +6,13 @@ Part of the [compiler design](ARCHITECTURE.md). The compiler emits scalar
 Wasm over linear memory with reference counting. Node, browsers and
 Wasmtime execute that representation. Layouts, ownership and runtime
 algorithms are documented in
-[Wasm Emission And Runtime](../../crates/hd_wasm/DESIGN.md);
+[Wasm Emission And Runtime](wasm.md);
 this catalog links those descriptions rather than maintaining a second copy.
 
 ## Conventions
 
 WAT excerpts below are copied from linked
-[stage baselines](../../crates/hd_wasm/tests/baselines/).
+[stage baselines](../../crates/hd_driver/tests/wasm/baselines/).
 They retain the baseline's local names and instruction order. An excerpt
 is a function or instruction sequence, not necessarily a complete module.
 Fixture imports stand in for runtime helpers or separately emitted callees;
@@ -23,11 +23,11 @@ and instructions shown. These examples are observations, not a promise
 that every profile emits identical instructions. Cost claims here are
 structural: loads, stores, calls and allocations.
 
-The layout rules are [§23.3](../../crates/hd_wasm/DESIGN.md#233-values).
+The layout rules are [§23.3](wasm.md#233-values).
 Structs and tuples flatten into scalar leaves; aggregate memory layouts
 store those leaves inline. There is no four-value boxing bound. Wide
 signatures use the
-[shadow stack](../../crates/hd_wasm/DESIGN.md#2329-wide-signatures-and-the-shadow-stack).
+[shadow stack](wasm.md#2329-wide-signatures-and-the-shadow-stack).
 
 ## Numbering
 
@@ -36,7 +36,7 @@ globals and static data. Indirect calls use function-table slots; vtables
 are records in static linear memory. Literal reads use static addresses
 and lengths, without getter functions.
 
-See [§15.7–15.9](../../crates/hd_wasm/DESIGN.md#157-emission)
+See [§15.7–15.9](wasm.md#157-emission)
 for emission, deterministic ordering and line tables, and
 [the link step](back-half.md#1310-the-link-step)
 for how one program is linked. Function and table indices are separate
@@ -48,21 +48,21 @@ The emitter reads concrete bodies and targets from collection and emits
 scalar functions. Direct calls use `call`; unresolved function-value and
 trait-value calls use `call_indirect`. Known closure targets can call directly.
 
-[Inline aggregates](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts)
+[Inline aggregates](wasm.md#2314-inline-aggregate-layouts)
 do not allocate just because they are constructed. Captured environments,
 shared cells, collection buffers and saved suspension frames are counted
 objects when materialized. String literals are static bytes.
 
-See [scalar emission](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission)
-and [counted values](../../crates/hd_wasm/DESIGN.md#2316-counted-values-and-cleanup).
+See [scalar emission](wasm.md#2311-scalar-instruction-emission)
+and [counted values](wasm.md#2316-counted-values-and-cleanup).
 Profile checks are semantics, independent of optimization level.
 
 ## Optimization Passes
 
 The current architecture and pipeline declarations live in
 [TIR v2](tir-v2.md),
-[Optimization Pipelines](../../crates/hd_opt/DESIGN.md) and
-[hd_opt's pass table](../../crates/hd_opt/src/passes.rs).
+[Optimization Pipelines](optimizer.md) and
+[hd_driver::opt's pass table](../../crates/hd_driver/src/opt/passes.rs).
 
 Collection supplies known call targets; emission consumes them. The
 examples below deliberately name their baselines instead of assuming an
@@ -73,22 +73,22 @@ optimization always applies. Current measurements belong in
 
 ### Scalars: Integers, Floats, `bool`
 
-See [§23.3 Values](../../crates/hd_wasm/DESIGN.md#233-values)
+See [§23.3 Values](wasm.md#233-values)
 for scalar widths and packed memory fields, and
-[§23.11](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission)
+[§23.11](wasm.md#2311-scalar-instruction-emission)
 for checked arithmetic. Narrow field reads and writes use linear-memory
 loads and stores, with the appropriate width and signedness.
 
 ### `char`
 
 A Unicode scalar value uses `i32`. Packed storage and conversions are
-covered by [Values](../../crates/hd_wasm/DESIGN.md#233-values)
-and [string primitives](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives).
+covered by [Values](wasm.md#233-values)
+and [string primitives](wasm.md#2315-string-emission-and-host-primitives).
 
 ### `void`, `()` And `never`
 
 These have no Wasm values and occupy no memory. See
-[Values](../../crates/hd_wasm/DESIGN.md#233-values);
+[Values](wasm.md#233-values);
 this does not remove a collection's length or capacity metadata.
 
 ### `string`
@@ -96,10 +96,10 @@ this does not remove a collection's length or capacity metadata.
 A string is an address/length pair of `i32` values. Slices share bytes;
 empty strings use the static empty value. Ownership of dynamic buffers,
 static literals and interior views is described in
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
-and [§23.15](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives).
+[§23.7](wasm.md#237-strings-lists-and-maps)
+and [§23.15](wasm.md#2315-string-emission-and-host-primitives).
 
-From [a-string-literal.wat](../../crates/hd_wasm/tests/baselines/emitter/a-string-literal.wat):
+From [a-string-literal.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-string-literal.wat):
 
 ```wat
 i32.const 109 ;; &"hello"
@@ -113,57 +113,57 @@ for all programs. There is no allocation or literal getter at this read.
 
 Bytes are a `List[u8]`, a std struct whose `Buffer` holds the bytes
 inline. See
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
-and [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
-The [host codecs](../../crates/hd_wasm/DESIGN.md#2323-host-value-codecs)
+[§23.7](wasm.md#237-strings-lists-and-maps)
+and [lists and maps](wasm.md#2317-lists-and-maps).
+The [host codecs](wasm.md#2323-host-value-codecs)
 describe exchange-buffer copies.
 
 ### Tuples, Narrow And Wide
 
 Tuple fields flatten into scalar leaves in locals and occupy aligned,
 inline storage in memory. Wide tuples do not acquire a box at four
-values. See [§23.14](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts)
-and [wide signatures](../../crates/hd_wasm/DESIGN.md#2329-wide-signatures-and-the-shadow-stack).
+values. See [§23.14](wasm.md#2314-inline-aggregate-layouts)
+and [wide signatures](wasm.md#2329-wide-signatures-and-the-shadow-stack).
 
 ### Structs
 
 Programs declare value structs; struct fields flatten like tuple fields,
 and no declared type has object identity. See
-[§23.3](../../crates/hd_wasm/DESIGN.md#233-values).
+[§23.3](wasm.md#233-values).
 
 ### Embedded Parts
 
 Part layouts and paths follow aggregate fields and reference ownership.
-See [inline aggregates](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts)
-and [reference addresses](../../crates/hd_wasm/DESIGN.md#2320-reference-addresses).
+See [inline aggregates](wasm.md#2314-inline-aggregate-layouts)
+and [reference addresses](wasm.md#2320-reference-addresses).
 There is no separate object allocation per part merely because it is embedded.
 
 ### Payloadless Enums
 
 A payloadless enum needs its tag only. The tag width in memory and the
 scalar representation are specified in
-[§23.3](../../crates/hd_wasm/DESIGN.md#233-values).
+[§23.3](wasm.md#233-values).
 
 ### Enums With Payloads Within The Bound
 
 There is no bound-based split. An enum uses an `i32` tag and scalar
 payload slots, shared by Wasm value type across variants. See
-[§23.14](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts)
+[§23.14](wasm.md#2314-inline-aggregate-layouts)
 for slot order, zeroed unused slots and aligned memory storage.
 
 ### Enums Over The Bound, And Self-Recursive Enums
 
 A wide nonrecursive enum uses the same inline rules as a narrow enum.
 Self-recursive enums instead use counted cells. See
-[§23.3](../../crates/hd_wasm/DESIGN.md#233-values)
-and [counted objects](../../crates/hd_wasm/DESIGN.md#234-counted-objects).
+[§23.3](wasm.md#233-values)
+and [counted objects](wasm.md#234-counted-objects).
 
 ### `Option`
 
 An optional reference uses address 0 for absence. Other optional values
 use an enum tag and payload slots. See
-[§23.3](../../crates/hd_wasm/DESIGN.md#233-values).
-From [option-unwrap-or.wat](../../crates/hd_wasm/tests/baselines/calls/option-unwrap-or.wat),
+[§23.3](wasm.md#233-values).
+From [option-unwrap-or.wat](../../crates/hd_driver/tests/wasm/baselines/calls/option-unwrap-or.wat),
 `unwrap_or` inlines, and a scalar option's tag picks its payload or the
 fallback:
 
@@ -182,15 +182,15 @@ i64.const 0
 
 `Result` follows the ordinary enum layout: tag and shared payload slots,
 or a counted cell for a recursive enum. See
-[§23.14](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts).
+[§23.14](wasm.md#2314-inline-aggregate-layouts).
 
 ### `dyn Trait` And `dyn Any`
 
 A trait value is `(data, vtable)`, both `i32` addresses. The data either
 already has counted identity or is boxed; the vtable is static data
 containing function-table slots and supertrait vtable addresses. See
-[§23.8](../../crates/hd_wasm/DESIGN.md#238-closures-dyn-and-vtables)
-and [§23.19](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
+[§23.8](wasm.md#238-closures-dyn-and-vtables)
+and [§23.19](wasm.md#2319-closure-and-trait-values)
 for allocation, dispatch, widening and downcasts.
 
 ### Generic Methods Through `dyn`
@@ -203,7 +203,7 @@ A method with its own type or row parameter has no dispatch table slot
 A closure is one `i32`, the payload address of a closure object
 `[count][descriptor][code][captures...]`. A capture-free closure is its
 code's static object, whose count 0 retain and release skip; captured
-values and shared cells use counted storage. See [§23.19](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
+values and shared cells use counted storage. See [§23.19](wasm.md#2319-closure-and-trait-values)
 for mutable captures and immutable self-recursion.
 
 ### `List[T]`
@@ -214,8 +214,8 @@ including wide aggregate elements. It is not `Copy` and has no count:
 binding, passing or storing one moves it, and `.clone()` copies it. Its
 methods, growth included, are hd in
 [list.hd](../../lib/std/collections/list.hd). See
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
-and [§23.17](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
+[§23.7](wasm.md#237-strings-lists-and-maps)
+and [§23.17](wasm.md#2317-lists-and-maps).
 There are no parallel per-field arrays or element-layout boxing threshold.
 
 ### `Map[K, V]`
@@ -223,7 +223,7 @@ There are no parallel per-field arrays or element-layout boxing threshold.
 A map is the std struct `Map[K, V]`: a `Buffer` of slots, its counts and
 its seed, with hashing, updates, tombstones and iteration in hd
 ([map.hd](../../lib/std/collections/map.hd)). It moves as a list does.
-See [§23.17](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
+See [§23.17](wasm.md#2317-lists-and-maps).
 
 ### `Set[T]`, `Deque[T]` And `Heap[T]`
 
@@ -239,7 +239,7 @@ backend representation.
 Iterators are ordinary trait implementations, not a compiler-defined
 closure/iterator object per adapter. See
 [iter.hd](../../lib/std/iter.hd),
-[§23.19](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
+[§23.19](wasm.md#2319-closure-and-trait-values)
 and [Loops](#loops). Range values use ordinary aggregate layouts;
 counted range loops need not construct one.
 
@@ -254,7 +254,7 @@ and the [collection rules](back-half.md#132-collection).
 
 `TypeId` contains two static strings: an identity key and a printable
 name. Producing it allocates nothing. See
-[§23.19 Inspection](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values),
+[§23.19 Inspection](wasm.md#2319-closure-and-trait-values),
 [dyn_value.hd](../../selfhost/src/emit/dyn_value.hd) and
 [inspect.hd](../../lib/std/meta.hd).
 
@@ -289,7 +289,7 @@ name. Producing it allocates nothing. See
 ### Host Handles
 
 The host boundary encodes handles as scalar IDs; providers validate their
-lifetime. See [host value codecs](../../crates/hd_wasm/DESIGN.md#2323-host-value-codecs)
+lifetime. See [host value codecs](wasm.md#2323-host-value-codecs)
 and [the host ABI](../../crates/hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding).
 There is no universal slot/generation bit split for every provider.
 
@@ -297,8 +297,8 @@ There is no universal slot/generation bit split for every provider.
 
 A suspension frame is a counted linear-memory address holding saved
 state, live values and child state. See
-[§14](../../crates/hd_wasm/DESIGN.md#14-suspension-lowering)
-and [§23.21](../../crates/hd_wasm/DESIGN.md#2321-suspension-frames-and-wakers)
+[§14](wasm.md#14-suspension-lowering)
+and [§23.21](wasm.md#2321-suspension-frames-and-wakers)
 for frame materialization, polling, wakes and cancellation.
 
 ### Facts
@@ -313,7 +313,7 @@ and [place.hd](../../selfhost/src/emit/place.hd).
 Integers and floats are immediates. String bytes live in static data;
 a use pushes an address and length, as shown under [string](#string).
 Neither a lazy literal table nor a getter function is involved. See
-[§23.15](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives).
+[§23.15](wasm.md#2315-string-emission-and-host-primitives).
 List and map constructions use the ordinary collection operations instead.
 
 ## Expressions And Statements
@@ -326,7 +326,7 @@ whole-program allocation count or engine speedup.
 ### Arithmetic And Overflow Checks
 
 Checks follow the build profile. From
-[a-top-level-binding.wat](../../crates/hd_wasm/tests/baselines/emitter/a-top-level-binding.wat),
+[a-top-level-binding.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-top-level-binding.wat),
 a checked `i32` addition of 1 tests the operand before adding:
 
 ```wat
@@ -348,13 +348,13 @@ global.set $calls
 ```
 
 See [integer widths](back-half.md#1315-integer-widths)
-and [checked builds](../../crates/hd_wasm/DESIGN.md#2324-checked-builds).
+and [checked builds](wasm.md#2324-checked-builds).
 
 ### Division, Remainder And Shifts
 
 Signedness, width and profile determine the scalar instruction and guards.
 See [integer widths](back-half.md#1315-integer-widths)
-and [checked builds](../../crates/hd_wasm/DESIGN.md#2324-checked-builds).
+and [checked builds](wasm.md#2324-checked-builds).
 The linked rules cover zero divisors, signed overflow and shift counts.
 
 ### Comparison, Equality And Logical Operators
@@ -362,12 +362,12 @@ The linked rules cover zero divisors, signed overflow and shift counts.
 Scalar comparisons use scalar instructions. Strings use the string
 kernels; user-defined equality calls the selected implementation.
 Short-circuit control uses structured blocks. See
-[scalar emission](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission)
-and [string emission](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives).
+[scalar emission](wasm.md#2311-scalar-instruction-emission)
+and [string emission](wasm.md#2315-string-emission-and-host-primitives).
 
 ### Indexing And Slicing
 
-From [a-field-read-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-read-through-a-list-element.wat),
+From [a-field-read-through-a-list-element.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-field-read-through-a-list-element.wat),
 a field read through an element calls the list's `index` instance and
 loads from the address it returns:
 
@@ -382,15 +382,15 @@ local.set $t0
 ```
 
 `index` checks the bounds; where it is inlined, the address is the
-buffer plus index times stride. See [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps),
-[string operations](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives)
-and [range bounds](../../crates/hd_wasm/DESIGN.md#2337-range-bounds)
+buffer plus index times stride. See [lists and maps](wasm.md#2317-lists-and-maps),
+[string operations](wasm.md#2315-string-emission-and-host-primitives)
+and [range bounds](wasm.md#2337-range-bounds)
 for slices and proved indices.
 
 ### Path Mutation And Compound Assignment
 
 A field write evaluates the place and stores its scalar leaves. From
-[a-field-write-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-write-through-a-list-element.wat):
+[a-field-write-through-a-list-element.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-field-write-through-a-list-element.wat):
 
 ```wat
 local.get $bodies
@@ -408,7 +408,7 @@ i32.const 0
 
 Place ownership and loans are described in
 [TIR v2](tir-v2.md) and
-[element field stores](../../crates/hd_wasm/DESIGN.md#2332-element-field-stores-and-constant-branches).
+[element field stores](wasm.md#2332-element-field-stores-and-constant-branches).
 A local struct's fields can remain locals; a store into linear memory is
 not necessary for every assignment.
 
@@ -417,9 +417,9 @@ not necessary for every assignment.
 An interpolation measures its pieces, allocates the result once and
 writes each piece
 ([`expr.interp.builder.sized`](../../spec/lang/05-expressions.md#r-expr.interp.builder.sized);
-[TIR](../../crates/hd_tir/DESIGN.md)). A custom `Display.write` writes to
+[TIR](tir.md)). A custom `Display.write` writes to
 a `StringBuilder`. Concatenation allocates the summed length and copies
-both sides; from [constant-plus-constant.wat](../../crates/hd_wasm/tests/baselines/arithmetic/constant-plus-constant.wat),
+both sides; from [constant-plus-constant.wat](../../crates/hd_driver/tests/wasm/baselines/arithmetic/constant-plus-constant.wat),
 `"id " + name`, whose constant side is stored directly:
 
 ```wat
@@ -459,19 +459,19 @@ and returns. A return out of a cleanup scope breaks to the scope's
 chain for that target, which runs the registered suites first; the
 ownership passes lower that in TIR
 ([scopes.hd](../../selfhost/src/own/scopes.hd)). See also
-[scalar emission](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission).
+[scalar emission](wasm.md#2311-scalar-instruction-emission).
 It uses scalar tags or addresses, not reference-typed branches.
 
 ### `if` And `match` As Values
 
 Structured blocks and decision-tree branches select an arm; the result's
 scalar leaves become the expression's value. See
-[§23.11](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission).
+[§23.11](wasm.md#2311-scalar-instruction-emission).
 There is no payload-object cast after matching an inline enum.
 
 ### Loops
 
-From [range-for.wat](../../crates/hd_wasm/tests/baselines/loops/range-for.wat),
+From [range-for.wat](../../crates/hd_driver/tests/wasm/baselines/loops/range-for.wat),
 the range loop tests the unsigned index, binds it, and advances before
 the body:
 
@@ -488,8 +488,8 @@ local.set $t0
 ```
 
 See [counted loops](back-half.md#125-counted-loops-and-checks),
-[collection cursors](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
-and [range proofs](../../crates/hd_wasm/DESIGN.md#2337-range-bounds).
+[collection cursors](wasm.md#2319-closure-and-trait-values)
+and [range proofs](wasm.md#2337-range-bounds).
 A loop over `&xs` borrows the list, and its element references are
 addresses, rather than an object and a closure for every element.
 
@@ -505,13 +505,13 @@ backend sees only blocks and breaks.
 
 Comprehensions lower to loops and `FromListLiteral` or `FromMapLiteral`
 calls. See [Loops](#loops) and
-[lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
+[lists and maps](wasm.md#2317-lists-and-maps).
 Their elements use inline layouts, not per-field arrays.
 
 ### Method Calls: Static, Bound, `dyn`
 
 Static and resolved trait calls target concrete instances. From
-[a-call-of-a-small-function.wat](../../crates/hd_wasm/tests/baselines/emitter/a-call-of-a-small-function.wat):
+[a-call-of-a-small-function.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-call-of-a-small-function.wat):
 
 ```wat
 local.get $a
@@ -521,11 +521,11 @@ call $add
 
 Dynamic dispatch loads a method slot from the static vtable and uses
 `call_indirect`. See
-[trait values](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values).
+[trait values](wasm.md#2319-closure-and-trait-values).
 
 ### Closure Calls
 
-From [a-closure-call.wat](../../crates/hd_wasm/tests/baselines/emitter/a-closure-call.wat),
+From [a-closure-call.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-closure-call.wat),
 the call passes the closure, the argument and an empty context, then loads
 the code's function-table slot from the closure:
 
@@ -538,14 +538,14 @@ i32.load $heap
 call_indirect $table0 (param i32 i32 i32) (result i32)
 ```
 
-See [§23.19](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
+See [§23.19](wasm.md#2319-closure-and-trait-values)
 for direct known-target calls, adapters and environment cleanup.
 
 ### Providers: `$.with`, `$.use` And Rows
 
 Concrete providers pass as data/vtable pairs. A function-value call also
 passes one context address. From
-[a-function-value-call-builds-a-context.wat](../../crates/hd_wasm/tests/baselines/emitter/a-function-value-call-builds-a-context.wat):
+[a-function-value-call-builds-a-context.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-function-value-call-builds-a-context.wat):
 
 ```wat
 local.get $t0
@@ -558,14 +558,14 @@ call $rt:release_ref'1
 
 The earlier baseline instructions build the context and store its key
 and provider. The caller releases that context after the call. See
-[§23.26](../../crates/hd_wasm/DESIGN.md#2326-requirement-rows-and-context-values)
+[§23.26](wasm.md#2326-requirement-rows-and-context-values)
 for open rows, forwarding, lookup and provider ownership.
 
 ### Bang Calls, `join!`, `race!` And `block_on`
 
 Suspending calls use ready/Pending state and counted saved frames.
-See [§14](../../crates/hd_wasm/DESIGN.md#14-suspension-lowering)
-and [§23.21](../../crates/hd_wasm/DESIGN.md#2321-suspension-frames-and-wakers)
+See [§14](wasm.md#14-suspension-lowering)
+and [§23.21](wasm.md#2321-suspension-frames-and-wakers)
 for child polling, cancellation and entry drivers.
 
 ### Cleanup Suites (`using` And Auto-Closing Values)
@@ -579,22 +579,22 @@ runs a copy of each registered suite, last in, first out, and each way
 out breaks to a chain that runs them before the jump, so no flag local
 or exit code is needed. Each suspension point gets a cancel block that
 runs the suites around it, then a cancelled return. See also
-[cancellation and defer](../../crates/hd_wasm/DESIGN.md#146-cancellation-and-defer).
+[cancellation and defer](wasm.md#146-cancellation-and-defer).
 
 ### Let Patterns And Let-Else
 
 Pattern tests and extraction use scalar values and structured branches;
 a diverging else leaves through its cleanup scopes' chains, lowered in
 TIR ([scopes.hd](../../selfhost/src/own/scopes.hd)). See also
-[aggregate values](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts).
+[aggregate values](wasm.md#2314-inline-aggregate-layouts).
 Tuple destructuring does not itself allocate a wrapper.
 
 ### `is`
 
 Identity compares counted addresses: an object's address, a collection's
 buffer, a trait value's data or a reference's place. See
-[§23.19 Identity](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
-and [§23.20](../../crates/hd_wasm/DESIGN.md#2320-reference-addresses).
+[§23.19 Identity](wasm.md#2319-closure-and-trait-values)
+and [§23.20](wasm.md#2320-reference-addresses).
 This is address comparison, not structural equality.
 
 ### Default Arguments
@@ -612,14 +612,14 @@ and `default_call` in [emitter.hd](../../selfhost/src/emit/emitter.hd).
 binding has globals for its scalar leaves. A constant-initialized binding
 (`module.init.constant`) has its value as its global's initializer and
 no init statement. See
-[§15.4](../../crates/hd_wasm/DESIGN.md#154-globals-and-module-initialization)
-and [§23.9](../../crates/hd_wasm/DESIGN.md#239-globals-the-entry-wrapper-and-the-host).
+[§15.4](wasm.md#154-globals-and-module-initialization)
+and [§23.9](wasm.md#239-globals-the-entry-wrapper-and-the-host).
 
 ### Tests
 
 Tests have numbered initialization and test exports and use the entry
 polling protocol. See
-[§23.12](../../crates/hd_wasm/DESIGN.md#2312-memory-intrinsics-and-runtime-tests)
+[§23.12](wasm.md#2312-memory-intrinsics-and-runtime-tests)
 and [the test runner](engines-and-test-runner.md).
 
 ### Derives
@@ -632,7 +632,7 @@ and [error derivation](back-half.md#1314-error-derivation).
 ### Explicit Panics And Unreachable Code
 
 A panic calls its report helper and is followed by `unreachable`.
-From [a-top-level-binding.wat](../../crates/hd_wasm/tests/baselines/emitter/a-top-level-binding.wat),
+From [a-top-level-binding.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-top-level-binding.wat),
 a failed overflow check takes this path:
 
 ```wat
@@ -643,7 +643,7 @@ if
 end
 ```
 
-See [§15.5](../../crates/hd_wasm/DESIGN.md#155-panic-sites-and-backtraces)
-and [§23.9](../../crates/hd_wasm/DESIGN.md#239-globals-the-entry-wrapper-and-the-host)
+See [§15.5](wasm.md#155-panic-sites-and-backtraces)
+and [§23.9](wasm.md#239-globals-the-entry-wrapper-and-the-host)
 for reporting and traps. The host records the report and uses the module's
 line metadata to locate the source site.

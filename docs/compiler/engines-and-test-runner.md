@@ -25,7 +25,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 | `wasm_gc` | off | off |
 | tail calls | on; dev output emits none | on; release output emits `return_call` |
 | compiler | Cranelift `OptLevel::None`, backtracking allocator | Cranelift `OptLevel::Speed`, backtracking allocator |
-| memory | linear memory, reference counts and the cycle collector of crates/hd_wasm/DESIGN.md §23 | same |
+| memory | linear memory, reference counts and the cycle collector of docs/compiler/wasm.md §23 | same |
 | `epoch_interruption` | on | on |
 | `consume_fuel` | off | off |
 | `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack | same |
@@ -85,7 +85,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   validation. Cranelift reuses functions whose keys match, even if the
   module bytes changed. The linker gives static data and table slots
   numbers that an edit elsewhere leaves
-  (`crates/hd_wasm/DESIGN.md`, "Numbers that stay"). A different chunk order can cost hits. The
+  (`docs/compiler/wasm.md`, "Numbers that stay"). A different chunk order can cost hits. The
   in-process module cache still compares the complete Wasm bytes.
 - **One pack per release artifact.** `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a
@@ -182,12 +182,12 @@ browser does not provide is refused before it starts.
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
-     `hd.test(i, ctx)`, which polls case `i` (`hd_wasm` emission). Each
+     `hd.test(i, ctx)`, which polls case `i` (`hd_driver::wasm` emission). Each
      dispatches by a `br_table`, so an instance holds two test exports
      however many cases and modules it has: an engine that builds an
      exports object per instantiate does constant work there. Over 256
      cases or modules the dispatch splits into a tree of functions of at
-     most 256 arms each (`hd_wasm` DESIGN.md §23.12), so no function's
+     most 256 arms each (`hd_driver::wasm` DESIGN.md §23.12), so no function's
      optimizing compile grows with the suite.
    - **Node version.** The host refuses a Node older than the repository
      `package.json`'s `engines.node`, and `hd test` reports that alone. A case's
@@ -418,7 +418,7 @@ both, the earlier wins.
 - **Quiet passes.** Passing cases print nothing; a summary line ends the
   run. `--format json` writes one record per case.
 - **Each failure** prints its name, the panic category and message, the
-  frames from `hd.lines` (crates/hd_wasm/DESIGN.md §15.9), and a **repro
+  frames from `hd.lines` (docs/compiler/wasm.md §15.9), and a **repro
   command**: `hd test src/billing.hd --filter "sums prices"`. A property
   failure adds its seed; rerunning the repro replays the saved stream.
 - **Order.** Results are printed in content order by the release cursor,

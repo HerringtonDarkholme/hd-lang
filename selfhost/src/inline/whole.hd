@@ -1,5 +1,5 @@
 ## Scans of every instance's body before emission: a port of
-## `hd_opt::whole`, whose results a release link's backend consumes. The
+## `hd_driver::opt::whole`, whose results a release link's backend consumes. The
 ## flag solver's half is `flags`.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128

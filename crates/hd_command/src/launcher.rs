@@ -174,7 +174,7 @@ impl Answer {
         wait: Box<dyn FnOnce() -> Answered + Send>,
         reply: impl FnOnce(Answered) + Send + 'static,
     ) {
-        let thread = std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
+        let thread = std::thread::Builder::new().stack_size(hd_driver::sched::pool::WORKER_STACK);
         // Where no thread starts, `reply` is dropped, and the call fails.
         // cost: one thread for each wait on another process or on the compiler.
         let _ = thread.spawn(move || reply(wait()));

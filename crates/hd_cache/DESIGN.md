@@ -34,8 +34,8 @@ says.
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`docs/compiler/back-half.md` §13.2), and a dev build's what the walk of the program reads of it | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
-| `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
-| `linked` | in a release build, what the link of one program made of one instance's unit, step by step, each with a hash of what the step read (`crates/hd_wasm/DESIGN.md` §23.45). Keyed by the run, the program (its package and what is built of it) and the instance key, not by content: the link checks the hashes, and replaces the entry when they are others | `Link`, for the units its passes ran on | the next `Link` of the program |
+| `unit` | one instance's emitted unit in a dev link, before the link's finish (`docs/compiler/wasm.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
+| `linked` | in a release build, what the link of one program made of one instance's unit, step by step, each with a hash of what the step read (`docs/compiler/wasm.md` §23.45). Keyed by the run, the program (its package and what is built of it) and the instance key, not by content: the link checks the hashes, and replaces the entry when they are others | `Link`, for the units its passes ran on | the next `Link` of the program |
 | `clpack` | the Cranelift machine code of every function of one module, by Cranelift's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_run_wasmtime::code_cache`, after a compile that compiled a function | the next compile of the same module on wasmtime |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
@@ -136,7 +136,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   stored, so a warm run reports what a clean one does. A comment or
   blank-line edit rechecks nothing.
 - **Dependency closures.** `closure(m)` is m's own unit (a strongly
-  connected group of modules, `crates/hd_iface/DESIGN.md` §4.8) plus every
+  connected group of modules, `docs/compiler/resolution.md` §4.8) plus every
   unit reachable from it through the module graph's dependency edges, a
   memoized fold over the unit graph. A
   role-`test` `check_key` folds the test role's closure, which adds every
@@ -242,7 +242,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   exactly the contexts whose closure holds its unit.
 - **Coherence.** A unit's own checks report its overlaps with every
   implementation that its heads can name
-  ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),
+  ([docs/compiler/resolution.md §4.12.3](../../docs/compiler/resolution.md#4123-coherence)),
   so they are in its `check` entries. One job compares what is left,
   the implementations in units that do not name each other. Few programs
   have one, so its row has one key, over every built interface, and keeps
@@ -275,7 +275,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it
   reads only F's own source, and is reported once per loop.
 - **Template text hashes.** No interface carries a template body
-  ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
+  ([docs/compiler/resolution.md §4.10](../../docs/compiler/resolution.md#410-unit-interface-construction)),
   so a `check` key takes the template text hash of each user template
   module whose template the module may instantiate: every tuple
   template, and a derivation template when the module's text names

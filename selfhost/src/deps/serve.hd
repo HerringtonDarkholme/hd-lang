@@ -1,5 +1,5 @@
 ## The jobs of the packages stage (`src/bin/packages_stage.hd`), and their
-## answers, both JSON. `crates/hd_deps` asks for them, for Rust tests.
+## answers, both JSON. `crates/hd_project/src/deps` asks for them, for Rust tests.
 use pkg.deps.machine.Machine
 use pkg.deps.place.{file_in, targets}
 use pkg.deps.program.Loader

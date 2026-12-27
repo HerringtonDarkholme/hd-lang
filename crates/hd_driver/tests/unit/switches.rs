@@ -70,7 +70,7 @@ fn equality_chains_branch_once_in_work_linear_in_their_cases() {
         sources.insert("main.hd", &text);
         let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
-        let (out, work) = hd_wasm::work::count_emission(|| {
+        let (out, work) = hd_driver::wasm::work::count_emission(|| {
             build_packages(
                 &host,
                 "switch_chains",
@@ -144,7 +144,7 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         let host = hd_testkit::serial_host(&sources, &store);
         // The optimizer plans each match, in work its own test counts
         // (`selfhost/src/opt/tag_map.hd`). This is the work of emission.
-        let (out, work) = hd_wasm::work::count_emission(|| {
+        let (out, work) = hd_driver::wasm::work::count_emission(|| {
             build_packages(
                 &host,
                 "switch_values",

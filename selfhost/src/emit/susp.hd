@@ -1,4 +1,4 @@
-## Suspending bodies (`crates/hd_wasm/DESIGN.md` §23.21). A suspending body
+## Suspending bodies (`docs/compiler/wasm.md` §23.21). A suspending body
 ## runs over a frame in linear memory: the task prefix (`rt/frame.hd`), then
 ## a slot for each value a resume needs. Its points are numbered from 1 in
 ## structural order, as in Kotlin's and rustc's coroutines, so a subtree's

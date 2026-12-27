@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "IDs, spans, hashes, fuel, the build profile and the engine target; the leaf crate (hd compiler internals, no stable API; install `hd-lang`)"
+description = "IDs, spans, hashes, fuel, diagnostics, a file's syntax columns, the build profile and the engine target; the leaf crate (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use hd_base::Hash128;
+use hd_base::diag::{Code, DiagBuf};
 use hd_cache::{EntryKind, MemoryStore};
-use hd_diag::{Code, DiagBuf};
+use hd_driver::sched::SerialOrder;
 use hd_project::{MemorySources, SourceSet};
-use hd_sched::SerialOrder;
 
 #[cfg(feature = "host-artifacts")]
 use crate::support::run_package_host_javascript;
@@ -1494,7 +1494,7 @@ mod instantiation_chain_tests {
     }
 
     /// A chain of forwarders is resolved once per link: each call of one
-    /// calls the chain's end (`hd_opt::inline` `call_forwarded`), so no
+    /// calls the chain's end (`hd_driver::opt::inline` `call_forwarded`), so no
     /// copy nests a link's copy and the work is linear in the links.
     #[test]
     fn pathological_forwarder_chains_collapse_to_their_end() {

@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use crate::iface::Items;
 use hd_base::wire::Reader;
 use hd_base::{BuildProfile, DefId};
-use hd_iface::Items;
 
 use crate::front::runs_in;
 use crate::{Run, lock, tir_view};

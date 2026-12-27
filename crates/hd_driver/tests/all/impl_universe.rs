@@ -7,9 +7,9 @@
 //! A misplaced impl is left out of the program, so no closure holds an
 //! unowned row; the solver's own tests (`selfhost/src/types/solver.hd`) cover that mechanism.
 
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const BASE: &str = include_str!("programs/impl_universe/base.hd");
 

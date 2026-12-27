@@ -1,4 +1,4 @@
-## Resolving and lowering one unit (`crates/hd_iface/DESIGN.md` §4.10, steps
+## Resolving and lowering one unit (`docs/compiler/resolution.md` §4.10, steps
 ## 1 to 4): bind the module scopes, lower the
 ## aliases and every header they rest on, then every item, then the rules
 ## that need them all.

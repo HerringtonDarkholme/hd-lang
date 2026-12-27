@@ -1,7 +1,7 @@
 ## Where each local lives: a frame slot or a cell for a local whose address
 ## a thin reference takes or a closure shares, per sub-body, and Wasm
 ## locals for every other, which has no row. A port of
-## `hd_tir::own::storage`; `run` follows `pkg.own.frame.run`, whose
+## `hd_driver::tir::own::storage`; `run` follows `pkg.own.frame.run`, whose
 ## `REF_FRAME` marks it reads.
 use pkg.own.cx.OwnCx
 use pkg.own.frame.view_homes

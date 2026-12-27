@@ -42,11 +42,11 @@
 //!
 //! Cost: linear in the bodies, with one store probe for each entry.
 
+use crate::opt::steps::Step;
+use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, StableHasher, StageResult};
 use hd_cache::EntryKind;
-use hd_opt::steps::Step;
-use hd_tir::Body;
 use hd_types::wire::Tables;
 use hd_types::{Ty, TyList};
 
@@ -212,7 +212,7 @@ impl Env<'_> {
     pub(crate) fn kept_effects(&self, r: &mut Reader<'_>, w: &mut Writer) {
         let keys: Vec<_> = (0..r.count()).map(|_| r.hash()).collect();
         let run = self.run;
-        let entries = hd_sched::par_map(&keys, |&key| {
+        let entries = crate::sched::par_map(&keys, |&key| {
             let sections = run.lookup(EntryKind::Effects, key)?;
             let entry = run.with_env(self.p, |env| env.entry(sections))?;
             (!run.verifies_cache_hits()).then_some(entry)
@@ -326,7 +326,7 @@ impl Env<'_> {
             let (wire, _) = (made.body)
                 .stored(run.tables(), run.pool.list_items(n.1))
                 .ok()?;
-            let same = hd_tir::body::tir_hash(&wire)
+            let same = crate::tir::body::tir_hash(&wire)
                 == kept.owned.made.as_ref().ok()?.named.as_ref()?.hash
                 && run.tell_inlined(hash, &facts)? == Reader::new(told).blob()
                 && asks(&made.scans) == asks(&told[kept.scans..]);
@@ -625,7 +625,7 @@ impl Env<'_> {
         Some(Err(Place {
             node,
             key,
-            names: hd_tir::body::path_hashes(wire)?,
+            names: crate::tir::body::path_hashes(wire)?,
             kept,
         }))
     }

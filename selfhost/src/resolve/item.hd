@@ -1,6 +1,6 @@
 ## Interface items: what one declaration's header lowers to, and the
 ## records a unit's interface stores them as, as
-## `crates/hd_iface/src/iface.rs`'s `Item` and `put_item`/`get_item`.
+## `crates/hd_driver/src/iface/iface.rs`'s `Item` and `put_item`/`get_item`.
 ##
 ## Definitions, symbols, types, type lists and rows are the ids of
 ## `Names`' tables. A record names them by the rows of entry-local tables

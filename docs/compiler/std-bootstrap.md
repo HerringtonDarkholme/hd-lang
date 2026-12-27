@@ -185,7 +185,7 @@ Module loops follow the sibling-group rule. `testing.hd` and
 `testing/arbitrary.hd` are a parent and its child, so their loop is legal
 ([`module.cycle.sibling-group.siblings`](../../spec/lang/10-modules.md#r-module.cycle.sibling-group.siblings)).
 The compiler's units are module groups, not these layers
-(`crates/hd_iface/DESIGN.md` §4.8); the table shows std's layers.
+(`docs/compiler/resolution.md` §4.8); the table shows std's layers.
 
 `std.core` declares the traits that `List` and `Map` name, which `std.ops`,
 `std.cmp` and `std.hash` re-export. It follows ordinary module imports.

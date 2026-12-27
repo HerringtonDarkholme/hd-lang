@@ -12,9 +12,9 @@
 
 use super::own::reads::Reads;
 
+use crate::tir::{Body, NONE};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, SliceSort as _};
-use hd_tir::{Body, NONE};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -199,7 +199,7 @@ impl Env<'_> {
         w: &mut Writer,
         reads: &mut Reads,
     ) -> Option<()> {
-        use hd_tir::BodyKind;
+        use crate::tir::BodyKind;
         let item = self.p.items.get(def);
         let unsigned = item.is_none_or(|row| !row.has_sig());
         let body = (unsigned.then(|| self.checked_body(def, reads)).flatten()).map(|(b, _)| b);

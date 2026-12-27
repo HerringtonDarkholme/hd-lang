@@ -1046,7 +1046,7 @@ jobs:
 
           - name: Build browser-safe crates
             if: ${{ !cancelled() }}
-            run: nice -n 19 cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown
+            run: nice -n 19 cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown
 
           - name: Check formatting
             if: ${{ !cancelled() }}
@@ -1419,7 +1419,7 @@ jobs:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
@@ -1437,7 +1437,7 @@ jobs:
       # Rustdoc still needs Cargo and the built dependencies.
       - &host-docs
         name: Test host documentation
-        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command
 
       - &host-list
         name: List host tests
@@ -1513,7 +1513,7 @@ jobs:
       # schedule and a manual run still run everything here, so a shared test
       # that fails only on one OS shows within about 12 hours, as for
       # compiler and std changes. A push runs:
-      # - every test of hd_cache, hd_deps, hd_run and hd_run_wasmtime;
+      # - every test of hd_cache, hd_project, hd_run and hd_run_wasmtime;
       # - hd_command's tests except the modules in SHARED, which check
       #   language and command logic through `hd` and take no OS branch.
       #   A new module runs on every OS until it is listed here. Of its tests
@@ -1678,7 +1678,7 @@ jobs:
         mode: [node and wasmtime, checked, optimized, checked optimized]
         include:
           # Every engine: each runs a build tuned for its own target and the
-          # outputs are compared (crates/hd_opt/DESIGN.md (optimization
+          # outputs are compared (docs/compiler/optimizer.md (optimization
           # pipelines) §5, Q3). Local runs test the V8 target on Node only.
           - mode: node and wasmtime
             engine: wasmtime

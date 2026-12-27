@@ -35,10 +35,10 @@ use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
+use crate::iface::Names;
+use hd_base::syntax::columns::File;
 use hd_base::work::Counter;
 use hd_base::{Hash128, hash128};
-use hd_iface::iface::Names;
-use hd_syntax::columns::File;
 
 use crate::unit_stage::file_key;
 
@@ -467,10 +467,10 @@ impl Session {
 const NOT_INSTALLED: &str = "it is not installed";
 const NOTHING: &str = "it gave nothing";
 
-/// Gives `hd_syntax` what finds modules and reads names. `hd` installed its
+/// Gives `hd_base::syntax` what finds modules and reads names. `hd` installed its
 /// own before this one, which the page keeps.
 fn install_lexer() {
-    hd_syntax::install_lexer(hd_syntax::Lexer {
+    hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
         reports: |job, ask| TEXTS.reports(job, ask),
         places: |job, ask| TEXTS.places(job, ask),
@@ -511,7 +511,7 @@ pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
 }
 
 /// The answer to `source` that holds a parse another instance made, which
-/// `write` adds (`hd_syntax::columns::File::write`).
+/// `write` adds (`hd_base::syntax::columns::File::write`).
 pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     let mut answer = Vec::new();
     write(&mut answer);
@@ -606,7 +606,7 @@ impl<'a> Crew<'a> {
         if !r.ok() || jobs.len() != n {
             return Err(form());
         }
-        let answers = hd_sched::par_map(&jobs, |(member, job, holes)| {
+        let answers = crate::sched::par_map(&jobs, |(member, job, holes)| {
             let job = filled(job, holes, kept).ok_or_else(form)?;
             let _span =
                 hd_base::trace::span("phase", || format!("link: a part, {} bytes", job.len()));

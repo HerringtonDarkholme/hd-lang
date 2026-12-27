@@ -1,5 +1,5 @@
 ## The counters of loans through captured pointers: `share_counters` of
-## `hd_tir::own::loans`. Each pointer local that a closure captures and a
+## `hd_driver::tir::own::loans`. Each pointer local that a closure captures and a
 ## loan site goes through gets an `i64` local that counts the function's own
 ## loans through it. The `LoanBegin`s name it above their flags, and each
 ## closure that captures the pointer captures the counter too, shared.

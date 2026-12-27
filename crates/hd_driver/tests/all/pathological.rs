@@ -403,7 +403,7 @@ fn short_loans_of_many_lookups_emit_in_linear_steps() {
         let mut base = 0;
         for n in [250, 1_000] {
             let (out, work) =
-                hd_wasm::work::count_emission(|| compile_short_root(&list_lookups(n)));
+                hd_driver::wasm::work::count_emission(|| compile_short_root(&list_lookups(n)));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             eprintln!("short roots: {n} lookups, {work} steps");
             if base == 0 {
@@ -433,7 +433,8 @@ fn user_file_is_lexed_once_per_run() {
     }
     let lexed = |lines| {
         let source = straight(lines);
-        let (out, bytes) = hd_syntax::work::count_lexed_bytes(|| compile(&source, &Goal::Analyze));
+        let (out, bytes) =
+            hd_base::syntax::work::count_lexed_bytes(|| compile(&source, &Goal::Analyze));
         assert!(out.diags.is_empty(), "{lines}: {}", out.render());
         (source.len() as u64, bytes)
     };

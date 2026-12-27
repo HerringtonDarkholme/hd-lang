@@ -52,7 +52,7 @@ fn start(
     *EVENTS.lock().unwrap_or_else(PoisonError::into_inner) = Some(events);
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         .spawn(move || {
             crate::join_publishing();
             let tell = Tell(tell);

@@ -2,8 +2,8 @@
 
 use std::sync::OnceLock;
 
+use crate::tir::{Body, BodyKind};
 use hd_base::Hash128;
-use hd_tir::{Body, BodyKind};
 use hd_types::TyList;
 
 use super::super::{CacheSection, ProgramTables, Run, lock};
@@ -28,7 +28,7 @@ pub(crate) struct KeptBody {
 /// What the bytes of an owned form say to the key of its unit.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Named {
-    /// Their hash (`hd_tir::body::tir_hash`).
+    /// Their hash (`crate::tir::body::tir_hash`).
     pub(crate) hash: Hash128,
     /// The declarations that they name, with their ancestors.
     pub(crate) paths: Box<[Hash128]>,
@@ -41,8 +41,8 @@ impl Named {
     /// Of the bytes `wire`; `None` when their tables do not read.
     pub(crate) fn of(wire: &[u8], known: TyList) -> Option<Self> {
         Some(Self {
-            hash: hd_tir::body::tir_hash(wire),
-            paths: hd_tir::body::path_hashes(wire)?.into(),
+            hash: crate::tir::body::tir_hash(wire),
+            paths: crate::tir::body::path_hashes(wire)?.into(),
             known,
         })
     }
@@ -69,7 +69,7 @@ impl KeptBody {
     /// not read, which their entry's reader takes for a miss. Cost: one hash
     /// of the bytes and one of each path that they name.
     pub(super) fn stored(wire: &CacheSection, known: TyList) -> Option<Self> {
-        let (kind, len) = hd_tir::body::outline(wire)?;
+        let (kind, len) = crate::tir::body::outline(wire)?;
         Some(Self {
             body: OnceLock::new(),
             stored: Some(wire.clone()),

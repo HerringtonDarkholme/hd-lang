@@ -23,7 +23,7 @@ rule:
         field: function
         regex: '(^|::|\.)unsupported$'
     - kind: scoped_identifier
-      regex: '^(hd_diag::)?Code::Unsupported$'
+      regex: '^((hd_base|crate)::)?(diag::)?Code::Unsupported$'
   not:
     inside:
       stopBy: end

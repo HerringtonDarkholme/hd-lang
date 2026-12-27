@@ -208,7 +208,7 @@ fn deep(
     std::thread::scope(|scope| {
         // cost: one thread for each such job.
         let ran = std::thread::Builder::new()
-            .stack_size(hd_sched::pool::WORKER_STACK)
+            .stack_size(hd_driver::sched::pool::WORKER_STACK)
             .spawn_scoped(scope, || job(Reader::new(holds)))
             .map_err(|e| e.to_string())?;
         let answer = hd_base::work::uncounted(|| ran.join());

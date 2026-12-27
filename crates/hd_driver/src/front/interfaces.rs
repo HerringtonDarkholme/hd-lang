@@ -10,7 +10,7 @@ use crate::unit_stage::UnitGoal;
 
 impl Run<'_> {
     /// The answer to a request of a job in the front stage
-    /// (`crates/hd_iface/DESIGN.md` §4.13). The first word is the question,
+    /// (`docs/compiler/resolution.md` §4.13). The first word is the question,
     /// and what the job tells the driver follows its first line.
     pub(super) fn unit_answer<'a>(&'a self, job: &mut UnitJob<'a>, request: &[u8]) -> Vec<u8> {
         let line = request.split(|b| *b == b'\n').next().unwrap_or_default();

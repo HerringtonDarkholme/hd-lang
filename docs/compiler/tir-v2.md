@@ -5,7 +5,7 @@ and the inliner. What a backend reads is
 [Lowered TIR](#lowered-tir-what-a-backend-reads).
 
 TIR itself, its columns, catalog and invariants are
-[crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
+[docs/compiler/tir.md](tir.md) §4.13.11
 ([selfhost/src/tir/body.hd](../../selfhost/src/tir/body.hd)). The
 ownership passes are hd, in `selfhost/src/own/`; the inliner
 is `selfhost/src/inline/`; the driver runs both
@@ -83,7 +83,7 @@ from types and use sites. The ownership passes keep those marks
   into callers before the passes in every build (`selfhost/src/inline`).
   Release adds per-instance summaries with a fixed point over recursive
   groups, exclusive copies of bodies with reference parameters and
-  argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
+  argument promotion ([docs/compiler/optimizer.md §9](optimizer.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
   (`selfhost/src/own/pointer`). The owner allows whole-program and
   cross-function analysis.
@@ -104,21 +104,21 @@ from types and use sites. The ownership passes keep those marks
 **Fixed by the owner.** RC on Wasm linear memory with the cycle
 collector, never Wasm GC. A reference is one thin address. Interior
 references carry no tag: a counted reference always refers to a whole
-object, so a `*T`'s counts read the header (crates/hd_wasm/DESIGN.md
+object, so a `*T`'s counts read the header (docs/compiler/wasm.md
 §23.30). Bounds-check elimination is separate.
 Compile time, memory, compiler size and cognitive load count as much as
 run time.
 
 **Decided by the owner: the checker does not do reference
 counting.** It emits places, marked reads, stores and references. All
-count work (retains, releases, drops and known-null) is done by passes over the same TIR in `hd_tir`. There is no
+count work (retains, releases, drops and known-null) is done by passes over the same TIR in `hd_driver::tir`. There is no
 second IR, and the checker holds no count rule.
 [The checker marks every read](#the-checker-marks-every-read)
 gives the marks and the one case where the passes change one.
 
 ## The IR
 
-Most of TIR keeps its documentation in crates/hd_tir/DESIGN.md
+Most of TIR keeps its documentation in docs/compiler/tir.md
 §4.13.11: the flat columns of `Body`, values as instructions,
 structured control, calls, closures, suspension, providers, coercions
 and constructions. This section covers places and ownership.
@@ -273,11 +273,11 @@ ownership statements). An owned body's pass columns (`exit_drops`,
 `cancel` and the rest) go in an owned section after the locations,
 which only the dev build's stored `owned` entries carry
 ([where and when the passes run](#where-and-when-the-passes-run);
-crates/hd_tir/DESIGN.md, "The wire form").
+docs/compiler/tir.md, "The wire form").
 
 ### Invariants
 
-The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
+The verifier's invariants are numbered in docs/compiler/tir.md
 §4.13.11's list. The ones about places and ownership:
 
 1. **Places are well formed.** A local root names a local of the body;
@@ -288,11 +288,11 @@ The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
    dereference or an element in its projections. A value root is never
    written in place.
 3. **Checker output has no ownership.** Before the passes every `Read`
-   has the checker's mark, `copy`, `move` or `borrow` (crates/hd_tir/DESIGN.md
+   has the checker's mark, `copy`, `move` or `borrow` (docs/compiler/tir.md
    invariant 26; the passes refuse `use`), and there is no `Drop`, flag statement,
    `exit_drops`, `cancel` or stable-list row. The checker does write the
    run-time pointer loans, `LoanBegin` and `LoanClose`
-   (`hd_tir::own::loans`), from its lifetime regions; the passes copy
+   (`hd_driver::tir::own::loans`), from its lifetime regions; the passes copy
    them as any statement, and the first one names a counter local and
    adds its `OwnLoans` uses where a closure shares a pointer's own loans
    (`own::loans::share_counters`).
@@ -336,7 +336,7 @@ local declared with no initializer is not stored until its first
 
 `p.x` on a local is `Read [$0 .x]`; through a reference,
 `fn by_ref(p: &Point) -> i32: p.x` is one `Read [*$0 .x]`. The emitter
-loads only `x` (crates/hd_wasm/DESIGN.md §23.31).
+loads only `x` (docs/compiler/wasm.md §23.31).
 
 ### Field writes
 
@@ -379,7 +379,7 @@ of `index_mut`, each with the index evaluated once. `*r` as a whole value
 is `Read [*$0]`; `*r = v` is `Store [*$0] v`.
 
 Identity (`is`, `identity_of`) needs nothing in the IR: the backend
-compares addresses (crates/hd_wasm/DESIGN.md §23.20).
+compares addresses (docs/compiler/wasm.md §23.20).
 
 ### Calls and pass modes
 
@@ -467,9 +467,9 @@ string's bytes, in its own buffer when there is room behind them, and
 is no `Interp` instruction.
 
 `b.push("x $y")` is checked as a string build and an ordinary push. In
-the optimized pipeline, `hd_opt::cleanup` moves a closed byte producer
+the optimized pipeline, `hd_driver::opt::cleanup` moves a closed byte producer
 into the builder's own room where it can
-(`hd_tir::own::full_copy`), as LLVM's `MemCpyOpt` call-slot
+(`hd_driver::tir::own::full_copy`), as LLVM's `MemCpyOpt` call-slot
 optimization does
 ([`expr.interp.builder.push`](../../spec/lang/05-expressions.md#r-expr.interp.builder.push)).
 
@@ -527,7 +527,7 @@ without inlining it, owning it or walking its callees.
 ### What the passes read
 
 The passes read the body and an interface the driver implements from
-the program's tables (`hd_tir::own::OwnCx`). Its core, abridged:
+the program's tables (`hd_driver::tir::own::OwnCx`). Its core, abridged:
 
 ```rust
 pub trait OwnCx {
@@ -637,7 +637,7 @@ the same values. The pass rebuilds a body only when it moves a read.
 
 ### Insertion
 
-Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
+Insertion is the naive, correct ownership of docs/compiler/wasm.md
 §23.16 plus last-use release, made explicit.
 
 1. **Modes.** The checker's marks stay, except the one exception above.
@@ -650,7 +650,7 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 3. **Locals.** An owned local gets a `Drop [$l]` after the statement of
    the innermost block holding all its accesses that holds the last one.
    A frame local's accesses include each use of a value that may point
-   into it (`crates/hd_wasm/DESIGN.md` §23.38), and so do a cell local's
+   into it (`docs/compiler/wasm.md` §23.38), and so do a cell local's
    (one a closure captures), since a reference into what the cell holds,
    as a `List` element's, takes no count of the cell
    (`pkg.own.frame` rule 4). Parameters and captures live
@@ -670,7 +670,7 @@ every path. On the normal path, by the drop after the last use; on a
 jump out of the block, by the drop before the jump; at the exit, by the
 exit set, where a place already moved or dropped is zero and drops as
 nothing. That is the invariant the emitter relies on
-(crates/hd_wasm/DESIGN.md §23.16 "One exit", §23.20 "Releases at last
+(docs/compiler/wasm.md §23.16 "One exit", §23.20 "Releases at last
 use"), visible.
 
 ### Borrow
@@ -793,7 +793,7 @@ The owner asks for TIR to carry the program to the end, as Swift's SIL
 does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::Phase`). `Checked` is the form the
+- **Phases** (`hd_driver::tir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):
@@ -813,7 +813,7 @@ statement is that an LLVM backend could lower it as written.
 - **Tail calls** (`pkg.own.tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a
-  jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
+  jump where its own frame allows (`docs/compiler/wasm.md` §23.42).
 - **What stays in the backend** (owner): the frame prefix,
   entry points and materialization, and the `ReadMode` facts it lowers.
   Exits share cleanup through exit chains.
@@ -891,7 +891,7 @@ call alone. The thresholds are LLVM's 225, 325 for a hinted or derived
 callee, 525 at a locally hot site (two loops deep, by the static
 estimate of 32 trips a loop), 45 at a cold site and 75 inside a
 `@cold` function, each scaled to Wasm by the measured 2 Wasm
-instructions per LLVM IR instruction (`hd_opt::inline`'s
+instructions per LLVM IR instruction (`hd_driver::opt::inline`'s
 `wasm_threshold`). Each site prices its own copy after substituting
 what the call gives: constant arguments, a known variant, and the
 constant fields of a local it lends whole

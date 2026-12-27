@@ -60,7 +60,7 @@ checking.
   [Crossing Closures](../../spec/lang/07-functions.md#crossing-closures));
   there is no durable store of closures.
 - Suspension lowering reserves no-op observability and replay hook points
-  (crates/hd_wasm/DESIGN.md §14.7).
+  (docs/compiler/wasm.md §14.7).
 
 ## How It Is Judged: The Agentic Programming Language Arena
 

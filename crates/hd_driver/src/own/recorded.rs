@@ -1,5 +1,5 @@
 //! What the jobs of a release build find of its instances and tell each other
-//! (`crates/hd_opt/DESIGN.md` §9, "What a summary says"). A fact is bytes that
+//! (`docs/compiler/optimizer.md` §9, "What a summary says"). A fact is bytes that
 //! the driver stores, compares and gives a later job, and does not read
 //! (`pkg.program.memory`, `pkg.program.effects`), so equal facts have equal
 //! bytes. Only looked up, never iterated, so output stays deterministic.
@@ -9,9 +9,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::tir::u32_of;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_tir::u32_of;
 
 use super::Node;
 use super::kept::KeptBody;

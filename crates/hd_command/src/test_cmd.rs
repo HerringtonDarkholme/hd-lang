@@ -427,7 +427,7 @@ pub(crate) struct Built {
 /// What names one program's panic frames (`cli.test.report.frame`): what its
 /// build knows of its bodies, and its line table, which is placed in the
 /// sources at the program's first trap and shared by every case after it
-/// (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
+/// (`docs/compiler/wasm.md` §15.9, Q2).
 struct Frames {
     positions: Arc<hd_driver::Positions>,
     table: OnceLock<Result<LineTable, String>>,
@@ -498,7 +498,7 @@ fn make(
     let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
     let clock = Wall(Instant::now());
     let executor = if o.jobs == 1 {
-        Executor::Serial(hd_sched::SerialOrder::Priority)
+        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
     } else {
         Executor::Pool(o.jobs)
     };

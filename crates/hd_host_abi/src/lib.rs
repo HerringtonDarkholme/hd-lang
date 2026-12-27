@@ -5,7 +5,7 @@
 //!
 //! The table is `selfhost/src/host_abi/table.hd`, and mirrors std's
 //! capability traits in `lib/std`; [`table`] is the copy the Rust crates
-//! read. `hd_wasm` generates the hd-side provider stubs of the default
+//! read. `hd_driver::wasm` generates the hd-side provider stubs of the default
 //! profile from it. `tests/abi_model.rs` runs the hd program that writes
 //! every file of the ABI model: every method with the std types it crosses
 //! and the std declarations they reach, checked in as `host/gen/abi.json`,

@@ -610,7 +610,7 @@ impl TableWriter:
     ## as (owner, index) in path order. The pool lists keys by this run's
     ## interning order, which must not reach a cache entry, so each key
     ## sorts by its own encoding in a fresh table, which holds only stable
-    ## paths and content (`crates/hd_sched/DESIGN.md` §6.5).
+    ## paths and content (`docs/compiler/scheduler.md` §6.5).
     pub fn row_id(&mut self, pool: &Pool, paths: &Paths, r: u32) -> u32?:
         match self.row_index.get(r):
             .Some(row) => return .Some(row)

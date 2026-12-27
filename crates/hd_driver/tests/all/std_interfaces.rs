@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use hd_base::wire::Reader;
 use hd_cache::{CacheStore, MemoryStore};
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn run_with(src: &MemorySources, store: &dyn CacheStore, order: SerialOrder) -> Output {
     let host = Host {

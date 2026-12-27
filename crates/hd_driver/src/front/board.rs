@@ -108,7 +108,7 @@ impl Board {
 
 /// Which order the jobs start in, as the loop reads it.
 fn order(executor: crate::Executor) -> (u8, u64) {
-    use hd_sched::SerialOrder;
+    use crate::sched::SerialOrder;
     match executor {
         crate::Executor::Serial(SerialOrder::Fifo) => (0, 0),
         crate::Executor::Serial(SerialOrder::Shuffled(seed)) => (2, seed),
@@ -154,7 +154,7 @@ impl Run<'_> {
                     .map_while(|worker| {
                         std::thread::Builder::new()
                             .name(format!("hd-front-{worker}"))
-                            .stack_size(hd_sched::pool::WORKER_STACK)
+                            .stack_size(crate::sched::pool::WORKER_STACK)
                             .spawn_scoped(scope, move || self.works(board, worker))
                             .ok()
                     })

@@ -44,7 +44,7 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 
-## The kinds of a storage row (`hd_tir::ir::Storage`).
+## The kinds of a storage row (`hd_driver::tir::ir::Storage`).
 pub let SLOT: u32 = 0
 pub let CELL: u32 = 1
 pub let STATIC: u32 = 2

@@ -1,4 +1,4 @@
-//! The compiler's limits on input-shaped work (`crates/hd_tir/DESIGN.md`
+//! The compiler's limits on input-shaped work (`docs/compiler/tir.md`
 //! §4.15): each counts language-level units and reports its diagnostic
 //! past its value, so a program passes or fails the same way on every
 //! run. A walk bounded by one of these stops at it only on input the

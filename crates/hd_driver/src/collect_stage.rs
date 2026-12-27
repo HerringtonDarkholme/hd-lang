@@ -13,10 +13,10 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use crate::opt::steps::{Input, Step};
+use crate::tir::{Body, NONE, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
-use hd_opt::steps::{Input, Step};
-use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::write_plan;
 use hd_types::impls::MemberStep;
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -162,7 +162,7 @@ impl Env<'_> {
             words.ok_or("its roots have no wire form")?;
             // Which types a program writes is asked where the link reads it.
             let gates = &self.run.gates;
-            let optimized = Input::Flag(hd_opt::passes::flags::EMIT_OPTIMIZED);
+            let optimized = Input::Flag(crate::opt::passes::flags::EMIT_OPTIMIZED);
             let closed = !self.run.open_world()
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);

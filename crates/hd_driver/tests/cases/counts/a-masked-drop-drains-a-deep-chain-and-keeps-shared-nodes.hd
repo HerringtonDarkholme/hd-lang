@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: release | release checked
 # `Node`'s owned addresses, `tag` and `next`, are a mask in its
-# descriptor (crates/hd_wasm/DESIGN.md §23.43), so the drain counts them
+# descriptor (docs/compiler/wasm.md §23.43), so the drain counts them
 # inline with no glue call. A last count joins the pending list, so a
 # chain of 200000 nodes drains with a bounded native stack. A `Tag` holds
 # a string, which no mask describes: its glue still runs from the same

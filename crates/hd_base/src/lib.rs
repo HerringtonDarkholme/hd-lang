@@ -8,6 +8,7 @@
 
 pub mod append;
 mod builtin;
+pub mod diag;
 pub mod hash;
 pub mod json;
 pub mod leb;
@@ -18,6 +19,7 @@ pub mod sharded;
 pub mod sort;
 pub mod stable;
 pub mod stack;
+pub mod syntax;
 pub mod trace;
 pub mod unsupported;
 pub mod wire;
@@ -105,7 +107,7 @@ impl BuildProfile {
     }
 }
 
-/// The engine a build is tuned for (`crates/hd_opt/DESIGN.md` (optimization pipelines) §1.1). Every target
+/// The engine a build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §1.1). Every target
 /// emits standard Wasm that every engine runs; a target only tunes
 /// speed. It is not the output format, and its name is in no
 /// key: only the pipeline content it selects is.
@@ -183,7 +185,7 @@ impl WasmTarget {
     }
 }
 
-/// How much a build optimizes (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.1): the dev pipeline, or
+/// How much a build optimizes (`docs/compiler/optimizer.md` (optimization pipelines) §3.1): the dev pipeline, or
 /// the optimized one that `--release` selects. It is apart from the
 /// [`BuildProfile`]: `hd test --release` builds checked and optimized.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

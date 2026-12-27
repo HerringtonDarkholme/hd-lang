@@ -4,7 +4,7 @@
 //! the cases are stage cases (`hd_driver/tests/cases/tests-block-shape/`).
 //! An edit that adds and removes a second block updates a warm report.
 
-use hd_diag::Code;
+use hd_base::diag::Code;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 

@@ -1,4 +1,4 @@
-# The hd tests of maps on the linear backend (crates/hd_wasm/DESIGN.md
+# The hd tests of maps on the linear backend (docs/compiler/wasm.md
 # §23.18): a map's table grows and frees its
 # keys and values when dropped, so building maps in a loop runs
 # in bounded memory. Only std may read the heap's size, so the

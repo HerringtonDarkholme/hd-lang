@@ -1,5 +1,5 @@
 ## The emitter: from a link's request to its units
-## (`crates/hd_wasm/DESIGN.md` §23.44).
+## (`docs/compiler/wasm.md` §23.44).
 ##
 ## Like Cranelift's Wasm frontend read backwards, it walks the structured
 ## body once and writes each value to locals of its own. Nested blocks,

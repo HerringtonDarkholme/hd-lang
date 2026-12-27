@@ -1,5 +1,5 @@
 ## A `?` on an inlined body's result as the match it stands for
-## (`hd_opt::known_ctor::switch`): a statement `SwitchTag %s` whose cases
+## (`hd_driver::opt::known_ctor::switch`): a statement `SwitchTag %s` whose cases
 ## read `[%s as #V .k]`, over a join of known constructors. Each case's
 ## payload reads move into a new leaf that stores them into new locals; the
 ## decision is those leaves; the cases become the arms. A default may read

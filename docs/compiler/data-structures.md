@@ -12,18 +12,18 @@ contract. §3.11 to §3.23 describe each structure.
 | Structure | Section | Code |
 | --- | --- | --- |
 | IDs and sentinels | §3.1 | `hd_base` |
-| stable paths, path hashes | §3.2 | `hd_intern::PathTable` |
-| strings and symbols | §3.3 | `hd_intern::ShardedInterner` |
+| stable paths, path hashes | §3.2 | `hd_types::intern::PathTable` |
+| strings and symbols | §3.3 | `hd_types::intern::ShardedInterner` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `hd_types::pool` |
-| diagnostics and fix-its | §3.8 | `hd_diag::buf::DiagBuf` |
+| diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
-| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_syntax::columns::File` |
-| file skim, item index | §3.14 | `hd_syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
+| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_base::syntax::columns::File` |
+| file skim, item index | §3.14 | `hd_base::syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
-| unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd`; in the driver its bytes, `hd_iface::Items` |
+| unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd`; in the driver its bytes, `hd_driver::iface::Items` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
-| TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_tir::body::Body` |
+| TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_driver::tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
 | jobs of a run | §3.21 | `selfhost/src/graph/turns.hd` |
@@ -545,7 +545,7 @@ token columns, and parse errors go to the diagnostics.
 ### 3.14 The File Skim And The Item Index
 
 **The skim** is what a file's tokens say of it, a function of its text
-alone. `selfhost/src/syntax/file_skim.hd` makes it and `hd_syntax::FileSkim`
+alone. `selfhost/src/syntax/file_skim.hd` makes it and `hd_base::syntax::FileSkim`
 reads it: `source_hash`, `api_text_hash`, `template_text_hash`,
 `token_hash` (the code lines without plain comments, so a comment edit
 keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
@@ -608,7 +608,7 @@ signatures, fields and variants by item; the solver reads impl heads
 through impl tables (§3.17); `hd doc` reads
 items in order.
 
-**In the driver.** `hd_iface::Items` keeps the blob's bytes and reads its
+**In the driver.** `hd_driver::iface::Items` keeps the blob's bytes and reads its
 index: per declaration its `DefId`, the bytes of its documentation and a
 `Row`, which says whether it is a trait, a struct or an implementation,
 has a signature or parameters, suspends, takes the place of its call, or
@@ -618,7 +618,7 @@ implementation's trait. No Rust decodes a record.
 **A unit's interface row** (`hd_driver::rows`) has ten sections: the
 blob, header diagnostics, anchors, private names, loop names, REPL module
 uses, API hash, mentioned-unit hashes, documentation and the transitive
-section ([crates/hd_iface/DESIGN.md §4.11](../../crates/hd_iface/DESIGN.md#411-the-interface-blob)). The blob holds
+section ([docs/compiler/resolution.md §4.11](resolution.md#411-the-interface-blob)). The blob holds
 entry-local tables (§3.20.2), the item index and records, then exports.
 
 - `private_names` lets cross-unit lookup tell `private-import` from
@@ -672,9 +672,9 @@ range; and `by_key`, the rows of each trait sorted by head key.
 ### 3.18 TIR
 
 The full encoding, instruction catalog and builder are in
-[§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir).
+[§4.13.11](tir.md#41311-the-typed-ir-tir).
 
-**Layout.** `hd_tir::Body`, one per body:
+**Layout.** `hd_driver::tir::Body`, one per body:
 
 | Column | Item | Read by |
 | --- | --- | --- |
@@ -707,7 +707,7 @@ the entry's bytes and the TIR hash are run-independent.
 under its item's path hash, so `Collect` decodes only the bodies it
 reaches.
 
-**Shared store queries.** `hd_tir::stores` answers "which value does
+**Shared store queries.** `hd_driver::tir::stores` answers "which value does
 this local or field hold here" for every pass:
 - `LocalStores` gives each local's stores, and the unique one if there is one.
 - `FieldStores::reaching` gives the store that reaches a field read of an
@@ -790,7 +790,7 @@ renumber its rows. Shared rows are repeated once per body on purpose.
 - **The reader** re-interns each row into the run's tables.
 - A stage writes a body (`selfhost/src/tir/wire.hd`), whose words name each
   ID by its place in the body's own lists. The driver maps the lists alone
-  (`hd_tir::body`).
+  (`hd_driver::tir::body`).
 
 #### 3.20.3 The Stat Manifest
 
@@ -839,7 +839,7 @@ as it asks for them, and holds each until a worker takes it:
   the file, unit or module, and in the instance that made it.
 
 A workspace check's jobs, one for each member, are known at the start
-(`hd_sched::pool::Jobs`): a count of waits for each, and the jobs that wait
+(`hd_driver::sched::pool::Jobs`): a count of waits for each, and the jobs that wait
 until it is ready or ended. Each waits only for earlier ones, so there is no
 cycle to find.
 

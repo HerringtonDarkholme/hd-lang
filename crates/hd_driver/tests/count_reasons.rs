@@ -105,11 +105,11 @@ fn modules() -> Vec<Module> {
             program: true,
         });
     }
-    // Stage cases of every crate.
+    // The stage cases.
     let mut cases = Vec::new();
-    for c in ["hd_syntax", "hd_wasm", "hd_driver"] {
+    for dir in ["cases", "syntax/cases", "wasm/cases"] {
         walk(
-            &r.join("crates").join(c).join("tests/cases"),
+            &r.join("crates/hd_driver/tests").join(dir),
             "hd",
             &mut cases,
         );

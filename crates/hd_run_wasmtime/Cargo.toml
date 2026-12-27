@@ -105,7 +105,6 @@ wasm-encoder = "=0.258.3"
 # session-collection tests (C2) build them with hd_driver.
 hd_driver = { path = "../hd_driver", default-features = false }
 hd_project = { path = "../hd_project" }
-hd_sched = { path = "../hd_sched" }
 # The stages on Node, for `node_stages`.
 hd_stages = { path = "../hd_stages", features = ["testing"] }
 # The pinned Node (`hd_testkit::node`) for the parity and session tests.

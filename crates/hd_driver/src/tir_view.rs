@@ -3,8 +3,8 @@
 //! (`selfhost/src/bin/tir_view_stage.hd`), which only a test build has; the
 //! driver gives the declarations that name its fields.
 
+use crate::iface::Names;
 use hd_base::DefId;
-use hd_iface::Names;
 
 /// Whether this build prints bodies.
 pub(crate) const PRINTS: bool = cfg!(all(feature = "fixtures", feature = "testing"));

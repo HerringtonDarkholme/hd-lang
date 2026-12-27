@@ -1,4 +1,4 @@
-## Tests of [`pkg.own.promote`], after `hd_tir::own::promote`'s own.
+## Tests of [`pkg.own.promote`], after `hd_driver::tir::own::promote`'s own.
 use std.testing.{assert, assert_equal}
 use pkg.own.promote.{
     census,

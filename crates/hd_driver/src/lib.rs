@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `hd_driver`: the one driver (`docs/compiler/design-overview.md` §1, `crates/hd_sched/DESIGN.md` §6.1).
+//! `hd_driver`: the one driver (`docs/compiler/design-overview.md` §1, `docs/compiler/scheduler.md` §6.1).
 //! A run is the task graph of §6.1 over a package: skim, unit graph,
 //! unit interfaces, header checks, module prep, bodies, module finish,
 //! coherence, init order, package result, then `Collect` and
@@ -14,30 +14,30 @@
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
 
+use crate::opt::steps::Step;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
-use hd_opt::steps::Step;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::iface::{Items, Names, Row};
+use crate::sched::SerialOrder;
+use crate::tir::{Body, Capture, SourceAt, u32_of};
+pub use crate::wasm::views::{CountAction, CountOperation};
+pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 use collect_stage::Stop;
 use collected::Collected;
+use hd_base::diag::{Code, DiagBuf};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
-use hd_diag::{Code, DiagBuf};
-use hd_iface::{Items, Names, Row};
-use hd_intern::{PathTable, ShardedInterner};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
-use hd_sched::SerialOrder;
-use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{MemberStep, OwnerMap};
+use hd_types::intern::{PathTable, ShardedInterner};
 use hd_types::{InternPool, Ty, TyData, TyList};
-pub use hd_wasm::views::{CountAction, CountOperation};
-pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -61,11 +61,13 @@ use body_facts::BodyFacts;
 use front::{HeldIface, Unplaced, body_index, item_section, split_sections};
 mod host_declarations;
 pub mod ide;
+pub mod iface;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
 mod lints;
 mod modules;
+pub mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -76,6 +78,7 @@ mod positions;
 mod remote;
 mod report;
 mod rows;
+pub mod sched;
 pub mod selfhost;
 mod session;
 mod skims;
@@ -85,11 +88,13 @@ mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
+pub mod tir;
 mod tir_view;
 mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
 mod values;
+pub mod wasm;
 pub use values::CachePlace;
 pub mod work;
 pub use texts::Texts;
@@ -97,7 +102,7 @@ pub use texts::Texts;
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
-pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
+pub const ENTRY_MODULE: &str = crate::iface::known::ENTRY_MODULE;
 
 /// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
@@ -206,7 +211,7 @@ impl Clock for NoClock {
     }
 }
 
-/// Which executor runs the graph (`crates/hd_sched/DESIGN.md` §6.2).
+/// Which executor runs the graph (`docs/compiler/scheduler.md` §6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Executor {
     Serial(SerialOrder),
@@ -395,7 +400,7 @@ pub enum Goal {
 }
 
 /// The module of the property engine ([`Goal::Engine`]).
-pub const ENGINE_MODULE: &str = hd_iface::known::ENGINE_MODULE;
+pub const ENGINE_MODULE: &str = crate::iface::known::ENGINE_MODULE;
 
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -574,7 +579,7 @@ pub struct Output {
     /// block's included (from the skims this run made; empty for a file it
     /// did not skim).
     pub uses: Vec<Vec<usize>>,
-    /// Per file, the hash of its text (`hd_syntax` skim's `source_hash`),
+    /// Per file, the hash of its text (`hd_base::syntax` skim's `source_hash`),
     /// from the skims this run made or its set's last-run record; `None`
     /// for a file it did not skim. A caller fingerprints sources with it
     /// instead of reading every text.
@@ -644,7 +649,7 @@ pub struct Output {
     /// std sources it built with.
     pub toolchain: Hash128,
     /// The content key of the pipeline that built this output
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.2), for its `target` and `level`.
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §3.2), for its `target` and `level`.
     pub pipeline: Hash128,
 }
 
@@ -693,7 +698,7 @@ impl Output {
     }
 
     /// What says where the built program's code stands in its sources
-    /// (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
+    /// (`docs/compiler/wasm.md` §15.9), its modules kept in `pool`
     /// with those of the command's other programs.
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
@@ -797,7 +802,7 @@ struct EntryCx {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     build_profile: BuildProfile,
 }
 
@@ -1087,14 +1092,14 @@ impl std::ops::Deref for LazyBody {
 }
 
 impl LazyBody {
-    /// The TIR hash of the body's stored bytes (`hd_tir::body::tir_hash`),
+    /// The TIR hash of the body's stored bytes (`crate::tir::body::tir_hash`),
     /// once per run: every store key and recorded read that names the body
     /// hashes its bytes once, not once per reader. `None` for a body built
     /// in this run, which has no bytes.
     fn tir_hash(&self) -> Option<Hash128> {
         *self.tir.get_or_init(|| {
             let (_, entry, at) = self.wire.as_ref()?;
-            entry.get(at.clone()).map(hd_tir::body::tir_hash)
+            entry.get(at.clone()).map(crate::tir::body::tir_hash)
         })
     }
 
@@ -1190,7 +1195,7 @@ struct Run<'a> {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     syms: Arc<ShardedInterner>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
@@ -1200,12 +1205,12 @@ struct Run<'a> {
     pipeline: Hash128,
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
-    planner: &'static hd_opt::passes::Pipeline,
+    planner: &'static crate::opt::passes::Pipeline,
     features: HostTargets<WasmFeatures>,
     /// Every gate input of the build, read by step
-    /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
+    /// ([`crate::opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
-    gates: hd_opt::steps::Gates,
+    gates: crate::opt::steps::Gates,
     /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
@@ -1220,7 +1225,7 @@ struct Run<'a> {
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::recorded::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
-    /// (`hd_wasm`'s units): a type shared by many instances'
+    /// (`hd_driver::wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
     type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
@@ -1427,7 +1432,7 @@ pub enum CacheVerification {
     TrustValidated,
 }
 
-pub use hd_wasm::WasmFeatures;
+pub use crate::wasm::WasmFeatures;
 
 /// The three outcomes of engine selection (cli.host.package.native-cli-choice).
 /// The CLI supplies engines for execution and their features for codegen.
@@ -1541,8 +1546,8 @@ pub struct Packages<'a> {
     /// show a release build. Every other goal is checked: a test run
     /// keeps the test profile (`cli.profile.test`, `cli.profile.test.release`).
     pub build_profile: BuildProfile,
-    /// The engine the build is tuned for (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5). With
-    /// `level` it selects the pipeline (`hd_opt::passes::pipeline`) and the
+    /// The engine the build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §5). With
+    /// `level` it selects the pipeline (`crate::opt::passes::pipeline`) and the
     /// code generation, whose content, not the target's
     /// name, is part of every code key. The default is the default engine's
     /// target, `V8` (Node).
@@ -1555,8 +1560,8 @@ pub struct Packages<'a> {
     /// checked.
     pub level: OptLevel,
     /// The pipeline, when not `target` and `level`'s
-    /// ([`hd_opt::passes::pipeline`]): a test's one-flag pipeline.
-    pub pipeline: Option<&'static hd_opt::passes::Pipeline>,
+    /// ([`crate::opt::passes::pipeline`]): a test's one-flag pipeline.
+    pub pipeline: Option<&'static crate::opt::passes::Pipeline>,
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
@@ -1631,9 +1636,9 @@ pub struct Packages<'a> {
 impl Packages<'_> {
     /// The pipeline this build runs.
     #[must_use]
-    pub fn planner(&self) -> &'static hd_opt::passes::Pipeline {
+    pub fn planner(&self) -> &'static crate::opt::passes::Pipeline {
         self.pipeline
-            .unwrap_or_else(|| hd_opt::passes::pipeline(self.target, self.level))
+            .unwrap_or_else(|| crate::opt::passes::pipeline(self.target, self.level))
     }
 
     /// A native build and a run of that build name the same artifact
@@ -1713,7 +1718,7 @@ struct Reused {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_iface::KnownItems>,
+    known: Arc<crate::iface::KnownItems>,
     ifaces: Arc<HashMap<Hash128, ReusedIface>>,
     member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
 }
@@ -1924,7 +1929,7 @@ fn par_files<R: Send>(
     if let Executor::Pool(threads) = executor
         && items.len() > 1
     {
-        return hd_sched::pool::run(threads, |_| hd_sched::par_map(items, |&m| f(m)));
+        return crate::sched::pool::run(threads, |_| crate::sched::par_map(items, |&m| f(m)));
     }
     let _ = executor;
     items.iter().map(|&m| f(m)).collect()
@@ -1991,7 +1996,9 @@ fn build_packages_inner(
         match host.executor {
             Executor::Serial(_) => run.goes(1),
             #[cfg(feature = "threads")]
-            Executor::Pool(threads) => hd_sched::pool::run(threads, |threads| run.goes(threads)),
+            Executor::Pool(threads) => {
+                crate::sched::pool::run(threads, |threads| run.goes(threads));
+            }
         }
     }
     let owners = if metadata_only {
@@ -2046,7 +2053,7 @@ fn run_setup<'r>(
     // Whether the ownership passes' output is verified
     // ([`Packages::verify_own`]): always in a debug build, otherwise in a
     // checked or verifying build with the `checked-builds` feature.
-    let gates = hd_opt::steps::Gates::new(
+    let gates = crate::opt::steps::Gates::new(
         planner,
         build_profile,
         cfg!(feature = "checked-builds") && packages.checked,
@@ -2125,7 +2132,7 @@ fn run_setup<'r>(
     } else {
         let paths = PathTable::new();
         let syms = paths.symbols();
-        let known = hd_iface::KnownItems::new(&paths);
+        let known = crate::iface::KnownItems::new(&paths);
         (
             Arc::new(InternPool::for_target(packages.wasm_target)),
             Arc::new(paths),
@@ -2141,11 +2148,11 @@ fn run_setup<'r>(
             let mut segments = module.path.split('.');
             let mut node = paths.intern(
                 PathId::NONE,
-                hd_intern::PathKind::Package,
+                hd_types::intern::PathKind::Package,
                 segments.next().unwrap_or(""),
             );
             for segment in segments {
-                node = paths.intern(node, hd_intern::PathKind::Module, segment);
+                node = paths.intern(node, hd_types::intern::PathKind::Module, segment);
             }
             (node, ModuleId::from_raw(u32_of(i)))
         })
@@ -2692,7 +2699,7 @@ impl Run<'_> {
     /// What the prelude names, each with its name, in the prelude's order.
     fn prelude_names(&self) -> Vec<(DefId, &'static str)> {
         let mut out = Vec::new();
-        for &(module, bindings) in hd_iface::PRELUDE {
+        for &(module, bindings) in crate::iface::PRELUDE {
             let unit = self.table.unit_of_module(module);
             let Some(iface) = unit.and_then(|unit| self.iface_of(unit)) else {
                 continue;
@@ -2774,7 +2781,7 @@ impl Run<'_> {
     }
 
     /// Poison in a body with no error to explain it is a compiler bug
-    /// (invariant 3, `crates/hd_tir/DESIGN.md` §4.13.11). `PackageResult`
+    /// (invariant 3, `docs/compiler/tir.md` §4.13.11). `PackageResult`
     /// asks: every header check and body of the run has reported by then,
     /// and nothing is lowered yet.
     fn settle_poison(&self) {
@@ -2999,7 +3006,7 @@ impl Run<'_> {
             templates: OnceLock::new(),
             probed: Mutex::default(),
             scans: Mutex::default(),
-            copies: copies::Copies::new(hd_sched::map_width()),
+            copies: copies::Copies::new(crate::sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
@@ -3009,13 +3016,13 @@ impl Run<'_> {
     fn module_node(&self, m: usize) -> PathId {
         let mut segments = self.table.modules[m].path.split('.');
         let package = segments.next().unwrap_or("");
-        let mut node = self
-            .paths
-            .intern(PathId::NONE, hd_intern::PathKind::Package, package);
+        let mut node =
+            self.paths
+                .intern(PathId::NONE, hd_types::intern::PathKind::Package, package);
         for segment in segments {
             node = self
                 .paths
-                .intern(node, hd_intern::PathKind::Module, segment);
+                .intern(node, hd_types::intern::PathKind::Module, segment);
         }
         node
     }
@@ -3103,7 +3110,7 @@ impl Run<'_> {
     }
 
     /// The run's tables, which name the ids of a body.
-    pub(crate) fn tables(&self) -> hd_tir::body::Names<'_> {
+    pub(crate) fn tables(&self) -> crate::tir::body::Names<'_> {
         (&self.pool, &self.paths, &self.syms)
     }
 
@@ -3136,7 +3143,7 @@ impl Run<'_> {
                 let (m, entry, at) = b.wire.as_ref()?;
                 let bytes = entry.get(at.clone())?;
                 let (mut body, _) = Body::read(bytes, self.tables(), &[])?;
-                let mut hash = hd_tir::body::tir_hash(bytes);
+                let mut hash = crate::tir::body::tir_hash(bytes);
                 if let Some(instead) = self.checked_room_call(&body) {
                     hash = checked_rooms::key(hash, self.names().path_hash(instead.1));
                     body = body.edited(|e| e.instead = Some(instead));
@@ -3450,7 +3457,7 @@ impl Run<'_> {
                     .chain(std::iter::once(full.starts.cases.len())),
             )
             .collect();
-        let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
+        let collected = crate::sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let starts = Starts {
                     entry: full.starts.entry.clone(),
@@ -3505,7 +3512,7 @@ impl Run<'_> {
                     p.items.get(*def).is_some_and(Row::has_sig)
                         && self
                             .body_of(p, *def)
-                            .is_some_and(|b| b.kind == hd_tir::BodyKind::Fn)
+                            .is_some_and(|b| b.kind == crate::tir::BodyKind::Fn)
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
@@ -3610,7 +3617,7 @@ impl Run<'_> {
                     return init;
                 }
                 let run = format!("run{}", r.start);
-                (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
+                (self.names()).member(init, hd_types::intern::PathKind::Hidden, &run)
             })
             .collect()
     }
@@ -3782,7 +3789,7 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(crate) fn source_span(&self, at: hd_tir::SourceAt) -> Option<Span> {
+    pub(crate) fn source_span(&self, at: crate::tir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
             return self.run.declaration(at.item);

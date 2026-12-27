@@ -320,7 +320,7 @@ fn schedule_members<Work: Send>(
     jobs: usize,
     run: impl Fn(Work, &dyn Fn()) + Sync,
 ) {
-    use hd_sched::pool::{After, Jobs};
+    use hd_driver::sched::pool::{After, Jobs};
     let mut graph = Jobs::default();
     let n = pending.len();
     let mut owners: hd_base::HashMap<_, (usize, bool)> = hd_base::HashMap::default();
@@ -367,7 +367,7 @@ fn schedule_members<Work: Send>(
     if width <= 1 {
         (0..slots.len()).for_each(|i| exec(i, &|| {}));
     } else {
-        hd_sched::pool::run_pool(graph, jobs.min(width), &exec);
+        hd_driver::sched::pool::run_pool(graph, jobs.min(width), &exec);
     }
 }
 

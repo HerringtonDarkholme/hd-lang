@@ -1,5 +1,5 @@
 ## The pipelines, one per engine target and level, and the body passes'
-## decisions for collection: a port of `hd_opt::passes`.
+## decisions for collection: a port of `hd_driver::opt::passes`.
 use std.testing.{assert, assert_equal}
 
 use pkg.hash.xxh3.Hash128

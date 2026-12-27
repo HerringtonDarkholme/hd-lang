@@ -22,7 +22,7 @@ test = false
 testing = ["hd_stages/testing", "hd_types/testing"]
 # Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
 # driver is serial only, which is what the browser build uses.
-threads = ["hd_sched/threads"]
+threads = ["dep:rayon"]
 default = ["threads", "fixtures", "host-artifacts", "checked-builds"]
 # Stage fixtures render TIR, inspect layouts and root non-executable declarations.
 # Browser clients only build programs/tests/REPL inputs and leave this off.
@@ -44,26 +44,17 @@ wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
 [dependencies]
 hd_base = { workspace = true }
 hd_cache = { workspace = true }
-hd_diag = { workspace = true }
 hd_host_abi = { workspace = true }
-hd_intern = { workspace = true }
-hd_opt = { workspace = true }
 hd_project = { workspace = true }
-hd_iface = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
-hd_sched = { workspace = true }
 hd_stages = { workspace = true }
 hd_stages_wasmtime = { workspace = true, optional = true }
-hd_syntax = { workspace = true }
-hd_tir = { workspace = true }
 hd_types = { workspace = true }
-hd_wasm = { workspace = true }
+rayon = { version = "1", optional = true }
 
 [build-dependencies]
 hd_base = { workspace = true }
-hd_diag = { workspace = true }
 hd_project = { workspace = true }
-hd_syntax = { workspace = true }
 
 [[example]]
 name = "count_audit"
@@ -80,6 +71,9 @@ hd_testkit = { path = "../hd_testkit" }
 # What the conformance runner asks and is told (`tests/conformance.rs`).
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The words of the syntax tests' Unicode table.
+unicode-ident = "1.0"
+unicode-normalization = "0.1"
 # A pool build called from another rayon pool's worker (`tests/all/recursive_layouts.rs`).
 rayon = "1"
 # Session-module tests (docs/compiler/live-execution.md) validate the modules a session

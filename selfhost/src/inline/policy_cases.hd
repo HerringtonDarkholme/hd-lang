@@ -1,5 +1,5 @@
 ## Tests of [`pkg.inline.policy`]: the Rust unit tests of
-## `hd_opt::inline`'s decisions, and the thresholds, reference rules and
+## `hd_driver::opt::inline`'s decisions, and the thresholds, reference rules and
 ## forwarder extents, which Rust checks only through whole programs.
 use std.testing.{assert, assert_equal}
 use pkg.inline.fake.{Fake, NO_HASH}

@@ -2,11 +2,12 @@
 //! `hd_project`: manifests, the `SourceSet` trait, and the modules, units
 //! and unit graph of a build as data. hd finds them
 //! (`selfhost/src/modules`) (`docs/compiler/design-overview.md` §2.1,
-//! `crates/hd_iface/DESIGN.md` §4.7 and §4.8).
+//! `docs/compiler/resolution.md` §4.7 and §4.8).
 //!
 //! No file system access here (§2.2 rule 3): sources come through
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
 
+pub mod deps;
 mod manifest;
 mod overlay;
 pub mod std_bundle;
@@ -14,8 +15,8 @@ pub mod std_bundle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use hd_base::diag::Code;
 use hd_base::{FileId, Hash128, HashMap, ModuleId, UnitId};
-use hd_diag::Code;
 
 pub use manifest::{
     CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
@@ -49,7 +50,7 @@ pub trait SourceSet: Sync {
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
     /// Build-generated file facts for immutable source distributions.
-    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
+    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_base::syntax::FileSkim>> {
         None
     }
     /// UTF-8 text, cached by source providers that already own decoded text.
@@ -344,7 +345,7 @@ pub struct Module {
     pub id: ModuleId,
     pub file: FileId,
     pub path: String,
-    /// Its compile unit (`crates/hd_iface/DESIGN.md` §4.8): a strongly
+    /// Its compile unit (`docs/compiler/resolution.md` §4.8): a strongly
     /// connected group of the module graph; none before that is made.
     pub unit: UnitId,
     pub role: Role,
@@ -353,7 +354,7 @@ pub struct Module {
 }
 
 /// One compile unit: a strongly connected group of the module graph, its
-/// modules in path order (`crates/hd_iface/DESIGN.md` §4.8).
+/// modules in path order (`docs/compiler/resolution.md` §4.8).
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub id: UnitId,

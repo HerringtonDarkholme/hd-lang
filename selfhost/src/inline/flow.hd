@@ -1,5 +1,5 @@
 ## Where a body's function values go: a port of `Flow` in
-## `hd_tir::inline::closures`. Each value and each local stored once has
+## `hd_driver::tir::inline::closures`. Each value and each local stored once has
 ## the one `Closure` it holds, or none, found by one walk of the def-use
 ## edges from the closures; a use the walk can't follow makes the closure
 ## escape.

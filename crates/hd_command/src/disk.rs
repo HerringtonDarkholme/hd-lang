@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap, SliceSort as _, StableHasher};
-use hd_deps::Runnable;
 use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
+use hd_project::deps::Runnable;
 use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
 
 /// This toolchain's version, which a manifest's `[package] hd` minimum is
@@ -63,7 +63,7 @@ impl DiskSources {
     }
 
     /// Adds a file no disk holds, listed at `path` (a doc test's program,
-    /// `crates/hd_tir/DESIGN.md` §4.13.9).
+    /// `docs/compiler/tir.md` §4.13.9).
     pub fn add_synthetic(&mut self, path: &str, text: impl AsRef<[u8]>) {
         let text = text.as_ref();
         self.files.push(SourceEntry {
@@ -102,7 +102,7 @@ impl DiskSources {
     }
 
     /// The files `of` a package, which hold what has the hashes `held`.
-    fn of(of: &hd_deps::Files, held: Option<&[Hash128]>) -> DiskSources {
+    fn of(of: &hd_project::deps::Files, held: Option<&[Hash128]>) -> DiskSources {
         let src = &of.source_directory;
         let mut identity = StableHasher::new("disk-sources");
         identity.str(&of.directory.to_string_lossy());
@@ -270,7 +270,7 @@ impl Program {
 #[derive(Clone)]
 pub struct DiskPackage {
     pub name: String,
-    /// Its identity, as `hd_deps::Package::identity`.
+    /// Its identity, as `hd_project::deps::Package::identity`.
     pub identity: String,
     pub sources: DiskSources,
     pub requires: Requires,
@@ -375,7 +375,7 @@ impl Program {
     }
 }
 
-/// What the files of a [`hd_deps::Loaded`] hold, by the hash of each
+/// What the files of a [`hd_project::deps::Loaded`] hold, by the hash of each
 /// (`selfhost/src/command/contents.hd`).
 pub(crate) struct Contents {
     /// For each of `files`, the hash of each of its files.
@@ -394,7 +394,7 @@ impl Contents {
 /// The programs of what the program `hd` loaded. Without what the files hold
 /// each is read now, and nothing is kept of the programs.
 pub(crate) fn programs(
-    loaded: hd_deps::Loaded,
+    loaded: hd_project::deps::Loaded,
     contents: Option<&Contents>,
 ) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
@@ -416,7 +416,7 @@ pub(crate) fn programs(
         // leaves out its tests and tasks (`cli.task.no-path`).
         files[d.files].1.partial = true;
     }
-    let program = |p: hd_deps::Program| {
+    let program = |p: hd_project::deps::Program| {
         let (package, sources) = files[p.files].clone();
         let deps = (p.dependencies.into_iter()).map(|d| {
             let (name, sources) = files[d.files].clone();
@@ -463,7 +463,7 @@ pub(crate) fn programs(
 pub(crate) fn load_alone(
     target: &Path,
     bytes: &[u8],
-    found: hd_deps::FileIn,
+    found: hd_project::deps::FileIn,
 ) -> Result<Program, String> {
     let single = found.single?;
     let root = target
@@ -502,7 +502,7 @@ pub(crate) fn load_alone(
 /// A single-file program read from standard input (`cli.stdin.program`):
 /// `bytes` as a synthetic `main.hd`, alone as a file with no `hd.toml`
 /// above it is: no package sources, requirements, or capabilities.
-pub(crate) fn load_text(bytes: &[u8], found: hd_deps::FileIn) -> Result<Program, String> {
+pub(crate) fn load_text(bytes: &[u8], found: hd_project::deps::FileIn) -> Result<Program, String> {
     let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
     let found = found.single?;
     // One name for every standard input: a new text replaces its last-run
@@ -552,7 +552,7 @@ mod loads {
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
-        programs(hd_deps::load(&[root])?, None)?.remove(0)
+        programs(hd_project::deps::load(&[root])?, None)?.remove(0)
     }
 
     /// The file `target` alone.
@@ -560,7 +560,7 @@ mod loads {
     pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
         let path = std::path::absolute(target).map_err(|e| e.to_string())?;
-        let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
+        let found = hd_project::deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
         let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
         load_alone(target, &bytes, found)
     }
@@ -569,7 +569,7 @@ mod loads {
     #[cfg(feature = "wasmtime")]
     pub(crate) fn load_session(cwd: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
-        match hd_deps::targets(cwd, &[])?.package {
+        match hd_project::deps::targets(cwd, &[])?.package {
             Some(root) => load_package(&root),
             None => super::no_package(cwd),
         }

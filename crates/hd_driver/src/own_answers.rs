@@ -7,9 +7,9 @@
 //! What the members of the job's own component decide of each other, the
 //! stage works out as well (`pkg.program.component`).
 
+use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_tir::Body;
 use hd_types::TyList;
 use hd_types::wire::Told;
 

@@ -37,14 +37,14 @@ pub fn modules(packages: &[hd_project::PackageIn<'_>]) -> Result<hd_project::Mod
             store: &hd_cache::MemoryStore::default(),
             toolchain: hd_base::Hash128(0),
         },
-        executor: crate::Executor::Serial(hd_sched::SerialOrder::Priority),
+        executor: crate::Executor::Serial(crate::sched::SerialOrder::Priority),
     };
     Ok(opening.open()?.0.table)
 }
 
 /// Reports the stage stop `e` into `diags`.
 pub fn report_stop(
-    diags: &mut hd_diag::DiagBuf,
+    diags: &mut hd_base::diag::DiagBuf,
     stage: hd_base::Stage,
     e: &hd_base::NotImplemented,
 ) {

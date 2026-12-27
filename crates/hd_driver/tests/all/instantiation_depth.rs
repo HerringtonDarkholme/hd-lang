@@ -8,9 +8,9 @@
 //! stops as fast as one that grows a level.
 
 use hd_cache::CacheStore;
+use hd_driver::sched::SerialOrder;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn run_in(store: &dyn CacheStore, executor: Executor, text: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();

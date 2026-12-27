@@ -1,8 +1,8 @@
 //! Where the instructions of a build's bodies stand in one of its files.
 
+use hd_base::syntax::columns::File;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{HashMap, NodeIdx, leb};
-use hd_syntax::columns::File;
 
 /// The file and the line of each instruction of `asked`, a body's path and an
 /// index in it, in the build `built`. An instruction that no source writes has
@@ -69,7 +69,7 @@ impl Spans {
             // A derived instance has no line: its nodes are of its template's
             // file.
             if line.is_some()
-                && let Some(own) = hd_tir::body::Stored::of(bytes).and_then(|b| b.nodes())
+                && let Some(own) = hd_driver::tir::body::Stored::of(bytes).and_then(|b| b.nodes())
             {
                 nodes.entry(path).or_insert(own);
             }

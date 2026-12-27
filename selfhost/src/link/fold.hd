@@ -1,5 +1,5 @@
 ## Identical functions made one, as lld's `--icf=safe` does with sections
-## (`module/fold.rs` of `crates/hd_wasm/src`): two that would have the same
+## (`module/fold.rs` of `crates/hd_driver/src/wasm`): two that would have the same
 ## bytes once their callees have numbers.
 ##
 ## A function's key is the hash of its signature, its code and its

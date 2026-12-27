@@ -5,7 +5,7 @@ use std.path.Path
 use std.process.{Command, Process}
 use std.text.r
 
-CORE := ["hd_syntax", "hd_iface", "hd_types", "hd_tir", "hd_opt", "hd_wasm", "hd_driver"]
+CORE := ["hd_base", "hd_types", "hd_driver"]
 
 @derive(Debug, Eq)
 pub struct Report:
@@ -387,7 +387,7 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
     # Every std item the compiler singles out is one entry in known.rs,
     # and each new entry is reviewed: the compiler optimizes language
     # forms, never one std function (owner, 2026-12-10).
-    known := context.added!(["crates/hd_iface/src/known.rs"])?
+    known := context.added!(["crates/hd_driver/src/iface/known.rs"])?
     context.report(
         "NEW KNOWN STD ITEM: an entry here lets the compiler single out one std item. Only a language rule may (an operator trait, a runtime entry point), never an optimization. Name that rule in a `Known-item-OK:` trailer",
         [for row in known if !row.in_test
@@ -398,10 +398,10 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
     std_text := pattern("\"std[./][A-Za-z]")?
     named := context.added!(
         [for name in &CORE => "crates/$name/src/**"],
-        ["crates/hd_iface/src/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
+        ["crates/hd_driver/src/iface/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
     )?
     context.report(
-        "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_iface/src/known.rs), never by its path text",
+        "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_driver/src/iface/known.rs), never by its path text",
         [for row in named if !row.in_test
         && std_text.is_match(row.body)
         && !comment(row.body) => show(&row)],
@@ -476,10 +476,10 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
             continue
         fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
-    emitter := pattern(r"^crates/(hd_wasm/src|hd_tir/src/own|hd_opt/src)|^lib/std/")?
+    emitter := pattern(r"^crates/hd_driver/src/(wasm|tir/own|opt)[/.]|^lib/std/")?
     wat := pattern(r"/baselines/.*\.wat$")?
     program := pattern(
-        r"^spec/conformance/cli/|^crates/[^/]+/tests/cases/|^crates/hd_driver/tests/std_rt/",
+        r"^spec/conformance/cli/|^crates/[^/]+/tests/(\w+/)?cases/|^crates/hd_driver/tests/std_rt/",
     )?
     emits := changes.any(
         fn(change):

@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
+use crate::tir::{Body, SourceAt};
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx};
-use hd_tir::{Body, SourceAt};
 use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
 

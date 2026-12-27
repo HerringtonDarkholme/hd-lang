@@ -1,5 +1,5 @@
 //! `hd_run`: the embedding API (`crates/hd_run_wasmtime/DESIGN.md` §17.9), the poll/wake
-//! driver (`crates/hd_wasm/DESIGN.md` §14.4), the test runner core
+//! driver (`docs/compiler/wasm.md` §14.4), the test runner core
 //! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
 //! (`docs/compiler/live-execution.md` §4), and a durable run's journal and
 //! directory (`durable`, `runs`; `docs/compiler/durable-runs.md`). No

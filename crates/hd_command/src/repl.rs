@@ -266,7 +266,7 @@ fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, St
     )
 }
 
-/// The pipeline of every module a session builds (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the
+/// The pipeline of every module a session builds (`docs/compiler/optimizer.md` (optimization pipelines) §5): the
 /// REPL runs unoptimized, on the default backend.
 #[cfg(all(test, feature = "wasmtime"))]
 pub(crate) const PIPELINE: crate::Pipeline =

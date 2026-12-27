@@ -5,9 +5,9 @@ pointer loans (model A), raw buffers and the refcount runtime.
 
 The layouts, the runtime (allocator, release, cycle collector) and the
 emission of counts and loans are
-[crates/hd_wasm/DESIGN.md §23](../../crates/hd_wasm/DESIGN.md#23-linear-memory-layout).
+[docs/compiler/wasm.md §23](wasm.md#23-linear-memory-layout).
 The ownership passes over TIR are [tir-v2.md](tir-v2.md#the-ownership-passes)
-and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
+and `crates/hd_driver/src/tir/own/`. The language rules are spec chapter 13.
 
 ## Decisions On Record
 
@@ -52,7 +52,7 @@ consumer (`take` in `selfhost/src/emit/own.hd`), and
 whether an exit's `Drop` of a local releases anything
 (`open_exit` there).
 
-The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
+The reasons are `crates/hd_driver/src/tir/own/reason.rs`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`
 statements the checker places from its lifetime regions: a loan begins right after its
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
@@ -96,7 +96,7 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            substitute types, rechoose impls (instance_body)
            builtin clone of a Copy type → read  opt/clone_copy.hd
-           inline                               hd_opt::inline
+           inline                               hd_driver::opt::inline
            ── the optimizer stage (selfhost/src/program/job.hd) ──
            ownership passes                     pkg.own.run
              values: never-addressed locals → SSA values
@@ -275,7 +275,7 @@ Every other form (`p = "$p$t"`, `f(p) + t`, a fold's `text + t`) only borrows
 or keeps its left string, whose count then stays. `std.rt.tail.text_after`
 writes the rest behind the left string's bytes when the buffer has room
 there that no string shows, with one count more, so those forms copy linear
-bytes too (`crates/hd_wasm/DESIGN.md` §23.15).
+bytes too (`docs/compiler/wasm.md` §23.15).
 
 ### Proving No Redundant Count Remains
 
@@ -312,7 +312,7 @@ bytes too (`crates/hd_wasm/DESIGN.md` §23.15).
 - **`Drop`, `Disposable` and `using`.** `std.rt.Drop` runs inside release
   glue ([Runtime Drop Hook](../../spec/lang/10-modules.md#runtime-drop-hook));
   no release moves later or earlier than the last-use rule
-  (`crates/hd_wasm/DESIGN.md` §23.20). `dispose` is a call in a cleanup suite
+  (`docs/compiler/wasm.md` §23.20). `dispose` is a call in a cleanup suite
   ([Using Bindings](../../spec/lang/06-control-flow.md#using-bindings)),
   not a count, and keeps its lexical place. A cleanup suite's reads keep
   their locals as places.
@@ -418,7 +418,7 @@ Only a second name for the same pointer (`alias := a`, a field, a call
 result, a parameter) reaches the run-time model.
 
 **State.** Descriptor bits 16 to 21 (§23.4 of
-`crates/hd_wasm/DESIGN.md`): bit 21 exclusive, bits 16 to 20 the
+`docs/compiler/wasm.md`): bit 21 exclusive, bits 16 to 20 the
 shared count. The release glue's slot keeps bits 0 to 15, room for
 65,536 glue entries.
 
@@ -493,7 +493,7 @@ elision removes it because `area` writes nothing through a pointer.
   the shared count. The release glue's slot narrows to bits 0 to 15; the
   collector's colors and flags keep bits 22 to 31. Every loan update is a
   read-modify-write that keeps the other bits, as a count update is. A
-  static object has the same header. A static cell (`crates/hd_wasm/DESIGN.md` §23.20) has only a
+  static object has the same header. A static cell (`docs/compiler/wasm.md` §23.20) has only a
   count word, so one that a closure shares gains a descriptor word: 4
   bytes of static data, no heap object.
 - **Spill.** A shared begin at count 31 (`loan_share` in

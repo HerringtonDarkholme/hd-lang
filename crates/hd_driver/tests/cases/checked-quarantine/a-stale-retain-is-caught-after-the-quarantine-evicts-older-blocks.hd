@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: std checked
-# A checked build's quarantine (crates/hd_wasm/DESIGN.md §23.24) gives its
+# A checked build's quarantine (docs/compiler/wasm.md §23.24) gives its
 # oldest freed blocks back to the allocator once it holds more than its
 # budget, so the heap stays bounded. After a full eviction cycle, the
 # block freed last is still quarantined: a retain through a stale address

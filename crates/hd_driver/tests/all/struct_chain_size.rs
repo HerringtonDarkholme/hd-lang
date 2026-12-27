@@ -120,7 +120,7 @@ fn drop_chain_linear(release: bool) {
     // #2069: constrain the complete std modules too, not only the
     // hooks' contribution after subtracting a quadratic no-Drop module.
     let worker = std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
+        .stack_size(hd_driver::sched::pool::WORKER_STACK)
         .spawn(move || {
             let sizes = |k: usize| {
                 let with = std_build_bytes_at(&drop_program(k), release);

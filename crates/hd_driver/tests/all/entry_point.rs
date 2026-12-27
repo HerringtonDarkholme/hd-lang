@@ -9,8 +9,8 @@
 //! These tests check that a warm store and a changed entry list keep those
 //! checks right.
 
+use hd_base::diag::Code;
 use hd_cache::CacheStore;
-use hd_diag::Code;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 

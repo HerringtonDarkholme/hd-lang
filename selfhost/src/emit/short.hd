@@ -1,4 +1,4 @@
-## Short loans (`crates/hd_wasm/DESIGN.md` §23.20): a reference into a
+## Short loans (`docs/compiler/wasm.md` §23.20): a reference into a
 ## pointer's target whose every holder ends before anything could write or
 ## drop what it is reached through lives on that value's own count. It takes
 ## none, and a shared one leaves its buffer unchanged.

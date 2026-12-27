@@ -20,10 +20,10 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use crate::opt::steps::Step;
+use crate::tir::Body;
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_opt::steps::Step;
-use hd_tir::Body;
 use hd_types::{Ty, TyList};
 
 use self::kept::{KeptBody, Named};
@@ -83,7 +83,7 @@ pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
 
 impl Env<'_> {
     /// The run's tables, which name the ids of a stage's request.
-    pub(super) fn tables(&self) -> hd_tir::body::Names<'_> {
+    pub(super) fn tables(&self) -> crate::tir::body::Names<'_> {
         self.run.tables()
     }
 }
@@ -137,7 +137,7 @@ impl Env<'_> {
     /// collection writes and owns any body one runs (a `dbg` body,
     /// `Env::dbg_body`). So none is stored or looked up.
     pub(super) fn collection_writes(&self, def: DefId) -> bool {
-        (self.p.items.get(def)).is_some_and(hd_iface::Row::is_supplied)
+        (self.p.items.get(def)).is_some_and(crate::iface::Row::is_supplied)
     }
 
     /// Generic instance `node`'s body after the passes
@@ -297,7 +297,7 @@ impl Run<'_> {
     /// has no wire form.
     fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
         match form {
-            walk::Form::Stored(wire) => hd_tir::body::path_hashes(wire),
+            walk::Form::Stored(wire) => crate::tir::body::path_hashes(wire),
             walk::Form::Body(body) => {
                 (body.paths(self.tables()).ok()).map(|paths| self.path_hashes(&paths))
             }
@@ -318,7 +318,7 @@ impl Run<'_> {
     pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
-            let paths = hd_tir::body::path_hashes(entry.get(at.clone())?)?;
+            let paths = crate::tir::body::path_hashes(entry.get(at.clone())?)?;
             let rows = self.decls(p).rows(&self.names(), paths, &[]);
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
@@ -354,7 +354,7 @@ impl Run<'_> {
 
     /// Owns the instances `roots` reach by their calls, in the rounds the
     /// stage asks for (`pkg.program.walk`; `own/rounds.rs` works them).
-    /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
+    /// Release records each body's summary (`docs/compiler/optimizer.md` §9,
     /// "Where they are computed"), which its callers' passes read. Dev
     /// records none, and a body it takes from the store is neither inlined
     /// nor owned nor walked through (#2106).
@@ -516,7 +516,7 @@ mod room_bytes_tests {
             .collect();
         assert_eq!(
             pages,
-            [WasmTarget::Wasm64, WasmTarget::Wasm32].map(hd_wasm::shared_heap_pages),
+            [WasmTarget::Wasm64, WasmTarget::Wasm32].map(crate::wasm::shared_heap_pages),
             "a shared heap's pages on Wasm64, then on Wasm32: {body}"
         );
     }

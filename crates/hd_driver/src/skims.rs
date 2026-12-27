@@ -4,10 +4,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use hd_base::syntax::columns::File;
 use hd_base::{NotImplemented, Stage};
-use hd_syntax::columns::File;
 
-pub use hd_syntax::FileSkim;
+pub use hd_base::syntax::FileSkim;
 
 /// Where the one parse of a module's file is in a run ([`FileSkims::file`]).
 /// The run keeps it as bytes until no job of the module's unit is left, since

@@ -4,8 +4,8 @@
 //! not; a checked build accepts all. One `check` entry serves both
 //! profiles, so a release build after a checked one still rejects.
 
+use hd_base::diag::Code;
 use hd_cache::CacheStore;
-use hd_diag::Code;
 use hd_driver::{BuildProfile, Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 

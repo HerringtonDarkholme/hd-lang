@@ -116,7 +116,7 @@ impl Positions {
             w.str(name);
         }
         w.bytes.extend_from_slice(wasm);
-        hd_syntax::places(&w.bytes, &mut |ask| {
+        hd_base::syntax::places(&w.bytes, &mut |ask| {
             let path = std::str::from_utf8(ask).ok();
             let path = path.and_then(|ask| ask.strip_prefix("module "));
             let module = path.and_then(|path| self.modules.get(path));

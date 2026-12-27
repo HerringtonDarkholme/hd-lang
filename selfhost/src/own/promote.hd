@@ -1,4 +1,4 @@
-## Argument promotion (#1151): a port of `hd_tir::own::promote`. A `&T`
+## Argument promotion (#1151): a port of `hd_driver::tir::own::promote`. A `&T`
 ## parameter whose body only reads through it takes its referent by value
 ## in a promoted copy of the body, and a direct call whose argument is the
 ## address of the caller's own local passes that local's value instead.

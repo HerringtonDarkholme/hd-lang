@@ -750,18 +750,13 @@ dependencies = [
  "hd_base",
  "hd_cache",
  "hd_command",
- "hd_deps",
- "hd_diag",
  "hd_driver",
  "hd_host_abi",
- "hd_iface",
  "hd_project",
  "hd_run",
  "hd_run_wasmtime",
- "hd_sched",
  "hd_stages",
  "hd_stages_wasmtime",
- "hd_syntax",
  "hd_testkit",
  "libc",
  "mimalloc",
@@ -778,52 +773,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_deps"
-version = "0.0.16"
-dependencies = [
- "hd_base",
- "hd_diag",
- "hd_project",
- "hd_stages",
- "hd_syntax",
- "hd_testkit",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "hd_diag"
-version = "0.0.16"
-dependencies = [
- "hd_base",
-]
-
-[[package]]
 name = "hd_driver"
 version = "0.0.16"
 dependencies = [
  "hd_base",
  "hd_cache",
- "hd_diag",
  "hd_driver",
  "hd_host_abi",
- "hd_iface",
- "hd_intern",
- "hd_opt",
  "hd_project",
  "hd_run",
  "hd_run_wasmtime",
- "hd_sched",
  "hd_stages",
  "hd_stages_wasmtime",
- "hd_syntax",
  "hd_testkit",
- "hd_tir",
  "hd_types",
- "hd_wasm",
  "rayon",
  "serde",
  "serde_json",
+ "unicode-ident",
+ "unicode-normalization",
  "wasmparser 0.261.0",
 ]
 
@@ -836,10 +804,9 @@ dependencies = [
  "either",
  "errno",
  "hashbrown 0.17.2",
- "hd_deps",
  "hd_driver",
  "hd_host_abi",
- "hd_iface",
+ "hd_project",
  "hd_types",
  "libc",
  "memchr",
@@ -858,27 +825,6 @@ dependencies = [
  "hd_base",
  "hd_node",
  "hd_stages",
-]
-
-[[package]]
-name = "hd_iface"
-version = "0.0.16"
-dependencies = [
- "hd_base",
- "hd_driver",
- "hd_iface",
- "hd_intern",
- "hd_project",
- "hd_sched",
- "hd_testkit",
- "hd_types",
-]
-
-[[package]]
-name = "hd_intern"
-version = "0.0.16"
-dependencies = [
- "hd_base",
 ]
 
 [[package]]
@@ -903,20 +849,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_opt"
-version = "0.0.16"
-dependencies = [
- "hd_base",
-]
-
-[[package]]
 name = "hd_project"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_diag",
- "hd_syntax",
+ "hd_stages",
+ "hd_testkit",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -957,7 +897,6 @@ dependencies = [
  "hd_project",
  "hd_run",
  "hd_run_wasmtime",
- "hd_sched",
  "hd_stages",
  "hd_testkit",
  "hostname",
@@ -981,13 +920,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_sched"
-version = "0.0.16"
-dependencies = [
- "rayon",
-]
-
-[[package]]
 name = "hd_stages"
 version = "0.0.16"
 dependencies = [
@@ -996,7 +928,6 @@ dependencies = [
  "hd_run",
  "hd_stages",
  "hd_stages_code",
- "hd_syntax",
  "libc",
  "nix",
  "process-wrap",
@@ -1021,32 +952,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_syntax"
-version = "0.0.16"
-dependencies = [
- "hd_base",
- "hd_diag",
- "hd_testkit",
- "unicode-ident",
- "unicode-normalization",
-]
-
-[[package]]
 name = "hd_testkit"
 version = "0.0.0"
 dependencies = [
  "hd_base",
  "hd_cache",
- "hd_deps",
- "hd_diag",
  "hd_driver",
  "hd_features",
  "hd_node",
  "hd_project",
- "hd_sched",
  "hd_stages",
- "hd_syntax",
- "hd_tir",
  "serde",
  "serde_json",
  "toml",
@@ -1055,29 +970,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_tir"
-version = "0.0.16"
-dependencies = [
- "hd_base",
- "hd_intern",
- "hd_types",
-]
-
-[[package]]
 name = "hd_types"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_intern",
-]
-
-[[package]]
-name = "hd_wasm"
-version = "0.0.16"
-dependencies = [
- "hd_base",
- "hd_testkit",
- "hd_tir",
 ]
 
 [[package]]
@@ -1093,7 +989,6 @@ version = "0.0.0"
 dependencies = [
  "hd_base",
  "hd_cache",
- "hd_diag",
  "hd_driver",
  "hd_project",
  "hd_run",
