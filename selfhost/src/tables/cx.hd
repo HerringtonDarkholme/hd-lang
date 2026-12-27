@@ -23,7 +23,7 @@ use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
 use pkg.emit.tables.{ProgramTables, Table}
 use pkg.emit.unit.ShimRequest
 use pkg.hash.xxh3.Hash128
-use pkg.host_abi.c.{Table as CTable, decode as decode_c}
+use pkg.host_abi.c.Table as CTable
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{cycles as cycles_of, Cycles as Graph, RECURSIVE, VALUE}
@@ -41,7 +41,6 @@ use pkg.program.build.Build
 use pkg.resolve.item.Item
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, TyData, U64, U8, USIZE, VOID}
-use pkg.types.wire.Reader
 
 ## Why a program has no tables.
 @derive(Eq, Debug)
@@ -332,21 +331,18 @@ impl Cx:
         match self.packages.get(&def):
             .Some(known) => return *known
             .None => pass
-        let mut tables = self.build.tables()
-        row := tables.def(&*self.build.paths, def)
-        let (mut r, _) = self.build.ask("t_package", &tables, &[row])
-        host := read_identity(&mut r)
-        trait_ := read_identity(&mut r)
-        selectors := [for _ in 0..r.count() => r.str()]
-        let mut got = Package { host, trait_, selectors }
-        bytes := r.blob()
-        if !bytes.is_empty():
-            match decode_c(bytes):
-                .Ok(tables) if tables.len() == 1 => got.c = .Some(box(tables[0].clone()))
-                _ => self.build.decline("a C table that does not read")
-        if !r.ok():
-            self.build.decline("a package the driver does not know")
-        kept := box(got)
+        path := self.path(def)
+        owners := self.build.owners()
+        trait_ := owners.identity(path)
+        listed := owners.listed(path)
+        kept := box(
+            Package {
+                host: if listed.is_some(): trait_.clone() else: .None,
+                trait_,
+                selectors: listed.map(fn(l): l.selectors.clone()).unwrap_or([]),
+                c: owners.table(path),
+            }
+        )
         self.packages[def] = kept
         kept
 
@@ -397,8 +393,3 @@ fn declared_names(paths: &Paths, def: u32, item: (*Item)?) -> Names:
             )]
         _ => pass
     out
-
-fn read_identity(r: &mut Reader) -> Identity?:
-    if r.u8() == 0:
-        return .None
-    .Some(Identity { package: r.str(), version: r.str(), trait_path: r.str() })

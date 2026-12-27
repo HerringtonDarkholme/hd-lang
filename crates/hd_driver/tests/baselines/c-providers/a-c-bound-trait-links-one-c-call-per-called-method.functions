@@ -40,7 +40,9 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
+std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
+std/text/impl string.len#0
 std/rt.memory/impl[T] Buffer[T].capacity#0 [i32]
 std/rt.bytes/signed_width#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
@@ -132,10 +134,10 @@ rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill
 rt:dyn_trap
 rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait.drive
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:release_known
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:release_spilled

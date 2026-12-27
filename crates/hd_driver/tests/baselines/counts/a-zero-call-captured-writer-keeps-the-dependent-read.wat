@@ -317,9 +317,9 @@
           call $"impl[T] List[T].len[*P]"
           i32.ge_u
           if
-            i32.const 64 ;; &"index-out-of-bounds"
+            i32.const 63 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 83 ;; &"list index out of bounds"
+            i32.const 82 ;; &"list index out of bounds"
             i32.const 24
             i32.const 7
             call_indirect $table0 (param i32 i32 i32 i32)

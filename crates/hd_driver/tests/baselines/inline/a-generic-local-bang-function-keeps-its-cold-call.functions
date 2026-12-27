@@ -14,7 +14,6 @@ app/main/main#1.poll
 app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
-std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
@@ -32,6 +31,8 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/rt.alloc/returned#0
+std/console/line_of#0
+std/text/impl string.len#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
@@ -44,9 +45,6 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.cycle/length#0
-std/text/impl StringBuilder.text_width#0
-std/text/impl StringBuilder.value_new#0
-std/text/impl StringBuilder.room_text#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.cycle/set_item#0
 std/rt.alloc/retain_known#0
@@ -82,10 +80,10 @@ std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 rt:hd:Console/write_sync
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:release_known
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:frame#0
@@ -176,16 +174,20 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/rt.alloc/returned#0
+std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
+std/text/impl string.len#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
+std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
+std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -201,6 +203,7 @@ std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.cycle/set_item#0
+std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
 std/rt.checked/notify#0
@@ -233,10 +236,12 @@ std/rt.checked/skipped_tests#0
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 std/rt.alloc/crowded#0
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
+std/text/impl StringBuilder.value_after#0
 std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
@@ -246,10 +251,10 @@ std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 rt:hd:Console/write_sync
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:release_known
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:frame#0
@@ -431,6 +436,7 @@ std/rt.checked/unique_checks#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
+std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/console/println#0 [usize]
 std/rt.alloc/start#0
@@ -441,12 +447,14 @@ app/main/main#1.poll
 app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
+std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.checked/freeable#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 std/rt.cycle/visit#0
 std/rt.checked/evict#0
 std/rt.cycle/collect#0

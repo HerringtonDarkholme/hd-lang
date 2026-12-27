@@ -474,14 +474,13 @@ pub fn encode_result(result: &CompileResult, goal: Goal) -> String {
                 .map_or_else(|| "null".to_owned(), |(i, j)| format!("[{i},{j}]"));
             let _ = write!(
                 s,
-                "{{\"program\":{program},\"name\":{},\"file\":{},\"line\":{},\"kind\":{},\"ignore\":{},\"expectPanic\":{},\"unsupported\":{},\"seed\":{},\"run\":{run}}}",
+                "{{\"program\":{program},\"name\":{},\"file\":{},\"line\":{},\"kind\":{},\"ignore\":{},\"expectPanic\":{},\"seed\":{},\"run\":{run}}}",
                 quote(&t.name),
                 quote(&t.file),
                 t.line,
                 quote(&t.kind),
                 opt_str(t.ignore.as_deref()),
                 opt_str(t.expect_panic.as_deref()),
-                opt_str(t.unsupported.as_deref()),
                 t.base_seed(None)
                     .map_or_else(|| "null".to_owned(), |n| n.to_string()),
             );
@@ -752,7 +751,7 @@ mod tests {
         let size = r.wasm.len();
         assert!(
             r.json.starts_with(&format!(
-                "{{\"diagnostics\":[],\"programs\":[{{\"file\":null,\"size\":{size}}}],\"tests\":[{{\"program\":0,\"name\":\"adds\",\"file\":\"main.hd\",\"line\":7,\"kind\":\"it\",\"ignore\":null,\"expectPanic\":null,\"unsupported\":null,\"seed\":null,\"run\":["
+                "{{\"diagnostics\":[],\"programs\":[{{\"file\":null,\"size\":{size}}}],\"tests\":[{{\"program\":0,\"name\":\"adds\",\"file\":\"main.hd\",\"line\":7,\"kind\":\"it\",\"ignore\":null,\"expectPanic\":null,\"seed\":null,\"run\":["
             )),
             "{}",
             r.json

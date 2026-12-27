@@ -2,9 +2,7 @@ name: Docs
 
 on:
   push:
-    branches: [main, "lane/**", "claude/**", "codex/**", "tests/**"]
-    paths: ["docs/**"]
-  pull_request:
+    branches: [main, lane/batch]
     paths: ["docs/**"]
 
 permissions:
@@ -24,7 +22,7 @@ jobs:
       - name: Check changed Markdown and identify docs-only changes
         id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.before }}
         run: |
           # A new branch has no before SHA. Check all its docs since the fork.
           if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then

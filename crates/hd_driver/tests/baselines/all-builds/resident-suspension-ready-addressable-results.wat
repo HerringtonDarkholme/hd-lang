@@ -399,7 +399,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 592 ;; &"ready"
+            i32.const 624 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -1343,7 +1343,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 597 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -1365,7 +1365,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 597 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -1375,7 +1375,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 597 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -2893,7 +2893,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 1028 ;; &"ready"
+            i32.const 1056 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -3846,7 +3846,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 1033 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -3868,7 +3868,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 1033 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -3878,7 +3878,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 1033 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -5407,7 +5407,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 560 ;; &"ready"
+          i32.const 588 ;; &"ready"
           local.set $early
           i32.const 5
           local.set $tag.1
@@ -5420,7 +5420,7 @@
             i32.load $heap offset=12
             local.get $second
             i32.add
-            i32.const 560 ;; &"ready"
+            i32.const 588 ;; &"ready"
             local.get $tag.1
             local.set $t1
             local.set $second
@@ -7634,7 +7634,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 992 ;; &"ready"
+          i32.const 1024 ;; &"ready"
           local.set $early
           i32.const 5
           local.set $tag.1
@@ -7647,7 +7647,7 @@
             i32.load $heap offset=12
             local.get $second
             i32.add
-            i32.const 992 ;; &"ready"
+            i32.const 1024 ;; &"ready"
             local.get $tag.1
             local.set $t1
             local.set $second

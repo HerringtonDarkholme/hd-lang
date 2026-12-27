@@ -87,7 +87,7 @@
     local.get $t2
     i32.store $heap
     local.get $t3
-    i32.const 328 ;; &vtable[rt:handle_slot]
+    i32.const 356 ;; &vtable[rt:handle_slot]
     local.get $t3
     call $retain
     call $"host_provider[Vault]"

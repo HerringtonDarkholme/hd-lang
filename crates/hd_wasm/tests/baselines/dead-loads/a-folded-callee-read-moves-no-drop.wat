@@ -71,7 +71,7 @@
     i32.const 7
     i32.store $heap offset=8
     i32.const 24 ;; &T
-    i32.const 784 ;; &vtable[init.init#1]
+    i32.const 812 ;; &vtable[init.init#1]
     i32.store $heap
     i32.const 24 ;; &T
     local.get $block

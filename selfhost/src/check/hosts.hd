@@ -7,13 +7,16 @@
 ## text may hold a marker, and one look at each of their top-level items and
 ## of the tables' entries.
 use std.collections.{Map, Set}
+use pkg.graph.project.MARKED
+use pkg.modules.paths.module_below
 use pkg.resolve.decorators.{Deco, deco}
 use pkg.resolve.src.{Span, Src}
+use pkg.resolve.world.Questions
 use pkg.syntax.kind.{DECORATOR, GENERIC_PARAMETER_LIST, TRAIT_DECL}
 use pkg.syntax.token.KW_TRAIT
-use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.types.wire.{reader, writer}
 
-# A package, by its number in the build.
+# A package, by its place in the build.
 struct Package:
     number: u32
     # The path of its root module.
@@ -29,12 +32,12 @@ struct File:
     package: u32
     # Its module's path below the package's root, empty for the root.
     module: string
-    # Its number in the build, or `NO_FILE` for one that the build leaves out.
+    # The place of its module, or `NO_FILE` for one that the build leaves out.
     file: u32
     name: string
     text: string
 
-## The number of a file that the build does not hold.
+## The place of a file that the build does not hold.
 let NO_FILE: u32 = 0xFFFF_FFFF
 
 # An `invalid-manifest` error.
@@ -45,16 +48,60 @@ struct Told:
     hi: u32
     message: string
 
-## The errors of the packages and files that `parts` holds: a count, and for
-## each the number of its file, its span there and its message.
+## The errors of the run: a count, and for each the place of its module, or
+## [`NO_FILE`], its span there and its message.
 ##
-## `parts` is a count of packages in the order of their numbers, each its
-## number, root, manifest, line and listed traits; and a count of files, each
-## its package, module, number, name and text.
-pub fn answer(parts: List[u8]) -> List[u8]:
-    let mut r = reader(parts)
-    packages := [for _ in 0..r.count() => read_package(&mut r)]
-    files := [for _ in 0..r.count() => read_file(&mut r)]
+## The files are those that may hold a marker and those of the modules that a
+## table lists, which the build may leave out: `sources P` gives the paths of the
+## sources of the package at the place `P`, `left P PATH` one's text, and
+## `text M` that of the module at the place `M`. The compiler-owned standard
+## library, the last package, has no manifest.
+pub fn answer(live: *mut dyn Questions) -> List[u8]:
+    let mut live = live
+    let project = live.project()
+    let mut packages: List[Package] = []
+    let mut listed: Set[(u32, string)] = Set::new()
+    for (k, p) in project.packages.iter().enumerate():
+        for owner in p.host.as_ref():
+            number := u32(k)
+            for (path, _, _) in &owner.listed:
+                listed.insert((number, home_of(path)))
+            packages.push(
+                Package {
+                    number,
+                    root: p.root,
+                    manifest: owner.manifest,
+                    line: owner.line,
+                    listed: [for (path, line, _) in &owner.listed => (path, line)],
+                },
+            )
+    let mut files: List[File] = []
+    let mut held: Set[(u32, string)] = Set::new()
+    for (m, module) in project.modules.iter().enumerate():
+        if module.package + 1 == project.packages.len():
+            continue
+        package := u32(module.package)
+        rest := module.path.strip_prefix(project.packages[module.package].root).unwrap_or("")
+        name := rest.strip_prefix(".").unwrap_or(rest)
+        is_listed := listed.contains(&(package, name))
+        if is_listed:
+            held.insert((package, name))
+        if is_listed || module.has(MARKED):
+            text := string::from_utf8_lossy(live.give("text", "$m"))
+            file := u32(m)
+            files.push(File { package, module: name, file, name: module.shown, text })
+    # cost: one listing of the sources of each package with a module missing.
+    for p in &packages:
+        if p.listed.all(fn(l): held.contains(&(p.number, home_of(l._0)))):
+            continue
+        let mut r = reader(live.give("sources", "${p.number}"))
+        for _ in 0..r.count():
+            path := r.str()
+            module := module_below(path)
+            at := (p.number, module)
+            if listed.contains(&at) && !held.contains(&at):
+                text := string::from_utf8_lossy(live.give("left", "${p.number} $path"))
+                files.push(File { package: p.number, module, file: NO_FILE, name: path, text })
     found := disagreements(&packages, &files)
     let mut out = writer()
     out.len(found.len())
@@ -65,17 +112,11 @@ pub fn answer(parts: List[u8]) -> List[u8]:
         out.str(t.message)
     out.bytes
 
-fn read_package(r: &mut Reader) -> Package:
-    Package {
-        number: r.u32(),
-        root: r.str(),
-        manifest: r.str(),
-        line: r.u32(),
-        listed: [for _ in 0..r.count() => (r.str(), r.u32())],
-    }
-
-fn read_file(r: &mut Reader) -> File:
-    File { package: r.u32(), module: r.str(), file: r.u32(), name: r.str(), text: r.str() }
+# The module of the trait at `path`, both below the package's root.
+fn home_of(path: string) -> string:
+    match path.rsplit_once("."):
+        .Some((module, _)) => module
+        .None => ""
 
 fn disagreements(packages: &List[Package], files: &List[File]) -> List[Told]:
     let mut listed: Set[(u32, string)] = Set::new()
@@ -131,9 +172,7 @@ fn disagreements(packages: &List[Package], files: &List[File]) -> List[Told]:
         for (path, row) in &p.listed:
             if marked.contains(&(p.number, path)):
                 continue
-            module := match path.rsplit_once("."):
-                .Some((module, _)) => module
-                .None => ""
+            module := home_of(path)
             home := modules.get(&(p.number, module)).copied()
             let mut told = Told { file: NO_FILE, lo: 0, hi: 0, message: "" }
             for k in home:

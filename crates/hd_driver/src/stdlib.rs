@@ -68,10 +68,9 @@ impl SourceSet for BundleSources {
     fn list(&self) -> Vec<SourceEntry> {
         self.files
             .iter()
-            .map(|(path, (text, stamp))| SourceEntry {
+            .map(|(path, (_, stamp))| SourceEntry {
                 path: path.clone(),
-                size: text.len() as u64,
-                stamp: Some(*stamp),
+                stamp: *stamp,
             })
             .collect()
     }
@@ -101,8 +100,7 @@ impl SourceSet for StandardLibrary {
         let mut files = self.source.list();
         let entry = SourceEntry {
             path: crate::ENTRY_PATH.to_owned(),
-            size: crate::RT_SOURCE.len() as u64,
-            stamp: Some(crate::STD_ENTRY_STAMP),
+            stamp: crate::STD_ENTRY_STAMP,
         };
         match files.binary_search_by(|file| file.path.as_str().cmp(crate::ENTRY_PATH)) {
             Ok(index) => files[index] = entry,

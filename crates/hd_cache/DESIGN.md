@@ -24,12 +24,12 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. An entry of a whole body also holds what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), and a dev build's what the walk of the program reads of it | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
@@ -76,18 +76,30 @@ reads_key(F)  = H("iface-reads", toolchain_key, package key, unit path,
                   [(module path, role, api_text_hash) for each file of F], use roots hash)
 iface_key(F)  = H("iface", reads_key(F), [(module path, answer) for each read of F's lowering])
 check_key(m)  = H("check", toolchain_key, package key, module path, role, token_hash(m),
-                  [(unit path, check_reads(F)) for each unit F that m reads directly],
+                  open(own unit), [(visible(F), beside(F)) for each unit F that m reads],
+                  [spelled(m, M) for each module M that a use of m names],
                   template text hashes, REPL library and earlier inputs)
-check_reads(F) = H("check-reads", named(F), visible(F),
-                  [(unit path, named(G)) for each unit G F uses; a namespace
-                   root's closure digest instead])
-named(F)      = H("named-reads", api_hash(F), [(unit path, deep_hash) for each unit
+strict_check_key(m) = H("strict-check", check_key(m),
+                  [(unit path, reads(F), names hash of F's closure) for each unit F that m reads])
+spelled(m, M) = [(name, the hash of the item that it leads to, or that it is no free one)
+                  for each name that a use of m spells of M]; named(M's unit) for a namespace,
+                  and the whole closure of a namespace root
+open(F)       = H("open", api_hash(F), visible(F), [beside(G) for F and each unit G it uses])
+beside(F)     = unit path, rest_hash(F), [deep_hash of each unit whose function's closure
+                  type a header of F names]
+visible(F)    = H("visible", unit path, visible_hash(F), [visible(G) for G F uses])
+shape(F)      = H("shape", visible_hash(F), rest_hash(F), [(unit path, shape(G)) for each
+                  unit G that what is visible of F names])
+named(F)      = H("named", api_hash(F), [(unit path, deep_hash) for each unit
                   whose function or binding F's interface names])
-visible(F)    = H("closure-visible", unit path, visible_hash(F), [visible(G) for G F uses])
+reads(F)      = H("reads", named(F), visible(F),
+                  [(unit path, named(G)) for each unit G F uses; a namespace
+                   root's whole closure instead])
 parse_key(f)  = H("parse", toolchain_key, source_hash(f))
-hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
-                  H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
-                  check_reads(F), tuple-template text hashes)
+hdr_key(F)    = H("header", own source key, heads_hash(F), open(F),
+                  [spelled(m, M) for each module m of F])
+strict_hdr_key(F) = H("strict-header", own source key, deep_hash(F), heads_hash(F),
+                  names hash of F's closure, reads(F))
 depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
 ```
@@ -128,33 +140,45 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   every unit whose impls its check can see. A `tests:` block's uses,
   of the same package or another, make no unit edge
   (`module.cycle.test-code`), so they never widen `closure(m)`.
-- **Early cutoff at an unchanged interface.** A check reads
-  interfaces in two ways. By name, it reads its own unit's and those of
-  the units its unit uses: their signatures, fields and default flags.
-  Without a name, it reads two things from any unit of `closure(m)`.
-  One is what a named signature's types reach: their fields, methods,
-  traits and impls. The other is what method lookup, the trait solver
-  and the hint that names a trait to `use` read: every implementation
-  (`names.member.known-impl`). So the key folds `named` for the own unit
-  and each direct use, and `visible` for the closure. `visible_hash` is
-  the interface without its free functions and public bindings, plus
-  its re-exports (`transitive_hash` in `selfhost/src/resolve/iface.hd`). `named` is the
-  interface's `api_hash` with the `deep_hash` of each unit whose free
-  function or binding it names: a re-export, or a closure type's owner
-  (`named_values`, the same file). A free function is read only by name, so
-  a signature edit in `a` rechecks `a` and its direct users. A user two
-  uses away is reused while the unit between keeps its `api_hash`, even
-  when that unit names `a`'s types. A namespace root (`use pkg as space`,
-  `use dep.markers as m`) uses every library module of its package,
-  which a qualified path through it reaches, so it gives its whole
-  closure digest. A unit's header check reads its closure the same
-  way, so `hdr_key` folds `check_reads(F)` too. This is rustc's
-  red-green early cutoff: a re-run query
-  whose result fingerprint is unchanged leaves its dependents green. hd
-  keys a check by the hashes it reads instead of recording each query
-  edge. The split follows GHC's interface hashes: a per-entity
-  fingerprint for what a module names, and the orphan-instance hash over
-  its transitive imports for what it sees without naming.
+- **Early cutoff at an unchanged item.** A check reads interfaces in two
+  ways. By name, it reads the free functions and public bindings that its
+  module's uses spell. Without a name, it reads two things from any unit
+  of `closure(m)`. One is what a named signature's types reach: their
+  fields, methods, traits and impls. The other is what method lookup, the
+  trait solver and the hint that names a trait to `use` read: every
+  implementation (`names.member.known-impl`). So the key folds `visible`
+  for the closure, and `spelled` for the names. `visible_hash` is the
+  interface without its free functions and public bindings, plus its
+  re-exports, and the digest of a unit (`selfhost/src/resolve/digest.hd`)
+  holds a hash of each function and binding apart. A name that a unit
+  exports for another is followed to its declaration. So a new function
+  in `a` rechecks `a` alone, and a signature edit rechecks `a` and the
+  modules that spell the function. A namespace (`use pkg.a`,
+  `use dep.markers as m`) lets a path name anything below it, so it
+  spells every name, and one that is a package's root gives its whole
+  closure. The names come from the module graph
+  (`selfhost/src/modules/spelled.hd`), and a name that is not there is
+  in the key as absent, so declaring it later is a miss. An edit of a
+  type, a trait, a method or an implementation is in `visible`, and
+  rechecks each module whose closure holds it. A unit's header check
+  reads the same two ways, so `hdr_key` folds the same. This is rustc's
+  red-green early cutoff: a re-run query whose result fingerprint is
+  unchanged leaves its dependents green. hd keys a check by the hashes it
+  reads instead of recording each query edge. The split follows GHC's
+  interface hashes: a fingerprint per entity that a module names, and the
+  orphan-instance hash over its transitive imports for what it sees
+  without naming.
+- **A report may name anything.** A hint offers a name close to the one
+  that was written, a private one, or a trait that no use brings, so what
+  a check reported depends on names that no use spells. Such a check
+  (`REPORTS` in `selfhost/src/check/kept.hd`) is stored under its
+  `strict_check_key`, which holds every name that it could read. An entry
+  without sections under its `check_key` leads there. A clean check needs
+  no such key: a name that it does not spell cannot make it report.
+  Header checks have a strict key for the same reason, and a package's
+  row keeps the strict key beside the plain one. Findings of the linter
+  and the maps of names (`EntryKind::Uses`) are under the strict key
+  alone.
 - **Interface keys hold what the headers read.** A unit's `deep_hash`
   folds its own `api_hash` and the deep hashes of the units its
   interface mentions (§4.11.3). That set is known only after the build,
@@ -170,14 +194,17 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   row's interface when those answers give its `iface_key(F)`. A miss
   builds F and rewrites the row.
 - **A read's answer.** For a module path: its unit, whether a use may
-  name it, whether it is test-only code, and, when its unit's
-  interface was opened, that interface's deep hash and names hash (the
-  hash of its private-name and loop-name sections). The names hash is
-  there because a failed lookup reads those names: `private-import` and
-  `re-export-loop` come from them. A unit that F's uses reach but its
-  headers never consult, such as one F or a dependency imports only for
-  bodies, is in no read. So an API edit there rebuilds no interface of
-  F's, and a name removed there is still reported, by `HeaderCheck(F)`.
+  name it, whether it is test-only code, and, when its unit's interface
+  was opened, that interface's `shape`. The free functions and bindings
+  that a use of F spells of an opened unit are added, as `spelled`. For
+  an interface that holds diagnostics, the answer has the opened
+  interface's deep hash and names hash (the hash of its private-name and
+  loop-name sections) instead of its `shape`, because a failed lookup
+  reads those names: `private-import` and `re-export-loop` come from
+  them. A unit that F's uses reach but its headers never consult, such
+  as one F or a dependency imports only for bodies, is in no read. So an
+  API edit there rebuilds no interface of F's, and a name removed there
+  is still reported, by `HeaderCheck(F)`.
 - **The use roots.** A use whose root fails (`dep.NAME` with no such
   dependency) reads nothing, so `reads_key` holds the hash of each
   module's `UseRoots`: the package root, the relative bases and the
@@ -197,9 +224,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   which the closure lists hold. So adding one rechecks exactly the
   contexts whose closure holds its unit.
-- **What the closure list costs.** Any public API edit in a unit misses
-  the key of every module whose closure holds it, even modules that never
-  name the edited item.
+- **What the closure list costs.** An edit of a public type, trait,
+  method or implementation misses the key of every module whose closure
+  holds its unit, even modules that never name the edited item.
 - **Coherence.** A unit's own checks report its overlaps with every
   implementation that its heads can name
   ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),
@@ -224,15 +251,16 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency`: the interface build's when it ran this run
   (`UnitEntry::use_diags`), else a job that asks for them alone
-  (`UnitGoal::Uses`). They read every
-  unit F's uses reach, which `iface_key` does not list, and F's own
-  uses, which a body-only use edit changes without changing F's
-  interface. So `hdr_key`'s own part adds `reads_key(F)` and the names
-  hash of every closure unit. They are a second section of the unit's
-  header row, as anchors. No body waits for them: a module's `ModulePrep`
-  notes whether a use of the module reported an error, which is what its
-  `Body` and `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it reads only F's
-  own source, and is reported once per loop.
+  (`UnitGoal::Uses`). They read every unit F's uses reach, which
+  `iface_key` does not list, and F's own uses, which a body-only use
+  edit changes without changing F's interface. So `hdr_key` folds the
+  unit's source key and the names that its uses spell, and
+  `strict_hdr_key` the names hash of every closure unit too. What they
+  report is a second section of the unit's header row, as anchors. No
+  body waits for them: a module's `ModulePrep` notes whether a use of
+  the module reported an error, which is what its `Body` and
+  `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it
+  reads only F's own source, and is reported once per loop.
 - **Template text hashes.** No interface carries a template body
   ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   so a `check` key takes the template text hash of each user template
@@ -270,10 +298,10 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   features, whether debug assertions run, the host target and the
   `rustc -vV` that built it, as rustc's tracked options do: two builds
   that differ in any of them never read each other's entries.
-- **The semantic project configuration.** `root_package_key` hashes the
-  package name and non-default runtime-profile traits. When package host
-  providers are declared, the driver adds their host-contract hash to
-  the key. Dependency units enter through their deep hashes.
+- **The semantic project configuration.** The package key
+  (`selfhost/src/modules/settings.hd`) hashes the package name and
+  non-default runtime-profile traits, and the host contract when package
+  host providers are declared. Dependency units enter through their deep hashes.
 
 A warm `hd check`, `hd lint`, `hd build`, `hd run`, `hd FILE` or
 `hd test`'s build with no edit reads one entry: its stored package
@@ -611,7 +639,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   - Runs of different programs wait only for keys both miss, such as
     std's: keys are content hashes.
   - `depfiles` is not claimed. A run writes its source records and
-    package results as it ends, so a claim would make other programs wait
+    answers as it ends, so a claim would make other programs wait
     for that whole command. A set's unit rows (interfaces and header
     findings) are claimed by content instead: `UnitGraph` claims
     one empty `graph` key per set it builds units of, over those units'
@@ -743,51 +771,44 @@ boundary; it maps the open file without translating Wasm. See
 A warm run reads no source file it does not check, and hashes none.
 It works as follows.
 
-- **Stamps.** A source set lists each file with a change stamp
-  (`SourceEntry::stamp`): equal stamps under one set promise equal
-  bytes. The disk set (`hd_command::disk::stamp`) hashes the file's size,
-  modification and change times (seconds and nanoseconds), inode and
-  device, from the `stat` its listing makes anyway. Any write moves the
-  change time, which no tool can set back, so an edit that keeps the
-  size and restores the modification time is seen; an editor's save by
-  rename and a `git checkout` bring a new inode. The racy-clean rule: a
-  file whose modification or change time is not 2 s (`SETTLE`, above
-  the 2 s FAT granularity and the kernel's coarse-clock lag) before the
-  time the listing began gets no stamp and is read. A write after that
-  time lands in a later timestamp tick than any trusted time, so a
-  trusted stamp never names bytes the run did not see. The time is the
-  host clock, not a file-system stamp: `hd check` writes nothing into
-  the package (`build/` stays absent), and on a local file system the
-  kernel stamps files from that clock. A network file system whose
-  server clock lags the client's by more than `SETTLE` on a coarse
-  timestamp could trust a racy file; no stamp is trusted off Unix, where
-  the standard library gives no change time.
-- **Content stamps** (`hd_driver::stamps`). A set whose
-  stamps are file metadata (`SourceSet::metadata_stamps`) keeps a stamp
-  table: one `depfiles` entry, keyed by the toolchain and the set's
-  identity, that holds per settled file its metadata stamp and the hash
-  of the text read under it. Every key and record of the run uses that
-  content stamp. A file the table holds under its listed stamp is not
-  read; a racy, new or changed file is read and hashed once, and a racy
-  one gets no row, as git's racily clean entries are compared again. So
-  a file saved with the same bytes, or written within `SETTLE`, keeps
-  the package result below. Cost: one table read per set and one lookup
-  per file; a read per racy or changed file. An in-memory set
-  (`MemorySources`) stamps a file with its content hash when it is
-  added, once per edit, not per run.
+- **What the files hold.** A source set lists each file with the hash of
+  its bytes (`SourceEntry::stamp`). For the files on a disk the program
+  `hd` finds the hashes as it loads the packages
+  (`selfhost/src/command/contents.hd`), so the one command that compiles
+  asks nothing of the disk but the files that changed. For each directory
+  that it listed it keeps a table: one entry of the store that holds per
+  file its change stamp and the hash of its bytes. A file whose stamp the
+  table has is not read. The change stamp (`selfhost/src/disk/stamp.hd`)
+  hashes the file's size, modification and change times, inode and device,
+  which the listing asks for anyway. Any write moves the change time, which
+  no tool can set back, so an edit that keeps the size and restores the
+  modification time is seen; an editor's save by rename and a
+  `git checkout` bring a new inode. The racy-clean rule: a file whose times
+  are not 2 s (above the 2 s FAT granularity and the kernel's coarse-clock
+  lag) before the time the load began gets no stamp, so it is read and gets
+  no row, as git compares its racily clean entries again. A write after that
+  time lands in a later timestamp tick than any trusted time. The time is
+  the host clock, not a file-system stamp: `hd check` writes nothing into
+  the package (`build/` stays absent), and on a local file system the kernel
+  stamps files from that clock. A network file system whose server clock
+  lags the client's by more than that on a coarse timestamp could trust a
+  racy file; a host that gives no change time has no stamps. Cost: one table
+  read per directory and one lookup per file; a read per racy or changed
+  file. A table is written again only when it lacked a row or a file is
+  gone, after the command has printed. The driver compares the hash of each
+  file that it reads with the listed one: a file that was saved in between
+  stops the run, and nothing is kept of it. An in-memory set
+  (`MemorySources`) hashes a file when it is added.
 - **The last-run record.** Per source set with an identity
   (`SourceSet::identity`: the disk set's real directory path, a
   single-file program's real file path, one name for every standard
-  input, whose file is stamped with its text's hash,
-  `MemorySources::named`), one `depfiles` entry keyed by
+  input, `MemorySources::named`), one `depfiles` entry keyed by
   `depfiles_key(toolchain, "src:" + identity)` holds, per stamped file,
   its path, stamp and `FileSkim`: the hashes the keys read (source, API
   text, template text, tokens, docs), the length and code lines, the
   written `use` paths, the flags the driver otherwise scans the text for
   (`tests:` block, `main`, a host marker, `derive`, a fence), the
-  newlines of a text that may register a test case, and once a run has
-  parsed an entry module, its capability-row spans (`EntryFacts`). A
-  module whose
+  newlines of a text that may register a test case. A module whose
   listed stamp is the recorded one takes its skim from the record, so
   every key (`reads_key`, `check_key`, `hdr_key`, the unit deep
   hashes) is computed without its text. The unit and module keys are
@@ -804,16 +825,14 @@ It works as follows.
   with an identity and per check run kind (`hd check`, `hd check
   --tests`, each under the root package's key), one `depfiles` entry
   holds per module: its last check key, the hash of the text it checked,
-  and the `check` entry's diagnostics, meta, test registrations, init
+  and the `check` entry's diagnostics, meta, entry points, init
   summary, `dbg` references and generic edges, sorted by path. A module
   whose key and text hash match its row takes the row: no `check` entry
   is read, and no `parse` entry, since a row is made only from a stored
-  entry, whose text parsed. A module that a step after the checks reads
-  whole gets no row (`Run::record_row`): one with an `@inline(.Always)`
-  item or a hidden result, an entry module, a module with test bodies.
-  These facts are functions of the check key, so a row never stands for
-  a module whose entry the run needs; and an evicted entry is an ordinary
-  miss. A caller that asks for diagnostics only (`hd check`,
+  entry, whose text parsed. Only a check run makes rows
+  (`Run::record_row`): it collects no program, and what an entry point
+  needs is in the row, so it reads no whole entry. An evicted entry is an
+  ordinary miss. A caller that asks for diagnostics only (`hd check`,
   `CheckOutput::Diagnostics`) keeps no whole entry in memory for a freshly
   checked module that gets a row; the default also keeps it for positions. As rustc keeps a fingerprint per node of the previous dep graph
   (`SerializedDepGraph`) and loads a node's result from the on-disk cache
@@ -853,43 +872,32 @@ It works as follows.
   A renamed unit is new paths. Directory modification times would
   spare the listing of an unchanged directory, but not the `stat` of
   each file that an edit needs, so the listing stays.
-- **The package result** (`hd_driver::package_result`). An
-  `hd check` run (`Goal::Analyze` or `Goal::CheckTests`, with or
-  without check roots or an analysis consumer; no session, no doc
-  scopes) whose every listed file has a stamp keys one `depfiles` entry
-  by the toolchain, the run's inputs, each package's identity, and
-  every listed path and stamp. The driver sorts every field of
-  `Packages` into the run's inputs, which the key hashes; what the run
-  wants besides a stored result's contents (an editor query, doc
-  scopes, instruction origins, a verification), which rules one out;
-  and handles to the caller's state, which are never hashed. A new
-  field does not compile until it is sorted, as Bazel keeps an action's
-  key apart from the outputs a build requests. An input is hashed as
-  the build reads it: the instruction sets resolved for the target, so
-  `hd build`, which omits them, and `hd run`, which spells them out,
-  share a result. The run stores its diagnostics, its
-  analysis findings, its entry rows and, with check roots, the `use`
-  edges of the files they reach; a later run with the same key replays
-  them and returns at once, with no record decode and no per-module
-  lookup. A run with an internal error stores nothing: it may come
-  from a damaged entry, not the sources. A caller stores what it
-  derives from such a run under the same key and a hash of its own
-  further inputs (`hd_driver::result_key`): the CLI stores a whole
-  `hd check` or `hd lint` report there, lint source allows, rendered
-  doc links and doc tests included, and `hd build`'s artifact with its
-  positions section, for a build that reported nothing. `hd run` stores
-  its module the same way, without positions: a panic's frames need each
-  module's `check` entry, so a stored module's panic builds the program
-  again, per module, and names its frames only when that build's module
-  is the stored one. A run that does not panic resolves nothing. A
+- **Kept answers** (`hd_command::kept`). What a job makes of a program is
+  a function of the program and of the job's own settings, so the job keeps
+  its answer in one `depfiles` entry whose key (`disk::Program::key`) is the
+  hash of all of them: the toolchain and the target, the entry, each file of
+  the root package with its hash, and the hash of everything else that the
+  program `hd` loaded (the manifests, the dependencies and what their files
+  hold), which `contents.hd` makes in one step for each program. A later run
+  with the same key answers at once, with no record decode and no per-module
+  lookup. `hd check` and `hd lint` keep their whole report, source allows,
+  rendered doc links and doc tests included; `hd check --tests` keeps the
+  library's report by itself too, under the key that `hd check` has, so an
+  edit of a test does not check the library again. `hd build` and `hd run`
+  keep the module of a build that reported nothing, under one key: the
+  instruction sets are those the build uses, so spelling out the engine's
+  own changes nothing. A run that does not panic resolves nothing. A
   single-file program (`hd FILE`, `hd check FILE`, `hd test FILE`) and
-  standard input take the same paths: the key holds the single-file
-  flag, and a report holds the FILE as the command line wrote it.
-  `hd test` stores only its build half: each test program's module, its
-  selected cases, the source parts of its `--affected` fingerprint and
-  the build's warnings. Its outcomes are never stored, since they depend
-  on capabilities, not only on the sources; its frames come from building
-  again, as `hd run`'s do.
+  standard input take the same path: the key holds the FILE as the command
+  line wrote it, since a report names it. `hd test` keeps only its build
+  half: each test program's module, its selected cases, the source parts of
+  its `--affected` fingerprint and the build's warnings. Its outcomes are
+  never kept, since they depend on capabilities, not only on the sources.
+  The files that documentation includes are known only once a run has found
+  them, so the answer names them (path, real path, hash), and a run that
+  takes it reads each again, as a build tool does with a depfile. Nothing is
+  kept of a run with an internal error, which may come from a damaged entry
+  and not from the sources.
 - **Fingerprints** of `hd test --affected` hold content hashes, never
   stamps: a source file's from the build's skims
   (`Output::source_hashes`), any other package file's from
@@ -907,10 +915,9 @@ changed files (the rewrites are O(n) bytes, on a run that changed
 something); plus whatever those k changes make the checker redo. Still
 O(n) beyond the record reads: the unit interfaces each key's deep
 hashes come from. A no-change run reads no source
-file and writes nothing; an `hd check` run also makes one cache lookup
-per disk set (its stamp table) and two more (the table of its modules, some
-50 bytes per file, and the package result), hashes each listed path and
-content stamp once, and
+file and writes nothing; an `hd check` run makes one cache lookup per
+directory of packages (its table) and one more (its report), hashes each
+listed path and content hash once, and
 reads the files its replayed diagnostics are located in.
 
 ### 5.7 Eviction And The Size Cap

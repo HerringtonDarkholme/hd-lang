@@ -1,0 +1,4 @@
+use pkg.a.{othar}
+
+pub fn fifth() -> i32:
+    othar(1)

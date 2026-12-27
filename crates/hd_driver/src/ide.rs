@@ -101,9 +101,8 @@ pub fn analyze(
         .then(|| open.iter().map(|(f, _)| (*f).to_owned()).collect());
     // The queried module keeps its whole entry; the rest need none.
     packages.check_output = CheckOutput::Diagnostics;
-    // Entry rows serve the manifest's diagnostics, which an editor shows none
-    // of, and say what an example's test needs.
-    packages.entry_capabilities &= query.ask == Ask::Annotate;
+    // An editor shows no report about the manifest.
+    packages.grants = None;
     // A REPL input is analyzed as the REPL builds it, which gives it the
     // earlier inputs' names; the query stops the run at its checks.
     let goal = match repl_input(&query.file) {

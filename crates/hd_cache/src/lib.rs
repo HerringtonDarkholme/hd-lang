@@ -19,8 +19,10 @@ pub use store::{
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
-/// toolchain key, so a layout change misses instead of misreading.
-pub const LAYOUT_VERSION: u16 = 56;
+/// toolchain key, so a layout change misses instead of misreading. It is the
+/// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
+/// (`the_layout_has_one_number`).
+pub const LAYOUT_VERSION: u16 = 59;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.
@@ -32,14 +34,6 @@ pub fn toolchain_key(compiler: &str, target: &str, options: &str) -> Hash128 {
     k.u16(LAYOUT_VERSION);
     k.str("xxh3-128");
     k.str(options);
-    k.finish()
-}
-
-/// The package key: the package's name from its manifest.
-#[must_use]
-pub fn package_key(name: &str) -> Hash128 {
-    let mut k = StableHasher::new("pkg");
-    k.str(name);
     k.finish()
 }
 
@@ -122,6 +116,18 @@ pub fn task_depth() -> u32 {
 mod tests {
     use super::*;
 
+    /// Read as the test runs: the file is in no published crate.
+    #[test]
+    fn the_layout_has_one_number() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../selfhost/src/cache/keys.hd"
+        );
+        let source = std::fs::read_to_string(path).expect("the keys that hd makes");
+        let line = format!("pub let LAYOUT_VERSION: u16 = {LAYOUT_VERSION}\n");
+        assert!(source.contains(&line), "{path} has another number");
+    }
+
     #[test]
     fn task_depth_counts_nested_tasks_and_unwinds() {
         assert_eq!(task_depth(), 0);
@@ -144,6 +150,5 @@ mod tests {
         let modules = [("pkg.main", Hash128(1))];
         let p = prog_key(tc, dev, checked, "pkg.main", &modules);
         assert_ne!(p, prog_key(tc, dev, release, "pkg.main", &modules));
-        assert_ne!(package_key("a"), package_key("b"));
     }
 }

@@ -75,7 +75,7 @@
       i32.store $heap offset=4
     ;; 28 |     sink() = "kept"
       local.get $sink
-      i32.const 684 ;; &"kept"
+      i32.const 716 ;; &"kept"
       i32.const 4
       call $"impl Update[string] for Sink.update"
       i32.const 0
@@ -817,7 +817,7 @@
     ;; 19 |     sink() = "helper"
           local.get $sink
           local.tee $t2
-          i32.const 688 ;; &"helper"
+          i32.const 720 ;; &"helper"
           i32.const 6
           call $"impl Update[string] for Sink.update"
           i32.const 0

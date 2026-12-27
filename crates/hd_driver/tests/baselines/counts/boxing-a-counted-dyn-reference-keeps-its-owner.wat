@@ -25,7 +25,7 @@
       local.set $value.0
       i32.const 0
       local.set $value.0
-      i32.const 528 ;; &vtable[rt:type_id]
+      i32.const 560 ;; &vtable[rt:type_id]
       local.set $value.0
       i32.const 0
       local.set $value.1
@@ -50,7 +50,7 @@
       local.set $value
       i32.const 0
       local.set $value
-      i32.const 532 ;; &vtable[rt:type_id]
+      i32.const 564 ;; &vtable[rt:type_id]
       local.set $value
       i32.const 0
       local.set $erased.0
@@ -86,7 +86,7 @@
       local.set $value.0
       i32.const 0
       local.set $value.0
-      i32.const 964 ;; &vtable[rt:type_id]
+      i32.const 992 ;; &vtable[rt:type_id]
       local.set $value.0
       i32.const 0
       local.set $value.1
@@ -111,7 +111,7 @@
       local.set $value
       i32.const 0
       local.set $value
-      i32.const 968 ;; &vtable[rt:type_id]
+      i32.const 996 ;; &vtable[rt:type_id]
       local.set $value
       i32.const 0
       local.set $erased.0

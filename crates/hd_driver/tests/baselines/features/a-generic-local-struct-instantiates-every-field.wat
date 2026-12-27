@@ -13,7 +13,7 @@
     ;; 11 |     fn make[N](value: N) -> Box[N]:
     block
     ;; 14 |     number := make(+7)
-      i32.const 524 ;; &vtable[main#1]
+      i32.const 552 ;; &vtable[main#1]
       local.tee $t0
       i32.const 7
       i32.const 0

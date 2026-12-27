@@ -58,7 +58,6 @@ const SITES: u8 = 9;
 pub(super) const CALLS: u8 = 8;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
-const KEYS: u8 = 13;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
 pub(super) const NAMES: u8 = 17;
@@ -257,28 +256,6 @@ impl Env<'_> {
         };
         self.plain_job("the calls of a body", write, |r| {
             Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
-        })
-    }
-
-    /// The keys that each of `defs`' rows requires
-    /// (`pkg.program.job.Stage.required`).
-    pub(super) fn told_keys(&self, defs: &[DefId]) -> StageResult<Vec<Vec<Ty>>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(KEYS);
-            let named = self.rows(w, |rows| {
-                rows.count(defs.len());
-                for &def in defs {
-                    rows.def(def);
-                }
-                Some(())
-            });
-            named.ok_or_else(|| "an item has no wire form".to_owned())
-        };
-        self.told_job("the keys of an item", ask, |r, told| {
-            let t = self.read_told(r, told)?;
-            defs.iter()
-                .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
-                .collect()
         })
     }
 

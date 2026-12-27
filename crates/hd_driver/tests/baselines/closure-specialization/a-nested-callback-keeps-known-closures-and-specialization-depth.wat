@@ -45,7 +45,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
     block
-      i32.const 432 ;; &vtable[main#1]
+      i32.const 460 ;; &vtable[main#1]
       call $outer
       local.get $provider0
       local.get $provider0.vtable
@@ -207,7 +207,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
     block
-      i32.const 864 ;; &vtable[main#1]
+      i32.const 896 ;; &vtable[main#1]
       call $outer
       local.get $provider0
       local.get $provider0.vtable
@@ -359,7 +359,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 396 ;; &vtable[main#1]
+    i32.const 428 ;; &vtable[main#1]
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
@@ -586,7 +586,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 832 ;; &vtable[main#1]
+    i32.const 860 ;; &vtable[main#1]
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable

@@ -87,8 +87,6 @@ pub struct TestCase:
     pub kind: string
     pub ignored: bool = false
     pub expect_panic: string? = .None
-    ## Why it cannot run.
-    pub unsupported: string? = .None
     ## Its export and its module's initializer, when it runs.
     pub run: (u32, u32)? = .None
 

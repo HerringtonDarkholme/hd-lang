@@ -7,7 +7,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
 use pkg.check.closures.{KEY_TOO_DEEP, adapt_body}
-use pkg.check.part.TEST_CASE
+use pkg.check.part.{INITIALIZATION, TEST_CASE}
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -127,9 +127,10 @@ use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowPara
 
 ## The kinds of a frame of the available-keys stack (`RowFrame`).
 pub let DECLARED: u8 = 0
-## Every key is available: a script's top level (`module.init.script-profile`).
+## Every key is available: what is wrong was said before.
 pub let ANY: u8 = 1
-## A function or closure that writes no row takes the keys it uses.
+## A function or closure that writes no row takes the keys it uses, and so does
+## a script's top level (`module.init.script-profile`).
 pub let INFERRED: u8 = 2
 ## A `$.with` block, which adds its keys to those around it.
 pub let WITH: u8 = 3
@@ -965,6 +966,7 @@ fn still_lacking(
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
     let mut u = m.u
+    scripted := m.drives()
     keys := &mut *m.keys
     let mut group: List[u32] = []
     let mut uses: List[Uses] = []
@@ -974,7 +976,11 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut pairs: List[(usize, usize)] = []
     for i in 0..out.len():
         # One with an error has the row of what it used before that.
-        infers := out[i].part == TEST_CASE || m.open_rows.contains(&out[i].def)
+        infers := (
+            out[i].part == TEST_CASE
+            || (out[i].part == INITIALIZATION && scripted)
+            || m.open_rows.contains(&out[i].def)
+        )
         if !out[i].is_left() && infers:
             match seen.insert(out[i].def, i):
                 .Some(first) =>

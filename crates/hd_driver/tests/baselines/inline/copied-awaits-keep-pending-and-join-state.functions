@@ -41,6 +41,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
+std/console/line_of#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 std/text/impl string.len#0
 app/main/producer#0
@@ -79,7 +80,6 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.bytes/collection_capacity_sum#0
 std/rt.cycle/length#0
-std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
 std/text/impl StringBuilder.value_new#0
 std/task/channel#0 [i32]
@@ -161,10 +161,10 @@ std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:release_known
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:frame_ensure#0
@@ -177,6 +177,7 @@ rt:cancel_leave
 rt:frame_ensure#1
 rt:new/class-1
 rt:frame#1
+rt:str
 rt:frame_ensure#2
 rt:frame#2
 rt:wait_signal
@@ -186,7 +187,6 @@ rt:frame#3
 rt:frame_ensure#4
 rt:free_frame
 rt:frame#4
-rt:str
 rt:wait_cell
 rt:new/class-6
 rt:frame_ensure#5
@@ -311,6 +311,7 @@ std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
+std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 std/text/impl string.len#0
@@ -342,11 +343,13 @@ app/main/consumer#0.poll
 app/main/consumer#0.cancel
 app/main/consumer#0.drop
 app/main/consumer#0
+std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
+std/text/impl StringBuilder.room_first#0
 std/text/impl StringBuilder.unsigned_width#0
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/class_bytes#0
@@ -412,6 +415,7 @@ std/rt.checked/hold#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [i32?]
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 std/rt.bytes/signed_magnitude#0
 app/main/first#0
 app/main/first#0.poll
@@ -432,6 +436,7 @@ std/collections.deque/impl[T] Deque[T].slot#0 [i32]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
+std/text/impl StringBuilder.value_after#0
 std/rt.checked/evict#0
 std/collections.deque/impl[T] Deque[T].new#0 [i32]
 std/rt.cycle/collect#0
@@ -454,10 +459,10 @@ std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:release_known
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:frame_ensure#0
@@ -470,6 +475,7 @@ rt:cancel_leave
 rt:frame_ensure#1
 rt:new
 rt:frame#1
+rt:str
 rt:frame_ensure#2
 rt:frame#2
 rt:panic#3
@@ -482,7 +488,6 @@ rt:frame#3
 rt:frame_ensure#4
 rt:free_frame
 rt:frame#4
-rt:str
 rt:wait_cell
 rt:frame_ensure#5
 rt:frame#5
@@ -802,7 +807,6 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
-std/rt.checked/notify#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
@@ -823,6 +827,7 @@ std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel

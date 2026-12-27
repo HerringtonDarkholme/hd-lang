@@ -407,21 +407,17 @@ tests:
         ].join("\n")
         let mut r = reader(of(source).sections[7].clone())
         let mut rows: List[(string, u8)] = []
+        let mut last: List[u8] = []
         for _ in 0..r.count():
             _ := r.str()
-            let mut segments: List[string] = []
-            for _ in 0..r.count():
-                segments.push(r.str())
-            rows.push((segments.join("."), r.u8()))
-        assert_equal(rows, [("Bag.size", 0), ("(i32, string).size", 0), ("at", 1), ("at", 0)])
-        let mut sites: List[List[(u32, u32)]] = []
-        for _ in 0..r.count():
-            assert_equal(r.u8(), 0)
-            let mut found: List[(u32, u32)] = []
-            for _ in 0..r.count():
-                _ := r.u32()
-                found.push((r.u32(), r.u32()))
-            sites.push(found)
+            rows.push((r.str(), r.u8()))
+            # No operation is at a literal's default type.
+            assert_equal(r.count(), 0)
+            last = r.blob()
         assert(r.at_end())
-        # The default stands on its own line, the tenth with code.
-        assert(sites[3] == [(9, 0)])
+        assert_equal(rows, [("Bag.size", 0), ("(i32, string).size", 0), ("at", 1), ("at", 0)])
+        # The default stands on its own line, the tenth with code, which is
+        # written from two.
+        let mut runs = reader(last)
+        _ := runs.small()
+        assert_equal((runs.small(), runs.small()), (11, 0))

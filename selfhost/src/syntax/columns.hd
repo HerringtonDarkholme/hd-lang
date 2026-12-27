@@ -44,7 +44,7 @@ pub fn give_tokens(compiler: *mut dyn Compiler, tokens: &TokenBuf, diagnostics: 
 
 ## Every column of a file, in one list, for the compiler to give to another
 ## instance of this stage: each its length in bytes and its elements,
-## little-endian, by tag (`hd_syntax::columns::read_file`). Cost: one push
+## little-endian, by tag (`hd_syntax::columns::File::of`). Cost: one push
 ## per byte.
 pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skim: &List[u8]) -> List[u8]:
     let mut out: List[u8] = []
@@ -91,10 +91,10 @@ fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
     for value in column:
         word(out, *value)
 
-## The parse of a file that another instance parsed, from `bytes`: its text's length and bytes, then its token and tree columns and its
-## broken nodes as [`file_columns`] writes them
-## (`hd_syntax::columns::write_file`). The diagnostics stay with the
-## compiler, which has reported them. Cost: O(bytes).
+## The parse of a file that another instance parsed, from `bytes`: its text's
+## length and bytes, then [`file_columns`] (`hd_syntax::columns::File::write`).
+## The compiler has reported the diagnostics and has the skim, so neither is
+## read. Cost: O(bytes).
 pub fn read_file(bytes: List[u8]) -> Parse:
     let mut c = Cursor::new(bytes)
     source := c.bytes_of()
@@ -112,12 +112,14 @@ pub fn read_file(bytes: List[u8]) -> Parse:
         com_kind: c.bytes_of(),
         resync: c.words_of(),
     }
+    c.skip()
     tree := GreenTree {
         kind: c.halves_of(),
         first_token: c.words_of(),
         last_token: c.words_of(),
         subtree_len: c.words_of(),
     }
+    c.skip()
     broken := [for n in c.words_of() => usize(n)]
     whole := [for n in c.words_of() => usize(n)]
     items := build_item_index(&tree)
@@ -142,6 +144,11 @@ impl Cursor:
         at := self.at
         self.at += 4
         usize(word_at(&self.bytes, at))
+
+    # Goes past a column.
+    fn skip(&mut self) -> void:
+        n := self.word()
+        self.at += n
 
     fn bytes_of(&mut self) -> List[u8]:
         n := self.word()
@@ -180,7 +187,7 @@ fn nodes(at: &List[usize]) -> List[u32]:
     [for k in at => u32(*k)]
 
 ## The diagnostics column: a count, then each record as
-## `hd_syntax::columns::encode_diagnostics` writes it, little-endian. Every
+## `hd_syntax::columns::decode_diagnostics` reads it, little-endian. Every
 ## lexer and parser diagnostic is an error.
 pub fn encode(diagnostics: &List[Diagnostic]) -> List[u8]:
     let mut out: List[u8] = []
@@ -224,15 +231,7 @@ tests:
         parsed := parse(source.clone())
         let mut sent: List[u8] = []
         bytes_of(&mut sent, &source)
-        columns := file_columns(&parsed, &encode(&[]), &[])
-        # The compiler leaves out the diagnostics and the skim.
-        let at: usize = 0
-        for tag in 1..=21:
-            n := usize(word_at(&columns, at)) + 4
-            if tag != 13 && tag != 18 && tag != 21:
-                sent.extend(columns.slice(at, at + n))
-            at += n
-        assert_equal(at, columns.len())
+        sent.extend(file_columns(&parsed, &encode(&[]), &[1, 2, 3]))
         read := read_file(sent)
         assert_equal(&read.source, &parsed.source)
         assert_equal(&read.items, &parsed.items)

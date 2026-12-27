@@ -16,7 +16,7 @@
       local.set $t0
       i32.const 0
       local.set $id
-      i32.const 508 ;; &vtable[rt:dyn_trap, rt:block_drive]
+      i32.const 540 ;; &vtable[rt:dyn_trap, rt:block_drive]
       local.set $id
       i32.const 0
       local.set $t0

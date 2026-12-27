@@ -2,16 +2,18 @@
 ## local's place, or takes a reference to it, moves to just before its
 ## consumer when a later operand reads the same local and nothing between
 ## can change it, so `m.at(m.infos[i].position)` moves `m` instead of
-## copying it. A shared reference between them is a read, as in Swift's
-## `CanonicalizeOSSALifetime`. A place behind a dereference stays: a call
-## may change it.
+## copying it. A move of an overlapping place empties it, so the operand
+## stays before it: `f(a.name, a)`. A shared reference between them is a
+## read, as in Swift's `CanonicalizeOSSALifetime`. A place behind a
+## dereference stays: a call may change it.
 ##
 ## Cost: one pass, and for each operand that reads a local the instructions
 ## between it and its consumer.
+use std.testing.assert_equal
 use pkg.own.cx.OwnCx
 use pkg.own.places.{may_alias_storage, read_roots, root_local}
 use pkg.own.shape.tracked
-use pkg.tir.body.{Body, CAP_COPY, READ_COPY, REF_MUT, word}
+use pkg.tir.body.{Body, CAP_COPY, READ_COPY, READ_MOVE, REF_MUT, word}
 use pkg.tir.facts.{only_fields, shares}
 use pkg.tir.slots.{Loc, Operand, Use, operands}
 use pkg.tir.splice.{Insert, edits}
@@ -174,10 +176,15 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, t: &mut Tables) -> bool:
         if tag == READ || (tag == REF && !mut_ref(b, x)):
             other := view(b, b.a[x])
             # A read rooted through another value may reach the whole local.
-            if other.local() == .Some(l):
-                reads = reads || may_alias_storage(b, &source, &other)
+            overlaps := if other.local() == .Some(l):
+                may_alias_storage(b, &source, &other)
             else:
-                reads = reads || root_local(b, &t.roots, b.a[x]) == .Some(l)
+                root_local(b, &t.roots, b.a[x]) == .Some(l)
+            # A move leaves the place empty: `f(a.name, a)` reads the name
+            # before it.
+            if overlaps && tag == READ && b.b[x] == READ_MOVE:
+                return false
+            reads = reads || overlaps
         else if tag == STORE || tag == REF:
             if root_local(b, &t.roots, b.a[x]) == .Some(l):
                 return false
@@ -222,3 +229,29 @@ fn count_reach(b: &Body, roots: &List[Root]) -> List[u32]:
                 if c < b.cap_mode.len() && shares(b.cap_mode[c]):
                     reach[usize(b.cap_local[c])] += 1
     reach
+
+tests:
+    use pkg.own.draft.{Draft, PAIR, TEXT, draft, facts}
+    use pkg.tir.body.READ_BORROW
+
+    # The order in which the body reads its places, once `f(p.0, whole p)`
+    # with `p` read in `mode` has its late reads placed.
+    fn order(mode: u32) -> List[string]:
+        let mut d: Draft = draft()
+        l := d.local(PAIR)
+        name := d.part(l, [.Field(0)], READ_COPY, TEXT)
+        all := d.part(l, [], mode, PAIR)
+        _ := d.call(9, [name, all], TEXT)
+        let mut b = d.body()
+        match run(&mut b, facts()):
+            .Ok(_) => pass
+            .Err(why) => panic(why)
+        reads := [for i in 0..b.len() if b.tags[i] == READ => i]
+        [for i in &reads => if view(&b, b.a[*i]).whole(): "all" else: "part"]
+
+    it("a copied part is read after a later read of the whole"):
+        for mode in [READ_COPY, READ_BORROW]:
+            assert_equal(order(mode), ["all", "part"])
+
+    it("a copied part is read before a later move of the whole"):
+        assert_equal(order(READ_MOVE), ["part", "all"])

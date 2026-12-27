@@ -27,7 +27,7 @@
   (func $ramp (result v128) (local $t1 v128) (local $t0 i32)
     ;; 11 |     Simd::[u8, 16]::from_fn(fn(i): u8(i) * 3 + 1)
     block
-      i32.const 368 ;; &vtable[ramp#1]
+      i32.const 396 ;; &vtable[ramp#1]
       call $rt:release_known
       i32.const 0
       local.set $t0
@@ -57,7 +57,7 @@
   (func $overflowing (result v128) (local $t0 v128)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
     block
-      i32.const 380 ;; &vtable[overflowing#1]
+      i32.const 408 ;; &vtable[overflowing#1]
       call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
       local.set $t0
     end
@@ -96,7 +96,7 @@
   (func $signs (result v128) (local $t1 v128) (local $t0 i32)
     ;; 14 |     Simd::[i32, 4]::from_fn(fn(i):
     block
-      i32.const 392 ;; &vtable[signs#1]
+      i32.const 420 ;; &vtable[signs#1]
       call $rt:release_known
       i32.const 0
       local.set $t0
@@ -137,7 +137,7 @@
   )
   (func $overflowing (result v128)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
-    i32.const 256 ;; &vtable[overflowing#1]
+    i32.const 288 ;; &vtable[overflowing#1]
     call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
   )
   (func $ramp#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)

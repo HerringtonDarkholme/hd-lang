@@ -6,8 +6,7 @@ use hd_diag::{Code, Diagnostic, Severity};
 
 use crate::Lexed;
 
-/// Lexes a text and does a job about a build's modules, or says why it could
-/// not.
+/// Lexes a text and does the jobs of [`modules`], or says why it could not.
 #[derive(Clone, Copy)]
 pub struct Lexer {
     pub lex: fn(&str) -> Result<Lexed, String>,

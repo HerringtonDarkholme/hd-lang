@@ -1,8 +1,8 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: string interpolation and concatenation (#1364).
-# expected: each builds one new string of the final length with no
-# temporary and no count beyond the new string's; `concat_len` frees it.
+# expected: each makes one string of the final length, which `text_after` starts
+# with the bytes of `a`, with no temporary and one count; `concat_len` releases it.
 fn interp(a: string, n: i64) -> string:
     "${a}:${n}"
 

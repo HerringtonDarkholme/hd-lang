@@ -11,6 +11,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
@@ -449,7 +450,7 @@
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]"
     local.set $t
-    local.set $u.0
+    local.tee $u.0
     ;; 24 |             c := identity(fn(): "[$v $t $u]")
     local.get $env
     ;; 25 |             apply(c) + deep(+9, v)
@@ -481,21 +482,12 @@
     local.get $t
     local.get $env
     i32.add
-    local.tee $v.0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $v.0
-      i32.const 0
-      call $rt:new
-    end
-    local.tee $u.1
-    local.tee $ctx
-    local.get $u.0
+    local.set $v.0
     local.get $t
-    call $rt:memory_copy/0/0
-    local.get $ctx
+    local.get $v.0
+    i32.const 0
+    call $text_after
+    local.tee $u.1
     local.get $t
     i32.add
     local.get $v.1
