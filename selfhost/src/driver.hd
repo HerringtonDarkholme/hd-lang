@@ -71,6 +71,10 @@ impl Driver:
         self.unit = NONE
         self.read("next")
 
+    ## Takes what the run is about from its loop, which is in this instance.
+    pub fn hold(&mut self, project: *mut Project) -> void:
+        self.project = .Some(project)
+
     ## Starts `job`, whose unit's uses say what it reads. Drops the files of
     ## the units that no job is left of, and gives those units' paths. A later
     ## question about such a file asks for its parse again. Cost: one request,

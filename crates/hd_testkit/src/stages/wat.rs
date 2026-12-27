@@ -34,7 +34,7 @@ use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use hd_driver::{FunctionOrigins, PositionPool, StaticData};
+use hd_driver::{FunctionOrigins, StaticData};
 
 use super::{Build, Program};
 
@@ -116,8 +116,7 @@ pub fn wat_for(p: &Program, at: Build) -> String {
                 let _ = writeln!(out, "  ;; @helper {name}: inlined or removed by this build");
             }
         }
-        let mut pool = PositionPool::default();
-        let positions = built.positions(&mut pool);
+        let spans = super::spans::Spans::of(&built, &case);
         // Each function's excerpt, as tokens, before anything is named.
         let mut excerpts: Vec<(&FunctionOrigins, Instructions)> = Vec::new();
         for f in &built.instruction_origins {
@@ -134,11 +133,7 @@ pub fn wat_for(p: &Program, at: Build) -> String {
                 .instructions
                 .iter()
                 .map(|ins| {
-                    let source = ins
-                        .origin
-                        .and_then(|o| positions.span(item, o))
-                        .filter(|(file, _, _)| *file == case)
-                        .map(|(_, lo, hi)| (lo as usize, hi as usize));
+                    let source = ins.origin.and_then(|o| spans.span(item, o));
                     let at = start + u64::from(ins.offset);
                     (
                         source,

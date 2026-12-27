@@ -533,7 +533,7 @@ impl ProgramFile:
             out.push(Several { key, ty, written, words })
         if self.ok(): .Some(out) else: .None
 
-    ## What the program's host runs, but the traits of what it gives, which only
+    ## What the program's host runs, but what provides the values it gives, which only
     ## the driver reads.
     pub fn starts(&mut self) -> Starts?:
         self.s.r.seek(self.parts[5])

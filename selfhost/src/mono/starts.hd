@@ -359,6 +359,18 @@ pub struct Started:
     providers: List[(u32, u32)]
     functions: List[u32]
 
+## What provides the packages' traits among the values that the host gives the
+## functions it runs, those of a session's earlier inputs too. The engine is
+## chosen by it (`cli.host.package.native-cli-choice`).
+@derive(Eq)
+pub enum Providers:
+    ## There is no such trait.
+    None
+    ## A C library does, each.
+    Libraries
+    ## Another does, one at least.
+    Other
+
 ## What a program's host runs, and what the link makes for it.
 pub struct Starts:
     ## The functions whose rows the host's providers supply, as `entry` lists
@@ -369,9 +381,7 @@ pub struct Starts:
     ## The keys whose host's provider is put behind a new object, each with
     ## the function that does it.
     pub refs: List[(u32, Hash128)] = []
-    ## The traits of the values that the host gives the functions it runs, those
-    ## of a session's earlier inputs too.
-    pub traits: Set[u32] = Set::new()
+    pub providers: Providers = .None
     ## The functions that only the host calls. An initializer is none: the
     ## program runs it too.
     pub hosted: List[u32] = []
@@ -651,12 +661,12 @@ impl Started:
                 out.entry = .Tests(box(self.suite(program, cases, &*paths)))
             .Inputs =>
                 let (polled, inputs) = self.inputs(program)
-                self.supply(pool, env, &polled, &mut out.traits)
+                self.supply(pool, env, &polled, &mut out.providers)
                 ran := [for i in &inputs => plan.done.contains(&i.key)]
                 out.polled = [for k in 0..ran.len() if !ran[k] => polled[k]]
                 out.entry = .Inputs([for i in inputs if !plan.done.contains(&i.key) => i])
             .Fixture => pass
-        self.supply(pool, env, &out.polled.clone(), &mut out.traits)
+        self.supply(pool, env, &out.polled.clone(), &mut out.providers)
         out
 
     # The initializers from place `lo` to `hi`, of which the entry module's own
@@ -665,19 +675,23 @@ impl Started:
         let (_, entry) = self.plan.cases[0]
         [for k in lo..hi => (program.inits[k], self.of[k] != entry)]
 
-    # Adds the traits of the values that the host gives `polled`.
+    # Adds what provides the values that the host gives `polled`.
     fn supply(
         &self,
         pool: *mut Pool,
         env: *dyn ProgramEnv,
         polled: &List[u32],
-        traits: &mut Set[u32],
+        providers: &mut Providers,
     ) -> void:
         for def in polled:
             for key in env.row_keys(pool, *def, EMPTY_LIST):
                 wire := env.host_bridge(key).map_or(key, fn(b): b.wire)
                 match pool.get(wire):
-                    .TraitValue(def, _, _) => _ := traits.insert(def)
+                    .TraitValue(def, _, _) if env.host_boundary(def, false) == .Package =>
+                        if !env.host_library(def):
+                            *providers = .Other
+                        else if *providers == .None:
+                            *providers = .Libraries
                     _ => pass
 
     # A test program's cases and units.

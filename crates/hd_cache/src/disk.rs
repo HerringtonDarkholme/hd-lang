@@ -798,8 +798,8 @@ mod packed {
     /// | `check`, `uses`, `lint` | keyed by the module's sources and the interfaces it reads |
     /// | `graph` | an empty marker under the content of the unit rows it speaks of |
     /// | `parse` | an empty marker under the file's content key |
-    /// | `link` | keyed by every module's check entry, the toolchain's std, or a build's content stamps |
-    /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
+    /// | `link` | keyed by every module's check entry, the toolchain's std, or what each file of a build holds |
+    /// | `depfiles` | a command's answer is keyed by what each file holds; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
     /// | `decls` | its key holds all that it was made from |

@@ -31,11 +31,11 @@ use hd_host_abi::schema::Contract;
 use hd_run::durable::{End, Tier1};
 use hd_run::runs::{self, Identity, Os, RunError, Status, Storage};
 
-use super::build::{Module, kept};
+use super::build::Module;
 use super::run::{self, Next};
 use super::whole;
 use crate::engine::{DurableEngine, EngineKind};
-use crate::node::{self, CLibrary, ProviderSource};
+use crate::node::CLibrary;
 use crate::report::Reporter;
 
 /// Where a run goes, and the program it starts from, whose loading selects
@@ -185,27 +185,37 @@ pub(super) fn cancel(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The entry whose loading selects a run's package host providers; none for a
-/// run without them, and for one that a resume refuses.
-pub(super) fn providers(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+/// What selects a run's package host providers again: the entry that pinned
+/// them, the sections of its program that name its traits, and its consent.
+/// None for a run without them, and for one that a resume refuses.
+pub(super) fn pinned(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (root, id) = named(r)?;
     whole(r)?;
-    let config = runs::config(&mut Os, root, id);
     let mut out = Writer::default();
-    match config.filter(|config| !config.identity.providers.is_empty()) {
-        Some(runs::RunConfig {
-            package,
-            entry: Some(entry),
-            ..
-        }) => {
-            out.u8(1);
-            out.u8(package.is_some().into());
-            if let Some(package) = package {
-                out.str(&package.to_string_lossy());
-            }
-            out.str(&entry);
-        }
-        _ => out.u8(0),
+    let config = runs::config(&mut Os, root, id);
+    let config = config.filter(|config| !config.identity.providers.is_empty());
+    let found = config.and_then(|config| {
+        let program = std::fs::read(runs::run_dir(root, id).join("program.wasm")).ok()?;
+        let metadata = hd_host_abi::schema::module_metadata(&program).ok()?;
+        Some((config.entry?, config.package, config.grants, metadata))
+    });
+    let Some((entry, package, grants, metadata)) = found else {
+        out.u8(0);
+        return Ok(out.bytes);
+    };
+    out.u8(1);
+    super::put_text(
+        &mut out,
+        package.as_deref().map(Path::to_string_lossy).as_deref(),
+    );
+    out.str(&entry);
+    out.blob(&metadata.contract.unwrap_or_default().encode());
+    out.blob(&hd_host_abi::c::encode(&metadata.c_tables));
+    let consent: Vec<_> = grants.consent.entries().collect();
+    out.len_of(&consent);
+    for (key, consents) in consent {
+        out.str(key);
+        out.u8(u8::from(!consents));
     }
     Ok(out.bytes)
 }
@@ -216,15 +226,15 @@ pub(super) fn resume(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (root, id) = named(r)?;
     let time_limit = (r.u8() == 1).then(|| r.u64());
     let json = r.u8() == 1;
-    // The program that has its host providers, or why it does not load.
-    let loaded = match r.u8() {
+    // What provides its package host traits, or why nothing does.
+    let provided = match r.u8() {
         0 => None,
-        1 => Some(Ok(usize::try_from(r.u64()).unwrap_or(usize::MAX))),
+        1 => Some(Ok(run::libraries(r))),
         _ => Some(Err(r.str().to_owned())),
     };
     whole(r)?;
     let mut out = Writer::default();
-    let next = resumed(root, id, loaded, json);
+    let next = resumed(root, id, provided, json);
     put_refusal(
         &mut out,
         next.map(|mut next| {
@@ -240,28 +250,19 @@ pub(super) fn resume(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 fn resumed(
     root: &Path,
     id: u128,
-    loaded: Option<Result<usize, String>>,
+    provided: Option<Result<Vec<CLibrary>, String>>,
     json: bool,
 ) -> Result<Next, RunError> {
     let mut c = Vec::new();
     let mut optimized = false;
-    let opened = runs::open_with(&mut Os, root, id, |config, program| {
+    let opened = runs::open_with(&mut Os, root, id, |_, program| {
         let metadata = hd_host_abi::schema::module_metadata(program)
             .map_err(|e| format!("the run's program is damaged: {e}"))?;
         optimized = metadata.opt_level == hd_driver::OptLevel::Optimized;
         let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
         if contract.is_some() {
-            let number = loaded
+            c = provided
                 .ok_or("the run binds package host traits, and pins no entry to select them")??;
-            let program = kept().program(number)?;
-            (_, c) = node::select(
-                EngineKind::Wasmtime,
-                contract.as_ref(),
-                &metadata.c_tables,
-                ProviderSource::Package(Some(&program)),
-                &config.grants,
-            )
-            .map_err(|refusal| refusal.message().to_owned())?;
         }
         Ok(Identity::current(provider_identities(
             contract.as_ref(),

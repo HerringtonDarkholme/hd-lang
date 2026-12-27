@@ -48,10 +48,10 @@ crosses a boundary by an in-memory ID. On a miss, `ModulePrep(m)` checks
 the module's bodies and publishes its result before returning. Individual
 bodies remain the logical units for determinism, fuel and TIR.
 
-A warm run reads and hashes only the source files whose stamps changed
+A warm run reads and hashes only the source files that changed
 (the stat manifest, [crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
-A warm `hd check` reads a stored package result from `depfiles` when its
-run-input key hits (`hd_driver/src/package_result.rs`).
+A warm `hd check` with no change reads the report that it kept
+(`hd_command/src/kept.rs`).
 
 ### 1.2 Stages
 

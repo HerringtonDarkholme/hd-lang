@@ -26,8 +26,7 @@ mod table;
 pub mod wire;
 
 pub use table::{
-    HANDLES, PRIMITIVES, PROVIDER_BRIDGES, RUNNERS, RUNTIME_ABI_REVISION, RUNTIME_IMPORTS,
-    RUNTIME_MODULES, TABLE,
+    HANDLES, PRIMITIVES, RUNNERS, RUNTIME_ABI_REVISION, RUNTIME_IMPORTS, RUNTIME_MODULES, TABLE,
 };
 
 /// Scalar Wasm types at the boundary.
@@ -79,31 +78,6 @@ pub struct HostTrait {
     pub key: &'static str,
     pub std_path: &'static str,
     pub methods: &'static [HostMethod],
-}
-
-/// A public HD capability whose default provider is ordinary library code
-/// over a separate host wire trait. The adapter is generic over the wire
-/// trait value so both root providers and returned handles use one factory.
-pub struct ProviderBridge {
-    pub public_path: &'static str,
-    pub wire_path: &'static str,
-    pub adapter: &'static str,
-}
-
-#[must_use]
-pub fn provider_bridge(public_path: &str) -> Option<&'static ProviderBridge> {
-    PROVIDER_BRIDGES
-        .iter()
-        .find(|bridge| bridge.public_path == public_path)
-}
-
-/// Grants and default requirement rows name the public library capability.
-#[must_use]
-pub fn public_provider_path(host: &HostTrait) -> &'static str {
-    PROVIDER_BRIDGES
-        .iter()
-        .find(|bridge| bridge.wire_path == host.std_path)
-        .map_or(host.std_path, |bridge| bridge.public_path)
 }
 
 /// A Wasm import: module and name fields.
@@ -195,16 +169,11 @@ mod tests {
     }
 
     #[test]
-    fn server_bridge_returns_providers_with_their_root_wire_shapes() -> Result<(), String> {
-        let bridge = super::provider_bridge("std.http.HttpServer")
-            .ok_or("server provider bridge is registered")?;
-        assert_eq!(bridge.wire_path, "std.http.WireServer");
-        assert_eq!(bridge.adapter, "std.http.server_provider");
+    fn a_server_returns_providers_with_their_root_wire_shapes() -> Result<(), String> {
         let server = TABLE
             .iter()
             .find(|t| t.key == "HttpServer")
             .ok_or("server root is registered")?;
-        assert_eq!(super::public_provider_path(server), bridge.public_path);
         assert_eq!(server.methods.len(), 10);
         for (name, public, root) in [
             ("client", "std.http.Http", "Http"),

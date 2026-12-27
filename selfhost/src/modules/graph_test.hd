@@ -5,7 +5,8 @@ use pkg.modules.graph.{Graph, build}
 use pkg.modules.loops.{Loop, Source, loops}
 use pkg.modules.packages.{package_cycles, shown_roots}
 use pkg.modules.reach.{Follow, reach}
-use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
+use pkg.modules.refs.{Facts, Ref, Refs, Resolving, UseLine}
+use pkg.modules.spelled.spelled
 use pkg.modules.table.{Package, Table, discover}
 use pkg.resolve.use_roots.{
     ABOVE_ROOT,
@@ -46,18 +47,17 @@ fn facts(text: string) -> Facts:
         let (path, names) = match used.split_once(".{"):
             .Some((path, names)) => (path, names.strip_suffix("}").unwrap_or(names))
             .None => (used, "")
+        grouped := !names.is_empty()
+        made := UseLine {
+            path,
+            grouped,
+            public,
+            names: if grouped: [for n in names.split(", ") => n] else: []
+        }
         if line.starts_with(" "):
-            out.test_uses.push(path)
+            out.test_uses.push(made)
         else:
-            grouped := !names.is_empty()
-            out.uses.push(
-                UseLine {
-                    path,
-                    grouped,
-                    public,
-                    names: if grouped: [for n in names.split(", ") => n] else: []
-                }
-            )
+            out.uses.push(made)
     out
 
 fn source(text: string) -> Source:
@@ -388,6 +388,33 @@ it("a package root used as a namespace takes in its modules"):
     implied.extend([for _ in 1..read.len() => Refs {}])
     without := build(&t, &implied, &List.filled(read.len(), false))
     assert(without.deps[root].is_empty())
+
+it("a use spells the names it brings, and a namespace every name"):
+    files := [
+        ("src/a.hd", "use pkg.b.{g, f, g}\nuse pkg.c.h\nuse pkg.d\ntests:\n    use pkg.b.{t}"),
+        ("src/b.hd", "fn f"),
+        ("src/c.hd", "fn h"),
+        ("src/d/mod.hd", "fn i"),
+        ("src/d/e.hd", "fn j"),
+        ("src/f.hd", "use pkg.d\nuse pkg.d.e.{j}\nuse pkg.c.T.m"),
+    ]
+    t := alone(&files)
+    let mut resolving = Resolving::new(&t)
+    all := [for m in 0..t.modules.len() => m]
+    rows := fn(refs: &List[Ref]) -> List[string]:
+        [for s in &spelled(
+            &t,
+            refs,
+            &all,
+        ) => "${t.modules[s.module].path} ${(if s.whole: "*" else: s.names.join(" "))}"]
+    a := resolving.refs(&t, t.module("app.a").unwrap(), &facts(files[0]._1), false)
+    assert_equal(rows(&a.refs), ["app.b g f g", "app.c h", "app.d *"])
+    assert_equal(rows(&a.test_refs), ["app.b t"])
+    # A module below a namespace is reached through it too.
+    f := resolving.refs(&t, t.module("app.f").unwrap(), &facts(files[5]._1), false)
+    assert_equal(rows(&f.refs), ["app.c *", "app.d.e *", "app.d *"])
+    # A module that the graph has no edge to is not read.
+    assert(spelled(&t, &f.refs, &[]).is_empty())
 
 # `module.cycle.siblings`
 it("only siblings, and a parent and its children, may loop"):

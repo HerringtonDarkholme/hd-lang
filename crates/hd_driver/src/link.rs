@@ -14,20 +14,17 @@ use std::cell::RefCell;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_host_abi::c::Table;
 use hd_tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
-use super::collected::Instance;
+use super::collected::{Instance, Providers};
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
 use super::table_stage::{CalleeBody, OfLink};
 use super::unit_decls::Decls;
-use super::{
-    CacheSection, CollectOut, Env, Goal, HostTargets, ProgramTables, Run, Session, lock, own, work,
-};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -114,20 +111,10 @@ impl Run<'_> {
     /// or `None` once a stop is reported.
     fn link_program(&self, p: &ProgramTables, c: &CollectOut, chunk: usize) -> Option<Vec<u8>> {
         self.with_env(p, |env| {
-            let c_tables = self.c_link_tables();
-            // The contract of the engine is that of the values which the host
-            // gives the entry. A returned handle and an unused declaration are
-            // none. No work for fixed targets or host-free packages.
-            let features = if self.host_contract_key.is_some()
-                && self.features != HostTargets::fixed(self.features.default)
-            {
-                self.features
-                    .for_module(c.collected.traits.iter().filter_map(|&def| {
-                        self.host_index.get(&self.package_trait_path(def)?)?;
-                        Some(c_tables.contains_key(&def))
-                    }))
-            } else {
-                self.features.default
+            let features = match c.collected.providers {
+                Providers::None => self.features.default,
+                Providers::Libraries => self.features.native,
+                Providers::Other => self.features.external,
             };
             #[cfg(feature = "testing")]
             {
@@ -142,7 +129,7 @@ impl Run<'_> {
                 own::test_hooks::observe_prices(env, bodies);
             }
             work::emission();
-            let link = Link::new(self, (p, env), (c, chunk), &c_tables, features);
+            let link = Link::new(self, (p, env), (c, chunk), features);
             let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
             // A session's build always links: a REPL input over earlier
             // modules imports them.
@@ -150,15 +137,9 @@ impl Run<'_> {
                 // With the entries of the inputs it built, so the next
                 // input's build reads them instead of building them
                 // again (`Run::read_kept`).
-                let mut inputs = std::mem::take(&mut *lock(&self.input_entries));
-                let (names, impls) = self.session_names(&mut inputs);
                 let earlier = session.linked.clone().unwrap_or_default();
-                let _ = self.session_added.set(Session {
-                    linked: Some(earlier.with(made.form, &c.collected.inits)),
-                    inputs,
-                    names,
-                    impls,
-                });
+                let linked = earlier.with(made.form, &c.collected.inits);
+                let _ = self.session_added.set(self.leaves(linked)?);
             }
             if self.map_instructions {
                 let _ = self.instruction_origins.set(made.functions);
@@ -229,8 +210,6 @@ struct Link<'r, 'a> {
     c: &'r CollectOut,
     /// Which part it is of a test program that is split.
     chunk: usize,
-    /// The table of each host trait whose provider is a C library's.
-    c_tables: &'r HashMap<DefId, Table>,
     flags: u32,
     /// The distinct bodies that the instances run, each with the first of
     /// those.
@@ -246,7 +225,6 @@ impl<'r, 'a> Link<'r, 'a> {
         run: &'r Run<'a>,
         (p, env): (&'r ProgramTables, &'r Env<'r>),
         (c, chunk): (&'r CollectOut, usize),
-        c_tables: &'r HashMap<DefId, Table>,
         features: hd_wasm::WasmFeatures,
     ) -> StageResult<Self> {
         let fixture = matches!(run.goal, Goal::Fixture { .. });
@@ -277,7 +255,6 @@ impl<'r, 'a> Link<'r, 'a> {
             env,
             c,
             chunk,
-            c_tables,
             flags: (flags.into_iter())
                 .filter(|&(on, _)| on)
                 .fold(0, |all, (_, bit)| all | bit),
@@ -686,7 +663,6 @@ impl<'l> Talk<'l> {
     fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {
         let of = OfLink {
             callee: Some(callee),
-            c: link.c_tables,
             given: RefCell::default(),
         };
         Talk {

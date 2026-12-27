@@ -6,8 +6,6 @@
 
 pub mod iface;
 pub mod known;
-pub mod view;
-
 pub use iface::{
     AllocKind, CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item,
     ItemData, Items, MarkKind, MustUse, Names, TraitData, TypeAttrs, UnitIface, decode_items,
@@ -15,4 +13,3 @@ pub use iface::{
     impl_table, put_item, show_ty, show_ty_full, ty_parts, unit_iface,
 };
 pub use known::{KnownItems, PRELUDE};
-pub use view::Src;

@@ -42,7 +42,7 @@ Both providers add the compiler's virtual `rt/entry/mod.hd` from
 | `std.ops` | `Copy`, `Clone` | `ops.hd` |
 | `std.testing` | `it`, test code only | `selfhost/src/resolve/seed.hd` |
 
-Built-in inherent methods use the fixed homes in `hd_iface::known::BUILTIN_HOMES`.
+Built-in inherent methods use the fixed homes in `selfhost/src/resolve/inherent.hd`.
 Numeric primitives use `std.num`, and `char` and `string` use `std.text`.
 `List` and `Map` use their collection children; `Option` and `Result` use their own modules, while `bool` stays in `std.core`.
 

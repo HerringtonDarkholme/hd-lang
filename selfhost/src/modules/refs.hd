@@ -9,8 +9,8 @@ use pkg.modules.paths.Role
 pub struct Facts:
     ## Its library `use` lines, in order.
     pub uses: List[UseLine] = []
-    ## The path that each `use` line of its `tests:` block names, as written.
-    pub test_uses: List[string] = []
+    ## The `use` lines of its `tests:` block, in order.
+    pub test_uses: List[UseLine] = []
     pub tests_block: bool = false
     ## Whether every line that holds a token is a `use` line, so it declares
     ## no item.
@@ -39,14 +39,16 @@ pub struct Ref:
     ## Its place in `Facts.uses`; `.None` for an implicit use: a prelude row,
     ## the test runtime, a REPL session's.
     pub line: usize? = .None
+    ## Whether it is a prelude row.
+    pub prelude: bool = false
 
 ## The uses of one module.
 pub struct Refs:
     ## Those of its library code: the written ones, then the implicit ones.
     pub refs: List[Ref] = []
-    ## The absolute paths that only its `tests:` block uses, which make no
-    ## edge of the graph (`module.cycle.test-code`).
-    pub test_paths: List[string] = []
+    ## Those that only its `tests:` block makes, which are no edges of the graph
+    ## (`module.cycle.test-code`).
+    pub test_refs: List[Ref] = []
     ## Whether a use line's root names nothing. Such a line makes no edge;
     ## resolution reports it.
     pub root_error: bool = false
@@ -102,14 +104,14 @@ impl Resolving:
             if test:
                 out.refs.push(Ref { path: TESTING_MODULE })
             else if facts.tests_block:
-                out.test_paths.push(TESTING_MODULE)
+                out.test_refs.push(Ref { path: TESTING_MODULE })
         for used in &facts.session:
             out.refs.push(Ref { path: *used })
         # The prelude's fixed uses (`module.prelude.fixed-uses`): each row is
         # a grouped use of its names.
         if path != CORE_MODULE:
             for (row, names) in prelude_rows(path):
-                out.refs.push(Ref { path: row, grouped: true, names })
+                out.refs.push(Ref { path: row, grouped: true, names, prelude: true })
 
 fn written(roots: &UseRoots, facts: &Facts, out: &mut Refs) -> void:
     for line in 0..facts.uses.len():
@@ -130,7 +132,10 @@ fn written(roots: &UseRoots, facts: &Facts, out: &mut Refs) -> void:
             .Err(_) => out.root_error = true
     # A `tests:` block's uses are test code's, dev dependencies included
     # (`module.test.dev-dependency.in-tests`).
-    for path in &facts.test_uses:
-        match roots.absolute_in_tests(&[for s in path.split(".") => s]):
-            .Ok(absolute) => out.test_paths.push(absolute.join("."))
+    for u in &facts.test_uses:
+        match roots.absolute_in_tests(&[for s in u.path.split(".") => s]):
+            .Ok(path) =>
+                out.test_refs.push(
+                    Ref { path: path.join("."), grouped: u.grouped, names: u.names.clone() },
+                )
             .Err(_) => pass

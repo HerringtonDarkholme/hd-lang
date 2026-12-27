@@ -13,6 +13,7 @@
 use std.cmp.{max, min}
 use std.collections.Set
 use std.ops.FnMut
+use pkg.graph.owners.{Owners, read_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
 use pkg.inline.policy.LOCALLY_HOT_THRESHOLD
@@ -157,6 +158,8 @@ pub struct Build:
     # The names of the bodies' generator, once one was written
     # (`pkg.program.written`).
     generator: *mut ((*mut Generated)?)
+    # What the packages say of their host traits, once one is asked about.
+    owned: *mut ((*Owners)?)
     ## The bodies made from checked ones (`pkg.program.made`).
     pub made: Made
     pub reads: *mut Reads
@@ -207,6 +210,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         families: box({}),
         records: box({}),
         generator: box(.None),
+        owned: box(.None),
         made: made(),
         reads,
         declined: box(""),
@@ -395,6 +399,22 @@ impl Build:
         note := self.note_of(&mut r)
         self.used(note)
         (r, note)
+
+    ## What the packages say of their host traits.
+    pub fn owners(&self) -> *Owners:
+        let mut owned = self.owned
+        for known in *owned:
+            return known
+        let (mut r, _) = self.ask("c_hosts", &self.tables(), &[])
+        kept := box(
+            match read_owners(r.blob()):
+                .Some(found) if r.ok() => found
+                _ =>
+                    self.decline("what the packages say of their host traits")
+                    Owners::none()
+        )
+        *owned = .Some(kept)
+        kept
 
     ## The answer to a `kind` question that is a body in its wire form.
     pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:

@@ -33,6 +33,19 @@ struct Runs {
     body: Option<Arc<Body>>,
 }
 
+/// What provides the packages' host traits that a program's entry needs, by
+/// which its engine is chosen (`selfhost/src/mono/starts.hd`).
+#[derive(Clone, Copy, Default)]
+pub(super) enum Providers {
+    /// It needs none.
+    #[default]
+    None,
+    /// A C library does, each.
+    Libraries,
+    /// Another does, one at least.
+    Other,
+}
+
 /// The output of collection, as the driver reads it.
 #[derive(Default)]
 pub(super) struct Collected {
@@ -42,8 +55,9 @@ pub(super) struct Collected {
     bodies: Vec<Runs>,
     /// The init bodies' instances, in initialization order.
     pub(super) inits: Vec<Hash128>,
-    /// The traits of the values that the host gives the functions it runs.
-    pub(super) traits: Vec<DefId>,
+    /// What provides the packages' traits among the values that the host gives
+    /// the functions it runs.
+    pub(super) providers: Providers,
     /// For a test program that may be split, the first case of each chunk
     /// after the first (`selfhost/src/mono/chunks.hd`).
     pub(super) cuts: Vec<u32>,
@@ -103,9 +117,11 @@ impl Env<'_> {
         };
         let instances: Vec<_> = (0..r.count()).map(|_| instance(r)).collect::<Option<_>>()?;
         let inits = (0..r.count()).map(|_| r.hash()).collect();
-        let traits = (0..r.count())
-            .map(|_| t.def(r.u32()))
-            .collect::<Option<_>>()?;
+        let providers = match r.u8() {
+            0 => Providers::None,
+            1 => Providers::Libraries,
+            _ => Providers::Other,
+        };
         let mut made = Vec::new();
         let mut bodies = Vec::new();
         for k in 0..r.count() {
@@ -131,7 +147,7 @@ impl Env<'_> {
             instances,
             bodies,
             inits,
-            traits,
+            providers,
             cuts: Vec::new(),
         };
         Some((out, made.len()))

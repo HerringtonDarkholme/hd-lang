@@ -505,8 +505,6 @@ impl Judge:
         sound(built)?
         if built.cases.is_empty():
             return unsupported("TestPlan")
-        if built.cases.any(fn(t): t.unsupported.is_some()):
-            return unsupported("TestCase")
         seen.cases += built.cases.len()
         let mut cases: Map[u32, string?] = {}
         let mut runs: List[TestCase] = []
@@ -696,9 +694,6 @@ fn sound(built: &Built) -> Result[void, string]:
 
 # What a build says about a case that does not pass.
 fn described(built: &Built) -> string:
-    match built.cases.find(fn(t): t.unsupported.is_some()):
-        .Some(test) => return "test case: ${test.unsupported.unwrap_or("")}"
-        .None => pass
     match built.diagnostics.find(fn(d): d.internal):
         .Some(d) => return d.message
         .None => pass
