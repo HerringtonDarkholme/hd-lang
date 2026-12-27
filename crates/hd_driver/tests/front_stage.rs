@@ -160,22 +160,43 @@ impl Front for BuggyFront {
 }
 
 /// The digest of an interface that also names the unit `unit`
-/// (`selfhost/src/resolve/digest.hd`): its hashes and what it holds, a list
-/// that it keeps, and the units that it names.
+/// (`selfhost/src/resolve/digest.hd`): its hashes, its free declarations, the
+/// exports that lead elsewhere and what it holds, three lists that it keeps,
+/// and the units that it names.
 fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
     let mut r = Reader::new(digest);
     let mut w = Writer::default();
     for _ in 0..4 {
         w.hash(r.hash());
     }
+    let modules = r.count();
+    w.u32(u32::try_from(modules).expect("a count"));
+    for _ in 0..modules {
+        w.str(r.str());
+        let free: Vec<_> = (0..r.count()).map(|_| (r.str(), r.hash())).collect();
+        w.len_of(&free);
+        for (name, item) in free {
+            w.str(name);
+            w.hash(item);
+        }
+    }
+    let renamed: Vec<[&str; 5]> = (0..r.count())
+        .map(|_| std::array::from_fn(|_| r.str()))
+        .collect();
+    w.len_of(&renamed);
+    for text in renamed.iter().flatten() {
+        w.str(text);
+    }
+    w.hash(r.hash());
     w.u8(r.u8());
     w.u8(r.u8());
-    let held: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
-    let mut named: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
-    named.push(unit);
-    for list in [held, named] {
-        w.len_of(&list);
-        for text in list {
+    for list in 0..4 {
+        let mut texts: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
+        if list == 3 {
+            texts.push(unit);
+        }
+        w.len_of(&texts);
+        for text in texts {
             w.str(text);
         }
     }
