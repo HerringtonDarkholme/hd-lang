@@ -15,10 +15,14 @@ enum Shape:
     Two(string, Named)
     Rec(name: string, of: Named)
 
-fn made(n: u64) -> Named: Named { name: "n$n", of: [n] }
-fn show(of: Named) -> string: "<${of.name}> ${of.of.len()}"
-fn show_two(name: string, of: Named) -> string: "<$name> ${show(of)}"
-fn pair[T, U](t: T, u: U) -> (T, U): (t, u)
+fn made(n: u64) -> Named:
+    Named { name: "n$n", of: [n] }
+fn show(of: Named) -> string:
+    "<${of.name}> ${of.of.len()}"
+fn show_two(name: string, of: Named) -> string:
+    "<$name> ${show(of)}"
+fn pair[T, U](t: T, u: U) -> (T, U):
+    (t, u)
 
 fn part() -> void $ Console:
     k := pair("a", made(1))
