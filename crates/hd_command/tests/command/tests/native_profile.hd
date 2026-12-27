@@ -77,7 +77,10 @@ it("profiles a run that a time limit ends, compiled now or before"):
         "hot",
         [
             ("hd.toml", prints("hot")),
-            ("src/main.hd", "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void:\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n"),
+            (
+                "src/main.hd",
+                "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void:\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n",
+            ),
         ],
     )
     limited := ["--engine=wasmtime", "--time-limit=200ms"]
