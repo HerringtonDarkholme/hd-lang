@@ -583,11 +583,17 @@ says only what the scan asked for, not what the program made of it. What
 instances share is worked out again in each build: release glue, tables and
 their slots, boundary codecs, and the bodies the compiler writes.
 
+A trace leaves out a type whose values hold no `Drop`, trait value or function
+that takes a context, as most do not. Each declaration, type and type list it
+names is there by a stable hash too (`pkg.mono.names`): once collection has met
+all of a trace's names, it takes them by hash and does not read the trace's
+tables.
+
 A trace ends with the instance's **link** (`pkg.mono.links`): what the
 questions over the whole program (`pkg.mono.whole`, `pkg.mono.loans`) read of
 its code. The awaits, the calls through a trait value and those of a function
-value are the instance's own. The pointer facts of the body and the types it
-names are kept once, by the item's own code, for the closures beside it. So
+value are the instance's own. The pointer facts of the body and, in an
+optimized release, the types it names are kept once, by the item's own code, for the closures beside it. So
 those questions read no body of an unchanged instance either; the one
 exception is a closure whose item no instance runs, whose body is read again.
 

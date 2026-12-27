@@ -40,6 +40,7 @@ use pkg.mono.links.read
 use pkg.mono.plan.Source
 use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.stable.ZERO
+use pkg.mono.subst.strip_newtype
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.tir.body.word
 use pkg.types.intern.NONE
@@ -62,8 +63,9 @@ let DEAD: u32 = 4
 let INSTANCE: u32 = 5
 # row or `NONE`, declaration, arguments: a call to resolve again.
 let AGAIN: u32 = 6
-# row, method, `Self`, the arguments past it: one the compiler writes.
-let SUPPLIED: u32 = 7
+# type, how many declarations and each: those whose bodies the compiler writes
+# together at it, which the next step names one of.
+let FAMILY: u32 = 7
 # row, declaration, arguments, result.
 let INTRINSIC: u32 = 8
 # row, declaration, result, `Self`, operation or `NONE`.
@@ -125,6 +127,8 @@ pub struct Trace:
 pub struct Tracer:
     pub on: bool
     trace: Trace = Trace {}
+    # The families it names.
+    families: Set[(u32, u32)] = Set::new()
     # How many words there were after the last node; 0 before the first.
     moved: usize = 0
     # Whether the next call offers something.
@@ -317,16 +321,29 @@ impl Tracer:
                     if offered:
                         self.trace.offers.push(word(self.trace.defs.len()))
                         self.trace.offers.push(word(self.trace.lists.len()))
-                    self.again(INSTANCE, row, t.item, t.args)
-                    self.trace.lists.push(inst)
-                    self.trace.types.push(t.ret)
                 else if cx.env.intrinsic(t.item).is_some():
                     self.again(AGAIN, row, t.item, t.args)
-                else:
-                    all := cx.pool.list_items(t.args)
-                    rest := cx.pool.list(&all.slice(1, all.len()))
-                    self.again(SUPPLIED, row, t.item, rest)
-                    self.trace.types.push(all[0])
+                    return
+                else if !self.family(cx, t.item, cx.pool.list_at(inst, 0)):
+                    self.stop()
+                    return
+                self.again(INSTANCE, row, t.item, t.args)
+                self.trace.lists.push(inst)
+                self.trace.types.push(t.ret)
+
+    # Names the family that `method` belongs to at `ty`, once; false where it
+    # has none.
+    fn family(&mut self, cx: &Cx, method: u32, ty: u32) -> bool:
+        if self.families.contains(&(method, ty)):
+            return true
+        let .Ok(.Some(all)) = cx.env.supplied_family(method, ty) else:
+            return false
+        self.ty(FAMILY, ty)
+        self.trace.words.push(word(all.len()))
+        for own in all:
+            self.trace.defs.push(own)
+            _ := self.families.insert((own, ty))
+        true
 
     fn again(&mut self, step: u32, row: u32, def: u32, args: u32) -> void:
         self.step(step, row)
@@ -407,6 +424,23 @@ pub fn note_value(cx: &mut Cx, id: u32, t: u32) -> Outcome[void]:
         _ := cx.plain.insert(t)
     .Ok(())
 
+## Whether [`note_value`] may record anything of type `t`. Most types hold no
+## `Drop`, trait value or function that takes a context, and a trace leaves
+## them out.
+pub fn asks_more(cx: &Cx, t: u32) -> bool:
+    if cx.env.drops(t):
+        return true
+    let at = strip_newtype(cx.pool, cx.env, cx.pool.fn_view(t))
+    while true:
+        match cx.pool.get(at):
+            .Ref(inner, _, _) => at = inner
+            .Closure(_, _, _, sig, _, _) => at = strip_newtype(cx.pool, cx.env, sig)
+            .TraitValue(_, _, _) => return true
+            .Fn(_, _, row, _, _, _) => return !cx.pool.row_data(row).keys.is_empty()
+            .Context(row) => return !cx.pool.row_data(row).keys.is_empty()
+            _ => return false
+    true
+
 ## Makes the requests of `trace`, instance `id`'s, and gives its calls'
 ## targets. Its link is `cx.out.played`'s.
 pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
@@ -466,6 +500,11 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             for _ in 0..p.next():
                 c.words.push(p.next())
             cx.note_constant(id, c)?
+            continue
+        if step == FAMILY:
+            ty := p.next_ty()
+            for _ in 0..p.next():
+                _ := cx.out.families.insert((p.next_def(), ty))
             continue
         if step == TYPE || step == DROP || step == KEY:
             t := p.next_ty()
@@ -535,11 +574,6 @@ fn call(cx: &mut Cx, p: &mut Player, step: u32, id: u32) -> Outcome[Target]:
         return match cx.default_target(def, args, &omitted, id)?:
             .Some(target) => .Ok(.Call(target))
             .None => .Ok(.Call(cx.target(def, args, id)?))
-    if step == SUPPLIED:
-        rest := cx.pool.list_items(args)
-        return match cx.supplied_target(def, p.next_ty(), &rest, id)?:
-            .Some(target) => .Ok(.Call(target))
-            .None => bug("a kept request of a body the compiler no longer writes")
     if step == INTRINSIC:
         ret := p.next_ty()
         let .Some(key) = cx.env.intrinsic(def) else:
@@ -570,6 +604,7 @@ tests:
     use pkg.mono.env.CrossingItems
     use pkg.mono.plan.BodyPlan
     use pkg.mono.program.Collected
+    use pkg.mono.names.{Fresh, nothing_met}
     use pkg.mono.scans.read_scans
     use pkg.mono.table_env.Sig
     use pkg.tir.body.{L_PARAM, Place, READ_COPY}
@@ -583,7 +618,14 @@ tests:
     # The traces of `item`'s body.
     fn asked_by(p: Program, item: u32) -> List[(u32, Trace)]:
         bytes := p.scanned(&[(item, EMPTY_LIST, false)])[0].clone()
-        read_scans(&mut reader(bytes), &mut new_pool(), &mut Paths::new()).unwrap()._0
+        read_scans(
+            &mut reader(bytes),
+            &mut new_pool(),
+            &mut Paths::new(),
+            &mut nothing_met(),
+            &mut Fresh {},
+        )
+            .unwrap()
 
     # `next`, whose collection made `made`, with what the scans of its bodies,
     # which `from` has too, ask for in place of the bodies, but of the items
@@ -602,9 +644,16 @@ tests:
                 wanted.push(at)
         let mut count: usize = 0
         let mut read: Set[u32] = Set::new()
+        let mut met = nothing_met()
         for (k, bytes) in from.scanned(&wanted).iter().enumerate():
             let (item, args, copied) = wanted[k]
-            let (scans, _) = read_scans(&mut reader(bytes.clone()), &mut p.pool, &mut p.paths)
+            scans := read_scans(
+                &mut reader(bytes.clone()),
+                &mut p.pool,
+                &mut p.paths,
+                &mut met,
+                &mut Fresh {},
+            )
                 .unwrap()
             assert(!scans.is_empty())
             for (sub, trace) in scans:

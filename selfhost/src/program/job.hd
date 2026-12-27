@@ -222,7 +222,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         copies,
         folds,
         inliner: folder,
-        scanning: box(scanning(&build, pipeline)),
+        scanning: box(scanning(&build, pipeline, given.release)),
         build,
         reaching: reaching(&types.effects, &types.calls),
         types,
