@@ -324,7 +324,7 @@ fn a_unit_naming_a_static_closure_object_is_reused() {
 }
 
 /// A row-polymorphic instance is compiled once over the open row
-/// (`hd_mono::rows`), a reserved placeholder its body's types hold: its
+/// (`pkg.mono.rows`), a reserved placeholder its body's types hold: its
 /// unit is stored, and so is each unit that reads it, so an edit of
 /// `note` emits only `note` and `main`, in dev and in release.
 #[test]

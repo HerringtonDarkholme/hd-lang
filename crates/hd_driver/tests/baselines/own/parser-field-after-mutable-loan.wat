@@ -54,21 +54,25 @@
     end
     unreachable
   )
-  (func $"impl Parser.whitespace" (param $self i32) (local $t0 i32) (local $point i32)
+  (func $"impl Parser.whitespace" (param $self i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $point i32)
     ;; 16 |         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():
+    local.get $self
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $self
+    i32.load $heap
+    local.set $t1
     block
       loop
         local.get $self
         i32.load $heap offset=12
-        local.tee $t0
-        local.get $self
-        i32.load $heap offset=8
+        local.tee $t2
+        local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $self
-        i32.load $heap
-        local.get $t0
+        local.get $t1
+        local.get $t2
         i32.const 4
         i32.mul
         i32.add
@@ -176,7 +180,7 @@
         br_if 1
     ;; 17 |             self.at += 1
         local.get $self
-        local.get $t0
+        local.get $t2
         i32.const 1
         i32.add
         i32.store $heap offset=12

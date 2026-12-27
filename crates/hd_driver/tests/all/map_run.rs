@@ -1,4 +1,4 @@
-//! Map work (#124, `crates/hd_mono/DESIGN.md` §13.12): keys chosen to
+//! Map work (#124, `docs/compiler/back-half.md` §13.12): keys chosen to
 //! collide take linear map work. The programs run through `host/core.ts`,
 //! to read the map work they count. The order, removal, growth and cursor
 //! runs are stage cases under `tests/cases/map-run/`.

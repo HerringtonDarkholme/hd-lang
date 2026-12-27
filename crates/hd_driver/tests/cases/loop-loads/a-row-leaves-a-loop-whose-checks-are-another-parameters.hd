@@ -3,8 +3,8 @@
 # `ref.excl.params.disjoint`: `marks` and `counts` lend places apart from
 # `self`'s, so their checks and element stores leave `self.rows[column]`
 # and `self.rows[hit]` invariant. Each row is read once before its loop,
-# behind its bounds tests. `counts`'s check stays in the outer loop, as
-# only some iterations reach it; it replaces only `counts`'s header.
+# behind its bounds tests. The headers of `marks` and `counts` load once
+# before the outer loop: only element stores write in it.
 struct Table:
     rows: List[List[usize]]
 

@@ -314,6 +314,9 @@
     local.get $t0
     i32.load $heap offset=16
     if
+      local.get $t14
+      i32.load $heap
+      local.set $t11
       block
         loop
           local.get $t15
@@ -327,36 +330,22 @@
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t15
-          local.get $t14
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 16 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 35 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $t14
-          i32.load $heap
+          local.get $t11
           local.get $t15
           i32.add
           i32.load8_u $heap
-          local.set $t11
-          local.get $t0
-          i32.load $heap offset=16
           local.set $t12
           local.get $t0
+          i32.load $heap offset=16
+          local.set $t13
+          local.get $t0
           i32.load $heap offset=12
-          local.get $t12
+          local.get $t13
           i32.le_u
           if
             i32.const 1
             i32.const -1
-            local.get $t12
+            local.get $t13
             i32.sub
             i32.gt_u
             if
@@ -371,19 +360,19 @@
             local.get $t0
             i32.const 8
             i32.add
-            local.get $t12
+            local.get $t13
             i32.const 1
             i32.add
             call $"impl[T] List[T].reserve_for[u8]"
           end
           local.get $t0
           i32.load $heap offset=8
-          local.get $t12
+          local.get $t13
           i32.add
-          local.get $t11
+          local.get $t12
           i32.store8 $heap
           local.get $t0
-          local.get $t12
+          local.get $t13
           i32.const 1
           i32.add
           i32.store $heap offset=16
@@ -471,6 +460,9 @@
         br 0
       end
     end
+    local.get $t14
+    i32.load $heap
+    local.set $t14
     block
       loop
         local.get $t15
@@ -478,21 +470,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t15
         local.get $t14
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 16 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 35 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $t14
-        i32.load $heap
         local.get $t15
         i32.add
         i32.load8_u $heap

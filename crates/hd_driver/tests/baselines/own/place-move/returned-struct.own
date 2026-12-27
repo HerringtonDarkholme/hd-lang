@@ -245,7 +245,7 @@ fn out_of_line(xs: &mut List[Big], i: usize) -> void:
 >   %56 = Prim Ge [%49 %55] : bool
 >   %57 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
 >   %58 = Block - : never
->   %59 = If %56 [%58 -] : ()
+>   %59 = If 0:bool [%58 -] : ()
 >   %60 = Block - : ()
 >   %61 = Read copy [$5] : usize
 >   %62 = Store [$10] %61 : ()

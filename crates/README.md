@@ -23,7 +23,6 @@ in each crate's `Cargo.toml`.
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
 | `hd_tir` | Typed IR, builder, verifier, printer, wire form | [TIR](hd_tir/DESIGN.md#41311-the-typed-ir-tir), [TIR storage](../docs/compiler/data-structures.md#318-tir) |
-| `hd_mono` | Reachable-instance collection and monomorphization | [Monomorphization and merging](hd_mono/DESIGN.md#13-monomorphization-and-merging) |
 | `hd_opt` | Pipelines and their gates, keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |

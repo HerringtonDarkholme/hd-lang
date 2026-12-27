@@ -159,6 +159,9 @@ pub struct Counters {
     /// (#2826): the walk reads a stored body's callees and memory
     /// equation from the store beside it.
     pub inlined_decoded: Vec<String>,
+    /// The owned bodies decoded from their stored bytes, by item path, sorted:
+    /// those that collection or the link read the code of.
+    pub owned_decoded: Vec<String>,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
@@ -220,6 +223,7 @@ impl Counters {
         self.instances_owned.sort_stable();
         self.bodies_inlined.sort_stable();
         self.inlined_decoded.sort_stable();
+        self.owned_decoded.sort_stable();
         // A split test link appends to this list one chunk at a time.
         // Sort the complete list once, after all chunks have joined.
         self.units_emitted.sort_stable();

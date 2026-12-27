@@ -5,8 +5,8 @@
 # read in the loop and on the length's read only for memory, which
 # nothing in held_while's or held_for's loop writes. In pushed_elsewhere
 # the loop pushes to another list behind a reference, a write of memory,
-# so the fold keeps its check; the range-check pass then versions the
-# loop on `m <= xs.len()`, and only the other copy checks.
+# but no write reaches what `xs` refers to (`ref.excl.shared`), so the
+# loop needs neither the check nor a second copy of itself.
 fn held_while(xs: &List[i32], m: usize) -> i32:
     let total = 0
     n := xs.len()

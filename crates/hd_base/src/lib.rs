@@ -76,7 +76,6 @@ id!(ModuleId);
 id!(UnitId);
 id!(PathId);
 id!(DefId);
-id!(InstId);
 id!(ProgramId);
 id!(InferVar);
 id!(LocalId);

@@ -2,12 +2,12 @@
 # @dump: wat
 # @build: v8 release
 # @helper: std/collections.map/impl[K, V] Map[K, V] #2.contains_key
-# expected: a shared receiver is not frozen across unscoped effects.
+# `&self` freezes the map's own fields for the call (`ref.excl.shared`),
+# so a probe reads the slots address once, before the scopes around its
+# first use and across the hash of the key, whatever that writes.
 # Keep the probe's key-match and table-probing control flow.
-# Do not lift a slots-address read across preceding unknown memory
-# effects solely because `find_index` receives `&self`.
-# Each probe group reads the slots address before its candidate loop.
-# No check is removed using the old whole-call frozen premise.
+# The slots themselves are in a room: each is read where the
+# probe reaches it.
 
 fn run(m: &Map[u32, u32], k: u32) -> bool:
     m.contains_key(&k)

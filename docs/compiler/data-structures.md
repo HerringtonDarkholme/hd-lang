@@ -27,7 +27,7 @@ contract. §3.11 to §3.23 describe each structure.
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
-| instance table | §3.22 | `hd_mono::layout::InstanceTable` |
+| instance table | §3.22 | `pkg.mono.instances.Instances` |
 | Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
 
 ### 3.1 IDs And Their Scopes
@@ -49,7 +49,7 @@ does not compile.
 | `Ty`, `TyList`, `RowId` | run (global) or body (local) | an InternPool item (§3.9.2) | the entry's own type table (§3.20.2) |
 | `TokenIdx`, `NodeIdx` | file | token, green node | byte offsets |
 | `InferVar`, `LocalId`, `SubId`, `LabelId` | body | inference variable, local, sub-body, label | none: never leaves the body |
-| `InstId` | build | collected instance | instance key (§3.22) |
+| instance row (`pkg.mono.instances`) | build | collected instance | instance key (§3.22) |
 
 **Sentinel rule.** `NONE` means "absent" in every column, in memory and
 on disk. Index 0 is a real item, so a column is indexed without an
@@ -862,8 +862,8 @@ seeded shuffle.
 Collection builds the instance set of one program; emission reads one
 instance at a time.
 
-**Instance table** (`hd_mono::layout::InstanceTable`), columns by
-`InstId`: `item`, `sub` (the item or a closure sub-body), `args` (the
+**Instance table** (`pkg.mono.instances.Instances`), columns by
+row: `item`, `sub` (the item or a closure sub-body), `args` (the
 concrete type arguments), `known` (the known closures of a specialized
 instance), `depth` (type-argument nesting, §13.4), `parent` (the
 requesting instance, for the depth diagnostic) and `key` (the instance

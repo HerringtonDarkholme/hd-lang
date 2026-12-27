@@ -1,5 +1,5 @@
 ## Where a linked module's code stands in the sources
-## (`crates/hd_mono/DESIGN.md` "Positions"). The module names an instruction
+## (`docs/compiler/back-half.md` "Positions"). The module names an instruction
 ## by an anchor: an item's stable path and an index in that item's body. The
 ## body's row in its module's `check` entry has the code line of each index
 ## ([`pkg.check.frames`]), and the text of today says on which line that is.

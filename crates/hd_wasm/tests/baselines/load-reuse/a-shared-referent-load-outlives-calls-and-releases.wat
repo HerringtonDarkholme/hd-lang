@@ -14,21 +14,21 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $method (param $h i32) (result i64) (local $x i64) (local $t0 i64)
+  (func $method (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i64)
     ;; 44 |     x := h.a
     local.get $h
     i64.load $heap
+    local.tee $t0
     local.set $x
     ;; 45 |     n := h.share()
     local.get $h
     call $"impl Held.share"
-    local.set $t0
+    local.set $t1
     ;; 46 |     h.a + x + n
-    local.get $h
-    i64.load $heap
+    local.get $t0
     local.get $x
     i64.add
-    local.get $t0
+    local.get $t1
     i64.add
   )
   (func $direct (param $h i32) (result i64) (local $t0 i64)
@@ -65,11 +65,11 @@
     i32.add
     local.tee $t1
     i32.load $heap
+    local.tee $t1
     i32.const 1
     i32.atomic.rmw.add
     drop
     local.get $t1
-    i32.load $heap
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -123,11 +123,11 @@
     ;; 58 |     s
     local.get $s
   )
-  (func $nested (param $b i32) (result i64) (local $t1 i32) (local $self'1 i32) (local $x i64) (local $size i32) (local $self'2 i32) (local $t0 i32) (local $value i64)
+  (func $nested (param $b i32) (result i64) (local $t1 i32) (local $x i64) (local $size'1 i32) (local $self i32) (local $t0 i32) (local $value i64) (local $size'2 i32)
     ;; 71 |     x := b.n
     local.get $b
     i32.load $heap
-    local.tee $self'1
+    local.tee $b
     i32.const 4
     i32.sub
     i32.load $heap
@@ -137,14 +137,14 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self'1
+    local.get $b
     i64.load $heap
     local.set $x
     ;; 72 |     b.items.push(x)
-    local.get $self'1
+    local.get $b
     i32.const 4
     i32.sub
-    local.tee $size
+    local.tee $size'1
     i32.load $heap
     i32.const 2097152
     i32.and
@@ -152,13 +152,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self'1
+    local.get $b
     i32.const 8
     i32.add
-    local.set $self'1
-    local.get $size
+    local.set $self
+    local.get $size'1
     if
-      local.get $size
+      local.get $size'1
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -167,17 +167,17 @@
         unreachable
       end
     end
-    local.get $self'1
+    local.get $self
     i32.load $heap offset=8
-    local.set $size
-    local.get $self'1
+    local.set $size'1
+    local.get $self
     i32.load $heap offset=4
-    local.get $size
+    local.get $size'1
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $size
+      local.get $size'1
       i32.sub
       i32.gt_u
       if
@@ -189,32 +189,30 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $self'1
-      local.get $size
+      local.get $self
+      local.get $size'1
       i32.const 1
       i32.add
       call $"impl[T] List[T].reserve_for[i64]"
     end
-    local.get $self'1
+    local.get $self
     i32.load $heap
-    local.get $size
+    local.get $size'1
     i32.const 8
     i32.mul
     i32.add
     local.get $x
     i64.store $heap
-    local.get $self'1
-    local.get $size
+    local.get $self
+    local.get $size'1
     i32.const 1
     i32.add
     i32.store $heap offset=8
     ;; 73 |     b.items.push(b.n + b.n)
     local.get $b
-    i32.load $heap
-    local.tee $self'1
     i32.const 4
     i32.sub
-    local.tee $size
+    local.tee $size'1
     i32.load $heap
     i32.const 4128768
     i32.and
@@ -222,11 +220,11 @@
       call $rt:panic'4
       unreachable
     end
-    local.get $self'1
+    local.get $b
     i32.const 8
     i32.add
-    local.set $self'2
-    local.get $size
+    local.set $self
+    local.get $size'1
     i32.load $heap
     local.tee $t0
     i32.const 2031616
@@ -234,10 +232,10 @@
     i32.const 2031616
     i32.eq
     if
-      local.get $size
+      local.get $size'1
       call $loan_share
     else
-      local.get $size
+      local.get $size'1
       local.get $t0
       i32.const 65536
       i32.add
@@ -245,7 +243,7 @@
     end
     i32.const 65536
     local.set $t0
-    local.get $self'1
+    local.get $b
     i32.const 4
     i32.sub
     i32.load $heap
@@ -255,9 +253,9 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self'1
+    local.get $b
     i64.load $heap
-    local.get $self'1
+    local.get $b
     i32.const 4
     i32.sub
     i32.load $heap
@@ -267,13 +265,13 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $self'1
+    local.get $b
     i64.load $heap
     i64.add
     local.set $value
-    local.get $size
+    local.get $size'1
     if
-      local.get $size
+      local.get $size'1
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -283,7 +281,7 @@
         call $rt:panic'3
         unreachable
       end
-      local.get $size
+      local.get $size'1
       i32.load $heap
       local.tee $t0
       i32.const 2031616
@@ -291,17 +289,17 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $size
+        local.get $size'1
         call $loan_unshare
       else
-        local.get $size
+        local.get $size'1
         local.get $t0
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-      local.get $size
-      local.get $size
+      local.get $size'1
+      local.get $size'1
       i32.load $heap
       i32.const 2097152
       i32.add
@@ -311,17 +309,17 @@
       i32.const 1
       local.set $t1
     end
-    local.get $self'2
+    local.get $self
     i32.load $heap offset=8
-    local.set $self'1
-    local.get $self'2
+    local.set $size'2
+    local.get $self
     i32.load $heap offset=4
-    local.get $self'1
+    local.get $size'2
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $self'1
+      local.get $size'2
       i32.sub
       i32.gt_u
       if
@@ -333,31 +331,31 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $self'2
-      local.get $self'1
+      local.get $self
+      local.get $size'2
       i32.const 1
       i32.add
       call $"impl[T] List[T].reserve_for[i64]"
     end
-    local.get $self'2
+    local.get $self
     i32.load $heap
-    local.get $self'1
+    local.get $size'2
     i32.const 8
     i32.mul
     i32.add
     local.get $value
     i64.store $heap
-    local.get $self'2
-    local.get $self'1
+    local.get $self
+    local.get $size'2
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $size
+    local.get $size'1
     if
       local.get $t1
       if
-        local.get $size
-        local.get $size
+        local.get $size'1
+        local.get $size'1
         i32.load $heap
         i32.const 2097152
         i32.sub
@@ -367,7 +365,7 @@
         i32.sub
         local.set $t0
       else
-        local.get $size
+        local.get $size'1
         i32.load $heap
         local.tee $t1
         i32.const 2031616
@@ -375,10 +373,10 @@
         i32.const 2031616
         i32.eq
         if
-          local.get $size
+          local.get $size'1
           call $loan_unshare
         else
-          local.get $size
+          local.get $size'1
           local.get $t1
           i32.const 65536
           i32.sub
@@ -392,8 +390,6 @@
     end
     ;; 74 |     b.n + x + i64(b.items.len())
     local.get $b
-    i32.load $heap
-    local.tee $b
     i32.const 4
     i32.sub
     i32.load $heap
@@ -430,26 +426,26 @@
     i64.extend_i32_u
     i64.add
   )
-  (func $released (param $h i32) (result i64) (local $x i64) (local $t0 i32)
+  (func $released (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i32)
     ;; 61 |     x := h.a
     local.get $h
     i64.load $heap
+    local.tee $t0
     local.set $x
     ;; 62 |     c := h.count.clone()
     local.get $h
     i32.const 8
     i32.add
-    local.tee $t0
+    local.tee $t1
     i32.load $heap
+    local.tee $t1
     i32.const 1
     i32.atomic.rmw.add
     drop
-    local.get $t0
-    i32.load $heap
+    local.get $t1
     call $rt:release_spilled'1
     ;; 64 |     h.a + x
-    local.get $h
-    i64.load $heap
+    local.get $t0
     local.get $x
     i64.add
   )

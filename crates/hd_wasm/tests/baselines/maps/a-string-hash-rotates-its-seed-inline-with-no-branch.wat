@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $has (param $names i32) (param $t1 i32) (param $gmask i32) (result i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $value i64) (local $high i64) (local $bits i32) (local $low'1 i64) (local $accumulator i64) (local $total i32) (local $next i32) (local $ly i64) (local $ll i64) (local $low'2 i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t3 i32)
+  (func $has (param $names i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $gmask i32) (local $value i64) (local $high i64) (local $low'1 i64) (local $accumulator i64) (local $total i32) (local $next i32) (local $ly i64) (local $ll i64) (local $low'2 i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t3 i32)
     ;; 8 |     names.contains_key(&name)
     global.get $stack
     global.get $stack_limit
@@ -33,11 +33,14 @@
     local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $gmask
+    local.get $t2
     i32.store $heap offset=12
     local.get $names
     i32.load $heap offset=16
     local.set $t1
+    local.get $names
+    i32.load $heap
+    local.set $t2
     block
       local.get $names
       i32.load $heap offset=20
@@ -49,8 +52,7 @@
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $names
-      i32.load $heap
+      local.get $t2
       local.get $t1
       i32.const 16
       i32.mul
@@ -85,10 +87,10 @@
       local.set $high
       local.get $t0
       i32.load $heap offset=48
-      local.set $bits
+      local.set $names
       local.set $low'1
       local.set $accumulator
-      local.get $bits
+      local.get $names
       i32.const 64
       i32.add
       local.tee $total
@@ -97,13 +99,13 @@
       i32.const 128
       i32.lt_u
       if
-        local.get $bits
+        local.get $names
         i32.const 64
         i32.lt_u
         if
           local.get $low'1
           local.get $value
-          local.get $bits
+          local.get $names
           i64.extend_i32_u
           i64.shl
           i64.or
@@ -115,7 +117,7 @@
             local.get $high
             local.get $value
             i32.const 64
-            local.get $bits
+            local.get $names
             i32.sub
             i64.extend_i32_u
             i64.shr_u
@@ -125,7 +127,7 @@
         else
           local.get $high
           local.get $value
-          local.get $bits
+          local.get $names
           i32.const 64
           i32.sub
           i64.extend_i32_u
@@ -136,7 +138,7 @@
       else
         local.get $high
         local.get $value
-        local.get $bits
+        local.get $names
         i32.const 64
         i32.sub
         i64.extend_i32_u
@@ -206,7 +208,7 @@
         else
           local.get $value
           i32.const 128
-          local.get $bits
+          local.get $names
           i32.sub
           i64.extend_i32_u
           i64.shr_u
@@ -231,16 +233,16 @@
       i32.load $heap offset=8
       local.get $t0
       i32.load $heap offset=12
-      local.set $bits
+      local.set $names
       local.set $total
-      local.get $bits
+      local.get $names
       i32.const 8
       i32.le_u
       if
-        local.get $bits
+        local.get $names
         if
           block
-            local.get $bits
+            local.get $names
             i32.const 8
             i32.ge_u
             if
@@ -249,11 +251,11 @@
               local.set $low'2
               br 1
             end
-            local.get $bits
+            local.get $names
             i32.const 4
             i32.ge_u
             if
-              local.get $bits
+              local.get $names
               i32.const 4
               i32.sub
               i32.const 8
@@ -263,7 +265,7 @@
               i32.load $heap
               i64.extend_i32_u
               local.get $total
-              local.get $bits
+              local.get $names
               i32.const 4
               i32.sub
               i32.add
@@ -276,7 +278,7 @@
               local.set $low'2
               br 1
             end
-            local.get $bits
+            local.get $names
             i32.const 2
             i32.ge_u
             if
@@ -284,7 +286,7 @@
               i32.load16_u $heap
               i64.extend_i32_u
               local.set $low'2
-              local.get $bits
+              local.get $names
               i32.const 3
               i32.eq
               if (result i64)
@@ -301,7 +303,7 @@
               local.set $low'2
               br 1
             end
-            local.get $bits
+            local.get $names
             i32.const 1
             i32.eq
             if
@@ -312,10 +314,10 @@
               br 1
             end
           end
-          local.get $bits
+          local.get $names
           i32.const 8
           i32.mul
-          local.set $bits
+          local.set $names
           local.get $t0
           i64.load $heap offset=24
           local.get $t0
@@ -329,11 +331,11 @@
           local.set $high
           local.set $low'1
           local.get $total
-          local.get $bits
+          local.get $names
           i32.add
-          local.tee $bits
+          local.tee $names
           local.set $next
-          local.get $bits
+          local.get $names
           i32.const 128
           i32.lt_u
           if
@@ -348,7 +350,7 @@
               i64.shl
               i64.or
               local.set $high
-              local.get $bits
+              local.get $names
               i32.const 64
               i32.gt_u
               if
@@ -436,7 +438,7 @@
             i64.or
             i64.xor
             local.set $low'1
-            local.get $bits
+            local.get $names
             i32.const 128
             i32.sub
             local.tee $next
@@ -480,7 +482,7 @@
         i32.const 24
         i32.add
         local.get $total
-        local.get $bits
+        local.get $names
         call $"impl FoldHasher.write_long_str"
         local.get $total
         global.get $heap_floor
@@ -498,11 +500,11 @@
       i64.load $heap offset=40
       local.get $t0
       i32.load $heap offset=48
-      local.set $bits
+      local.set $names
       local.set $low'2
       local.set $value
       local.set $high
-      local.get $bits
+      local.get $names
       i32.eqz
       if (result i64)
         local.get $high
@@ -562,14 +564,14 @@
         i64.xor
       end
       i32.wrap_i64
-      local.tee $bits
+      local.tee $names
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $low'2
-      local.get $bits
+      local.get $names
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -596,9 +598,6 @@
         i64.const -9187201950435737472
         i64.and
         local.set $high
-        local.get $names
-        i32.load $heap
-        local.set $t2
         block
           local.get $next
           i32.const 8
@@ -635,7 +634,7 @@
               i32.load $heap offset=8
               local.set $found_hash
               local.get $found_hash
-              local.get $bits
+              local.get $names
               i32.eq
               if
                 local.get $found

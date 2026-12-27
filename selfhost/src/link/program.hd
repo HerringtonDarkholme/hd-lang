@@ -46,7 +46,7 @@ use pkg.types.wire.{Reader, reader, writer}
 use pkg.wasm_opt.parts.Crew
 
 ## The version of the job's form (`hd_driver::link`).
-pub let VERSION: u32 = 2
+pub let VERSION: u32 = 3
 
 # The bits of its flags word: code outside the module may call any function
 # (`Input.open`); a tool asks what each function holds; a checked build audits
@@ -73,9 +73,9 @@ struct Job:
     # What the earlier inputs of a REPL session define.
     previous: Session?
     # The instances in the order of the module, by row.
-    rows: List[u32]
+    rows: List[u32] = []
     # The body of each, by the instance's row in the program, or `NONE`.
-    body_of: List[u32]
+    body_of: List[u32] = []
     bodies: List[BodyFacts]
     # What the store's keys hold of the build's settings, the paths that the
     # bodies name, and the declarations' fingerprints.
@@ -227,6 +227,10 @@ fn prepared(
         message := "this linker makes dev builds alone, and verifies none"
         return .Err(Refused { why: .Linker, message })
     file := box(read)
+    let mut order = file
+    let (rows, body_of) = order.order()
+    job.rows = rows
+    job.body_of = body_of
     let held: (List[Hash128], List[Hash128])? = if job.on(INPUT):
         .Some(
             match &job.previous:
@@ -332,19 +336,12 @@ fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
     program := r.hash()
     form := r.blob()
     let previous: Session? = if form.is_empty(): .None else: .Some(read(&mut new_in(form, []))?)
-    let mut lists: List[List[u32]] = []
-    for _ in 0..2:
-        n := r.count()
-        lists.push(r.words(n))
-    body_of := lists.pop()?
     let mut job = Job {
         flags,
         workers,
         result,
         settings,
         previous,
-        rows: lists.pop()?,
-        body_of,
         bodies: read_bodies(r, flags & STORES != 0),
         run,
         program,
