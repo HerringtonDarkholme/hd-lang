@@ -16,7 +16,6 @@ message: "a 32-bit constant or class test bypasses the target's pointer class; u
 files:
   - crates/hd_driver/src/wasm/**/*.rs
   - crates/hd_run_wasmtime/src/**/*.rs
-  - crates/hd_node/src/**/*.rs
 ignores:
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs

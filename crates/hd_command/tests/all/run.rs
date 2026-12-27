@@ -45,7 +45,7 @@ fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
         assert!(!out.diags.has_errors(), "{}", out.render());
         let file = root.join(format!("path-fact-{engine}.wasm"));
         std::fs::write(&file, out.wasm.ok_or("no program")?)?;
-        let ran = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
             .env("HD_CACHE", root.join("cache"))
             .arg(&file)
             .args([

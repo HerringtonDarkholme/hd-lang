@@ -24,9 +24,9 @@ use hd_features as _;
 pub mod cdylib;
 mod jobs;
 mod kept;
+pub mod node;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
-pub use hd_node as node;
 pub mod runner;
 pub mod stages;
 mod stdlib;

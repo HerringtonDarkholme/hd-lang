@@ -250,7 +250,7 @@ console.log('generated glue ok');
 ",
         glue, c.interfaces[0].methods[0].name
     );
-    let mut command = hd_node::command();
+    let mut command = std::process::Command::new("node");
     command
         .args(["--input-type=module"])
         .stdin(Stdio::piped())

@@ -35,7 +35,6 @@ process-wrap = { version = "=10.0.1", default-features = false, features = ["std
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"], optional = true }
 
 [dev-dependencies]
-hd_node = { path = "../hd_node" }
 hd_stages = { path = ".", features = ["testing"] }
 
 [lints]
