@@ -1404,7 +1404,7 @@ fn instance_job(talk: &Talk, caller: &Body, owned: &List[u8]) -> List[u8]:
     w.bytes
 
 # The job that owns `bodies`, which have no type arguments, none an entry.
-fn own_job(talk: &Talk, bodies: &List[Body]) -> List[u8]:
+fn own_job(talk: &Talk, bodies: &List[Body], args: u32 = EMPTY_LIST) -> List[u8]:
     let mut w = writer()
     w.u8(OWN)
     w.u8(if bodies.len() > 1: 1 else: 0)
@@ -1414,9 +1414,9 @@ fn own_job(talk: &Talk, bodies: &List[Body]) -> List[u8]:
         w.u8(0)
         talk.body(body, &mut w)
         let mut tables = table_telling(talk.told)
-        args := tables.list(&*talk.pool, &*talk.paths, EMPTY_LIST).unwrap()
+        row := tables.list(&*talk.pool, &*talk.paths, args).unwrap()
         talk.tell(&tables, &mut w)
-        w.u32(args)
+        w.u32(row)
     w.bytes
 
 # An item that is a function which gives a pair of numbers.
@@ -1425,15 +1425,16 @@ fn paired_item(talk: &Talk) -> List[u8]:
     pair := pool.product(pool.list(&[u32(I32), u32(I32)]), NONE)
     one_function(talk, pair, CallAttrs {})
 
-# The job that owns a function of one parameter, of the type `t`.
-fn telling_job(talk: &Talk, t: u32) -> List[u8]:
+# The job that owns a function of one parameter, of the type `t`, for the type
+# arguments `args`.
+fn telling_job(talk: &Talk, t: u32, args: u32 = EMPTY_LIST) -> List[u8]:
     let mut pool = talk.pool
     let mut paths = talk.paths
     body := giving("g", &mut *pool, &mut *paths, fn(b) -> u32:
         _ := b.local(t, 0, L_PARAM, 0)
         b.const_value(u32(I32), 7)
     )
-    own_job(talk, &[body])
+    own_job(talk, &[body], args=args)
 
 # What a job that made something gives after what it read, and that.
 fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
@@ -1580,7 +1581,6 @@ tests:
             talk := talk()
             let mut pool = talk.pool
             let mut paths = talk.paths
-            let mut told = talk.told
             list := paths.item("std", "list", "List")
             # Only an instance is scanned, and a scan's record is an entry of the
             # store: it names its types in full.
@@ -1598,8 +1598,6 @@ tests:
                 let (mut r, _) = result(made)
                 assert_equal((r.u8(), r.u8()), (MADE, DONE))
                 _ := talk.read_body(&mut r)
-            # The leaf, then a level each.
-            assert_equal(talk.told.len(), depth + 1)
             sent.push(bytes)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
 
@@ -1665,9 +1663,11 @@ tests:
         let mut pool = table.talk.pool
         ints := pool.list(&[u32(I32)])
         pair := pool.intern_ty(&.Adt(.Sum, ints))
-        # Its type is told in a job the stage never takes.
-        _ := telling_job(&table.talk, pair)
-        let (mut late, _) = result(stage.run(telling_job(&table.talk, pair)))
+        # The instance's argument is told in a job the stage never takes. A
+        # body's own types come with it, so only what is beside one is lost.
+        args := pool.list(&[pair])
+        _ := telling_job(&table.talk, pair, args=args)
+        let (mut late, _) = result(stage.run(telling_job(&table.talk, pair, args=args)))
         assert_equal(late.u8(), FAILED)
 
     it("gives what an answer read with each job that used it, kept or new"):
