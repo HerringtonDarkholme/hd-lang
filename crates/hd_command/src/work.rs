@@ -57,6 +57,27 @@ fn count(bytes: usize) {
     add(Counter::AllocBytes, bytes as u64);
 }
 
+/// Has mimalloc take each segment of 32 MiB from the system, and give it back
+/// when it is empty, in place of one arena of 1 GiB that keeps what is freed:
+/// a cold check of `selfhost` at 4 jobs held 100 MB of freed memory at its
+/// peak. A setting from the environment (`MIMALLOC_DISALLOW_ARENA_ALLOC`)
+/// stands.
+///
+/// cost: one call a process; a system call per segment taken or given back.
+pub(crate) fn return_freed_memory() {
+    // `mi_option_disallow_arena_alloc` of the pinned `mimalloc.h`.
+    const DISALLOW_ARENA_ALLOC: std::ffi::c_int = 27;
+    #[allow(unsafe_code)]
+    // SAFETY: the declaration is that of `mimalloc.h`, and the call sets a
+    // number that the allocator reads at its next segment.
+    unsafe {
+        unsafe extern "C" {
+            fn mi_option_set_default(option: std::ffi::c_int, value: std::ffi::c_long);
+        }
+        mi_option_set_default(DISALLOW_ARENA_ALLOC, 1);
+    }
+}
+
 /// Turns the signal on when `HD_WORK` names a file, and returns the file.
 pub(crate) fn start() -> Option<std::ffi::OsString> {
     let file = std::env::var_os("HD_WORK").filter(|f| !f.is_empty())?;

@@ -589,7 +589,10 @@ rustc's crates: workers that share encoded interfaces and no heap.
 - **A file is parsed once a run**, by whichever job needs it first: its
   skim, before units are known, or a job of its unit. The driver marks a
   file that an instance parses (`skims::FileSkims`), and another that wants
-  it waits for that parse.
+  it waits for that parse. The driver lets the parse go once no job of
+  the file's unit is left. A job that reads it later parses it again, such
+  as the one that builds std's import index for the store. A check of
+  `selfhost` so parses 4 of its 1,118 files twice.
 - **Nothing waits in a ring.** A job that waits does so for a parse, which
   asks for nothing, or for the import index, whose job waits for parses
   alone. A thread takes an instance before it marks a file or the index as
@@ -604,8 +607,10 @@ for the jobs after it:
   reads their trees through ordinary references. A file the instance does
   not hold it asks for by `source`, and gets either the text, which no
   instance has parsed, as one whose clean parse the cache recorded, or the
-  parse another made. Where a run holds several instances, one that parses
-  a file for a unit tells the driver the parse (`parsed`).
+  parse another made. One that parses a file for a unit tells the driver the
+  parse (`parsed`), so the driver has the parse of every file that a job of
+  the run may read again. A file's own job (`syntax`) holds nothing: the
+  unit's job, often another instance's, asks for what it gave.
 - **A unit's interface**, under its path, which its dependents read. An
   interface the cache held, or another instance built, crosses in once,
   when a unit first opens it.
@@ -695,19 +700,27 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   threads and back; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
   `decode_lazy_in`'s do.
-- **Memory.** An instance holds the text, tokens, tree and build of each
-  unit it parsed or resolved until no job of that unit is left, and the
-  items of every unit it resolved or opened until the run ends, since a
-  later check may read any interface. So a tree lies in two instances when
-  its file's unit went to another than its skim, and an interface in each
-  that opens it. The loop counts the jobs left of each unit and says when
+- **Memory.** An instance holds the text, tokens and tree of the files that
+  its latest jobs read, the build of each unit it resolved until no job of
+  that unit is left, and the items of every unit it resolved or opened until
+  the run ends, since a later check may read any interface. So an interface
+  lies in each instance that opens it, and a file's tree in the driver, as
+  bytes, and in the instances that work on its unit now. The files of an
+  instance are in two generations (`Files` in `selfhost/src/driver.hd`): a
+  job's are young, and once the young ones hold 512 KiB of text, the old ones
+  go and the young ones are old. The build of a unit lets go of them too, and
+  takes them again when a job reads it. A file that went twice stays, so a
+  run reads each file at most three times an instance, whatever the order of
+  its jobs. The loop counts the jobs left of each unit and says when
   there is none (`one_less` in `selfhost/src/graph/run.hd`); an instance
-  hears of it when it starts its next job, so an idle one holds what it has.
+  hears of it when it starts its next job, so an idle one holds what it has,
+  and the driver drops the unit's files (`FileSkims::settle`), but for those
+  that a job found something in: the run's report places it there at the end.
   rustc frees the MIR of a body in the same way, once its last reader took
   it (`Steal`). A run that reads its builds after the loop
   (`Loop::keeps`) keeps them all. The heap reuses freed blocks and gives no
   page back before the instance ends. Cost: one step per job, one request
-  per unit's job, and each unit's files once an instance.
+  per unit's job, and each file read three times an instance at most.
 - **Parallel.** An instance does one job at a time, and the run's threads
   work in one each. The result is the same at every `HD_JOBS`, since no
   answer depends on what is built by then or on which instance asks

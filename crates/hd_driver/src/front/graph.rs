@@ -77,9 +77,8 @@ struct Steps {
     ended: Vec<Ended>,
     /// A thread runs the loop, or it stopped for good.
     busy: bool,
-    /// The tasks that parsed a module and built a unit, which those that read
-    /// what they made run near.
-    parses: Vec<Option<TaskId>>,
+    /// The task that built each unit, which those that read its build run
+    /// near.
     builds: Vec<Option<TaskId>>,
 }
 
@@ -88,7 +87,6 @@ impl Loop {
         Self {
             own: (threads > 1).then(|| selfhost::Session::holding(1)),
             steps: Mutex::new(Steps {
-                parses: vec![None; modules],
                 builds: vec![None; units],
                 ..Steps::default()
             }),
@@ -151,7 +149,7 @@ impl Run<'_> {
             let _span = hd_base::trace::span("phase", || "graph".to_owned());
             let stages = self.looping.own.as_ref().unwrap_or(&self.files.stages);
             let todo = stages
-                .hold(None, None)
+                .hold(None)
                 .and_then(|mut front| front.graph(job, &mut |asked| self.loop_answer(asked)));
             let done = todo.and_then(|todo| {
                 let what = "the loop's list of what to do does not read";
@@ -221,15 +219,12 @@ impl Run<'_> {
             match what {
                 1 => {
                     // cost: one task for each request of hd's loop.
-                    let task = spawn(sp, TaskKind::Parse(u32_of(at)), r.u32(), None);
-                    lock(&self.looping.steps).parses[at] = Some(task);
+                    spawn(sp, TaskKind::Parse(u32_of(at)), r.u32(), None);
                 }
                 2 => {
                     let mut steps = lock(&self.looping.steps);
-                    let modules = &self.table.units[at].modules;
-                    let near = modules.iter().find_map(|m| steps.parses[m.idx()]);
                     // cost: one task for each request of hd's loop.
-                    let task = spawn(sp, TaskKind::UnitIface(u32_of(at)), r.u32(), near);
+                    let task = spawn(sp, TaskKind::UnitIface(u32_of(at)), r.u32(), None);
                     steps.builds[at] = Some(task);
                 }
                 3 => {
@@ -299,7 +294,12 @@ impl Run<'_> {
                     let _ = self.init_runs[at].set(decode_runs(r.blob())?);
                 }
                 16 if self.looping.keeps => {}
-                16 => lock(&self.looping.settled).push(u32_of(at)),
+                16 => {
+                    for m in &self.table.units[at].modules {
+                        self.files.settle(m.idx());
+                    }
+                    lock(&self.looping.settled).push(u32_of(at));
+                }
                 _ => {
                     lock(&self.counters).key_steps = at;
                     sp.add(TaskKind::PackageResult, &[]);

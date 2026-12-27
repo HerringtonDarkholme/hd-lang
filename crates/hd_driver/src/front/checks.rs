@@ -202,7 +202,7 @@ impl Run<'_> {
         }
         let given = self.given[modules[0].idx()].get_or_init(|| {
             let job = unit_stage::job(UnitGoal::Bodies, fi, modules, with_tests);
-            self.serving((fi, m), |instance, serve| {
+            self.serving(fi, |instance, serve| {
                 instance.check((unit.path.as_str(), modules.len()), job, serve)
             })
             .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
@@ -249,7 +249,7 @@ impl Run<'_> {
         let fi = module.unit.idx();
         let only = [ModuleId::from_raw(u32_of(m))];
         let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
-        let given = self.serving((fi, m), |instance, serve| {
+        let given = self.serving(fi, |instance, serve| {
             instance.plans(&self.names(), &module.path, job, serve)
         });
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
@@ -341,6 +341,9 @@ impl Run<'_> {
         let starts = sections.get(4).map_or(&[][..], AsRef::as_ref);
         let _ = self.starts[m].set(starts.into());
         let dbg = sections.get(6).map_or(&[][..], AsRef::as_ref);
+        if Reader::new(dbg).count() > 0 {
+            self.files.found(m);
+        }
         let _ = self.dbg_refs[m].set(dbg.into());
         if let Some(b) = sections.get(10) {
             let _ = self.input_bindings[m].set(b.as_ref().to_vec());

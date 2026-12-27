@@ -141,7 +141,7 @@ impl Run<'_> {
     fn source<'a>(&'a self, m: usize, job: &mut UnitJob<'a>) -> Vec<u8> {
         use selfhost::{Wanted, source};
         let text = &self.texts[m];
-        match self.files.source(m, text, job.at) {
+        match self.files.source(m, text) {
             skims::Source::Parse(None) => source(text, Wanted::No),
             skims::Source::Parse(parsing) => {
                 job.parsing = parsing;
@@ -159,25 +159,20 @@ impl Run<'_> {
         path: &str,
         job: Vec<u8>,
     ) -> Result<selfhost::UnitColumns, NotImplemented> {
-        let near = self.table.units[fi].modules[0].idx();
-        self.serving((fi, near), |instance, serve| {
-            instance.resolve(path, job, serve)
-        })
+        self.serving(fi, |instance, serve| instance.resolve(path, job, serve))
     }
 
-    /// `run` in the instance unit `fi` belongs to, or one that parsed module
-    /// `near`, with what answers the requests of its job.
+    /// `run` in the instance unit `fi` belongs to, with what answers the requests of its job.
     pub(crate) fn serving<R>(
         &self,
-        (fi, near): (usize, usize),
+        fi: usize,
         run: impl FnOnce(
             &mut selfhost::Held<'_>,
             &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<R, NotImplemented>,
     ) -> Result<R, NotImplemented> {
         let unit = self.table.units[fi].id;
-        let near = self.files.parsed_by(near);
-        let mut instance = self.files.stages.hold(Some(unit), near)?;
+        let mut instance = self.files.stages.hold(Some(unit))?;
         self.answering(&mut instance, run)
     }
 
@@ -190,10 +185,7 @@ impl Run<'_> {
             &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<R, NotImplemented>,
     ) -> Result<R, NotImplemented> {
-        let mut job = UnitJob {
-            at: instance.at,
-            ..UnitJob::default()
-        };
+        let mut job = UnitJob::default();
         let ran = run(instance, &mut |request| self.unit_answer(&mut job, request));
         match job.failed.take() {
             Some(bug) => Err(bug),

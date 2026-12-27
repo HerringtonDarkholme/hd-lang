@@ -228,8 +228,6 @@ impl Executor {
 /// ([`Run::unit_answer`]).
 #[derive(Default)]
 struct UnitJob<'a> {
-    /// The instance it runs in.
-    at: usize,
     /// The file it was asked to parse, until it told its parse.
     parsing: Option<skims::Parsing<'a>>,
     /// Std's import index, which it builds.

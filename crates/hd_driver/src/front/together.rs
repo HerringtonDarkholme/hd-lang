@@ -70,7 +70,7 @@ impl Run<'_> {
         if stage != Stage::PackageResult {
             self.computed(stage);
         }
-        let judged = (self.files.stages.hold(None, None)).and_then(|mut instance| {
+        let judged = (self.files.stages.hold(None)).and_then(|mut instance| {
             self.answering(&mut instance, |instance, serve| {
                 instance.together(stage, line.into_bytes(), serve)
             })
