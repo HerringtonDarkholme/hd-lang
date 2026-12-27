@@ -24,7 +24,7 @@ pub struct WalkMemo[K < Eq & Hash & Copy, D < Eq & Hash & Copy]:
     pending: List[(K, K)]
     watches: Map[D, Map[K, bool]]
     indexed: bool
-    ## Keys dirtied: the work a change costs, as `hd_types::work` counts it.
+    ## Keys dirtied: the work a change costs.
     pub work: u64
 
 pub fn walk_memo[K < Eq & Hash & Copy, D < Eq & Hash & Copy]() -> WalkMemo[K, D]:

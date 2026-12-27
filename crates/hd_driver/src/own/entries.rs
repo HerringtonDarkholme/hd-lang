@@ -132,8 +132,8 @@ impl Run<'_> {
     /// kept: its passes run in every build.
     fn keep(&self, p: &ProgramTables, made: Keeping<'_>) -> Option<Vec<Vec<u8>>> {
         let bodies = (made.bodies.iter())
-            .map(|body| body.stored(self.tables(), made.known).ok())
-            .collect::<Option<Vec<_>>>()?;
+            .map(|body| body.stored(self.tables(), made.known))
+            .collect::<Vec<_>>();
         let mut names = made.names;
         for (_, paths) in &bodies {
             names.extend(self.path_hashes(paths));
@@ -147,19 +147,19 @@ impl Run<'_> {
 
     /// What an entry tells of one inlined body, or of the owned form that was
     /// made with it: its hash, and what the walk reads of it.
-    fn tell_inlined(&self, hash: Hash128, facts: &Facts) -> Option<Vec<u8>> {
+    fn tell_inlined(&self, hash: Hash128, facts: &Facts) -> Vec<u8> {
         let mut told = hash.0.to_le_bytes().to_vec();
-        told.extend(self.write_facts(facts)?);
-        Some(told)
+        told.extend(self.write_facts(facts));
+        told
     }
 
     /// What an entry of a dev build tells of one body: beside what one of an
     /// inlined body does, what the scans of its owned form ask for.
-    fn tell_alone(&self, hash: Hash128, facts: &Facts, scans: &[u8]) -> Option<Vec<u8>> {
+    fn tell_alone(&self, hash: Hash128, facts: &Facts, scans: &[u8]) -> Vec<u8> {
         let mut told = Writer::default();
-        told.blob(&self.tell_inlined(hash, facts)?);
+        told.blob(&self.tell_inlined(hash, facts));
         told.bytes.extend_from_slice(scans);
-        Some(told.bytes)
+        told.bytes
     }
 
     fn told_inlined(&self, told: &[u8]) -> Option<(Hash128, Facts)> {
@@ -180,7 +180,7 @@ impl Run<'_> {
 
     /// The key of the owned form of `wire`, a body written for `n`: the body
     /// itself, and what the passes are told of its item.
-    fn written_key(&self, env: &Env<'_>, n: Node, wire: &[u8]) -> Option<Hash128> {
+    fn written_key(&self, env: &Env<'_>, n: Node, wire: &[u8]) -> Hash128 {
         let mut k = StableHasher::new("owned-written-body-v4");
         self.hash_run_settings(&mut k);
         k.u8(u8::from(env.entry_root(n.0)));
@@ -197,9 +197,9 @@ impl Run<'_> {
         };
         k.len(args.len());
         for &ty in args {
-            k.hash(self.type_content(ty)?);
+            k.hash(self.type_content(ty));
         }
-        Some(k.finish())
+        k.finish()
     }
 }
 
@@ -323,12 +323,10 @@ impl Env<'_> {
         let same = || {
             let (made, hash, facts, _) = self.alone_job(n).ok()??;
             let made = made.ok()?;
-            let (wire, _) = (made.body)
-                .stored(run.tables(), run.pool.list_items(n.1))
-                .ok()?;
+            let (wire, _) = (made.body).stored(run.tables(), run.pool.list_items(n.1));
             let same = crate::tir::body::tir_hash(&wire)
                 == kept.owned.made.as_ref().ok()?.named.as_ref()?.hash
-                && run.tell_inlined(hash, &facts)? == Reader::new(told).blob()
+                && run.tell_inlined(hash, &facts) == Reader::new(told).blob()
                 && asks(&made.scans) == asks(&told[kept.scans..]);
             same.then_some(())
         };
@@ -371,7 +369,7 @@ impl Env<'_> {
         }
         let named = (made.as_ref().ok()).and_then(|made| {
             let key = key?;
-            let told = run.tell_alone(hash, &facts, &made.scans)?;
+            let told = run.tell_alone(hash, &facts, &made.scans);
             let made = Keeping {
                 key,
                 nodes: &[n],
@@ -428,18 +426,17 @@ impl Env<'_> {
         } = made;
         if let Some(key) = key {
             (lock(&run.counters).bodies_inlined).push(run.names().path(n.0));
-            if let Some(told) = run.tell_inlined(hash, &facts) {
-                let made = Keeping {
-                    key,
-                    nodes: &[n],
-                    told: &told,
-                    bodies: &[&body],
-                    known: &[],
-                    reads,
-                    names: Vec::new(),
-                };
-                run.keep(p, made);
-            }
+            let told = run.tell_inlined(hash, &facts);
+            let made = Keeping {
+                key,
+                nodes: &[n],
+                told: &told,
+                bodies: &[&body],
+                known: &[],
+                reads,
+                names: Vec::new(),
+            };
+            run.keep(p, made);
         }
         Ok(Some((Form::Body(Box::new(body)), hash, facts)))
     }
@@ -605,7 +602,7 @@ impl Env<'_> {
     /// keep it. `None` for bytes that do not read.
     pub(crate) fn kept_written(&self, node: Node, wire: &[u8]) -> Option<Result<KeptBody, Place>> {
         let (run, p) = (self.run, self.p);
-        let key = run.written_key(self, node, wire)?;
+        let key = run.written_key(self, node, wire);
         let kept = run.fetch(EntryKind::Owned, key).and_then(|sections| {
             let Entry { told, bodies, .. } = self.entry(sections)?;
             let [owned] = <[_; 1]>::try_from(bodies).ok()?;
@@ -648,7 +645,7 @@ impl Env<'_> {
             // A form made again to be compared is no work the build needed,
             // so it is not counted.
             let [owned, asked] = kept;
-            if **owned != *body.stored(run.tables(), &[]).ok()?.0 || **asked != *scans {
+            if **owned != *body.stored(run.tables(), &[]).0 || **asked != *scans {
                 run.stale(p, "owned form", at.node);
             }
             let named = Named::of(owned, TyList::EMPTY);

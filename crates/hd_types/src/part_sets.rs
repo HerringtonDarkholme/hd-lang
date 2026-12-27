@@ -1,38 +1,13 @@
-//! A set of items per interned type, each made once from its own items
-//! and its parts' sets: what a type names at any depth, for every type a
-//! run asks about. A walk per question visited a type nested n deep n
-//! times when n questions each named one level of it (#3342); this visits
-//! each distinct type once for the memo's life.
+//! The declarations that each type names at any depth, each type's set made
+//! once from its own and its parts' sets. A walk per question visited a type
+//! nested n deep n times when n questions each named one level of it (#3342);
+//! this visits each distinct type once for the memo's life.
 
 use std::sync::Arc;
 
-use hd_base::{HashMap, SliceSort as _};
+use hd_base::{DefId, HashMap, SliceSort as _};
 
 use crate::{InternPool, Ty};
-
-/// An item of a [`PartSets`] set, ordered by its id: an interned id has
-/// no order of its own.
-pub trait Item: Copy + Eq {
-    fn id(self) -> u32;
-}
-
-impl Item for hd_base::DefId {
-    fn id(self) -> u32 {
-        self.raw()
-    }
-}
-
-impl Item for Ty {
-    fn id(self) -> u32 {
-        self.0
-    }
-}
-
-impl Item for u32 {
-    fn id(self) -> u32 {
-        self
-    }
-}
 
 /// Each type's set, sorted by id, made on first use ([`PartSets::of`]).
 ///
@@ -45,38 +20,22 @@ impl Item for u32 {
 /// lacks. So a nest of one generic declaration is linear in its depth,
 /// and a nest of d distinct generic declarations copies d(d+1)/2 items,
 /// one per declaration below each level.
-pub struct PartSets<K> {
-    memo: HashMap<Ty, Arc<[K]>>,
+#[derive(Default)]
+pub struct PartSets {
+    memo: HashMap<Ty, Arc<[DefId]>>,
     made: u64,
 }
 
-impl<K> Default for PartSets<K> {
-    fn default() -> Self {
-        PartSets {
-            memo: HashMap::default(),
-            made: 0,
-        }
-    }
-}
-
-impl<K: Item> PartSets<K> {
+impl PartSets {
     /// The types whose set this memo made: its work.
     #[must_use]
     pub fn made(&self) -> u64 {
         self.made
     }
 
-    /// The set of `t`: the items `node` gives for it and for each part
-    /// at any depth. `node(u, items, parts)` appends `u`'s own items and
-    /// its parts, the same for every call on `u`. Made post-order on an
-    /// explicit stack, so a type nested 20,000 deep needs no native
-    /// recursion.
-    pub fn of(
-        &mut self,
-        pool: &InternPool,
-        t: Ty,
-        mut node: impl FnMut(&InternPool, Ty, &mut Vec<K>, &mut Vec<Ty>),
-    ) -> Arc<[K]> {
+    /// The set of `t`. Made post-order on an explicit stack, so a type nested
+    /// 20,000 deep needs no native recursion.
+    pub fn of(&mut self, pool: &InternPool, t: Ty) -> Arc<[DefId]> {
         if let Some(set) = self.memo.get(&t) {
             return set.clone();
         }
@@ -88,7 +47,7 @@ impl<K: Item> PartSets<K> {
             }
             items.clear();
             parts.clear();
-            node(pool, u, &mut items, &mut parts);
+            pool.parts(u, &mut items, &mut parts);
             if !expanded {
                 self.made += 1;
                 stack.push((u, true));
@@ -109,13 +68,13 @@ impl<K: Item> PartSets<K> {
 
     /// The set of a type with own `items` and `parts`, each part's set
     /// made: the largest part's, when it holds every other item.
-    fn join(&self, items: &mut Vec<K>, parts: &[Ty]) -> Arc<[K]> {
+    fn join(&self, items: &mut Vec<DefId>, parts: &[Ty]) -> Arc<[DefId]> {
         // ruled out: a part missing; interned types are acyclic, so each
         // part was made before its whole.
-        let sets: Vec<&Arc<[K]>> = parts.iter().filter_map(|p| self.memo.get(p)).collect();
+        let sets: Vec<&Arc<[DefId]>> = parts.iter().filter_map(|p| self.memo.get(p)).collect();
         let largest = sets.iter().copied().max_by_key(|s| s.len());
         if let Some(big) = largest {
-            let held = |k: &K| big.binary_search_by_key(&k.id(), |b| b.id()).is_ok();
+            let held = |d: &DefId| big.binary_search_by_key(&d.raw(), |b| b.raw()).is_ok();
             let others = sets.iter().filter(|s| !Arc::ptr_eq(s, big));
             if items.iter().all(held) && others.clone().all(|s| s.iter().all(held)) {
                 return big.clone();
@@ -125,7 +84,7 @@ impl<K: Item> PartSets<K> {
                 items.extend_from_slice(s);
             }
         }
-        items.sort_stable_by_key(|k| k.id());
+        items.sort_stable_by_key(|d| d.raw());
         items.dedup();
         Arc::from(items.as_slice())
     }
@@ -135,13 +94,14 @@ impl<K: Item> PartSets<K> {
 mod tests {
     use super::PartSets;
     use crate::intern::PathTable;
-    use crate::{AdtId, InternPool, Ty, TyData};
+    use crate::pool::tag;
+    use crate::{InternPool, Ty};
+    use hd_base::DefId;
 
-    fn node(pool: &InternPool, t: Ty, items: &mut Vec<u32>, parts: &mut Vec<Ty>) {
-        if let TyData::Adt(AdtId::Declared(d), _) = pool.get(t) {
-            items.push(d.raw());
-        }
-        pool.types().children(t, parts);
+    /// `def[t]`.
+    fn of(pool: &InternPool, def: DefId, t: Ty) -> Ty {
+        let args = pool.list(&[t]);
+        Ty(pool.intern(tag::ADT, &[Ty(0), Ty(def.raw()), Ty(args.0)]))
     }
 
     // #3342: a nest of one declaration n deep, asked about at every level
@@ -161,8 +121,8 @@ mod tests {
                 } else {
                     w
                 };
-                t = pool.intern_ty(&TyData::Adt(AdtId::Declared(d), pool.list(&[t])));
-                sizes += sets.of(&pool, t, node).len();
+                t = of(&pool, d, t);
+                sizes += sets.of(&pool, t).len();
             }
             (sets.made(), sizes)
         };
@@ -183,10 +143,10 @@ mod tests {
                 let w = paths.item("app", "values", "W");
                 let mut t = Ty::I32;
                 for _ in 0..20_000 {
-                    t = pool.intern_ty(&TyData::Adt(AdtId::Declared(w), pool.list(&[t])));
+                    t = of(&pool, w, t);
                 }
                 let mut sets = PartSets::default();
-                assert_eq!(&*sets.of(&pool, t, node), [w.raw()]);
+                assert_eq!(&*sets.of(&pool, t), [w]);
                 assert_eq!(sets.made(), 20_001);
             })
             .expect("thread")

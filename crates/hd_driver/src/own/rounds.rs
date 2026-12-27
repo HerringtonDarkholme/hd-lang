@@ -91,10 +91,7 @@ impl Env<'_> {
         walking.put(roots, &mut words);
         let made = self.talk_among(
             &self.run.opt.walkers,
-            |w| {
-                w.bytes.extend(words.bytes);
-                Ok(())
-            },
+            |w| w.bytes.extend(words.bytes),
             &mut |asked, _| {
                 crate::work::stage_ask();
                 let mut w = Writer::default();

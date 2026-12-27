@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, PathId, Symbol};
+use hd_types::InternPool;
 use hd_types::intern::{PathKind, PathTable, ShardedInterner};
 use hd_types::wire::Tables;
-use hd_types::{InternPool, Ty, TyData};
 
 pub use known::{KnownItems, PRELUDE};
 
@@ -312,18 +312,4 @@ impl Items {
     pub fn deprecated(&self) -> &[DefId] {
         &self.deprecated
     }
-}
-
-/// The items the type `t` names itself, onto `defs` (`DefId::NONE` may
-/// be among them), and the types it is made of, onto `tys`.
-pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
-    match pool.get(t) {
-        TyData::Adt(def, _) => defs.extend(def.get()),
-        TyData::TraitValue { def, .. } => defs.push(def),
-        // The closure's item is its owner's, which names it.
-        TyData::Closure { item, .. } => defs.push(item),
-        TyData::Assoc { trait_, .. } => defs.push(trait_),
-        _ => {}
-    }
-    pool.types().children(t, tys);
 }

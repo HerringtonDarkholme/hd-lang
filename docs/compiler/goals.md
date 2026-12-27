@@ -282,7 +282,7 @@ For the open literal variables of
 [Open Literal Width](../../spec/lang/04-type-system.md#open-literal-width):
 
 1. Check bidirectionally first. A literal with an expected type gets its concrete type on the spot, and a binary operator checks its non-literal operand first, on either side. Only a literal with no expected type gets a variable.
-2. Keep variables as integer IDs in the body's flat inference table (`hd_types::unify::InferTable`): a union-find parent with union by rank, a binding, and a kind (integer literal, signed integer literal, float literal or general). Lookups never write, so every link and rank change is on the trail and rolls back exactly; that is simpler than path halving with the same log n bound.
+2. Keep variables as integer IDs in the body's flat inference table (`selfhost/src/types/unify.hd`): a union-find parent with union by rank, a binding, and a kind (integer literal, signed integer literal, float literal or general). Lookups never write, so every link and rank change is on the trail and rolls back exactly; that is simpler than path halving with the same log n bound.
 3. Unify in near-constant time. Detect a conflict at union time.
 4. Sweep only what is open at the end of the body.
 5. For speculation, push changes on a trail (an undo log) and roll back by popping it; a failed trial also drops the variables it made. Never copy checker state.

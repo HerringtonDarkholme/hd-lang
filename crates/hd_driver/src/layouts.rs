@@ -93,11 +93,7 @@ impl Env<'_> {
         let made = self.talk(
             |w| {
                 w.u8(LAYOUTS);
-                let named = self.rows(w, |rows| {
-                    rows.count(types.len());
-                    types.iter().try_for_each(|&t| rows.ty(t))
-                });
-                named.ok_or_else(|| "a type has no wire form".to_owned())
+                self.rows(w, |rows| rows.types(types));
             },
             &mut |asked, told| self.link_answer(asked, told, &link),
             |r, _, _| {

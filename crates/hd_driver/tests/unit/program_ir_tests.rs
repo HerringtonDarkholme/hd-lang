@@ -61,7 +61,7 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
         let bytes = &entry[range];
         let (body, _) = hd_driver::tir::Body::read(bytes, tables, &[]).expect("checker body");
         let stored = hd_driver::tir::body::Stored::of(bytes).expect("checker body");
-        assert_eq!(body.write(tables).expect("a wire form"), bytes);
+        assert_eq!(body.write(tables), bytes);
         let nodes = body.nodes();
         assert_eq!((nodes.len(), stored.nodes()), (body.len(), Some(nodes)));
         if paths.segment(PathId::from_raw(body.item.raw())) != "counted" {
@@ -71,7 +71,7 @@ fn a_stored_body_says_what_the_driver_asks_of_it() {
         assert!(!stored.poisoned && !body.elaborated() && !body.instance());
         let params: Vec<_> = body.params().map(|(_, ty)| ty).collect();
         assert_eq!((params.len(), params[1]), (2, hd_types::Ty::I32));
-        assert_eq!(body.ret(), Some(hd_types::Ty::prim(hd_types::Prim::Usize)));
+        assert_eq!(body.ret(), Some(hd_types::Ty::USIZE));
         assert!(params.iter().all(|ty| body.values().contains(ty)));
         // `total`, in a cell, and `step`.
         let captures = body.captures(1).expect("the closure's literal");

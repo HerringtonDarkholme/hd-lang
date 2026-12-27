@@ -55,8 +55,8 @@ impl Facts {
 
 impl Run<'_> {
     /// `facts`' stored form: the tables of the IDs it names, then the rows
-    /// of its nodes and the equation. `None` when a type has no wire form.
-    pub(super) fn write_facts(&self, facts: &Facts) -> Option<Vec<u8>> {
+    /// of its nodes and the equation.
+    pub(super) fn write_facts(&self, facts: &Facts) -> Vec<u8> {
         let mut t = TableWriter::new(&self.pool, &self.paths, &self.syms);
         let mut w = Writer::default();
         let [reached, dynamic, slots] = &facts.others;
@@ -64,14 +64,14 @@ impl Run<'_> {
             w.len_of(nodes);
             for &(def, args) in nodes {
                 w.u32(t.def(def));
-                w.u32(t.list(args).ok()?);
+                w.u32(t.list(args));
             }
         }
         w.blob(&facts.equation);
         let mut out = Writer::default();
         t.write(&mut out);
         out.bytes.extend_from_slice(&w.bytes);
-        Some(out.bytes)
+        out.bytes
     }
 
     /// The [`Facts`] [`Run::write_facts`] stored as `bytes`, or `None`

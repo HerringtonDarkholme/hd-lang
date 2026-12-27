@@ -37,7 +37,7 @@ use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_types::impls::{MemberStep, OwnerMap};
 use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::{InternPool, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyList};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -3121,7 +3121,7 @@ impl Run<'_> {
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
         let bytes = body.write(self.tables());
-        tir_view::text(&self.names(), &bytes.unwrap_or_default(), &kept, &|def| {
+        tir_view::text(&self.names(), &bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
         })
     }
@@ -3491,10 +3491,7 @@ impl Run<'_> {
             });
             let structs: Vec<DefId> = structs.collect();
             let types: Vec<Ty> = (structs.iter())
-                .map(|def| {
-                    let adt = hd_types::AdtId::Declared(*def);
-                    self.pool.intern_ty(&TyData::Adt(adt, TyList::EMPTY))
-                })
+                .map(|def| self.pool.declared(*def))
                 .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return false;
@@ -3731,12 +3728,7 @@ impl Env<'_> {
     /// Cost: one pass over the body.
     pub(crate) fn closure_tuple(&self, t: Ty) -> Option<Ty> {
         let pool = &self.run.pool;
-        let TyData::Closure {
-            item, sub, args, ..
-        } = pool.get(t)
-        else {
-            return None;
-        };
+        let (item, sub, args) = pool.closure(t)?;
         if args != TyList::EMPTY {
             return None;
         }
@@ -3748,13 +3740,10 @@ impl Env<'_> {
                 Capture::Value => ty,
                 // A frame cell (#1449) is a slot of the creator's frame,
                 // which outlives the value: its address counts nothing.
-                Capture::Cell | Capture::Frame => pool.reference(ty, true, how == Capture::Cell),
+                Capture::Cell | Capture::Frame => pool.exclusive(ty, how == Capture::Cell),
             });
         }
-        Some(pool.intern_ty(&TyData::Adt(
-            hd_types::AdtId::Product { rest: false },
-            pool.list(&fields),
-        )))
+        Some(pool.tuple(&fields))
     }
 
     /// The body whose types and calls collection's analyses read (exact

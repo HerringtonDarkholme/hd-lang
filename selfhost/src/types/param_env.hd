@@ -36,7 +36,7 @@ struct EnvLink:
 ## The interned environment keys of a run (`GlobalMemo::envs`).
 pub struct EnvKeys:
     links: Map[EnvLink, u32]
-    ## Clauses linked: the work, as `hd_types::work::env_links` counts it.
+    ## Clauses linked: the work.
     pub work: u64
 
 pub fn env_keys() -> EnvKeys:

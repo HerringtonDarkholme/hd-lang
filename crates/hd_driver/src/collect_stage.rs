@@ -98,16 +98,14 @@ impl Rows<'_> {
         self.words.u32(row);
     }
 
-    pub(super) fn ty(&mut self, ty: Ty) -> Option<()> {
-        let row = self.tables.ty(ty).ok()?;
+    pub(super) fn ty(&mut self, ty: Ty) {
+        let row = self.tables.ty(ty);
         self.words.u32(row);
-        Some(())
     }
 
-    pub(super) fn list(&mut self, types: TyList) -> Option<()> {
-        let row = self.tables.list(types).ok()?;
+    pub(super) fn list(&mut self, types: TyList) {
+        let row = self.tables.list(types);
         self.words.u32(row);
-        Some(())
     }
 
     pub(super) fn defs(&mut self, defs: &[DefId]) {
@@ -117,9 +115,11 @@ impl Rows<'_> {
         }
     }
 
-    fn types(&mut self, types: &[Ty]) -> Option<()> {
+    pub(super) fn types(&mut self, types: &[Ty]) {
         self.words.len_of(types);
-        types.iter().try_for_each(|&ty| self.ty(ty))
+        for &ty in types {
+            self.ty(ty);
+        }
     }
 
     pub(super) fn count(&mut self, n: usize) {
@@ -133,8 +133,8 @@ impl Rows<'_> {
         }
     }
 
-    pub(super) fn plan(&mut self, steps: Option<&[MemberStep]>) -> Option<()> {
-        write_plan(steps, &mut self.tables, &mut self.words)
+    pub(super) fn plan(&mut self, steps: Option<&[MemberStep]>) {
+        write_plan(steps, &mut self.tables, &mut self.words);
     }
 }
 
@@ -155,11 +155,7 @@ impl Env<'_> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
-            let words = self.rows(w, |rows| {
-                self.run.write_starts(self.p, starts, rows);
-                Some(())
-            });
-            words.ok_or("its roots have no wire form")?;
+            self.rows(w, |rows| self.run.write_starts(self.p, starts, rows));
             // Which types a program writes is asked where the link reads it.
             let gates = &self.run.gates;
             let optimized = Input::Flag(crate::opt::passes::flags::EMIT_OPTIMIZED);
@@ -167,7 +163,6 @@ impl Env<'_> {
                 && gates.reads(Step::Emit, Input::Release)
                 && gates.reads(Step::Emit, optimized);
             w.u8(u8::from(closed));
-            Ok(())
         };
         let made = self.talk(
             write,
@@ -267,22 +262,17 @@ impl Env<'_> {
         Some(Stopped { error, at })
     }
 
-    /// Writes tables, then the words `write` gives with their rows; `None`
-    /// for a type with no wire form.
-    pub(super) fn rows<T>(
-        &self,
-        w: &mut Message<'_>,
-        write: impl FnOnce(&mut Rows<'_>) -> Option<T>,
-    ) -> Option<T> {
+    /// Writes tables, then the words `write` gives with their rows.
+    pub(super) fn rows<T>(&self, w: &mut Message<'_>, write: impl FnOnce(&mut Rows<'_>) -> T) -> T {
         let mut rows = Rows {
             tables: self.blank(w),
             words: Writer::default(),
         };
-        let out = write(&mut rows)?;
+        let out = write(&mut rows);
         let Rows { tables, words } = rows;
         w.tell(tables.finish());
         w.bytes.extend(words.bytes);
-        Some(out)
+        out
     }
 
     /// The answer to `asked`, a question of `pkg.mono.asked`; `None` for
@@ -346,7 +336,8 @@ impl Env<'_> {
             }
             "c_closed" => {
                 let types = self.closed_types(t.def(r.u32())?);
-                self.rows(w, |rows| rows.types(&types))
+                self.rows(w, |rows| rows.types(&types));
+                Some(())
             }
             "c_exclusive" => {
                 let copy = self.exclusive_copy((t.def(r.u32())?, t.list(r.u32())?));
@@ -382,16 +373,14 @@ impl Env<'_> {
                 let traits: Vec<DefId> = (written.map(|row| row.of))
                     .filter(|&trait_| seen.insert(trait_))
                     .collect();
-                self.rows(w, |rows| {
-                    rows.defs(&traits);
-                    Some(())
-                })
+                self.rows(w, |rows| rows.defs(&traits));
+                Some(())
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
                     Ok(expanded) => {
                         if let Some(expanded) = opt(expanded, w) {
-                            self.tell_body(&expanded.body, w).ok()?;
+                            self.tell_body(&expanded.body, w);
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),
@@ -419,7 +408,7 @@ impl Env<'_> {
             }
             "c_closure" => {
                 if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
-                    self.write_ty(repr, w)?;
+                    self.write_ty(repr, w);
                 }
                 Some(())
             }
@@ -455,7 +444,8 @@ impl Env<'_> {
         if known {
             return Some(());
         }
-        self.tell_body(self.run.kept_body(self.p, &body)?, w).ok()
+        self.tell_body(self.run.kept_body(self.p, &body)?, w);
+        Some(())
     }
 
     /// A byte that is 2, then the error's number.
@@ -473,15 +463,16 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         let body = self.run.kept_body(self.p, held)?;
-        self.give_body(given.hold(held.clone()), body, w)
+        self.give_body(given.hold(held.clone()), body, w);
+        Some(())
     }
 
     /// A body's number, or [`NONE`] for one the result does not name, and its
     /// wire form.
-    fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) -> Option<()> {
+    fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) {
         lock(&self.run.counters).collected_bodies += 1;
         w.u32(number);
-        self.tell_body(body, w).ok()
+        self.tell_body(body, w);
     }
 
     /// The distinct types of no parameter that `def`'s source body writes.
@@ -535,7 +526,7 @@ impl Env<'_> {
             for &def in items {
                 let wanted = scanned.contains(&def) || !spared.contains(&def);
                 if opt(wanted.then_some(()), &mut rows.words).is_some() {
-                    rows.types(&self.closed_types(def))?;
+                    rows.types(&self.closed_types(def));
                 }
             }
             rows.count(scans.iter().flatten().count());
@@ -571,7 +562,7 @@ impl Env<'_> {
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {
-                    self.give_body(NONE, body, w)?;
+                    self.give_body(NONE, body, w);
                 }
                 continue;
             }

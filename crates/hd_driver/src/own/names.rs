@@ -109,16 +109,14 @@ impl Env<'_> {
             w.u8(NAMES);
             self.run.name_settings(w);
             w.u8(u8::from(inlined));
-            let told = self.rows(w, |rows| {
+            self.rows(w, |rows| {
                 rows.count(part.len());
-                (part.iter()).try_for_each(|&(def, args)| {
+                for &(def, args) in part {
                     rows.def(def);
-                    rows.list(args)?;
+                    rows.list(args);
                     self.write_source(def, &mut rows.words);
-                    Some(())
-                })
+                }
             });
-            told.ok_or_else(|| "an instance has no wire form".to_owned())
         };
         let read = |r: &mut Reader<'_>| {
             let key = |r: &mut Reader<'_>| (r.u8() != 0).then(|| r.hash());
