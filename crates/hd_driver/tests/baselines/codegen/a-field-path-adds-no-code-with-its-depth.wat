@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $near i32) (local $t0 i32) (local $far i32) (local $t2 i64) (local $t3 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $near i32) (local $t0 i32) (local $far i32) (local $t2 i64)
     ;; 32 |     let mut near = S2 { child: S1 { child: S0 { item: 0 } } }
     global.get $stack
     global.get $stack_limit
@@ -31,14 +31,11 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $near
-      local.get $near
+      local.tee $near
       local.get $t1
       i32.store $heap
     ;; 33 |     write2(&mut near)
       local.get $near
-      local.set $t1
-      local.get $t1
       call $write2
       i32.const 0
       local.set $t1
@@ -52,15 +49,12 @@
       local.get $t0
       i32.const 24
       i32.add
-      local.set $far
+      local.tee $far
     ;; 34 |     let mut far = S6 { child: S5 { child: S4 { child: S3 { child: S2 { child: S1 { child: S0 { item: 0 } } } } } } }
-      local.get $far
       local.get $t1
       i32.store $heap
     ;; 35 |     write6(&mut far)
       local.get $far
-      local.set $t1
-      local.get $t1
       call $write6
       i32.const 0
       local.set $t1
@@ -77,15 +71,10 @@
       local.set $far
       local.get $t1
       i64.extend_i32_s
-      local.set $t2
       local.get $near
       i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       i64.const 2147483647
       i64.gt_s
       local.get $t2
@@ -98,8 +87,6 @@
       end
       local.get $t2
       i32.wrap_i64
-      local.set $t1
-      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
@@ -110,54 +97,42 @@
     i32.add
     global.set $stack
   )
-  (func $write6 (param $value i32) (local $t0 i32) (local $t1 i32)
+  (func $write6 (param $value i32) (local $t0 i32)
     ;; 29 |     value.child.child.child.child.child.child.item += 1
-    block
-      local.get $value
-      i32.load $heap
-      local.set $t0
-      local.get $t0
-      i32.const 2147483646
-      i32.gt_s
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $value
-      i32.load $heap
-      local.set $t1
-      local.get $value
-      local.get $t0
-      i32.store $heap
+    local.get $value
+    i32.load $heap
+    local.tee $t0
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
+    local.get $value
+    local.get $t0
+    i32.store $heap
   )
-  (func $write2 (param $value i32) (local $t0 i32) (local $t1 i32)
+  (func $write2 (param $value i32) (local $t0 i32)
     ;; 26 |     value.child.child.item += 1
-    block
-      local.get $value
-      i32.load $heap
-      local.set $t0
-      local.get $t0
-      i32.const 2147483646
-      i32.gt_s
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t0
-      i32.const 1
-      i32.add
-      local.set $t0
-      local.get $value
-      i32.load $heap
-      local.set $t1
-      local.get $value
-      local.get $t0
-      i32.store $heap
+    local.get $value
+    i32.load $heap
+    local.tee $t0
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic'2
+      unreachable
     end
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t0
+    local.get $value
+    local.get $t0
+    i32.store $heap
   )
 )
