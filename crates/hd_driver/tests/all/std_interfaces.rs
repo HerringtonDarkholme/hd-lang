@@ -455,7 +455,7 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
             out.counters.parsed.len(),
             out.counters.ifaces_built.len(),
             out.counters.modules_checked.len(),
-            out.counters.tasks["HeaderCheck"],
+            out.counters.parts_computed["HeaderCheck"],
         );
         if let Some(before) = before {
             assert_eq!(work, before, "width{width}/depth{depth}");

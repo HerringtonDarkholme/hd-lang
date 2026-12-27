@@ -1,17 +1,16 @@
-## The checked bodies of some of a unit's modules as the driver takes them
-## (`goal bodies`, `crates/hd_tir/DESIGN.md` §4.13.1): for each module what
-## [`write_module`] gives, and after it, only when the job asks for it, a blob:
-## what the linter finds in it ([`ModIn.lints`]), nothing in one with an error;
-## or for a module that an editor asks about ([`ModIn.names`],
-## [`ModIn.complete`]) the answer, which only this stage reads (`pkg.ide.names`,
-## `pkg.ide.complete`).
+## The checked bodies of some of a unit's modules
+## (`crates/hd_tir/DESIGN.md` §4.13.1): for each module what [`module_given`]
+## gives, and only when the job asks for it, what the linter finds in it
+## ([`ModIn.lints`]), nothing in one with an error; or for a module that an
+## editor asks about ([`ModIn.names`], [`ModIn.complete`]) the answer, which
+## only this stage reads (`pkg.ide.names`, `pkg.ide.complete`).
 use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.entry.entries_of
 use pkg.check.header.{Declared, unit_errors}
 use pkg.check.held.fact_errors
 use pkg.check.instance.{Derived, derived_bodies}
 use pkg.check.joint.{Joint, joints_of, judged, no_joint}
-use pkg.check.kept.{Found, write_findings, write_module}
+use pkg.check.kept.{Found, Given, module_given, write_findings}
 use pkg.check.linted.{Linter, findings}
 use pkg.check.members.Asks
 use pkg.check.noted.header_facts
@@ -50,7 +49,7 @@ pub fn checked_bodies(
     asks: *mut Asks,
     told: *mut Told = box(nothing_told()),
     lint: Linter? = .None,
-) -> List[u8]:
+) -> List[Given]:
     names := store.names
     let mut facts = header_facts(unit, built, parts)
     # Two files that are one module, an error of the package
@@ -70,7 +69,7 @@ pub fn checked_bodies(
     let (errors, derived, joints) = unit_rows(unit, built, parts, store, (asks, told), &modules)
     # It holds the unit.
     built.unit.plans = .None
-    let mut out = writer()
+    let mut out: List[Given] = []
     let mut extra = derived.into_iter().zip(joints)
     for (k, declared) in errors.into_iter().enumerate():
         let .Some((derived, joint)) = extra.next() else:
@@ -94,19 +93,18 @@ pub fn checked_bodies(
         else:
             []
         m_in := &unit.mods[k]
-        errors := write_module(m_in, built, k, parts, m, checked, &found, &mut out)
-        out.u8(if m_in.lints: 1 else: 0)
+        let mut given = module_given(m_in, built, k, parts, m, checked, &found)
         if m_in.lints:
             scope := built.scopes[k].scope
             rows := match lint:
-                .Some(lint) if !errors =>
+                .Some(lint) if !given.errors =>
                     findings(lint, m_in, built.unit, scope, &built.blocks[k], &facts[k])
                 _ => []
-            out.take_blob(write_findings(names, m_in.src, &rows))
-        out.u8(if asked: 1 else: 0)
+            given.findings = .Some(write_findings(names, m_in.src, &rows))
         if asked:
-            out.take_blob(editor)
-    out.bytes
+            given.told = .Some(editor)
+        out.push(given)
+    out
 
 # What an editor asks of the module `k`: what may be written at a place, or the
 # map of the names that it writes (`pkg.ide`).
@@ -198,56 +196,9 @@ tests:
     use pkg.tir.wire.read_body
     use pkg.types.wire.{Reader, reader}
 
-    # What a job gave of its first module.
-    struct Given:
-        names: *mut Names
-        sections: List[List[u8]]
-        errors: bool
-        open: List[string]
-        broken: string
-        poison: string
-        done: usize
-        # The bodies that no entry has.
-        apart: List[u8]?
-        # What the linter finds, and what an editor asked for.
-        findings: List[u8]?
-        editor: List[u8]?
-        rest: Reader
-
-    fn read_given(names: *mut Names, from: Reader) -> Given:
-        let mut r = from
-        sections := [for _ in 0..r.count() => r.blob()]
-        errors := r.u8() == 1
-        let mut open: List[string] = []
-        for _ in 0..r.count():
-            _ := (r.u32(), r.u32(), r.str())
-            open.push(r.str())
-        let (broken, poison) = (r.str(), r.str())
-        done := usize(r.u32())
-        let apart: List[u8]? = .None
-        if r.u8() == 1:
-            apart = .Some(r.blob())
-            _ := r.blob()
-        part := fn(r: &mut Reader) -> List[u8]?:
-            if r.u8() == 1: .Some(r.blob()) else: .None
-        let (findings, editor) = (part(&mut r), part(&mut r))
-        Given {
-            names,
-            sections,
-            errors,
-            open,
-            broken,
-            poison,
-            done,
-            apart,
-            findings,
-            editor,
-            rest: r,
-        }
-
     # What a job gives of the modules `mods`, each with what the word
     # `asked` asks for.
-    fn given(mods: List[(string, string)], asked: string) -> Given:
+    fn given(mods: List[(string, string)], asked: string) -> (*mut Names, List[Given]):
         store := new_store()
         let mut unit = unit_of("app", "app", &mods)
         for m in &mut unit.mods:
@@ -260,13 +211,14 @@ tests:
                     m.names = true
                 _ => pass
         built := build_unit(&mut unit, store)
-        read_given(
-            store.names,
-            reader(checked_bodies(&unit, &built, &parts_of(&built), store, box(no_asks()))),
-        )
+        (store.names, checked_bodies(&unit, &built, &parts_of(&built), store, box(no_asks())))
+
+    fn named(source: string, asked: string = "") -> (*mut Names, Given):
+        let (names, mut all) = given([("app", source)], asked)
+        (names, all.remove(0))
 
     fn of(source: string, asked: string = "") -> Given:
-        given([("app", source)], asked)
+        named(source, asked)._1
 
     # The names and the kinds of the bodies of a section, `-` for an empty one.
     fn bodies(names: *mut Names, section: List[u8]) -> List[string]:
@@ -290,21 +242,21 @@ tests:
 
     it("gives the bodies of a module in their order, and none of one with an error"):
         source := "fn f(a: i32 = 1) -> i32: a\n\nx := f()\n"
-        g := of(source)
-        assert_equal((g.errors, g.sections.len(), g.done), (false, 10, 3))
+        let (names, g) = named(source)
+        assert_equal((g.errors, g.sections.len(), g.bodies), (false, 10, 3))
         assert_equal(
-            bodies(g.names, g.sections[3].clone()),
+            bodies(names, g.sections[3].clone()),
             ["app/init.init 1", "app/f 0", "app/f.a 4"],
         )
-        broken := of("fn g() -> i32: y\n\n" + source, "whole")
+        let (names, broken) = named("fn g() -> i32: y\n\n" + source, "whole")
         assert_equal(code(&broken), .Some("unknown-name"))
-        assert_equal((broken.errors, broken.done), (true, 3))
-        assert_equal(bodies(broken.names, broken.sections[3].clone()), [])
+        assert_equal((broken.errors, broken.bodies), (true, 3))
+        assert_equal(bodies(names, broken.sections[3].clone()), [])
         assert_equal(
-            bodies(broken.names, broken.apart.unwrap()),
+            bodies(names, broken.whole.unwrap()._0),
             ["app/init.init 1", "-", "app/f 0", "app/f.a 4"],
         )
-        assert(of("fn g() -> i32: y\n").apart.is_none())
+        assert(of("fn g() -> i32: y\n").whole.is_none())
 
     it("has two keys for a configured pair, and one of them for one function"):
         key := fn(source: string) -> List[string]:
@@ -321,18 +273,14 @@ tests:
         assert(pair[0] != pair[1] && pair[0] != plain[0] && pair[1] != plain[0])
 
     it("has the methods that a derivation adds among its items, each with its body"):
-        g := given(
+        let (names, all) = given(
             [
                 templates()...,
                 ("app", "use std.show.Show\n\n@derive(Show)\nstruct P:\n    a: i64\n"),
             ],
             "",
         )
-        let mut names = g.names
-        # The last module's follow those of the others.
-        let mut last = g
-        for _ in 0..templates().len():
-            last = read_given(names, last.rest)
+        last := all.last().unwrap()
         let .Some(mut items) = decode_items(names, last.sections[2].clone()) else:
             panic("the items have no form")
         let mut derived = 0
@@ -350,7 +298,7 @@ tests:
     it("verifies the bodies of a module that asks for it, and gives the same entry"):
         source := "fn count(n: i32) -> i32:\n    if n > 1: count(n - 1) else: 1\n"
         let (plain, held) = (of(source), of(source, "verify"))
-        assert_equal(held.broken, "")
+        assert(held.broken.is_none())
         assert(plain.sections == held.sections)
 
     it("gives a body that uses a trait with a syntax error"):
@@ -367,12 +315,12 @@ tests:
         body := "fn read(slot: Slot) -> i32: 1\n\nfn main() -> i32:\n    read(Slot { item: 4, policy: Lru {} })\n"
         g := of(head + body)
         # The interface of the unit has the error.
-        assert_equal((g.errors, g.open, g.poison), (false, [], "app/read"))
+        assert_equal((g.errors, g.open.len(), g.poisoned), (false, 0, .Some("app/read")))
 
     it("gives an editor the names of a module, one with an error too, when its job asks"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         size := fn(source: string, asked: string) -> usize:
-            of(source, asked).editor.map_or(0, fn(map): map.len())
+            of(source, asked).told.map_or(0, fn(map): map.len())
         assert_equal(size(source, ""), 0)
         for text in [source, "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"]:
             assert(size(text, "names") > size("", "names"), reason=text)

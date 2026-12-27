@@ -18,7 +18,7 @@ interfaces and does not reach around them:
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
-| scheduler | `hd_sched` | `TaskKind::Ext` tasks with dependencies on frontend tasks |
+| threads | `hd_sched` | `par_map`, the batched maps of a task |
 | diagnostics | `hd_diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
 
@@ -68,21 +68,12 @@ There is no MIR stage: the checker's TIR is the input of `Collect` and
 
 ### 11.3 Tasks
 
-The back half's tasks are `TaskKind::Ext` tasks (crates/hd_sched/DESIGN.md §6.1):
+The back half is two tasks in a row (`Run::goes` of `hd_driver`,
+crates/hd_sched/DESIGN.md §6.1), after the front half and `PackageResult`: so
+every module is checked, and so are the headers of every unit.
 
-```rust
-pub enum ExtTask {   // hd_sched
-    Collect,         // after the check entry of every module the program can reach
-    Link,            // created by Collect: emits and links the program
-}
-```
-
-- `Collect` starts only after the `check` entries of every module that the
-  program's roots reach in the module use graph exist, and after the
-  `HeaderCheck` task of every unit they reach (crates/hd_sched/DESIGN.md §6.1). That set comes
-  from the manifest's use lists, so it is known before any check runs.
 - `Collect` looks up the program's `link` entry by the program fast key
-  below. On a miss it collects the instance set and creates one `Link`.
+  below. On a miss it collects the instance set, which `Link` emits and links.
 - **The program fast key.** Before `Collect`, the driver computes
 
   ```text

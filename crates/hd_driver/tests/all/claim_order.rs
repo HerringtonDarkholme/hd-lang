@@ -181,8 +181,8 @@ impl CacheStore for Stops {
 }
 
 /// Each claimed kind's computation ends its claim on every exit, not
-/// only at its put: a `check` miss (`module_prep` through
-/// `module_finish`) and a `graph` miss (a set's unit rows) that stop before
+/// only at its put: a `check` miss (a job of the front
+/// stage) and a `graph` miss (a set's unit rows) that stop before
 /// their puts leave no claim held, and a build that finishes leaves none either.
 #[test]
 fn a_computation_that_stops_before_its_put_ends_its_claim() {

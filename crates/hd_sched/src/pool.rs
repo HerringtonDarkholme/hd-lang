@@ -1,25 +1,20 @@
-//! The pool executor (§6.2), feature `threads`. `threads` graph threads
-//! each take the next ready task from the graph, which sits behind one
-//! mutex, held only to pop, add, edge, release or complete. Tasks that
-//! receive edges after creation are created behind their guard
-//! (`add_held`), so no edge can reach a started task.
+//! The threads of a run (§6.2), feature `threads`: one that does the run, or
+//! one for each job of [`run_pool`], and the workers of their batched maps.
 //!
-//! A task's batched maps ([`crate::par_map`]) run on the run's rayon pool,
-//! which a graph thread enters from outside: it sleeps until the map is
-//! done and runs nothing else meanwhile. So each task starts at the bottom
-//! of a graph thread's stack, and each map item at the bottom of a map
-//! worker's, whatever the other threads do (#2423). A rayon worker that
-//! waits in a `join` runs any queued job on top of its own frames; when
-//! tasks were rayon jobs, a task waiting in its map ran other whole tasks
-//! there, as deep as the machine was busy.
+//! A batched map ([`crate::par_map`]) runs on the run's rayon pool, which a
+//! thread enters from outside: it sleeps until the map is done and runs
+//! nothing else meanwhile. So each job starts at the bottom of a thread's
+//! stack, and each map item at the bottom of a map worker's, whatever the
+//! other threads do (#2423). A rayon worker that waits in a `join` runs any
+//! queued job on top of its own frames, as deep as the machine is busy.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-
-use crate::{Exec, SerialOrder, Spawn, TaskGraph, TaskId, TaskKind};
 
 thread_local! {
     static CALLER_RUN: Cell<bool> = const { Cell::new(false) };
@@ -126,83 +121,107 @@ impl Drop for CallerRun {
     }
 }
 
-fn run_on_caller(mut graph: TaskGraph, exec: &Exec<'_>, order: SerialOrder) -> (TaskGraph, usize) {
-    let _caller = CallerRun(CALLER_RUN.replace(true));
-    let left = crate::SerialScheduler { order }.run(&mut graph, exec);
-    (graph, left)
-}
-
 fn lock<T>(g: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     g.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The run's shared state: the graph, the tasks running, and the first
-/// task panic, which stops the run and resumes on the caller.
+/// What a job waits for of an earlier one, by its number.
+#[derive(Clone, Copy, Debug)]
+pub enum After {
+    /// It said that others may start.
+    Ready(usize),
+    /// It ended.
+    Done(usize),
+}
+
+struct Job {
+    waits: u32,
+    /// The jobs that wait until it is ready, and until it ended.
+    held: [Vec<usize>; 2],
+}
+
+/// Jobs that wait for earlier ones, numbered in the order they were added. So
+/// that order is one they can run in, and none waits for ever.
+#[derive(Default)]
+pub struct Jobs(Vec<Job>);
+
+impl Jobs {
+    pub fn add(&mut self, after: &[After]) -> usize {
+        let at = self.0.len();
+        for on in after {
+            match *on {
+                After::Ready(k) => self.0[k].held[0].push(at),
+                After::Done(k) => self.0[k].held[1].push(at),
+            }
+        }
+        self.0.push(Job {
+            waits: u32::try_from(after.len()).expect("fewer than 2^32 jobs"),
+            held: [Vec::new(), Vec::new()],
+        });
+        at
+    }
+}
+
+/// Does a job, by its number. It calls what it is given when the jobs that
+/// wait until it is ready may start; its end says so too.
+pub type Exec<'a> = dyn Fn(usize, &dyn Fn()) + Sync + 'a;
+
+/// The run's shared state: its jobs, those that wait for nothing, how many
+/// run, and the first panic, which stops the run and resumes on the caller.
 struct Run {
-    graph: TaskGraph,
+    jobs: Vec<Job>,
+    ready: BinaryHeap<Reverse<usize>>,
     running: usize,
     failed: Option<Box<dyn Any + Send>>,
+    /// The jobs made ready and started, and the waits that ended.
+    work: usize,
+}
+
+impl Run {
+    /// Ends the waits for `k` that end when it is ready, and when it ended if
+    /// `done`: how many jobs may start now.
+    fn told(&mut self, k: usize, done: bool) -> usize {
+        let before = self.ready.len();
+        for until in 0..=usize::from(done) {
+            // A second call finds nothing.
+            let held = std::mem::take(&mut self.jobs[k].held[until]);
+            self.work += held.len();
+            for at in held {
+                self.jobs[at].waits -= 1;
+                if self.jobs[at].waits == 0 {
+                    self.ready.push(Reverse(at));
+                }
+            }
+        }
+        self.ready.len() - before
+    }
 }
 
 struct Shared {
     run: Mutex<Run>,
-    /// Signalled when a task may have become ready or the run ended.
+    /// Signalled when a job may start or the run ended.
     changed: Condvar,
 }
 
 impl Shared {
-    /// Applies a change from a running task and wakes one idle graph
-    /// thread per task it made ready: the caller is busy with its task.
-    fn after<T>(&self, f: impl FnOnce(&mut TaskGraph) -> T) -> T {
-        let (v, ready) = {
-            let mut run = lock(&self.run);
-            let before = run.graph.readied();
-            let v = f(&mut run.graph);
-            (v, run.graph.readied() - before)
-        };
-        self.wake(ready);
-        v
-    }
-
-    /// Wakes `n` idle graph threads. A thread waits only after it found
-    /// no ready task under the lock, so a task made ready while every
-    /// thread is busy is popped by the next one to finish.
-    fn wake(&self, n: u64) {
+    /// Wakes `n` idle threads. A thread waits only after it found no job
+    /// under the lock, so one that may start while every thread is busy is
+    /// taken by the next to finish.
+    fn wake(&self, n: usize) {
         for _ in 0..n {
             self.changed.notify_one();
         }
     }
 }
 
-impl Spawn for Shared {
-    fn add(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId {
-        self.after(|g| g.add(kind, deps))
-    }
-    fn edge(&self, from: TaskId, to: TaskId) {
-        self.after(|g| g.edge(from, to));
-    }
-    fn add_held(&self, kind: TaskKind, deps: &[TaskId], priority: u32) -> TaskId {
-        self.after(|g| g.add_held(kind, deps, priority))
-    }
-    fn near(&self, task: TaskId, first: TaskId) {
-        lock(&self.run).graph.near(task, first);
-    }
-    fn release(&self, id: TaskId) {
-        self.after(|g| g.release(id));
-    }
-}
-
-/// A graph thread: runs ready tasks, the highest priority first (for the front
-/// half's, their critical path), until none is ready or running,
-/// or a task panicked. Cost per task: one O(log n) pop and one completion
-/// under the lock, and one wakeup of an idle graph thread per task a
-/// change made ready (a wakeup per idle thread per change woke about 700
-/// threads to find nothing in a cold build of `lib/std`, #2628).
-fn graph_thread(worker: usize, shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
+/// Does jobs, the earliest first, until none is left or one panicked. Cost per
+/// job: one O(log n) pop and one end under the lock, and one wakeup of an idle
+/// thread per job that may start.
+fn job_thread(shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
     MAPS.set(Some(Arc::clone(maps)));
     let mut run = lock(&shared.run);
     while run.failed.is_none() {
-        let Some(id) = run.graph.pop_at(worker) else {
+        let Some(Reverse(k)) = run.ready.pop() else {
             if run.running == 0 {
                 break;
             }
@@ -212,30 +231,29 @@ fn graph_thread(worker: usize, shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             continue;
         };
-        let kind = run.graph.kind(id);
         run.running += 1;
+        run.work += 1;
         drop(run);
         maps.take(-1);
-        let ran = catch_unwind(AssertUnwindSafe(|| exec(id, kind, shared)));
+        let ready = || {
+            let started = lock(&shared.run).told(k, false);
+            shared.wake(started);
+        };
+        let ran = catch_unwind(AssertUnwindSafe(|| exec(k, &ready)));
         maps.take(1);
         run = lock(&shared.run);
         run.running -= 1;
-        let before = run.graph.readied();
-        match ran {
-            Ok(()) => run.graph.complete(id),
+        let started = match ran {
+            Ok(()) => run.told(k, true),
             Err(payload) => {
                 run.failed.get_or_insert(payload);
+                0
             }
-        }
-        let ready = run.graph.readied() - before;
-        if run.failed.is_some() || (run.running == 0 && ready == 0) {
-            // The run stopped or may have ended: every idle thread checks.
-            shared.changed.notify_all();
-        } else {
-            // This thread takes one of the tasks it made ready.
-            shared.wake(ready.saturating_sub(1));
-        }
+        };
+        // This thread takes one of the jobs that it let start.
+        shared.wake(started.saturating_sub(1));
     }
+    // The run ended: every idle thread checks.
     shared.changed.notify_all();
     drop(run);
     MAPS.set(None);
@@ -250,23 +268,48 @@ fn graph_thread(worker: usize, shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_
 /// map workers each get one.
 pub const WORKER_STACK: usize = 32 * 1024 * 1024;
 
-/// Runs the graph on `threads` graph threads, with `threads` map workers
-/// for their tasks' batched maps; returns it with the number of tasks
-/// that never became ready (0 unless the graph has a bug). A task's panic
-/// stops the run and resumes here. If the threads cannot be made, the
-/// graph runs serially. A nested call, from a task or a map item, runs
-/// serially on its caller, maps included. Any other caller, a rayon
-/// worker included, only waits, so the run's stack depth never depends
-/// on the caller's.
-pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph, usize) {
-    // A nested graph stays on its caller: its tasks may wait for state the
-    // calling task holds, and more threads would oversubscribe the run.
-    if CALLER_RUN.get() || MAP_WORKER.get() || MAPS.with_borrow(Option::is_some) {
-        return run_on_caller(graph, exec, SerialOrder::Fifo);
+/// Gives `f` how many threads it may keep busy, and runs it on a thread of its
+/// own, whose batched maps run on as many workers. A nested call, from a task
+/// or a map item, runs it here on one thread, maps included, and so does one
+/// whose threads cannot be made.
+pub fn run<R: Send>(threads: usize, f: impl FnOnce(usize) -> R + Send) -> R {
+    let maps = (!nested()).then(|| maps_of(threads.max(1))).flatten();
+    let f = Mutex::new(Some(f));
+    let once = |threads: usize| {
+        let f = lock(&f).take().expect("it runs once");
+        f(threads)
+    };
+    if let Some(maps) = maps {
+        let ran = std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new()
+                .name("hd-task-0".to_owned())
+                .stack_size(WORKER_STACK)
+                .spawn_scoped(scope, || {
+                    MAPS.set(Some(Arc::clone(&maps)));
+                    maps.take(-1);
+                    once(threads.max(1))
+                });
+            thread.ok().map(std::thread::ScopedJoinHandle::join)
+        });
+        match ran {
+            Some(Ok(ran)) => return ran,
+            Some(Err(payload)) => resume_unwind(payload),
+            None => {}
+        }
     }
-    let threads = threads.max(1);
-    // Named, so a panic or a stack overflow names the kind of thread.
-    let Ok(maps) = rayon::ThreadPoolBuilder::new()
+    let _caller = CallerRun(CALLER_RUN.replace(true));
+    once(1)
+}
+
+/// Whether this thread runs a task or a map item.
+fn nested() -> bool {
+    CALLER_RUN.get() || MAP_WORKER.get() || MAPS.with_borrow(Option::is_some)
+}
+
+/// `threads` map workers, whose turns are all to spare. Named, so a panic or a
+/// stack overflow names the kind of thread.
+fn maps_of(threads: usize) -> Option<Arc<Maps>> {
+    let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|k| format!("hd-map-{k}"))
         .stack_size(WORKER_STACK)
@@ -275,72 +318,94 @@ pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph
             MAP_WIDTH.set(threads);
         })
         .build()
-    else {
-        return run_on_caller(graph, exec, SerialOrder::Priority);
-    };
-    let maps = Arc::new(Maps {
-        pool: maps,
+        .ok()?;
+    Some(Arc::new(Maps {
+        pool,
         spare: AtomicIsize::new(isize::try_from(threads).expect("threads")),
-    });
+    }))
+}
+
+/// Does `jobs` on `threads` threads, with as many map workers for their
+/// batched maps. A job's panic stops the run and resumes here. A nested call,
+/// from a job or a map item, does them in order on its caller, maps included,
+/// and so does one whose threads cannot be made. Any other caller, a rayon
+/// worker included, only waits, so the run's stack depth never depends on the
+/// caller's.
+pub fn run_pool(jobs: Jobs, threads: usize, exec: &Exec<'_>) {
+    counted(jobs, threads, exec);
+}
+
+/// [`run_pool`], and the work that it counted.
+fn counted(jobs: Jobs, threads: usize, exec: &Exec<'_>) -> usize {
+    let count = jobs.0.len();
+    let on_caller = || {
+        let _caller = CallerRun(CALLER_RUN.replace(true));
+        (0..count).for_each(|k| exec(k, &|| ()));
+        count
+    };
+    let threads = threads.max(1);
+    // Its jobs may wait for state that the calling job holds, and more threads
+    // would oversubscribe the run.
+    let maps = (!nested()).then(|| maps_of(threads)).flatten();
+    let Some(maps) = &maps else {
+        return on_caller();
+    };
+    let ready = |(k, job): (usize, &Job)| (job.waits == 0).then_some(Reverse(k));
     let shared = Shared {
         run: Mutex::new(Run {
-            graph,
+            ready: jobs.0.iter().enumerate().filter_map(ready).collect(),
+            jobs: jobs.0,
             running: 0,
             failed: None,
+            work: 0,
         }),
         changed: Condvar::new(),
     };
-    let (run, maps) = (&shared, &maps);
+    let run = &shared;
     let started = std::thread::scope(|scope| {
         (0..threads)
             .map_while(|k| {
                 std::thread::Builder::new()
                     .name(format!("hd-task-{k}"))
                     .stack_size(WORKER_STACK)
-                    .spawn_scoped(scope, move || graph_thread(k, run, maps, exec))
+                    .spawn_scoped(scope, move || job_thread(run, maps, exec))
                     .ok()
             })
             .count()
     });
-    let Run { graph, failed, .. } = shared
-        .run
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(payload) = failed {
+    let run = (shared.run.into_inner()).unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(payload) = run.failed {
         resume_unwind(payload);
     }
     if started == 0 {
-        return run_on_caller(graph, exec, SerialOrder::Priority);
+        return on_caller();
     }
-    let left = graph.unfinished();
-    (graph, left)
+    run.work
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run_pool;
-    use crate::{ExtTask, Spawn, TaskGraph, TaskKind};
+    use super::{After, Jobs, counted, lock, run, run_pool};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    /// One pool run of a single task, `exec`, on `workers` threads.
-    fn in_task(workers: usize, exec: impl Fn() + Sync) {
-        let mut graph = TaskGraph::default();
-        graph.add(TaskKind::UnitGraph, &[]);
-        let (_, left) = run_pool(graph, workers, &|_, _, _| exec());
-        assert_eq!(left, 0);
+    /// `n` jobs that wait for none.
+    fn free(n: usize) -> Jobs {
+        let mut jobs = Jobs::default();
+        for _ in 0..n {
+            jobs.add(&[]);
+        }
+        jobs
     }
 
     #[test]
-    fn nested_graphs_and_their_maps_stay_on_the_task_thread() {
+    fn nested_jobs_and_their_maps_stay_on_the_callers_thread() {
         for workers in [1, 2] {
-            in_task(workers, || {
+            run(workers, |_| {
                 let caller = std::thread::current().id();
                 assert_eq!(crate::task_threads(), workers);
-                let mut graph = TaskGraph::default();
-                let first = graph.add(TaskKind::UnitGraph, &[]);
-                graph.add(TaskKind::PackageResult, &[first]);
-                let ran = Mutex::new(Vec::new());
-                let (graph, left) = run_pool(graph, 2, &|_, kind, spawn| {
+                let ran = AtomicUsize::new(0);
+                run_pool(free(4), 2, &|_, _| {
                     assert_eq!(std::thread::current().id(), caller);
                     assert_eq!(crate::task_threads(), 1);
                     let input = (0..1_000).collect::<Vec<_>>();
@@ -349,76 +414,58 @@ mod tests {
                         item + 1
                     });
                     assert_eq!(output.len(), input.len());
-                    super::lock(&ran).push(kind);
-                    if kind == TaskKind::PackageResult {
-                        let link = spawn.add_held(TaskKind::Ext(ExtTask::Link), &[], 0);
-                        let module = spawn.add(TaskKind::ModulePrep(0), &[]);
-                        spawn.edge(module, link);
-                        spawn.release(link);
-                    }
+                    ran.fetch_add(1, Ordering::Relaxed);
                 });
-                assert_eq!(left, 0);
-                assert_eq!(graph.len(), 4);
-                assert_eq!(super::lock(&ran).len(), 4);
+                assert_eq!(ran.into_inner(), 4);
                 assert!(!super::on_caller());
                 assert_eq!(crate::task_threads(), workers);
             });
         }
     }
 
-    /// #2423: a task waiting for its map runs nothing else on its stack,
-    /// so a task never starts on another task's frames, and a map item
-    /// never on a task's. When tasks were rayon jobs, a task waiting in
-    /// its map's `join` ran the queued tasks on top of its own frames.
+    /// #2423: a job waiting for its map runs nothing else on its stack, so a
+    /// job never starts on another job's frames, and a map item never on a
+    /// job's. When tasks were rayon jobs, a task waiting in its map's `join`
+    /// ran the queued tasks on top of its own frames.
     #[test]
-    fn tasks_and_map_items_never_run_on_a_tasks_frames() {
+    fn jobs_and_map_items_never_run_on_a_jobs_frames() {
         use std::cell::Cell;
-        use std::sync::atomic::{AtomicUsize, Ordering};
         thread_local! {
-            static IN_TASK: Cell<bool> = const { Cell::new(false) };
+            static IN_JOB: Cell<bool> = const { Cell::new(false) };
         }
         let stacked = AtomicUsize::new(0);
-        let mut graph = TaskGraph::default();
-        for m in 0..4 {
-            graph.add(TaskKind::ModulePrep(m), &[]);
-        }
-        let (_, left) = run_pool(graph, 2, &|_, kind, spawn| {
-            if IN_TASK.replace(true) {
+        run_pool(free(68), 2, &|k, _| {
+            if IN_JOB.replace(true) {
                 stacked.fetch_add(1, Ordering::Relaxed);
             }
-            if let TaskKind::ModulePrep(m) = kind {
-                for b in 0..16 {
-                    spawn.add(TaskKind::Parse(m * 16 + b), &[]);
-                }
+            if k < 4 {
                 let items = (0..64).collect::<Vec<u32>>();
                 crate::par_map(&items, |_| {
-                    if IN_TASK.get() {
+                    if IN_JOB.get() {
                         stacked.fetch_add(1, Ordering::Relaxed);
                     }
                     std::thread::sleep(std::time::Duration::from_micros(200));
                 });
             }
-            IN_TASK.set(false);
+            IN_JOB.set(false);
         });
-        assert_eq!(left, 0);
         assert_eq!(stacked.load(Ordering::Relaxed), 0);
     }
 
-    /// A pool run from a rayon worker only waits: its tasks run on the
-    /// run's own threads, and the worker runs no job of its own pool
-    /// meanwhile, which could wait for a lock its suspended caller holds.
+    /// A run from a rayon worker only waits: its jobs run on the run's own
+    /// threads, and the worker runs no job of its own pool meanwhile, which
+    /// could wait for a lock its suspended caller holds.
     #[test]
     fn a_run_from_a_rayon_worker_leaves_the_worker_waiting()
     -> Result<(), rayon::ThreadPoolBuildError> {
         use std::sync::TryLockError;
-        use std::sync::atomic::{AtomicBool, Ordering};
 
         let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build()?;
         let held = Mutex::new(());
         let helped = AtomicBool::new(false);
         pool.scope(|scope| {
             let caller = std::thread::current().id();
-            let guard = super::lock(&held);
+            let guard = lock(&held);
             // cost: one queued outer task in this regression.
             scope.spawn(|_| {
                 helped.store(
@@ -426,13 +473,10 @@ mod tests {
                     Ordering::SeqCst,
                 );
             });
-            let mut graph = TaskGraph::default();
-            graph.add(TaskKind::UnitGraph, &[]);
-            let (_, left) = run_pool(graph, 2, &|_, _, _| {
+            run_pool(free(1), 2, &|_, _| {
                 assert_ne!(std::thread::current().id(), caller);
                 assert_eq!(crate::task_threads(), 2);
             });
-            assert_eq!(left, 0);
             drop(guard);
         });
         assert!(!helped.load(Ordering::SeqCst));
@@ -440,28 +484,24 @@ mod tests {
     }
 
     #[test]
-    fn a_task_panic_stops_the_run_and_resumes_on_the_caller() {
-        struct TaskFailure;
+    fn a_panic_stops_the_run_and_resumes_on_the_caller() {
+        struct Failure;
         let failure = std::panic::catch_unwind(|| {
-            let mut graph = TaskGraph::default();
-            let first = graph.add(TaskKind::UnitGraph, &[]);
-            graph.add(TaskKind::PackageResult, &[first]);
-            run_pool(graph, 2, &|_, kind, _| {
-                assert_eq!(kind, TaskKind::UnitGraph);
-                std::panic::panic_any(TaskFailure)
-            })
+            let mut jobs = free(1);
+            jobs.add(&[After::Done(0)]);
+            run_pool(jobs, 2, &|k, _| {
+                assert_eq!(k, 0);
+                std::panic::panic_any(Failure)
+            });
         });
-        assert!(failure.is_err_and(|payload| payload.is::<TaskFailure>()));
+        assert!(failure.is_err_and(|payload| payload.is::<Failure>()));
     }
 
     #[test]
-    fn nested_graph_unwinding_restores_parallel_maps() {
-        in_task(2, || {
-            struct TaskFailure;
+    fn a_nested_panic_restores_parallel_maps() {
+        run(2, |_| {
             let failure = std::panic::catch_unwind(|| {
-                let mut graph = TaskGraph::default();
-                graph.add(TaskKind::UnitGraph, &[]);
-                run_pool(graph, 2, &|_, _, _| std::panic::panic_any(TaskFailure));
+                run_pool(free(1), 2, &|_, _| std::panic::panic_any(()));
             });
             assert!(failure.is_err());
             assert!(!super::on_caller());
@@ -469,58 +509,44 @@ mod tests {
         });
     }
 
+    /// `width` chains, whose links wait in turn until the one before is ready
+    /// or ended: each starts once, after it. One start for a job and one end
+    /// for a wait, whatever the shape.
     #[test]
-    fn nested_graph_work_is_linear_in_width_and_depth() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        in_task(2, || {
-            for depth in [1, 20] {
-                let work = |width: u32| {
-                    let mut graph = TaskGraph::default();
-                    for column in 0..width {
-                        let mut previous = None;
-                        for _ in 0..depth {
-                            previous =
-                                Some(graph.add(TaskKind::ModulePrep(column), previous.as_slice()));
-                        }
+    fn each_job_runs_once_after_what_it_waits_for_at_linear_cost() {
+        for depth in [1, 20] {
+            let work = |width: usize| {
+                let mut jobs = Jobs::default();
+                let mut waits = Vec::new();
+                for _ in 0..width {
+                    for link in 0..depth {
+                        let last = waits.len().wrapping_sub(1);
+                        let after = match link {
+                            0 => None,
+                            k if k % 2 == 0 => Some(After::Done(last)),
+                            _ => Some(After::Ready(last)),
+                        };
+                        jobs.add(after.as_slice());
+                        waits.push(after);
                     }
-                    let ran = AtomicUsize::new(0);
-                    let (graph, left) = run_pool(graph, 2, &|_, _, _| {
-                        assert_eq!(crate::task_threads(), 1);
-                        ran.fetch_add(1, Ordering::Relaxed);
-                    });
-                    assert_eq!(left, 0);
-                    assert_eq!(ran.load(Ordering::Relaxed), graph.len());
-                    // One readiness and pop per node, and one edge per
-                    // non-root node. No graph scan or nesting retry.
-                    assert_eq!(graph.work(), 3 * graph.len() as u64 - u64::from(width));
-                    graph.work()
-                };
-                assert_eq!(work(10_000), 10 * work(1_000));
-            }
-        });
-    }
-
-    #[test]
-    fn pool_runs_every_task_once_after_its_dependencies() {
-        let mut g = TaskGraph::default();
-        let root = g.add(TaskKind::UnitGraph, &[]);
-        for f in 0..8 {
-            g.add(TaskKind::UnitIface(f), &[root]);
+                }
+                let said = |n| (0..n).map(|_| AtomicBool::new(false)).collect::<Vec<_>>();
+                let (ready, done) = (said(waits.len()), said(waits.len()));
+                let work = counted(jobs, 4, &|k, tell| {
+                    match waits[k] {
+                        None => {}
+                        Some(After::Ready(on)) => assert!(ready[on].load(Ordering::SeqCst)),
+                        Some(After::Done(on)) => assert!(done[on].load(Ordering::SeqCst)),
+                    }
+                    assert!(!ready[k].swap(true, Ordering::SeqCst));
+                    tell();
+                    done[k].store(true, Ordering::SeqCst);
+                });
+                assert!(done.iter().all(|done| done.load(Ordering::SeqCst)));
+                assert_eq!(work, 2 * waits.len() - width);
+                work
+            };
+            assert_eq!(work(1_000), 4 * work(250));
         }
-        let log = Mutex::new(Vec::new());
-        let (g, left) = run_pool(g, 4, &|_, kind, sp: &dyn Spawn| {
-            log.lock().expect("log").push(kind);
-            if let TaskKind::UnitIface(f) = kind {
-                let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[], 0);
-                let e = sp.add(TaskKind::ModulePrep(f), &[]);
-                sp.edge(e, link);
-                sp.release(link);
-            }
-        });
-        let log = log.into_inner().expect("log");
-        assert_eq!(left, 0);
-        assert_eq!(log[0], TaskKind::UnitGraph);
-        assert_eq!(log.len(), 25);
-        assert_eq!(g.len(), 25);
     }
 }

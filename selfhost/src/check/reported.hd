@@ -18,7 +18,7 @@
 ## what a row names.
 use pkg.check.code_lines.{KeptLines, kept_lines}
 use pkg.check.placed.{Places, unit_places}
-use pkg.diag.rows.write_row
+use pkg.diag.rows.{read_row, write_row}
 use pkg.graph.project.Project
 use pkg.lint.run.fetched_debug
 use pkg.resolve.anchor.{Anchor, Places as Anchors, places}
@@ -47,6 +47,8 @@ let FETCHED: u8 = 5
 let DECLARED: u8 = 6
 # A node of a module's syntax, which one asks the place of too.
 let NODE: u8 = 7
+# What the parse of a file reports, as `write_row` writes it.
+let PARSED: u8 = 8
 
 let TAB: u8 = 9
 let NEWLINE: u8 = 10
@@ -90,6 +92,8 @@ impl Report:
             return [Diag { code: "", span: self.slot(&mut r), message: "" }]
         if kind == NODE:
             return [Diag { code: "", span: self.file(at).src.span(usize(r.u32())), message: "" }]
+        if kind == PARSED:
+            return [for _ in 0..r.count() => read_row(&mut r)]
         if kind == RELEASED:
             return self.released(at, &mut r)
         if kind == FETCHED:

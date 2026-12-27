@@ -462,31 +462,24 @@ fn check_targets(ts: Vec<Target>, o: &Options, store: &dyn CacheStore, jobs: usi
 
 /// Like Cargo's `Artifact::Metadata`, make the library available to
 /// dependent members as soon as its own check ends. Test diagnostics
-/// remain local to their member. Use one held task per library with
-/// dependents to signal readiness. No worker waits for this signal.
-/// cost: O(members + edges) graph space and construction, at most two
-/// tasks per member. Priority queue operations add O(members log members)
-/// time. Keep the same worker limit as whole-member jobs.
+/// remain local to their member. No worker waits for that.
+/// cost: O(members + edges) space and construction, and O(members log
+/// members) time. Keep the same worker limit as whole-member jobs.
 fn schedule_members(
     pending: impl ExactSizeIterator<Item = (usize, Work)>,
     jobs: usize,
     run: impl Fn((usize, Work), &dyn Fn()) + Sync,
 ) {
-    use hd_sched::{TaskGraph, TaskId, TaskKind};
-    let mut graph = TaskGraph::default();
+    use hd_sched::pool::{After, Jobs};
+    let mut graph = Jobs::default();
     let n = pending.len();
     let mut owners: hd_base::HashMap<_, (usize, bool)> = hd_base::HashMap::default();
     let mut extended = vec![false; n];
-    let mut signals = vec![None; n];
     let mut slots = Vec::with_capacity(n);
-    // Reserve member IDs first. Only the later IDs signal library
-    // completion and have no corresponding Work to run.
-    for _ in 0..n {
-        graph.add_held(TaskKind::PackageResult, &[], 0);
-    }
     for (i, job) in pending.enumerate() {
         let program = &job.1.t.program;
         let mut chained = false;
+        let mut after = Vec::new();
         for dep in &program.deps {
             let Some(&(p, tests)) = dep.sources.identity().and_then(|key| owners.get(&key)) else {
                 continue;
@@ -495,18 +488,17 @@ fn schedule_members(
                 chained = true;
                 extended[p] = true;
             }
-            let after = if tests {
-                *signals[p].get_or_insert_with(|| graph.add_held(TaskKind::PackageResult, &[], 1))
+            after.push(if tests {
+                After::Ready(p)
             } else {
-                TaskId(p)
-            };
-            graph.edge(after, TaskId(i));
+                After::Done(p)
+            });
         }
+        graph.add(&after);
         if let Some(key) = program.sources.identity() {
             owners.insert(key, (i, job.1.tests));
         }
         slots.push(std::sync::Mutex::new(Some(job)));
-        graph.release(TaskId(i));
     }
     // Retain the whole-member chain cover as the pool budget. A
     // library may now wake a successor during its own test check,
@@ -517,23 +509,13 @@ fn schedule_members(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
-            .expect("one task per workspace member");
+            .expect("one job per workspace member");
         run(job, ready);
     };
     if width <= 1 {
         (0..slots.len()).for_each(|i| exec(i, &|| {}));
     } else {
-        let (_, left) = hd_sched::pool::run_pool(graph, jobs.min(width), &|id, _, sp| {
-            if id.0 < n {
-                exec(id.0, &|| {
-                    if let Some(signal) = signals[id.0] {
-                        sp.release(signal);
-                    }
-                });
-            }
-        });
-        // ruled out: each member depends only on libraries of earlier members.
-        assert_eq!(left, 0, "unfinished workspace checks");
+        hd_sched::pool::run_pool(graph, jobs.min(width), &exec);
     }
 }
 

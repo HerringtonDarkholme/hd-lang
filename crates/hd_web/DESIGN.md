@@ -5,8 +5,8 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 How the website playground compiles and runs hd with the Rust compiler
 in the browser. The general design is in
 [docs/compiler/design-overview.md §2.1-§2.2](../../docs/compiler/design-overview.md),
-[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (the serial
-executor) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
+[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (a run on one
+thread) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
 (browser store).
 
 ## 1. Building For wasm32

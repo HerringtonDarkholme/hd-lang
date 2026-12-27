@@ -1,5 +1,5 @@
 ## Where std offers a name a module did not import
-## (as `hd_iface::ImportIndex` for body checks, #1876): rustc's import candidates
+## (#1876): rustc's import candidates
 ## for one crate, by one name probe rather than a walk of the crate.
 use pkg.resolve.diag.Diags
 use pkg.resolve.src.{Span, Src}
@@ -99,6 +99,13 @@ impl ImportIndex:
         ImportHint {
             text: "; `$name` has several public std homes: ${shown.join(", ")}; add a `use` from the intended module",
         }
+
+## The index whose rows are `rows` ([`ImportIndex.rows`]).
+pub fn read_index(rows: string) -> ImportIndex:
+    let mut index = ImportIndex {}
+    for row in rows.split("\n"):
+        index.add_row([for w in row.split(" ") => w])
+    index
 
 ## The module part of a dotted path, or the path itself.
 pub fn home_of(path: string) -> string:

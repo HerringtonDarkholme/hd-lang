@@ -36,13 +36,12 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{Hash128, HashMap, UnitId, hash128};
+use hd_base::{Hash128, hash128};
 use hd_iface::iface::Names;
 use hd_syntax::columns::File;
 
 use crate::unit_stage::file_key;
 
-pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, StageRunner, UnitColumns};
 
 /// A stage beside the front one.
@@ -166,20 +165,18 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
 ///
 /// The run's threads work at once, each in an instance of its own: as many
 /// as [`Self::holding`] allows, which is one for a run on one thread. A
-/// thread takes the instance it had last, whose units and modules its next
-/// job is most likely about ([`hd_sched::Spawn::near`]). The
-/// instances share no memory. A unit belongs to one: the one that takes
-/// its first job, which is one that waits for work, the parser of its file
-/// where that waits too. The unit's later jobs run there, since that
-/// instance holds its build, so they wait for that instance and no other.
-/// What an instance needs of another's work it asks the driver for, in
-/// bytes: an interface as the store keeps one, a parse as columns, and
-/// std's import index as rows.
+/// thread takes the instance it had last, and a worker of the front half keeps
+/// its own until that is done ([`Run::front_half`]). The instances share no
+/// memory. What an instance needs of another's work it asks the driver for, in
+/// bytes: an interface as the store keeps one, a parse as columns, and std's
+/// import index as rows.
 ///
 /// A job's requests are answered from what the run has built already. The
-/// few that wait ([`crate::skims::FileSkims`], `Run::index_rows`) wait for
+/// few that wait ([`crate::skims::FileSkims`], the import index) wait for
 /// work under way in an instance that waits for nothing itself. A request
 /// that asked for another job is refused, not left to wait for its own.
+///
+/// [`Run::front_half`]: crate::Run::front_half
 pub(crate) struct Session {
     instances: Mutex<Instances>,
     /// Told when an instance is free again.
@@ -191,9 +188,6 @@ pub(crate) struct Session {
 #[derive(Default)]
 struct Instances {
     all: Vec<Instance>,
-    /// The instances that took a job of each unit, in order: the first has
-    /// its build, and a later one what it built for its own jobs.
-    homes: HashMap<UnitId, Vec<usize>>,
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
     failed: Option<NotImplemented>,
@@ -223,7 +217,7 @@ impl Default for Session {
 pub(crate) struct Held<'a> {
     session: &'a Session,
     /// Which of the run's instances it is.
-    pub(crate) at: usize,
+    at: usize,
     front: Option<Box<dyn Front>>,
 }
 
@@ -234,8 +228,7 @@ impl Drop for Held<'_> {
         instance.front = self.front.take();
         instance.serving = None;
         drop(instances);
-        // Each waits for its own unit's instance, so all of them look.
-        self.session.freed.notify_all();
+        self.session.freed.notify_one();
     }
 }
 
@@ -293,7 +286,7 @@ impl Held<'_> {
     /// `path`. `serve` answers its requests.
     ///
     /// # Errors
-    /// As [`Self::syntax`]'s.
+    /// As [`Self::file`]'s.
     pub(crate) fn resolve(
         &mut self,
         path: &str,
@@ -308,20 +301,19 @@ impl Held<'_> {
         Ok(columns)
     }
 
-    /// What the checker gives for `job`, of the unit at `path`: each of its
-    /// `count` modules, made from the build this instance holds of the unit.
+    /// What `job` answers, a job of the run's loop or the loop itself
+    /// (`selfhost/src/graph/job.hd`), whose failure `bug` words.
     ///
     /// # Errors
-    /// As [`Self::syntax`]'s.
-    pub(crate) fn check(
+    /// As [`Self::file`]'s.
+    pub(crate) fn does(
         &mut self,
-        (path, count): (&str, usize),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
-        self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::bodies(bytes, count)
-        })
+        bug: impl Fn(&str) -> NotImplemented,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        let [answer, ..] = self.run(job, serve, &bug)?;
+        answer.ok_or_else(|| bug(NOTHING))
     }
 
     /// What the templates of a module ask of the members of a tuple or a
@@ -329,7 +321,7 @@ impl Held<'_> {
     /// `path`.
     ///
     /// # Errors
-    /// As [`Self::syntax`]'s.
+    /// As [`Self::file`]'s.
     pub(crate) fn plans(
         &mut self,
         names: &Names<'_>,
@@ -337,49 +329,12 @@ impl Held<'_> {
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<crate::unit_stage::TemplatePlan>, NotImplemented> {
-        self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::plans(names, bytes)
-        })
-    }
-
-    /// The first column that `job`, a check of what is at `path`, gives, which
-    /// `read` reads.
-    fn checked<T>(
-        &mut self,
-        path: &str,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        read: impl FnOnce(&[u8]) -> Option<T>,
-    ) -> Result<T, NotImplemented> {
         let bug = |why: &str| {
-            NotImplemented::bug(
-                Stage::Body,
-                format!("the front stage failed on the bodies of {path}: {why}"),
-            )
+            let what = format!("the front stage failed on the bodies of {path}: {why}");
+            NotImplemented::bug(Stage::Body, what)
         };
-        let [answer, ..] = self.run(job, serve, bug)?;
-        read(&answer.ok_or_else(|| bug(NOTHING))?).ok_or_else(|| bug("its answer does not read"))
-    }
-}
-
-impl Held<'_> {
-    /// What the job `line` finds of several modules
-    /// (`selfhost/src/check/together.hd`).
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn together(
-        &mut self,
-        stage: Stage,
-        line: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<crate::front::Judged, NotImplemented> {
-        self.answer("together", stage, line, serve, |r| {
-            let errors = (0..r.count())
-                .map(|_| (r.u32() as usize, r.blob().to_vec()))
-                .collect();
-            Some((errors, r.blob().to_vec()))
-        })
+        let answer = self.does(job, serve, bug)?;
+        crate::unit_stage::plans(names, &answer).ok_or_else(|| bug("its answer does not read"))
     }
 
     /// The answer to `job` about a run's packages: `report`
@@ -389,7 +344,7 @@ impl Held<'_> {
     /// (`selfhost/src/graph/hosts.hd`). A trace names it `what`.
     ///
     /// # Errors
-    /// As [`Self::check`]'s.
+    /// As [`Self::file`]'s.
     pub(crate) fn package(
         &mut self,
         what: &str,
@@ -401,25 +356,10 @@ impl Held<'_> {
         })
     }
 
-    /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose
-    /// job is `job`.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn graph(
-        &mut self,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer("graph", Stage::UnitGraph, job, serve, |r| {
-            Some(r.rest().to_vec())
-        })
-    }
-
     /// The answer to an editor's question `job` (`selfhost/src/ide/answer.hd`).
     ///
     /// # Errors
-    /// As [`Self::check`]'s.
+    /// As [`Self::file`]'s.
     pub(crate) fn editor(
         &mut self,
         job: Vec<u8>,
@@ -484,22 +424,13 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// An instance for a job of `unit`, or for a job of no unit: the one this
-    /// thread had last, so that the scheduler, which gives a thread the
-    /// tasks near what it ran (`hd_sched::Spawn::near`), gives them to the
-    /// instance that has what they read; else the first free one of those
-    /// that worked on the unit before, the instance `near`, any other, else
-    /// a new one. It waits only when the run holds
-    /// as many as it may and all of them work, so a unit's large job never
-    /// holds up its small ones. cost: a look at each instance per job.
+    /// An instance for a job: the one this thread had last, else the first free
+    /// one, else a new one. It waits only when the run holds as many as it may
+    /// and all of them work. cost: a look at each instance per job.
     ///
     /// # Errors
     /// An instance failed, or this thread answers a job's request now.
-    pub(crate) fn hold(
-        &self,
-        unit: Option<UnitId>,
-        near: Option<usize>,
-    ) -> Result<Held<'_>, NotImplemented> {
+    pub(crate) fn hold(&self) -> Result<Held<'_>, NotImplemented> {
         let here = std::thread::current().id();
         let mut instances = self.lock();
         loop {
@@ -510,14 +441,10 @@ impl Session {
                 let what = "an answer to the front stage asked it for another job";
                 return Err(NotImplemented::bug(Stage::UnitIface, what.to_owned()));
             }
-            let free = |at: &usize| instances.all[*at].serving.is_none();
-            let homes = unit.and_then(|unit| instances.homes.get(&unit));
             let own = instances.all.iter().position(|i| i.served == Some(here));
             let at = (own.into_iter())
-                .chain(homes.into_iter().flatten().copied())
-                .chain(near)
                 .chain(0..instances.all.len())
-                .find(free)
+                .find(|at| instances.all[*at].serving.is_none())
                 .or_else(|| {
                     (instances.all.len() < self.most).then(|| {
                         instances.all.push(Instance::default());
@@ -525,12 +452,6 @@ impl Session {
                     })
                 });
             if let Some(at) = at {
-                if let Some(unit) = unit {
-                    let homes = instances.homes.entry(unit).or_default();
-                    if !homes.contains(&at) {
-                        homes.push(at);
-                    }
-                }
                 let instance = &mut instances.all[at];
                 instance.serving = Some(here);
                 instance.served = Some(here);
@@ -573,7 +494,7 @@ static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
 /// The stage failed, a compiler bug.
 pub fn file(text: &str) -> Result<File, String> {
     let session = Session::default();
-    let mut held = session.hold(None, None).map_err(|stop| stop.what)?;
+    let mut held = session.hold().map_err(|stop| stop.what)?;
     held.file(text, "a text").map_err(|stop| stop.what)
 }
 

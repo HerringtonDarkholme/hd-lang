@@ -253,7 +253,7 @@ impl Stamps:
         stamp := change_stamp(entry, started).map(fn(stamp): stamp.hex())
         for (was, hash) in self.old.get(&below).copied():
             if stamp == .Some(was):
-                for held in parsed(hash):
+                for held in Hash128::from_hex(hash):
                     self.new[below] = (was, hash)
                     return held
         hash := hash_of(read_bytes!(entry.path).unwrap_or([]))
@@ -277,17 +277,6 @@ impl Stamps:
         for (below, held) in &self.new:
             out.push("$below\t${held._0}\t${held._1}\n")
         out.build()
-
-fn parsed(hex: string) -> Hash128?:
-    if hex.len() != 32:
-        return .None
-    .Some(Hash128 { hi: word(hex.slice(0, 16))?, lo: word(hex.slice(16, 32))? })
-
-fn word(hex: string) -> u64?:
-    let value: u64 = 0
-    for c in hex.chars():
-        value = (value << 4) | u64(c.to_digit(16)?)
-    .Some(value)
 
 tests:
     use pkg.command.test_jobs.Record
@@ -473,6 +462,6 @@ tests:
 
     it("a hash is read back from its text"):
         hash := hash_of([1, 2, 3])
-        assert_equal(parsed(hash.hex()), .Some(hash))
-        assert_equal(parsed("0123"), .None)
-        assert_equal(parsed("x".repeat(32)), .None)
+        assert_equal(Hash128::from_hex(hash.hex()), .Some(hash))
+        assert_equal(Hash128::from_hex("0123"), .None)
+        assert_equal(Hash128::from_hex("x".repeat(32)), .None)

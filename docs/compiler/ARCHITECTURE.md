@@ -80,9 +80,10 @@ Services, driver and runtime:
 
 - `hd_cache`: the `CacheStore` interface, its memory and disk stores,
   entry framing and key rules. [DESIGN.md](../../crates/hd_cache/DESIGN.md)
-- `hd_sched`: the serial and threaded executors over the task
-  graph. Leaf crate. [DESIGN.md](../../crates/hd_sched/DESIGN.md)
-- `hd_driver`: the task graph of a run; assembles every output.
+- `hd_sched`: the threads of a run and the batched maps of a task.
+  Leaf crate. [DESIGN.md](../../crates/hd_sched/DESIGN.md)
+- `hd_driver`: the threads, bytes and store of a run, whose loop is
+  `selfhost/src/graph`; assembles every output.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
   driver asks of a stage's runner, and the runner on Node.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the

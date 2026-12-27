@@ -9,7 +9,8 @@ use std::sync::{Arc, OnceLock};
 #[derive(Clone)]
 pub struct StandardLibrary {
     source: Arc<dyn SourceSet + Send>,
-    import_index: Arc<OnceLock<hd_iface::iface::ImportIndex>>,
+    /// Its rows, as the front stage writes them.
+    import_index: Arc<OnceLock<Arc<[u8]>>>,
     pub hash: Hash128,
 }
 
@@ -48,13 +49,13 @@ impl StandardLibrary {
 
 impl StandardLibrary {
     /// Keeps `index` as its import index, unless a run did before.
-    pub(crate) fn keep_import_index(&self, index: hd_iface::iface::ImportIndex) {
+    pub(crate) fn keep_import_index(&self, index: Arc<[u8]>) {
         let _ = self.import_index.set(index);
     }
 
     /// The index, if a run made it. It never waits for one being made.
-    pub(crate) fn held_import_index(&self) -> Option<&hd_iface::iface::ImportIndex> {
-        self.import_index.get()
+    pub(crate) fn held_import_index(&self) -> Option<&[u8]> {
+        self.import_index.get().map(AsRef::as_ref)
     }
 }
 

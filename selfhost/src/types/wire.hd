@@ -199,6 +199,12 @@ impl Reader:
     pub fn left(&self) -> usize:
         self.bytes.len() - self.pos
 
+    ## All that is left, unread.
+    pub fn rest(&mut self) -> List[u8]:
+        from := self.pos
+        self.pos = self.bytes.len()
+        self.bytes.slice(from, self.pos)
+
     ## How many bytes have been read: where the next field starts.
     pub fn pos(&self) -> usize:
         self.pos

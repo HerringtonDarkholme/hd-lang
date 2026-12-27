@@ -37,18 +37,6 @@ pub fn toolchain_key(compiler: &str, target: &str, options: &str) -> Hash128 {
     k.finish()
 }
 
-/// `parse_key(f) = H("parse", toolchain, source_hash(f))`: an empty entry
-/// whose presence says that these bytes parse without a diagnostic. A
-/// `check` hit needs it, since its key ignores comments and blank lines,
-/// which can still detach a documentation comment.
-#[must_use]
-pub fn parse_key(toolchain: Hash128, source_hash: Hash128) -> Hash128 {
-    let mut k = StableHasher::new("parse");
-    k.hash(toolchain);
-    k.hash(source_hash);
-    k.finish()
-}
-
 /// `depfiles_key(p) = H("depfiles", toolchain, identity(p))`: the skims of
 /// a package whose files cannot change under one key, read once per
 /// machine instead of skimming its files on every run (§5.5). The

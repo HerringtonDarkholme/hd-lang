@@ -28,6 +28,8 @@ pub(crate) enum Found {
     Declared,
     /// A node of a module's syntax.
     Node,
+    /// What the parse of a file reports.
+    Parse,
 }
 
 type Entry = (Found, usize, Vec<u8>);
@@ -140,7 +142,7 @@ impl Run<'_> {
             job.u32(u32_of(*at));
             job.blob(bytes);
         }
-        let mut instance = self.files.stages.hold(None, None)?;
+        let mut instance = self.files.stages.hold()?;
         let answer = self.answering(&mut instance, |instance, serve| {
             instance.package("report", job.bytes, serve)
         })?;

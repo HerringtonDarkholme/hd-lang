@@ -2,16 +2,11 @@
 ## modules by their places in the [`Project`], from which the rest of what
 ## the front stage reads of them comes.
 use pkg.graph.project.{
-    ASKS_COMPLETION,
-    ASKS_NAMES,
-    ASKS_USES,
     ENTERED,
     ENTRY,
     EXECUTABLE,
     INTEGRATION,
-    LINTS,
     Module,
-    PRINTED,
     Project,
     QUERIED,
     TASK,
@@ -29,10 +24,6 @@ let RUNNER: (string, string) = ("std.testing", "TestRunner")
 
 fn goal_of(word: string) -> Goal:
     match word:
-        "entry" => .Entry
-        "uses" => .Uses
-        "paths" => .Paths
-        "bodies" => .Bodies
         "plans" => .Plans
         "scope" => .Scope
         _ => panic("expected a goal, found '$word'")
@@ -149,15 +140,14 @@ fn session(project: &Project, outer: List[(string, usize)]) -> *mut Session:
 # What the job for the bodies of module `m` asks of it, onto `to`.
 fn asked(project: &Project, m: usize, tested: bool, to: &mut ModIn) -> void:
     module := &project.modules[m]
-    root := module.package == 0
-    queried := module.has(QUERIED)
-    if project.asks == ASKS_COMPLETION && queried:
+    asks := project.asks_of(m)
+    if asks.complete:
         to.facts = .Some(true)
         to.complete = .Some(project.offset)
-    else if project.asks == ASKS_NAMES && queried || project.asks == ASKS_USES && (queried || root):
+    else if asks.names:
         to.facts = .Some(true)
         to.names = true
-    else if project.has(LINTS) && root:
+    else if asks.lints:
         to.facts = .Some(false)
         to.lints = true
         to.main = main_site(project, module)
@@ -170,7 +160,7 @@ fn asked(project: &Project, m: usize, tested: bool, to: &mut ModIn) -> void:
         if module.has(INTEGRATION):
             to.binds.extend(project.host.slice(0, project.runtime))
     to.verify = project.has(VERIFY)
-    to.whole = module.has(PRINTED)
+    to.whole = asks.printed
     # What an input declares is seen by the inputs after it, and `src/lib.hd`'s
     # by every input whose session holds it (`cli.repl.package.lib`).
     to.lasting = to.session.is_some() || m == project.library

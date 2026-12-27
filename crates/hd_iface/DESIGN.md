@@ -383,10 +383,9 @@ Every header rule runs in exactly one of three stages:
   unit F's uses reach, and F's interface key holds only the units its
   headers read. `HeaderCheck(F)` reports them: `build_unit` returns them
   apart from its diagnostics
-  (its last column, §4.13), which the driver hands from the interface build
-  to the same run's `HeaderCheck`, so a cold build builds each module
-  scope once. A run that reuses the interface builds F's module
-  scopes again for them (`goal uses`, §4.13). Its key adds F's own API text
+  (§4.13), and the interface build tells both, so a cold build builds each
+  module scope once. A run that reuses the interface builds F's module
+  scopes again for them (`uses U`, §4.13). Its key adds F's own API text
   and use roots, so a body-only use edit still reports. A module's
   `ModulePrep` builds its scope too and notes whether a use reported an
   error, so its `Body` and `ModuleFinish` know the file has one without
@@ -567,20 +566,18 @@ its next job, so `main!` suspends for it (`Page.next!`); see
 [crates/hd_web/DESIGN.md](../hd_web/DESIGN.md).
 
 **An instance per thread of the run.** A run holds up to `HD_JOBS`
-instances of the program (`selfhost::Session`), each started by a job that
-finds none idle; one at `HD_JOBS=1`, in a page, and for a tool that parses a
-text. An instance lives to the run's end and takes jobs in a loop: it asks
-for `next`, does what the answer says, and asks again, until the answer is
-empty. A language server's main loop is the model, with the driver as its
-client.
+instances of the program, each of a worker thread that does one job after
+another, and one more, whose only job is the loop that hands them out
+([crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md#62-threads)). At
+`HD_JOBS=1`, in a page, and for a tool that parses a text there is one, which
+does the loop's jobs between two of its steps.
 
 The instances share no memory. This is the shape of Go's compiler and of
 rustc's crates: workers that share encoded interfaces and no heap.
 
-- **A unit belongs to one instance**: its resolution, its modules and its
-  bodies run there, so nothing is built twice. Its first job takes an idle
-  instance, the one that parsed its file where that is idle. Its later jobs
-  wait for that instance, and for no other.
+- **A unit is built once.** Its later jobs are near the instance that built
+  it, and any other that is idle takes them when it has nothing nearer: it
+  reads the unit's interface instead of its build.
 - **What another instance made comes in as bytes, once**: a unit's
   interface as the store keeps it, a file's parse as its columns, and std's
   import index as rows. The driver holds all three. An instance reads an
@@ -592,8 +589,7 @@ rustc's crates: workers that share encoded interfaces and no heap.
   it waits for that parse.
 - **Nothing waits in a ring.** A job that waits does so for a parse, which
   asks for nothing, or for the import index, whose job waits for parses
-  alone. A thread takes an instance before it marks a file or the index as
-  under way. An answer that asked for another job is refused (`Session::hold`).
+  alone.
 
 What a job makes stays on the instance's heap, in the resolver's own types,
 for the jobs after it:
@@ -615,15 +611,19 @@ What crosses out is what the Rust stages after it read: a file's columns
 and a unit's entry. The ported checker reads both in place, in the same
 program; the boundary stays per file and per unit.
 
-The driver's jobs, each the answer to `next`:
+The driver's jobs:
 
 | Job | What the stage gives |
 | --- | --- |
 | `syntax KEY` | the file's token and tree columns |
-| `goal entry`, then a unit | the unit's interface entry |
-| `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
-| `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
-| `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
+| `graph start`, then what the run has | the front half of the run: this loop does the jobs below, or has other instances do them ([crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md#62-threads), `selfhost/src/graph/job.hd`) |
+| `parse M KEY` | whether module `M`'s file parses, which an entry under `KEY` says too |
+| `iface U` | the interface entry of unit `U` and what its uses report, told as `made`; the answer has what the loop reads of it, the read list and the digest |
+| `uses U` | what its uses report, for an interface the run reused |
+| `paths U` | which of its use paths name no module, for a unit the run does not build |
+| `goal plans`, `goal scope`, then a module | what its templates ask, or the names that it binds |
+| `check M`, then its keys and its row | the check stage only: what the store has of module `M`, or a check of it ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)). What it asks besides is in `selfhost/src/check/job.hd` |
+| `unit`, `reach`, `order`, `apart` | a question about several modules or units (`selfhost/src/check/together.hd`) |
 | `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
 | `hosts` | whether the manifests' `[host]` tables and the traits marked `@host` agree (`selfhost/src/check/hosts.hd`) |
 | `plan`, `needs`, then the entry points of the root's modules | the test cases that run; the reports of the capabilities that the manifest does not grant, and what each test case needs (`selfhost/src/check/entries.hd`, `ungranted.hd`) |
@@ -632,17 +632,15 @@ The driver's jobs, each the answer to `next`:
 **What the run's modules are crosses once.** The first job of an instance
 asks for `project`: every package, module and unit by place, with the
 hash of each text, what each module and each unit uses, and what a module's
-job needs besides (`selfhost/src/graph/project.hd`). The stage makes it
-itself, from the run's packages, what the modules' stage said of them, and
-the settings (`selfhost/src/graph/about.hd`). A job then names its unit and modules by place, `goal
-entry UNIT TESTS MODULE...` (`selfhost/src/resolve/job.hd`), and the stage
+job needs besides (`selfhost/src/graph/project.hd`). The loop makes it from the run's packages, what the modules' stage said of them, and
+the settings (`selfhost/src/graph/about.hd`). A job then names its unit and modules by place, `iface
+UNIT` or `check MODULE ...`, and the stage
 works out the rest from the project: use roots, the scope of a REPL input's
 session (below), what `main` binds, whose interfaces the job may read (those
 its unit's uses lead to), and in which of them an implementation may lie
 that no use shows. The run's texts and what each unit uses are fixed before
 the first job, so nothing in it changes; a session has a project for each
-input. It costs one list of the modules and their uses an instance, and a
-job's own words are as many as its modules. The stage asks with
+input. It costs one list of the modules and their uses an instance. The stage asks with
 `Compiler.ask`, a line of words, and takes the answer with
 `Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
 flag `0` or `1`:
@@ -651,6 +649,9 @@ flag `0` or `1`:
 | --- | --- |
 | `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::File::write`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
+| `made KIND U`, `broken U`, a line, then a row | nothing: what a job made of unit `U`, a row of the records (`selfhost/src/graph/rows.hd`) or the names that no use may bind |
+| `found WHAT AT`, a line, then diagnostics | nothing: what a job reports |
+| `entry KIND KEY`, `put KIND KEY` | the section of an entry of the store after a `1`; nothing, once it is stored |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `project` | the run's packages, modules and units (above) |
 | `lines M` | the length of module `M`'s file and where its code lines start, which place what a `check` entry holds |
@@ -659,19 +660,12 @@ flag `0` or `1`:
 | `iface U` | whether unit `U` has an interface, for a job of no unit. A unit's job knows: one that its uses lead to has, and it does not read any other, built by now or not |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
 | `deep U` | its deep hash |
-| `hints N` | std's exports and modules named `N`; `?` when no run and no store has the index, which the stage then builds and tells (`index`) |
+| `index` | std's import index as rows, which an instance asks for once, at its first hint; nothing when no run and no store has it, and the job then builds it and tells it |
 | `loose N` | the units with an implementation that neither its trait nor its type leads to, of those whose interface is there, from the `N`th on. A job reads those that its unit leads to |
 | `settled N` | the units that no job is left of, nor of a module of theirs, from the `N`th on, in the order that the loop said so (`Do.Settled`). An instance asks as it starts a job, and frees what it holds of their files and builds |
 
-A unit's columns of `Compiler.bytes` are, from 1: the read list; the
-entry's ten sections (items, diagnostics, anchors, private names, looping
-names, module uses, hidden hash, mentions, documentation, transitive
-hash); the broken names; and the uses' diagnostics, the one column of
-`goal uses`. A module's are its items, as an entry holds them; their
-documentation; its scopes, anchors, inline sites, derivation blocks and
-written names; what its uses report; and what its
-`tests:` block reports. A stage that gives no column, or an entry with one
-missing, is a compiler bug.
+The answer to a job is one column of `Compiler.bytes`. A stage that gives
+none is a compiler bug.
 
 **A module's job never builds a unit.** When this run built the unit, the
 instance holds that build, and the module is read out of it. Otherwise

@@ -30,7 +30,7 @@ in each crate's `Cargo.toml`.
 | `hd_deps` | The packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`: manifests, version selection, `git` fetching, tree hashes, `hd.sum`), as the driver takes them, and std on disk | [Dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
-| `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
+| `hd_sched` | The threads of a run and the batched maps of a task; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
 | `hd_driver` | The task graph of a run; assembles compiler outputs | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |

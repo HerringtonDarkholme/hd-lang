@@ -20,20 +20,19 @@ use hd_opt::steps::Step;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::unit_stage::CheckedModule;
 use collect_stage::Stop;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, parse_key, prog_key, toolchain_key};
+use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
-use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
+use hd_sched::SerialOrder;
 use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
@@ -59,8 +58,8 @@ pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
 use front::{
-    HeldIface, Unplaced, body_index, cfg_body_key, configured_body_keys, graph::Ended,
-    item_section, split_sections,
+    HeldIface, Unplaced, body_index, cfg_body_key, configured_body_keys, item_section,
+    split_sections,
 };
 mod host_declarations;
 pub mod ide;
@@ -224,14 +223,18 @@ impl Executor {
 /// ([`Run::unit_answer`]).
 #[derive(Default)]
 struct UnitJob<'a> {
-    /// The instance it runs in.
-    at: usize,
+    /// What a trace calls it, a job of the run's loop.
+    name: String,
+    _span: Option<hd_base::trace::Span>,
+    started: u64,
     /// The file it was asked to parse, until it told its parse.
     parsing: Option<skims::Parsing<'a>>,
     /// Std's import index, which it builds.
     index: Option<BuildingIndex<'a>>,
     /// What it told the driver and does not read.
     failed: Option<NotImplemented>,
+    /// The claims on the entries that it did not find.
+    owed: Vec<Owed<'a>>,
 }
 
 /// Which job of the run's front stage builds std's import index: one at a
@@ -1198,9 +1201,6 @@ struct CollectOut {
     starts: Starts,
 }
 
-/// What the check stage gave of a module, until its check takes it.
-type GivenModule = Mutex<Option<CheckedModule>>;
-
 /// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
@@ -1290,24 +1290,17 @@ struct Run<'a> {
     rows: rows::Rows<'a>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
-    /// Whether each file parses, once the run has parsed it.
-    parse: Vec<OnceLock<bool>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
     /// Per module: the modules it depends on, sorted, itself left out
     /// ([`module_graph`]).
     deps: Vec<Vec<ModuleId>>,
-    /// The loop that says what the front half does next.
+    /// What the loop of the front half said so far.
     looping: front::graph::Loop,
     iface: Vec<OnceLock<Option<HeldIface>>>,
     /// Per unit, the names of declarations that do not parse, which its build
     /// left beside its rows until the run takes them.
     built: Vec<Mutex<Option<Vec<u8>>>>,
-    /// Per module: what the check stage gave of it and of those it is checked
-    /// with, whose first it is, until each is taken ([`Run::given`]).
-    given: Vec<OnceLock<Result<Vec<GivenModule>, NotImplemented>>>,
-    /// Per unit: its modules that one job checks ([`Run::checked_together`]).
-    together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -1421,7 +1414,7 @@ struct RunCaches {
     /// leads to, in the order that the run took their interfaces.
     loose: Mutex<Vec<u32>>,
     /// Std's import index as the store holds it, once the front stage asked.
-    index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
+    index_entry: OnceLock<Option<CacheSection>>,
     /// The job that builds it when neither the store nor an earlier run
     /// did.
     index_job: IndexJob,
@@ -1985,16 +1978,7 @@ fn par_files<R: Send>(
     if let Executor::Pool(threads) = executor
         && items.len() > 1
     {
-        let out = Mutex::new(Vec::new());
-        let mut g = TaskGraph::default();
-        g.add(TaskKind::UnitGraph, &[]);
-        // One task maps the items: `par_map` is parallel inside a pool task.
-        hd_sched::pool::run_pool(g, threads, &|_, _, _| {
-            *lock(&out) = hd_sched::par_map(items, |&m| f(m));
-        });
-        return out
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        return hd_sched::pool::run(threads, |_| hd_sched::par_map(items, |&m| f(m)));
     }
     let _ = executor;
     items.iter().map(|&m| f(m)).collect()
@@ -2149,23 +2133,10 @@ fn build_packages_inner(
     };
     {
         let _span = phase("tasks");
-        let mut g = TaskGraph::default();
-        g.add(TaskKind::UnitGraph, &[]);
-        let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
-        let left = match host.executor {
-            Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
+        match host.executor {
+            Executor::Serial(_) => run.goes(1),
             #[cfg(feature = "threads")]
-            Executor::Pool(threads) => hd_sched::pool::run_pool(g, threads, &exec).1,
-        };
-        // A task graph that leaves tasks behind is a scheduling bug.
-        if left > 0 {
-            run.stop(
-                Stage::PackageResult,
-                &NotImplemented::bug(
-                    Stage::PackageResult,
-                    format!("{left} tasks never became ready"),
-                ),
-            );
+            Executor::Pool(threads) => hd_sched::pool::run(threads, |threads| run.goes(threads)),
         }
     }
     let owners = if metadata_only {
@@ -2381,14 +2352,14 @@ fn run_setup<'r>(
         files,
         rows,
         skim: skims,
-        parse: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
-        looping: front::graph::Loop::new(host.executor.threads(), n, nf, packages.doc_scopes),
+        looping: front::graph::Loop {
+            keeps: packages.doc_scopes,
+            ..front::graph::Loop::default()
+        },
         deps,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         built: (0..nf).map(|_| Mutex::default()).collect(),
-        given: (0..n).map(|_| OnceLock::new()).collect(),
-        together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3082,10 +3053,6 @@ impl Run<'_> {
     /// join on the same thread; [`hd_cache::task`] tells the cache so, and
     /// a claimed miss there does not wait while the outer task's claim is
     /// held (#2018).
-    fn exec(&self, id: TaskId, kind: TaskKind, sp: &dyn Spawn) {
-        hd_cache::task(|| self.exec_task(id, kind, sp));
-    }
-
     /// A provider publishes its failed read before this flag. Healthy tasks
     /// do one constant-time probe; only the first failure copies a message.
     fn stop_source_error(&self) -> bool {
@@ -3104,70 +3071,29 @@ impl Run<'_> {
         true
     }
 
-    fn exec_task(&self, _id: TaskId, kind: TaskKind, sp: &dyn Spawn) {
+    /// Does all of the run, on `threads` threads: its front half, whose jobs
+    /// run side by side, and then the collection and the link of a program, whose
+    /// maps do.
+    fn goes(&self, threads: usize) {
+        let _: Option<()> = (|| {
+            self.part("UnitGraph", || self.front_half(threads))?;
+            self.part("PackageResult", || self.package_result())?
+                .then_some(())?;
+            self.part("Collect", || self.collect())?.then_some(())?;
+            self.part("Link", || self.link())
+        })();
+    }
+
+    /// Does a part of the run, unless an input failed to read before it.
+    fn part<R>(&self, name: &'static str, f: impl FnOnce() -> R) -> Option<R> {
         if self.stop_source_error() {
-            return;
+            return None;
         }
-        // A module's or unit's task is named by its path.
-        let _span = hd_base::trace::span("task", || match kind {
-            TaskKind::Parse(i) | TaskKind::ModulePrep(i) => {
-                format!("{} {}", kind.name(), self.table.modules[i as usize].path)
-            }
-            TaskKind::UnitIface(i) | TaskKind::HeaderCheck(i) => {
-                format!("{} {}", kind.name(), self.table.units[i as usize].path)
-            }
-            _ => kind.name().to_owned(),
-        });
-        let t0 = self.host.clock.now_ns();
-        let mut child_ns = 0;
-        let ended = match kind {
-            // module_graph has already completed every skim. UnitGraph
-            // accounts for them together, so there is no per-file work.
-            TaskKind::Skim(_) => None,
-            TaskKind::UnitGraph => {
-                self.unit_graph(sp);
-                None
-            }
-            TaskKind::UnitIface(f) => Some(self.unit_iface(f as usize)),
-            TaskKind::HeaderCheck(f) => Some(self.header_check(f as usize)),
-            TaskKind::Together(k) => Some(self.judge(k as usize)),
-            TaskKind::ModulePrep(m) => {
-                let row;
-                (child_ns, row) = self.module_prep(m as usize);
-                Some(self.check_ended(m as usize, row))
-            }
-            TaskKind::PackageResult => {
-                self.package_result(sp);
-                None
-            }
-            TaskKind::Ext(ExtTask::Collect) => {
-                self.collect(sp);
-                None
-            }
-            TaskKind::Ext(ExtTask::Link) => {
-                self.link();
-                None
-            }
-            // A file a `parse` entry says parses cleanly is not read for it.
-            TaskKind::Parse(f) => Some(Ended::Parsed(f as usize, self.parses(f as usize))),
-        };
-        if self.host.std.has_read_errors() {
-            // The loop hears nothing of a failed input, so the run stores no
-            // row of it, and its claims end when it drops.
-            return;
-        }
-        let mut c = lock(&self.counters);
-        *c.tasks.entry(kind.name()).or_default() += 1;
-        *c.stage_ns.entry(kind.name()).or_default() += self
-            .host
-            .clock
-            .now_ns()
-            .saturating_sub(t0)
-            .saturating_sub(child_ns);
-        drop(c);
-        if let Some(ended) = ended {
-            self.ended(sp, ended);
-        }
+        let _span = hd_base::trace::span("task", || name.to_owned());
+        let started = self.host.clock.now_ns();
+        let given = hd_cache::task(f);
+        self.count_task(name, started);
+        Some(given)
     }
 
     /// Records a stage's answer. A "not implemented" answer is
@@ -3654,9 +3580,9 @@ impl Run<'_> {
     /// keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
-    fn collect(&self, sp: &dyn Spawn) {
+    fn collect(&self) -> bool {
         if lock(&self.diags).has_errors() {
-            return;
+            return false;
         }
         let names = self.names();
         // A root in no module has no body, which collection refuses.
@@ -3694,7 +3620,7 @@ impl Run<'_> {
                     .map(|p| (names.item(&p.case.module, &p.item), Some(p.module)))
                     .collect();
                 if cases.is_empty() {
-                    return;
+                    return false;
                 }
                 let key = format!(
                     "test:{}:{}",
@@ -3710,7 +3636,7 @@ impl Run<'_> {
                     vec![(root, module(ENGINE_MODULE))],
                 )
             }
-            Goal::Analyze | Goal::CheckTests => return,
+            Goal::Analyze | Goal::CheckTests => return false,
         };
         if matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. })
             && let Some(m) = self
@@ -3732,7 +3658,7 @@ impl Run<'_> {
                     "`{entry_key}` has a private `main`; make it `pub` to use it as the entry point"
                 ),
             );
-            return;
+            return false;
         }
         let mut modules: Vec<(&str, Hash128)> = Vec::new();
         // std's content is in the toolchain key; a dependency's reached
@@ -3754,7 +3680,7 @@ impl Run<'_> {
                     modules.push((module.path.as_str(), hash));
                 }
                 _ if module.package == 0 && self.builds_module(m) => {
-                    return;
+                    return false;
                 }
                 _ => {}
             }
@@ -3804,7 +3730,7 @@ impl Run<'_> {
             && let Some(sections) = self.lookup(EntryKind::Link, pkey)
             && self.linked(&sections)
         {
-            return;
+            return false;
         }
         let Some(p) = self.program() else {
             self.stage::<()>(
@@ -3814,11 +3740,10 @@ impl Run<'_> {
                     "a module's check entry did not decode",
                 )),
             );
-            return;
+            return false;
         };
         if matches!(self.goal, Goal::Fixture { .. }) {
-            self.collect_fixture(sp, p, pkey);
-            return;
+            return self.collect_fixture(p, pkey);
         }
         if matches!(
             self.goal,
@@ -3835,7 +3760,7 @@ impl Run<'_> {
                 price: self.test_chunks.filter(|_| tests),
             };
             let Some(out) = self.collect_program(p, env, starts, pkey) else {
-                return;
+                return false;
             };
             if let Some((cases, chunks)) = self.split_tests(p, &out) {
                 let _ = self.chunk_cases.set(cases);
@@ -3843,8 +3768,8 @@ impl Run<'_> {
             } else {
                 let _ = self.collect.set(Box::new(out));
             }
-            sp.add(TaskKind::Ext(ExtTask::Link), &[]);
-        });
+            true
+        })
     }
 
     /// The collection of the program that starts from `starts`, all that it
@@ -3938,7 +3863,7 @@ impl Run<'_> {
     /// Roots the case's declarations at their declared types. It is not an
     /// executable: no Termination conversion or host providers are installed.
     #[cfg(feature = "fixtures")]
-    fn collect_fixture(&self, sp: &dyn Spawn, p: &ProgramTables, pkey: Hash128) {
+    fn collect_fixture(&self, p: &ProgramTables, pkey: Hash128) -> bool {
         let names = self.names();
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
@@ -3962,7 +3887,7 @@ impl Run<'_> {
                 })
                 .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
-                return;
+                return false;
             };
             let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
                 .map(|(def, layout)| FixtureLayout {
@@ -3999,7 +3924,7 @@ impl Run<'_> {
                 price: None,
             };
             let Some(out) = self.collect_program(p, env, starts, pkey) else {
-                return;
+                return false;
             };
             // Which declaration slots have an instance: one pass over the
             // instances, then one read per definition. A std instance, as the
@@ -4035,12 +3960,12 @@ impl Run<'_> {
             notes.sort_stable();
             let _ = self.fixture_notes.set(notes);
             let _ = self.collect.set(Box::new(out));
-            sp.add(TaskKind::Ext(ExtTask::Link), &[]);
-        });
+            true
+        })
     }
 
     #[cfg(not(feature = "fixtures"))]
-    fn collect_fixture(&self, _: &dyn Spawn, _: &ProgramTables, _: Hash128) {
+    fn collect_fixture(&self, _: &ProgramTables, _: Hash128) -> bool {
         self.stage::<()>(
             Stage::Collect,
             Err(NotImplemented::new(
@@ -4048,6 +3973,7 @@ impl Run<'_> {
                 "fixture emission requires hd_driver's fixtures feature",
             )),
         );
+        false
     }
 
     /// The `check` role of module `m`: a test run, and `hd check --tests`,

@@ -26,7 +26,7 @@ contract. §3.11 to §3.23 describe each structure.
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
-| task graph | §3.21 | `hd_sched::TaskGraph` |
+| jobs of a run | §3.21 | `selfhost/src/graph/turns.hd` |
 | instance table | §3.22 | `hd_mono::layout::InstanceTable` |
 | Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
 
@@ -386,7 +386,7 @@ side columns.
 The pool, the path table, the item index, the module scope, impl tables
 and TIR locals are columns indexed by an ID. A pass that reads one
 property reads one dense column. A record whose every access reads all
-its fields stays one struct, such as a task node (§3.21).
+its fields stays one struct.
 
 **Building blocks** in `hd_base`:
 
@@ -828,33 +828,28 @@ Positions in `check` entries are relative to code lines (§3.7), so
 emission never needs the syntax tree. `clpack` holds one module's Cranelift machine code
 ([engines §18.2](engines-and-test-runner.md#182-compile-caches)).
 
-### 3.21 The Scheduler's Task Graph
+### 3.21 The Jobs Of A Run
 
-The driver and finished tasks add tasks and edges; the executor pops
-ready tasks; tasks read their dependencies' result slots.
+The loop of a run's front half (`selfhost/src/graph/job.hd`) numbers the jobs
+as it asks for them, and holds each until a worker takes it:
 
-`hd_sched::TaskGraph` holds a `Vec` of task nodes and a ready queue. A
-node is `kind`, `waiting_on`, `successors`, `state` (`Waiting | Ready |
-Running | Done | Cancelled`), `priority` and the readiness number of its
-live ready entry. `TaskId` is its index, in creation order. The ready
-queue is a deque, a binary heap or a seeded bag, by the serial order;
-an edge into a ready task leaves its entry dead, and a pop skips it.
+- **The graph** (`Run` in `selfhost/src/graph/run.hd`) counts, for each unit
+  and module, what it still waits for. A job is asked for when its count is
+  zero, so a job in the queue can always start.
+- **The queue** (`Turns` in `selfhost/src/graph/turns.hd`) is one heap by
+  rank, a heap for each worker of the jobs near it, or a seeded bag. A job
+  taken from one queue is dead in the other, and a pick drops a dead entry
+  when it meets it.
+- **What jobs make** is in the driver's `OnceLock`s, by the place of
+  the file, unit or module, and in the instance that made it.
 
-- **An edge from a finished task counts as satisfied at once.**
-- **Creation guard.** `add_held` starts a task with `waiting_on = 1`; the
-  creator adds its edges, then `release` drops the guard. So a task never
-  becomes Ready while its edges are still being added.
-- **The pool executor** (feature `threads`) runs ready tasks on its own
-  graph threads, and their batched maps on a rayon pool; the graph sits
-  behind one mutex, held only to pop, add, edge, release or complete.
-- **Result slots** are per-kind `OnceLock`s in the driver, indexed by
-  the dense file, unit or module ID.
+A workspace check's jobs, one for each member, are known at the start
+(`hd_sched::pool::Jobs`): a count of waits for each, and the jobs that wait
+until it is ready or ended. Each waits only for earlier ones, so there is no
+cycle to find.
 
-One mutex guards the graph, not per-node atomics and edge-list locks: a
-run has a few hundred tasks, each far longer than the lock.
-
-**Determinism.** Task IDs and executor order never reach output. The
-serial executor picks FIFO, by priority then creation order, or by a
+**Determinism.** Job numbers and the order in which jobs end never reach
+output. One thread takes the jobs first in first out, by rank, or by a
 seeded shuffle.
 
 ### 3.22 Codegen: The Instance Table

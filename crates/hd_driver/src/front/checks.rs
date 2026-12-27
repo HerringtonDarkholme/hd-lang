@@ -1,140 +1,173 @@
 //! The checks of a module: its key, its bodies, its `check` entry, and the
 //! package's result over all of them.
 
+use hd_base::work::{Counter, add};
+use hd_base::{FileId, Span};
+
 use super::{
-    Arc, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind, ExtTask, Found, Goal,
-    Hash128, HashMap, Item, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Run, Spawn,
-    Stage, TaskKind, UnitId, UnitImpls, Writer, is, join_sections, lock, parse_key, u32_of,
-    unit_stage,
+    Arc, CheckInput, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, Item, ModuleId,
+    NotImplemented, OwnerMap, Plans, Reader, Run, Stage, UnitId, UnitImpls, UnitJob, Writer, is,
+    join_sections, lock, u32_of, unit_stage,
 };
-use crate::ide::Told;
+use crate::Owed;
 use crate::unit_stage::UnitGoal;
 
+/// The kinds of the entries that a job names.
+fn kind_of(name: &str) -> Option<EntryKind> {
+    [
+        EntryKind::Parse,
+        EntryKind::Check,
+        EntryKind::Lint,
+        EntryKind::Uses,
+    ]
+    .into_iter()
+    .find(|kind| kind.as_str() == name)
+}
+
 impl Run<'_> {
-    /// A module's cache claim covers its complete check and put on this
-    /// worker. Yielding between preparation, bodies and that put lets it
-    /// wait for another module while holding this one's claim (#1981).
-    /// Modules still run in parallel, as do independent bodies within one.
-    /// Returns Body/Finish time to exclude from Prep's stage attribution, and
-    /// the length of the row that the run holds now, if it made one.
-    pub(crate) fn module_prep(&self, mi: usize) -> (u64, Option<usize>) {
-        // ruled out: the loop gives the key with the job.
-        let Some(((key, strict), row)) = self.looping.checks[mi].get().cloned() else {
-            return (0, None);
+    pub(super) fn key_of(&self, m: usize, key: Hash128) {
+        let path = self.table.modules[m].path.clone();
+        lock(&self.counters).check_keys.insert(path, key);
+    }
+
+    /// The answer to what the check of a module asks, or `None` for another
+    /// question.
+    pub(crate) fn check_answer<'a>(
+        &'a self,
+        job: &mut UnitJob<'a>,
+        line: &str,
+        told: &[u8],
+    ) -> Option<Vec<u8>> {
+        let words: Vec<&str> = line.split(' ').collect();
+        let module = |word: &str| (word.parse().ok()).filter(|m| *m < self.check.len());
+        let hash = |word: &str| u128::from_str_radix(word, 16).map_or_default(Hash128);
+        match words[..] {
+            ["row", m, at, len, key] => {
+                let at = (at.parse().ok()).zip(len.parse().ok());
+                return Some(self.take_row(module(m)?, at?, hash(key)));
+            }
+            ["stored", m, key] => {
+                let (m, key) = (module(m)?, hash(key));
+                let Some(sections) = self.lookup(EntryKind::Check, key) else {
+                    job.owed.push(self.owed(EntryKind::Check, key));
+                    return Some(Vec::new());
+                };
+                if sections.is_empty() {
+                    return Some(vec![0]);
+                }
+                return Some(self.read_check(m, &sections, CheckInput::Fetched));
+            }
+            ["held", m, key] => {
+                let key = (key != "-").then(|| hash(key));
+                return Some(self.keep_check(module(m)?, key, told));
+            }
+            ["entry", kind, key] => {
+                let (kind, key) = (kind_of(kind)?, hash(key));
+                let parts = self.lookup(kind, key);
+                if parts.is_none() {
+                    job.owed.push(self.owed(kind, key));
+                }
+                return Some(parts.map_or_default(|parts| {
+                    let part = parts.first().map_or(&[][..], AsRef::as_ref);
+                    [&[1], part].concat()
+                }));
+            }
+            ["put", kind, key] => {
+                let part = [told];
+                let parts = if told.is_empty() { &[][..] } else { &part };
+                self.put(kind_of(kind)?, hash(key), parts);
+            }
+            ["found", what, at] => {
+                let (kind, errors) = match what {
+                    "unit" => (Found::Unit, true),
+                    "parse" => (Found::Parse, true),
+                    "together" => (Found::Together, true),
+                    "lint" => (Found::Lint, false),
+                    _ => (Found::Check, what == "errors"),
+                };
+                let at: usize = at.parse().ok()?;
+                if what == "parse" {
+                    let clean = Reader::new(told).count() == 0;
+                    let _ = self.clean.get(at)?.set(clean);
+                    let path = self.table.modules[at].path.clone();
+                    lock(&self.counters).parsed.push(path);
+                }
+                self.found(kind, at, told, errors);
+            }
+            ["map", m] => {
+                let _ = self.told[module(m)?].set(told.to_vec());
+            }
+            ["stop", m, kind, lo, hi] => {
+                let (m, what) = (module(m)?, String::from_utf8_lossy(told).into_owned());
+                let file = FileId::from_raw(u32_of(m));
+                let (lo, hi) = (lo.parse().unwrap_or(0), hi.parse().unwrap_or(0));
+                if kind == "form" {
+                    let stop = NotImplemented::new(Stage::Body, what).at(Span { file, lo, hi });
+                    lock(&self.unsupported).insert(m, stop);
+                } else {
+                    self.stage::<()>(Stage::Body, Err(NotImplemented::bug(Stage::Body, what)));
+                }
+            }
+            ["poison", _] => {
+                let path = String::from_utf8_lossy(told).into_owned();
+                lock(&self.unexplained_poison).get_or_insert(path);
+            }
+            ["errors"] => {
+                return Some(if self.has_errors() {
+                    vec![1]
+                } else {
+                    Vec::new()
+                });
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// The end of the claim on an entry that a job found missing, unless the
+    /// job put it by then.
+    fn owed(&self, kind: EntryKind, key: Hash128) -> Owed<'_> {
+        Owed {
+            store: self.host.store,
+            kind,
+            key,
+        }
+    }
+
+    /// Takes the row of module `m` at `at` in its set's record, which `key`
+    /// found. Its file parses, or it had no row.
+    pub(super) fn take_row(&self, m: usize, at: (usize, usize), key: Hash128) -> Vec<u8> {
+        let set = usize::from(self.table.modules[m].package) * 2;
+        let Some(sections) = self.rows.check(set, &(at.0..at.0 + at.1)) else {
+            return Vec::new();
         };
+        self.key_of(m, key);
+        let _ = self.clean[m].set(true);
+        self.read_check(m, &sections, CheckInput::Row)
+    }
+
+    /// Takes what a check gave of module `m`, `given` (`Given.written` of
+    /// `selfhost/src/check/kept.hd`), and stores its entry under `key`.
+    fn keep_check(&self, m: usize, key: Option<Hash128>, given: &[u8]) -> Vec<u8> {
+        let mut r = Reader::new(given);
+        let sections: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+        add(Counter::StageBodies, u64::from(r.u32()));
+        let whole = (r.u8() != 0).then(|| (r.blob(), r.blob()));
+        if self.renders_module(m) {
+            self.note_tir(&sections, whole);
+        }
+        if let Some(key) = key {
+            self.put(EntryKind::Check, key, &sections);
+        }
         lock(&self.counters)
-            .check_keys
-            .insert(self.table.modules[mi].path.clone(), key);
-        // A module whose key and text match its row takes the row and reads
-        // no entry ([`Self::record_row`]).
-        let set = usize::from(self.table.modules[mi].package) * 2;
-        let row = row.and_then(|at| self.rows.check(set, &at));
-        // A module that does not parse is checked every run, its broken
-        // declarations left out (`grammar.recovery.item`), and never
-        // stored: the key ignores comments and blank lines, which can
-        // still break the parse (a detached documentation comment), so a
-        // warm run reports what a clean one does (#310).
-        let parses = self.parses(mi);
-        if self.stop_source_error() {
-            return (0, None);
-        }
-        // The findings have an entry of their own, and the linter runs in the
-        // check. So one that lints has no use of a stored check without them.
-        let unlinted = self.lints(mi) && !(parses && self.lints_stored(mi, strict));
-        // The map of a module's names is independent of the check entry.
-        // Parse errors can depend on trivia that the check key omits, so
-        // never cache them.
-        let maps = parses && self.asked_of(mi) == Some(Told::Names);
-        if maps
-            && let Some(parts) = self.lookup(EntryKind::Uses, strict)
-            && let [map] = &parts[..]
-        {
-            let _ = self.told[mi].set(map.to_vec());
-        }
-        let asked = self.asked_of(mi).is_some();
-        let mut at = key;
-        let (cached, _owed) = if !parses || unlinted || self.renders_module(mi) || asked {
-            (None, None)
-        } else if let Some(sections) = row {
-            (Some((sections, CheckInput::Row)), None)
+            .modules_checked
+            .push(self.table.modules[m].path.clone());
+        let input = if key.is_some() {
+            CheckInput::Fresh
         } else {
-            // An entry without sections says that the check reported something,
-            // which its strict key has.
-            let mut found = self.lookup_owed(EntryKind::Check, key);
-            if found.as_ref().is_ok_and(Vec::is_empty) {
-                at = strict;
-                found = self.lookup_owed(EntryKind::Check, strict);
-            }
-            match found {
-                Ok(sections) => (Some((sections, CheckInput::Fetched)), None),
-                Err(owed) => (None, Some(owed)),
-            }
+            CheckInput::Full
         };
-        if let Some((sections, entry)) = cached {
-            return (0, self.read_check(mi, &sections, entry));
-        }
-        if self.stop_source_error() {
-            return (0, None);
-        }
-        // Preserve stage attribution although these stages no longer
-        // need scheduler nodes. The caller excludes their time from Prep.
-        let t0 = self.host.clock.now_ns();
-        let given = self.check_module(mi);
-        if maps
-            && asked
-            && let Some(map) = self.told[mi].get()
-        {
-            self.put(EntryKind::Uses, strict, &[map]);
-        }
-        let t1 = self.host.clock.now_ns();
-        // Publish under the key we looked up. Its inputs are frozen
-        // before ModulePrep, so avoid walking the module's uses twice.
-        let len = if let Some(given) = given {
-            self.module_finish(mi, at, strict, given)
-        } else {
-            let _ = self.check[mi].set(None);
-            None
-        };
-        let t2 = self.host.clock.now_ns();
-        let body_ns = t1.saturating_sub(t0);
-        let finish_ns = t2.saturating_sub(t1);
-        let mut counters = lock(&self.counters);
-        *counters.stage_ns.entry("Body").or_default() += body_ns;
-        *counters.stage_ns.entry("ModuleFinish").or_default() += finish_ns;
-        (body_ns.saturating_add(finish_ns), len)
-    }
-
-    /// Whether the module's bytes parse without a diagnostic: its row or a
-    /// `parse` entry says so, else the parse runs and a clean one is
-    /// recorded.
-    pub(crate) fn parses(&self, m: usize) -> bool {
-        if let Some(clean) = self.clean[m].get() {
-            return *clean;
-        }
-        let vouched = (self.looping.about.get()).is_some_and(|about| about.parsed[m]);
-        // A rejected parse has no entry.
-        let rejected = self.parse[m].get() == Some(&false);
-        let clean = vouched || !rejected && self.stored_parse(m);
-        let _ = self.clean[m].set(clean);
-        clean
-    }
-
-    /// Whether a `parse` entry, or else the parse, says that module `m`'s file
-    /// parses. The entry of a clean one is there afterwards.
-    fn stored_parse(&self, m: usize) -> bool {
-        let key = parse_key(self.toolchain, self.skim_of(m).file.source_hash);
-        if self.lookup(EntryKind::Parse, key).is_some() {
-            return true;
-        }
-        let ok = self.parsed(m);
-        if ok {
-            self.put(EntryKind::Parse, key, &[]);
-        } else {
-            // Parse entries certify a clean parse. A rejected source has
-            // nothing to publish, so its claim must end with the parse.
-            self.host.store.abandon(EntryKind::Parse, &key);
-        }
-        ok
+        self.read_check(m, &sections, input)
     }
 
     /// The answer to `lines M`: the length of the file of the module at the
@@ -181,61 +214,6 @@ impl Run<'_> {
             .as_deref()
     }
 
-    /// What the check stage gave of module `m`. Each module has its own call,
-    /// so a unit of many is checked by as many threads as are free; those
-    /// that must be checked together ([`Self::checked_together`]) have one,
-    /// on the first that asks: a module that waits here for another's call
-    /// runs nothing meanwhile, and the call waits on no other task.
-    pub(crate) fn given(&self, m: usize) -> Result<CheckedModule, NotImplemented> {
-        let fi = self.table.modules[m].unit.idx();
-        let unit = &self.table.units[fi];
-        let alone = [ModuleId::from_raw(u32_of(m))];
-        let with_tests = self.checked_with_tests(m);
-        let mut modules = self.checked_together(fi);
-        // The modules of a unit do not see each other's `tests:` blocks, so
-        // one with a block is checked alone.
-        if with_tests || !modules.contains(&alone[0]) {
-            modules = &alone;
-        }
-        let given = self.given[modules[0].idx()].get_or_init(|| {
-            let job = unit_stage::job(UnitGoal::Bodies, fi, modules, with_tests);
-            self.serving((fi, m), |instance, serve| {
-                instance.check((unit.path.as_str(), modules.len()), job, serve)
-            })
-            .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
-        });
-        match given {
-            Ok(given) => {
-                // ruled out: the job was for `m`, whose one check asks here.
-                let at = modules.iter().position(|x| x.idx() == m);
-                at.and_then(|k| lock(given.get(k)?).take()).ok_or_else(|| {
-                    let what = format!("the front stage left out module {m}");
-                    NotImplemented::bug(Stage::Body, what)
-                })
-            }
-            Err(e) => Err(e.clone()),
-        }
-    }
-
-    /// The modules of unit `fi` that one job checks: the files of one path,
-    /// which are one module to the stage (`module.path.no-root-mod`).
-    fn checked_together(&self, fi: usize) -> &[ModuleId] {
-        self.together[fi].get_or_init(|| {
-            let modules = &self.table.units[fi].modules;
-            if modules.len() < 2 {
-                return Vec::new();
-            }
-            let path = |m: &ModuleId| self.table.modules[m.idx()].path.as_str();
-            let mut files: HashMap<&str, usize> = HashMap::default();
-            for m in modules {
-                *files.entry(path(m)).or_default() += 1;
-            }
-            (modules.iter().copied())
-                .filter(|m| files[path(m)] > 1 && !self.checked_with_tests(m.idx()))
-                .collect()
-        })
-    }
-
     /// The member steps of the templates that module `m` declares
     /// (`docs/compiler/type-checking.md` (trait solver) §3.9), which one job of the
     /// front stage checks, over what the module's unit uses. No step depends
@@ -246,72 +224,21 @@ impl Run<'_> {
         let fi = module.unit.idx();
         let only = [ModuleId::from_raw(u32_of(m))];
         let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
-        let given = self.serving((fi, m), |instance, serve| {
-            instance.plans(&self.names(), &module.path, job, serve)
-        });
+        let given =
+            self.serving(|instance, serve| instance.plans(&self.names(), &module.path, job, serve));
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
     }
 
-    /// Whether the check stage checks module `m` alone, with its `tests:`
-    /// block (`names.tests.module-items`).
-    fn checked_with_tests(&self, m: usize) -> bool {
-        self.role(m) == "test" && self.skim_of(m).file.has_tests_block
-    }
-
-    /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
-    /// (`selfhost/src/check/kept.hd` has its sections) and what the linter
-    /// found, when it ran; and reads the entry as a warm run does. The entry of
-    /// one that reported something is under `strict`, and `key` leads to it.
-    fn module_finish(
-        &self,
-        m: usize,
-        key: Hash128,
-        strict: Hash128,
-        given: CheckedModule,
-    ) -> Option<usize> {
-        // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
-        // `Poison` only where something reported an error. The error may
-        // be another unit's, whose `HeaderCheck` can finish after this
-        // module, so with none yet `PackageResult` decides
-        // ([`Run::settle_poison`]). The entry is not stored: a stored one
-        // would hide a compiler bug from the next run.
-        let unexplained = given.poisoned.filter(|_| !self.has_errors());
-        let parses = self.parses(m) && unexplained.is_none();
-        if let Some(path) = unexplained {
-            lock(&self.unexplained_poison).get_or_insert(path);
-        }
-        if parses {
-            let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
-            // The found bits come after the hash of what a program reads.
-            let reports = (parts.get(1).and_then(|meta| meta.get(16)))
-                .is_some_and(|found| found & is::REPORTS != 0);
-            if reports && key != strict {
-                self.put(EntryKind::Check, key, &[]);
-            }
-            self.put(EntryKind::Check, if reports { strict } else { key }, &parts);
-        }
-        if let Some(rows) = &given.findings {
-            self.lints_found(m, parses.then_some(strict), rows);
-        }
-        lock(&self.counters)
-            .modules_checked
-            .push(self.table.modules[m].path.clone());
-        let input = if parses {
-            CheckInput::Fresh
-        } else {
-            CheckInput::Full
-        };
-        self.read_check(m, &given.sections, input)
-    }
-
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
-    /// The length of the row that it makes of them, if any.
+    /// What the loop needs of it: what the check found, and the length of the
+    /// row that the run holds of it now, if it made one (`write_held` of
+    /// `selfhost/src/check/job.hd`). Nothing when it does not read.
     pub(crate) fn read_check(
         &self,
         m: usize,
         sections: &[impl AsRef<[u8]>],
         input: CheckInput,
-    ) -> Option<usize> {
+    ) -> Vec<u8> {
         self.keep_input(
             m,
             |e| &mut e.check,
@@ -323,15 +250,14 @@ impl Run<'_> {
             },
         );
         let (Some(d), Some(meta)) = (sections.first(), sections.get(1)) else {
-            let _ = self.check[m].set(None);
-            return None;
+            return Vec::new();
         };
         let mut meta_reader = Reader::new(meta.as_ref());
         let content = meta_reader.hash();
         let mut found = meta_reader.u8();
         self.found(Found::Check, m, d.as_ref(), found & is::ERRORS != 0);
         // A module that does not parse has its parse errors besides.
-        if !self.parses(m) {
+        if self.clean[m].get() == Some(&false) {
             found |= is::ERRORS;
         }
         let starts = sections.get(4).map_or(&[][..], AsRef::as_ref);
@@ -364,7 +290,11 @@ impl Run<'_> {
             found,
             joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
         }));
-        row
+        let mut held = Writer::default();
+        held.u8(found);
+        held.u8(u8::from(row.is_some()));
+        held.u32(u32_of(row.unwrap_or(0)));
+        held.bytes
     }
 
     /// Holds module `m`'s row of its stored entry's `sections` in a check run,
@@ -375,9 +305,11 @@ impl Run<'_> {
     }
 
     #[inline(never)]
-    pub(crate) fn package_result(&self, sp: &dyn Spawn) {
+    /// Reports what the front half found. Whether the run goes on to build a
+    /// program.
+    pub(crate) fn package_result(&self) -> bool {
         if self.metadata_only {
-            return;
+            return false;
         }
         self.report_found();
         self.settle_unsupported();
@@ -391,11 +323,9 @@ impl Run<'_> {
             | Goal::Engine => {
                 // A run with a query (`hd lsp`, the REPL's completion)
                 // answers it from the checks and builds no program.
-                if !lock(&self.diags).has_errors() && self.query.is_none() {
-                    sp.add(TaskKind::Ext(ExtTask::Collect), &[]);
-                }
+                !lock(&self.diags).has_errors() && self.query.is_none()
             }
-            Goal::Analyze | Goal::CheckTests => {}
+            Goal::Analyze | Goal::CheckTests => false,
         }
     }
 }

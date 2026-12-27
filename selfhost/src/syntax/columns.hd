@@ -2,7 +2,7 @@
 ## instance: the token and tree columns (`crates/hd_syntax/DESIGN.md` §4.7).
 use std.ops.Fn
 use pkg.syntax.green.GreenTree
-use pkg.syntax.lexer.{Diagnostic, TokenBuf}
+use pkg.syntax.lexer.{Diagnostic, Edit, Fix, TokenBuf}
 use pkg.syntax.parser.{Parse, build_item_index}
 
 ## Every column of a file whose text says `skim` (`pkg.syntax.file_skim`), in
@@ -54,8 +54,7 @@ fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
 
 ## The parse of a file that another instance parsed, from `bytes`: its text's
 ## length and bytes, then [`file_columns`] (`hd_syntax::columns::File::write`).
-## The compiler has reported the diagnostics and has the skim, so neither is
-## read. Cost: O(bytes).
+## The compiler has the skim, which is not read. Cost: O(bytes).
 pub fn read_file(bytes: List[u8]) -> Parse:
     let mut c = Cursor::new(bytes)
     source := c.bytes_of()
@@ -79,11 +78,13 @@ pub fn read_file(bytes: List[u8]) -> Parse:
         last_token: c.words_of(),
         subtree_len: c.words_of(),
     }
-    c.skip()
+    # The length of the column.
+    _ := c.word()
+    diagnostics := c.diagnostics()
     broken := [for n in c.words_of() => usize(n)]
     whole := [for n in c.words_of() => usize(n)]
     items := build_item_index(&tree)
-    Parse { source, tokens, tree, diagnostics: [], items, broken, whole }
+    Parse { source, tokens, tree, diagnostics, items, broken, whole }
 
 ## Reads what the compiler wrote, columns or [`word`]s and [`text`]s, so only
 ## a bug makes it malformed.
@@ -105,10 +106,25 @@ impl Cursor:
         self.at += 4
         usize(word_at(&self.bytes, at))
 
-    # Goes past a column.
-    fn skip(&mut self) -> void:
-        n := self.word()
-        self.at += n
+    # What [`encode`] writes.
+    fn diagnostics(&mut self) -> List[Diagnostic]:
+        [for _ in 0..self.word() => self.diagnostic()]
+
+    fn diagnostic(&mut self) -> Diagnostic:
+        code := self.text()
+        _ := self.byte()
+        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        message := self.text()
+        Diagnostic { code, lo, hi, message, fixes: [for _ in 0..self.word() => self.fix()] }
+
+    fn fix(&mut self) -> Fix:
+        message := self.text()
+        exact := self.byte() == 0
+        Fix { message, exact, edits: [for _ in 0..self.word() => self.edit()] }
+
+    fn edit(&mut self) -> Edit:
+        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        Edit { lo, hi, text: self.text() }
 
     fn bytes_of(&mut self) -> List[u8]:
         n := self.word()
@@ -194,6 +210,8 @@ tests:
         sent.extend(file_columns(&parsed, &[1, 2, 3]))
         read := read_file(sent)
         assert_equal(&read.source, &parsed.source)
+        assert_equal(encode(&read.diagnostics), encode(&parsed.diagnostics))
+        assert(!parsed.diagnostics.is_empty())
         assert_equal(&read.items, &parsed.items)
         assert_equal(&read.broken, &parsed.broken)
         assert_equal(&read.whole, &parsed.whole)

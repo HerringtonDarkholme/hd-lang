@@ -4,12 +4,18 @@
 ## A job is one of these:
 ##
 ## - `syntax KEY`: the file KEY's columns, which the Rust stages read.
-## - a unit, as `pkg.resolve.world` reads one: its interface entry, one
-##   column per section as the driver's store keeps one; what its uses
-##   report; one module of it as the checks read it; its bodies
-##   (`pkg.check.give`); or what its templates ask (`pkg.check.plans`).
-## - `unit`, `reach`, `order` or `apart` and the places of modules or units: a
-##   question about several of them (`pkg.check.together`).
+## - `graph start`: the loop of the run's front half (`pkg.graph.job`), which
+##   does the next jobs itself, or has other instances do them:
+##   - `parse MODULE KEY`: whether a file parses, which `KEY` finds in the store;
+##   - `iface UNIT`, `uses UNIT`, `paths UNIT`: the interface of a unit, what its
+##     uses report over an interface that the run did not build, and which of its
+##     paths name no module;
+##   - `check MODULE`: the check of one module, or what the store has of it
+##     (`pkg.check.job`);
+##   - `unit`, `reach`, `order` or `apart` and the places of modules or units: a
+##     question about several of them (`pkg.check.together`).
+## - `goal scope` and `goal plans`: the names that a module binds, or what its
+##   templates ask (`pkg.check.plans`).
 ## - `hosts`: whether the packages' tables and their marked host traits agree
 ##   (`pkg.check.hosts`).
 ## - `owners` and the C tables that the checks made: what the packages say of
@@ -19,8 +25,6 @@
 ## - `plan` and `needs` and what the checks say of the entry points of the
 ##   root package: the test cases that run, and the capabilities that a manifest
 ##   must grant (`pkg.check.entries`).
-## - `graph start` and `graph told`: the loop of the run's front half, which
-##   names the other jobs (`pkg.graph.job`).
 ## - `report` and all that the run's jobs found: the rows of each, placed in
 ##   the run's files (`pkg.check.reported`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
@@ -46,6 +50,11 @@
 ## A module lowered so is kept until the next, since the driver asks for its
 ## bodies right after it.
 ##
+## What a job makes that others read it tells the compiler, which holds the
+## bytes: `made KIND PLACE` with a row of the records (`pkg.graph.rows`),
+## `broken UNIT` with the names that no row has, and `found KIND PLACE` with
+## what it reports.
+##
 ## Cost: one parse per file, one resolution per unit, one lowering per
 ## module asked for of a reused interface with its bodies, one question per
 ## module or unit asked about, and one read of the tables of each cached
@@ -56,28 +65,31 @@ use std.collections.Set
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
+use pkg.check.job.{Checking, module_of, stored}
+use pkg.check.kept.Given
 use pkg.check.reported.reported
-use pkg.check.together.{together, words}
+use pkg.check.together.{verdict, words as judges}
 use pkg.check.linted.Linter
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
+use pkg.diag.rows.write_row
 use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
-use pkg.graph.job.{of_graph, run_graph}
+use pkg.graph.job.{By, new_loop, of_graph}
 use pkg.check.leaves.left
 use pkg.graph.project.Project
-use pkg.graph.run.Run
+use pkg.graph.rows.{HEADER, INTERFACE}
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
-use pkg.resolve.diag.Diags
+use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
 use pkg.resolve.resolver.{Exports, bind_scopes, use_paths}
 use pkg.resolve.scope.ITEM
-use pkg.resolve.src.Src
-use pkg.resolve.job.{read_line, unit_of_job}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.job.{Job, read_line, unit_of_job}
 use pkg.resolve.module.{Parts, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store}
@@ -159,8 +171,6 @@ pub struct Front:
     asks: *mut Asks
     # What the declarations that a body names say, of every job.
     told: *mut Told
-    # The loop of the run, in the instance that has it.
-    graph: (*mut Run)? = .None
     # The linter, when the program has one.
     lint: Linter?
 
@@ -179,17 +189,20 @@ impl Front:
     pub fn run(&mut self, job: List[u8]) -> void:
         if of_graph(&job):
             driver := self.driver
-            ask := fn(what: string) -> List[u8]: driver.raw(what)
             keep := fn(project: *mut Project): driver.hold(project)
-            let (run, todo) = run_graph(self.graph, job, keep, ask)
-            self.graph = .Some(run)
-            self.compiler.bytes(1, &todo)
+            by := By {
+                ask: fn(what: string) -> List[u8]: driver.raw(what),
+                tell: fn(what: string, body: &List[u8]) -> List[u8]: driver.give_it(what, body)
+            }
+            let mut held = new_loop(job, keep, by)
+            while true:
+                let .Some(line) = held.next() else:
+                    break
+                held.did(self.work(line).expect("a job of the loop"))
+            self.compiler.bytes(1, &[])
             return
         for lines in asked(&job):
             self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
-            return
-        for words in words(&job):
-            self.compiler.bytes(1, &together(&words, self.driver, self.store))
             return
         if after("hosts\n", &job).is_some():
             self.compiler.bytes(1, &hosts.answer(self.driver))
@@ -209,109 +222,213 @@ impl Front:
         for asked in after("report\n", &job):
             self.compiler.bytes(1, &reported(asked, self.driver, self.store))
             return
-        match file_key(&job):
-            .Some(key) =>
-                file := self.driver.file(key, "-")
-                self.compiler.bytes(1, &file.columns())
-            .None => resolve(self, job)
+        for key in after("syntax ", &job):
+            file := self.driver.file(string::from_utf8_lossy(key), "-")
+            self.compiler.bytes(1, &file.columns())
+            return
+        line := string::from_utf8_lossy(job)
+        self.compiler.bytes(1, &self.work(line).unwrap_or_else(fn(): self.asked(line)))
 
-# What follows `head` in a job that starts with it.
-fn after(head: string, job: &List[u8]) -> List[u8]?:
-    if job.starts_with(&head.to_utf8()): .Some(job.slice(head.len(), job.len())) else: .None
+    # Does the job `line` of the loop, and gives what the loop reads of it
+    # (`Ended` of `pkg.graph.run`); none for a job that is not the loop's.
+    fn work(&mut self, line: string) -> List[u8]?:
+        self.driver.reset()
+        words := [for w in line.split(" ") => w]
+        place := fn() -> usize: words[1].parse::[usize]().expect("a place")
+        match words[0]:
+            "parse" => .Some(self.parse(place(), words[2]))
+            "iface" => .Some(self.iface(place()))
+            "uses" => .Some(self.uses(place()))
+            "paths" => .Some(self.paths(place()))
+            "check" => .Some(self.check(line))
+            _ =>
+                words := judges(line)?
+                driver := self.driver
+                tell := fn(what: string, body: &List[u8]) -> List[u8]: driver.give_it(what, body)
+                .Some(verdict(&words, driver, self.store, tell))
 
-# The key of a file's job, `.None` for a unit's.
-fn file_key(job: &List[u8]) -> string?:
-    if job.len() < 7 || job[0] != 115:
-        return .None
-    .Some(string::from_utf8_lossy(job.slice(7, job.len())))
+    # Whether the file of module `m` parses: the store has an entry under `key`
+    # when it does. What the parse reports is told.
+    fn parse(&mut self, m: usize, key: string) -> List[u8]:
+        if !self.driver.raw("entry parse $key").is_empty():
+            return [1]
+        module := &self.driver.project().modules[m]
+        found := &self.driver.file(module.key(), module.path).parse.diagnostics
+        let mut rows = writer()
+        rows.len(found.len())
+        for d in found:
+            row := Diag {
+                code: d.code,
+                span: Span { file: m, lo: d.lo, hi: d.hi },
+                message: d.message,
+                fixes: d.fixes.clone(),
+            }
+            write_row(&row, &mut rows)
+        _ := self.driver.give_it("found parse $m", &rows.bytes)
+        if !found.is_empty():
+            return [0]
+        _ := self.driver.give_it("put parse $key", &[])
+        [1]
 
-# Does the unit's job `job`, and keeps the build an entry comes from.
-fn resolve(front: &mut Front, job: List[u8]) -> void:
-    let (compiler, driver, store) = (front.compiler, front.driver, front.store)
-    units := &mut front.built
-    job := read_line(string::from_utf8_lossy(job))
-    for path in driver.begin(&job):
-        _ := units.remove(&path)
-        if front.over.is_some_and(fn(held): held.unit.path == path):
-            front.over = .None
-    goal := job.goal
-    let mut unit = unit_of_job(driver, &job)
-    let sources: List[*Src] = [for m in &unit.mods => m.src]
-    if goal == .Uses:
-        compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
-        return
-    if goal == .Paths:
-        compiler.bytes(13, &encode_diags(&sources, &use_paths(&mut unit, store)))
-        return
-    if goal == .Scope:
-        compiler.bytes(1, &scope_names(front, unit))
-        return
-    if goal == .Plans:
-        unit.over = true
+    # Holds the row of `sections` that a job made of the unit `u`, and gives its
+    # length.
+    fn made(&mut self, kind: u8, u: usize, sections: &List[&List[u8]]) -> usize:
+        let mut row = writer()
+        for section in sections:
+            row.blob(*section)
+        _ := self.driver.give_it("made $kind $u", &row.bytes)
+        row.bytes.len()
+
+    # The unit `u`, whose job to `goal` starts.
+    fn unit(&mut self, goal: Goal, u: usize) -> UnitIn:
+        modules := self.driver.project().units[u].modules.clone()
+        job := Job { goal, unit: u, tested: false, modules }
+        self.begin(&job)
+        unit_of_job(self.driver, &job)
+
+    # Builds the interface of unit `u`, and keeps the build.
+    fn iface(&mut self, u: usize) -> List[u8]:
+        store := self.store
+        let mut unit = self.unit(.Entry, u)
         built := build_unit(&mut unit, store)
-        compiler.bytes(1, &encode_plans(&unit, &built, store))
-        return
-    if goal == .Bodies:
+        r := built.unit.r
+        entry := write_iface(&unit, &built, &mut r.world, store)
+        let mut digest = writer()
+        entry.digest.write(&mut digest)
+        sources := [for m in &unit.mods => m.src]
+        uses := encode_diags(&sources, &built.use_diags)
+        len := self.made(
+            INTERFACE,
+            u,
+            &[
+                &entry.blob,
+                &entry.diags,
+                &entry.anchors,
+                &entry.private_names,
+                &entry.loop_names,
+                &entry.module_uses,
+                &entry.docs,
+                &digest.bytes,
+            ],
+        )
+        uses_len := self.made(HEADER, u, &[&uses])
+        _ := self.driver.give_it("broken $u", &encode_names(&built.names.broken_names))
+        store.add(unit.path, unit_iface(&unit, &built, &entry))
+        self.built[unit.path] = box(Held { unit, built })
+        let mut found = writer()
+        found.blob(&entry.reads)
+        found.append(digest.bytes)
+        let mut w = writer()
+        w.take_blob(found.bytes)
+        w.len(len)
+        w.len(uses_len)
+        w.bytes
+
+    # What the uses of unit `u` report when they name nothing, of an interface
+    # that this run did not build.
+    fn uses(&mut self, u: usize) -> List[u8]:
+        let mut unit = self.unit(.Uses, u)
+        sources := [for m in &unit.mods => m.src]
+        found := encode_diags(&sources, &bind_scopes(&mut unit, self.store, true).use_diags)
+        let mut w = writer()
+        w.len(self.made(HEADER, u, &[&found]))
+        w.bytes
+
+    # Which paths of unit `u`, which the run builds no interface of, name no
+    # module.
+    fn paths(&mut self, u: usize) -> List[u8]:
+        let mut unit = self.unit(.Paths, u)
+        sources := [for m in &unit.mods => m.src]
+        found := encode_diags(&sources, &use_paths(&mut unit, self.store))
+        _ := self.driver.give_it("found unit $u", &found)
+        []
+
+    # Starts `job`, and frees what is held for the units that no job is left of.
+    fn begin(&mut self, job: &Job) -> void:
+        for path in self.driver.begin(job):
+            _ := self.built.remove(&path)
+            if self.over.is_some_and(fn(held): held.unit.path == path):
+                self.over = .None
+
+    # Does the job `line` of a module's check (`pkg.check.job`).
+    fn check(&mut self, line: string) -> List[u8]:
+        driver := self.driver
+        project := driver.project()
+        m := module_of(line)
+        by := Checking {
+            project,
+            ask: fn(what: string) -> List[u8]: driver.raw(what),
+            tell: fn(what: string, body: &List[u8]) -> List[u8]: driver.give_it(what, body)
+        }
+        missing := match stored(line, &by):
+            .Held(held) => return held
+            .Missing(missing) => missing
+        module := &project.modules[m]
+        tested := project.tested(m)
+        # Two files of one path, an error of the package
+        # (`module.path.no-root-mod`), are one module to the check.
+        path := module.path
+        same := fn(k: usize) -> bool: project.modules[k].path == path && !project.tested(k)
+        modules := if tested:
+            [m]
+        else:
+            [for k in &project.units[module.unit].modules if same(*k) => *k]
+        at := modules.iter().position(fn(k): *k == m).expect("the unit has its module")
+        job := Job { goal: .Bodies, unit: module.unit, tested, modules }
+        self.begin(&job)
+        missing.done(self.bodies(&job).remove(at), &by)
+
+    # The bodies of the modules of `job`, checked.
+    fn bodies(&mut self, job: &Job) -> List[Given]:
+        let mut unit = unit_of_job(self.driver, job)
         for m in &mut unit.mods:
             for offset in m.complete:
                 m.receiver = match context_at(m.src, offset):
                     .Member(receiver) => .Some(receiver)
                     _ => .None
-        home := match units.get(&unit.path):
+        home := match self.built.get(&unit.path):
             # Two files of one module have one place in the build.
             .Some(held) if alone(&unit) => Option.Some(*held)
             _ =>
-                front.over.filter(fn(held): held.is_of(&unit))
-        match home:
-            .Some(held) =>
-                let (asked, built) = held.part(unit)
-                parts := held.parts.as_ref().expect("the build was shared out")
-                compiler.bytes(
-                    1,
-                    &checked_bodies(
-                        &asked,
-                        &built,
-                        parts,
-                        store,
-                        front.asks,
-                        front.told,
-                        front.lint,
-                    ),
-                )
-            .None =>
-                unit.over = true
-                built := build_unit(&mut unit, store)
-                compiler.bytes(
-                    1,
-                    &checked_bodies(
-                        &unit,
-                        &built,
-                        &parts_of(&built),
-                        store,
-                        front.asks,
-                        front.told,
-                        front.lint,
-                    ),
-                )
-        return
-    built := build_unit(&mut unit, store)
-    r := built.unit.r
-    entry := write_iface(&unit, &built, &mut r.world, store)
-    compiler.bytes(1, &entry.reads)
-    compiler.bytes(2, &entry.blob)
-    compiler.bytes(3, &entry.diags)
-    compiler.bytes(4, &entry.anchors)
-    compiler.bytes(5, &entry.private_names)
-    compiler.bytes(6, &entry.loop_names)
-    compiler.bytes(7, &entry.module_uses)
-    compiler.bytes(8, &entry.docs)
-    let mut digest = writer()
-    entry.digest.write(&mut digest)
-    compiler.bytes(9, &digest.bytes)
-    compiler.bytes(12, &encode_names(&built.names.broken_names))
-    compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
-    store.add(unit.path, unit_iface(&unit, &built, &entry))
-    units[unit.path] = box(Held { unit, built })
+                self.over.filter(fn(held): held.is_of(&unit))
+        for held in home:
+            let (asked, built) = held.part(unit)
+            parts := held.parts.as_ref().expect("the build was shared out")
+            return checked_bodies(
+                &asked,
+                &built,
+                parts,
+                self.store,
+                self.asks,
+                self.told,
+                self.lint,
+            )
+        unit.over = true
+        built := build_unit(&mut unit, self.store)
+        checked_bodies(
+            &unit,
+            &built,
+            &parts_of(&built),
+            self.store,
+            self.asks,
+            self.told,
+            self.lint,
+        )
+
+    # The answer to the job `line`, a question about one module.
+    fn asked(&mut self, line: string) -> List[u8]:
+        job := read_line(line)
+        self.begin(&job)
+        let mut unit = unit_of_job(self.driver, &job)
+        if job.goal == .Scope:
+            return scope_names(self, unit)
+        unit.over = true
+        built := build_unit(&mut unit, self.store)
+        encode_plans(&unit, &built, self.store)
+
+# What follows `head` in a job that starts with it.
+fn after(head: string, job: &List[u8]) -> List[u8]?:
+    if job.starts_with(&head.to_utf8()): .Some(job.slice(head.len(), job.len())) else: .None
 
 # Whether the build of the unit without its `tests:` blocks has each module of
 # `asked`, one file each, as the job takes it.

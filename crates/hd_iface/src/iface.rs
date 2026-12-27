@@ -829,61 +829,6 @@ pub struct Export {
     pub kind: HeadKind,
 }
 
-/// Public std exports by the name an import hint asks for (#1876).
-/// A caller supplies one explicit index; the driver builds its shared
-/// embedded-std index lazily, only when a diagnostic asks for advice.
-/// Owned names let either index outlive the interner that built it.
-#[derive(Debug, Default)]
-pub struct ImportIndex {
-    /// By name, each std export of it: its module path, its item's
-    /// declaring module (with the name, the item's identity in any world
-    /// that loads the same std), and whether that path is a re-export
-    /// rather than the declaring module (a trait of `std.core` is named by
-    /// the module that re-exports it, as Rust's std names core's).
-    by_name: HashMap<String, Vec<(String, String, bool)>>,
-    /// By last segment, the std modules that export something.
-    by_leaf: HashMap<String, Vec<String>>,
-}
-
-impl ImportIndex {
-    /// The index of `rows`, as the front stage writes it
-    /// (`ImportIndex.rows` in `selfhost/src/resolve/hints.hd`), a row a
-    /// line: `home NAME MODULE DECLARED REEXPORT` or `leaf NAME MODULE`.
-    /// `None` when a row is neither. Cost: one pass over the rows.
-    #[must_use]
-    pub fn from_rows(rows: &str) -> Option<ImportIndex> {
-        let mut out = ImportIndex::default();
-        for row in rows.lines() {
-            let words: Vec<&str> = row.split(' ').collect();
-            match words[..] {
-                ["home", name, module, declared, reexport @ ("0" | "1")] => out
-                    .by_name
-                    .entry(name.to_owned())
-                    .or_default()
-                    .push((module.to_owned(), declared.to_owned(), reexport == "1")),
-                ["leaf", name, module] => out
-                    .by_leaf
-                    .entry(name.to_owned())
-                    .or_default()
-                    .push(module.to_owned()),
-                _ => return None,
-            }
-        }
-        Some(out)
-    }
-
-    /// The rows a hint for `name` reads: each std export of it (its
-    /// module, its item's declaring module, and whether that path is a
-    /// re-export), and the std modules of that name.
-    #[must_use]
-    pub fn candidates(&self, name: &str) -> (&[(String, String, bool)], &[String]) {
-        (
-            self.by_name.get(name).map_or(&[], Vec::as_slice),
-            self.by_leaf.get(name).map_or(&[], Vec::as_slice),
-        )
-    }
-}
-
 // ------------------------------------------------------------- the blob
 
 /// A unit's interface (§4.10): its exported items, every impl and their

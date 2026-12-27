@@ -250,8 +250,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   report when they name nothing: `unknown-import`, `private-import`,
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency`: the interface build's when it ran this run
-  (`UnitEntry::use_diags`), else a job that asks for them alone
-  (`UnitGoal::Uses`). They read every unit F's uses reach, which
+  (its second row, `made 2 U`), else a job that asks for them alone
+  (`uses U`). They read every unit F's uses reach, which
   `iface_key` does not list, and F's own uses, which a body-only use
   edit changes without changing F's interface. So `hdr_key` folds the
   unit's source key and the names that its uses spell, and
@@ -674,13 +674,13 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     waits only for `parse`, `check` and package `graph` claims. Their
     holders are past their own `UnitGraph`, or parse, so none waits for
     a set. `unit_iface` and `header_check` themselves claim nothing.
-  - `module_prep` (`check`): `check_key` needs every dependency in
+  - `check_module` (`check`): `check_key` needs every dependency in
     memory. Its `parse` and `lint` reads come before the `check` miss.
-    Preparation, bodies and the put execute in that one scheduler task.
+    The lookups, the bodies and the put are one job of the front stage.
     REPL input tasks depend on earlier inputs and the library's complete
     check. Bodies within a module fork and join on the pool, and a join
     lets its worker run another task, such as another module's
-    `module_prep`, while this one is suspended under it.
+    `check_module`, while this one is suspended under it.
 
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before

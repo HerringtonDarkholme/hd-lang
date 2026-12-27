@@ -70,7 +70,7 @@ pub fn iface_key(reads: Hash128, answers: &List[Named]) -> Hash128:
 ## The check of a module: its tokens, and what it reads of each unit in
 ## `closure`. An edit of a unit that keeps what this one reads of it stops
 ## there. The token hash leaves out plain comments and blank lines, so
-## [`parse_key`] proves that the file's bytes parse.
+## a `parse` entry says that the file's bytes parse (`pkg.graph.job`).
 pub fn check_key(
     toolchain: Hash128,
     package: Hash128,
@@ -86,14 +86,6 @@ pub fn check_key(
     k.str(role)
     k.hash(tokens)
     named(&mut k, closure)
-    k.finish()
-
-## An empty entry: that it is there says that the source parses with no
-## diagnostic.
-pub fn parse_key(toolchain: Hash128, source: Hash128) -> Hash128:
-    let mut k = stable("parse")
-    k.hash(toolchain)
-    k.hash(source)
     k.finish()
 
 ## The skims of a package whose files never change under one `identity`.
@@ -174,7 +166,6 @@ tests:
             reads_key(tc, small(9), "pkg", &files, small(3)),
             iface_key(small(4), &two),
             check_key(tc, small(9), "pkg.main", "lib", small(5), &two),
-            parse_key(tc, small(6)),
             depfiles_key(tc, "std"),
             rows_claim_key(Hash128 { lo: 1, hi: 0xFFFF_FFFF_FFFF_FFFF }, Hash128 { lo: 2, hi: 3 }),
             hdr_key(tc, small(9), "pkg", small(7), &two),
@@ -186,7 +177,6 @@ tests:
             "3ba47f68e738e98770b4c29bc7ed3fa9",
             "c77789a2d947839d1a13322e353f798e",
             "cdcc90ac04de709f0b9a195992a8ddb9",
-            "ee9c8b7de2779d59caf02a3378ba5fa8",
             "9d0dae256c4a603bae5cbbbd357bb2ca",
             "ff000000000000030000000000000002",
             "0160e65993a62bdc61d25e4e0a112df9",

@@ -1,0 +1,340 @@
+## The check of one module, a job of the run's loop (`Do.Check` of
+## `pkg.graph.run`): what the store has of the module, or a check, whose entry
+## the store then keeps.
+##
+## An entry is under the module's key when the check reported nothing. One that
+## reported something is under the strict key, which holds every name that a
+## report could have, and an entry without sections under the other says so
+## (`pkg.graph.keys`).
+##
+## The line of the job is `check MODULE KEY STRICT PARSES`, where `PARSES` is
+## `1` for a file that parses, and after them, when the module's row in the
+## records of its source set still holds, where that is and how long. The
+## answer is what the check found of the module ([`pkg.graph.together`]) and
+## the length of the new row that the compiler holds of it, if any
+## ([`write_held`]).
+##
+## What it asks for:
+##
+## - `row MODULE AT LEN KEY`, `stored MODULE KEY`: takes the module's row, or
+##   its entry, as what the run has of the module, and answers as this job does.
+##   Nothing when there is none; `0` alone for an entry without sections.
+## - `held MODULE KEY`, with a [`Given`]: takes it so, and stores it, unless the
+##   key is `-`.
+## - `entry KIND KEY`: the one section of an entry, after a `1`.
+## - `put KIND KEY`, with the section, if any: stores an entry.
+## - `found lint MODULE`, `found check MODULE`, `found errors MODULE`, `map
+##   MODULE`, with rows or a map: what the linter found, or a check that stops,
+##   without an error or with one, and what an editor asked.
+## - `stop MODULE KIND LO HI`, with a text: the check stops there, at a `form`
+##   that the compiler does not carry or at a `bug` of it.
+## - `poison MODULE`, with a path: a body stands for an error that nothing
+##   reported yet.
+## - `errors`: `1` when the run has an error so far.
+##
+## Precedent: rustc keeps a query's result under the fingerprint of what the
+## query read, and marks it green when that is the same.
+##
+## Cost: at most five requests beside what the check itself asks for, and one
+## copy of what it gave. A module that the store has is not copied: the answer
+## says what the loop needs of it.
+use pkg.check.kept.Given
+use pkg.graph.project.{Asked, Project}
+use pkg.graph.together.REPORTS
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.iface.{finish, tagged}
+use pkg.types.wire.{Reader, reader, writer}
+
+## What a job needs beside its line: the run, and the compiler's answers.
+pub struct Checking:
+    pub project: *mut Project
+    pub ask: fn(string) -> List[u8]
+    pub tell: fn(string, &List[u8]) -> List[u8]
+
+## What the store has of a module.
+pub enum Stored:
+    ## All: the answer of the job.
+    Held(List[u8])
+    ## Not all, so the module is checked, and [`Missing.done`] ends the job.
+    Missing(Missing)
+
+struct Line:
+    m: usize
+    key: Hash128
+    strict: Hash128
+    parses: bool
+    # Where the row that still holds is.
+    row: string?
+
+pub struct Missing:
+    line: Line
+    # The key that the store has no entry under.
+    at: Hash128
+    # What the check gives beside its entry, but for a map that the store had.
+    names: bool
+
+fn read_check(line: string) -> Line?:
+    let mut words = line.strip_prefix("check ")?.split(" ")
+    m := words.next()?.parse::[usize]().ok()?
+    key := Hash128::from_hex(words.next()?)?
+    strict := Hash128::from_hex(words.next()?)?
+    parses := words.next()? == "1"
+    row := [for w in words => w].join(" ")
+    .Some(Line { m, key, strict, parses, row: if row.is_empty(): .None else: .Some(row) })
+
+## What the loop needs of a check: what it found, and the length of its new row.
+pub fn write_held(found: u8, row: usize?) -> List[u8]:
+    let mut w = writer()
+    w.u8(found)
+    w.u8(if row.is_some(): 1 else: 0)
+    w.u32(u32(row.unwrap_or(0)))
+    w.bytes
+
+# The key of the findings of a module whose check has the strict key `check`,
+# which holds the toolchain's, and that the linter.
+fn lint_key(check: Hash128) -> Hash128:
+    let mut k = tagged("lint-v3")
+    k.hash(check)
+    finish(&k)
+
+## The module that the job `line` checks.
+pub fn module_of(line: string) -> usize:
+    # ruled out: the compiler wrote it from the loop's own numbers.
+    read_check(line).expect("the job of a check reads").m
+
+## Starts the job `line`: takes what the store has of its module.
+pub fn stored(line: string, by: &Checking) -> Stored:
+    let line = read_check(line).expect("the job of a check reads")
+    m := line.m
+    let mut asked = by.project.asks_of(m)
+    # The findings have an entry of their own, and the linter runs in the check.
+    # So one that lints has no use of a stored check without them.
+    if asked.lints && line.parses:
+        for rows in entry(by, "lint", lint_key(line.strict)):
+            _ := (by.tell)("found lint $m", &rows)
+            asked.lints = false
+    # The map of a module's names is apart from its check. The keys leave out
+    # the comments and the blank lines, which can still break a parse: what a
+    # file that does not parse gives is never stored.
+    if asked.names && line.parses:
+        for map in entry(by, "uses", line.strict):
+            _ := (by.tell)("map $m", &map)
+            asked.names = false
+    let at = line.key
+    if line.parses && !asked.any():
+        for row in line.row:
+            held := (by.ask)("row $m $row ${at.hex()}")
+            if !held.is_empty():
+                return .Held(held)
+        for under in [line.key, line.strict]:
+            at = under
+            held := (by.ask)("stored $m ${under.hex()}")
+            if held.len() > 1:
+                return .Held(held)
+            if held.is_empty():
+                break
+    .Missing(Missing { line, at, names: asked.names })
+
+impl Missing:
+    ## Ends the job with what the check gave.
+    pub fn done(self, given: Given, by: &Checking) -> List[u8]:
+        let (m, strict, at) = (self.line.m, self.line.strict, self.at)
+        if stopped(m, &given, by):
+            return write_held(0, .None)
+        # `Hole` and `Poison` stand only where something reported an error,
+        # which may be of another unit. With none yet, the run decides when all
+        # is checked, and the entry is not stored: it would hide a bug from the
+        # next run (`crates/hd_tir/DESIGN.md` §4.13.11).
+        let keeps = self.line.parses
+        for path in given.poisoned:
+            if (by.ask)("errors").is_empty():
+                _ := (by.tell)("poison $m", &path.to_utf8())
+                keeps = false
+        under := if reports(&given): strict else: at
+        if keeps && under != at:
+            _ := (by.tell)("put check ${at.hex()}", &[])
+        for rows in given.findings.as_ref():
+            _ := (by.tell)("found lint $m", rows)
+            if keeps:
+                _ := (by.tell)("put lint ${lint_key(strict).hex()}", rows)
+        for map in given.told.as_ref():
+            _ := (by.tell)("map $m", map)
+            if keeps && self.names:
+                _ := (by.tell)("put uses ${strict.hex()}", map)
+        place := if keeps: under.hex() else: "-"
+        (by.tell)("held $m $place", &given.written())
+
+# The section of an entry, which has one.
+fn entry(by: &Checking, kind: string, key: Hash128) -> List[u8]?:
+    let mut found = reader((by.ask)("entry $kind ${key.hex()}"))
+    if found.at_end() || found.u8() == 0: .None else: .Some(found.rest())
+
+# Whether something of the module was reported, which its entry has after the
+# hash of what a program reads of it.
+fn reports(given: &Given) -> bool:
+    let mut meta = reader(given.sections[1].clone())
+    _ := meta.hash()
+    meta.u8() & REPORTS != 0
+
+# Whether the check stops at what the checker leaves open. In a module with an
+# error a question may owe itself to that.
+fn stopped(m: usize, given: &Given, by: &Checking) -> bool:
+    let mut stop: string? = .None
+    let mut why = ""
+    if !given.errors && !given.open.is_empty():
+        open := &given.open[0]
+        stop = .Some("form ${open.at.lo} ${open.at.hi}")
+        why = "${open.why}, in `${open.of}`"
+    else:
+        for broken in given.broken:
+            stop = .Some("bug 0 0")
+            why = "the ported `check` stage failed on $broken"
+    let .Some(stop) = stop else:
+        return false
+    # The module's errors stand beside the stop.
+    what := if given.errors: "errors" else: "check"
+    _ := (by.tell)("found $what $m", &given.sections[0])
+    _ := (by.tell)("stop $m $stop", &why.to_utf8())
+    true
+
+tests:
+    use std.testing.{assert, assert_equal, it_each}
+    use pkg.check.kept.Open
+    use pkg.graph.project.{LINTS, Module, PRINTED, Package, QUERIED, Unit, new_project}
+    use pkg.resolve.src.Span
+
+    fn key() -> Hash128:
+        Hash128 { hi: 0, lo: 1 }
+
+    fn strict() -> Hash128:
+        Hash128 { hi: 0, lo: 2 }
+
+    # What the compiler says of a module that it holds.
+    fn held() -> List[u8]:
+        write_held(1, .None)
+
+    # What a check gives that found `found` of its module.
+    fn given_of(found: u8) -> Given:
+        let mut meta = writer()
+        meta.hash(key())
+        meta.u8(found)
+        Given {
+            sections: ["rows".to_utf8(), meta.bytes],
+            errors: false,
+            open: [],
+            broken: .None,
+            poisoned: .None,
+            bodies: 1,
+            whole: .None,
+        }
+
+    # What the job of module 0 asks, by the word that each request starts with
+    # and its key, when the compiler answers a request that starts with the
+    # first of an entry of `has` with the second, and nothing else.
+    fn asked(given: Given, asks: string, rest: string, has: List[(string, List[u8])]) -> string:
+        module := Module {
+            path: "app",
+            file: "app.hd",
+            shown: "app.hd",
+            package: 0,
+            unit: 0,
+            flags: if asks == "printed": PRINTED else if asks == "names": QUERIED else: 0,
+            base: "app",
+            floor: "app",
+        }
+        unit := Unit { path: "app", package: 0, modules: [0], uses: [], namespace: false }
+        let mut project = new_project([Package { root: "app" }], [module], [unit])
+        project.flags = if asks == "lints": LINTS else: 0
+        project.asks = if asks == "names": 2 else: 0
+        let log: *mut List[string] = box([])
+        has := box(has)
+        answer := fn(what: string) -> List[u8]:
+            log.push(what.replace(key().hex(), "KEY").replace(strict().hex(), "STRICT"))
+            for (start, answer) in &*has:
+                if log.last().is_some_and(fn(said): said.starts_with(start)):
+                    return answer.clone()
+            []
+        by := Checking {
+            project: box(project),
+            ask: answer,
+            tell: fn(what: string, _body: &List[u8]) -> List[u8]: answer(what)
+        }
+        match stored("check 0 ${key().hex()} ${strict().hex()} $rest", &by):
+            .Held(_) => pass
+            .Missing(missing) =>
+                log.push("check")
+                _ := missing.done(given, &by)
+        log.join("; ")
+
+    it_each(
+        "the store is asked first, and keeps a check under the key that says all of it",
+        [
+            ("", "1", [], 0u8, "stored 0 KEY; check; held 0 KEY"),
+            ("", "1", [("stored 0 KEY", held())], 0, "stored 0 KEY"),
+            ("", "1 7 9", [("row", held())], 0, "row 0 7 9 KEY"),
+            ("", "1 7 9", [], 0, "row 0 7 9 KEY; stored 0 KEY; check; held 0 KEY"),
+            # What reports something is under the strict key, and the other says so.
+            ("", "1", [], REPORTS, "stored 0 KEY; check; put check KEY; held 0 STRICT"),
+            (
+                "",
+                "1",
+                [("stored 0 KEY", [0u8])],
+                REPORTS,
+                "stored 0 KEY; stored 0 STRICT; check; held 0 STRICT",
+            ),
+            (
+                "",
+                "1",
+                [("stored 0 KEY", [0u8]), ("stored 0 STRICT", held())],
+                0,
+                "stored 0 KEY; stored 0 STRICT",
+            ),
+            # Nothing of a file that does not parse is asked for or stored.
+            ("", "0", [], 0, "check; held 0 -"),
+            ("printed", "1 7 9", [("row", held())], 0, "check; held 0 KEY"),
+            (
+                "names",
+                "1 7 9",
+                [("entry", [1u8, 5]), ("row", held())],
+                0,
+                "entry uses STRICT; map 0; row 0 7 9 KEY",
+            ),
+            ("names", "1 7 9", [("row", held())], 0, "entry uses STRICT; check; held 0 KEY"),
+        ],
+        body=fn!(row: (string, string, List[(string, List[u8])], u8, string)):
+            assert_equal(asked(given_of(row._3), row._0, row._1, row._2), row._4)
+    )
+
+    it("a check that stops, or that has a body for an error, is not stored"):
+        let mut open = given_of(0)
+        open.open.push(Open { at: Span { file: 0, lo: 3, hi: 4 }, of: "app/f", why: "a form" })
+        assert_equal(
+            asked(open, "", "1", []),
+            "stored 0 KEY; check; found check 0; stop 0 form 3 4",
+        )
+        let mut broken = given_of(0)
+        broken.broken = .Some("a body")
+        assert_equal(
+            asked(broken, "", "1", []),
+            "stored 0 KEY; check; found check 0; stop 0 bug 0 0",
+        )
+        # With an error in the run, that is what the body stands for.
+        for (has, end) in [([], "poison 0; held 0 -"), ([("errors", [1u8])], "held 0 KEY")]:
+            let mut poisoned = given_of(0)
+            poisoned.poisoned = .Some("app/f")
+            assert_equal(asked(poisoned, "", "1", has), "stored 0 KEY; check; errors; $end")
+
+    it("what the linter finds and what an editor asks have entries of their own"):
+        let mut linted = given_of(0)
+        linted.findings = .Some([0])
+        lint := lint_key(strict()).hex()
+        assert_equal(
+            asked(linted, "lints", "1", []),
+            "entry lint $lint; check; found lint 0; put lint $lint; held 0 KEY",
+        )
+        let mut told = given_of(0)
+        told.told = .Some([0])
+        assert_equal(
+            asked(told, "names", "1", []),
+            "entry uses STRICT; check; map 0; put uses STRICT; held 0 KEY",
+        )

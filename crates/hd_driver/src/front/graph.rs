@@ -1,36 +1,13 @@
-//! The driver's side of the loop of a run's front half, which the front stage
-//! is (`selfhost/src/graph/run.hd`, over the bytes of
-//! `selfhost/src/graph/job.hd`): the driver gives it the module graph, says
-//! which jobs ended, and does what it answers. The loop decides what the run
-//! reads and builds, in which order, under which keys, and which stored rows
-//! still hold.
-//!
-//! The thread whose job ended tells the loop, unless another does that now,
-//! which then tells it this too: the loop runs one step at a time, and no
-//! thread waits for it. A run of several threads gives it an instance of its
-//! own, so that a long job never holds it up.
+//! What the loop of a run's front half has the driver do beside the jobs
+//! (`selfhost/src/graph/job.hd`): take the rows that still hold and those that a
+//! job made, report what they say, and write the records. The loop decides what
+//! the run reads and builds, in which order, under which keys, and which stored
+//! rows still hold.
 
 use super::{
-    Arc, CacheSection, EntryKind, Found, Hash128, HashMap, Mutex, NotImplemented, OnceLock, Reader,
-    ReusedIface, Run, Spawn, Stage, TaskId, TaskKind, UnitIface, Writer, decode_runs, lock, rows,
-    selfhost, u32_of,
+    Arc, CacheSection, Found, Hash128, Mutex, OnceLock, Reader, ReusedIface, Run, Stage, UnitIface,
+    decode_runs, lock, rows, selfhost, u32_of,
 };
-
-/// A job that ended (`Ended` of `selfhost/src/graph/run.hd`).
-pub(crate) enum Ended {
-    Parsed(usize, bool),
-    /// What the build of the unit read and its digest, and how many bytes its
-    /// row and that of what its uses report have.
-    Built(usize, Vec<u8>, usize, usize),
-    Stopped(usize),
-    /// With the length of the row that the run holds now, if any, as after.
-    Used(usize, Option<usize>),
-    Pathed(usize),
-    /// With what the check found of the module ([`Run::check_ended`]).
-    Checked(usize, u8, Option<usize>),
-    /// A job of several modules, with what it gave unless there is an error.
-    Judged(usize, Option<Vec<u8>>),
-}
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
 enum From {
@@ -39,151 +16,26 @@ enum From {
     Kept(usize),
 }
 
-/// What the run is about: per module, whether it builds it, and whether a row
-/// says that its file parses.
+/// What the loop said of the run so far.
 #[derive(Default)]
-pub(crate) struct About {
-    pub(crate) modules: Vec<bool>,
-    pub(crate) parsed: Vec<bool>,
-}
-
-/// The state of the loop on this side.
 pub(crate) struct Loop {
-    /// Its own instance, unless the run has one thread, whose instance has it.
-    own: Option<selfhost::Session>,
-    steps: Mutex<Steps>,
-    pub(crate) about: OnceLock<About>,
-    /// Per module, the key of its check, and the place of its row under it.
-    pub(crate) checks: Vec<OnceLock<(CheckKeys, Option<std::ops::Range<usize>>)>>,
-    /// Per unit whose uses a job looks at, the keys of its source and of that.
-    pub(crate) uses: Vec<OnceLock<(Hash128, Hash128)>>,
-    /// The jobs of several modules that did not start yet, by number.
-    pub(crate) judges: Mutex<HashMap<usize, String>>,
+    /// Per module, whether the run builds it.
+    pub(crate) modules: OnceLock<Vec<bool>>,
     /// The units that no job is left of, in the order that the loop said so.
     pub(crate) settled: Mutex<Vec<u32>>,
     /// Whether the run reads the builds of its units after the loop
     /// ([`Run::doc_scopes`]), so that no unit is said to be settled.
-    keeps: bool,
-}
-
-/// What a check is known by: the first when it reports nothing, and else the
-/// second, which holds every name that a report could have
-/// (`selfhost/src/graph/keys.hd`).
-pub(crate) type CheckKeys = (Hash128, Hash128);
-
-#[derive(Default)]
-struct Steps {
-    /// What the loop was not told of yet.
-    ended: Vec<Ended>,
-    /// A thread runs the loop, or it stopped for good.
-    busy: bool,
-    /// The tasks that parsed a module and built a unit, which those that read
-    /// what they made run near.
-    parses: Vec<Option<TaskId>>,
-    builds: Vec<Option<TaskId>>,
-}
-
-impl Loop {
-    pub(crate) fn new(threads: usize, modules: usize, units: usize, keeps: bool) -> Self {
-        Self {
-            own: (threads > 1).then(|| selfhost::Session::holding(1)),
-            steps: Mutex::new(Steps {
-                parses: vec![None; modules],
-                builds: vec![None; units],
-                ..Steps::default()
-            }),
-            about: OnceLock::new(),
-            checks: (0..modules).map(|_| OnceLock::new()).collect(),
-            uses: (0..units).map(|_| OnceLock::new()).collect(),
-            judges: Mutex::default(),
-            settled: Mutex::default(),
-            keeps,
-        }
-    }
+    pub(crate) keeps: bool,
 }
 
 impl Run<'_> {
-    /// `UnitGraph`: reads the earlier inputs of a REPL session, which get no
-    /// task, so that a build does not grow with the session, and starts the
-    /// loop.
-    #[inline(never)]
-    pub(crate) fn unit_graph(&self, sp: &dyn Spawn) {
-        self.kept.get_or_init(|| {
-            (0..self.table.units.len())
-                .map(|fi| self.read_kept(fi))
-                .collect()
-        });
-        lock(&self.looping.steps).busy = true;
-        self.go_on(sp, Some(self.about()));
-    }
-
-    /// Tells the loop what ended, and does what comes next.
-    pub(crate) fn ended(&self, sp: &dyn Spawn, ended: Ended) {
-        let mut steps = lock(&self.looping.steps);
-        steps.ended.push(ended);
-        if !std::mem::replace(&mut steps.busy, true) {
-            drop(steps);
-            self.go_on(sp, None);
-        }
-    }
-
-    /// Runs the loop until nothing more ended, `start` first, whose answer has
-    /// the project before what to do.
-    fn go_on(&self, sp: &dyn Spawn, mut start: Option<Vec<u8>>) {
-        loop {
-            let first = start.is_some();
-            let job = start.take().unwrap_or_else(|| {
-                let mut steps = lock(&self.looping.steps);
-                let ended = std::mem::take(&mut steps.ended);
-                steps.busy = !ended.is_empty();
-                told(&ended)
-            });
-            if job.is_empty() {
-                return;
-            }
-            let _span = hd_base::trace::span("phase", || "graph".to_owned());
-            let stages = self.looping.own.as_ref().unwrap_or(&self.files.stages);
-            let todo = stages
-                .hold(None, None)
-                .and_then(|mut front| front.graph(job, &mut |asked| self.loop_answer(asked)));
-            let done = todo.and_then(|todo| {
-                let what = "the loop's list of what to do does not read";
-                let mut todo = Reader::new(&todo);
-                if first {
-                    let _ = self.project.set(todo.blob().to_vec());
-                }
-                (self.follow(sp, todo))
-                    .ok_or_else(|| NotImplemented::bug(Stage::UnitGraph, what.to_owned()))
-            });
-            if let Err(e) = done {
-                // Still busy: a loop that failed is told nothing more.
-                self.stage::<()>(Stage::UnitGraph, Err(e));
-                sp.add(TaskKind::PackageResult, &[]);
-                return;
-            }
-        }
-    }
-
-    /// The answer to what the loop asks (`selfhost/src/graph/job.hd`).
-    fn loop_answer(&self, asked: &[u8]) -> Vec<u8> {
-        let asked = String::from_utf8_lossy(asked);
-        let words: Vec<&str> = asked.split(' ').collect();
-        match words[..] {
-            ["project"] => self.project(),
-            ["claim", package, key] => {
-                let has = (package.parse().ok())
-                    .zip(u128::from_str_radix(key, 16).ok())
-                    .is_some_and(|(p, key)| self.rows.claim(p, Hash128(key)));
-                self.count_lookup(EntryKind::Graph, !has);
-                vec![b'0' + u8::from(has)]
-            }
-            ["record", set] => set.parse().map_or_default(|set| self.rows.index(set)),
-            ["text", m] => (m.parse().ok())
-                .and_then(|m: usize| (m < self.texts.len()).then(|| self.texts[m].as_bytes()))
-                .map_or_default(<[u8]>::to_vec),
-            ["flow", m] => self.part_of("flow", m),
-            _ => Vec::new(),
-        }
+    /// The answer to `claim PACKAGE KEY`.
+    pub(super) fn claim(&self, package: &str, key: &str) -> Vec<u8> {
+        let has = (package.parse().ok())
+            .zip(u128::from_str_radix(key, 16).ok())
+            .is_some_and(|(p, key)| self.rows.claim(p, Hash128(key)));
+        self.count_lookup(super::EntryKind::Graph, !has);
+        vec![b'0' + u8::from(has)]
     }
 
     /// The modules that module `m` depends on, itself left out: the module
@@ -195,7 +47,7 @@ impl Run<'_> {
 
     /// Does what the loop says, in its order: what a job reads is there before
     /// the job starts. `None` when the list does not read.
-    fn follow(&self, sp: &dyn Spawn, mut r: Reader<'_>) -> Option<()> {
+    pub(super) fn follow(&self, mut r: Reader<'_>) -> Option<()> {
         for _ in 0..r.count() {
             // The run ends with that error alone, and stores nothing more.
             if self.stop_source_error() {
@@ -203,28 +55,17 @@ impl Run<'_> {
             }
             let what = r.u8();
             if what == 0 {
-                let mut mask = || r.blob().iter().map(|on| *on != 0).collect();
-                let _ = self.looping.about.set(About {
-                    modules: mask(),
-                    parsed: mask(),
-                });
+                let modules = r.blob().iter().map(|on| *on != 0).collect();
+                let _ = self.looping.modules.set(modules);
+                for (clean, on) in self.clean.iter().zip(r.blob()) {
+                    if *on != 0 {
+                        let _ = clean.set(true);
+                    }
+                }
                 continue;
             }
             let at = r.u32() as usize;
             match what {
-                1 => {
-                    // cost: one task for each request of hd's loop.
-                    let task = spawn(sp, TaskKind::Parse(u32_of(at)), r.u32(), None);
-                    lock(&self.looping.steps).parses[at] = Some(task);
-                }
-                2 => {
-                    let mut steps = lock(&self.looping.steps);
-                    let modules = &self.table.units[at].modules;
-                    let near = modules.iter().find_map(|m| steps.parses[m.idx()]);
-                    // cost: one task for each request of hd's loop.
-                    let task = spawn(sp, TaskKind::UnitIface(u32_of(at)), r.u32(), near);
-                    steps.builds[at] = Some(task);
-                }
                 3 => {
                     let from = from(&mut r);
                     let (own, read, deep) = (r.hash(), r.hash(), r.hash());
@@ -247,26 +88,11 @@ impl Run<'_> {
                     }
                     let _ = self.iface[at].set(None);
                 }
-                5 => {
-                    let _ = self.looping.uses[at].set((r.hash(), r.hash()));
-                    self.spawn_near(sp, TaskKind::HeaderCheck(u32_of(at)), r.u32(), at);
-                }
                 6 => {
                     let from = from(&mut r);
                     let keys = (r.hash(), r.hash());
                     r.ok().then_some(())?;
                     self.take_header(at, &from, keys);
-                }
-                8 => {
-                    // cost: one task for each request of hd's loop.
-                    spawn(sp, TaskKind::HeaderCheck(u32_of(at)), r.u32(), None);
-                }
-                9 => {
-                    let keys = (r.hash(), r.hash());
-                    let row = (r.u8() != 0).then(|| range(&mut r));
-                    let _ = self.looping.checks[at].set((keys, row));
-                    let unit = self.table.modules[at].unit.idx();
-                    self.spawn_near(sp, TaskKind::ModulePrep(u32_of(at)), r.u32(), unit);
                 }
                 10 => {
                     let _ = self.check[at].set(None);
@@ -277,31 +103,16 @@ impl Run<'_> {
                     self.rows.write(at, index, changed, &mut r);
                 }
                 12 => self.rows.release(at),
-                14 => {
-                    lock(&self.looping.judges).insert(at, r.str().to_owned());
-                    // cost: one job for each unit whose modules' checks ran and may err together, and two for a run.
-                    spawn(sp, TaskKind::Together(u32_of(at)), 0, None);
-                }
+                13 => lock(&self.counters).key_steps = at,
                 15 => {
                     let _ = self.init_runs[at].set(decode_runs(r.blob())?);
                 }
                 16 if self.looping.keeps => {}
                 16 => lock(&self.looping.settled).push(u32_of(at)),
-                _ => {
-                    lock(&self.counters).key_steps = at;
-                    sp.add(TaskKind::PackageResult, &[]);
-                }
+                _ => return None,
             }
         }
         (r.ok() && r.at_end()).then_some(())
-    }
-
-    /// [`spawn`] near the task that built the interface of unit `unit`, whose
-    /// worker has what the job reads.
-    fn spawn_near(&self, sp: &dyn Spawn, kind: TaskKind, rank: u32, unit: usize) {
-        let near = lock(&self.looping.steps).builds[unit];
-        // cost: one task for each request of hd's loop.
-        spawn(sp, kind, rank, near);
     }
 
     /// The sections of the row `from` of unit `u`, which this run holds from
@@ -462,16 +273,6 @@ impl HeldIface {
     }
 }
 
-/// cost: one task; hd's loop asks for a file, a unit or a module once a run.
-fn spawn(sp: &dyn Spawn, kind: TaskKind, rank: u32, near: Option<TaskId>) -> TaskId {
-    let task = sp.add_held(kind, &[], rank);
-    if let Some(near) = near {
-        sp.near(task, near);
-    }
-    sp.release(task);
-    task
-}
-
 fn range(r: &mut Reader<'_>) -> std::ops::Range<usize> {
     let (at, len) = (r.u32() as usize, r.u32() as usize);
     at..at + len
@@ -483,57 +284,4 @@ fn from(r: &mut Reader<'_>) -> From {
         1 => From::Built,
         _ => From::Kept(r.u32() as usize),
     }
-}
-
-/// The job that tells what `ended`, empty for nothing.
-fn told(ended: &[Ended]) -> Vec<u8> {
-    let mut w = Writer::default();
-    if ended.is_empty() {
-        return w.bytes;
-    }
-    w.bytes.extend_from_slice(b"graph told\n");
-    w.len_of(ended);
-    let head = |w: &mut Writer, tag: u8, at: usize| {
-        w.u8(tag);
-        w.u32(u32_of(at));
-    };
-    let row = |w: &mut Writer, len: Option<usize>| {
-        w.u8(u8::from(len.is_some()));
-        if let Some(len) = len {
-            w.u32(u32_of(len));
-        }
-    };
-    for one in ended {
-        match one {
-            Ended::Parsed(m, clean) => {
-                head(&mut w, 0, *m);
-                w.u8(u8::from(*clean));
-            }
-            Ended::Built(u, found, len, uses) => {
-                head(&mut w, 1, *u);
-                w.blob(found);
-                w.u32(u32_of(*len));
-                w.u32(u32_of(*uses));
-            }
-            Ended::Stopped(u) => head(&mut w, 2, *u),
-            Ended::Used(u, len) => {
-                head(&mut w, 3, *u);
-                row(&mut w, *len);
-            }
-            Ended::Pathed(u) => head(&mut w, 4, *u),
-            Ended::Checked(m, found, len) => {
-                head(&mut w, 5, *m);
-                w.u8(*found);
-                row(&mut w, *len);
-            }
-            Ended::Judged(k, result) => {
-                head(&mut w, 6, *k);
-                w.u8(u8::from(result.is_some()));
-                if let Some(result) = result {
-                    w.blob(result);
-                }
-            }
-        }
-    }
-    w.bytes
 }
