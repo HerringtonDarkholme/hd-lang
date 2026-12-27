@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use crate::{StageRunner as _, UnitColumns};
 use hd_base::SliceSort as _;
+use hd_base::wire::{Reader, Writer};
 
 use super::{NodeStages, host_key, lock, write_host};
 use crate::Program;
@@ -51,11 +52,29 @@ fn given(stages: &NodeStages, job: &str) -> Result<UnitColumns, String> {
     stage.run(job.into(), &mut |_| Vec::new())
 }
 
-/// The names that `text` reads, joined.
-fn names(stages: &NodeStages, text: &str) -> Result<String, String> {
-    let [names, ..] = given(stages, &format!("{text}n"))?;
-    let names = names.ok_or("no answer")?;
-    Ok(crate::fields::Answer::new(&names).texts()?.join(" "))
+/// The message in the report of a diagnostic that says `text`: the stage's
+/// job for the reports of a run (`selfhost/src/diag/settled.hd`) with that one
+/// and no file.
+fn reported(stages: &NodeStages, text: &str) -> Result<String, String> {
+    let mut job = Writer::default();
+    // No files, no modules and no roots.
+    job.bytes.resize(12, 0);
+    job.u32(1);
+    job.str("syntax-error");
+    job.u8(0);
+    job.bytes.resize(job.bytes.len() + 12, 0);
+    job.str(text);
+    // No labels and no fixes.
+    job.bytes.resize(job.bytes.len() + 8, 0);
+    job.u8(b'r');
+    let mut stage = stages.tool(Program::Lex)?;
+    let [answer, ..] = stage.run(job.bytes, &mut |_| Vec::new())?;
+    let answer = answer.ok_or("no answer")?;
+    // One place, which is 0, then one report: its code and its severity.
+    let mut r = Reader::new(&answer);
+    assert_eq!([r.u32(), r.u32(), r.u32()], [1, 0, 1]);
+    assert_eq!((r.str(), r.u8()), ("syntax-error", 0));
+    Ok(r.str().to_owned())
 }
 
 #[test]
@@ -63,16 +82,15 @@ fn one_process_serves_every_text() {
     let stages = runner(module(), &folder("serves"));
     // Longer than a pipe holds.
     let long = "abc + ".repeat(50_000);
-    for (text, read) in [("", ""), ("a + b", "a b"), ("x := 'é", "x"), (&long, "abc")] {
-        let names = names(&stages, text).unwrap();
-        assert!(names.starts_with(read), "{names} of {} bytes", text.len());
+    for text in ["", "a + b", "x := 'é", &long] {
+        assert!(reported(&stages, text).as_deref() == Ok(text));
     }
     // A text on another thread has a process, which outlives the thread that
     // started it.
     std::thread::scope(|s| {
         for _ in 0..4 {
             // cost: four threads.
-            s.spawn(|| assert_eq!(names(&stages, "a").as_deref(), Ok("a")));
+            s.spawn(|| assert_eq!(reported(&stages, "a").as_deref(), Ok("a")));
         }
     });
     let idle = lock(&stages.idle).len();
@@ -215,7 +233,7 @@ fn bytes_that_are_no_frame_are_an_error() {
 #[test]
 fn a_dropped_runner_leaves_no_process() {
     let stages = runner(module(), &folder("dropped"));
-    names(&stages, "a").unwrap();
+    reported(&stages, "a").unwrap();
     let id = lock(&stages.idle)[0].child.id();
     let pid = rustix::process::Pid::from_raw(i32::try_from(id).unwrap()).unwrap();
     assert!(rustix::process::test_kill_process(pid).is_ok());
