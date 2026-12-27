@@ -9,6 +9,7 @@
 ##
 ## Cost: one lookup for each id word, as a table of the whole message costs,
 ## and a pass over the instructions and locals for the outline.
+use std.cmp.{max, min}
 use std.collections.Set
 use pkg.tir.body.{Body, CAP_COPY, KIND_INIT, word}
 use pkg.tir.facts.{params, sub_is_generic}
@@ -120,7 +121,8 @@ pub fn poisoned(b: &Body, i: usize) -> bool:
     tag == POISON || (tag == HOLE && (b.a[i] != NONE || b.b[i] != NONE))
 
 # The outline's head: counts, the result's type, whether an instruction stands
-# for an error, then where each part starts. A part starts with its count.
+# for an error, then where each part starts, and [`grouping`], two words. A part
+# starts with its count.
 SEEN_LEN := 0
 SEEN_VALUES := 1
 SEEN_RET := 2
@@ -132,7 +134,8 @@ SEEN_UNMADE := 7
 SEEN_SCALARS := 8
 SEEN_CONSTANTS := 9
 SEEN_CLOSURES := 10
-SEEN_HEAD := 11
+SEEN_NODES := 11
+SEEN_HEAD := 13
 
 ## What the driver reads of `b` without its columns, as words
 ## (`hd_tir::body::seen`): how many instructions it has and how many of its
@@ -206,7 +209,46 @@ pub fn outline(b: &Body, values: usize, ids: &mut BodyIds) -> List[u32]:
             for c in start..start + n:
                 out.push(ids.ty(b.local_ty[usize(b.cap_local[usize(c)])]))
                 out.push(u32(b.cap_mode.get(usize(c)).unwrap_or(CAP_COPY)))
+    nodes := grouping(b)
+    out[SEEN_NODES] = u32(nodes & 0xFFFF_FFFF)
+    out[SEEN_NODES + 1] = u32(nodes >> 32)
     out
+
+# Which instructions and locals share a syntax node, as a hash. The nodes
+# themselves are in no hash of a body (`pkg.tir.wire`), so that one that only
+# moved in its file keeps its own; but the passes find an instruction by its node
+# (`pkg.tir.splice`), so two bodies whose nodes are shared otherwise do not have
+# the same results. Nodes count by where each is first, which no move changes.
+#
+# Cost: one step for each instruction and local, and a word for each node
+# between the least and the greatest, or a map where those are far apart, as the
+# nodes of several files in an inlined body are.
+fn grouping(b: &Body) -> u64:
+    let mut low = NONE
+    let high: u32 = 0
+    for list in [&b.syn, &b.local_syn]:
+        for node in list:
+            if *node != NONE:
+                low = min(low, *node)
+                high = max(high, *node)
+    count := b.syn.len() + b.local_syn.len()
+    span := if low == NONE: 0usize else: usize(high - low) + 1
+    dense := span <= 8 * count + 64
+    let mut first: List[u32] = List::filled(if dense: span else: 0, 0)
+    let mut far: Map[u32, u32] = {}
+    let next: u32 = 1
+    let hash: u64 = 0
+    for list in [&b.syn, &b.local_syn]:
+        for node in list:
+            let number: u32 = 0
+            if *node != NONE:
+                slot := if dense: &mut first[usize(*node - low)] else: far.get_or_insert(*node, 0)
+                if *slot == 0:
+                    *slot = next
+                    next += 1
+                number = *slot
+            hash = (hash.rotate_left(5) ^ u64(number)).wrapping_mul(0x517C_C1B7_2722_0A95)
+    hash
 
 # Starts part `head` of `n` rows.
 fn part(out: &mut List[u32], head: usize, n: usize) -> void:
@@ -234,9 +276,22 @@ pub fn constants(b: &mut Body, seen: &List[u32], ids: &BodyIds) -> void?:
     .Some(())
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.tir.tag.BLOCK
     use pkg.types.pool.{BOOL, I32, VOID}
+
+    it("the grouping of nodes keeps when a body moves, and says which are shared"):
+        of := fn(syn: List[u32], local_syn: List[u32]) -> u64:
+            grouping(&Body { item: 1, kind: KIND_INIT, syn, local_syn })
+        own := of([4, 4, 9, NONE, 4], [9])
+        assert_equal(of([104, 104, 109, NONE, 104], [109]), own)
+        # A comment moves only what is after it.
+        assert_equal(of([4, 4, 12, NONE, 4], [12]), own)
+        # Far apart, as those of several files are.
+        assert_equal(of([4, 4, 90_000_000, NONE, 4], [90_000_000]), own)
+        for other in [[4u32, 5, 9, NONE, 4], [4, 4, 9, 4, 4], [4, 4, 4, NONE, 4]]:
+            assert(of(other, [9]) != own)
+        assert(of([4, 4, 9, NONE, 4], [4]) != own)
 
     it("keeps the constants of an init, and where each closure's captures are"):
         let mut b = Body {
