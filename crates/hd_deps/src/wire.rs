@@ -190,7 +190,6 @@ pub struct Program {
     /// Its files, by their place in [`Loaded::files`].
     pub files: usize,
     pub executables: Vec<Runnable>,
-    pub tasks: Vec<Runnable>,
     /// Each requirement's key, and its package: 0 for this one, and `i + 1`
     /// for `dependencies[i]`.
     pub requires: Vec<(String, u16)>,
@@ -223,16 +222,6 @@ pub struct HostPackage {
     pub versioned_source: Option<String>,
     pub declarations: Option<HostDeclarations>,
     pub manifest: String,
-    /// The file of each C library that its `[host]` entries name.
-    pub libraries: Vec<(String, Result<PathBuf, Refusal>)>,
-}
-
-/// Why a C library cannot be used.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Refusal {
-    #[serde(deserialize_with = "maybe_code")]
-    pub code: Option<Code>,
-    pub message: String,
 }
 
 fn code<'de, D: Deserializer<'de>>(from: D) -> Result<Code, D::Error> {

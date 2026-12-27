@@ -1,7 +1,7 @@
-## What the compiler says of a run's modules before it starts ([`Project`]):
+## What a run knows of its modules before it starts ([`Project`]):
 ## which there are, how they use each other, and what the check of each does.
-## None of it changes during the run. The loop reads it once, and so does each
-## instance that runs jobs, so a job names its modules by their places
+## None of it changes during the run. The loop makes it (`pkg.graph.about`), and
+## each instance that runs jobs reads it once, so a job names its modules by their places
 ## (`pkg.resolve.job`).
 ##
 ## Precedent: Buck2's and Bazel's workers get a persistent description of the
@@ -12,7 +12,7 @@
 use pkg.graph.reaches.{Reaches, no_reaches}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.use_roots.{DevDep, UseRoots}
-use pkg.types.wire.{Reader, reader}
+use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## No module, unit or package.
 pub let NONE: usize = 0xFFFF_FFFF
@@ -75,6 +75,8 @@ pub let EXECUTABLE: u32 = 4096
 pub let TASK: u32 = 8192
 ## The output prints a body of it.
 pub let PRINTED: u32 = 16384
+## Its text may hold `@host`.
+pub let MARKED: u32 = 32768
 
 ## What an editor asks about its modules ([`Project.asks`]).
 pub let ASKS_NOTHING: u8 = 0
@@ -93,6 +95,23 @@ pub struct Package:
     ## What `dep.NAME` names in it.
     pub deps: List[(string, string)] = []
     pub dev: List[DevDep] = []
+    ## What its manifest says as the owner of host traits.
+    pub host: Owner? = .None
+
+## A package that may own host traits (`module.host.package`).
+pub struct Owner:
+    ## A fetched package's language identity (`module.dep.identity`), or a local
+    ## one's directory from the root package's, which no build directory
+    ## changes (`module.host.package.local-identity`).
+    pub identity: string
+    ## The exact `HOST_PATH@VERSION` that was selected, of a fetched one.
+    pub source: string?
+    ## Its manifest's path, and the line of the `[host]` table, 1 without one.
+    pub manifest: string
+    pub line: u32
+    ## The traits that the table lists, by their paths below the package's root,
+    ## each with its line and the C library that provides it.
+    pub listed: List[(string, u32, string?)] = []
 
 pub struct Module:
     pub path: string
@@ -168,8 +187,8 @@ pub struct Project:
     unit_at: Map[string, usize]
     reaches: Reaches
 
-## The place of the module or unit that a name is of.
-fn split(path: string) -> (string, string):
+## The module of the item at `path`, and its name there.
+pub fn split(path: string) -> (string, string):
     match path.rfind("."):
         .Some(i) => (path.slice(0, i), path.slice(i + 1, path.len()))
         .None => ("", path)
@@ -177,10 +196,23 @@ fn split(path: string) -> (string, string):
 pub fn places(r: &mut Reader) -> List[usize]:
     [for _ in 0..r.count() => usize(r.u32())]
 
-fn optional(r: &mut Reader) -> string?:
+pub fn optional(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
 
-fn main_at(r: &mut Reader) -> (u32, u32, bool)?:
+pub fn owner(r: &mut Reader) -> Owner?:
+    if r.u8() == 0:
+        return .None
+    .Some(
+        Owner {
+            identity: r.str(),
+            source: optional(r),
+            manifest: r.str(),
+            line: r.u32(),
+            listed: [for _ in 0..r.count() => (r.str(), r.u32(), optional(r))],
+        },
+    )
+
+pub fn main_at(r: &mut Reader) -> (u32, u32, bool)?:
     if r.u8() == 0:
         return .None
     .Some((r.u32(), r.u32(), r.u8() != 0))
@@ -188,8 +220,105 @@ fn main_at(r: &mut Reader) -> (u32, u32, bool)?:
 fn listed(r: &mut Reader) -> List[(string, string)]:
     [for _ in 0..r.count() => split(r.str())]
 
-## Reads what the compiler wrote (`Run::project` of
-## `crates/hd_driver/src/front/project.rs`), `.None` when it is something else.
+fn put_optional(w: &mut Writer, text: string?) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for text in text:
+        w.str(text)
+
+fn put_places(w: &mut Writer, of: &List[usize]) -> void:
+    w.len(of.len())
+    for k in of:
+        w.len(*k)
+
+fn put_flag(w: &mut Writer, on: bool) -> void:
+    w.u8(if on: 1 else: 0)
+
+fn put_paths(w: &mut Writer, of: &List[(string, string)]) -> void:
+    w.len(of.len())
+    for (module, name) in of:
+        w.str("$module.$name")
+
+## `project` as the other instances of the run read it.
+pub fn write_project(project: &Project) -> List[u8]:
+    let mut w = writer()
+    w.u32(project.flags)
+    put_flag(&mut w, project.fuel.is_some())
+    for steps in project.fuel:
+        w.u64(steps)
+    w.len(project.packages.len())
+    for p in &project.packages:
+        w.str(p.root)
+        w.str(p.name)
+        w.len(p.deps.len())
+        for (name, root) in &p.deps:
+            w.str(name)
+            w.str(root)
+        w.len(p.dev.len())
+        for d in &p.dev:
+            w.str(d.name)
+            w.str(d.root)
+            put_flag(&mut w, d.cyclic)
+        put_flag(&mut w, p.host.is_some())
+        for owner in p.host.as_ref():
+            w.str(owner.identity)
+            put_optional(&mut w, owner.source)
+            w.str(owner.manifest)
+            w.u32(owner.line)
+            w.len(owner.listed.len())
+            for (path, line, library) in &owner.listed:
+                w.str(path)
+                w.u32(line)
+                put_optional(&mut w, library)
+    w.len(project.modules.len())
+    for m in &project.modules:
+        w.str(m.path)
+        w.str(m.file)
+        w.str(m.shown)
+        w.len(m.package)
+        w.len(m.unit)
+        w.u32(m.flags)
+        w.hash(m.source)
+        w.str(m.base)
+        w.str(m.floor)
+        w.u8(m.access)
+        put_optional(&mut w, m.prints)
+        put_flag(&mut w, m.main.is_some())
+        for (lo, hi, public) in m.main:
+            w.u32(lo)
+            w.u32(hi)
+            put_flag(&mut w, public)
+        put_places(&mut w, &m.uses)
+        put_places(&mut w, &m.test_uses)
+    w.len(project.units.len())
+    for u in &project.units:
+        w.str(u.path)
+        w.len(u.package)
+        put_places(&mut w, &u.modules)
+        put_places(&mut w, &u.uses)
+        put_flag(&mut w, u.namespace)
+    put_places(&mut w, &project.language)
+    w.len(project.library)
+    w.len(project.inputs.len())
+    for i in &project.inputs:
+        w.u32(i.number)
+        w.len(i.module)
+        put_flag(&mut w, i.visible)
+        put_flag(&mut w, i.library)
+    put_paths(&mut w, &project.host)
+    w.len(project.runtime)
+    let mut declared: List[(string, string)] = []
+    for (module, names) in &project.declared:
+        declared.extend([for name in names => (*module, *name)])
+    put_paths(&mut w, &declared)
+    w.len(project.provided.len())
+    for (module, name, library) in &project.provided:
+        w.str("$module.$name")
+        w.str(library)
+    w.u8(project.asks)
+    w.len(project.offset)
+    w.bytes
+
+## Reads what [`write_project`] wrote, `.None` when it is something else.
 pub fn read_project(bytes: List[u8]) -> Project?:
     let mut r = reader(bytes)
     flags := r.u32()
@@ -203,6 +332,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             root: r.str(),
             cyclic: r.u8() != 0,
         }],
+        host: owner(&mut r),
     }]
     modules := [for _ in 0..r.count() => Module {
         path: r.str(),
@@ -322,6 +452,10 @@ impl Project:
             access: module.access,
             doc_test: module.path.contains(".\$tests.\$doc"),
         }
+
+    ## The number of the REPL input that module `m` is.
+    pub fn input_of(&self, m: usize) -> u32?:
+        self.inputs.iter().find(fn(i): i.module == m).map(fn(i): i.number)
 
     ## The modules whose top-level names the REPL input `m` sees, in the order
     ## they nest: `src/lib.hd` when its session holds it, then the inputs

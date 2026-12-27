@@ -128,7 +128,7 @@
     local.get $players.len
     i32.ge_u
     if
-      i32.const 166 ;; &"index-out-of-bounds"
+      i32.const 196 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 463 ;; &"list index out of bounds"
       i32.const 24

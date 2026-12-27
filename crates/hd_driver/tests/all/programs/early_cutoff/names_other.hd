@@ -1,0 +1,5 @@
+use pkg.a.SIZE
+use pkg.a.other as another
+
+pub fn second() -> i64:
+    i64(another(1)) + SIZE

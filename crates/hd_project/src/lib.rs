@@ -27,14 +27,10 @@ pub use overlay::Overlay;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceEntry {
     pub path: String,
-    pub size: u64,
-    /// The file's change stamp (`crates/hd_cache/DESIGN.md` §5.5): two
-    /// listings of one set that give a file the same stamp give it the
-    /// same bytes, so the driver reuses what it recorded of the file
-    /// without reading it. `None` when the set cannot promise that, as for
-    /// a file written too recently to tell an edit within the same clock
-    /// tick (the racy-clean rule).
-    pub stamp: Option<Hash128>,
+    /// The hash of its bytes ([`content_stamp`],
+    /// `crates/hd_cache/DESIGN.md` §5.5): what the driver recorded of a file
+    /// with this stamp holds, so it does not read the file.
+    pub stamp: Hash128,
 }
 
 /// Where sources come from (§2.2 rule 3).
@@ -72,12 +68,6 @@ pub trait SourceSet: Sync {
     /// program's: the record then keeps the files it does not list,
     /// instead of taking them for deleted.
     fn partial(&self) -> bool {
-        false
-    }
-    /// Whether the stamps are the files' metadata, not their contents: the
-    /// driver then keys the files by their texts' hashes, read once per
-    /// metadata change (`crates/hd_cache/DESIGN.md` §5.5).
-    fn metadata_stamps(&self) -> bool {
         false
     }
     /// A handle that reads this set after the run, for the texts a run's
@@ -140,10 +130,9 @@ impl SourceSet for MemorySources {
     fn list(&self) -> Vec<SourceEntry> {
         self.files
             .iter()
-            .map(|(p, (b, stamp))| SourceEntry {
+            .map(|(p, (_, stamp))| SourceEntry {
                 path: p.clone(),
-                size: b.len() as u64,
-                stamp: Some(*stamp),
+                stamp: *stamp,
             })
             .collect()
     }
@@ -457,50 +446,11 @@ pub struct Module {
     pub file: FileId,
     pub path: String,
     /// Its compile unit (`crates/hd_iface/DESIGN.md` §4.8): a strongly
-    /// connected group of the module graph; none in a table without a
-    /// [`ModuleGraph`].
+    /// connected group of the module graph; none before that is made.
     pub unit: UnitId,
     pub role: Role,
     /// Index into `ModuleTable::packages`: 0 is the root package.
     pub package: u16,
-    /// The module path relative lookup starts at, which `self` names: the
-    /// module itself, or for a root file its root.
-    pub base: String,
-    /// The root `super` must not move above: the package root module, or
-    /// the test or task root.
-    pub floor: String,
-    /// Its own program, which no `use` reaches.
-    pub entry: bool,
-    /// What its uses may name of the dev dependencies.
-    pub access: DevAccess,
-    /// Its parent re-exports it with `pub use PARENT.{name}`
-    /// (`module.use.facade.module`), so it is visible wherever its parent
-    /// is; set with [`ModuleGraph`].
-    pub published: bool,
-}
-
-/// What a package's use roots name of other packages.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PackageUses {
-    /// Each dependency name and its package root module (`dep.NAME`).
-    pub deps: Vec<(String, String)>,
-    /// Each dev dependency name, its package root module, and whether it
-    /// depends back on the package (`module.test.dev-dependency`).
-    pub dev: Vec<(String, String, bool)>,
-}
-
-/// Which dev dependencies a use may name (`module.test.non-test-use.*`,
-/// `module.test.cyclic-dev-unit`, `cli.task.dev-dependencies`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum DevAccess {
-    /// None: code that is not test code.
-    #[default]
-    None,
-    /// Those that do not depend back on the package: a unit test module,
-    /// or a `tests:` block (`module.test.dev-dependency.in-tests`).
-    Unit,
-    /// All: an integration test, a shared test module or a task.
-    All,
 }
 
 /// One compile unit: a strongly connected group of the module graph, its
@@ -517,7 +467,6 @@ pub struct Unit {
 /// (std among them), in path order (§4.7).
 #[derive(Clone, Debug, Default)]
 pub struct ModuleTable {
-    pub package: String,
     /// Package names: the root, then each dependency.
     pub packages: Vec<String>,
     /// Per package: its identity, as `PackageIn::identity`.
@@ -525,14 +474,6 @@ pub struct ModuleTable {
     /// Per package: its module root, which its module paths start with,
     /// unique in the table.
     pub roots: Vec<String>,
-    /// Per package: each dependency key, as `PackageIn::requires`, and its
-    /// package index.
-    pub requires: Vec<Vec<(String, u16)>>,
-    /// Per package: its dev dependencies, in the same form; only the root
-    /// has any.
-    pub dev_requires: Vec<Vec<(String, u16)>>,
-    /// Per package: what its use roots name of other packages.
-    pub uses: Vec<PackageUses>,
     /// Display paths by `FileId`: package-relative for the root package,
     /// `<pkg>/path` for a dependency.
     pub files: Vec<String>,
@@ -540,9 +481,9 @@ pub struct ModuleTable {
     pub sources: Vec<(u16, String)>,
     /// Per file, its stamp as its source set listed it
     /// (`SourceEntry::stamp`).
-    pub stamps: Vec<Option<Hash128>>,
+    pub stamps: Vec<Hash128>,
     pub modules: Vec<Module>,
-    /// The units, once the table's [`ModuleGraph`] is made.
+    /// The units, once the module graph is made.
     pub units: Vec<Unit>,
     /// Identity errors of discovery (§4.7 step 3): each module's file, the
     /// code and the message, in path order.
@@ -563,6 +504,8 @@ pub struct ModuleTable {
     /// The packages in the form that the modules' stage reads
     /// (`selfhost/src/modules/job.hd`).
     pub listing: Vec<u8>,
+    /// What that stage answered: this table, for the front stage.
+    pub answer: Vec<u8>,
     /// The module at each path: the first, when two files name one.
     pub by_path: HashMap<String, ModuleId>,
 }
@@ -627,30 +570,19 @@ impl ModuleTable {
     }
 }
 
-/// The dependency edges of the module graph
-/// (`selfhost/src/modules/graph.hd`), which order initialization and group
-/// the compile units.
-#[derive(Clone, Debug, Default)]
-pub struct ModuleGraph {
-    /// Per module: the modules it depends on, sorted, itself left out.
-    pub deps: Vec<Vec<ModuleId>>,
-    /// Per unit: the units it uses, sorted.
-    pub uses: Vec<Vec<UnitId>>,
-    /// Per unit: whether it holds a package root that a written use names
-    /// as a namespace. Its `uses` then hold every library module of the
-    /// package, which a qualified path through the namespace reaches
-    /// without a `use` of its own.
-    pub namespaces: Vec<bool>,
-    /// Units in dependency order: every unit after the units it uses.
-    pub order: Vec<UnitId>,
-    /// Longest path to a sink: the interface task's priority
-    /// (`crates/hd_sched/DESIGN.md` §6.3).
-    pub height: Vec<u32>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The program `hd` hashes the files on a disk, and what is read here is
+    /// compared with it: `selfhost/src/command/contents.hd` has the same pair.
+    #[test]
+    fn the_hash_of_a_file_is_the_one_that_hd_finds() {
+        assert_eq!(
+            content_stamp(b"contents"),
+            Hash128(0x7871_e9eb_9c8a_0df7_24a3_4f6b_82b4_fa53)
+        );
+    }
 
     #[test]
     fn user_text_names_test_and_task_code_by_file() {

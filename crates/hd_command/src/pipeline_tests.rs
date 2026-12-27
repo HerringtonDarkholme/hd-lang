@@ -2,8 +2,8 @@
 //! (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): `--engine NAME`,
 //! else `HD_ENGINE`, else Node, at the level `--release` selects. The test
 //! runs the jobs of the command and reads the pipeline that the driver reports
-//! for each build. A program with a type error stops the run after its build,
-//! before any case runs. (`selfhost/src/command` chooses the engine.)
+//! for each build. (`selfhost/src/command` chooses the engine, and how the
+//! programs that a test starts are built.)
 
 use hd_driver::{EngineTarget, OptLevel};
 use hd_testkit::Scratch;
@@ -11,9 +11,6 @@ use hd_testkit::Scratch;
 use crate::{Pipeline, take_built};
 
 const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
-
-/// A program that builds to a type error.
-const BROKEN: &str = include_str!("tests/programs/pipeline_tests/broken.hd");
 
 fn pipeline(target: EngineTarget, level: OptLevel) -> Pipeline {
     Pipeline {
@@ -46,46 +43,23 @@ fn engines() -> Vec<(&'static str, EngineTarget)> {
     engines
 }
 
-/// `hd test`: its test programs, and the executables and tasks an
-/// integration test starts (`cli.test.builds-executables`), which run on
-/// the same engine. The task does not build, which ends the command.
+/// `hd test` builds its test programs for the engine that runs them.
 #[test]
-fn a_test_run_and_its_executables_build_for_its_engine() {
+fn a_test_run_builds_for_its_engine() {
     let dir = package(
         "pipeline-test",
-        &[
-            // Let the integration program reach the deliberately broken task.
-            (
-                "hd.toml",
-                "[package]\nname = \"shop\"\n[dev-capabilities]\nProcess = true\n",
-            ),
-            ("tasks/seed.hd", BROKEN),
-            (
-                "tests/seed.hd",
-                include_str!(
-                    "tests/programs/pipeline_tests/a_test_run_and_its_executables_build_for_its_engine.hd"
-                ),
-            ),
-        ],
+        &[(
+            "tests/seed.hd",
+            include_str!("tests/programs/pipeline_tests/a_test_run_builds_for_its_engine.hd"),
+        )],
     );
     for (engine, target) in engines() {
         for (release, level) in [(false, OptLevel::Dev), (true, OptLevel::Optimized)] {
             take_built();
-            crate::test_cmd::build_and_run(&dir, "tests/seed.hd", engine, release);
-            // A child's host providers are resolved apart from the engine.
-            let child = Pipeline {
-                features: Some(hd_driver::HostTargets {
-                    default: hd_driver::WasmFeatures::for_target(target),
-                    native: hd_driver::WasmFeatures {
-                        wide_arithmetic: cfg!(feature = "wasmtime"),
-                    },
-                    external: hd_driver::WasmFeatures::default(),
-                }),
-                ..pipeline(target, level)
-            };
+            crate::test_cmd::build_tests(&dir, "tests/seed.hd", engine, release);
             assert_eq!(
                 take_built(),
-                [pipeline(target, level), child],
+                [pipeline(target, level)],
                 "{engine} {level:?}"
             );
         }

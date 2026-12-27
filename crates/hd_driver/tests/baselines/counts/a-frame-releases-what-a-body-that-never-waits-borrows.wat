@@ -798,11 +798,11 @@
   (func $change'2 (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     n.text = "m"
     block
-      i32.const 549 ;; &"m"
+      i32.const 579 ;; &"m"
       i32.const 1
       local.set $t0
       local.set $t0
-      i32.const 549 ;; &"m"
+      i32.const 579 ;; &"m"
       call $retain
       local.get $n
       i32.load $heap
@@ -811,7 +811,7 @@
       i32.load $heap offset=4
       local.set $t1
       local.get $n
-      i32.const 549 ;; &"m"
+      i32.const 579 ;; &"m"
       i32.store $heap
       local.get $n
       i32.const 1

@@ -64,8 +64,28 @@ fn lists_cases_in_content_order_with_their_exports() {
     );
     assert_eq!(out.tests[1].ignore.as_deref(), Some("slow"));
     // A `timeout` runs: the runner checks it (`std-testing.runner.timeout`).
-    assert_eq!(out.tests[2].unsupported, None);
+    assert_eq!(out.tests[2].ignore, None);
     assert!(out.wasm.is_some());
+}
+
+/// The skim, which knows where the lines of a file with test cases end, looks
+/// for the names of the registration functions.
+#[test]
+fn a_case_of_a_renamed_registration_function_is_listed_on_its_line() {
+    let mut sources = MemorySources::default();
+    sources.insert("a.hd", include_str!("programs/test_plan/renamed.hd"));
+    let store = hd_testkit::warm_std_store();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let goal = Goal::Tests {
+        module: None,
+        filter: None,
+    };
+    let out = build(&host, "app", &goal);
+    assert!(out.diags.is_empty(), "{}", out.render());
+    let got: Vec<_> = (out.tests.iter())
+        .map(|c| (c.name.as_str(), c.line, c.run))
+        .collect();
+    assert_eq!(got, [("holds", 4, Some((0, 0)))]);
 }
 
 /// A comment edit keeps the `check` entries, and each case's line follows

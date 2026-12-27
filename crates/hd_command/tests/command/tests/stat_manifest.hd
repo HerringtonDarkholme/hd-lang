@@ -8,7 +8,7 @@ use pkg.{manifest, place, program, set_modified}
 use std.fs.{rename, stat}
 use std.time.{Duration, ms, sleep}
 
-# Longer than `disk::SETTLE`, so every stamp of the package is trusted.
+# Longer than the settle window of `selfhost/src/disk/stamp.hd`, so every stamp of the package is trusted.
 let SETTLED: Duration = 2_200ms
 
 it("sees same-size edits, replacements and renames after the stamps settle"):

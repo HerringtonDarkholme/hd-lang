@@ -8,7 +8,7 @@
   )
   (func $sign_change_value (result i32)
     ;; 36 |     u64::try_from
-    i32.const 120 ;; &vtable[std/convert/TryFrom.try_from#adapter]
+    i32.const 148 ;; &vtable[std/convert/TryFrom.try_from#adapter]
   )
   (func $narrow_hand (param $value i64) (result i32 i32)
     ;; 17 |     if value < -128 || value > 127:
@@ -51,10 +51,10 @@
   )
   (func $narrowing_value (result i32)
     ;; 33 |     i8::try_from
-    i32.const 132 ;; &vtable[std/convert/TryFrom.try_from#adapter]
+    i32.const 160 ;; &vtable[std/convert/TryFrom.try_from#adapter]
   )
   (func $widening_value (result i32)
     ;; 30 |     i64::try_from
-    i32.const 144 ;; &vtable[std/convert/TryFrom.try_from#adapter]
+    i32.const 172 ;; &vtable[std/convert/TryFrom.try_from#adapter]
   )
 )

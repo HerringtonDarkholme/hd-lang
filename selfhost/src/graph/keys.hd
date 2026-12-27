@@ -3,18 +3,23 @@
 ##
 ## An interface is known by the text of its unit and by what its build asked
 ## of the modules and units it named ([`Keys.read`]). A header and a check are
-## known by what they can read of the units that theirs uses ([`Keys.reads`]):
-## of one that it names, everything it exports; of one that it only reaches,
-## the part that no name leads to ([`Digest.visible`]). So the edit of a free
-## function's signature stops at the unchanged interface between
+## known by what they can read of the units that theirs uses: of any that it
+## reaches, the part that no name leads to ([`Digest.visible`]), and of a free
+## function or a binding, those that a use of it spells, each by a hash of its
+## own ([`Digest.free`]). So the edit of a free function's signature is read by
+## the modules that name it, and a new one by none
 ## (`crates/hd_cache/DESIGN.md` §5.3).
+##
+## A report may name what its module does not, as a hint at a similar name
+## does. So what reported something also has a strict key, over every name that
+## could be read ([`Keys.strict`]).
 ##
 ## Precedent: rustc's red-green marking, where a query stays green when each
 ## query it read gave the same fingerprint; GHC's fingerprint per name for
 ## what a unit reads through another.
 ##
 ## Cost: each hash is made once, over the units that its unit uses, the
-## modules it holds and the names of its digest. `steps` counts them.
+## modules it holds, the names of its digest and those that its uses spell. `steps` counts them.
 use std.collections.Set
 use pkg.graph.given.{
     DERIVES,
@@ -32,10 +37,11 @@ use pkg.graph.given.{
 }
 use pkg.graph.reach.units_read
 use pkg.graph.reaches.{Reaches, no_reaches}
+use pkg.graph.spelled.Spelled
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.Digest
 use pkg.resolve.iface.{deep_hash, finish, tagged}
-use pkg.types.wire.reader
+use pkg.types.wire.{Writer, reader}
 
 ## What the keys read of a unit whose interface is there.
 pub struct Closed:
@@ -47,6 +53,11 @@ pub struct Closed:
     whole: Hash128
     visible: Hash128
     names: Hash128
+    # Those that its visible part names, in turn: what a header reads of a type
+    # of it without naming more.
+    shape: Hash128
+    # The exports that lead to another module or name, by module and name.
+    renamed: Map[(string, string), (string, string, string)]
     # The templates and renamed traits of every unit it reaches, sorted.
     templates: *List[(string, string)]
     renames: *List[(string, string)]
@@ -60,8 +71,11 @@ pub struct Keys:
     pub closed: List[(*Closed)?]
     own: List[Hash128?]
     named: List[Hash128?]
+    open: List[Hash128?]
     reads: List[Hash128?]
     language: List[usize]
+    # Per unit, whether it is one of those.
+    of_language: List[bool]
     # The hash of what every module reads of them, once made.
     providers: Hash128? = .None
     none: *List[(string, string)]
@@ -69,6 +83,9 @@ pub struct Keys:
 
 pub fn new_keys(given: *Given, language: List[usize]) -> Keys:
     units := given.units.len()
+    let mut of_language = [for _ in 0..units => false]
+    for u in &language:
+        of_language[*u] = true
     Keys {
         given,
         module_at: {for (m, module) in given.modules.iter().enumerate() => module.path: m},
@@ -77,8 +94,10 @@ pub fn new_keys(given: *Given, language: List[usize]) -> Keys:
         closed: [for _ in 0..units => .None],
         own: [for _ in 0..units => .None],
         named: [for _ in 0..units => .None],
+        open: [for _ in 0..units => .None],
         reads: [for _ in 0..units => .None],
         language,
+        of_language,
         none: box([]),
     }
 
@@ -141,9 +160,13 @@ impl Keys:
 
     ## The key of the interface of unit `u`, whose own is `own` and whose
     ## build read `read`: what this run answers to each question of it. `.None`
-    ## when `read` is not such a list.
-    pub fn read(&mut self, u: usize, own: Hash128, read: &List[u8]) -> Hash128?:
+    ## when `read` is not such a list. Of a unit that it opened, a build reads
+    ## the types, and the free declarations that a use spells. One that
+    ## `reports` also read the names that no use reaches, and may have named
+    ## any other.
+    pub fn read(&mut self, u: usize, own: Hash128, read: &List[u8], reports: bool) -> Hash128?:
         let mut r = reader(read.clone())
+        let mut opened_units: Set[usize] = Set::new()
         let mut k = tagged("interface")
         k.hash(own)
         for _ in 0..r.count():
@@ -165,9 +188,20 @@ impl Keys:
             match closed:
                 .Some(c) =>
                     k.u8(1)
-                    k.hash(c.deep)
-                    k.hash(c.digest.names)
+                    if reports:
+                        k.hash(c.deep)
+                        k.hash(c.digest.names)
+                    else:
+                        # The prelude's names are in every module, and no use
+                        # spells them.
+                        k.hash(if self.of_language[v]: c.deep else: c.shape)
+                        _ := opened_units.insert(v)
                 .None => k.u8(0)
+        g := self.given
+        for m in &g.units[u].modules:
+            for s in &g.modules[*m].spelled:
+                if opened_units.contains(&g.modules[s.module].unit):
+                    self.spell(&mut k, s)?
         if r.ok() && r.at_end(): .Some(finish(&k)) else: .None
 
     # Whether a use of unit `u` leads to `v`.
@@ -216,7 +250,8 @@ impl Keys:
     pub fn close(&mut self, u: usize, digest: Digest, deep: Hash128) -> void:
         unit := &self.given.units[u]
         uses := [for v in &unit.uses if *v != u => self.closed[*v].expect("a used unit is there")]
-        self.steps += 1 + uses.len()
+        self.steps += 1 + uses.len() + digest.visits.len()
+        self.steps += digest.renamed.len()
         let mut whole = tagged("whole")
         whole.str(unit.path)
         whole.hash(deep)
@@ -225,6 +260,15 @@ impl Keys:
         visible.hash(digest.visible)
         let mut names = tagged("names")
         names.hash(digest.names)
+        let mut shape = tagged("shape")
+        shape.hash(digest.visible)
+        shape.hash(digest.rest)
+        for path in &digest.visits:
+            # One that is not there leaves the unit without a deep hash too.
+            for v in self.unit_at.get(path).copied():
+                for c in self.closed[v]:
+                    shape.str(*path)
+                    shape.hash(c.shape)
         for c in &uses:
             whole.hash(c.whole)
             visible.hash(c.visible)
@@ -237,6 +281,11 @@ impl Keys:
                     whole: finish(&whole),
                     visible: finish(&visible),
                     names: finish(&names),
+                    shape: finish(&shape),
+                    renamed: {for (module, name, unit, at, own) in &digest.renamed => (
+                        module,
+                        name,
+                    ): (unit, at, own)},
                     templates: joined(
                         &digest.templates,
                         &[for c in &uses => c.templates],
@@ -264,8 +313,72 @@ impl Keys:
             self.named[u] = .Some(finish(&k))
         self.named[u]
 
-    ## What the check of a module of unit `u` can read of the units that `u`
-    ## uses, and of `u`.
+    # What a check reads of the module of `s` by the names that `s` has: each
+    # with the hash of its declaration, or that it is no free one. A type or a
+    # trait is in what the reader reaches, and so is that there is one.
+    #
+    # Cost: a search per name among those of its module, and one more of a
+    # name that leads elsewhere.
+    fn spell(&mut self, k: &mut Writer, s: &Spelled) -> void?:
+        g := self.given
+        module := &g.modules[s.module]
+        c := self.closed[module.unit]?
+        self.steps += 1 + s.names.len()
+        k.str(module.path)
+        if s.whole:
+            # A path through a namespace reaches every module below it.
+            k.u8(1)
+            if g.units[module.unit].namespace:
+                k.hash(c.whole)
+            else:
+                k.hash(self.named(module.unit)?)
+            return .Some(())
+        k.u8(0)
+        for name in &s.names:
+            k.str(*name)
+            let item = c.digest.item(module.path, *name)
+            if item.is_none() && !c.renamed.is_empty():
+                for (unit, home, own) in c.renamed.get(&(module.path, *name)).copied():
+                    k.str(home)
+                    k.str(own)
+                    item = self.closed[self.unit_at.get(&unit).copied()?]?.digest.item(home, own)
+            match item:
+                .Some(item) =>
+                    k.u8(1)
+                    k.hash(item)
+                .None => k.u8(0)
+        .Some(())
+
+    # What the check of a module of unit `u` can read of the units that `u`
+    # uses without a use of the module that spells it, and what it reads of `u`.
+    fn open(&mut self, u: usize) -> Hash128?:
+        if self.open[u].is_none():
+            c := self.closed[u]?
+            uses := self.given.units[u].uses.clone()
+            self.steps += 1 + uses.len()
+            let mut k = tagged("open")
+            k.hash(c.digest.api)
+            self.beside(&mut k, u)?
+            k.hash(c.visible)
+            for v in uses:
+                if v != u:
+                    self.beside(&mut k, v)?
+            self.open[u] = .Some(finish(&k))
+        self.open[u]
+
+    # What a user of unit `v` reads of it that is of no name, and of the
+    # functions whose closures its headers name.
+    fn beside(&mut self, k: &mut Writer, v: usize) -> void?:
+        c := self.closed[v]?
+        k.str(self.given.units[v].path)
+        k.hash(c.digest.rest)
+        self.steps += c.digest.closers.len()
+        for path in &c.digest.closers:
+            k.hash(self.closed[self.unit_at.get(path).copied()?]?.deep)
+        .Some(())
+
+    ## All that the check of a module of unit `u` could read of the units that
+    ## `u` uses, and of `u`, whatever it names.
     pub fn reads(&mut self, u: usize) -> Hash128?:
         if self.reads[u].is_none():
             c := self.closed[u]?
@@ -301,12 +414,28 @@ impl Keys:
             self.providers = .Some(finish(&k))
         self.providers
 
-    ## The key of what the uses of unit `u` report: its own uses, which a
-    ## body-only one is not in its interface, and the names that no use
-    ## reaches of the units they lead to.
+    ## The key of what the uses of unit `u` report, when that is nothing: its
+    ## own uses, which a body-only one is not in its interface, and the
+    ## declarations that they spell.
     pub fn header(&mut self, u: usize) -> Hash128?:
         c := self.closed[u]?
+        g := self.given
         let mut k = tagged("header")
+        k.hash(self.own(u))
+        k.hash(c.digest.heads)
+        k.hash(self.open(u)?)
+        for m in &g.units[u].modules:
+            for s in &g.modules[*m].spelled:
+                self.spell(&mut k, s)?
+        k.hash(self.providers()?)
+        .Some(finish(&k))
+
+    ## The key of what the uses of unit `u` report, when that is something:
+    ## also every name that they could mean, and the names that no use reaches
+    ## of the units they lead to.
+    pub fn strict_header(&mut self, u: usize) -> Hash128?:
+        c := self.closed[u]?
+        let mut k = tagged("strict-header")
         k.hash(self.own(u))
         k.hash(c.deep)
         k.hash(c.digest.heads)
@@ -357,13 +486,29 @@ impl Keys:
                     k.hash(h)
                 .None => k.u8(0)
         units := units_read(g, m)
-        for u in &units:
-            k.str(g.units[*u].path)
-            k.hash(self.reads(*u)?)
+        if g.inputs.any(fn(i): i.module == m):
+            # An input reads what the inputs before it bound.
+            for u in &units:
+                k.str(g.units[*u].path)
+                k.hash(self.reads(*u)?)
+        else:
+            k.hash(self.open(module.unit)?)
+            for u in &units:
+                if *u != module.unit:
+                    k.hash(self.closed[*u]?.visible)
+                    self.beside(&mut k, *u)?
+            for s in &module.spelled:
+                self.spell(&mut k, s)?
+            if g.has(TESTS) && module.package == 0:
+                for s in &module.test_spelled:
+                    self.spell(&mut k, s)?
         k.hash(self.providers()?)
         for t in self.templates(m, &units, text):
             k.str(g.modules[t].path)
             k.hash(g.modules[t].templates)
+            # What it writes out names what its own module's uses spell.
+            for s in &g.modules[t].spelled:
+                self.spell(&mut k, s)?
         # A REPL input sees the private declarations of `src/lib.hd`, and
         # the bindings of the inputs before it, whose types come from their
         # statements. No interface holds either (`cli.repl.package.lib`,
@@ -376,6 +521,19 @@ impl Keys:
                     if i.visible && i.number < input.number:
                         k.hash(g.modules[i.module].tokens)
             .None => pass
+        .Some(finish(&k))
+
+    ## The key over `key`, that of the check of module `m`, for a check that
+    ## reported something: every name that it could read. `.None` when a unit
+    ## that it reads is not there.
+    pub fn strict(&mut self, m: usize, key: Hash128) -> Hash128?:
+        g := self.given
+        let mut k = tagged("strict-check")
+        k.hash(key)
+        for u in units_read(g, m):
+            k.str(g.units[u].path)
+            k.hash(self.reads(u)?)
+            k.hash(self.closed[u]?.names)
         .Some(finish(&k))
 
     # The modules whose templates the check of module `m` may write out, whose

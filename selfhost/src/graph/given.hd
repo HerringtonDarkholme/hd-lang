@@ -2,12 +2,11 @@
 ## [`Project`], and for its keys what the skim of each file says of it and the
 ## hashes of the run's settings. Everything is by its place in the run's
 ## tables, and each hash is of the text it names.
-##
-## Cost: one read of the bytes, linear in the modules and the edges.
-use pkg.graph.project.{Project, places}
+## `pkg.graph.about` makes it.
+use pkg.graph.project.Project
+use pkg.graph.spelled.Spelled
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
-use pkg.types.wire.{Reader, reader}
 
 pub use pkg.graph.project.{
     ANALYZE,
@@ -75,6 +74,9 @@ pub struct Module:
     ## The modules of its unit that it depends on, by which they initialize
     ## (`module.init.use-graph`).
     pub near: List[usize]
+    ## The names that its uses spell, and that those of its `tests:` block do.
+    pub spelled: List[Spelled] = []
+    pub test_spelled: List[Spelled] = []
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:
@@ -133,11 +135,8 @@ impl Module:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
 
-fn perhaps(r: &mut Reader) -> Hash128?:
-    if r.u8() == 0: .None else: .Some(r.hash())
-
-# The hash of the roots of the uses of the package `p`.
-fn package_roots(project: &Project, p: usize) -> Hash128:
+## The hash of the roots of the uses of the package `p`.
+pub fn package_roots(project: &Project, p: usize) -> Hash128:
     package := &project.packages[p]
     let mut k = tagged("use-roots")
     k.str(package.root)
@@ -151,72 +150,11 @@ fn package_roots(project: &Project, p: usize) -> Hash128:
         k.u8(if d.cyclic: 1 else: 0)
     finish(&k)
 
-fn module_roots(project: &Project, m: usize) -> Hash128:
+## The hash of what the roots of the uses of module `m` name.
+pub fn module_roots(project: &Project, m: usize) -> Hash128:
     module := &project.modules[m]
     let mut k = tagged("module-roots")
     k.str(module.base)
     k.str(module.floor)
     k.u8(module.access)
     finish(&k)
-
-## Reads the start of a run over `project`, `.None` when it is not one.
-pub fn read_given(bytes: List[u8], at: usize, project: *Project) -> Given?:
-    let mut r = reader(bytes)
-    r.seek(at)
-    given := Given {
-        flags: project.flags,
-        fuel: project.fuel,
-        toolchain: r.hash(),
-        root: r.hash(),
-        settings: r.hash(),
-        hosts: perhaps(&mut r),
-        packages: [for p in 0..project.packages.len() => Package {
-            key: r.hash(),
-            fetched: r.u8() != 0,
-            partial: r.u8() != 0,
-            record: r.hash(),
-            requires: places(&mut r),
-            roots: package_roots(&*project, p),
-        }],
-        modules: [for m in 0..project.modules.len() => Module {
-            path: project.modules[m].path,
-            file: project.modules[m].file,
-            package: project.modules[m].package,
-            unit: project.modules[m].unit,
-            flags: project.modules[m].flags,
-            source: project.modules[m].source,
-            roots: module_roots(&*project, m),
-            len: usize(r.u32()),
-            tokens: r.hash(),
-            api: r.hash(),
-            docs: r.hash(),
-            templates: r.hash(),
-            publication: r.hash(),
-            boundary: perhaps(&mut r),
-            uses: project.modules[m].uses.clone(),
-            test_uses: project.modules[m].test_uses.clone(),
-            near: places(&mut r),
-        }],
-        units: project.units.clone(),
-        order: places(&mut r),
-        language: project.language.clone(),
-        runtime: places(&mut r),
-        entry: usize(r.u32()),
-        input: usize(r.u32()),
-        library: project.library,
-        inputs: project.inputs.clone(),
-        kept: [for _ in 0..r.count() => Kept {
-            unit: usize(r.u32()),
-            deep: r.hash(),
-            digest: r.blob(),
-        }],
-        reused: [for _ in 0..r.count() => Reused {
-            own: r.hash(),
-            read: r.hash(),
-            len: usize(r.u32()),
-            header: perhaps(&mut r),
-            header_len: usize(r.u32()),
-            note: r.blob(),
-        }],
-    }
-    if r.ok() && r.at_end(): .Some(given) else: .None

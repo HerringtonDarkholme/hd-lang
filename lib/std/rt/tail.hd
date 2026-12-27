@@ -1,0 +1,68 @@
+# std.rt.tail: the room after a string, which its next continuation takes
+# (crates/hd_wasm/DESIGN.md §23.15). A runtime module, so only std may use
+# it (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# `left + right` starts with the bytes of `left`. A string's bytes never
+# change, and a string is an address and a length, so two strings may share
+# one buffer when one starts with the other: the longer one writes its own
+# bytes after the shorter one's, which no string there can see. SpiderMonkey's
+# extensible strings (`JSExtensibleString`) and Go's `append` to a slice do
+# the same. So a string built piece by piece copies each byte a constant
+# number of times, whatever holds it between two pieces: a list element, an
+# argument, a fold's accumulator, or several strings at once.
+#
+# A buffer's descriptor word says which it is, in two bits that only the
+# loans of an object use, and nobody lends a string's bytes by a loan:
+#
+#   neither   made whole: a slice, a number's digits, a builder's text
+#   JOINED    made by one continuation, and exactly as long as it
+#   ROOMY     made by a continuation of a string in either kind below, for
+#             twice that string. Two address words come before its bytes: the
+#             end of the bytes that strings there show, and the end of the
+#             room.
+#
+# Only a second continuation takes more than it needs, so `a + b` alone
+# wastes nothing. A continuation writes in place when its left string ends
+# where the shown bytes end; one that comes later copies, as the first took
+# the room. A left string of up to SHORT bytes is copied without asking for
+# its buffer, as that costs less than finding it.
+use std.rt.alloc.{block_bytes, owner_of, retain}
+use std.rt.hint.inline
+use std.rt.memory.{copy, load_u32, load_usize, room, store_u32, store_usize, word}
+
+JOINED := 0x10000
+ROOMY := 0x20000
+SHORT := 32
+
+## The address of a string of `total` bytes that starts with the `len` bytes at `address`, a string's; the caller owns a count of it and writes the bytes after them. `grows` tells that the string at `address` ends here, so the next continuation is of this one: it gets room at once.
+@inline(.Never)
+pub fn text_after(address: usize, len: usize, total: usize, grows: bool) -> usize:
+    if total == len:
+        retain(address)
+        return address
+    more := total - len
+    grown := grows && len != 0
+    # Static data is in no block.
+    block := if len <= SHORT && !grown: 0 else: owner_of(address)
+    kind := if block == 0: 0 else: usize(load_u32(block + 4)) & (JOINED | ROOMY)
+    if kind == ROOMY:
+        end := load_usize(block + 8)
+        if end == address + len && more <= load_usize(block + 8 + word()) - end:
+            store_usize(block + 8, end + more)
+            store_u32(block, load_u32(block) + 1)
+            return address
+    if kind == 0 && !grown:
+        made := room(total, 1, 1)
+        store_u32(made - 4, u32(JOINED))
+        copy(made, address, len)
+        return made
+    # Twice `len`, unless that is past the address space.
+    size := if more >= len || len > ~usize(0) / 4: total else: 2 * len
+    head := 2 * word()
+    marks := room(size + head, 1, 1)
+    made := marks + head
+    store_u32(marks - 4, u32(ROOMY))
+    store_usize(marks, made + total)
+    store_usize(marks + word(), marks - 8 + block_bytes(marks - 8))
+    copy(made, address, len)
+    made

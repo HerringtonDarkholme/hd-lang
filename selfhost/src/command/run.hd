@@ -5,13 +5,14 @@
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
-use pkg.command.compile.{Durable, Features, Hosts, How, Module, Start, exec, module, prebuilt}
+use pkg.command.compile.{Durable, Features, How, Module, Start, exec, module, prebuilt}
 use pkg.command.denied.{Needs, denied}
 use pkg.command.engine.{Choice, chosen, for_module}
 use pkg.command.help
 use pkg.command.loaded.{Package, alone, load, no_package}
 use pkg.command.options.{Options, options}
 use pkg.command.places.here
+use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.resume.kept_in
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
 use pkg.deps.machine.Machine
@@ -29,7 +30,7 @@ use std.time.Clock
 pub struct Ready:
     pub module: Module
     pub name: string
-    pub hosts: Hosts = Hosts.None
+    pub hosts: Hosts = Hosts.Packages([])
     pub table: List[(string, Grant)] = []
     pub directory: string? = .None
     pub here: string? = .None
@@ -39,7 +40,11 @@ pub struct Ready:
 ## Has `ready` run last, unless something keeps it from starting: a total deny
 ## (`cli.cap.total.refuse`, `cli.cap.order.deny`), before the choice of its
 ## engine, or that. The status is the program's then.
-pub fn start!(ready: Ready, options: Options, reporter: &mut Reporter) -> u8 $ Console + Launcher:
+pub fn start!(
+    ready: Ready,
+    options: Options,
+    reporter: &mut Reporter,
+) -> u8 $ Console + FsRead + Launcher:
     contract := &ready.module.contract
     needs := Needs {
         host: ready.module.needs.clone(),
@@ -65,6 +70,10 @@ pub fn start!(ready: Ready, options: Options, reporter: &mut Reporter) -> u8 $ C
             return reporter.fail("a durable run runs on wasmtime; add `--engine wasmtime`")
         if ready.module.image:
             return reporter.fail("a durable run runs a Wasm module, not a native artifact")
+    consent := Consent::new(&ready.table, &options.caps)
+    providers := match select!(engine, contract, &ready.module.tables, &ready.hosts, &consent):
+        .Ok(providers) => providers
+        .Err(report) => return reporter.stop(&[report])
     started := exec!(
         &Start {
             module: ready.module.number,
@@ -72,7 +81,7 @@ pub fn start!(ready: Ready, options: Options, reporter: &mut Reporter) -> u8 $ C
             args: options.args,
             engine,
             optimized: ready.optimized,
-            hosts: ready.hosts,
+            providers,
             table: ready.table,
             directory: ready.directory,
             flags: [for cap in &options.caps => (cap.key, cap.grant.clone())],
@@ -86,9 +95,7 @@ pub fn start!(ready: Ready, options: Options, reporter: &mut Reporter) -> u8 $ C
         },
     )
     match started:
-        .Ok((reports, run)) =>
-            if !reports.is_empty():
-                return reporter.stop(&reports)
+        .Ok(run) =>
             for id in run:
                 eprintln(started_run(id, options.json))
             0
@@ -171,7 +178,7 @@ fn named!(
     ready := Ready {
         module: built,
         name: chosen.name,
-        hosts: .Program(found.number),
+        hosts: .Packages(found.homes.clone()),
         table: if is_task: with_dev(grants, &found.program.dev_capabilities) else: grants.clone(),
         directory: .Some(found.files.directory),
         here: if is_task: .Some(found.files.directory) else: .None,
@@ -299,7 +306,6 @@ fn source!(
     ready := Ready {
         module,
         name: file,
-        hosts: .Program(found.number),
         table: found.capabilities,
         directory: found.directory,
         durable: if options.durable:
@@ -355,7 +361,7 @@ fn written!(
         found := unless_failed(around!(file, &options), reporter)?
         if reporter.reports(&found.program.problems):
             return .Err(reporter.finish(HD_FAILURE))
-        ready.hosts = .Program(found.number)
+        ready.hosts = .Packages(found.homes.clone())
         ready.table = found.program.capabilities.clone()
         ready.directory = .Some(found.files.directory)
     .Ok(start!(ready, options, reporter))
@@ -375,7 +381,7 @@ fn around!(
     .Err("package host capabilities need an app hd.toml above the Wasm file")
 
 tests:
-    use pkg.command.testing.{SHOP, World}
+    use pkg.command.testing.{DISK, SHOP, World}
     use pkg.diag.record.Report
     use std.testing.it_each
 
@@ -397,21 +403,21 @@ tests:
             "",
             [
                 "module 0 entry=src/main.hd node chosen",
-                "exec 7 shop() node program=0 in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+                "exec 7 shop() node in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
             ],
         ),
         (
             "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
             [
                 "module 0 entry=src/main.hd node own",
-                "exec 7 shop(a,b) node program=0 in=/work table: Clock:all FsRead:a Net:deny caps: Http:x limit=5000 json 0/0",
+                "exec 7 shop(a,b) node in=/work table: Clock:all FsRead:a Net:deny caps: Http:x limit=5000 json 0/0",
             ],
         ),
         (
             "seed --release",
             [
                 "module 0 entry=tasks/seed.hd release node chosen",
-                "exec 7 seed() node optimized program=0 here=/work in=/work table: Clock:all FsRead:a,b Net:deny Env:all caps: 0/0",
+                "exec 7 seed() node optimized here=/work in=/work table: Clock:all FsRead:a,b Net:deny Env:all caps: 0/0",
             ],
         ),
         (
@@ -419,14 +425,14 @@ tests:
             [
                 "module 0 entry=src/main.hd release wasmtime own image epochs there=/work/build/release/shop.cwasm",
                 "native 7 epochs /work/build/release/shop.cwasm",
-                "exec 7 shop() wasmtime optimized program=0 in=/work table: Clock:all FsRead:a Net:deny caps: profile=p 0/0",
+                "exec 7 shop() wasmtime optimized in=/work table: Clock:all FsRead:a Net:deny caps: profile=p 0/0",
             ],
         ),
         (
             "--release --engine wasmtime --durable",
             [
                 "module 0 entry=src/main.hd release wasmtime own",
-                "exec 7 shop() wasmtime optimized program=0 durable=/work of=/work:src/main.hd in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+                "exec 7 shop() wasmtime optimized durable=/work of=/work:src/main.hd in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -452,17 +458,17 @@ tests:
         (
             "a.hd --engine node -- x",
             [
-                "single jobs=0 a.hd",
+                "single jobs=0 file=a.hd holds=",
                 "module 0 node own",
-                "exec 7 a.hd(x) node program=0 in=/work table: caps: 0/0",
+                "exec 7 a.hd(x) node in=/work table: caps: 0/0",
             ],
         ),
         (
             "a.hd --release --durable --engine wasmtime",
             [
-                "single jobs=0 a.hd",
+                "single jobs=0 file=a.hd holds=",
                 "module 0 release wasmtime own",
-                "exec 7 a.hd() wasmtime optimized program=0 durable=/work:/work/a.hd in=/work table: caps: 0/0",
+                "exec 7 a.hd() wasmtime optimized durable=/work:/work/a.hd in=/work table: caps: 0/0",
             ],
         ),
         (
@@ -487,7 +493,7 @@ tests:
         world.input = ["pass"]
         assert_equal(world.run!(fn!(_words): stdin!(), ""), (0, "", ""))
         start := world.compiler.lines()[2]
-        assert_equal(start, "exec 7 main.hd() node program=0 table: caps: 0/0")
+        assert_equal(start, "exec 7 main.hd() node table: caps: 0/0")
 
     it_each("what it cannot run is an error", [
         ("a b", "`hd run` takes at most one NAME"),
@@ -531,14 +537,19 @@ tests:
     )
 
     it("a module with package host traits needs the package around it"):
-        world := shop!(both())
+        world := shop!("$DISK[capabilities]\n\"pkg.disk.Disk\" = true\n")
+        world.write!("/work/disk.mjs", "")
         world.compiler.with_trait()
         assert_equal(world.run!(file, "x.wasm"), (0, "", ""))
         start := world.compiler.lines()[2]
         assert_equal(
             start,
-            "exec 7 x.wasm() node optimized program=0 in=/work table: Clock:all FsRead:a Net:deny caps: 0/0",
+            "exec 7 x.wasm() node optimized provider=hd:pkg:disk,pkg.disk.Disk,/work/disk.mjs in=/work table: pkg.disk.Disk:all caps: 0/0",
         )
+        world.write!("/work/hd.toml", "$SHOP$DISK")
+        let (status, _, err) = world.run!(file, "x.wasm")
+        assert_equal(status, 101)
+        assert(err.contains("is not granted; add `\"pkg.disk.Disk\" = true`"), err)
         assert_equal(
             world.run!(file, "/tmp/x.wasm"),
             (101, "", "error: package host capabilities need an app hd.toml above the Wasm file\n"),

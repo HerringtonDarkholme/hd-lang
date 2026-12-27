@@ -255,6 +255,19 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
             em.code.addr_op(op.I32_ADD, op.I64_ADD)
         em.push(args[args.len() - 1])?
         return em.store(i)
+    if (
+        key == "mem_new_string"
+        && args.len() == 3
+        && em.b.const_of(args[2]) != .Some((u32(pool.USIZE), 0))
+    ):
+        # It starts with the string `args[1]`, of `args[2]` bytes.
+        em.comp(args[1], 0)?
+        em.push(args[2])?
+        em.push(args[0])?
+        em.code.i32(0)
+        text.after(em)
+        em.push(args[0])?
+        return em.store(i)
     if key == "mem_new_string":
         s := em.code.local(em.code.ptr())
         em.code.addr(EMPTY_STRING)

@@ -10,15 +10,15 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, NotImplemented, Stage};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
-use hd_syntax::columns::Syntax;
+use hd_syntax::columns::File;
 
-pub use hd_syntax::{EntryFacts, FileSkim};
+pub use hd_syntax::FileSkim;
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
 
 /// Where the one parse of a module's file is in a run whose stages keep it
-/// ([`FileSkims::parse`]).
+/// ([`FileSkims::file`]).
 #[derive(Default)]
 enum Parsed {
     /// No instance has parsed it.
@@ -26,11 +26,8 @@ enum Parsed {
     Not,
     /// An instance parses it now. It waits for nothing meanwhile.
     Running,
-    /// The text, and its syntax or the stage's stop, until the module's
-    /// parse takes it, which reports the stop.
-    Kept(Arc<str>, Box<Result<Syntax, NotImplemented>>),
-    /// The module's parse has it.
-    Taken,
+    /// What the stage gave, or its stop, which the module's parse reports.
+    Kept(Result<Arc<File>, NotImplemented>),
 }
 
 /// A module's file: its parse, and the instance that made it.
@@ -63,21 +60,24 @@ impl FileParse {
 /// after a job that failed, lets another have it.
 pub(crate) struct Parsing<'a> {
     file: &'a FileParse,
-    text: Arc<str>,
+    len: u32,
     at: usize,
     ended: bool,
 }
 
 impl Parsing<'_> {
-    /// Keeps the syntax `columns` holds, which the instance made, for the
-    /// module's parse and for other instances.
-    pub(crate) fn end(mut self, columns: &[u8]) -> Result<(), NotImplemented> {
-        let syntax = hd_syntax::columns::read_file(self.text.as_bytes(), columns)
+    /// Keeps the file whose every column is `columns`, which the instance
+    /// made, for the module's parse and for other instances.
+    pub(crate) fn end(self, columns: &[u8]) -> Result<(), NotImplemented> {
+        let file = File::of(self.len, columns.to_vec())
             .map_err(|e| NotImplemented::bug(Stage::Parse, format!("a file does not read: {e}")))?;
-        self.ended = true;
-        let kept = Parsed::Kept(Arc::clone(&self.text), Box::new(Ok(syntax)));
-        self.file.set(kept, Some(self.at));
+        self.keep(Ok(Arc::new(file)));
         Ok(())
+    }
+
+    fn keep(mut self, file: Result<Arc<File>, NotImplemented>) {
+        self.ended = true;
+        self.file.set(Parsed::Kept(file), Some(self.at));
     }
 }
 
@@ -95,8 +95,6 @@ pub(crate) enum Source<'a> {
     Parse(Option<Parsing<'a>>),
     /// The parse another instance made, as an answer's bytes.
     Columns(Vec<u8>),
-    /// The run's `Parse` has it.
-    Taken,
 }
 
 /// A source set's last-run record (`crates/hd_cache/DESIGN.md` §5.5): per
@@ -197,80 +195,47 @@ impl<'a> FileSkims<'a> {
         }
     }
 
-    /// The syntax of module `m`'s file, whose text is `text`, for the
-    /// module's `Parse`, which takes it.
-    pub(crate) fn parse(
+    /// What module `m`'s file, whose text is `text`, holds. It is parsed here
+    /// unless an instance has parsed it, for its skim or for a unit.
+    pub(crate) fn file(
         &self,
         m: usize,
-        text: &Arc<str>,
+        text: &str,
         path: &str,
-    ) -> Result<Syntax, NotImplemented> {
-        self.with_syntax(m, text, path, |syntax| (Parsed::Taken, syntax))
-    }
-
-    /// `then` of the syntax of module `m`'s file, with what becomes of it.
-    /// The file is parsed here unless an instance has parsed it, for its
-    /// skim or for a unit.
-    fn with_syntax<R>(
-        &self,
-        m: usize,
-        text: &Arc<str>,
-        path: &str,
-        then: impl FnOnce(Result<Syntax, NotImplemented>) -> (Parsed, R),
-    ) -> R {
-        let instance = || self.stages.hold(None, None);
-        let Some(file) = self.parses.as_ref().map(|parses| &parses[m]) else {
-            return then(instance().and_then(|mut i| i.syntax(text, path))).1;
-        };
+    ) -> Result<Arc<File>, NotImplemented> {
         loop {
-            let mut state = file.settled();
-            let by = state.1;
-            if matches!(&state.0, Parsed::Kept(of, _) if Arc::ptr_eq(of, text))
-                && let Parsed::Kept(_, syntax) = std::mem::replace(&mut state.0, Parsed::Running)
-            {
-                drop(state);
-                let (parsed, out) = then(*syntax);
-                file.set(parsed, by);
-                return out;
+            let state = self.parses.as_ref().map(|parses| parses[m].settled());
+            if let Some(Parsed::Kept(file)) = state.as_ref().map(|state| &state.0) {
+                return file.clone();
             }
             drop(state);
             // The instance first, so that a file which is `Running` waits
             // for nothing.
-            let mut instance = match instance() {
-                Ok(instance) => instance,
-                Err(stop) => return then(Err(stop)).1,
-            };
-            let Some(mut parsing) = self.parsing(m, text, instance.at) else {
+            let mut instance = self.stages.hold(None, None)?;
+            let parsing = self.parsing(m, text, instance.at);
+            if self.parses.is_some() && parsing.is_none() {
                 continue;
-            };
-            let syntax = instance.syntax(text, path);
-            let at = instance.at;
-            // Free for the next job, which waits for nothing in `then`.
-            drop(instance);
-            let (parsed, out) = then(syntax);
-            parsing.ended = true;
-            file.set(parsed, Some(at));
-            return out;
+            }
+            let file = instance.file(text, path).map(Arc::new);
+            if let Some(parsing) = parsing {
+                parsing.keep(file.clone());
+            }
+            return file;
         }
     }
 
     /// Claims the parse of module `m`'s file for a job in instance `at`,
     /// unless another job has it or its parse is kept.
-    fn parsing(&self, m: usize, text: &Arc<str>, at: usize) -> Option<Parsing<'_>> {
+    fn parsing(&self, m: usize, text: &str, at: usize) -> Option<Parsing<'_>> {
         let file = &self.parses.as_ref()?[m];
         let mut state = file.lock();
-        let has = match &state.0 {
-            Parsed::Running => true,
-            Parsed::Kept(of, _) => Arc::ptr_eq(of, text),
-            Parsed::Not | Parsed::Taken => false,
-        };
-        if has {
+        if !matches!(state.0, Parsed::Not) {
             return None;
         }
         *state = (Parsed::Running, Some(at));
         Some(Parsing {
             file,
-            text: Arc::clone(text),
+            len: crate::u32_of(text.len()),
             at,
             ended: false,
         })
@@ -282,21 +247,15 @@ impl<'a> FileSkims<'a> {
     }
 
     /// How instance `at`, whose job asks for module `m`'s file, gets it.
-    pub(crate) fn source(&self, m: usize, text: &Arc<str>, at: usize) -> Source<'_> {
+    pub(crate) fn source(&self, m: usize, text: &str, at: usize) -> Source<'_> {
         let Some(file) = self.parses.as_ref().map(|parses| &parses[m]) else {
             return Source::Parse(None);
         };
         loop {
             match &file.settled().0 {
-                Parsed::Kept(of, syntax)
-                    if let Ok(syntax) = &**syntax
-                        && Arc::ptr_eq(of, text) =>
-                {
-                    return Source::Columns(crate::selfhost::parsed(|out| {
-                        syntax.write_file(text, out);
-                    }));
+                Parsed::Kept(Ok(file)) => {
+                    return Source::Columns(crate::selfhost::parsed(|out| file.write(text, out)));
                 }
-                Parsed::Taken => return Source::Taken,
                 Parsed::Not if self.stages.shares() => {}
                 // One instance keeps what it parses. A stop ends the run.
                 _ => return Source::Parse(None),
@@ -322,7 +281,8 @@ impl<'a> FileSkims<'a> {
                 return skim;
             }
             let record = self.records[usize::from(table.modules[m].package)].as_ref();
-            if let (Some(record), Some(stamp)) = (record, table.stamps[m]) {
+            if let Some(record) = record {
+                let stamp = table.stamps[m];
                 let known = record
                     .files(self.store, self.toolchain)
                     .and_then(|files| files.get(path))
@@ -334,30 +294,13 @@ impl<'a> FileSkims<'a> {
                     .fresh
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            let text = text();
-            self.with_syntax(m, &text, path, |syntax| {
-                let skim = if let Ok(syntax) = &syntax {
-                    Arc::clone(&syntax.skim)
-                } else {
-                    // The parse reports the stop; the skim holds nothing.
-                    self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
-                    Arc::new(FileSkim::empty())
-                };
-                (Parsed::Kept(Arc::clone(&text), Box::new(syntax)), skim)
-            })
+            if let Ok(file) = self.file(m, &text(), path) {
+                return Arc::clone(&file.skim);
+            }
+            // The parse reports the stop; the skim holds nothing.
+            self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
+            Arc::new(FileSkim::empty())
         }))
-    }
-
-    /// Notes that module `m`'s skim gained facts this run
-    /// ([`FileSkim::entry`]), so its set's record is written again.
-    pub(crate) fn gained(&self, table: &ModuleTable, m: usize) {
-        if table.stamps[m].is_some()
-            && let Some(record) = &self.records[usize::from(table.modules[m].package)]
-        {
-            record
-                .fresh
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
     }
 
     /// After the run: records the `depfiles` entry if it was missed, and
@@ -383,20 +326,17 @@ impl<'a> FileSkims<'a> {
         std_hit
     }
 
-    /// Writes package `p`'s record when this run skimmed a stamped file it
-    /// did not hold or a file it holds is gone: each stamped module's skim,
-    /// this run's or the old record's for a module the run did not skim.
-    /// A module listed without a stamp is left out, so it is read again.
+    /// Writes package `p`'s record when this run skimmed a file it did not
+    /// hold or a file it holds is gone: each module's skim, this run's or
+    /// the old record's for a module the run did not skim.
     /// A partial listing keeps the old rows of the files it does not list.
-    /// Cost: one write of every stamped file's skim, only on a run that
+    /// Cost: one write of every file's skim, only on a run that
     /// changed the package's files.
     fn record_package(&self, table: &ModuleTable, modules: &[usize], record: &SourceRecord) {
         let old = record.files(self.store, self.toolchain);
         let mut rows: Vec<(&str, Hash128, &FileSkim)> = Vec::new();
         for &m in modules {
-            let Some(stamp) = table.stamps[m] else {
-                continue;
-            };
+            let stamp = table.stamps[m];
             if self.failed[m].load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
             }

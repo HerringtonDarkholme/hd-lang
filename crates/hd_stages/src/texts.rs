@@ -1,6 +1,6 @@
 //! The lexer of texts outside a file's parse, on the `lex` stage
 //! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls, what
-//! finds a build's modules, and what reads documentation
+//! finds a build's modules and a text's names, and what reads documentation
 //! ([`crate::examples`]).
 
 use std::sync::{Mutex, PoisonError};

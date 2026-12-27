@@ -9,7 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hd_base::HashMap;
+use hd_base::wire::{Reader, Writer};
+use hd_base::{Hash128, HashMap};
 use hd_project::SourceSet as _;
 use hd_stages::examples::{Documentation, IncludeError, Source, Wants};
 
@@ -151,21 +152,11 @@ impl Cache {
         found
     }
 
-    fn validate(
-        &mut self,
-        root: &Path,
-        path: &str,
-        old: Option<(hd_base::Hash128, hd_base::Hash128)>,
-        now: std::time::SystemTime,
-    ) -> Option<(PathBuf, Option<hd_base::Hash128>, hd_base::Hash128)> {
-        let real = self.resolve(root, path).ok()?;
-        let meta = std::fs::metadata(&real).ok()?;
-        let stamp = crate::disk::stamp(&meta, now);
-        let content = match crate::affected::held_hash(old, stamp) {
-            Some(hash) => hash,
-            None => hd_project::content_stamp(self.read(root, path).ok()?.text.as_bytes()),
-        };
-        Some((real, stamp, content))
+    /// The included file `path`: its real path and the hash of its text.
+    fn included(&mut self, root: &Path, path: &str) -> Option<(String, Hash128)> {
+        let found = self.read(root, path).ok()?;
+        let hash = hd_project::content_stamp(found.text.as_bytes());
+        Some((found.file.to_string(), hash))
     }
 }
 
@@ -182,89 +173,75 @@ fn diag(file: &str, error: &IncludeError) -> Diag {
     d
 }
 
-/// The include-dependent part of existing command report/build keys.
-/// A source-keyed descriptor avoids reading or lexing unchanged HD sources.
-/// Settled Markdown reuses the existing stamp -> content-hash policy.
-pub(crate) fn fingerprint(
-    program: &crate::disk::Program,
-    store: &dyn hd_cache::CacheStore,
-    key: &hd_driver::ResultKey,
-    only: Option<&str>,
-) -> Option<hd_base::Hash128> {
-    if program.single_file {
-        return Some(hd_base::Hash128::default());
-    }
-    let now = std::time::SystemTime::now();
-    let mut client = hd_base::StableHasher::new("doc-include-dependencies-v1");
-    client.str(only.unwrap_or(""));
-    let client = client.finish();
-    let decode = |bytes: &[u8]| {
-        let mut r = hd_base::wire::Reader::new(bytes);
-        let rows: Vec<(String, Option<hd_base::Hash128>, hd_base::Hash128)> = (0..r.count())
-            .map(|_| {
-                let path = r.str().to_owned();
-                let stamp = (r.u8() != 0).then(|| r.hash());
-                (path, stamp, r.hash())
-            })
-            .collect();
-        (r.ok() && r.at_end()).then_some(rows)
-    };
-    let stored = key.read(store, client);
-    let mut rows = stored.as_deref().and_then(decode);
-    let mut changed = rows.is_none();
-    if rows.is_none() {
+/// The files that a kept result read beside its program's own: for each path of
+/// an include line, the file's real path and the hash of its text.
+#[derive(Default)]
+pub(crate) struct Trace(Vec<(String, String, Hash128)>);
+
+impl Trace {
+    /// The files that the documentation of `program`, or of its file `only`,
+    /// includes; none when a line includes nothing that can be read.
+    ///
+    /// cost: a step for each source, and a read of each that includes
+    /// something, which a check of its documentation has made.
+    pub(crate) fn of(
+        program: &crate::disk::Program,
+        store: &dyn hd_cache::CacheStore,
+        only: Option<&str>,
+    ) -> Option<Trace> {
         let mut files = Vec::new();
-        for flag in hd_driver::source_flags(&program.package, &program.sources, store) {
-            if !flag.doc_includes
-                || !flag.path.starts_with("src/")
-                || only.is_some_and(|p| p != flag.path)
-            {
-                continue;
-            }
-            let text = program.sources.text(&flag.path)?;
-            files.push((flag.path, text));
-        }
-        let mut found = hd_base::HashSet::default();
-        let mut discovered = Vec::new();
-        // What a run that misses reads next.
-        for read in program.sources.documentation(Wants::DocTests, &files) {
-            for path in &read.ok()?.includes {
-                if found.insert(path.clone()) {
-                    discovered.push((path.clone(), None, hd_base::Hash128::default()));
+        if !program.single_file {
+            for flag in hd_driver::source_flags(&program.package, &program.sources, store) {
+                if flag.doc_includes
+                    && flag.path.starts_with("src/")
+                    && only.is_none_or(|p| p == flag.path)
+                {
+                    let text = program.sources.text(&flag.path)?;
+                    files.push((flag.path, text));
                 }
             }
         }
-        rows = Some(discovered);
-    }
-    let mut rows = rows?;
-    let mut hash = hd_base::StableHasher::new("doc-includes-v1");
-    // cost: one cached descriptor lookup; one containment/metadata validation
-    // per distinct requested path. Only changed/racy files are read and hashed.
-    for (path, previous, content) in &mut rows {
-        let (real, stamp, current) = program.sources.with_doc_cache(|cache, root| {
-            cache.validate(root, path, previous.map(|s| (s, *content)), now)
-        })??;
-        changed |= *previous != stamp || *content != current;
-        *previous = stamp;
-        *content = current;
-        hash.str(path);
-        hash.str(&real.to_string_lossy());
-        hash.hash(current);
-    }
-    if changed {
-        let mut w = hd_base::wire::Writer::default();
-        w.len_of(&rows);
-        for (path, stamp, content) in &rows {
-            w.str(path);
-            w.u8(u8::from(stamp.is_some()));
-            if let Some(stamp) = stamp {
-                w.hash(*stamp);
+        let mut found = hd_base::HashSet::default();
+        let mut trace = Trace::default();
+        for read in program.sources.documentation(Wants::DocTests, &files) {
+            for path in &read.ok()?.includes {
+                if found.insert(path.clone()) {
+                    let (file, hash) = program
+                        .sources
+                        .with_doc_cache(|cache, root| cache.included(root, path))??;
+                    trace.0.push((path.clone(), file, hash));
+                }
             }
-            w.hash(*content);
         }
-        key.write(store, client, &w.bytes);
+        Some(trace)
     }
-    Some(hash.finish())
+
+    /// Whether each file is where it was, with the text that it had.
+    ///
+    /// cost: one read of each file.
+    pub(crate) fn holds(&self, program: &crate::disk::Program) -> bool {
+        self.0.iter().all(|(path, file, hash)| {
+            let now = program
+                .sources
+                .with_doc_cache(|cache, root| cache.included(root, path));
+            now.flatten()
+                .is_some_and(|now| now == (file.clone(), *hash))
+        })
+    }
+
+    pub(crate) fn write(&self, w: &mut Writer) {
+        w.len_of(&self.0);
+        for (path, file, hash) in &self.0 {
+            w.str(path);
+            w.str(file);
+            w.hash(*hash);
+        }
+    }
+
+    pub(crate) fn read(r: &mut Reader<'_>) -> Trace {
+        let row = |r: &mut Reader<'_>| (r.str().to_owned(), r.str().to_owned(), r.hash());
+        Trace((0..r.count()).map(|_| row(r)).collect())
+    }
 }
 
 #[cfg(test)]
@@ -348,40 +325,28 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
+    /// A kept result stands while each file that it includes holds the same text
+    /// at the same place, which one read of the file says, and of no source.
     #[test]
-    fn settled_include_validation_reads_no_unchanged_content()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn a_kept_result_stands_while_its_included_files_do() -> Result<(), Box<dyn std::error::Error>>
+    {
         hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "doc-includes-settled",
+            "doc-includes-kept",
         );
-        std::fs::write(root.join("guide.md"), "A guide.")?;
-        let now =
-            std::time::SystemTime::now() + crate::disk::SETTLE + std::time::Duration::from_secs(1);
-        let mut cold = Cache::default();
-        let (_, stamp, content) = cold
-            .validate(&root, "guide.md", None, now)
-            .ok_or("cold validation")?;
-        assert_eq!(cold.reads, 1);
-        let old = Some((stamp.ok_or("a settled stamp")?, content));
-        let mut warm = Cache::default();
-        let (_, was, hash) = warm
-            .validate(&root, "guide.md", old, now)
-            .ok_or("warm validation")?;
-        assert_eq!((was, hash), (stamp, content));
-        assert_eq!(warm.reads, 0);
-        assert!(
-            warm.documented.is_empty(),
-            "no source is read on a warm dependency hit"
-        );
-        std::fs::remove_file(root.join("guide.md"))?;
-        assert!(
-            Cache::default()
-                .validate(&root, "guide.md", old, now)
-                .is_none()
-        );
+        let guide = root.join("guide.md");
+        std::fs::write(&guide, "A guide.")?;
+        let mut cache = Cache::default();
+        let kept = cache.included(&root, "guide.md");
+        assert!(kept.is_some());
+        assert_eq!(cache.reads, 1);
+        assert!(cache.documented.is_empty());
+        assert_eq!(Cache::default().included(&root, "guide.md"), kept);
+        std::fs::write(&guide, "B guide.")?;
+        assert_ne!(Cache::default().included(&root, "guide.md"), kept);
+        std::fs::remove_file(guide)?;
+        assert_eq!(Cache::default().included(&root, "guide.md"), None);
         Ok(())
     }
 

@@ -2,16 +2,14 @@ name: Test
 
 on:
   push:
-    # Agent branches (lane/**, claude/**, codex/**, tests/**) run the full check too, so a branch is
-    # merged on a green run instead of a local gate.
-    branches: [main, "lane/**", "claude/**", "codex/**", "tests/**"]
+    # Every change lands through lane/batch, which main then follows (owner,
+    # 2026-12-26: "only batch lane can run CI on gh"). A lane runs the suites
+    # on its own machine, and its branch or pull request starts nothing here.
+    branches: [main, lane/batch]
     # Queue and log edits under docs/audit/ change no code, and pushing them often
     # would otherwise cancel every running check (cancel-in-progress below).
     # Docs change no code: design docs, logs and notes land without a Test run.
     # Their checks (citations, removed forms, check:spec) run locally first.
-    paths-ignore:
-      - "docs/**"
-  pull_request:
     paths-ignore:
       - "docs/**"
   # Windows and macOS twice a day, and on any commit that touches host code
@@ -23,10 +21,9 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request or an agent branch supersedes its running
-# check, so a run never waits for runners behind a stale one. On main the
-# running check always finishes, so frequent pushes can't leave main
-# unchecked; only the queued run is replaced.
+# A newer push to lane/batch supersedes its running check, so a run never waits
+# for runners behind a stale one. On main the running check always finishes, so
+# frequent pushes can't leave main unchecked; only the queued run is replaced.
 # Scheduled and manual runs get their own
 # group: in the shared group a queued coverage run was replaced by the next
 # push's run, and on 2026-11-13/14 three of them ended cancelled.
@@ -48,8 +45,6 @@ jobs:
   # crates and test binaries are not cached; they were most of a 7 GB cache).
   # One run per tree (owner, 2026-11-29: "so many CI runs without meaningful
   # tests"). Every other job asks this one whether it has to run:
-  # - a pull request from an agent branch runs none: its push run checks the
-  #   same commit;
   # - a push to main runs none that already passed for the same tree, as when
   #   land.sh merges a branch based on current main, or fast-forwards to it.
   #   It is judged job by job: a run that failed only because no macOS
@@ -92,27 +87,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      - name: Decide
-        id: check
-        env:
-          EVENT: ${{ github.event_name }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          skip=false
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" =~ ^(lane|claude|codex|tests)/ ]]; then
-            skip=true
-          fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
-
       - name: Decide the host scope
         id: scope
-        if: steps.check.outputs.skip != 'true'
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
@@ -127,13 +107,11 @@ jobs:
           }
           key=$(dependency_key HEAD)
           echo "deps=$key" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" != push ] && [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != push ]; then
             printf '%s=true\n' run packages conformance driver-tests site | tee -a "$GITHUB_OUTPUT" "$RUNNER_TEMP/scope"
             exit 0
           fi
-          if [ "$EVENT" = pull_request ]; then
-            base="$PR_BASE"
-          elif [ "$REF" = refs/heads/main ] && [[ ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if [ "$REF" = refs/heads/main ] && [[ ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             base="$BEFORE"
           else
             base="$(git merge-base HEAD origin/main)"
@@ -154,7 +132,6 @@ jobs:
       # branch's, and one of jobs for each run found.
       - name: Decide the jobs
         id: todo
-        if: steps.check.outputs.skip != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -504,7 +481,7 @@ jobs:
       # list) and one per Rust test shard with only its test binaries
       # (`ci-tests-<shard>`). A shard fetched the whole 446 MB build for a
       # few of its 64 binaries: 14.3 s a job, 112 runner minutes a day
-      # (2026-12-22). Checks fetches them all.
+      # (2026-12-22).
       # Each test binary holds the same 60 MB of stages, so zstd looks for
       # repeats in the last 128 MB (`--long`), the most that it unpacks
       # without being asked: the largest archive is 125 MB, not 365.
@@ -710,7 +687,7 @@ jobs:
         id: selfhost
         background: true
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 14
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
@@ -719,9 +696,9 @@ jobs:
           timeout 30 hd fmt --check
           # The tests of the command, which its cargo test runs.
           (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
-          # One cold release build of the whole port: 280 to 295 s with two
-          # jobs, so it has the runner's four cores.
-          timeout 420 nice -n 10 hd test --release --engine wasmtime
+          # One cold release build of the whole port: 280 to 295 s with the
+          # runner to itself, and past 420 s beside the other steps.
+          timeout 720 nice -n 10 hd test --release --engine wasmtime
 
       # The scale check and its self-test count the work of the stages, which
       # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
@@ -849,12 +826,12 @@ jobs:
       # it writes must be valid and do the same when run, on both heaps.
       - name: Self-host optimizer runs
         if: ${{ !cancelled() }}
-        timeout-minutes: 4
+        timeout-minutes: 8
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
           HD_JOBS: 2
-        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
+        run: timeout 400 node tests/wasm_opt/all.ts --engine wasmtime
 
       - name: Self-host runtime and std tests
         if: ${{ !cancelled() }}
@@ -899,13 +876,10 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            base="$PR_BASE"
-          elif [ "$REF" = refs/heads/main ] && [[ ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if [ "$REF" = refs/heads/main ] && [[ ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             base="$BEFORE"
           else
             base="$(git merge-base HEAD origin/main)"

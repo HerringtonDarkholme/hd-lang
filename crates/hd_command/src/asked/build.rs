@@ -7,21 +7,21 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
-use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
-use hd_host_abi::c::Table;
+use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, ResultKey, WasmFeatures};
 use hd_project::Grant;
 use hd_run::artifact::Native;
 use sha2::{Digest as _, Sha256};
 
 use super::{put_text, text, whole};
-use crate::disk::Program;
+use crate::disk::{Contents, Program};
+use crate::doc_include::Trace;
 use crate::engine::{Choice, EngineKind};
-use crate::{Pipeline, built, disk, engine, wat};
+use crate::kept::{self as keep, Holds};
+use crate::{Pipeline, built, disk, engine};
 
 /// A module, or a native image with its metadata.
 pub(crate) struct Module {
@@ -81,7 +81,7 @@ impl Kept {
         Ok(Arc::unwrap_or_clone(program))
     }
 
-    fn keep(&mut self, program: Program) -> u64 {
+    pub(super) fn keep(&mut self, program: Program) -> u64 {
         self.programs.push(Some(Arc::new(program)));
         self.programs.len() as u64 - 1
     }
@@ -101,11 +101,19 @@ impl Kept {
 /// The packages that the program has loaded.
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::settings(r).set()?;
-    let now = UNIX_EPOCH + Duration::from_millis(r.u64());
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
+    let tables: Vec<_> = (0..r.count()).map(|_| (r.hash(), r.blob())).collect();
+    let contents = Contents::read(r);
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::programs(loaded, now)?;
+    let programs = disk::programs(loaded, Some(&contents))?;
+    if !tables.is_empty() {
+        let store = hd_cache::DeferredStore::new(crate::early_store());
+        for (key, table) in tables {
+            table_key(key)?.write(&store, TABLE, table);
+        }
+        crate::publish_later(store);
+    }
     out.len_of(&programs);
     for program in programs {
         match program {
@@ -122,16 +130,43 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// What the program keeps under each key: the tables that say what the files
+/// of a directory hold (`selfhost/src/command/contents.hd`).
+pub(super) fn tables(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let keys: Vec<_> = (0..r.count()).map(|_| r.hash()).collect();
+    whole(r)?;
+    crate::publish_all();
+    let store = crate::early_store();
+    let mut out = Writer::default();
+    out.len_of(&keys);
+    for key in keys {
+        let table = table_key(key)?.read(&store, TABLE);
+        out.u8(table.is_some().into());
+        if let Some(table) = table {
+            out.blob(&table);
+        }
+    }
+    Ok(out.bytes)
+}
+
+const TABLE: Hash128 = Hash128(0x5354_414d_5053);
+
+/// The key of a table, which no `--target` changes.
+fn table_key(key: Hash128) -> Result<ResultKey, String> {
+    let std = crate::stdlib::library()?;
+    Ok(ResultKey::new(std, hd_driver::WasmTarget::Wasm32, key))
+}
+
 /// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::settings(r).set()?;
-    let path = r.str();
-    let written = text(r);
-    let found = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
+    let (path, bytes, found) = (text(r), r.blob(), r.str());
     whole(r)?;
-    let program = match written {
-        Some(written) => disk::load_text(written, found)?,
-        None => disk::load_alone(Path::new(path), found)?,
+    let inputs = hd_base::hash128(found.as_bytes());
+    let found = serde_json::from_str(found).map_err(|e| e.to_string())?;
+    let program = match path {
+        Some(path) => disk::load_alone(Path::new(path), bytes, found, inputs)?,
+        None => disk::load_text(bytes, found, inputs)?,
     };
     let mut out = Writer::default();
     out.u64(kept().keep(program));
@@ -153,6 +188,7 @@ pub(super) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
 /// The build of a module: for which engine, and with which Wasm features.
 fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
     let release = r.u8() == 1;
+    let checked = r.u8() == 1;
     let engine = engine(r)?;
     let features = match r.u8() {
         // Those of the engine.
@@ -173,7 +209,12 @@ fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
         features,
         ..Pipeline::of(engine, release)
     };
-    Ok((crate::profile_of(release), pipeline))
+    let profile = if checked {
+        BuildProfile::Checked
+    } else {
+        crate::profile_of(release)
+    };
+    Ok((profile, pipeline))
 }
 
 /// The module of one program: what its build says, and what it is.
@@ -205,11 +246,10 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     };
     let input_key = || {
         let tag = tag.as_ref()?;
-        built::image_key(&program, settings, &store, tag)
+        built::image_key(&program, settings, tag)
     };
     let key = input_key();
     let there = image
-        .filter(|_| !wat::requested())
         .zip(key)
         .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
     let mut out = Writer::default();
@@ -245,7 +285,7 @@ fn describe(
     out: &mut Writer,
     module: Module,
     text: Option<&str>,
-    c_tables: Option<Vec<(String, String, Table)>>,
+    c_tables: Option<Vec<u8>>,
 ) -> Result<(), String> {
     said_of(out, &module)?;
     put_text(out, text);
@@ -273,17 +313,11 @@ fn said_of(out: &mut Writer, module: &Module) -> Result<(), String> {
     Ok(())
 }
 
-fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<(String, String, Table)>>) {
+fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<u8>>) {
     out.u8(c_tables.is_some().into());
-    let Some(c_tables) = c_tables else { return };
-    out.len_of(&c_tables);
-    let mut tables = Vec::new();
-    for (path, library, table) in c_tables {
-        out.str(&path);
-        out.str(&library);
-        tables.push(table);
+    if let Some(c_tables) = c_tables {
+        out.blob(&c_tables);
     }
-    out.blob(&hd_host_abi::c::encode(&tables));
 }
 
 /// The check of a package with no executable, or for its C-bound traits.
@@ -306,11 +340,27 @@ pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             features: None,
         },
     );
-    let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
-    let mut out = Writer::default();
-    out.bytes.extend(encode(&diags));
-    let c_tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
-    put_c_tables(&mut out, c_tables);
+    // The tables are of a run.
+    let key = built::key(&program, settings, "package").filter(|_| !c_tables);
+    let mut tables = None;
+    let report = keep::read(&program, key, Holds::Report, &store).unwrap_or_else(|| {
+        let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
+        tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
+        let report = encode(&diags);
+        if diags.iter().all(|d| d.code.is_some() || !d.is_error()) {
+            keep::write(
+                &program,
+                key,
+                Holds::Report,
+                &store,
+                Some(&Trace::default()),
+                &report,
+            );
+        }
+        report
+    });
+    let mut out = Writer { bytes: report };
+    put_c_tables(&mut out, tables);
     crate::publish_last(store);
     Ok(out.bytes)
 }
@@ -405,46 +455,16 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The C libraries that a module of a program needs, as `hd run` selects them,
-/// or the refusal of one that is missing; and the grants of the program's
-/// package, each path of which is the real one.
-///
-/// cost: one selection per package host trait. Nothing is loaded.
-pub(super) fn libraries(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (program, module) = (number(r), number(r));
+/// The grants of a package, each path of which is the real one
+/// (`cli.cap.scope.path.relative`).
+pub(super) fn real(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let table = super::run::grants(r)?;
+    let directory = Path::new(r.str());
     whole(r)?;
-    let kept = kept();
-    let program = kept.program(program)?;
-    let module = kept.modules.get(module).and_then(Option::as_ref);
-    let module = module.ok_or("there is no such module")?;
-    let metadata = hd_host_abi::schema::module_metadata(&module.wasm)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    let table = &program.capabilities;
-    let directory = program.package_dir.as_deref().unwrap_or(Path::new(""));
-    let grants = crate::caps::grants(table, directory, &[]);
-    let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
-    let found = crate::node::manifest_c_libraries(
-        contract.as_ref(),
-        &metadata.c_tables,
-        Some(&program),
-        &grants,
-    );
+    let grants = crate::caps::grants(&table, directory, &[]);
     let mut out = Writer::default();
-    let (refusal, found) = match found {
-        Ok(found) => (None, found),
-        Err(refusal) => (Some(refusal.diag()), Vec::new()),
-    };
-    out.bytes.extend(encode(refusal.as_slice()));
-    out.len_of(&found);
-    for library in &found {
-        out.str(&library.module);
-        out.str(&library.name);
-        out.str(&library.package);
-        out.str(&library.triple);
-        out.str(&library.path.to_string_lossy());
-    }
-    out.len_of(table);
-    for (key, grant) in table {
+    out.len_of(&table);
+    for (key, grant) in &table {
         out.str(key);
         match grant {
             Grant::All => out.u8(0),
