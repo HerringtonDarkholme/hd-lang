@@ -8,7 +8,8 @@ use std::path::Path;
 /// names the files to run, without their `.hd`; unset, all of them run.
 ///
 /// cost: one `hd test`, whose workers run its test cases side by side, or one
-/// for each file that is named.
+/// for each file that is named, one for every two cores at once: many cases
+/// wait for a time limit or another process, so a file alone leaves cores idle.
 #[test]
 fn the_tests_of_the_command_pass() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/command");
@@ -26,16 +27,12 @@ fn the_tests_of_the_command_pass() {
     hd_testkit::copy_std_fixture(&sdk).expect("a copy of std");
     let verifies = if cfg!(debug_assertions) { "yes" } else { "no" };
     let named = std::env::var("HD_COMMAND_TESTS").unwrap_or_default();
-    let mut runs: Vec<Option<String>> = named
+    let files: Vec<String> = named
         .split_whitespace()
-        .map(|name| Some(format!("tests/{name}.hd")))
+        .map(|name| format!("tests/{name}.hd"))
         .collect();
-    if runs.is_empty() {
-        runs.push(None);
-    }
-    let mut failed = String::new();
-    // cost: one command for each file that is named.
-    for file in runs {
+    // What the run of a file, or of all of them, printed if it failed.
+    let run = |file: Option<&String>| {
         let mut command = crate::hd_cmd(&root, &cache);
         if cfg!(feature = "wasmtime") {
             // Some of them build a C library.
@@ -54,10 +51,23 @@ fn the_tests_of_the_command_pass() {
             .args(file)
             .output()
             .expect("run hd test");
-        if !out.status.success() {
-            failed += &String::from_utf8_lossy(&out.stdout);
-            failed += &String::from_utf8_lossy(&out.stderr);
-        }
-    }
+        let printed = [out.stdout, out.stderr].concat();
+        (!out.status.success()).then(|| String::from_utf8_lossy(&printed).into_owned())
+    };
+    let left = std::sync::Mutex::new(files.iter());
+    let next = || left.lock().expect("the files").next();
+    let failed: String = if files.is_empty() {
+        run(None).into_iter().collect()
+    } else {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let worker = || std::iter::from_fn(next).filter_map(|file| run(Some(file)));
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..cores.div_ceil(2))
+                .map(|_| scope.spawn(|| worker().collect::<String>()))
+                .collect();
+            let printed = workers.into_iter().map(|w| w.join().expect("the runs"));
+            printed.collect()
+        })
+    };
     assert!(failed.is_empty(), "{failed}");
 }

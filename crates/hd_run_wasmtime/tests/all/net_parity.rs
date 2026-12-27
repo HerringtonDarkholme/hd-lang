@@ -1064,7 +1064,7 @@ pub fn main!() -> Result[void, NetError] $ Net + Console:
     );
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
@@ -1285,7 +1285,7 @@ pub fn main!() -> void $ Console + Net:
     );
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
@@ -1442,7 +1442,7 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
             .replace("{{PORT}}", &port.to_string());
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
-        let store = hd_cache::MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,

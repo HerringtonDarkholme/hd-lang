@@ -24,9 +24,29 @@ fn shared() -> &'static Shared {
             objects: shared_folder("hd-shared-objects"),
             images: shared_folder("hd-shared-images"),
         };
+        take_images(&shared.images);
         prime(&shared, false);
         shared
     })
+}
+
+/// Copies into `images` the images that this `hd` made in the cache of the
+/// repository's tools (`scripts/hd-tools.sh`), whose names are their keys, so a
+/// CI job makes each once. An older image may be another `hd`'s.
+fn take_images(images: &std::path::Path) {
+    let modified = |path: &std::path::Path| path.metadata().and_then(|m| m.modified()).ok();
+    let hd = modified(env!("CARGO_BIN_EXE_hd").as_ref());
+    let tools = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../target/tools-cache/native/stages"
+    );
+    for entry in std::fs::read_dir(tools).into_iter().flatten().flatten() {
+        let from = entry.path();
+        if from.extension().is_some_and(|e| e == "cwasm") && modified(&from) > hd {
+            // One that is gone by now is made again.
+            let _ = std::fs::copy(&from, images.join(entry.file_name()));
+        }
+    }
 }
 
 /// Builds a small program into `shared` on every core, with its work counted
