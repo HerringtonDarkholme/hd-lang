@@ -1,11 +1,12 @@
-//! What [`modules`] and [`reports`] call: the hd program that
+//! What [`modules`], [`reports`] and [`places`] call: the hd program that
 //! [`install_lexer`] gave.
 
-/// Does the jobs of [`modules`] and [`reports`], or says why it could not.
+/// Does the jobs of [`modules`], [`reports`] and [`places`], or says why it could not.
 #[derive(Clone, Copy)]
 pub struct Lexer {
     pub modules: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
     pub reports: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
+    pub places: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
 }
 
 /// Answers a request that a job makes.
@@ -35,6 +36,15 @@ pub fn modules(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
 /// The program failed, or none is installed.
 pub fn reports(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
     (installed()?.reports)(job, ask)
+}
+
+/// Where the code of a linked module stands in its sources
+/// (`selfhost/src/diag/frames.hd`), as `ask` tells of its modules.
+///
+/// # Errors
+/// The program failed, or none is installed.
+pub fn places(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
+    (installed()?.places)(job, ask)
 }
 
 fn installed() -> Result<&'static Lexer, String> {

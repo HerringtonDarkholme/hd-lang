@@ -13,14 +13,9 @@ description = "The linear-memory backend: reference-counted values in Wasm linea
 [lib]
 test = false
 
-[features]
-checked-report = ["dep:wasm-encoder"]
-
 [dependencies]
 hd_base = { workspace = true }
 hd_tir = { workspace = true }
-# The audited functions' operators, in a checked report alone.
-wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 hd_testkit = { path = "../hd_testkit" }

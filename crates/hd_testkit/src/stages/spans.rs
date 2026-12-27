@@ -1,7 +1,47 @@
 //! Where the instructions of a build's bodies stand in one of its files.
 
-use hd_base::{HashMap, NodeIdx};
+use hd_base::wire::{Reader, Writer};
+use hd_base::{HashMap, NodeIdx, leb};
 use hd_syntax::columns::File;
+
+/// The file and the line of each instruction of `asked`, a body's path and an
+/// index in it, in the build `built`. An instruction that no source writes has
+/// the first line of its body, and one of a body without a line has none.
+///
+/// # Panics
+/// The compiler's stage fails.
+#[must_use]
+pub fn lines(built: &hd_driver::Output, asked: &[(&str, u32)]) -> Vec<Option<(String, u32)>> {
+    // As the count sites of a checked build (`selfhost/src/link/audit.hd`).
+    let mut anchors = Writer::default();
+    anchors.u8(1);
+    for (item, inst) in asked {
+        anchors.u32(0);
+        anchors.str("");
+        anchors.str(item);
+        anchors.u32(*inst);
+        anchors.str("");
+    }
+    let mut section = b"\x10hd.count.anchors".to_vec();
+    section.extend(anchors.bytes);
+    let mut module = b"\0asm\x01\0\0\0\0".to_vec();
+    leb::put(&mut module, section.len() as u64);
+    module.extend(section);
+    let positions = built.positions(&mut hd_driver::PositionPool::default());
+    let sites = positions.sites(&module, "").expect("a stage's answer");
+    // The section's number and length, then its name and a version.
+    let mut sites = &sites[1..];
+    let _ = leb::take(&mut sites, 32);
+    let mut r = Reader::new(&sites[b"_hd.count.sites_".len()..]);
+    let site = |_| {
+        r.u32();
+        r.str();
+        let (file, line) = (r.str().to_owned(), r.u32());
+        r.str();
+        (line != 0).then_some((file, line))
+    };
+    asked.iter().map(site).collect()
+}
 
 /// The bodies of the module that is a file.
 pub struct Spans {
@@ -21,17 +61,16 @@ impl Spans {
             let items = built.modules[m].replacen('.', "/", 1) + "/";
             Some((items, crate::file(built.texts.get(m)?)))
         });
-        let positions = built.positions(&mut hd_driver::PositionPool::default());
+        let bodies = m.map_or_else(Vec::new, |m| built.bodies(m));
+        let asked: Vec<_> = bodies.iter().map(|(path, _)| (path.as_str(), 0)).collect();
+        let lines = lines(built, &asked);
         let mut nodes = HashMap::default();
-        for (path, bytes) in m.map_or_else(Vec::new, |m| built.bodies(m)) {
-            // No line has any instruction of a derived instance, whose nodes
-            // are of its template's file.
-            if let Some(mut own) = hd_tir::body::Stored::of(bytes).and_then(|b| b.nodes()) {
-                for (inst, node) in (0..).zip(&mut own) {
-                    if positions.line(&path, inst).is_none() {
-                        *node = NodeIdx::NONE;
-                    }
-                }
+        for ((path, bytes), line) in bodies.into_iter().zip(lines) {
+            // A derived instance has no line: its nodes are of its template's
+            // file.
+            if line.is_some()
+                && let Some(own) = hd_tir::body::Stored::of(bytes).and_then(|b| b.nodes())
+            {
                 nodes.entry(path).or_insert(own);
             }
         }

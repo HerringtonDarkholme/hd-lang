@@ -134,11 +134,11 @@ The views keep their stage's evidence:
 - `tree`: outlines of syntax nodes, omitting wrappers that only repeat
   a child's span.
 - `tir`: checked instructions and the locals they use, by body, filtered
-  with `Positions::span`; each local shows its flags (`[param read]`).
+  with `Spans::span`; each local shows its flags (`[param read]`).
 - `own`: each body collection reads, as the ownership passes leave it
   (`docs/compiler/tir-v2.md`, "Where and when the passes run"): its
   instructions with their read modes and ownership statements, filtered
-  by each instruction's own syntax node (`Positions::node_span`), the
+  by each instruction's own syntax node (`Spans::node_span`), the
   locals they use, and the body's exit set. Built with `Goal::Fixture`,
   as `wat` is.
 - `wat`: normalized Wasm for the functions a case defines, emitted with

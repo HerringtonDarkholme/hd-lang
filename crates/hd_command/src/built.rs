@@ -64,7 +64,7 @@ pub(crate) fn artifact(
     };
     let native_profile = hd_run::NativeProfiler::from_env().is_some();
     let span = hd_base::trace::span("phase", || "positions section".to_owned());
-    let section = positions_section(&positions, &wasm, &program.sources);
+    let section = positions.section(&wasm, &|file| program.sources.display(file))?;
     drop(span);
     hd_run::frames::cut_inlined(&mut wasm);
     if native_profile {
@@ -127,66 +127,4 @@ pub(crate) fn image_key(
 ) -> Option<hd_base::Hash128> {
     let key = key(program, settings, tag)?.entry(hd_base::Hash128(0));
     Some(key).filter(|key| key.0 != 0)
-}
-
-/// The `hd.positions` section of `wasm`: each row of its line table resolved
-/// to the file, line and function name that a frame prints, and whether it is
-/// an operation at a literal's default type (`flow.panic.report.fallback`). A
-/// function the run did not check, or a `@track_caller` function's
-/// (`fn.caller.frames`), is left out, and a row it cannot resolve has line 0.
-fn positions_section(
-    positions: &hd_driver::Positions,
-    wasm: &[u8],
-    src: &disk::DiskSources,
-) -> Vec<u8> {
-    let Ok(table) = hd_run::frames::LineTable::parse(wasm) else {
-        return Vec::new();
-    };
-    let (mut funcs, mut inlined, mut fallback) = (Vec::new(), Vec::new(), Vec::new());
-    for (f, item, rows) in table.functions() {
-        // The function's body, found once for all of its rows.
-        let body = positions.body(&item);
-        let hidden = body.is_some_and(|(_, body)| body.hidden());
-        // An inlined copy's frames come first, and stay in a function whose
-        // own is left out: glue or an export may hold a copy.
-        for (k, row) in rows.iter().enumerate() {
-            let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
-            // What panics is the innermost frame.
-            let local = match row.as_slice() {
-                [own] if !hidden => body.and_then(|(_, body)| body.fallback(own.inst)),
-                [callee, _, ..] => positions.fallback(&callee.item, callee.inst),
-                _ => None,
-            };
-            if let Some(local) = local {
-                fallback.push((key, local.map(str::to_owned)));
-            }
-            let Some((_, callees)) = row.split_last() else {
-                continue;
-            };
-            // A frame that prints nothing is left out: a `@track_caller`
-            // function's, and one without a line.
-            let frames = callees.iter().filter_map(|a| {
-                let (file, line) = (!positions.hidden(&a.item))
-                    .then(|| positions.line(&a.item, a.inst))
-                    .flatten()?;
-                Some((src.display(file), positions.name(&a.item), line))
-            });
-            let frames: Vec<_> = frames.collect();
-            if !frames.is_empty() {
-                inlined.push((key, frames));
-            }
-        }
-        let Some((file, body)) = body.filter(|_| !hidden) else {
-            continue;
-        };
-        // A row's own frame is its last.
-        let own = rows
-            .iter()
-            .map(|r| r.last().and_then(|a| body.line(a.inst)));
-        let lines: Vec<u32> = own.map(|line| line.unwrap_or(0)).collect();
-        if lines.iter().any(|line| *line != 0) {
-            funcs.push((f, src.display(file), positions.name(&item), lines));
-        }
-    }
-    hd_run::frames::positions_section(&funcs, &inlined, &fallback)
 }

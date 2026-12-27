@@ -6,4 +6,4 @@ mod texts;
 pub mod work;
 
 pub use skim::{FileSkim, UseShape};
-pub use texts::{Ask, Lexer, install_lexer, modules, reports};
+pub use texts::{Ask, Lexer, install_lexer, modules, places, reports};

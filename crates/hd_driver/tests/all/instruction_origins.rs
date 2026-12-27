@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use hd_cache::CacheStore;
-use hd_driver::{EngineTarget, Goal, OptLevel, Output, Packages, PositionPool, build_packages};
+use hd_driver::{EngineTarget, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 fn compile(
@@ -94,16 +94,12 @@ fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
                     .map(|i| i.offset)
                     .collect::<Vec<_>>()
             );
-            let mut pool = PositionPool::default();
-            let positions = mapped.positions(&mut pool);
-            let before_lines: BTreeSet<_> = before
-                .iter()
-                .filter_map(|&i| positions.line("app/main/advance", i).map(|(_, l)| l))
-                .collect();
-            let after_lines: BTreeSet<_> = after
-                .iter()
-                .filter_map(|&i| positions.line("app/main/advance", i).map(|(_, l)| l))
-                .collect();
+            let lines_of = |insts: &BTreeSet<u32>| -> BTreeSet<u32> {
+                let asked: Vec<_> = insts.iter().map(|&i| ("app/main/advance", i)).collect();
+                let lines = hd_testkit::stages::spans::lines(&mapped, &asked);
+                lines.into_iter().flatten().map(|(_, line)| line).collect()
+            };
+            let (before_lines, after_lines) = (lines_of(&before), lines_of(&after));
             // All nine field-write subjects must remain attributable, not just calls.
             let writes: BTreeSet<_> = source
                 .lines()

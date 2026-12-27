@@ -928,13 +928,14 @@ printed:
 
 - `hd run`, `hd test` and the playground keep the anchors in the linked
   module's `hd.lines` (§13.10). On a panic or a failing
-  test, the host looks the anchor up in the module's current `check`
-  entry: it says which code line each instruction stands on, or how many
-  newlines below it, and the file's skim says which line that is. That
-  costs microseconds, only when a location is printed, as for a diagnostic's token anchor (crates/hd_cache/DESIGN.md §5.3).
+  test, a job of the `lex` stage looks the anchors up in the modules' current
+  `check` entries (`selfhost/src/diag/frames.hd`): one says which code line
+  each instruction stands on, or how many newlines below it, and the file's
+  skim says which line that is. That is one pass over the program's line
+  table, once for a program and only when a location is printed.
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
-  and printed name, without columns (`hd_run::frames::positions_section`).
+  and printed name, without columns, which the same job writes.
   A tail lists the rows whose value a debug build would have named
   (`flow.panic.report.fallback`), each with its local, so a module that runs
   far from its sources gives the same advice.

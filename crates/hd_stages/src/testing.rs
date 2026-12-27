@@ -245,6 +245,7 @@ pub fn install_lexer() {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
         reports: |job, ask| TEXTS.reports(job, ask),
+        places: |job, ask| TEXTS.places(job, ask),
     });
 }
 

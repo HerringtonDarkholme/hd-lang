@@ -763,8 +763,8 @@ impl Output {
         self.reports = files.settle(&mut self.diags);
     }
 
-    /// What resolves the anchors of the built program's line table to
-    /// files and lines (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
+    /// What says where the built program's code stands in its sources
+    /// (`crates/hd_wasm/DESIGN.md` §15.9), its modules kept in `pool`
     /// with those of the command's other programs.
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
@@ -779,7 +779,7 @@ impl Output {
         let sections = check.and_then(|check| split_sections(check));
         match sections.as_deref() {
             Some([_, _, _, bodies, _, _, _, frames, ..]) => {
-                positions::bodies((bodies, frames), self.profile)
+                checked::bodies((bodies, frames), self.profile)
             }
             _ => Vec::new(),
         }
@@ -2686,42 +2686,17 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     }
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
-        // The CLI enables this Cargo feature, but ordinary run/test builds
-        // do not enable the checked runtime. Even a checked fixture or
-        // session may have no audit anchors: resolve positions only when
-        // the metadata actually asks for a source line. A split test
-        // program resolves each chunk's.
-        let positions = std::cell::OnceCell::new();
+        let positions = output.positions(&mut PositionPool::default());
         let label = own::count_report_label();
-        let one = output.wasm.is_some();
-        let mut programs: Vec<Vec<u8>> = (output.wasm.take().into_iter())
-            .chain(std::mem::take(&mut output.chunks))
-            .collect();
-        let mut resolve = |wasm: &mut Vec<u8>| {
-            hd_wasm::resolve_count_audit(wasm, |item, inst| {
-                let positions =
-                    positions.get_or_init(|| output.positions(&mut PositionPool::default()));
-                positions
-                    .line(item, inst)
-                    .or_else(|| positions.entry_line(item))
-                    .map(|(file, line)| {
-                        (
-                            if file == "main.hd" && !label.is_empty() {
-                                label.clone()
-                            } else {
-                                file.to_owned()
-                            },
-                            line,
-                        )
-                    })
-                    .or_else(|| (!label.is_empty()).then(|| (label.clone(), 0)))
-            });
-        };
-        programs.iter_mut().for_each(&mut resolve);
-        if one {
-            output.wasm = programs.pop();
-        } else {
-            output.chunks = programs;
+        let mut failed = DiagBuf::default();
+        for wasm in output.wasm.iter_mut().chain(&mut output.chunks) {
+            match positions.sites(wasm, &label) {
+                Ok(sites) => wasm.extend(sites),
+                Err(why) => failed.internal_error(modules::NOWHERE, &why),
+            }
+        }
+        if !failed.is_empty() {
+            output.add(&failed);
         }
     }
     output

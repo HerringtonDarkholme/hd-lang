@@ -1,6 +1,7 @@
 //! The `lex` stage (`selfhost/src/bin/lex_stage.hd`): what finds a build's
 //! modules and a text's names, what reads documentation
-//! ([`crate::examples`]), and what orders and words a run's diagnostics.
+//! ([`crate::examples`]), and what orders and words a run's diagnostics,
+//! and what says where a linked module's code stands.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -53,6 +54,15 @@ impl Texts {
     /// The stage failed.
     pub fn reports(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
         self.one(job, b'r', ask)
+    }
+
+    /// Where the code of the linked module of `job` stands in its sources
+    /// (`selfhost/src/diag/frames.hd`), whose requests `ask` answers.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn places(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+        self.one(job, b'p', ask)
     }
 
     /// The answer to the job `text` of the kind `what`.
