@@ -21,12 +21,9 @@ use pkg.mono.program.{
     Target,
     adapter_call_body,
     behind_mut_pointer,
-    default_needs_bracket,
-    default_returns_new_object,
     dispatches_through_table,
     lifted_args,
     runs_at_reference,
-    scalar_constant,
     trait_value_widens,
 }
 use pkg.mono.stable.ZERO
@@ -40,7 +37,7 @@ use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
 
 # The evidence that a type's `Clone` is the compiler's: one past the
 # solver's built-in number of `Clone`.
-let CLONE_EVIDENCE: u32 = 17
+pub let CLONE_EVIDENCE: u32 = 17
 
 # What an instruction's request gave.
 type Requested = Outcome[Target?]
@@ -131,7 +128,7 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             constant(cx, &mut scan, Constant { binding, ty, several: true, words })?
     derived := b.kind == KIND_DERIVE_INSTANCE
     match scan.trace.finish(cx.out.table.closed_depth[usize(id)], derived):
-        .Some(trace) => cx.out.traces.push((id, trace))
+        .Some(trace) => cx.traces.push((id, trace))
         .None => pass
     record(cx, id, scan.calls)
     # A thread may start while this instance is scanned: the instance is
@@ -189,7 +186,7 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
         return bug("an instance of `${cx.env.describe(item)}` with no body")
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     facts := fact_proof(cx, body, context, &[])
-    let mut trace = tracer(cx.traces())
+    let mut trace = tracer(cx.asks)
     for t in cx.signature(item):
         at := cx.subst(item, args, t)
         trace.drop(at)
@@ -297,11 +294,15 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
                     s.trace.stop()
                     return crossing(cx, s, i, def, args)
                 _ => pass
-            match cx.default_target(s.body, at, def, args, s.id)?:
-                .Some(found) =>
-                    s.trace.stop()
-                    return .Ok(.Some(.Call(found)))
-                .None => pass
+            omitted := cx.omitted(s.body, at, def)
+            if !omitted.is_empty():
+                if cx.asks:
+                    # Who plays it finds whether the defaults fold into a copy.
+                    s.trace.omits(at, def, args, &omitted)
+                    return .Ok(.Some(.Call(cx.target(def, args, s.id)?)))
+                match cx.default_target(def, args, &omitted, s.id)?:
+                    .Some(found) => return .Ok(.Some(.Call(found)))
+                    .None => pass
             let sources: List[Source?]? = .None
             match s.plan:
                 .Some(plan) => sources = plan.spec_args_at(at)
@@ -452,24 +453,13 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     rec := b.record(b.a[i])
     if rec.len() < 2:
         return bug("a malformed default call record")
-    let bracket = false
-    let owned = false
-    match cx.env.body(rec[0]):
-        .Some(body) =>
-            s.trace.read(rec[0])
-            match scalar_constant(body):
-                .Some(bits) =>
-                    s.trace.constant(u32(i), bits)
-                    return .Ok(.Some(.ConstDefault(bits)))
-                .None => pass
-            bracket = default_needs_bracket(body)
-            owned = default_returns_new_object(body)
-        .None => pass
     types := at_instance(cx, s, rec[1])
     args := cx.pool.list(&types)
-    target := cx.target(rec[0], args, s.id)?
-    s.trace.default(u32(i), rec[0], args, bracket, owned)
-    .Ok(.Some(.Default(target, bracket, owned)))
+    if cx.asks:
+        # What it gives is in the default's body, which who plays it reads.
+        s.trace.default(u32(i), rec[0], args)
+        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false, false)))
+    .Ok(.Some(cx.omitted_target(rec[0], args, s.id)?))
 
 # A closure literal's code instance. One that a specialized instance
 # creates carries the known closures for the parameters its plan lists, so
@@ -505,19 +495,19 @@ fn closure(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32) -> Requested:
     s.trace.closure(u32(i), s.item, b.a[i], at)
     child := cx.ids[&key]
     let shared: BodyRef? = .None
-    if at != s.args:
+    if at != s.args && !cx.asks:
         shared = cx.item_body(s.item, at)?
     else if s.own_body:
         shared = .Some(s.body)
     match shared:
-        .Some(body) =>
+        .Some(body) if !cx.asks =>
             if !cx.out.bodies.contains_key(&child):
                 cx.out.bodies[child] = body
             if at == s.args && !cx.fact_contexts.contains_key(&child):
                 match cx.fact_contexts.get(&s.id).copied():
                     .Some(context) => cx.fact_contexts[child] = context
                     .None => pass
-        .None => pass
+        _ => pass
     .Ok(.Some(.Closure(key)))
 
 # A function reference is a closure whose code is the adapter instance of

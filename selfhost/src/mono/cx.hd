@@ -23,15 +23,24 @@ use pkg.mono.env.{
     Stop,
     Template,
     bug,
+    unsent,
 }
 use pkg.mono.exclusive.{Loans, exclusive_call, exclusive_loans}
 use pkg.mono.folds.{constant, specialize}
-use pkg.mono.instances.{MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
+use pkg.mono.instances.{FRESH, MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
 use pkg.mono.keys.{Canons, Sub, canons, is_class_ref}
 use pkg.mono.naming.shown_type
 use pkg.mono.origins.{Item, Origin, Origins, Shape, origins}
 use pkg.mono.plan.{BodyPlan, Source}
-use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
+use pkg.mono.program.{
+    CallTarget,
+    Collected,
+    Target,
+    TargetKind,
+    default_needs_bracket,
+    default_returns_new_object,
+    scalar_constant,
+}
 use pkg.mono.rows.rowless
 use pkg.mono.scalar.integer_width
 use pkg.mono.stable.ZERO
@@ -90,6 +99,12 @@ pub struct Cx:
     pub planner: *dyn Planner
     ## Whether the target's addresses are 64 bits wide.
     pub wasm64: bool
+    ## Whether it finds only what the scans of one body ask for
+    ## (`pkg.mono.scans`). What the program shares, a table, drop glue, a body
+    ## that the compiler writes, is then left to who plays the traces.
+    pub asks: bool = false
+    ## Those traces, each with its instance here.
+    pub traces: List[(u32, Trace)] = []
     pub out: Collected = Collected {}
     ## The instances to scan, in push order.
     pub work: List[u32] = []
@@ -131,8 +146,8 @@ pub struct Cx:
     unsupplied: Set[(u32, u32)] = Set::new()
     ## Whether an item's body can tell `&T` from `&mut T` in its type
     ## parameters, and each type with its outer permissions shared.
-    observed: Map[u32, bool] = {}
-    shared: Map[u32, u32] = {}
+    pub observed: Map[u32, bool] = {}
+    pub shared: Map[u32, u32] = {}
     drop_checked: Set[u32] = Set::new()
     contexts: Set[u32] = Set::new()
     # The types whose values ask for nothing more (`pkg.mono.trace`).
@@ -191,8 +206,9 @@ pub struct Cx:
     copies: bool
     ## Whether the program releases its bindings at its end.
     tears_down: bool
-    ## The instances some call reached at types whose permissions the body of
-    ## a function outside std was asked about ([`Cx.classify`]).
+    ## The instances that a scan which asks alone reached at types whose
+    ## permissions the body of a function outside std decides on
+    ## ([`Cx.classify`]).
     pub observing: Set[Hash128] = Set::new()
     pub shape: Shape
     pub factory_shape: Shape
@@ -423,6 +439,12 @@ impl Cx:
         match self.out.table.find(item, sub, args, known, defaults):
             .Some(id) => return .Ok(self.out.table.key[usize(id)])
             .None => pass
+        if self.asks:
+            # Its number stands for its key.
+            key := Hash128 { lo: u64(self.out.table.len()) + 1, hi: 0 }
+            let (id, _) = self.out.table.push(item, sub, args, known, defaults, FRESH, NONE, key)
+            self.ids[key] = id
+            return .Ok(key)
         let deepest: u32 = 0
         for t in self.pool.list_items(args):
             d := self.depths.of(self.pool, t)
@@ -592,31 +614,34 @@ impl Cx:
         out.key = self.push_copy(t.item, t.args, &marks, copy, caller)?
         .Ok(.Some(out))
 
+    ## The arguments that call `at` of `b`, one of `def`, omits: each one's
+    ## place and the declaration of its default. None where `def` has no body
+    ## that they could be folded into.
+    pub fn omitted(&self, b: BodyRef, at: u32, def: u32) -> List[(u32, u32)]:
+        operands := b.body.call_args(usize(at))
+        if !operands.any(fn(v): omits(b.body, *v)):
+            return []
+        if self.env.intrinsic(def).is_some() || !self.env.has_body(def):
+            return []
+        default := fn(v: u32) -> u32: b.body.record_get(b.body.a[usize(v)], 0).unwrap_or(NONE)
+        [for (p, v) in operands.iter().enumerate() if omits(b.body, *v) => (u32(p), default(*v))]
+
     ## A direct call that omits a pure constant default can use a body
     ## whose constant decisions were folded before collection.
     pub fn default_target(
         &mut self,
-        b: BodyRef,
-        at: u32,
         def: u32,
         targs: u32,
+        omitted: &List[(u32, u32)],
         parent: u32,
     ) -> Outcome[CallTarget?]:
-        operands := b.body.call_args(usize(at))
-        if !operands.any(fn(v): omits(b.body, *v)):
-            return .Ok(.None)
-        if self.env.intrinsic(def).is_some() || !self.env.has_body(def):
-            return .Ok(.None)
         wasm64 := self.wasm64
         let mut values: Defaults = []
-        for p in 0..operands.len():
-            if !omits(b.body, operands[p]):
-                continue
-            default := b.body.record_get(b.body.a[usize(operands[p])], 0).unwrap_or(NONE)
+        for (p, default) in omitted:
             match self.env.body(default):
                 .Some(body) =>
                     match constant(body, wasm64):
-                        .Some(value) => values.push((u32(p), value))
+                        .Some(value) => values.push((p, value))
                         .None => pass
                 .None => pass
         if values.is_empty():
@@ -634,6 +659,21 @@ impl Cx:
             return .Ok(.None)
         key := self.push_copy(def, inst, &values, Held { body: box(folded) }, parent)?
         .Ok(.Some(self.instance_target(key, def, args)))
+
+    ## What omitted argument default `def` at `args` gives: a constant, or its
+    ## body's instance (§13.13).
+    pub fn omitted_target(&mut self, def: u32, args: u32, parent: u32) -> Outcome[Target]:
+        let bracket = false
+        let owned = false
+        match self.env.body(def):
+            .Some(body) =>
+                match scalar_constant(body):
+                    .Some(bits) => return .Ok(.ConstDefault(bits))
+                    .None => pass
+                bracket = default_needs_bracket(body)
+                owned = default_returns_new_object(body)
+            .None => pass
+        .Ok(.Default(self.target(def, args, parent)?, bracket, owned))
 
     ## Whether a reference's permission matters to `def`'s body: whether it
     ## or a generic callee can observe it. A permission affects identity
@@ -747,18 +787,16 @@ impl Cx:
         self.shared[&t]
 
     ## A1 (§13.2): instance arguments with the permissions `def` cannot
-    ## observe shared.
+    ## observe shared. One outside std is left as it is by a scan that asks
+    ## alone: an edit of that body alone may change what it observes.
     pub fn classify(&mut self, def: u32, args: u32) -> u32:
         let mut shared: List[u32] = []
         for t in self.pool.list_items(args):
             shared.push(self.shared_permission(t))
         out := self.pool.list(&shared)
-        if out != args && self.observes_permission(def): args else: out
-
-    ## Whether a scan keeps what it asked for ([`pkg.mono.trace`]): in a
-    ## build where it reads its instance's body alone.
-    pub fn traces(&self) -> bool:
-        !self.copies && !self.proves_facts
+        if out == args || self.asks && !self.env.source_is_std(&source_decl(def)):
+            return args
+        if self.observes_permission(def): args else: out
 
     ## Whether instance `id` runs its item's code for every caller: it knows
     ## no closure, folds no default and reads no fact.
@@ -770,15 +808,15 @@ impl Cx:
             && !self.fact_contexts.contains_key(&id)
         )
 
-    ## What an earlier build's scan of instance `id` asked for, where that
-    ## still holds.
+    ## What the scan of instance `id` asks for, where it was found with the
+    ## body.
     pub fn trace(&mut self, id: u32) -> *Trace?:
         let .Body(sub) = self.out.table.sub[usize(id)] else:
             return .None
         item := self.out.table.item[usize(id)]
         args := self.out.table.args[usize(id)]
         runs := !self.lowered(item) || self.out.writes(self.pool, item, args)
-        if !self.traces() || !self.own_code(id) || !runs:
+        if self.asks || self.copies || self.proves_facts || !self.own_code(id) || !runs:
             return .None
         let (held, trace) = self.env.trace(item, args, u32(sub))?
         if held.held != NONE && !self.out.bodies.contains_key(&id):
@@ -843,11 +881,12 @@ impl Cx:
                 if !is_simd_key(key):
                     # The first thread: the code a scan skipped under a
                     # `threads_reachable()` guard is reached after all.
-                    if key == "thread_spawn" && !self.out.threads:
+                    if key == "thread_spawn" && !self.out.threads && !self.asks:
                         self.out.threads = true
                         self.work.extend(self.unthreaded.clone())
                         self.unthreaded.clear()
-                    if self.env.host_intrinsic(def) && self.host_intrinsics.insert((def, args)):
+                    crosses := !self.asks && self.env.host_intrinsic(def)
+                    if crosses && self.host_intrinsics.insert((def, args)):
                         note_host_intrinsic(self, def, args)?
                     at := self.subst(def, args, ret)
                     return .Ok(
@@ -896,11 +935,11 @@ impl Cx:
         # context.
         inst := rowless(self.pool, self.env, def, shared)
         key := self.push(def, .Body(0), inst, parent)?
-        if self.traces() && self.observed_at(args) && !self.env.source_is_std(&source_decl(def)):
+        if self.asks && self.observed_at(shared) && !self.env.source_is_std(&source_decl(def)):
             self.observing.insert(key)
         .Ok(self.instance_target(key, def, shared))
 
-    # Whether `args` hold a permission that [`Cx.classify`] asks a body about.
+    # Whether `args` hold a permission that [`Cx.classify`] asks a body of.
     fn observed_at(&mut self, args: u32) -> bool:
         for t in self.pool.list_items(args):
             if self.shared_permission(t) != t:
@@ -998,7 +1037,9 @@ impl Cx:
     ) -> Outcome[CallTarget]:
         # `build_id` alone has no type argument: one body per build.
         ty := self.pool.list_items(args).get(0).unwrap_or(VOID)
-        if !self.out.supplied.contains_key(&(def, ty)):
+        if !self.out.supplied.contains_key(&(def, ty)) && self.asks:
+            self.out.supplied[(def, ty)] = self.adopt(Held { body: box(unsent()) })
+        else if !self.out.supplied.contains_key(&(def, ty)):
             # A class placeholder or a type parameter has no declaration to
             # print: its text is implementation-defined
             # (`module.dbg.value.generic`).
@@ -1056,6 +1097,8 @@ impl Cx:
     ## payloads hold, at any depth, in depth-first preorder, fields in
     ## order. Cost: each distinct type once.
     pub fn note_drop(&mut self, ty: u32, parent: u32) -> Outcome[void]:
+        if self.asks:
+            return .Ok(())
         let mut stack: List[u32] = [ty]
         while true:
             let .Some(t) = stack.pop() else:
@@ -1101,6 +1144,8 @@ impl Cx:
     ## has a value of several, so only what releases the program's bindings at
     ## its end needs the glue of its type.
     pub fn note_constant(&mut self, id: u32, c: Constant) -> Outcome[void]:
+        if self.asks:
+            return .Ok(())
         if c.several && self.tears_down:
             self.note_drop(c.ty, id)?
         self.out.constants.get_or_insert(id, []).push(c)

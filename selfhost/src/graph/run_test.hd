@@ -164,6 +164,8 @@ struct Did:
     jobs: List[string] = []
     reported: List[string] = []
     runs: List[string] = []
+    # The units that no job was left of, in that order.
+    settled: List[usize] = []
     steps: usize = 0
     calls: usize = 0
 
@@ -177,12 +179,24 @@ fn play_given(
     templates: bool,
 ) -> Did:
     let mut did = Did {}
+    unit_of := [for m in &g.modules => m.unit]
+    # The jobs that did not end, by unit.
+    let mut left: List[usize] = [for _ in &g.units => 0]
     run := box(new_run(box(g), disk))
     let mut asked: List[Ended] = []
     let mut todo = run.start()
     while true:
         did.calls += 1
         for next in replace(&mut todo, []):
+            let job: usize? = match &next:
+                .Build(u, _) => .Some(u)
+                .Uses(u, _, _, _) => .Some(u)
+                .Parse(m, _) => .Some(unit_of[m])
+                .Check(m, _, _, _, _) => .Some(unit_of[m])
+                _ => .None
+            for u in job:
+                assert(!did.settled.contains(&u), "a job of unit $u after it was settled")
+                left[u] += 1
             match next:
                 .Parse(m, _) =>
                     asked.push(.Parsed(m, !sources[m].broken))
@@ -211,15 +225,30 @@ fn play_given(
                     if changed:
                         did.jobs.push("write $set")
                     disk.records[set] = index
+                .Settled(u) =>
+                    assert_equal(left[u], 0)
+                    did.settled.push(u)
                 .Finish(steps) =>
                     did.steps = steps
+                    let mut settled = did.settled.clone()
+                    settled.sort()
+                    assert_equal(settled, [for u in 0..left.len() => u])
                     assert(asked.is_empty())
                     did.jobs.sort()
                     did.reported.sort()
                     return did
                 _ => pass
         assert(!asked.is_empty())
-        todo = run.told([if last: asked.pop().expect("a job") else: asked.remove(0)])
+        ended := if last: asked.pop().expect("a job") else: asked.remove(0)
+        let done: usize? = match &ended:
+            .Built(u, _, _, _) => .Some(u)
+            .Used(u, _) => .Some(u)
+            .Parsed(m, _) => .Some(unit_of[m])
+            .Checked(m, _, _) => .Some(unit_of[m])
+            _ => .None
+        for u in done:
+            left[u] -= 1
+        todo = run.told([ended])
     did
 
 fn play(sources: &List[Source], disk: *mut Disk, last: bool) -> Did:
@@ -252,6 +281,9 @@ it("a cold run does each job once, in any order, and a warm one none"):
         assert_equal(&warm.jobs, &[])
         assert_equal(&warm.reported, &["0", "1", "2", "3", "4"])
         assert_equal(warm.calls, 5)
+
+it("a unit is settled when its last job ends, and what reads it may still run"):
+    assert_equal(&play(&chain(), disk(), false).settled, &[0, 1, 2, 3, 4])
 
 it("an edit stops where what it changed is not read"):
     for last in [false, true]:

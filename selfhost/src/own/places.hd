@@ -3,6 +3,10 @@
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
+    L_ASSIGNED,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
     PROJ_DEREF,
     PROJ_FIELD,
     PROJ_KIND,
@@ -131,3 +135,29 @@ fn place_words(b: &Body, i: u32) -> List[u32]?:
 ## Cost: the steps of both places, and of those their references came from.
 pub fn same_place(b: &Body, i: u32, j: u32) -> bool:
     place_words(b, i) == place_words(b, j)
+
+## Whether `Read` or `Store` `i` names a field of what a parameter refers
+## to, and nothing replaces the parameter: that field lies at one address
+## for the whole body.
+pub fn fixed_place(b: &Body, i: u32) -> bool:
+    let .Some(p) = b.decode_place(b.a[usize(i)]) else:
+        return false
+    for (k, s) in p.proj.iter().enumerate():
+        if (*s == .Deref) != (k == 0):
+            return false
+    root := match p.root:
+        .Local(l) => l
+        .Value(v) =>
+            if is_const(v) || b.tags[usize(v)] != READ:
+                return false
+            match b.decode_place(b.a[usize(v)]):
+                .Some(from) =>
+                    let .Local(l) = from.root else:
+                        return false
+                    if !from.proj.is_empty():
+                        return false
+                    l
+                .None => return false
+        _ => return false
+    replaced := L_ASSIGNED | L_CAPTURED_ASSIGNED | L_MUTATED
+    !p.proj.is_empty() && b.local_flags[usize(root)] & (L_PARAM | replaced) == L_PARAM

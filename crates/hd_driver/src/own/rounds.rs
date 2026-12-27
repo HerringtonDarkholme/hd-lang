@@ -51,6 +51,14 @@ impl Walking {
         }
     }
 
+    /// What a body calls, and what else it reaches.
+    fn reached(&mut self, facts: &Facts, w: &mut Writer) {
+        self.put(&facts.callees, w);
+        for nodes in &facts.others {
+            self.put(nodes, w);
+        }
+    }
+
     /// The bodies a question starts with.
     fn named(&self, r: &mut Reader<'_>) -> Option<Vec<Node>> {
         (0..r.count())
@@ -62,11 +70,11 @@ impl Walking {
 /// What a round finds of a body.
 pub(super) enum Reached {
     Elsewhere,
-    /// Taken from the store, and what its inlined body calls.
-    Stored(Vec<Node>),
+    /// Taken from the store.
+    Stored(Facts),
     Made(Form, Hash128, Facts),
-    /// Made and owned, in a dev build, and what its inlined body calls.
-    Owned(Vec<Node>),
+    /// Made and owned, in a dev build.
+    Owned(Facts),
 }
 
 /// A component to own: its members, whether they are recursive, the key of its
@@ -116,7 +124,7 @@ impl Env<'_> {
             }
             "w_probe" => {
                 let nodes = walking.named(r)?;
-                walking.put(&self.probe_round(&nodes), w);
+                walking.reached(&self.probe_round(&nodes), w);
             }
             "w_own" => {
                 for n in walking.named(r)? {
@@ -160,12 +168,13 @@ impl Env<'_> {
             let mut probed = lock(&p.probed);
             probed.extend(nodes);
             let owned = found.iter().filter_map(|f| match f {
-                Reached::Owned(callees) => Some(callees),
+                Reached::Owned(facts) => Some(facts),
                 _ => None,
             });
             let mut made = 0;
-            for callees in owned {
-                probed.extend(callees);
+            for facts in owned {
+                let [beside, ..] = &facts.others;
+                probed.extend(facts.callees.iter().chain(beside));
                 made += 1;
             }
             if nodes.len() > 1 {
@@ -180,16 +189,13 @@ impl Env<'_> {
                         self.write_memory(n, w, &mut Reads::default());
                     }
                 }
-                Reached::Stored(callees) => {
+                Reached::Stored(facts) => {
                     w.u8(STORED);
-                    walking.put(&callees, w);
+                    walking.reached(&facts, w);
                 }
                 Reached::Made(form, hash, facts) => {
                     w.u8(MADE);
-                    walking.put(&facts.callees, w);
-                    for nodes in &facts.others {
-                        walking.put(nodes, w);
-                    }
+                    walking.reached(&facts, w);
                     // Its order among them, and what the key of its
                     // component's entry holds of it.
                     let name = self.name(n);
@@ -202,9 +208,9 @@ impl Env<'_> {
                     walking.put(&facts.calls, w);
                     w.blob(&facts.equation);
                 }
-                Reached::Owned(callees) => {
+                Reached::Owned(facts) => {
                     w.u8(OWNED);
-                    walking.put(&callees, w);
+                    walking.reached(&facts, w);
                 }
             }
         }
@@ -242,8 +248,8 @@ impl Env<'_> {
             // when it is found.
             self.inline_recorded(n)
                 .map(|made| made.map(|(form, hash, facts)| Reached::Made(form, hash, facts)))
-        } else if let Some(callees) = self.take_alone(n, true) {
-            return Reached::Stored(callees);
+        } else if let Some(facts) = self.take_alone(n, true) {
+            return Reached::Stored(facts);
         } else {
             return self.make_alone(n, self.name(n).key);
         };
@@ -265,20 +271,20 @@ impl Env<'_> {
                         let body = (Form::Body(Box::new(body)), hash);
                         let owned =
                             self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]));
-                        (owned, facts.callees)
+                        (owned, facts)
                     },
                 )
             })
         } else {
             let made = self.own_alone(n, key);
-            made.map(|made| made.map(|(owned, callees)| (vec![owned], callees)))
+            made.map(|made| made.map(|(owned, facts)| (vec![owned], facts)))
         };
         let made = made.map(|made| {
-            made.map(|(owned, callees)| {
+            made.map(|(owned, facts)| {
                 for owned in owned {
                     self.run.keep_owned(self.p, owned);
                 }
-                Reached::Owned(callees)
+                Reached::Owned(facts)
             })
         });
         self.reached(n, made)
@@ -309,7 +315,7 @@ impl Env<'_> {
     }
 
     /// Probes the store for each of `nodes` that no walk has probed or
-    /// reached, and gives what those found there call. A probe that finds
+    /// reached, and gives what those found there reach. A probe that finds
     /// the stored owned form finishes that body's walk here; another waits
     /// for the walk that reaches its body, which probes again.
     ///
@@ -317,7 +323,7 @@ impl Env<'_> {
     /// the store ends its walk at once, so without this it walked a stored
     /// body's callees one after another (#2637): the probes are the walks'
     /// serial cost, as a level of rustc's parallel query prefetch.
-    fn probe_round(&self, nodes: &[Node]) -> Vec<Node> {
+    fn probe_round(&self, nodes: &[Node]) -> Facts {
         let (run, p) = (self.run, self.p);
         let fresh: Vec<Node> = {
             let mut probed = lock(&p.probed);
@@ -326,7 +332,7 @@ impl Env<'_> {
                 .filter(|n| !probed.contains(n) && named.insert(*n))
                 .collect();
             if fresh.len() < PROBE_BATCH {
-                return Vec::new();
+                return Facts::default();
             }
             probed.extend(&fresh);
             fresh
@@ -336,6 +342,13 @@ impl Env<'_> {
             let taken = |env: &Env<'_>| (!run.is_owned(p, n)).then(|| env.take_alone(n, false));
             run.with_env(p, taken).flatten()
         });
-        found.into_iter().flatten().flatten().collect()
+        let mut next = Facts::default();
+        for facts in found.into_iter().flatten() {
+            next.callees.extend(facts.callees);
+            for (all, nodes) in next.others.iter_mut().zip(facts.others) {
+                all.extend(nodes);
+            }
+        }
+        next
     }
 }

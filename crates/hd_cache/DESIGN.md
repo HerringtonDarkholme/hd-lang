@@ -31,8 +31,7 @@ says.
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads | `Collect`, after the passes on a miss | `Collect`, before running them |
-| `scans` | what collection's scans of one instance, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), under its `owned` entry's key: the digest of what that entry was made from and the owned hash of each other body they read, checked on load, then each scan's columns | `Collect`, after a scan in a dev build | `Collect`, in place of the instance's body |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. A dev build's entry of a whole body also holds what the walk of the program reads of it and what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2) | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -351,15 +350,20 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   toolchain and layout; packs did not change `LAYOUT_VERSION`. Pack IDs and offsets are
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
-- **One pending batch, one pack.** `DeferredStore` retains a command's writes
-  in memory, and its reads see those waiting entries. A key written again
-  before the batch is sent keeps its first place and takes the new bytes,
-  so a batch writes each key once. After reporting, it
-  sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
-  data pack; the default batch implementation preserves individual put order
-  for memory/browser stores. Explicit publishes can create more than one
-  pack in a command, except beside other runs (next item). A same-key update
-  replaces that key's index location; keys are not assumed insert-only.
+- **One pending batch, one pack.** `DeferredStore` retains a command's
+  writes in memory, and its reads see those waiting entries. A key written
+  again before the batch is sent keeps its first place and takes the new
+  bytes, so a batch writes each key once. After reporting, or when 16 MiB
+  wait (`WAITING_BYTES`), it sends the pending batch to
+  `CacheStore::put_many`. What the inner store took of a batch sent for its
+  size is then forgotten, since a read finds it there: a cold check of the
+  compiler's own sources puts 106 MB, all of which it held at its peak
+  before. RocksDB's `write_buffer_size` bounds its memtable for the same
+  reason. `DiskStore` writes one data pack; the default batch implementation
+  preserves individual put order for memory/browser stores. Explicit
+  publishes can create more than one pack in a command, except beside other
+  runs (next item). A same-key update replaces that key's index location;
+  keys are not assumed insert-only.
 - **A large entry has its own pack.** An entry of 1 MiB or more gets a pack
   of its own, whose ID ends in `a10e`. Those are the entries of a whole
   program or source set, which each edit writes again. In one pack with a

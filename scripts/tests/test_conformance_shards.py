@@ -16,19 +16,28 @@ class MeasuredShards(unittest.TestCase):
             path.write_text(''.join(f'conformance-case-start\t{name}\nconformance-case\t{name}\t{seconds}\n' for name, seconds in rows[index::2]))
         return paths
 
-    def test_longest_first_balances_both_phase_selections_and_is_order_independent(self):
+    def test_each_quarter_of_both_phase_selections_is_even_whatever_the_order(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            rows = [(f'r{i}', seconds) for i, seconds in enumerate([9, 8, 7, 6, 5, 4])]
-            rows += [(f't{i}', seconds) for i, seconds in enumerate([3, 2, 1])]
+            rows = [(f'{kind}{i}', i % 9 + 1) for kind in 'rt' for i in range(200)]
             phases = {name: 'runtime' if name.startswith('r') else 'type' for name, _ in rows}
             table, loads = MODULE.generate(self.logs(root, rows), 'test', phases)
-            self.assertEqual(loads, {'nonruntime': [3000000, 3000000], 'runtime': [20000000, 19000000]})
+            self.assertEqual(len(loads), 2 * MODULE.QUARTERS)
+            for zero, one in loads.values():
+                self.assertGreater(zero, 0)
+                self.assertLessEqual(abs(zero - one), 1000000)
             paths = [line.split('\t')[0] for line in table.splitlines() if not line.startswith('#')]
             self.assertEqual(sorted(paths), sorted(phases))
             self.assertEqual(len(paths), len(set(paths)))
             again, _ = MODULE.generate(self.logs(root, list(reversed(rows))), 'test', phases)
             self.assertEqual(table, again)
+
+    def test_a_quarter_is_the_one_that_the_suite_builds_twice(self):
+        # With `HD_CONFORMANCE_DETERMINISM=2/4` the first took five times as
+        # long as without, and the second as long (2026-12-26).
+        folder = 'lang/functions/parameters'
+        self.assertEqual(MODULE.quarter(f'{folder}/tuple-vararg.hd'), 2)
+        self.assertNotEqual(MODULE.quarter(f'{folder}/final-vararg.hd'), 2)
 
     def test_incomplete_log_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

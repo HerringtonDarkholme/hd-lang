@@ -14,12 +14,16 @@ type Key = (
 );
 
 thread_local! {
-    /// This thread's last build. A case's views all ask for the same one.
-    static LAST: RefCell<Option<(Key, Rc<Output>)>> = const { RefCell::new(None) };
+    /// The builds of the case that this thread runs. Each view asks for all of
+    /// them in turn, so one kept build would be made again for every view.
+    static KEPT: RefCell<Vec<(Key, Rc<Output>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The build the compiled views read: with instruction origins and the text
 /// of the case's own bodies, which add output and leave the module unchanged.
+///
+/// cost: one build for each program and [`super::Build`] of a case, however
+/// many views read it, and a look at each kept one, of which a case has a few.
 pub(super) fn build(p: &super::Program, at: super::Build) -> Rc<Output> {
     let key = (
         at,
@@ -29,21 +33,21 @@ pub(super) fn build(p: &super::Program, at: super::Build) -> Rc<Output> {
         p.hosts.clone(),
         p.repl,
     );
-    if let Some(built) = LAST.with_borrow(|last| {
-        last.as_ref()
-            .filter(|(k, _)| *k == key)
+    if let Some(built) = KEPT.with_borrow(|kept| {
+        kept.iter()
+            .find(|(k, _)| *k == key)
             .map(|(_, built)| Rc::clone(built))
     }) {
         return built;
     }
     let built = Rc::new(fresh(p, at));
-    LAST.set(Some((key, Rc::clone(&built))));
+    KEPT.with_borrow_mut(|kept| kept.push((key, Rc::clone(&built))));
     built
 }
 
-/// Drops the kept build. Each case's views are done with it by the next case.
+/// Drops the kept builds. Each case's views are done with them by the next case.
 pub(super) fn forget() {
-    LAST.set(None);
+    KEPT.take();
 }
 
 fn fresh(p: &super::Program, at: super::Build) -> Output {
