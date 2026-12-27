@@ -460,19 +460,17 @@ fn a_closed_std_instance_survives_a_new_root_but_not_a_std_edit() -> Result<(), 
 #[test]
 fn a_body_that_names_a_deep_type_needs_its_row_and_its_structs() {
     use hd_cache::EntryKind;
-    const DEEP: usize = 20;
-    let files = |field: &str| {
-        let (open, close) = ("List[".repeat(DEEP), "]".repeat(DEEP));
-        let (from, to) = ("[".repeat(DEEP), "]".repeat(DEEP));
-        let main = format!(
-            "use pkg.types.Leaf\n\nfn keep[T](x: T) -> List[T]:\n    [x]\n\npub fn main() -> void $ Console:\n    let xs: {open}Leaf{close} = {from}Leaf {{}}{to}\n    println(\"${{keep(xs).len()}}\")\n"
-        );
-        let types = format!("pub struct Leaf:\n    pub a: i32 = 1\n{field}");
-        vec![("types.hd".to_owned(), types), ("main.hd".to_owned(), main)]
+    let files = |types: &str| {
+        let main = include_str!("programs/deep_type/main.hd");
+        vec![
+            ("types.hd".to_owned(), types.to_owned()),
+            ("main.hd".to_owned(), main.to_owned()),
+        ]
     };
     let store = hd_testkit::warm_std_store();
     store.memory().drain_new();
-    let (plain, wider) = (files(""), files("    pub s: string = \"b\"\n"));
+    let plain = files(include_str!("programs/deep_type/types.hd"));
+    let wider = files(include_str!("programs/deep_type/wider.hd"));
     let cold = build(&store, &plain);
     // The program's own entries would answer for all of its bodies.
     let mut made = store.memory().drain_new();

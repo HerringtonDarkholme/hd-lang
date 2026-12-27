@@ -1,0 +1,8 @@
+use pkg.types.Leaf
+
+fn keep[T](x: T) -> List[T]:
+    [x]
+
+pub fn main() -> void $ Console:
+    let xs: List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[List[Leaf]]]]]]]]]]]]]]]]]]]] = [[[[[[[[[[[[[[[[[[[[Leaf {}]]]]]]]]]]]]]]]]]]]]
+    println("${keep(xs).len()}")
