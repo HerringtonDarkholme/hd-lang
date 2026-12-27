@@ -1,7 +1,6 @@
 mod tests {
     use crate::fs::test_support::{assert_time_limit, error, limited, temp_dir, text_path};
-    use hd_run::{Grants, Limit};
-    use hd_run_wasmtime::internals::codec::Dec;
+    use hd_run::Grants;
     use hd_run_wasmtime::internals::fs::api::Failure;
     use std::fs;
     use std::time::Instant;
@@ -101,6 +100,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn copy_refuses_final_links_replaced_after_scoped_resolution() {
+        use hd_run::Limit;
+        use hd_run_wasmtime::internals::codec::Dec;
         use hd_run_wasmtime::internals::fs::api::{Job, Sandbox};
         use std::os::unix::fs::symlink;
         let dir = temp_dir();

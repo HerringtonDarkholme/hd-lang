@@ -28,7 +28,6 @@ fn grants(entries: &[PathBuf]) -> Grants {
 /// A call whose grant check and placement see the tree before `swap`
 /// changes it, and whose operation runs after: the race a symbolic link
 /// swapped between the check and the open makes, without its timing.
-#[cfg(unix)]
 fn after_swap(
     grants: &Grants,
     cwd: &Path,
@@ -72,7 +71,6 @@ fn tree() -> (Scratch, Grants) {
 
 /// A directory inside the grant swapped for a link to outside after the
 /// check: the operation refuses, and nothing outside changes.
-#[cfg(unix)]
 #[test]
 fn a_link_swapped_in_after_the_check_is_refused() {
     use std::os::unix::fs::symlink;
@@ -116,7 +114,6 @@ fn a_link_swapped_in_after_the_check_is_refused() {
 
 /// A granted file swapped for a link after the check: the link at the
 /// entry's own name is not followed.
-#[cfg(unix)]
 #[test]
 fn a_granted_file_swapped_for_a_link_is_refused() {
     use std::os::unix::fs::symlink;
@@ -140,7 +137,6 @@ fn a_granted_file_swapped_for_a_link_is_refused() {
 
 /// The granted directory itself replaced by a link after its handle was
 /// opened: the operation stays in the directory that was opened.
-#[cfg(unix)]
 #[test]
 fn a_granted_directory_swapped_after_opening_keeps_its_handle() {
     use std::os::unix::fs::symlink;
