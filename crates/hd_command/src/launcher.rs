@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_cache::LockFile;
 use hd_host_abi::schema::Contract;
-use hd_run::{Consent, Grants, HostSetup, Limits, RunEnd};
+use hd_run::{Grants, HostSetup, Limits, RunEnd};
 
 use crate::asked::run::Next;
 use crate::repl::Desk;
@@ -43,7 +43,7 @@ pub(crate) fn command_at(
     let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
     let args = args.iter().map(|a| (*a).to_owned()).collect();
     let image = crate::selfhost::program_image()?;
-    native::command(&image, &contract, &setup(args), io, desk)
+    native::command(&image, &contract, &setup(&contract, args), io, desk)
 }
 
 /// Runs the command line `args` as the program does.
@@ -73,15 +73,20 @@ fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
         crate::selfhost::keep_apart();
     }
     let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
-    run_on_engine(&contract, &setup(args))
+    run_on_engine(&contract, &setup(&contract, args))
 }
 
-/// The host of the program `hd`, whose own authority is the user's, with the
-/// rules of the program that it makes ready.
-fn setup(args: Vec<String>) -> HostSetup {
-    crate::selfhost::install_rules();
+/// The host of a program with `contract`. It is `hd`, whose own authority is
+/// the user's.
+fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
+    let consent = contract
+        .interfaces
+        .iter()
+        .flat_map(|i| &i.selectors)
+        .map(|selector| (selector.clone(), true))
+        .collect();
     HostSetup {
-        grants: Grants::with_consent(Consent::Own),
+        grants: Grants::with_consent(consent),
         limits: Limits::default(),
         args,
         program: "hd".to_owned(),

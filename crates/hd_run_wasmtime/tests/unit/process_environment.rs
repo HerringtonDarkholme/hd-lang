@@ -73,7 +73,6 @@ fn granted_path_get_and_snapshot_share_windows_name_comparison()
     use hd_run::{Grants, HostSetup, Limit, Limits};
     // Type-check this entire regression on every host; execute Windows
     // environment semantics only on Windows, without cross-linking ring.
-    hd_testkit::install_rules();
     if !cfg!(windows) {
         return Ok(());
     }

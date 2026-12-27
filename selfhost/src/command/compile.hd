@@ -25,6 +25,7 @@
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
+## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
@@ -44,6 +45,7 @@ use pkg.command.engine.{Engine, by_host}
 use pkg.command.limits.Limits
 use pkg.command.material.{Exported, Std, read_exported}
 use pkg.deps.sources.Sources
+use pkg.command.providers.Consent
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
 use pkg.graph.owners.{Owners, read_owners}
@@ -57,7 +59,6 @@ use pkg.lsp.server.{Ask, Query}
 use pkg.modules.paths.in_program
 use pkg.hash.stable.stable
 use pkg.project.manifest.Grant
-use pkg.run.consent.Consent
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.FsRead
 use std.path.Path

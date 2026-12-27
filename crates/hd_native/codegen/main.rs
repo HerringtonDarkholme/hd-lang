@@ -19,12 +19,11 @@ use compile::Compiler;
 
 /// Each stage, and how many crates hold its functions: one for each 800 KB of
 /// its module.
-const STAGES: [(&str, usize); 6] = [
+const STAGES: [(&str, usize); 5] = [
     ("front", 12),
     ("opt", 7),
     ("code", 7),
     ("host_abi", 1),
-    ("run", 1),
     ("cache", 1),
 ];
 

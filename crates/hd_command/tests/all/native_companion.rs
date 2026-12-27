@@ -99,7 +99,6 @@ fn leak(text: String) -> &'static str {
 fn the_companion_of_a_wasmtime_build_answers_its_guest() {
     use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
     use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine, native};
-    hd_testkit::install_rules();
 
     let root = package("native-companion-run", MANIFEST, MAIN);
     build(&root, &["--engine", "wasmtime"]);

@@ -21,10 +21,8 @@ companion generates that dispatch and one codec per contract type, in the JS
 host's exchange-buffer encoding, with private-field values as a typed Serde
 tree (`hd_run_wasmtime::native::wire`). The same preflight runs a
 registered provider only with the app manifest's consent, which the embedder
-passes in `HostSetup::grants` (`hd_run::Consent`). `hd`'s
-`denied-capability` refusal, Node's provider selection and this preflight ask
-one rule, `selfhost/src/run/consent.hd`; an embedder installs it with
-`hd_run::rules::install`.
+passes in `HostSetup::grants` (`hd_run::Consent`, the one index `hd`'s
+`denied-capability` refusal and Node's provider selection also ask).
 A suspending method's `.start` answers at once or registers the provider's
 pending call with the instance's reactor, whose `Send` completion wakes that
 instance alone; abort or close runs its hook at most once, and a late

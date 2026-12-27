@@ -238,7 +238,6 @@ mod tests {
     /// `std-http.url.valid`, `.non-ascii`, `.grant`, `.no-normalize`.
     #[test]
     fn a_non_ascii_host_is_invalid_and_a_grant_matches_the_lowercase_host() {
-        hd_testkit::install_rules();
         let deny = Grants::with_limits(vec![("Http".into(), Limit::Deny)]);
         let denied = |url: &str| {
             let r = request("GET", url, &vec![], &[], 10);
@@ -377,7 +376,6 @@ mod tests {
 
     #[test]
     fn redirect_rechecks_the_target_port_before_a_connection() {
-        hd_testkit::install_rules();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let target = TcpListener::bind("127.0.0.1:0").unwrap();

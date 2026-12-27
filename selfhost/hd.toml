@@ -69,11 +69,6 @@ module = "bin.diag_stage"
 name = "host_abi-stage"
 module = "bin.host_abi_stage"
 
-# The rules that the host of a running program asks: what its grants cover.
-[[executable]]
-name = "run-stage"
-module = "bin.run_stage"
-
 # One command's use of the compile cache.
 [[executable]]
 name = "cache-stage"

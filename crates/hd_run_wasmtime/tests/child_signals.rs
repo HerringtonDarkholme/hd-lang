@@ -30,7 +30,6 @@ fn main() {
 
     const CHILDREN: usize = 200;
 
-    hd_testkit::install_rules();
     WasmtimeEngine::new(EngineConfig::default()).expect("engine");
     let mut sigchld = SigSet::empty();
     sigchld.add(Signal::SIGCHLD);

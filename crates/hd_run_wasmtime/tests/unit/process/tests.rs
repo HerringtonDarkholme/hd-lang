@@ -89,7 +89,6 @@ fn process(bytes: &[u8], grants: &Grants) -> Vec<u8> {
 
 #[test]
 fn process_grant_precedes_spawn_and_missing_program_is_not_found() {
-    hd_testkit::install_rules();
     let args = call("hd-no-such-program-for-process-test", &[]);
     let grants = Grants::with_limits(vec![("Process".into(), Limit::Entries(vec![]))]);
     assert_eq!(
@@ -191,7 +190,6 @@ fn process_invalid_environment_and_directory_are_typed_errors() {
 fn output_destinations_check_both_grants_before_starting() {
     use hd_run_wasmtime::internals::abi::{Path as HostPath, ProcessError, ProcessOutput, Stdio};
     use hd_run_wasmtime::internals::codec::Dec;
-    hd_testkit::install_rules();
     let dir = tempfile::tempdir().unwrap();
     // Grants and resolved destinations both use paths without Windows verbatim prefixes.
     let root = hd_run::canonicalize(dir.path()).unwrap();

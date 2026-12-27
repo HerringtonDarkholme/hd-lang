@@ -905,7 +905,6 @@ fn an_aborted_call_runs_its_hook_once_and_ignores_a_late_completion() {
 /// A run whose app manifest consents to both companions' root traits
 /// (`cli.host.package.native-two-keys`).
 fn setup() -> HostSetup {
-    hd_testkit::install_rules();
     let consent = [
         "dep.ui_tui.surface.Surface",
         "dep.ui_tui.values.Values",

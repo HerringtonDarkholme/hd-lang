@@ -370,6 +370,21 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// The real path of each path, as far as it exists
+/// (`cli.cap.scope.path.resolved`).
+///
+/// cost: one resolution for each path.
+pub(super) fn paths(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let paths: Vec<_> = (0..r.count()).map(|_| Path::new(r.str())).collect();
+    whole(r)?;
+    let mut out = Writer::default();
+    out.len_of(&paths);
+    for path in paths {
+        out.str(&hd_run::resolve_path(path).to_string_lossy());
+    }
+    Ok(out.bytes)
+}
+
 /// The SHA256 of a file, which is read a piece at a time.
 pub(super) fn digest(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
