@@ -1,0 +1,117 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# `s + t` and `"$s$t"` may lie in the buffer of `s`, after its bytes. Every
+# other string of that buffer must read as before: a second continuation of
+# the same string, one of a slice, of a shorter string after the longer one is
+# gone, and of the string itself.
+use std.meta.inline
+use std.text.StringBuilder
+
+# A string whose buffer has room after it, and too long to be copied without
+# a look at that.
+@inline(.Never)
+fn roomy() -> string:
+    let out = ""
+    for i in 0..45:
+        out = "$out${i % 10}"
+    out
+
+@inline(.Never)
+fn plus(a: string, b: string) -> string:
+    a + b
+
+@inline(.Never)
+fn shown(a: string, b: i32, c: char, d: &string) -> string:
+    "$a$b$c$d|"
+
+@inline(.Never)
+fn branches() -> void $ Console:
+    s := roomy()
+    a := plus(s, "-a")
+    b := plus(s, "-b")
+    c := plus(a, "-c")
+    d := plus(a, "-d")
+    e := "$s$a$b"
+    println("$s $a $b $c $d $e")
+
+@inline(.Never)
+fn slices() -> void $ Console:
+    s := roomy()
+    head := s.slice(0, 40)
+    tail := s.slice(4, 45)
+    a := plus(head, "<")
+    b := plus(tail, ">")
+    c := plus(tail, "!")
+    d := plus(s, "?")
+    println("$s $head $tail $a $b $c $d")
+
+@inline(.Never)
+fn shorter_after_longer() -> void $ Console:
+    s := roomy()
+    println(plus(s, "-gone").len().to_string())
+    t := plus(s, "-new")
+    println("$s $t")
+
+@inline(.Never)
+fn itself() -> void $ Console:
+    let s = roomy()
+    s = s + s
+    s = "$s$s"
+    t := plus(s, s.slice(0, 2))
+    u := plus(plus(t, t), "")
+    println("$s\n$t\n$u")
+
+@inline(.Never)
+fn nothing() -> void $ Console:
+    s := roomy()
+    empty := s.slice(2, 2)
+    a := plus(empty, "")
+    b := "$empty$a"
+    c := plus(s, empty)
+    d := plus(empty, s)
+    e := plus(d, ".")
+    println("[$a] [$b] $c $d $e")
+
+@inline(.Never)
+fn elements() -> void $ Console:
+    let mut xs = [roomy(), ""]
+    xs[1] = xs[0]
+    for i in 0..5:
+        xs[0] = xs[0] + "$i"
+        xs[1] = "${xs[1]}-$i"
+    println(xs.join(" "))
+    let mut m: Map[string, string] = { "k": xs[0] }
+    m["k"] = m[&"k"] + "."
+    m["l"] = m[&"k"] + "."
+    println("${m[&"k"]} ${m[&"l"]} ${xs[0]}")
+
+# A string that an append took over, then continued, and one that was
+# continued, then appended to by its only owner.
+@inline(.Never)
+fn after_appends() -> void $ Console:
+    let s = ""
+    for i in 0..45:
+        s += "${i % 10}"
+    t := plus(s, "-t")
+    s += "-s"
+    u := plus(t, "-u")
+    v := plus(s, "-v")
+    println("$s $t $u $v")
+    let mut out = StringBuilder::new()
+    out.push("$s$t")
+    out.push("${s}:${1}")
+    built := out.build()
+    println("$built ${plus(built, "+")} ${plus(built, "*")}")
+
+pub fn main() -> void $ Console:
+    branches()
+    slices()
+    shorter_after_longer()
+    itself()
+    nothing()
+    elements()
+    after_appends()
+    s := roomy()
+    a := shown(s, -4, 'é', &s)
+    b := shown(a, 5, 'x', &a)
+    println("$s $a $b")

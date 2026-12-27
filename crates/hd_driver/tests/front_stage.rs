@@ -156,15 +156,10 @@ impl Front for BuggyFront {
     }
 }
 
-/// The digest of an interface that also names the unit `unit` (`Digest.write`
-/// of `selfhost/src/resolve/digest.hd`): each part before `mentions` as it is.
+/// The digest of an interface that also names the unit `unit`
+/// (`Digest.write` in `selfhost/src/resolve/digest.hd`).
 fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
     let mut r = Reader::new(digest);
-    let skip = |r: &mut Reader<'_>, texts: usize| {
-        for _ in 0..r.count() * texts {
-            r.str();
-        }
-    };
     for _ in 0..4 {
         r.hash();
     }
@@ -175,21 +170,26 @@ fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
             r.hash();
         }
     }
-    skip(&mut r, 5);
+    for _ in 0..r.count() * 5 {
+        r.str();
+    }
     r.hash();
     r.u8();
     r.u8();
+    // The units of its functions and bindings, those of what is visible of it,
+    // and those of its closures.
     for _ in 0..3 {
-        skip(&mut r, 1);
+        for _ in 0..r.count() {
+            r.str();
+        }
     }
-    let kept = digest.len() - r.rest().len();
-    let mut r = Reader::new(&digest[kept..]);
-    let mut mentions: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
-    mentions.push(unit);
+    let before = digest.len() - r.clone().rest().len();
+    let mut named: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
+    named.push(unit);
     let mut w = Writer::default();
-    w.bytes.extend_from_slice(&digest[..kept]);
-    w.len_of(&mentions);
-    for text in mentions {
+    w.bytes.extend_from_slice(&digest[..before]);
+    w.len_of(&named);
+    for text in named {
         w.str(text);
     }
     w.bytes.extend_from_slice(r.rest());

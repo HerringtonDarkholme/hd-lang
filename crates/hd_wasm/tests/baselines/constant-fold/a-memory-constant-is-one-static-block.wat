@@ -7,7 +7,7 @@
   (func $make4 (param $t0 i32)
     ;; 24 |     (make3(), make3())
     local.get $t0
-    i32.const 236 ;; &bytes[128]
+    i32.const 268 ;; &bytes[128]
     i32.const 128
     memory.copy $heap $heap
   )
@@ -70,7 +70,7 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i32.const 236 ;; &bytes[128]
+    i32.const 268 ;; &bytes[128]
     i32.const 128
     memory.copy $heap $heap
     local.get $t0

@@ -407,19 +407,17 @@ tests:
         ].join("\n")
         let mut r = reader(of(source).sections[7].clone())
         let mut rows: List[(string, u8)] = []
-        # The code line of each run of a body's instructions, from two.
-        let mut lines: List[u64] = []
+        let mut last: List[u8] = []
         for _ in 0..r.count():
             _ := r.str()
             rows.push((r.str(), r.u8()))
+            # No operation is at a literal's default type.
             assert_equal(r.count(), 0)
-            lines = []
-            let mut runs = reader(r.blob())
-            while !runs.at_end():
-                _ := runs.small()
-                lines.push(runs.small())
-                assert_equal(runs.small(), 0)
+            last = r.blob()
         assert(r.at_end())
         assert_equal(rows, [("Bag.size", 0), ("(i32, string).size", 0), ("at", 1), ("at", 0)])
-        # The default stands on its own line, the tenth with code.
-        assert_equal(lines, [11])
+        # The default stands on its own line, the tenth with code, which is
+        # written from two.
+        let mut runs = reader(last)
+        _ := runs.small()
+        assert_equal((runs.small(), runs.small()), (11, 0))

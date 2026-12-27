@@ -7,7 +7,7 @@
     local.get $a.0
     local.get $a.1
     ;; 13 |     s += "x"
-    i32.const 324 ;; &"x"
+    i32.const 307 ;; &"x"
     i32.const 1
     call $rt:str_append
   )

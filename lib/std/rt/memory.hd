@@ -461,6 +461,11 @@ pub fn string_bytes(text: string) -> Ptr[u8]:
 pub fn new_string(len: usize) -> string:
     panic("intrinsic")
 
+## A new string of `len` bytes that starts with those of `first`, of which there are `taken`; the caller writes the rest as for `new_string`. It may lie in the buffer of `first`, in room that no other string shows (`std.rt.tail`).
+@intrinsic("mem_new_string")
+pub fn new_string_after(len: usize, first: string, taken: usize) -> string:
+    panic("intrinsic")
+
 @intrinsic("panic")
 fn panic_with(category: string, message: string) -> never:
     panic("intrinsic")

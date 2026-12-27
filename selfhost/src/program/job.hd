@@ -93,7 +93,7 @@ use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.declaring
-use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, INLINE_ALWAYS, Item}
+use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
@@ -1276,6 +1276,17 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
 fn plain_item(talk: &Talk) -> List[u8]:
     one_function(talk, VOID, CallAttrs {})
 
+# An item that is a function with a type parameter.
+fn generic_item(talk: &Talk) -> List[u8]:
+    let mut paths = talk.paths
+    let mut w = writer()
+    sig := box(FnSig { ret: VOID, row: EMPTY_ROW, generics: [Generic { name: 0 }] })
+    def := paths.item("app", "main", "g")
+    item := Item { def, name: 0, public: true, data: .Fn(sig, FnAttrs {}) }
+    declaring(talk.pool, talk.paths)
+        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
+    w.bytes
+
 # No body, and a function that gives no guard back.
 fn unguarded(_talk: &Talk) -> List[u8]:
     [0]
@@ -1378,7 +1389,7 @@ fn paired_item(talk: &Talk) -> List[u8]:
 fn telling_job(talk: &Talk, t: u32) -> List[u8]:
     let mut pool = talk.pool
     let mut paths = talk.paths
-    body := giving("f", &mut *pool, &mut *paths, fn(b) -> u32:
+    body := giving("g", &mut *pool, &mut *paths, fn(b) -> u32:
         _ := b.local(t, 0, L_PARAM, 0)
         b.const_value(u32(I32), 7)
     )
@@ -1530,7 +1541,9 @@ tests:
             let mut paths = talk.paths
             let mut told = talk.told
             list := paths.item("std", "list", "List")
-            table := box(Table { talk: talk.clone(), answers: { "item": plain_item } })
+            # Only an instance is scanned, and a scan's record is an entry of the
+            # store: it names its types in full.
+            table := box(Table { talk: talk.clone(), answers: { "item": generic_item } })
             stage := new_stage(table, plain_settings())
             let t = u32(I32)
             let bytes: usize = 0
