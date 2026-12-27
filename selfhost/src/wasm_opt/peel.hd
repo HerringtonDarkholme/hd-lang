@@ -7,8 +7,8 @@
 ##
 ## A loop with a second normal exit stays, as in `canPeel`
 ## (`IsBlockFollowedByDeoptOrUnreachable`): cloning an early successful exit
-## grows the common path without saving a load. Exits that lead to a trap
-## only do not count.
+## grows the common path without saving a load. So does one whose exit does
+## more than jump. Exits that lead to a trap only do not count.
 ##
 ## Cost: O(instructions + branch targets + locals): innermost loops are
 ## disjoint, each scanned three times; one backwards scan of the body marks
@@ -31,12 +31,21 @@ struct Peel:
     end: usize
     loads: List[Load]
 
-# A local's writes in the loop that stamps it, and whether its one write is of
-# a value no trip changes and comes before the point of the walk.
+# The last loop that writes a local, and whether the last write before the
+# point of the walk is of a value no trip changes. Several values may share one
+# local, as two inlined copies of a callee do.
 struct Write:
     at: usize = NOWHERE
-    count: u32 = 0
     stable: bool = false
+
+# Where every path from an instruction of the loop goes before it leaves or
+# starts the next trip: some to the latch, by jumps alone out of the loop, or
+# neither.
+@derive(Eq)
+enum Way:
+    Latch
+    Out
+    Other
 
 struct Scan:
     s: Structure
@@ -126,28 +135,14 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
     if end <= start + 1 || w.s.nested(start) || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
         return .None
     depth := w.s.depth(start) + 1
-    let normal: usize? = .None
     for k in start + 1..end - 1:
         c := code(&b[k])
-        # A return is an ordinary exit.
-        let exits = c == op.RETURN
-        if c == op.BR || c == op.BR_IF:
-            if arg(&b[k]) == w.s.depth(k) - depth:
-                return .None
-            w.edges(k)
-            for to in &w.to:
-                exits = exits || ((*to <= start || *to >= end) && !w.trap(*to))
-        if exits:
-            if normal.is_some():
-                return .None
-            normal = .Some(k)
+        if (c == op.BR || c == op.BR_IF) && arg(&b[k]) == w.s.depth(k) - depth:
+            return .None
         if c == op.BR_TABLE || c == op.ATOMIC_FENCE:
             return .None
         if writes_local(c):
-            x := &mut w.writes[arg(&b[k])]
-            if x.at != start:
-                *x = Write { at: start }
-            x.count += 1
+            w.writes[arg(&b[k])] = Write { at: start }
         else if facts(&b[k]).syncs():
             return .None
         else if facts(&b[k]).writes_memory() && code(&b[k + 1]) != op.UNREACHABLE:
@@ -156,24 +151,39 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
     # dominates the latch when it reaches it and no edge on a path to the
     # latch skips over it. A branch to an exit cannot skip a write and then
     # start another trip.
-    let mut reaches: List[bool] = List::filled(end - start, false)
-    reaches[end - 1 - start] = true
+    let mut ways: List[Way] = List::filled(end - start, Way.Other)
+    ways[end - 1 - start] = .Latch
+    # The normal exit test: it alone may leave the path to the latch.
+    let exit: usize? = .None
     let k = end - 1
     while k > start + 1:
         k -= 1
+        c := code(&b[k])
         w.edges(k)
-        let live = false
+        let (latch, out, other) = (false, false, false)
         for to in &w.to:
-            live = live || (*to > k && *to < end && reaches[*to - start])
-        reaches[k - start] = live
-    # Only an exit test on the path to the latch is the loop's own.
-    test := normal?
-    if !reaches[1usize] || !reaches[test - start]:
+            if *to <= start || *to >= end:
+                out = out || !w.trap(*to)
+                continue
+            match ways[*to - start]:
+                .Latch => latch = true
+                .Out => out = true
+                .Other => other = other || !w.trap(*to)
+        if latch:
+            ways[k - start] = .Latch
+            if other || (out && exit.is_some()):
+                return .None
+            if out:
+                exit = .Some(k)
+        else if out && (c == op.BLOCK || c == op.END || c == op.BR):
+            ways[k - start] = .Out
+    test := exit?
+    if ways[1usize] != .Latch:
         return .None
     let bypass: usize = 0
     # The last instruction met that is no part of an address which every trip
-    # computes alike. A local that turns stable does so at its write, which is
-    # one, so a run that reaches back past it is out either way.
+    # computes alike. A write is no part of one, so a run reads each local as
+    # its last write before the run left it.
     let moves = start
     let mut loads: List[Load] = []
     for i in start + 1..end - 1:
@@ -181,19 +191,22 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
         read := code(&b[i])
         if !(if read == op.LOCAL_GET: w.fixed(arg(&b[i]), start) else: address(read)):
             moves = i
-        if !reaches[i - start]:
+        writes := writes_local(code(&b[i]))
+        # On a path that the latch's may skip, or of a moving value, until the
+        # write below says otherwise.
+        if writes:
+            w.writes[arg(&b[i])].stable = false
+        if ways[i - start] != .Latch:
             continue
         skipped := i < bypass
         w.edges(i)
         for to in &w.to:
-            if *to > i && *to < end && reaches[*to - start] && *to > bypass:
+            if *to > i && *to < end && ways[*to - start] == .Latch && *to > bypass:
                 bypass = *to
         if skipped:
             if i == test:
                 return .None
             continue
-        c := code(&b[i])
-        writes := writes_local(c) && w.writes[arg(&b[i])].count == 1
         class := loaded(&b[i])
         if !writes && class.is_none():
             continue
@@ -293,3 +306,23 @@ tests:
             assert_equal(ran(loads(effect)), "stays")
         skips := "Block; get 1; BrIf 0; get 3; I32Load 0 2 0; Drop; End; i32 0;"
         assert_equal(ran(loads(skips).replace("get 3; I32Load 0 2 0; set 2", "set 2")), "stays")
+
+    it("two values that share a local are one address each"):
+        check := "get 0; get 3; I32Load 0 2 0; I32GeU; If; Unreachable; End; "
+        body := "Block; Loop; get 0; I32Eqz; BrIf 1; get 1; i32 8; I32Add; set 3; $check get 2; i32 8; I32Add; set 3; $check get 0; i32 1; I32Sub; set 0; Br 0; End; End"
+        peeled := ran(body)
+        assert(peeled.contains("get 3; I32Load 0 2 0; tee 4;"))
+        assert(peeled.contains("get 3; I32Load 0 2 0; tee 5;"))
+        assert(peeled.contains("get 0; get 4; I32GeU"))
+        assert(peeled.contains("get 0; get 5; I32GeU"))
+        moving := body.replace("get 2; i32 8; I32Add; set 3", "get 0; i32 8; I32Add; set 3")
+        assert(!ran(moving).contains("tee 5"))
+
+    it("an exit test may leave through further jumps"):
+        body := loads("")
+            .replace(
+                "Loop; get 0; I32Eqz; BrIf 1;",
+                "Loop; Block; Block; get 0; BrIf 1; End; Block; Br 3; End; End;",
+            )
+        assert(ran(body) != "stays")
+        assert_equal(ran(body.replace("Br 3", "i32 0; set 0; Br 3")), "stays")

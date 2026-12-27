@@ -389,7 +389,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   `Fact` or `Default`). A call that omits an argument emits a
   `DefaultCall` of that body per call (§4.13.11). A fact's value is
   computed at run time, on first read, by a lazily initialized global
-  ([crates/hd_mono/DESIGN.md §12.3](../hd_mono/DESIGN.md#123-facts-defaults-derives-and-tests)).
+  ([docs/compiler/back-half.md §12.3](../../docs/compiler/back-half.md#123-facts-defaults-derives-and-tests)).
 - **Test overlay.** The `tests:` block and the doc tests of module `m` are
   checked under `hd check --tests` and `hd test` by the module's
   test-role `ModulePrep(m)` task

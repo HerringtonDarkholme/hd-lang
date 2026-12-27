@@ -1,7 +1,7 @@
 //! Collection in the optimizer's stage (#3384): the instances a program
 //! reaches, found in hd (`selfhost/src/mono/collect.hd`). This is the
 //! driver's side: the job, the answers `pkg.mono.asked` reads, and the
-//! program they give (`hd_mono::told`).
+//! program they give (`collected`).
 //!
 //! An answer that names a body gives its number in the job's list with the
 //! body, so the result names it back. An answer may own a body, which runs
@@ -14,9 +14,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashSet, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -24,10 +23,12 @@ use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
+use super::collected::Collected;
 use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
+use super::own::kept::KeptBody;
 use super::own::reads::Kind;
 use super::own::recorded::Fact;
 use super::starts::Starts;
@@ -37,16 +38,20 @@ use super::{Env, lock};
 /// names by number, and the places of the owned forms it makes.
 #[derive(Default)]
 pub(super) struct Given {
-    held: Vec<Arc<Body>>,
+    held: Vec<Arc<KeptBody>>,
+    /// The numbers of those, by where each one is: two answers may give one.
+    at: HashMap<usize, u32>,
     errors: Vec<NotImplemented>,
     places: Vec<Place>,
 }
 
 impl Given {
     /// The number of `body` in the job's list.
-    fn hold(&mut self, body: Arc<Body>) -> u32 {
-        self.held.push(body);
-        u32_of(self.held.len() - 1)
+    fn hold(&mut self, body: Arc<KeptBody>) -> u32 {
+        *(self.at.entry(Arc::as_ptr(&body).addr())).or_insert_with(|| {
+            self.held.push(body);
+            u32_of(self.held.len() - 1)
+        })
     }
 }
 
@@ -63,7 +68,7 @@ const LANE_COUNT: u8 = 8;
 
 /// Why there is no program to collect, for the user.
 pub(super) enum Stop {
-    /// `instantiation-too-deep` (`crates/hd_mono/DESIGN.md` §13.4), at the
+    /// `instantiation-too-deep` (`docs/compiler/back-half.md` §13.4), at the
     /// call that would exceed the limit: its syntax node, in the source of the
     /// body that holds it; `None` when the request has no instruction (a root,
     /// an adapter).
@@ -208,11 +213,9 @@ impl Env<'_> {
         told: &mut Told,
         given: &Given,
     ) -> Option<StageResult<Result<Collected, Stop>>> {
-        let (pool, paths, syms) = self.tables();
         let status = r.u8();
         if status == DONE {
-            let stores = hd_mono::told::Stores { pool, paths, syms };
-            let (program, made) = hd_mono::told::read_collected(r, stores, told, &given.held)?;
+            let (program, made) = self.read_collected(r, told, &given.held)?;
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
@@ -353,7 +356,7 @@ impl Env<'_> {
                 let body = given.held.get(r.u32() as usize)?.clone();
                 w.u8(1);
                 w.u32(1);
-                self.give_body(Some(&body), &body, given, w)
+                self.give_held(&body, given, w)
             }
             "c_closed" => {
                 let types = self.closed_types(t.def(r.u32())?);
@@ -364,7 +367,7 @@ impl Env<'_> {
                 let copy = (self.run.summaries.as_ref()).and_then(|all| all.copy(node));
                 if let Some(copy) = opt(copy, w) {
                     w.u32(1);
-                    self.give_body(Some(&copy), &copy, given, w)?;
+                    self.give_held(&copy, given, w)?;
                 }
                 Some(())
             }
@@ -470,7 +473,7 @@ impl Env<'_> {
         if known {
             return Some(());
         }
-        self.tell_body(&body, w).ok()
+        self.tell_body(self.run.kept_body(self.p, &body)?, w).ok()
     }
 
     /// A byte that is 2, then the error's number.
@@ -480,17 +483,22 @@ impl Env<'_> {
         given.errors.push(error);
     }
 
-    /// The body's number, or [`NONE`] for one the result does not name, and
-    /// its wire form.
-    fn give_body(
+    /// The number of `held` and its wire form.
+    fn give_held(
         &self,
-        held: Option<&Arc<Body>>,
-        body: &Body,
+        held: &Arc<KeptBody>,
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
+        let body = self.run.kept_body(self.p, held)?;
+        self.give_body(given.hold(held.clone()), body, w)
+    }
+
+    /// A body's number, or [`NONE`] for one the result does not name, and its
+    /// wire form.
+    fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) -> Option<()> {
         lock(&self.run.counters).collected_bodies += 1;
-        w.u32(held.map_or(NONE, |held| given.hold(held.clone())));
+        w.u32(number);
         self.tell_body(body, w).ok()
     }
 
@@ -577,14 +585,14 @@ impl Env<'_> {
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {
-                    self.give_body(None, body, given, w)?;
+                    self.give_body(NONE, body, w)?;
                 }
                 continue;
             }
             match self.instance_body(def, args) {
                 Ok(body) => {
                     if let Some(body) = opt(body, w) {
-                        self.give_body(Some(&body), &body, given, w)?;
+                        self.give_held(&body, given, w)?;
                     }
                 }
                 Err(error) => Self::give_error(error, given, w),

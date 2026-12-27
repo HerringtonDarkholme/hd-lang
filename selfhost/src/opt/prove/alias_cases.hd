@@ -1,6 +1,7 @@
-## What a write through one pointer leaves true of a load through another. A
-## shared parameter's guarantee covers a scope, not the whole call: a writer
-## the caller could not have aliased keeps it, an unknown one ends it.
+## What a write leaves true of a load through a parameter. Nothing writes
+## what a shared parameter refers to during the call. A `&mut` parameter's
+## referent changes by its own stores and by any write that is not proven
+## apart from it.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
 use pkg.opt.prove.facts.facts
@@ -43,13 +44,13 @@ use pkg.types.pool.{BOOL, NEVER, VOID}
 use std.mem.swap
 
 let LIST: u32 = 29_000
-let SHARED: u32 = 29_001
-let MUTABLE: u32 = 29_002
+pub let SHARED: u32 = 29_001
+pub let MUTABLE: u32 = 29_002
 let RAW: u32 = 29_003
 let RECORD: u32 = 29_004
 let ROOM: u32 = 29_005
 let BOXED: u32 = 29_006
-let US: u32 = 8
+pub let US: u32 = 8
 
 # A list type with every kind of pointer to it, and a record of a shared
 # reference and a `usize`.
@@ -88,6 +89,7 @@ impl Cx for AliasCx:
             .Item(2, _) => "panic"
             .Item(3, _) => "ptr_write"
             .Item(4, _) => "ptr_mut"
+            .Item(5, _) => "ptr_offset"
             _ => ""
 
     fn shared_ref(&self, t: u32) -> bool:
@@ -119,7 +121,7 @@ enum Writer:
 fn writers() -> List[Writer]:
     [.Formal, .Raw, .Global, .Opaque, .Captured]
 
-fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+pub fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
     b.call(&.Item(def, 16), args, &.None, ty, 0)
 
 fn write(b: &mut TirBuilder, kind: &Writer) -> void:
@@ -142,11 +144,11 @@ fn write(b: &mut TirBuilder, kind: &Writer) -> void:
     at := b.place(&place)
     _ := b.emit(STORE, at, value, VOID, 0)
 
-fn load(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
+pub fn load(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
     at := b.place(&Place { root: .Local(l), proj: [.Deref, .Field(k)] })
     b.emit(READ, at, READ_COPY, ty, 0)
 
-# The loads of `*xs .k` through a shared reference.
+# The loads of `*xs .k`, `xs` being the first local.
 fn memory_loads(b: &Body, k: u32) -> List[usize]:
     let mut out: List[usize] = []
     for i in 0..b.len():
@@ -158,7 +160,7 @@ fn memory_loads(b: &Body, k: u32) -> List[usize]:
         if b.extra[v.from + 1] != PROJ_FIELD | k:
             continue
         match v.root:
-            .Local(l) if b.local_ty[usize(l)] == SHARED => out.push(i)
+            .Local(0) => out.push(i)
             _ => pass
     out
 
@@ -171,22 +173,65 @@ fn looped(b: &Body) -> usize:
             n += 1
     n
 
-fn close_root(mut b: TirBuilder, root: usize) -> Body:
+pub fn close_root(mut b: TirBuilder, root: usize) -> Body:
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[22]).unwrap()
 
-fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> void:
+pub fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> void:
     body := b.close_block(block, NONE, VOID, 0)
     _ := b.close_loop(label, body, VOID, 0)
 
 # Reuses `b`'s loads; the work it took.
-fn reuse(b: &mut Body) -> usize:
+pub fn reuse(b: &mut Body) -> usize:
     work := box(0usize)
     let mut p = facts(b, box(AliasCx { bits: 32 }), work)
     done := load_reuse.run(&mut p)
     swap(b, &mut p.b)
     assert_equal(done, .Ok(()))
     *work
+
+# How often `*xs .1` is read when a body reads it, does `act` and reads it
+# again; `xs` is a local of type `ty`.
+fn reads_around(ty: u32, flags: u16, act: fn(&mut TirBuilder) -> void) -> usize:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(ty, 0, flags, 0)
+    _ := load(&mut b, xs, 1, US)
+    act(&mut b)
+    _ := load(&mut b, xs, 1, US)
+    let mut body = close_root(b, root)
+    _ := reuse(&mut body)
+    memory_loads(&body, 1).len()
+
+# Stores a parameter's value of type `ty` to the place `proj` of local `l`.
+fn store(b: &mut TirBuilder, l: u32, proj: List[Proj], ty: u32) -> void:
+    from := b.local(ty, 0, L_PARAM, 0)
+    value := b.get(from, READ_COPY, ty, 0)
+    at := b.place(&Place { root: .Local(l), proj })
+    _ := b.emit(STORE, at, value, VOID, 0)
+
+# `width` writes, each through a pointer offset from the one before, the
+# first from the room of the list `l` holds or refers to.
+fn room_write(b: &mut TirBuilder, l: u32, deref: bool, width: usize) -> void:
+    zero := b.const_value(US, 0)
+    at := b.place(&Place { root: .Local(l), proj: if deref: [.Deref, .Field(3)] else: [.Field(3)] })
+    let pointer = b.emit(READ, at, READ_COPY, ROOM, 0)
+    for _ in 0..width:
+        pointer = call(b, 5, &[pointer, zero], ROOM)
+        _ := call(b, 3, &[pointer, zero], VOID)
+
+# Reuses a `&mut` parameter's load past `width` such writes; the work.
+fn offset_writes(width: usize) -> usize:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(MUTABLE, 0, L_PARAM, 0)
+    _ := load(&mut b, xs, 1, US)
+    room_write(&mut b, xs, true, width)
+    _ := load(&mut b, xs, 1, US)
+    let mut body = close_root(b, root)
+    work := reuse(&mut body)
+    assert_equal(memory_loads(&body, 1).len(), 1)
+    work
 
 # Moves `b`'s invariant loads out of its loops; the work it took.
 fn hoist(b: &mut Body) -> usize:
@@ -388,85 +433,81 @@ fn census(width: usize, depth: usize) -> usize:
     work
 
 tests:
-    it("reuses a shared parameter's load only past a scoped writer"):
-        for w in &writers():
-            let mut b = builder(1, 0)
-            root := b.open_block()
-            xs := b.local(SHARED, 0, L_PARAM, 0)
-            _ := load(&mut b, xs, 1, US)
-            write(&mut b, w)
-            _ := load(&mut b, xs, 1, US)
-            let mut body = close_root(b, root)
-            _ := reuse(&mut body)
-            assert_equal(memory_loads(&body, 1).len(), if *w == Writer.Formal: 1 else: 2)
+    it("reads a shared parameter's field once past every writer"):
+        for w in writers():
+            assert_equal(reads_around(SHARED, L_PARAM, fn(b): write(b, &w)), 1)
+        # What a reference in a local refers to may change once the
+        # reference is no longer used.
+        for (ty, flags) in [(SHARED, 0u16), (MUTABLE, 0), (SHARED, L_PARAM | L_CAPTURED_ASSIGNED)]:
+            assert_equal(reads_around(ty, flags, fn(b): write(b, &.Opaque)), 2)
 
-    it("moves a load out of a loop only past a scoped writer"):
+    it("keeps a `&mut` parameter's field only past writes apart from it"):
+        for w in writers():
+            expected := if w == Writer.Formal: 1usize else: 2
+            assert_equal(reads_around(MUTABLE, L_PARAM, fn(b): write(b, &w)), expected)
+        # Its own fields: another one, the one read, and all of them.
+        for (proj, expected) in [
+            ([Proj.Deref, .Field(0)], 1usize),
+            ([Proj.Deref, .Field(1)], 2),
+            ([Proj.Deref], 2),
+        ]:
+            assert_equal(
+                reads_around(MUTABLE, L_PARAM, fn(b): store(b, 0, proj.clone(), LIST)),
+                expected,
+            )
+        # A local, of a counted value too; not one that a closure shares.
+        for (flags, expected) in [(0u16, 1usize), (L_CAPTURED | L_CAPTURED_ASSIGNED, 2)]:
+            put := fn(b: &mut TirBuilder) -> void:
+                l := b.local(LIST, 0, flags, 0)
+                store(b, l, [.Field(4)], BOXED)
+            assert_equal(reads_around(MUTABLE, L_PARAM, put), expected)
+
+    it("keeps a header past a write into a known room"):
+        # The room of the parameter, of a local, of what a counted pointer
+        # refers to, and a pointer from elsewhere.
+        for (ty, flags, deref, expected) in [
+            (MUTABLE, L_PARAM, true, 1usize),
+            (SHARED, L_PARAM, true, 1),
+            (LIST, 0, false, 1),
+            (LIST, L_CAPTURED, false, 2),
+            (BOXED, L_PARAM, true, 2),
+            (MUTABLE, 0, true, 2),
+        ]:
+            assert_equal(
+                reads_around(
+                    MUTABLE,
+                    L_PARAM,
+                    fn(b): room_write(b, b.local(ty, 0, flags, 0), deref, 2)
+                ),
+                expected,
+            )
+        assert_equal(reads_around(MUTABLE, L_PARAM, fn(b): room_write(b, 0, true, 2)), 1)
+
+    it("walks a chain of offsets once"):
+        # Each write goes through one more offset of the same room.
+        small := offset_writes(100)
+        assert(small > 0 && offset_writes(1000) <= 11 * small)
+
+    it("moves a shared parameter's load out of a loop past every writer"):
         for w in &writers():
             let mut b = loop_body(.Some(w), false)
             _ := hoist(&mut b)
             topo := topology(&b)
-            let n: usize = 0
             for i in &memory_loads(&b, 1):
-                if topo.loop_of[*i] != NONE:
-                    n += 1
-            assert_equal(n, if *w == Writer.Formal: 0 else: 1)
+                assert_equal(topo.loop_of[*i], NONE)
 
-    it("keeps a shared scalar past a counted write only of another type"):
-        # The shared parameter may point at the same object as the box, so
-        # only another scalar type is apart. A second dereference (field 4)
-        # loses that proof, even for a bool store.
-        let cases: List[(List[u32], bool, List[bool])] = [
-            ([2], false, [false, true, false]),
-            ([0], false, [true, false, true]),
-            ([1], false, [true, false, true]),
-            ([4], false, [true, true, true]),
-            ([0, 2], false, [true, true, true]),
-            ([2], true, [true, true, true]),
-        ]
-        for (fields, opaque, expected) in &cases:
-            let mut b = builder(1, 0)
-            root := b.open_block()
-            xs := b.local(SHARED, 0, L_PARAM, 0)
-            target := b.local(BOXED, 0, L_PARAM, 0)
-            label := b.open_loop()
-            block := b.open_block()
-            for k in fields:
-                let mut proj: List[Proj] = [.Deref, .Field(*k)]
-                if *k == 4:
-                    proj.push(.Deref)
-                    proj.push(.Field(2))
-                value := b.const_value(if *k >= 2: u32(BOOL) else: US, 1)
-                at := b.place(&Place { root: .Local(target), proj })
-                _ := b.emit(STORE, at, value, VOID, 0)
-            if opaque:
-                write(&mut b, &.Opaque)
-            _ := load(&mut b, xs, 1, US)
-            _ := load(&mut b, xs, 2, u32(BOOL))
-            _ := load(&mut b, xs, 3, ROOM)
-            close_loop(&mut b, label, block)
-            let mut body = close_root(b, root)
-            _ := hoist(&mut body)
-            topo := topology(&body)
-            for k in 0..3usize:
-                loads := memory_loads(&body, u32(k) + 1)
-                assert_equal(loads.len(), 1)
-                assert_equal(topo.loop_of[loads[0]] != NONE, expected[k])
-
-    it("keeps the bounds guard after an unknown write before the loop"):
-        let unknown: Writer = .Opaque
-        let lent: Writer = .Formal
+    it("drops the bounds guard past every write of another place"):
+        for w in &writers():
+            assert_equal(decided(loop_body(.Some(w), true)), 1)
+            assert_equal(decided(loop_body(.Some(w), false)), 1)
         assert_equal(decided(loop_body(.None, true)), 1)
-        assert_equal(decided(loop_body(.Some(&lent), true)), 1)
-        assert_equal(decided(loop_body(.Some(&unknown), true)), 0)
 
-    it("leaves a load in its scope after an unknown writer"):
+    it("reads a shared parameter's field before the scopes around it"):
         let mut b = scoped_reads(2, 2, false)
         _ := reuse(&mut b)
         loads := memory_loads(&b, 1)
         assert_equal(loads.len(), 1)
-        topo := topology(&b)
-        owner := topo.owner[usize(topo.blk[loads[0]])]
-        assert_equal(b.tags[usize(owner)], SCOPE)
+        assert_equal(topology(&b).blk[loads[0]], b.sub_root[0])
 
     it("takes the census of scoped writers in linear work"):
         small := census(100, 20)

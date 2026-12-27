@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release std
-# expected: unknown raw stores can reach either borrowed referent.
-# The two borrowed formal parameters are disjoint from each other,
-# but `raw` is a Ptr value, outside that guarantee.
-# Do not cache `holder.ptr` or `header.length` across its writes.
-# Each field stays behind the raw-store barrier inside the loop.
-# Ordinary scoped scalar stores may still preserve disjoint loads.
-# The pointer access is not a second borrowed formal parameter.
+# expected: a raw store can reach a `&mut` parameter's referent, not a
+# `&` one's. `raw` is a pointer that a field holds, from no known room,
+# so its write may change `header`: `header.length` loads again after it
+# on each trip.
+# `holder` is lent shared, and std writes no byte of a live shared
+# referent through a `Ptr` (`module.rt.ptr.write.shared`): `holder.ptr`
+# loads once before the loop.
 use std.rt.bytes.panic_with
 use std.rt.memory.Ptr
 

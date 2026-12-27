@@ -2,8 +2,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $size i32)
+  (func $total (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $size i32)
     ;; 13 |     while i < xs.len():
+    local.get $xs
+    i32.load $heap
+    local.set $t0
     block
       loop
         local.get $i
@@ -46,8 +49,7 @@
           unreachable
         end
         local.get $s
-        local.get $xs
-        i32.load $heap
+        local.get $t0
         local.get $i
         i32.const 8
         i32.mul

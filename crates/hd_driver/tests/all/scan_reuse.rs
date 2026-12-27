@@ -1,23 +1,23 @@
 //! A build scans each body in the job that owns it (#3384,
 //! `pkg.mono.scanning`): the collection asks for what the scans asked for,
 //! which the store keeps with the owned forms, and none of those bodies goes
-//! to it. So a rebuild scans only the instances an edit changed. Each warm
-//! module is the cold build's.
+//! to it. So a rebuild scans only the instances an edit changed, and leaves
+//! the other owned forms in their bytes. Each warm module is the cold build's.
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{
     BuildProfile, CacheVerification, Goal, OptLevel, Output, Packages, build_packages,
 };
 use hd_project::MemorySources;
 
-fn build(store: &MemoryStore, text: &str, cache_verification: CacheVerification) -> Output {
+fn build(store: &dyn CacheStore, text: &str, cache_verification: CacheVerification) -> Output {
     build_with(store, text, cache_verification, BuildProfile::Checked)
 }
 
 fn build_with(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     text: &str,
     cache_verification: CacheVerification,
     build_profile: BuildProfile,
@@ -84,10 +84,10 @@ fn parts(n: usize, step: usize) -> String {
 fn a_build_sends_the_same_bodies_at_any_size() {
     let trust = CacheVerification::TrustValidated;
     let sent = [6, 24].map(|n| {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = build(&store, &parts(n, 1), trust);
         let warm = build(&store, &parts(n, 2), trust);
-        let clean = build(&MemoryStore::default(), &parts(n, 2), trust);
+        let clean = build(&hd_testkit::warm_std_store(), &parts(n, 2), trust);
         assert!(warm.wasm == clean.wasm, "n = {n}: another module");
         let made = &warm.counters;
         let owned = made.miss("owned") + made.uncached_owned;
@@ -100,24 +100,30 @@ fn a_build_sends_the_same_bodies_at_any_size() {
 /// A release build too, where which copy of its callee a call runs is the
 /// choice of both bodies: a kept scan says what the call offers. Only the
 /// copies are scanned where they are made, so a rebuild sends what a cold
-/// build does.
+/// build does. A dev build of this `hd` decodes each owned form it takes, to
+/// verify it, so only this one counts those.
 #[test]
 fn a_release_edit_scans_what_it_changed() {
     let trust = CacheVerification::TrustValidated;
-    let release = |store: &MemoryStore, text: &str, policy| {
+    let release = |store: &dyn CacheStore, text: &str, policy| {
         build_with(store, text, policy, BuildProfile::Release)
     };
     for program in [parts, lent] {
         let sent = [6, 24].map(|n| {
-            let store = MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let cold = release(&store, &program(n, 1), trust);
             let warm = release(&store, &program(n, 2), trust);
-            let clean = release(&MemoryStore::default(), &program(n, 2), trust);
+            let clean = release(&hd_testkit::warm_std_store(), &program(n, 2), trust);
             assert!(warm.wasm == clean.wasm, "n = {n}: another module");
             let sent = |out: &Output| out.counters.collected_bodies;
-            (sent(&cold), sent(&warm))
+            // The unit of `main` is made again, and reads what the body of each
+            // function it calls says to its callers.
+            let called = |path: &str| ["make", "lend"].iter().any(|f| path[9..].starts_with(f));
+            let mut decoded = warm.counters.owned_decoded.clone();
+            decoded.retain(|path| !path.starts_with("own/main/") || !called(path));
+            (sent(&cold), sent(&warm), decoded)
         });
-        assert_eq!(sent[0], sent[1], "bodies sent");
+        assert_eq!(sent[0], sent[1], "bodies sent, and decoded after one edit");
     }
 }
 
@@ -178,15 +184,15 @@ fn written(n: usize, step: usize) -> String {
 fn an_edit_owns_no_written_body_again() {
     for trust in [CacheVerification::TrustValidated, CacheVerification::Always] {
         let owned = [4, 16].map(|n| {
-            let store = MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let cold = build(&store, &written(n, 1), trust);
             let warm = build(&store, &written(n, 2), trust);
-            let clean = build(&MemoryStore::default(), &written(n, 2), trust);
+            let clean = build(&hd_testkit::warm_std_store(), &written(n, 2), trust);
             assert!(warm.wasm == clean.wasm, "n = {n}: another module");
             // What a reference's function asks for is not what the body made
             // for the reference does.
             let called = build(&store, &written(n, 3), trust);
-            let clean = build(&MemoryStore::default(), &written(n, 3), trust);
+            let clean = build(&hd_testkit::warm_std_store(), &written(n, 3), trust);
             assert!(called.wasm == clean.wasm, "n = {n}: another module");
             let runs = |out: &Output| out.counters.miss("owned") + out.counters.uncached_owned;
             assert!(runs(&cold) > 2 * n, "n = {n}");
@@ -363,16 +369,16 @@ fn an_edit_of_what_a_copy_relies_on_is_seen() {
 /// before it, is a cold build's.
 fn check_edits(program: &str, edits: &[(&str, &str)], profile: BuildProfile) {
     let mut clean = hd_base::HashMap::default();
-    let mut check = |store: &MemoryStore, text: &str, to: &str, policy| {
+    let mut check = |store: &dyn CacheStore, text: &str, to: &str, policy| {
         let clean = clean.entry(text.to_owned()).or_insert_with(|| {
             let trusting = CacheVerification::TrustValidated;
-            build_with(&MemoryStore::default(), text, trusting, profile).wasm
+            build_with(&hd_testkit::warm_std_store(), text, trusting, profile).wasm
         });
         let warm = build_with(store, text, policy, profile).wasm;
         assert!(warm == *clean, "`{to}`: another module");
     };
-    let trusting = MemoryStore::default();
-    let comparing = MemoryStore::default();
+    let trusting = hd_testkit::warm_std_store();
+    let comparing = hd_testkit::warm_std_store();
     build_with(
         &trusting,
         program,

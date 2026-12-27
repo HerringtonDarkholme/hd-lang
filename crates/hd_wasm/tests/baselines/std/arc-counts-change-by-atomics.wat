@@ -58,11 +58,11 @@
     local.get $arc
     local.tee $t1
     i32.load $heap
+    local.tee $t1
     i32.const 1
     i32.atomic.rmw.add
     drop
     local.get $t1
-    i32.load $heap
     local.get $t0
     i64.const 0
     i64.store $heap

@@ -111,7 +111,7 @@ pub enum TaskKind {
     Ext(ExtTask),
 }
 
-/// D2's tasks (`crates/hd_mono/DESIGN.md` §11.3).
+/// D2's tasks (`docs/compiler/back-half.md` §11.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExtTask {
     Collect,

@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::unit_stage::CheckedModule;
 use collect_stage::Stop;
+use collected::Collected;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -32,7 +33,6 @@ use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchai
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::Collected;
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_tir::{Body, Capture, SourceAt, u32_of};
@@ -53,6 +53,7 @@ mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
+mod collected;
 mod copies;
 pub mod diagnostics;
 mod entries;
@@ -75,6 +76,7 @@ pub mod opt_stage;
 mod own;
 mod own_answers;
 pub use own::copy_report_label;
+use own::kept::KeptBody;
 mod positions;
 mod remote;
 mod report;
@@ -860,11 +862,6 @@ struct ProgramTables {
     /// What the scans of each body owned in dev ask for
     /// (`pkg.mono.scans`), which only the stage reads.
     scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
-    /// Each stored owned form's content hash and names, by its body's
-    /// address (`own::keep_wire`), for the dev link's unit keys.
-    /// In shards by address, so the link's threads read it without
-    /// waiting on each other.
-    wires: hd_base::sharded::Sharded<HashMap<usize, own::Wire>>,
     /// The copies that the optimizer's instances share.
     copies: copies::Copies,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
@@ -1127,7 +1124,7 @@ struct LazyBody {
 #[derive(Default)]
 struct BodyForms {
     body: OnceLock<Option<(Body, Hash128)>>,
-    owned: OnceLock<StageResult<(Body, Hash128)>>,
+    owned: OnceLock<StageResult<KeptBody>>,
     /// Set once a rendering build has offered the body to its view.
     rendered: OnceLock<()>,
     /// The body's TIR hash, read from its bytes once per run
@@ -1204,7 +1201,6 @@ struct InitRun {
 
 struct CollectOut {
     collected: Collected,
-    order: Vec<hd_base::InstId>,
     prog_key: Hash128,
     starts: Starts,
 }
@@ -1397,7 +1393,7 @@ struct RunCaches {
     /// (`Env::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
     /// refused it.
-    instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<Body>>>>>,
+    instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<KeptBody>>>>>,
     /// For the `own` view, the sub-bodies of the generic local functions an
     /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
@@ -3522,7 +3518,6 @@ impl Run<'_> {
             templates: OnceLock::new(),
             probed: Mutex::default(),
             scans: Mutex::default(),
-            wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             copies: copies::Copies::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
@@ -3561,9 +3556,9 @@ impl Run<'_> {
                 .all(|r| r.module != module.path)
     }
 
-    /// The TIR body of `def`, and its content hash, decoded on first use
-    /// ([`Bodies`]).
-    fn body_of<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p (Body, Hash128)> {
+    /// The owned body of `def` ([`Bodies`]), whose code is read on first use
+    /// ([`Run::kept_body`]).
+    fn body_of<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p KeptBody> {
         let b = self.lazy_body(p, def)?;
         // Every body the program reaches is the ownership passes' output
         // (`docs/compiler/tir-v2.md`, "Where and when the passes run"):
@@ -3589,8 +3584,8 @@ impl Run<'_> {
             }
         };
         if !self.host.render_tir.is_empty()
-            && let Some((body, _)) = out
             && b.rendered.set(()).is_ok()
+            && let Some(body) = out.and_then(|out| self.kept_body(p, out))
         {
             self.render_own(p, def, 0, body);
         }
@@ -3726,7 +3721,7 @@ impl Run<'_> {
         Some((def, held.active))
     }
 
-    /// `Collect` (`crates/hd_mono/DESIGN.md` §11.3): `prog_key`, then instances, then code
+    /// `Collect` (`docs/compiler/back-half.md` §11.3): `prog_key`, then instances, then code
     /// keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
@@ -3965,10 +3960,8 @@ impl Run<'_> {
                 return None;
             }
         };
-        let order = collected.table.content_order();
         Some(CollectOut {
             collected,
-            order,
             prog_key,
             starts,
         })
@@ -4055,7 +4048,7 @@ impl Run<'_> {
                     p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
-                            .is_some_and(|b| b.0.kind == hd_tir::BodyKind::Fn)
+                            .is_some_and(|b| b.kind == hd_tir::BodyKind::Fn)
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
@@ -4084,9 +4077,9 @@ impl Run<'_> {
             // runtime's allocator, lies past the program's slots and is no
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
-            for d in &out.collected.table.item {
+            for of in &out.collected.instances {
                 crate::work::root_lookup();
-                if let Some(x) = present.get_mut(d.raw() as usize) {
+                if let Some(x) = present.get_mut(of.item.raw() as usize) {
                     *x = true;
                 }
             }
@@ -4169,26 +4162,6 @@ impl Run<'_> {
                 (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
             .collect()
-    }
-
-    /// The TIR of instance `id`: its own body, the one supplied for it, or
-    /// its item's. An adapter forwards to its target and has none, but
-    /// where collection built its call: its item's would be a generic
-    /// function's body with the parameters open, which has no layout.
-    fn collected_body<'a>(
-        &'a self,
-        p: &'a ProgramTables,
-        c: &'a hd_mono::Collected,
-        id: hd_base::InstId,
-    ) -> Option<&'a hd_tir::Body> {
-        let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
-        let of_item = || match c.table.sub[id.idx()] {
-            hd_mono::Sub::Body(_) => self.body_of(p, item).map(|b| &b.0),
-            hd_mono::Sub::Adapter => None,
-        };
-        (c.instance_bodies.get(&id).map(AsRef::as_ref))
-            .or_else(|| c.supplied_body(&self.pool, item, args))
-            .or_else(of_item)
     }
 }
 
@@ -4353,7 +4326,7 @@ impl Env<'_> {
             return None;
         }
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        let (b, _) = owned.as_ref().ok()?;
+        let b = self.run.kept_body(self.p, owned.as_ref().ok()?)?;
         let mut fields = vec![Ty::I32];
         for (ty, how) in b.captures(sub)? {
             fields.push(match how {
@@ -4389,7 +4362,11 @@ impl Env<'_> {
     /// Collection and emission both use it in place of the ordinary body,
     /// and in release its summary decides how the instance takes its
     /// parameters (`pkg.program.job.Stage.decide_lending`). `None` keeps the ordinary body.
-    pub(crate) fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
+    pub(crate) fn instance_body(
+        &self,
+        def: DefId,
+        args: TyList,
+    ) -> StageResult<Option<Arc<KeptBody>>> {
         // A non-generic item's own body is its one instance's.
         if args == TyList::EMPTY {
             return Ok(None);
@@ -4443,7 +4420,7 @@ impl Env<'_> {
         let o = self.p.items.get(*owner)?;
         match &o.data {
             // A struct or enum owns its declaration `Structure`'s
-            // hidden methods (`crates/hd_mono/DESIGN.md` §12.3).
+            // hidden methods (`docs/compiler/back-half.md` §12.3).
             ItemData::Impl { .. } | ItemData::Struct(_, _) | ItemData::Enum { .. } => {
                 Some((*owner, o.generics.len()))
             }
@@ -4507,7 +4484,7 @@ impl Env<'_> {
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
     }
     fn body(&self, def: DefId) -> Option<&Body> {
-        self.run.body_of(self.p, def).map(|b| &b.0)
+        self.run.kept_body(self.p, self.run.body_of(self.p, def)?)
     }
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool {

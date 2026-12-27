@@ -1,6 +1,6 @@
 ## A collected program: every instance, where each of its calls goes, the
-## dispatch tables and the boundary codecs. A port of the output types of
-## `hd_mono` (`crates/hd_mono/DESIGN.md` §11.3), with the questions about
+## dispatch tables and the boundary codecs
+## (`docs/compiler/back-half.md` §11.3), with the questions about
 ## one call target that need no collection state.
 use std.collections.Set
 use std.ops.FnMut
@@ -33,6 +33,16 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING, VOID}
+
+## What names the body that an instance runs.
+@derive(Eq, Hash, Debug)
+pub enum Runs:
+    ## Its item's own, by the item.
+    Item(def: u32)
+    ## One made here, by its number.
+    Made(id: u32)
+    ## One the driver holds, by its number there.
+    Held(at: u32)
 
 ## How a call is lowered.
 @derive(Eq, Hash, Debug)
@@ -247,6 +257,21 @@ impl Collected:
     pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> BodyRef?:
         self.supplied.get(&Self::written_at(pool, item, args)).copied()
 
+    ## The body that instance `k` runs, and where it is not its item's own,
+    ## what there is of it here. `.None` for an adapter that forwards its call.
+    pub fn runs(&self, pool: &Pool, k: usize) -> (Runs, BodyRef?)?:
+        t := &self.table
+        let mut own = self.bodies.get(&u32(k)).copied()
+        if own.is_none():
+            if t.sub[k] == .Adapter:
+                return .None
+            own = self.supplied_body(pool, t.item[k], t.args[k])
+        runs := match own:
+            .Some(b) =>
+                if b.held == NONE: Runs.Made(b.id) else: .Held(b.held)
+            .None => .Item(t.item[k])
+        .Some((runs, own))
+
     ## Whether instance `(item, args)` runs a body the compiler writes in
     ## place of its item's.
     pub fn writes(&self, pool: &Pool, item: u32, args: u32) -> bool:
@@ -271,8 +296,36 @@ impl Collected:
     ## instance receives lent: `lent` gives what an item's instance at its
     ## arguments receives lent. Swift SIL fixes `@owned` and `@guaranteed`
     ## on each apply operand before `IRGen` the same way, and emission reads
-    ## only these. Cost: one query per instance and per recorded target.
-    pub fn decide_lending[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
+    ## only these. `lent` answers for a list of items at their arguments, each
+    ## there once. Cost: one map lookup per instance and per recorded target.
+    pub fn decide_lending[F < FnMut(&List[(u32, u32)]) -> List[u64]](
+        &mut self,
+        mut lent: F,
+    ) -> void:
+        let mut wanted: List[(u32, u32)] = []
+        let mut places: Map[(u32, u32), usize] = {}
+        # The place in `wanted` of each query, in order.
+        let mut asked: List[usize] = List::with_capacity(self.table.len())
+        self.lend(fn(item: u32, args: u32) -> u64:
+            at := match places.get(&(item, args)):
+                .Some(at) => *at
+                .None =>
+                    at := wanted.len()
+                    wanted.push((item, args))
+                    places[(item, args)] = at
+                    at
+            asked.push(at)
+            0
+        )
+        masks := lent(&wanted)
+        let next: usize = 0
+        self.lend(fn(_item: u32, _args: u32) -> u64:
+            next += 1
+            masks[asked[next - 1]]
+        )
+
+    # Gives each instance and each call what `lent` says, always in one order.
+    fn lend[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
         t := &self.table
         self.table.lent = [for k in 0..t.len() => lent(t.item[k], t.args[k])]
         for k in 0..self.calls.len():
@@ -687,7 +740,15 @@ tests:
                 },
             ),
         }
-        c.decide_lending(fn(item: u32, _args: u32) -> u64: 1u64 << u64(item))
+        let mut asked: List[(u32, u32)] = []
+        c.decide_lending(fn(wanted: &List[(u32, u32)]) -> List[u64]:
+            asked = wanted.clone()
+            wanted.map(fn(w): 1u64 << u64(w._0))
+        )
+        let mut distinct: Set[(u32, u32)] = Set::new()
+        for w in &asked:
+            distinct.insert(*w)
+        assert_equal(distinct.len(), asked.len())
         assert_equal(c.table.lent, [2, 4])
         let mut seen: List[(u32, u64)] = []
         for (_, target) in &c.calls[0]:

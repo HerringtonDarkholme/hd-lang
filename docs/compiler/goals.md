@@ -31,7 +31,7 @@ checking.
 - Polymorphic recursion is a build error at the instantiation depth limit
   (`instantiation-too-deep`); there is no boxed fallback.
 - Link merges byte-identical functions after monomorphization
-  (crates/hd_mono/DESIGN.md §13.7).
+  (docs/compiler/back-half.md §13.7).
 - The host ABI is hd's own core-Wasm imports, not the Component Model.
 - The browser host (`host/web.ts`) sends HTTP through a synchronous,
   same-origin XHR from its worker. It has no JSPI path.

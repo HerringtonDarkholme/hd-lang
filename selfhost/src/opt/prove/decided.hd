@@ -1,0 +1,362 @@
+## Comparisons that an earlier one decides, in release: a second bounds
+## check of one index against one length, or a check inside `if i < n`. As
+## LLVM's `ConstraintElimination`, but only for the same two operands.
+##
+## The outcome of `if a < n` holds in its arms, and after it when the other
+## arm never ends, for as long as neither operand changes. A true `&&` tells
+## that each of its terms holds, a false `||` that each fails. An operand is one
+## value, or a place that no write between its two reads reaches: a local's
+## own storage, or what a reference parameter refers to
+## (`pkg.opt.prove.writes`).
+##
+## Cost: one sort of the branches; each then takes an amortized constant pop
+## of its operands' stack, and binary searches over their roots' stores. An
+## `&&` hands its terms to the branch it decides at once, by one link.
+use pkg.opt.prove.facts.{Facts, prim_op}
+use pkg.opt.prove.load_reuse.range_end
+use pkg.opt.prove.places.Defs
+use pkg.opt.prove.writes.{Written, class_of}
+use pkg.tir.body.{Body, CONST_BIT, READ_COPY, is_const, word}
+use pkg.tir.tag.{AND, IF, OR, P_GE, P_GT, P_LE, P_LT, PRIM, READ, SCOPE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE}
+
+# What gives a value: one instruction, a place, or one operator over a value
+# and at most one constant, `known` with its type. Equal names are one number,
+# as in LLVM's `NewGVN`.
+@derive(Eq, Hash)
+enum Name:
+    Const(ty: u32, bits: u64)
+    Value(row: u32)
+    Place(key: u32)
+    Prim(op: u32, ty: u32, of: u32, known: (u32, u64)?, first: bool)
+
+# An operand: its name's number, and the place it is computed from, `NONE`
+# for one no write changes, with the instruction that reads it.
+struct Operand:
+    name: u32
+    place: u32
+    row: u32
+
+# `low < high`, the comparison or its negation.
+struct Less:
+    low: Operand
+    high: Operand
+    negated: bool
+
+# A branch: an `if`, `&&` or `||`, and where its outcome is known.
+struct Branch:
+    row: u32
+    # The block in which what comes after the branch runs only after it, and
+    # the outcome known there, when the other arm never ends.
+    block: u32
+    after: bool?
+    # The one outcome that tells what the comparisons came to: true for the
+    # terms of an `&&`, false for those of an `||`.
+    only: bool?
+    # The branch that took this one's comparisons over, or `NONE`.
+    into: u32 = NONE
+
+# One comparison, and the branch whose outcome tells it.
+struct Test:
+    branch: u32
+    less: Less
+
+struct Known:
+    branches: List[Branch] = []
+    # The branch that holds the terms of each `&&` and `||`.
+    terms: Map[u32, u32] = {}
+    made: List[Test] = []
+    # The tests of each pair of operands whose block is still open, by their
+    # places in `made`.
+    open: Map[(u32, u32), List[usize]] = {}
+    names: Map[Name, u32] = {}
+    # The operand each operator walked is.
+    done: Map[u32, Operand] = {}
+
+impl Known:
+    fn number(&mut self, name: Name) -> u32:
+        fresh := word(self.names.len())
+        *self.names.get_or_insert(name, fresh)
+
+    # The operand that value `v` is. A chain of operators is walked once.
+    fn operand(&mut self, p: &Facts, d: &mut Defs, v: u32) -> Operand:
+        b := &p.b
+        let row = p.source(v)
+        # The operators from `v` down: each one's row, the place of its
+        # operand that is no constant, and its other one.
+        let mut path: List[(u32, bool, (u32, u64)?)] = []
+        let found: Operand? = .None
+        while !is_const(row) && b.tags[usize(row)] == PRIM:
+            p.scan(1)
+            match self.done.get(&row):
+                .Some(o) =>
+                    found = .Some(*o)
+                    break
+                .None => pass
+            args := b.b[usize(row)]
+            x := b.extra[usize(args) + 1]
+            if b.record_len(args) == 1:
+                path.push((row, true, .None))
+                row = p.source(x)
+                continue
+            if b.record_len(args) != 2:
+                break
+            y := b.extra[usize(args) + 2]
+            let (from, first, known) = match (b.const_of(p.source(x)), b.const_of(p.source(y))):
+                (.None, .Some(k)) => (x, true, k)
+                (.Some(k), .None) => (y, false, k)
+                _ => break
+            path.push((row, first, .Some(known)))
+            row = p.source(from)
+        let mut o = match found:
+            .Some(o) => o
+            .None => self.leaf(p, d, row)
+        while true:
+            let .Some((at, first, known)) = path.pop() else:
+                return o
+            op := prim_op(b, usize(at))
+            name := self.number(.Prim(op, b.ty[usize(at)], o.name, known, first))
+            o = Operand { ...o, name }
+            self.done[at] = o
+
+    fn leaf(&mut self, p: &Facts, d: &mut Defs, row: u32) -> Operand:
+        b := &p.b
+        match b.const_of(row):
+            .Some((ty, bits)) =>
+                return Operand { name: self.number(.Const(ty, bits)), place: NONE, row }
+            .None => pass
+        if !is_const(row) && b.tags[usize(row)] == READ && b.b[usize(row)] == READ_COPY:
+            match d.place(p, &view(b, b.a[usize(row)]), row):
+                .Some(def) if def.mem_at == NONE && lasting(p, d, def.key, row) =>
+                    name := self.number(.Place(def.key))
+                    return Operand { name, place: def.key, row }
+                _ => pass
+        Operand { name: self.number(.Value(row)), place: NONE, row }
+
+# Whether [`changed`] sees each write of the place `key`, which instruction
+# `row` reads.
+fn lasting(p: &Facts, d: &Defs, key: u32, row: u32) -> bool:
+    root := usize(d.root_of(key))
+    if d.deref_count(key) == 0:
+        return p.plain_index_local(row, root)
+    class_of(p, d, key).is_some() && p.fixed(row, root)
+
+# The comparison of two `usize` values that condition `c` is.
+fn less(p: &Facts, d: &mut Defs, known: &mut Known, c: u32) -> Less?:
+    b := &p.b
+    if is_const(c):
+        return .None
+    op := prim_op(b, usize(c))
+    if op != P_LT && op != P_GE && op != P_GT && op != P_LE:
+        return .None
+    x := b.extra[usize(b.b[usize(c)]) + 1]
+    y := b.extra[usize(b.b[usize(c)]) + 2]
+    if p.ty_of(x) != u32(USIZE):
+        return .None
+    let (low, high) = if op == P_LT || op == P_GE: (x, y) else: (y, x)
+    .Some(
+        Less {
+            low: known.operand(p, d, low),
+            high: known.operand(p, d, high),
+            negated: op == P_GE || op == P_LE,
+        },
+    )
+
+# Whether operand `o`, as test `x` reads it, may differ from `was`, the same
+# name as an earlier test read it.
+fn changed(p: &Facts, d: &Defs, writes: &Written, was: &Operand, o: &Operand, x: u32) -> bool:
+    key := o.place
+    if key == NONE || was.row == o.row:
+        return false
+    lo := if was.row < o.row: was.row else: o.row
+    hi := range_end(&p.topo, lo, x)
+    root := d.root_of(key)
+    if (
+        p.sets.empty_count(usize(root)) != 0
+        && p.sets.emptied(&p.b, usize(root), lo, hi, &d.proj(key))
+    ):
+        return true
+    match class_of(p, d, key):
+        .Some(class) => writes.kills(p, root, class, lo, hi)
+        .None =>
+            stores := &p.sets.stores
+            stores.before(usize(root), lo) != stores.before(usize(root), hi + 1)
+
+# Whether arm `arm` of an `if` never ends.
+fn leaves(p: &Facts, arm: u32) -> bool:
+    if arm == NONE:
+        return false
+    if p.b.ty[usize(arm)] == u32(NEVER):
+        return true
+    for s in p.b.record(p.b.a[usize(arm)]):
+        if p.calls_panic(s):
+            return true
+    false
+
+# The blocks that branch `t` runs when its condition is true and when it is
+# false, each `NONE` for none: an `if`'s arms, or the right side of an `&&` or
+# `||`.
+fn arms(b: &Body, t: u32) -> (u32, u32):
+    i := usize(t)
+    if b.tags[i] == AND:
+        return (b.b[i], NONE)
+    if b.tags[i] == OR:
+        return (NONE, b.b[i])
+    at := usize(b.b[i])
+    (b.extra[at + 1], b.extra[at + 2])
+
+# What instruction `x` of the block that holds test `t` knows of it.
+enum Seen:
+    # The test's condition came out so.
+    Came(outcome: bool)
+    # Nothing here, but a later instruction may.
+    Nothing
+    # Nothing here or later.
+    Past
+
+fn seen(p: &Facts, t: &Branch, x: u32) -> Seen:
+    at := p.nest.entry[usize(x)]
+    if at <= p.nest.exit[usize(t.row)]:
+        let (yes, no) = arms(&p.b, t.row)
+        if yes != NONE && p.nest.child_above(yes, x).is_some():
+            return .Came(true)
+        if no != NONE && p.nest.child_above(no, x).is_some():
+            return .Came(false)
+        return .Nothing
+    match t.after:
+        .Some(outcome) if at <= p.nest.exit[usize(t.block)] => .Came(outcome)
+        _ => .Past
+
+# Branch `x`, whose comparisons only the outcome `only` tells.
+fn branch(p: &Facts, x: u32, only: bool?) -> Branch:
+    let (yes, no) = arms(&p.b, x)
+    let after: bool? = .None
+    if leaves(p, yes):
+        after = .Some(false)
+    else if leaves(p, no):
+        after = .Some(true)
+    Branch { row: x, block: run_block(p, x), after, only }
+
+# The outermost block whose end `x` runs before whenever that block ends: an
+# inlined body's scope is left only at its end when no `break` goes around.
+fn run_block(p: &Facts, x: u32) -> u32:
+    let block = p.topo.blk[usize(x)]
+    while block != NONE && !p.topo.is_root[usize(block)]:
+        owner := p.topo.owner[usize(block)]
+        if owner == NONE || p.b.tags[usize(owner)] != SCOPE || p.b.a[usize(owner)] != block:
+            break
+        # A cleanup suite also runs on the way out of the arm that leaves.
+        if p.b.record_len(p.b.b[usize(owner)]) != 0:
+            break
+        breaks := p.sets.breaks[usize(block)]
+        if breaks > 1 || (breaks == 1 && p.b.wrapper_value(usize(owner)).is_none()):
+            break
+        block = p.topo.blk[usize(owner)]
+    block
+
+impl Known:
+    # The branch that tells the comparisons of branch `k`. Each step halves
+    # the way for the next one.
+    fn holder(&mut self, k: u32) -> u32:
+        let at = k
+        while self.branches[at].into != NONE:
+            next := self.branches[at].into
+            if self.branches[next].into != NONE:
+                self.branches[at].into = self.branches[next].into
+            at = next
+        at
+
+    # Whether `l`, which branch `x` compares, is known to hold or to fail.
+    fn known(&mut self, p: &Facts, d: &Defs, writes: &Written, l: &Less, x: u32) -> bool?:
+        pair := (l.low.name, l.high.name)
+        while true:
+            top := self.open.get(&pair)?.last()?
+            k := self.holder(self.made[top].branch)
+            t := &self.made[top].less
+            on := &self.branches[k]
+            if p.topo.sub[usize(on.row)] == p.topo.sub[usize(x)]:
+                p.scan(1)
+                match seen(p, on, x):
+                    .Came(outcome) =>
+                        if (
+                            !changed(p, d, writes, &t.low, &l.low, x)
+                            && !changed(p, d, writes, &t.high, &l.high, x)
+                        ):
+                            told := on.only.is_none() || on.only == .Some(outcome)
+                            return if told: .Some(outcome != t.negated) else: .None
+                    .Nothing => return .None
+                    .Past => pass
+            _ := self.open.get_or_insert(pair, []).pop()
+        .None
+
+    fn add(&mut self, branch: u32, less: Less) -> void:
+        self.open.get_or_insert((less.low.name, less.high.name), []).push(self.made.len())
+        self.made.push(Test { branch, less })
+
+    # Notes what condition `c` of branch `x` tells by one outcome, when it is
+    # an `&&` or `||`: the terms on its left, which it holds itself, and the
+    # one on its right.
+    fn chain(&mut self, p: &Facts, d: &mut Defs, writes: &Written, c: u32, x: u32) -> void:
+        let .Some(k) = self.terms.get(&c).copied() else:
+            return
+        all := p.b.tags[usize(c)] == AND
+        self.branches[k] = branch(p, x, .Some(all))
+        right := p.b.b[usize(p.b.b[usize(c)])]
+        match less(p, d, self, right):
+            .Some(l) =>
+                if self.known(p, d, writes, &l, x).is_none():
+                    self.add(k, l)
+            .None =>
+                if !is_const(right) && p.b.tags[usize(right)] == p.b.tags[usize(c)]:
+                    match self.terms.get(&right).copied():
+                        .Some(inner) if inner != k => self.branches[inner].into = k
+                        _ => pass
+        if p.b.tags[usize(x)] == p.b.tags[usize(c)]:
+            self.terms[x] = k
+
+## Makes each condition of a branch that an earlier comparison decides a
+## constant. `writes` holds the writes of the whole body.
+pub fn run(p: &mut Facts, d: &mut Defs, writes: &Written) -> void:
+    let mut conditions: List[(u32, u32)] = []
+    for i in 0..p.b.len():
+        tag := p.b.tags[i]
+        if tag != IF && tag != AND && tag != OR:
+            continue
+        if p.nest.entry[i] == NONE || p.awaits[usize(p.topo.sub[i])]:
+            continue
+        if !is_const(p.b.a[i]):
+            conditions.push((p.nest.entry[i], word(i)))
+    if conditions.len() < 2:
+        return
+    conditions.sort_by_key(fn(m: &(u32, u32)) -> u32: m._0)
+    let mut known = Known {}
+    let mut decided: List[(u32, bool)] = []
+    for (_, x) in &conditions:
+        c := p.b.a[usize(x)]
+        tag := p.b.tags[usize(x)]
+        let fresh = true
+        found := less(p, d, &mut known, c)
+        match &found:
+            .Some(l) =>
+                match known.known(p, d, writes, &l, x):
+                    .Some(holds) =>
+                        decided.push((x, holds != l.negated))
+                        fresh = false
+                    .None => pass
+            .None => known.chain(p, d, writes, c, x)
+        if tag != IF && known.terms.contains_key(&x):
+            continue
+        if tag == IF && found.is_none():
+            continue
+        k := word(known.branches.len())
+        known.branches.push(branch(p, x, if tag == IF: .None else: .Some(tag == AND)))
+        if tag != IF:
+            known.terms[x] = k
+        match found:
+            .Some(l) if fresh => known.add(k, l)
+            _ => pass
+    for (x, holds) in &decided:
+        p.b.a[usize(x)] = word(p.b.consts.len()) | CONST_BIT
+        p.b.consts.push((u32(BOOL), if holds: 1 else: 0))

@@ -38,7 +38,7 @@ and lengths, without getter functions.
 
 See [§15.7–15.9](../../crates/hd_wasm/DESIGN.md#157-emission)
 for emission, deterministic ordering and line tables, and
-[the link step](../../crates/hd_mono/DESIGN.md#1310-the-link-step)
+[the link step](back-half.md#1310-the-link-step)
 for how one program is linked. Function and table indices are separate
 index spaces; a table slot is not a direct-call index.
 
@@ -248,7 +248,7 @@ counted range loops need not construct one.
 A newtype uses its underlying layout, with no wrapper allocation.
 Nominal identity remains distinct. See the layout walk in
 [layout.hd](../../selfhost/src/emit/layout.hd)
-and the [collection rules](../../crates/hd_mono/DESIGN.md#132-collection).
+and the [collection rules](back-half.md#132-collection).
 
 ### `TypeId`
 
@@ -304,8 +304,8 @@ for frame materialization, polling, wakes and cancellation.
 ### Facts
 
 Fact getters use a once flag and globals for their result's scalar leaves.
-See [facts, defaults, derives and tests](../../crates/hd_mono/DESIGN.md#123-facts-defaults-derives-and-tests),
-[derived facts](../../crates/hd_mono/DESIGN.md#1313-omitted-arguments-default-bodies-and-derived-facts)
+See [facts, defaults, derives and tests](back-half.md#123-facts-defaults-derives-and-tests),
+[derived facts](back-half.md#1313-omitted-arguments-default-bodies-and-derived-facts)
 and [place.hd](../../selfhost/src/emit/place.hd).
 
 ### Literals
@@ -347,13 +347,13 @@ local.get $t0
 global.set $calls
 ```
 
-See [integer widths](../../crates/hd_mono/DESIGN.md#1315-integer-widths)
+See [integer widths](back-half.md#1315-integer-widths)
 and [checked builds](../../crates/hd_wasm/DESIGN.md#2324-checked-builds).
 
 ### Division, Remainder And Shifts
 
 Signedness, width and profile determine the scalar instruction and guards.
-See [integer widths](../../crates/hd_mono/DESIGN.md#1315-integer-widths)
+See [integer widths](back-half.md#1315-integer-widths)
 and [checked builds](../../crates/hd_wasm/DESIGN.md#2324-checked-builds).
 The linked rules cover zero divisors, signed overflow and shift counts.
 
@@ -487,7 +487,7 @@ i32.add
 local.set $t0
 ```
 
-See [counted loops](../../crates/hd_mono/DESIGN.md#125-counted-loops-and-checks),
+See [counted loops](back-half.md#125-counted-loops-and-checks),
 [collection cursors](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
 and [range proofs](../../crates/hd_wasm/DESIGN.md#2337-range-bounds).
 A loop over `&xs` borrows the list, and its element references are
@@ -603,7 +603,7 @@ An omitted argument calls its default body with the earlier arguments,
 lending each that does not copy as a shared borrow.
 A scalar constant default can instead become an immediate, without a
 default-body instance. See
-[§13.13](../../crates/hd_mono/DESIGN.md#1313-omitted-arguments-default-bodies-and-derived-facts)
+[§13.13](back-half.md#1313-omitted-arguments-default-bodies-and-derived-facts)
 and `default_call` in [emitter.hd](../../selfhost/src/emit/emitter.hd).
 
 ### Module Initialization Across Units
@@ -626,8 +626,8 @@ and [the test runner](engines-and-test-runner.md).
 
 Derived methods are ordinary collected instances, emitted with the same
 layouts and call rules as handwritten code. See
-[facts, defaults, derives and tests](../../crates/hd_mono/DESIGN.md#123-facts-defaults-derives-and-tests)
-and [error derivation](../../crates/hd_mono/DESIGN.md#1314-error-derivation).
+[facts, defaults, derives and tests](back-half.md#123-facts-defaults-derives-and-tests)
+and [error derivation](back-half.md#1314-error-derivation).
 
 ### Explicit Panics And Unreachable Code
 

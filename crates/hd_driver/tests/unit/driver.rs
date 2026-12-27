@@ -1039,7 +1039,7 @@ mod instantiation_chain_tests {
     use super::*;
 
     /// Each generic instance's body is built once per run
-    /// (`hd_mono::instantiate`), however many calls reach it, in dev and
+    /// (`pkg.mono.instance`), however many calls reach it, in dev and
     /// release: `n` types, each with two calls of a never-inlined generic
     /// function, build `n - 1` more instances than one type does, at n
     /// and 10n.
