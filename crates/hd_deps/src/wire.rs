@@ -118,44 +118,8 @@ pub struct FileIn {
 pub struct Single {
     /// The name of its package.
     pub name: String,
-    pub problems: Vec<Report>,
     /// The grants of the package around it.
     pub capabilities: Vec<(String, Grant)>,
-}
-
-/// A diagnostic, always an error.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Report {
-    #[serde(deserialize_with = "maybe_code")]
-    pub code: Option<Code>,
-    pub message: String,
-    pub place: Spot,
-    pub fixes: Vec<Fix>,
-}
-
-/// Where a diagnostic points, 1-based.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Spot {
-    pub file: Option<String>,
-    pub line: Option<usize>,
-    pub column: Option<usize>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Fix {
-    pub message: String,
-    /// Whether it is certain, so that `hd check --fix` tries it.
-    pub exact: bool,
-    pub edits: Vec<Edit>,
-}
-
-/// Bytes `start..end` of `file` become `text`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Edit {
-    pub file: String,
-    pub start: u32,
-    pub end: u32,
-    pub text: String,
 }
 
 /// The packages that a command works on, and what they reach
@@ -197,7 +161,6 @@ pub struct Program {
     pub dependencies: Vec<Dependency>,
     /// This one and then each dependency.
     pub host_packages: Vec<HostPackage>,
-    pub problems: Vec<Report>,
     pub capabilities: Vec<(String, Grant)>,
     pub dev_capabilities: Vec<(String, Grant)>,
     /// `[build] target`, as written.
@@ -227,10 +190,4 @@ fn code<'de, D: Deserializer<'de>>(from: D) -> Result<Code, D::Error> {
     let name = String::deserialize(from)?;
     Code::from_name(&name)
         .ok_or_else(|| serde::de::Error::custom(format!("`{name}` is no diagnostic code")))
-}
-
-fn maybe_code<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Code>, D::Error> {
-    #[derive(Deserialize)]
-    struct Named(#[serde(deserialize_with = "code")] Code);
-    Ok(Option::<Named>::deserialize(from)?.map(|named| named.0))
 }

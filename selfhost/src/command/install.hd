@@ -421,15 +421,13 @@ fn compiled!(
             return .Err(reporter.fail("installation denied: package grants capability `$key`"))
     let mut names: Set[string] = Set::new()
     let mut built: List[Built] = []
+    subject := package.subject()
     for executable in &program.executables:
         name := executable.name
         if !is_name(name) || !names.insert(name.to_ascii_lowercase()):
             return .Err(reporter.fail("invalid or duplicate installed executable name `$name`"))
         how := How { release: true, engine: choice.engine, features: .Own }
-        made := unless_failed(
-            module!(package.number, &package.basis, .Some(executable.file), &how),
-            reporter,
-        )?
+        made := unless_failed(module!(&subject, .Some(executable.file), &how), reporter)?
         module := unless_reported(&made._0, made._1, reporter)?
         for refusal in without_c(&module):
             return .Err(reporter.fail(refusal))

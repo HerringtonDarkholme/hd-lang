@@ -97,7 +97,7 @@ impl Kept {
 
 /// The packages that the program has loaded.
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    super::settings(r).set()?;
+    super::set_jobs(r);
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
     let contents = Contents::read(r);
     whole(r)?;
@@ -121,14 +121,16 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    super::settings(r).set()?;
+    super::set_jobs(r);
+    let target = super::target(r.str())?;
     let (path, bytes, found) = (text(r), r.blob(), r.str());
     whole(r)?;
     let found = serde_json::from_str(found).map_err(|e| e.to_string())?;
-    let program = match path {
+    let mut program = match path {
         Some(path) => disk::load_alone(Path::new(path), bytes, found)?,
         None => disk::load_text(bytes, found)?,
     };
+    program.target = target;
     let mut out = Writer::default();
     out.u64(kept().keep(program));
     Ok(out.bytes)
@@ -211,7 +213,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
     let mut out = Writer::default();
     if let Some(there) = there {
-        out.bytes.extend(encode(&program.problems));
+        out.bytes.extend(encode(&[]));
         out.u8(1);
         describe(&mut out, Module::native(there), None, None);
         return Ok(out.bytes);

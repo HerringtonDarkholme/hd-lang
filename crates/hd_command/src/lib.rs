@@ -469,32 +469,6 @@ pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
 static JOBS_FLAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// `--target NAME` (`cli.target.flag.commands`), one per process as
-/// `--jobs` is: 0 for none, else 1 plus the target's index in
-/// [`hd_driver::WasmTarget::ALL`].
-static TARGET_FLAG: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-/// The target `--target` named, if the command line has one.
-pub(crate) fn target_flag() -> Option<hd_driver::WasmTarget> {
-    let at = TARGET_FLAG.load(std::sync::atomic::Ordering::Relaxed);
-    hd_driver::WasmTarget::ALL
-        .get(usize::from(at).checked_sub(1)?)
-        .copied()
-}
-
-/// Records `--target`'s target for this process's builds.
-pub(crate) fn set_target(target: hd_driver::WasmTarget) {
-    let at = hd_driver::WasmTarget::ALL.iter().position(|x| *x == target);
-    let at = at.map_or(0, |k| u8::try_from(k + 1).unwrap_or(0));
-    TARGET_FLAG.store(at, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The target `--target`'s NAME names (`cli.target.unknown`).
-pub(crate) fn parse_target(name: &str) -> Result<hd_driver::WasmTarget, String> {
-    hd_driver::WasmTarget::parse(name)
-        .ok_or_else(|| format!("`--target {name}`: the Wasm target is wasm32 or wasm64"))
-}
-
 /// Makes `n` the thread count of this run, over `HD_JOBS` and the cores.
 pub(crate) fn set_jobs(n: usize) {
     JOBS_FLAG.store(n, std::sync::atomic::Ordering::Relaxed);
@@ -644,24 +618,18 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// What a build of `goal` reports, its manifest's diagnostics first, and what
-/// it gives; none when one of them is an error.
+/// What a build of `goal` reports, and what it gives; none when one of them is
+/// an error.
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
     store: &dyn hd_cache::CacheStore,
 ) -> (Vec<report::Diag>, Option<Output>) {
-    let mut diags = program.problems.clone();
-    if diags.iter().any(report::Diag::is_error) {
-        return (diags, None);
-    }
     let out = build_output(program, goal, settings, store);
-    let mut found = report::from_output(&out, program.as_written.as_deref());
-    found.extend(out.ungranted.iter().cloned());
-    report::relocate(&mut found, |f| program.sources.display(f));
-    let failed = found.iter().any(report::Diag::is_error);
-    diags.extend(found);
+    let mut diags = out.reports.clone();
+    diags.extend(out.ungranted.iter().cloned());
+    let failed = diags.iter().any(report::Diag::is_error);
     (diags, (!failed).then_some(out))
 }
 
@@ -773,14 +741,10 @@ mod stored_artifact_tests {
     }
 
     #[test]
-    fn host_selection_reports_a_package_warning_once() {
+    fn host_selection_builds_once() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../spec/conformance/cli/widening-product-portable-host");
-        let mut program = load(&root);
-        program.problems.push(
-            report::Diag::new(None, hd_diag::Severity::Warning, "provider warning")
-                .at("hd.toml", Some(1)),
-        );
+        let program = load(&root);
         let store = CountingStore::default();
         let pipeline = Pipeline::for_run(
             engine::Choice {
@@ -792,7 +756,7 @@ mod stored_artifact_tests {
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);
         assert_eq!(take_built(), [pipeline]);
-        assert_eq!(diags.len(), 1);
+        assert_eq!(diags.len(), 0);
     }
 
     /// A run of `wasm`'s trap frames.

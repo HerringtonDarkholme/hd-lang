@@ -359,6 +359,10 @@ fn check_role(r: &mut Reader) -> string:
 fn engine(r: &mut Reader) -> string:
     if r.u8() == 0: " node" else: " wasmtime"
 
+# The target of a job, unless it is the usual one.
+fn wide(target: string) -> string:
+    if target == "wasm64": " target=wasm64" else: ""
+
 ## The directory and the name of each program in the text of a `programs` job.
 fn programs(loaded: string) -> List[(string, string)]:
     loaded := parse(loaded).unwrap()
@@ -415,8 +419,6 @@ fn numbered(n: usize) -> List[u8]:
 pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
     match kind:
         "programs" =>
-            for _ in text(r):
-                pass
             _ := r.u64()
             .Some(numbered(programs(r.str()).len()))
         "compiler" => .Some(named())
@@ -480,13 +482,15 @@ impl Compiler:
             _ => ()
         said := match kind:
             "programs" =>
-                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
-                found := programs(r.str())
+                builds := " jobs=${r.u64()}"
+                loaded := r.str()
+                found := programs(loaded)
                 w.bytes = numbered(found.len())
                 self.names = found.map(fn(p): p._1)
-                "$builds ${found.map(fn(p): p._0).join(" ")}"
+                target := loaded.contains("\"target\":\"wasm64\"")
+                "$builds${wide(if target: "wasm64" else: "")} ${found.map(fn(p): p._0).join(" ")}"
             "single" =>
-                builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
+                builds := " jobs=${r.u64()}${wide(r.str())}"
                 w.u64(0)
                 path := shown(text(&mut r), "file")
                 "$builds$path holds=${string::from_utf8_lossy(r.blob()).trim_end()}"

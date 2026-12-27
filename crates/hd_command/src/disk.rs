@@ -10,8 +10,6 @@ use hd_deps::Runnable;
 use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
 use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
 
-use crate::report::{Diag, Edit, Fix};
-
 /// This toolchain's version, which a manifest's `[package] hd` minimum is
 /// compared with (`module.toolchain.graph-minimum`).
 pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
@@ -227,12 +225,6 @@ pub struct Program {
     pub dev_requires: Requires,
     /// The packages its path requirements reach.
     pub deps: Vec<DiskPackage>,
-    /// What its manifest breaks (`crates/hd_command/DESIGN.md` §7.1 step 1); any error stops
-    /// the command before compiling.
-    pub problems: Vec<Diag>,
-    /// A single-file program's FILE as the command line wrote it
-    /// (`cli.diagnostic.file`).
-    pub as_written: Option<String>,
     /// Whether it is a single-file program, alone without an `hd.toml`
     /// (`trait.typeid.name.single-file`).
     pub single_file: bool,
@@ -246,9 +238,8 @@ pub struct Program {
     pub package_dir: Option<PathBuf>,
     /// What `hd run NAME` can run (`cli.exe.*`, `cli.task.*`).
     pub executables: Vec<Runnable>,
-    /// Its package's `[build] target` (`cli.target.manifest`); `None`
-    /// outside a package, without the key, or when the key is invalid.
-    pub manifest_target: Option<hd_driver::WasmTarget>,
+    /// The Wasm target of its builds.
+    pub target: hd_driver::WasmTarget,
 }
 
 impl Program {
@@ -265,14 +256,12 @@ impl Program {
             requires: Vec::new(),
             dev_requires: Vec::new(),
             deps: Vec::new(),
-            problems: Vec::new(),
-            as_written: None,
             single_file: false,
             capabilities: Vec::new(),
             dev_capabilities: Vec::new(),
             package_dir: None,
             executables: Vec::new(),
-            manifest_target: None,
+            target: hd_driver::WasmTarget::Wasm32,
         }
     }
 }
@@ -303,13 +292,6 @@ impl Program {
     pub(crate) fn changed(&self) -> bool {
         let sources = std::iter::once(&self.sources).chain(self.deps.iter().map(|d| &d.sources));
         sources.into_iter().any(SourceSet::has_read_errors)
-    }
-
-    /// `cli.target.select`: `--target`, else `[build] target`, else Wasm32.
-    fn target(&self) -> hd_driver::WasmTarget {
-        crate::target_flag()
-            .or(self.manifest_target)
-            .unwrap_or(hd_driver::WasmTarget::Wasm32)
     }
 
     /// The modules of its executables below `src`.
@@ -375,7 +357,7 @@ impl Program {
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
-            wasm_target: self.target(),
+            wasm_target: self.target,
             features: None,
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
@@ -454,7 +436,8 @@ pub(crate) fn programs(
             declarations: p.declarations,
             manifest: p.manifest,
         });
-        Program {
+        let base = Program::base(std);
+        Ok(Program {
             package,
             package_dir: Some(sources.root.clone()),
             sources,
@@ -463,39 +446,15 @@ pub(crate) fn programs(
             requires: p.requires,
             dev_requires: p.dev_requires,
             deps: deps.collect(),
-            problems: p.problems.into_iter().map(diag).collect(),
             capabilities: p.capabilities,
             dev_capabilities: p.dev_capabilities,
             executables: p.executables,
-            manifest_target: (p.target).and_then(|t| hd_driver::WasmTarget::parse(&t)),
-            ..Program::base(std)
-        }
+            target: (p.target.as_deref()).map_or(Ok(base.target), crate::asked::target)?,
+            ..base
+        })
     };
     let programs = loaded.programs.into_iter();
-    Ok(programs.map(|p| p.map(program)).collect())
-}
-
-/// A diagnostic of a package, as a command reports it.
-fn diag(report: hd_deps::Report) -> Diag {
-    let mut out = Diag::error(report.code, &report.message);
-    (out.file, out.line, out.column) = (report.place.file, report.place.line, report.place.column);
-    out.fixes = report
-        .fixes
-        .into_iter()
-        .map(|f| Fix {
-            message: f.message,
-            exact: f.exact,
-            edits: (f.edits.into_iter())
-                .map(|e| Edit {
-                    file: e.file,
-                    start: e.start,
-                    end: e.end,
-                    text: e.text,
-                })
-                .collect(),
-        })
-        .collect();
-    out
+    Ok(programs.map(|p| p.and_then(program)).collect())
 }
 
 /// FILE as a single-file program that holds `bytes`, whether or not a package
@@ -533,9 +492,7 @@ pub(crate) fn load_alone(
         sources,
         package: single.name,
         entry: module_below(&name),
-        problems: single.problems.into_iter().map(diag).collect(),
         single_file: true,
-        as_written: Some(target.to_string_lossy().into_owned()),
         capabilities: single.capabilities,
         package_dir: found.package,
         ..Program::base(crate::stdlib::library()?)
@@ -560,7 +517,6 @@ pub(crate) fn load_text(bytes: &[u8], found: hd_deps::FileIn) -> Result<Program,
         sources,
         package: found.name,
         entry: module_below("main.hd"),
-        problems: found.problems.into_iter().map(diag).collect(),
         single_file: true,
         ..Program::base(crate::stdlib::library()?)
     })
@@ -657,7 +613,6 @@ mod host_declaration_tests {
             .unwrap();
         }
         let program = load_package(&app).unwrap();
-        assert!(program.problems.is_empty(), "{:?}", program.problems);
         assert_eq!(
             program.capabilities,
             [("Process".to_owned(), Grant::Deny)],

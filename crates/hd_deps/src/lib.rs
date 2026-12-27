@@ -12,6 +12,6 @@ mod wire;
 #[cfg(feature = "testing")]
 pub use stage::{file_in, install, load, parse_manifest, targets};
 pub use wire::{
-    FileIn, Files, Loaded, ManifestError, ManifestProblem, Member, Program, Read, Report, Runnable,
-    Single, Start, Targets,
+    FileIn, Files, Loaded, ManifestError, ManifestProblem, Member, Program, Read, Runnable, Single,
+    Start, Targets,
 };

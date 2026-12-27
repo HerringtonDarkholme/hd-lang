@@ -16,7 +16,7 @@ use hd_driver::ide::{Ask, Query, analyze};
 use hd_driver::{Goal, Host, Output, Packages};
 use hd_project::{MemorySources, SourceSet as _};
 
-use crate::{Wall, disk, executor, report, stdlib};
+use crate::{Wall, disk, executor, stdlib};
 
 /// The files beside the pages, by path below the output directory. The
 /// same bundle and fonts work over file: and HTTP.
@@ -108,7 +108,7 @@ pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, Str
     } else {
         let std = stdlib::library()?;
         let output = check(std, std, "std", Packages::default(), &store);
-        (report::from_output(&output, None), Some(output))
+        (output.reports.clone(), Some(output))
     };
     let failed = diags.iter().any(Diag::is_error);
     out.bytes.extend(diagnostics::encode(&diags));
@@ -126,17 +126,11 @@ pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, Str
 type Store = hd_cache::DeferredStore<crate::work::Store>;
 
 fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<Output>) {
-    let mut diags = program.problems.clone();
-    if diags.iter().any(Diag::is_error) {
-        return (diags, None);
-    }
     let packages = program.packages();
     let sources = &program.sources;
     let output = check(program.std, sources, &program.package, packages, store);
-    let mut found = report::from_output(&output, program.as_written.as_deref());
-    found.extend(output.ungranted.iter().cloned());
-    report::relocate(&mut found, |f| sources.display(f));
-    diags.extend(found);
+    let mut diags = output.reports.clone();
+    diags.extend(output.ungranted.iter().cloned());
     (diags, Some(output))
 }
 

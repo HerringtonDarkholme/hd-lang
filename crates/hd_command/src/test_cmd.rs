@@ -536,13 +536,7 @@ fn make(
         };
         let mut out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
         crate::note_built(&out);
-        put_made(
-            &mut answer,
-            &mut files,
-            &mut out,
-            spec.file.as_deref(),
-            program,
-        );
+        put_made(&mut answer, &mut files, &mut out, spec.file.as_deref());
         // Only a property case reads the classes, once per program.
         let property = out.tests.iter().any(|c| c.kind.starts_with("it_prop"));
         let positions = Arc::new(out.positions(&mut positions));
@@ -589,15 +583,9 @@ fn make(
 
 /// What the compiler says of the program `file` besides its modules
 /// (`Compiled` of `test_jobs.hd`).
-fn put_made(
-    w: &mut Writer,
-    files: &mut Files,
-    out: &mut hd_driver::Output,
-    file: Option<&str>,
-    program: &disk::Program,
-) {
+fn put_made(w: &mut Writer, files: &mut Files, out: &mut hd_driver::Output, file: Option<&str>) {
     put_text(w, file);
-    let mut reports = report::from_output(out, program.as_written.as_deref());
+    let mut reports = out.reports.clone();
     reports.append(&mut out.ungranted);
     w.bytes.extend(hd_driver::diagnostics::encode(&reports));
     w.hash(out.toolchain);
