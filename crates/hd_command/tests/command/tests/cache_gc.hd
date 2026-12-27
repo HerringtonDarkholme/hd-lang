@@ -65,8 +65,8 @@ fn sizes(ran: &ProcessOutput) -> (string, string):
 
 it("collects outside a package, prints both sizes and makes no entries", timeout=5minutes):
     at := place!("outside", [])
+    own_images!(&at, ["hd"])
     assert_equal(sizes(&collect!(&at)), ("0 B", "0 B (cap 10.0 GiB)"))
-    # `native` holds the image of the program `hd` itself.
     assert(!list_dir!(at.cache).unwrap().any(fn(entry): entry.name == "obj"))
     # `cli.cache.gc.anywhere`: it reads no manifest, so a broken one is fine.
     at.write!([("hd.toml", "[package\nname = ")])
@@ -90,6 +90,7 @@ it("prints no size of a cache that it cannot list", timeout=3minutes):
 
 it("rejects an invalid cap and extra words", timeout=5minutes):
     at := place!("usage", [])
+    own_images!(&at, ["hd"])
     # cost: five commands that do nothing.
     for (cap, args) in [
         ("10X", ["cache", "gc"]),
@@ -340,7 +341,7 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
     shared := Place { root: shop.root, cache: shop.root.join("shared") }
     for at in [&alone, &shared]:
         at.own_objects!()
-        own_images!(at)
+        own_images!(at, ["front"])
     exits(&alone.hd!(["check"]), 0)
     for _ in 0..2:
         # cost: eight processes, run together.
@@ -394,7 +395,7 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
 # (`cli.clean.cache.owned-entries`).
 it("cleans a cache that commands filled", timeout=5minutes):
     shop := shop!()
-    own_images!(&shop)
+    own_images!(&shop, ["front"])
     images := shop.cache.join("native/stages")
     given := list_dir!(images).unwrap().len()
     exits(&shop.hd!(["check"]), 0)

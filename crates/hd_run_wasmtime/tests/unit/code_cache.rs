@@ -53,7 +53,7 @@ mod tests {
         let source = include_str!("programs/code_cache.hd");
         let mut sources = hd_project::MemorySources::default();
         sources.insert("main.hd", source);
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,
