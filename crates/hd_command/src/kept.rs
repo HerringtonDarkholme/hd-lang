@@ -380,6 +380,8 @@ impl Store {
             return;
         }
         self.check_valid();
+        // On its own, so that a trace tells it from what settles the cache.
+        self.publish();
         let mut out = Writer::default();
         out.u64(self.settings.cap);
         out.u8(self.settings.maker.is_some().into());

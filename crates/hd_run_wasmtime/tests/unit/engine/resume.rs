@@ -87,7 +87,7 @@ fn run_with(wasm: &[u8], run: Run, cancel: Option<usize>) -> (Ran, Journal) {
 
 /// [`run_with`], with the time limit `wall_ms`, and whether the engine
 /// still replays at the end. With `cancel` the embedder can cancel, and does
-/// once the live run has made that many calls: how long the program takes to
+/// once so many calls of the live run waited: how long the program takes to
 /// compile and start does not decide where.
 fn run_in(
     wasm: &[u8],
@@ -121,7 +121,7 @@ fn run_in(
     let end = std::thread::scope(|s| {
         if let Some(calls) = cancel.filter(|&calls| calls < usize::MAX) {
             let (engine, interrupt, ended) = (&engine, &interrupt, &ended);
-            let made = run.intents();
+            let made = run.waits();
             s.spawn(move || {
                 while !ended.load(Ordering::Relaxed) {
                     if !replaying(engine) && made() >= calls {
@@ -575,12 +575,12 @@ fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
     }
 }
 
-/// The calls `cancelled.hd` has made once it waits in its long sleep.
+/// The calls of `cancelled.hd` that waited once it is in its long sleep.
 const IN_LONG_SLEEP: usize = 2;
 
-/// `run`, whose cancel comes once the long sleep's row is written, again
-/// while the cancel arrived in the few instructions between that row and the
-/// wait: a request that finds Wasm running stops the run and cancels nothing
+/// `run`, whose cancel comes once the long sleep's `Pending` row is written,
+/// again while the cancel arrived in the few instructions between that row and
+/// the wait: a request that finds Wasm running stops the run and cancels nothing
 /// (`hd_run_wasmtime`'s `cancel.rs`).
 fn cancelled_in_the_wait<T>(run: impl Fn() -> T, ran: impl Fn(&T) -> &Ran) -> T {
     let mut result = run();
@@ -632,7 +632,8 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
             assert!(ended(&resumed), "row {k}");
             assert_eq!(resumed[..k], uninterrupted[..k], "row {k}");
             // One cancel, and each op ends once, by its result or abort.
-            assert_eq!(of(&resumed, Kind::Cancel).count(), 1, "row {k}");
+            let cancels = of(&resumed, Kind::Cancel).count();
+            assert_eq!(cancels, 1, "row {k}, torn {torn}: {resumed:?}");
             let ops: Vec<u64> = of(&resumed, Kind::Result)
                 .chain(of(&resumed, Kind::Abort))
                 .map(|row| row.op)

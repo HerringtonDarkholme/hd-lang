@@ -151,12 +151,13 @@ impl Run {
 }
 
 impl Run {
-    /// Counts the calls that the journal has so far, as the run goes on.
-    pub(crate) fn intents(&self) -> impl Fn() -> usize + Send + use<> {
+    /// Counts the calls that wait or did, as far as the journal has them, as the
+    /// run goes on.
+    pub(crate) fn waits(&self) -> impl Fn() -> usize + Send + use<> {
         let (path, id) = (self.dir.journal(), self.dir.id.clone());
         move || {
             let bytes = std::fs::read(&path).unwrap();
-            of(&rows(bytes, &id), Kind::Intent).count()
+            of(&rows(bytes, &id), Kind::Pending).count()
         }
     }
 }

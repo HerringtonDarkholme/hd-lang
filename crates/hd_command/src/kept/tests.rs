@@ -123,15 +123,14 @@ fn a_wait_for_another_command_holds_up_one_thread() {
     let dir = scratch("a_wait_for_another_command_holds_up_one_thread");
     let (one, two) = (store(&dir), store(&dir));
     // The first one is alone and claims nothing. The second waits until that
-    // one looks for others again, as it does at each miss.
+    // one looks for others again, as it does at each miss. That miss is of one
+    // key: the first claims all it missed by then, and the second waits for a
+    // second at most.
     assert!(one.get(EntryKind::Check, &key(1)).is_none());
     std::thread::scope(|scope| {
         let joins = scope.spawn(|| two.get(EntryKind::Check, &key(2)));
-        for n in 1000.. {
-            assert!(one.get(EntryKind::Check, &key(n)).is_none());
-            if joins.is_finished() {
-                break;
-            }
+        while !joins.is_finished() {
+            assert!(one.get(EntryKind::Check, &key(1)).is_none());
         }
     });
     assert!(one.get(EntryKind::Check, &key(3)).is_none());

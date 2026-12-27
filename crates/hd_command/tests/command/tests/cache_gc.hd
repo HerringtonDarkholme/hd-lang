@@ -4,7 +4,7 @@
 ## read as misses, and commands that share a cache at the same time.
 ##
 ## The store's own tests are in `selfhost/src/cache/`.
-use pkg.cached.{alone, bytes_below, compiled, objects, own_images, packs, shape, stalls}
+use pkg.cached.{alone, capped_bytes, compiled, objects, own_images, packs, shape, stalls}
 use pkg.{Place, checkout, exits, manifest, place, prints, program, set_modified}
 use std.encoding.json.parse
 use std.fs.{
@@ -375,7 +375,7 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
     edited := fn!(edit: u64, cap: string) -> u64:
         shop.write!([("src/tax.hd", tax.replace("x * 1000", "x * $edit"))])
         exits(&capped!(&shop, cap, ["check"]), 0)
-        bytes_below!(entries)
+        capped_bytes!(entries)
     first := edited!(0, "10G")
     grown := edited!(1, "10G") - first
     # The entries of one check fit within 90% of the cap, with room for those
