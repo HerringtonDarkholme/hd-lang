@@ -26,6 +26,9 @@ pub(crate) enum Fact {
     Read(Kind),
     /// The text of its line in the `own` view.
     View,
+    /// The parameters that it and its exclusive copy can take by value, which
+    /// collection alone reads (`pkg.program.promoted`).
+    Takes,
     /// What a call of it does as the inliner reads it: never partial, unlike
     /// [`Kind::Memory`].
     Effects,
@@ -33,14 +36,15 @@ pub(crate) enum Fact {
 
 /// What the passes over an instance tell of it, in the job's order.
 #[derive(PartialEq)]
-pub(crate) struct Summary([Section; 4]);
+pub(crate) struct Summary([Section; 5]);
 
 impl Summary {
-    const FACTS: [Fact; 4] = [
+    const FACTS: [Fact; 5] = [
         Fact::Read(Kind::Exclusive),
         Fact::Read(Kind::Fields),
         Fact::Read(Kind::Lent),
         Fact::View,
+        Fact::Takes,
     ];
 
     pub(crate) fn write(&self, w: &mut Writer) {
@@ -66,7 +70,7 @@ pub(crate) struct Summaries {
     /// Each body after the passes in exclusive mode (`sub_flags::EXCLUSIVE`),
     /// where they would borrow through a `&T` or `&mut T` parameter across a
     /// call that may write (#1118). Collection gives it to the calls whose
-    /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_call`).
+    /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_args`).
     copies: Mutex<HashMap<Node, Arc<Body>>>,
     /// The named instances, by their names ([`Env::name`]): a
     /// stored component's recorded read names its callee so (`reads`).
@@ -136,8 +140,8 @@ impl Env<'_> {
     }
 
     /// The same for collection, whose result no store keeps.
-    pub(crate) fn fact(&self, node: Node, kind: Kind) -> Section {
+    pub(crate) fn fact(&self, node: Node, fact: Fact) -> Section {
         let all = self.run.summaries.as_ref();
-        (all.and_then(|all| all.get(node, Fact::Read(kind)))).unwrap_or_default()
+        (all.and_then(|all| all.get(node, fact))).unwrap_or_default()
     }
 }
