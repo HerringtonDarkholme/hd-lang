@@ -9,12 +9,11 @@
 use std::path::Path;
 
 use hd_stages::testing::CASES;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Build, Case, Program, answers, builds};
-use crate::runner;
+use crate::{jobs, runner};
 
 #[derive(Serialize)]
 enum Job<'a> {
@@ -68,23 +67,17 @@ enum Ask {
     },
 }
 
-/// A job that asks for nothing.
-fn alone<T: DeserializeOwned>(asked: &Job<'_>) -> Result<T, String> {
-    let ask = &mut |_: &[u8]| unreachable!("ruled out: it reads no suite");
-    runner::job(&CASES, asked, ask)
-}
-
 /// The case that `text` writes. `selfhost/src/cases/case.hd` says what its
 /// header may hold.
 ///
 /// # Errors
 /// Why it is none.
 pub fn parse(text: &str) -> Result<Case, String> {
-    alone::<Result<_, _>>(&Job::Parse { text })?
+    jobs::alone::<Result<_, _>>(&Job::Parse { text })?
 }
 
 pub(super) fn program(text: &str) -> Result<Program, String> {
-    alone::<Result<_, _>>(&Job::Program { text })?
+    jobs::alone::<Result<_, _>>(&Job::Program { text })?
 }
 
 /// Runs every case of the crate whose `tests` folder is `tests`: the `.hd`

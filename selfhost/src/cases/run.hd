@@ -5,7 +5,7 @@
 ## each other and one that fails says so alone (`src/bin/cases_stage.hd`).
 use pkg.cases.case.{Build, Program, parse}
 use pkg.cases.diff.diff
-use pkg.cases.suite.Suite
+use pkg.cases.suite.{Suite, below}
 use pkg.cases.views.view
 use std.encoding.{Deserialize, Serialize}
 use std.text.StringBuilder
@@ -16,26 +16,6 @@ use std.text.StringBuilder
 pub struct Ran:
     pub baselines: List[string]?
     pub failures: List[string]
-
-## The files below `folder`, by their paths: the names of a folder in byte
-## order, and what is in a folder where its name is.
-##
-## Cost: one question per folder, and a sort of its names.
-fn below!(folder: string) -> Result[List[string], string] $ Suite:
-    let mut files: List[string] = []
-    let mut rest = [(folder, true)]
-    while (next := rest.pop()).is_some():
-        let .Some((path, is_folder)) = next else:
-            break
-        if !is_folder:
-            files.push(path)
-            continue
-        let mut names = $.use(Suite).list!(path)?.unwrap_or([])
-        names.sort_by_key(fn(n): n._0)
-        names.reverse()
-        for (name, inner) in names:
-            rest.push(("$path/$name", inner))
-    .Ok(files)
 
 ## The cases to run, in order: all of them, or with `only`, which is
 ## `HD_STAGE_ONLY`, those whose paths under `cases/` start with one of its

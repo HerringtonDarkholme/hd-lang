@@ -73,7 +73,10 @@ fn wasm64_errors(name: &str, src: &str, level: hd_driver::OptLevel, goal: &Goal)
     let profile = src
         .lines()
         .find_map(|l| l.strip_prefix("# fixture-runtime-profile:"))
-        .and_then(|name| hd_testkit::profile_traits(name.trim(), "app.main"));
+        .and_then(|name| {
+            let case = format!("# @dump: stdout\n# @profile: {name}\n");
+            hd_testkit::stages::parse(&case).ok()?.program.profile
+        });
     let packages = Packages {
         wasm_target: WasmTarget::Wasm64,
         level,

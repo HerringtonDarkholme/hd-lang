@@ -1,0 +1,95 @@
+## The benchmark programs (`bench/programs/cases.toml`), as the counts of the
+## compiler's operations read them.
+use pkg.cases.suite.{Suite, below}
+use pkg.project.toml.{Doc, parse}
+use std.encoding.Serialize
+
+let CATALOGUE: string = "bench/programs/cases.toml"
+
+## A benchmark.
+@derive(Eq, Debug, Serialize)
+pub struct Benchmark:
+    ## Its program: `main.hd` in a folder of its own, for one that is counted.
+    pub hd: string
+    ## Whether its operations are counted.
+    pub audit: bool = false
+    ## The arguments of its full run.
+    pub full: List[string] = []
+    ## The files that it may read.
+    pub read_files: List[string] = []
+
+## The benchmarks of the checkout in the order of their programs' paths, or none
+## when it has no catalogue.
+##
+## Cost: a pass over the catalogue, and a sort.
+pub fn benchmarks!() -> Result[List[Benchmark]?, string] $ Suite:
+    match $.use(Suite).read!(CATALOGUE)?:
+        .Some(text) =>
+            .Ok(.Some(catalogue(text).map_err(fn(why): "$CATALOGUE: $why")?))
+        .None => .Ok(.None)
+
+fn catalogue(text: string) -> Result[List[Benchmark], string]:
+    doc := parse(text).map_err(fn(e): e.message)?
+    cases := doc.entry(0, "cases").and_then(fn(e): doc.items(e.node)).ok_or("no `[[cases]]`")?
+    let mut found: List[Benchmark] = []
+    for at in cases:
+        hd := doc.entry(at, "hd").and_then(fn(e): doc.string(e.node)).ok_or("a case without `hd`")?
+        audit := match doc.entry(at, "audit"):
+            .Some(e) =>
+                match doc.node(e.node).value:
+                    .Bool(value) => value
+                    _ => return .Err("$hd: `audit` is no boolean")
+            .None => false
+        if audit && !hd.ends_with("/main.hd"):
+            return .Err("$hd: a counted benchmark is no program's `main.hd`")
+        full := strings(&doc, at, "full")?
+        read_files := strings(&doc, at, "readFiles")?
+        found.push(Benchmark { hd, audit, full, read_files })
+    .Ok(found.sorted_by_key(fn(b): b.hd))
+
+fn strings(doc: &Doc, at: usize, name: string) -> Result[List[string], string]:
+    match doc.entry(at, name):
+        .Some(e) => doc.strings(e.node).ok_or("`$name` is no list of strings")
+        .None => .Ok([])
+
+## The modules of the program whose main file is `name`, in the order of their
+## paths: the file alone, or for `main.hd` every module of its folder, which is
+## the suite's.
+pub fn modules!(name: string) -> Result[List[(string, string)], string] $ Suite:
+    names := if name == "main.hd": below!("")?.filter(fn(p): p.ends_with(".hd")) else: [name]
+    let mut found: List[(string, string)] = []
+    for path in names.sorted():
+        text := $.use(Suite).read!(path)?.ok_or("no file `$path`")?
+        found.push((if name == "main.hd": path else: "main.hd", text))
+    .Ok(found)
+
+tests:
+    it("a benchmark is what its table says"):
+        text := "[[cases]]\nhd = \"b/work/main.hd\"\naudit = true\nfull = [\"b/in put\", \"128\"]\nreadFiles = [\"b/in put\"]\n[[cases]]\nhd = \"b/fixed.hd\"\n"
+        assert_equal(
+            catalogue(text),
+            .Ok(
+                [
+                    Benchmark { hd: "b/fixed.hd" },
+                    Benchmark {
+                        hd: "b/work/main.hd",
+                        audit: true,
+                        full: ["b/in put", "128"],
+                        read_files: ["b/in put"],
+                    },
+                ],
+            ),
+        )
+
+    it("a table that is wrong says how"):
+        for (text, why) in [
+            ("", "no `[[cases]]`"),
+            ("[[cases]]\n", "a case without `hd`"),
+            ("[[cases]]\nhd = \"a\"\naudit = 1\n", "a: `audit` is no boolean"),
+            (
+                "[[cases]]\nhd = \"a\"\naudit = true\n",
+                "a: a counted benchmark is no program's `main.hd`",
+            ),
+            ("[[cases]]\nhd = \"a\"\nfull = [1]\n", "`full` is no list of strings"),
+        ]:
+            assert_equal(catalogue(text).err(), .Some(why))

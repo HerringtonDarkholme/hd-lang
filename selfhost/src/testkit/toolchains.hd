@@ -1,0 +1,48 @@
+## Which installed Rust toolchain builds a test's C library.
+
+## The folders of the toolchains that `rustup toolchain list -v` lists, each
+## line `NAME [(default)] [(active)] PATH`, the best first: the one named
+## `build`, which built the test, then the default one, then the rest as
+## listed. The caller takes the first that has a compiler.
+##
+## Cost: a pass over the list.
+pub fn toolchains(list: string, build: string?) -> List[string]:
+    let mut found: List[string] = []
+    let mut default: List[string] = []
+    let mut rest: List[string] = []
+    for line in list.lines():
+        for (name, marks, path) in entry(line.trim()):
+            if build.is_some_and(fn(b): name.starts_with(b) || b.starts_with(name)):
+                found.push(path)
+            else if marks.contains("default"):
+                default.push(path)
+            else:
+                rest.push(path)
+    [found..., default..., rest...]
+
+# A toolchain's name, its marks and its folder, whose path may hold spaces.
+fn entry(line: string) -> (string, string, string)?:
+    let (at, _) = line.char_indices().find(fn(c): c._1.is_whitespace())?
+    let rest = line.slice(at, line.len()).trim_start()
+    let marks = ""
+    while rest.starts_with("("):
+        let (mark, after) = rest.split_once(")")?
+        marks = marks + mark
+        rest = after.trim_start()
+    .Some((line.slice(0, at), marks, rest))
+
+tests:
+    fn list() -> string:
+        "beta /r/beta\nstable (active, default) /r/of all/stable\n1.97.1-x86_64\t(override) /r/1.97.1\n\nnone\n"
+
+    it("the build's own toolchain comes first, then the default one"):
+        assert_equal(
+            toolchains(list(), .Some("1.97.1-x86_64")),
+            ["/r/1.97.1", "/r/of all/stable", "/r/beta"],
+        )
+        assert_equal(
+            toolchains(list(), .Some("1.97.1-x86_64-unknown-linux-gnu")),
+            ["/r/1.97.1", "/r/of all/stable", "/r/beta"],
+        )
+        assert_equal(toolchains(list(), .None), ["/r/of all/stable", "/r/beta", "/r/1.97.1"])
+        assert_equal(toolchains("", .None), [])

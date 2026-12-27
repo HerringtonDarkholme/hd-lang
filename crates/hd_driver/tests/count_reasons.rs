@@ -210,11 +210,12 @@ fn modules() -> Vec<Module> {
 fn benchmarks() -> Vec<Module> {
     let r = root();
     let mut out = Vec::new();
-    let paths = hd_testkit::benchmark_paths(&r).unwrap_or_else(|error| {
+    let cases = hd_testkit::benchmark_cases(&r).unwrap_or_else(|error| {
         eprintln!("benchmark corpus: {error}");
         std::process::exit(1)
     });
-    for p in paths {
+    for case in cases.into_iter().filter(|case| case.audit) {
+        let p = r.join(case.hd);
         let files = hd_testkit::benchmark_files(&p).unwrap_or_else(|error| {
             eprintln!("{}: {error}", p.display());
             std::process::exit(1)

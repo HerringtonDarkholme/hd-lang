@@ -5,7 +5,8 @@
 //! `node` finds the Node the repository pins (`.node-version`).
 //! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
 //! `runner` runs the jobs of a test runner written in hd beside each other and
-//! answers what they ask. [`CountingStore`] counts a warm run's cache lookups
+//! answers what they ask, and `jobs` asks hd what else a test decides
+//! (`selfhost/src/testkit`). [`CountingStore`] counts a warm run's cache lookups
 //! for the cost tests. `cdylib` builds a test's C-ABI library with an installed
 //! toolchain's `rustc`, never a rustup proxy.
 
@@ -21,14 +22,23 @@ use hd_driver::sched::SerialOrder;
 use hd_features as _;
 
 pub mod cdylib;
+mod jobs;
 mod kept;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
-pub mod programs;
 pub use hd_node as node;
 pub mod runner;
 pub mod stages;
+mod stdlib;
 pub use hd_stages::testing::install_lexer;
+pub use jobs::{
+    BenchmarkCase, Shape, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
+    program, std_archive,
+};
+pub use stdlib::{
+    copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host, std_library,
+    std_sources, warm_std_store,
+};
 
 /// What the driver keeps of the file `text`.
 ///
@@ -129,30 +139,6 @@ impl<S: CacheStore> CacheStore for CountingStore<S> {
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.store.touch(kind, key);
-    }
-}
-
-/// The host capability traits of conformance runtime profile `name`
-/// (`spec/conformance/README.md` "Runtime Profiles"), as a build receives
-/// them: the fixture's own traits it names, in module `module`, or the
-/// prelude `Console`. `None` for `console`, the profile of a fixture that
-/// names none, and for a name no profile has. Conformance fixtures
-/// (`# fixture-runtime-profile:`) and stage cases (`# @profile:`) share it.
-#[must_use]
-pub fn profile_traits(name: &str, module: &str) -> Option<Vec<String>> {
-    let own = |traits: &[&str]| Some(traits.iter().map(|t| format!("{module}.{t}")).collect());
-    match name {
-        "serde-vault" => own(&["Vault"]),
-        "disposed-file" => own(&["Files", "FileHandle"]),
-        "pending-gate" => own(&["Gate"]),
-        "misbehaving-host" => own(&["Gauge"]),
-        "raw-character-host" => own(&["CharSource"]),
-        "special-float-host" => own(&["Sensor"]),
-        "tick" | "pending-tick" => Some(vec![
-            "std.console.Console".to_owned(),
-            format!("{module}.Tick"),
-        ]),
-        _ => None,
     }
 }
 
@@ -407,191 +393,5 @@ mod tests {
             let same = determinism_matrix(&|e| wasm_on(store(e), &src, "main", e));
             assert!(same.is_ok(), "{name}: {same:?}");
         }
-    }
-}
-
-mod stdlib;
-pub use stdlib::{
-    copy_std_fixture, demote_module_doc, engine_file, engine_wasm, fresh_std_library, serial_host,
-    std_archive, std_library, std_sources, warm_std_store,
-};
-
-#[derive(serde::Deserialize)]
-struct BenchmarkCatalogue {
-    cases: Vec<BenchmarkCase>,
-}
-
-/// One canonical benchmark's source and full-tier runtime input.
-#[derive(serde::Deserialize)]
-pub struct BenchmarkCase {
-    pub hd: std::path::PathBuf,
-    #[serde(default)]
-    pub audit: bool,
-    #[serde(default)]
-    pub full: Vec<String>,
-    #[serde(default, rename = "readFiles")]
-    pub read_files: Vec<std::path::PathBuf>,
-}
-
-/// Read the shared catalogue once; paths remain relative to `root`.
-pub fn benchmark_cases(root: &std::path::Path) -> std::io::Result<Vec<BenchmarkCase>> {
-    // cost: O(catalogue bytes), with one existing root-file probe per audit
-    // row. Runtime callers can index these same rows without reparsing.
-    let text = std::fs::read_to_string(root.join("bench/programs/cases.toml"))?;
-    let catalogue: BenchmarkCatalogue = toml::from_str(&text)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    for case in catalogue.cases.iter().filter(|case| case.audit) {
-        let path = root.join(&case.hd);
-        if path.file_name().is_none_or(|name| name != "main.hd") || !path.is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("audit benchmark is not a program root: {}", path.display()),
-            ));
-        }
-    }
-    Ok(catalogue.cases)
-}
-
-/// Runtime roots in the unified benchmark corpus, in deterministic order.
-pub fn benchmark_paths(root: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
-    use hd_base::SliceSort as _;
-    let mut paths: Vec<_> = benchmark_cases(root)?
-        .into_iter()
-        .filter(|case| case.audit)
-        .map(|case| root.join(case.hd))
-        .collect();
-    paths.sort_stable();
-    Ok(paths)
-}
-
-/// Read one benchmark package, including its hd helper modules.
-pub fn benchmark_files(path: &std::path::Path) -> std::io::Result<Vec<(String, String)>> {
-    use hd_base::SliceSort as _;
-    if path.file_name().is_none_or(|name| name != "main.hd") {
-        return Ok(vec![("main.hd".into(), std::fs::read_to_string(path)?)]);
-    }
-    let Some(root) = path.parent() else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "benchmark has no parent",
-        ));
-    };
-    let mut sources = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    // cost: each source directory/file once, then O(f log f) sorting by path;
-    // a worklist bounds native stack use.
-    while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(directory)? {
-            let entry = entry?;
-            let file = entry.path();
-            if entry.file_type()?.is_dir() {
-                pending.push(file);
-            } else if file.extension().is_some_and(|ext| ext == "hd") {
-                let relative = file.strip_prefix(root).map_err(std::io::Error::other)?;
-                sources.push((
-                    relative.to_string_lossy().replace('\\', "/"),
-                    std::fs::read_to_string(&file)?,
-                ));
-            }
-        }
-    }
-    sources.sort_stable_by(|left, right| left.0.cmp(&right.0));
-    Ok(sources)
-}
-
-/// Build in-memory sources for a complete benchmark package.
-pub fn benchmark_sources(path: &std::path::Path) -> std::io::Result<hd_project::MemorySources> {
-    let mut sources = hd_project::MemorySources::default();
-    for (name, text) in benchmark_files(path)? {
-        sources.insert(&name, &text);
-    }
-    Ok(sources)
-}
-
-#[cfg(test)]
-mod benchmark_tests {
-    #[test]
-    fn catalogue_keeps_full_runtime_arguments_and_scoped_files()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let catalogue: super::BenchmarkCatalogue = toml::from_str(
-            r#"[[cases]]
-hd = "bench/programs/work/main.hd"
-audit = true
-full = ["bench/programs/work/input file.b", "128"]
-readFiles = ["bench/programs/work/input file.b"]
-[[cases]]
-hd = "bench/programs/fixed/main.hd"
-"#,
-        )?;
-        let [runtime, fixed] = catalogue.cases.as_slice() else {
-            return Err("expected two catalogue rows".into());
-        };
-        assert_eq!(runtime.full, ["bench/programs/work/input file.b", "128"]);
-        assert_eq!(
-            runtime.read_files,
-            [std::path::PathBuf::from("bench/programs/work/input file.b")]
-        );
-        assert!(runtime.audit);
-        assert!(fixed.full.is_empty() && fixed.read_files.is_empty() && !fixed.audit);
-        Ok(())
-    }
-
-    #[test]
-    fn standalone_programs_keep_the_main_module_name() -> std::io::Result<()> {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/contracts.hd");
-        let files = super::benchmark_files(&path)?;
-        assert_eq!(
-            files,
-            vec![("main.hd".into(), std::fs::read_to_string(path)?)]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn benchmark_roots_are_sorted_and_packages_include_helpers() -> std::io::Result<()> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let paths = super::benchmark_paths(&root)?;
-        // The catalogue is the oracle, independently of the loader's typed reader.
-        // A curated workload can intentionally leave the corpus without updating
-        // a second magic count here.
-        let catalogue: toml::Table = toml::from_str(&std::fs::read_to_string(
-            root.join("bench/programs/cases.toml"),
-        )?)
-        .expect("valid canonical benchmark catalogue");
-        let expected: std::collections::BTreeSet<_> = catalogue["cases"]
-            .as_array()
-            .expect("catalogue rows")
-            .iter()
-            .filter(|row| row.get("audit").and_then(toml::Value::as_bool) == Some(true))
-            .map(|row| root.join(row["hd"].as_str().expect("audit root path")))
-            .collect();
-        assert_eq!(
-            paths
-                .iter()
-                .cloned()
-                .collect::<std::collections::BTreeSet<_>>(),
-            expected,
-            "include every canonical audit root, with no extra roots"
-        );
-        assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(
-            paths
-                .iter()
-                .all(|path| path.file_name().is_some_and(|name| name == "main.hd"))
-        );
-        // cost: O(k log n) membership checks for k new workloads in n sorted roots.
-        for name in ["awfy-json", "brainfuck", "kostya-base64", "kostya-matmul"] {
-            assert!(
-                paths
-                    .binary_search(&root.join(format!("bench/programs/{name}/main.hd")))
-                    .is_ok(),
-                "new curated workload {name} must participate in the ownership audit"
-            );
-        }
-        let package = super::benchmark_files(&root.join("bench/programs/records/main.hd"))?;
-        assert!(package.iter().any(|(name, _)| name == "main.hd"));
-        assert!(package.iter().any(|(name, _)| name == "domain/readings.hd"));
-        Ok(())
     }
 }
