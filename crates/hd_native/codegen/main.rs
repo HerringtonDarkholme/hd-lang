@@ -6,7 +6,8 @@
 //! (the workspace's `Cargo.toml`), or one with debug assertions, which runs its
 //! stages on Node (crates/README.md, "Wasmtime Engine").
 //!
-//! cost: eight processor minutes for each build of changed stages.
+//! cost: eight processor minutes for each build of changed stages, or a read
+//! of 34 libraries where the build's `RUSTC_WRAPPER` kept them.
 
 mod compile;
 mod translate;
@@ -63,6 +64,8 @@ fn main() {
     let out = variable("OUT_DIR");
     let compiler = Compiler {
         rustc: variable("RUSTC"),
+        // Cargo gives a build script the wrapper of its own runs.
+        wrapper: (std::env::var("RUSTC_WRAPPER").ok()).filter(|wrapper| !wrapper.is_empty()),
         out: out.clone().into(),
         flags,
         jobs: variable("NUM_JOBS").parse().unwrap_or(1),

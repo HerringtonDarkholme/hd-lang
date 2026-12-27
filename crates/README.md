@@ -397,6 +397,8 @@ one source and one compiler. The profiles `dev` and `release` do not make it
   (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
   compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no C
   compiler and no tool beside `rustc`, so `cargo install hd-lang` has it too.
+  It runs `rustc` through cargo's `RUSTC_WRAPPER`, so with sccache a build
+  whose stages did not change reads them from its cache.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
   message, arithmetic wraps, and an address reaches only the instance's own
   reservation, as on Wasmtime. `crates/hd_native/tests/instructions.rs` runs each instruction

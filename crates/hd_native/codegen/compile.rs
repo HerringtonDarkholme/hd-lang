@@ -13,6 +13,8 @@ use super::translate::Sources;
 
 pub struct Compiler {
     pub rustc: String,
+    /// What the build runs `rustc` through, such as sccache, if anything.
+    pub wrapper: Option<String>,
     /// The directory of the libraries; each stage's sources have one in it.
     pub out: PathBuf,
     pub flags: Vec<String>,
@@ -111,9 +113,18 @@ impl Compiler {
 
     /// Runs `rustc` on `source`, the crate `name` over those `below`.
     pub fn rustc(&self, name: &str, source: &Path, below: &[&str], more: impl Fn(&mut Command)) {
-        let mut command = Command::new(&self.rustc);
+        let mut command = match &self.wrapper {
+            Some(wrapper) => {
+                let mut command = Command::new(wrapper);
+                command.arg(&self.rustc);
+                command
+            }
+            None => Command::new(&self.rustc),
+        };
         command
             .args(["--edition=2024", "--cap-lints=allow", "--crate-name", name])
+            // sccache keeps no run that does not say what it writes.
+            .arg("--emit=dep-info,link")
             // Wasm's arithmetic wraps.
             .args(["-Coverflow-checks=no", "-Ccodegen-units=1"])
             .arg("--out-dir")

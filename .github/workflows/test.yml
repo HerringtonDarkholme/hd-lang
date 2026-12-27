@@ -1267,6 +1267,10 @@ jobs:
       # version (tools/src/publish_crates.hd, `cargo_home`). sccache is safe
       # there: it keys each compile by its inputs' contents, and the cargo
       # home's path is the same every run.
+      # It holds the stages' machine code too, eight processor minutes that
+      # hd_native's build script spends in 34 runs of rustc: with every compile
+      # kept, the check takes 1 min instead of 8 (4 cores, 2026-12-27). Each
+      # change of the stages adds about 65 MB.
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
@@ -1314,8 +1318,9 @@ jobs:
         run: |
           cargo build -j 2 --release --locked -p hd_command --features wasmtime
           echo "$PWD/target/release" >> "$GITHUB_PATH"
-      # The install's one large crate, hd_native, takes most of the job, and
-      # nothing else runs here, so cargo has the runner's four cores.
+      # Where the stages changed, the install's one large crate, hd_native,
+      # takes most of the job, and nothing else runs here, so cargo has the
+      # runner's four cores.
       - name: Package and verify the crates
         # The check installs hd twice, and each link with the ThinLTO that a
         # user gets takes 15 processor minutes. The release links with it.
