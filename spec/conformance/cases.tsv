@@ -5550,6 +5550,7 @@ lang/data/representation-and-garbage-collection/dropped-suspension-cycles.hd	run
 lang/data/representation-and-garbage-collection/a-wide-value-behaves-as-a-small-one-in-every-type-form.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
 lang/data/representation-and-garbage-collection/a-wide-value-in-every-place-and-call.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
 lang/data/representation-and-garbage-collection/a-wide-value-lives-over-a-wait.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
+lang/data/representation-and-garbage-collection/a-wide-value-placed-where-a-result-goes-is-whole-when-the-function-leaves-early.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
 lang/traits/trait-declarations/associated-type-bound.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use
 lang/traits/trait-declarations/assoc-bound-use-twenty-deep.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use
 lang/traits/trait-declarations/associated-type-bound-unsatisfied.hd	type	reject	lang/09-traits.md#r-trait.assoc.bound-impl
