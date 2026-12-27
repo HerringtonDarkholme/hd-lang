@@ -36,10 +36,6 @@ enum Job<'a> {
     Program {
         text: &'a str,
     },
-    View {
-        name: &'a str,
-        text: &'a str,
-    },
 }
 
 /// What the program asks beside files while a job runs.
@@ -69,17 +65,6 @@ pub fn parse(text: &str) -> Result<Case, String> {
 
 pub(super) fn program(text: &str) -> Result<Program, String> {
     alone::<Result<_, _>>(&Job::Program { text })?
-}
-
-/// View `name` of the whole of `text`, as the program `syntax` prints it
-/// (`selfhost/src/syntax/view.hd`): `tokens`, `lexed` or `skim`. `None` for
-/// any other view.
-///
-/// # Panics
-/// The program fails.
-#[must_use]
-pub fn whole_view(name: &str, text: &str) -> Option<String> {
-    alone(&Job::View { name, text }).unwrap_or_else(|why| panic!("{why}"))
 }
 
 /// Runs every case of the crate whose `tests` folder is `tests`: the `.hd`

@@ -1,8 +1,7 @@
 ## The functions of a recorded link as Wasm modules, before and after some
 ## passes, for the runner that compares what the two do
 ## (`tests/wasm_opt/run.ts`): a test tool. Its input is a recording of what the
-## compiler asked the emitter and answered it (`recorded_answers` in
-## `crates/hd_driver/src/selfhost.rs`), whose units the hd emitter makes.
+## compiler asked the emitter and answered it (`crates/hd_driver/examples/link_recordings.rs`), whose units the hd emitter makes.
 ## As the linker does, it gives the units one numbering of their symbols, globals,
 ## signatures and data.
 use std.collections.Set

@@ -13,7 +13,6 @@
 use pkg.cases.case.{Build, Program, parse}
 use pkg.cases.run.{Ran, Shown, Suite, finish, plan, run_case}
 use pkg.host.Compiler
-use pkg.syntax.view.{names, render_all}
 use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
 
@@ -29,8 +28,6 @@ enum Job:
     Parse(text: string)
     ## A main module alone: a `Result`, of a `Program`.
     Program(text: string)
-    ## A view of a whole file, as `syntax --view` prints it (`src/bin/syntax.hd`).
-    View(name: string, text: string)
 
 @derive(Serialize)
 enum Ask:
@@ -110,9 +107,6 @@ fn answer!(job: Job) -> List[u8] $ Suite:
         .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
         .Parse(text) => json(parse(text))
         .Program(text) => json(Program::new(text))
-        .View(name, text) =>
-            at := names().index_of(&name)
-            json(at.and_then(fn(at): render_all(text.to_utf8())[at]))
 
 pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)

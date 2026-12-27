@@ -349,27 +349,6 @@ impl DiskStore {
         })
     }
 
-    /// The cap of the last collection that started, read from `<root>/gc`
-    /// without its lock; `None` before any. A collector records it under
-    /// the lock before it collects, so a test that sees its cap here can
-    /// [`wait_for_collection`](Self::wait_for_collection) for the end of
-    /// a detached collection without racing its start.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn last_collection_cap(&self) -> Option<u64> {
-        let file = File::open(self.root.join(GC)).ok()?;
-        Self::record(file).map(|(_, cap)| cap)
-    }
-
-    /// Blocks until no process holds `<root>/gc`'s lock, that is until the
-    /// collection running now ends; for tests. Never call it before the
-    /// collection records its start: holding the lock first makes a
-    /// detached collector give up.
-    #[doc(hidden)]
-    pub fn wait_for_collection(&self) -> std::io::Result<()> {
-        LockFile(File::open(self.root.join(GC))?).lock()
-    }
-
     /// Automatic collection (#1932): at most once per [`GC_INTERVAL`], or
     /// sooner under a smaller cap, and never waiting for another process
     /// that is collecting. It only asks the spawner for one, so the command

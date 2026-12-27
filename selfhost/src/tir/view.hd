@@ -1,8 +1,6 @@
-## The `tir-read` view: one body's wire form, as the equivalence harness
-## renders it from the Rust stage (`tir_read` in
-## `crates/hd_driver/tests/selfhost.rs`). The body is read into fresh
-## tables, verified, written again, which must give the same bytes, hashed
-## and printed, its fields by number.
+## A body's wire form as text, for tests: the body is read into fresh tables,
+## verified, written again, which must give the same bytes, hashed and printed,
+## its fields by number.
 use pkg.tir.render.{TYPE_BYTES, render}
 use pkg.tir.verify.verify_checked
 use pkg.tir.wire.{read_body, tir_hash, write_body}

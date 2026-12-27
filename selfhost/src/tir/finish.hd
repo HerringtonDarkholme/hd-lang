@@ -1,10 +1,6 @@
-## The checker's last steps on a body, and the `tir-finish` view that
-## compares them with the Rust checker's: the run-time loans placed
+## The checker's last steps on a body: the run-time loans placed
 ## ([`pkg.tir.loans`]), then every place rooted at its local
-## ([`pkg.tir.root`]). The view runs them on the body the Rust checker
-## recorded before them and compares the bytes, then prints the read-mark
-## verifier's findings (`tir_finish` in
-## `crates/hd_driver/tests/selfhost.rs` is the reference).
+## ([`pkg.tir.root`]).
 use std.collections.Set
 use pkg.tir.body.{Body, READ_COPY, READ_MOVE}
 use pkg.tir.loans.{Holder, Loans, Site, place}

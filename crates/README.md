@@ -224,20 +224,9 @@ check keys, so it cannot reuse an unchecked result.
   tests that run over them are `selfhost/tests/{lexer,parser,syntax,skim}.hd`.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
-- The self-hosted compiler's stages are the `selfhost/` hd package
-  (#3384). `cargo test -p hd_driver --test selfhost` builds each stage
-  once in release and runs it on Node (with `--features wasmtime`, as in
-  CI, as a `.cwasm` on Wasmtime), once over every stage case and every
-  `.hd` file of `lib/std`, `spec/conformance`, `tools` and `examples`. It
-  compares the output byte for byte with the Rust stage's views, which
-  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax and resolve stages have
-  no Rust one: their reference is the stage that the last release built from the
-  same sources. It also reads 4,008 generated lexer inputs. A stage whose front end isn't ported yet reads
-  what the Rust compiler recorded for it. A mismatch fails unless
-  `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report` prints
-  the counts and times without failing, and on Wasmtime the lexer's
-  and parser's times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
-  (`generated/` names the generated inputs).
+- The self-hosted compiler's stages are the `selfhost/` hd package (#3384).
+  Its own tests are `hd test` in `selfhost/`, which CI runs with the `hd` of
+  the commit, so the compiler that it tests has compiled itself.
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
   `hd_command/tests/command/tests/run.hd`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every

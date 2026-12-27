@@ -16,5 +16,4 @@ pub use self.{
     skim,
     std_manifest,
     token,
-    view,
 }

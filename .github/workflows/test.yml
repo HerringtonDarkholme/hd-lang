@@ -682,8 +682,7 @@ jobs:
       # Every `hd` below runs the stages from it.
       - wait: [images]
 
-      # The self-hosted compiler's own unit tests (#3384); its equivalence
-      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
+      # The self-hosted compiler's own unit tests (#3384), built by itself.
       # The longest step, 10 CPU minutes, so it starts as soon as `hd` can run,
       # and the checks below run beside it. `nice` lets those, which have time
       # budgets, go first.

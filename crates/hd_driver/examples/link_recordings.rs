@@ -1,24 +1,25 @@
-//! Records what links of the corpus asked the emitter and what the compiler
-//! answered it (`hd_driver::selfhost::recording`), for the runner of the Wasm
-//! optimizer's passes to work on real functions
+//! Records what links of the repository's hd files asked the emitter and what
+//! the compiler answered it (`hd_driver::selfhost::recording`), for the runner
+//! of the Wasm optimizer's passes to work on real functions
 //! (`selfhost/tests/wasm_opt/run.ts`, #3384):
 //!
 //! ```sh
-//! HD_LINK_RECORDINGS=DIR cargo test -p hd_driver --test selfhost
+//! cargo run --release -p hd_driver --example link_recordings -- DIR
 //! ```
 //!
-//! Each link holds [`BATCH`] files of the corpus, every one a module whose
-//! definitions are roots (`Goal::Fixture`), on Wasm32 and on Wasm64;
-//! `HD_STAGE_ONLY` narrows the corpus. A batch that does not link is split in
-//! two, so a file that fails alone, or that the compiler panics on, leaves out
-//! no other. A recording is `DIR/TARGET-N.bin`.
+//! Each link holds [`BATCH`] files, every one a module whose definitions are
+//! roots (`Goal::Fixture`), on Wasm32 and on Wasm64. A batch that does not
+//! link is split in two, so a file that fails alone, or that the compiler
+//! panics on, leaves out no other. A recording is `DIR/TARGET-N.bin`.
 //!
 //! cost: one build of each batch over one store and one [`Reuse`], and O(log
 //! batch) more for a file left out.
 //!
 //! [`Reuse`]: hd_driver::Reuse
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use hd_base::SliceSort as _;
 use hd_driver::WasmTarget;
 use hd_driver::selfhost::recording;
 
@@ -26,24 +27,61 @@ use hd_driver::selfhost::recording;
 /// another's.
 const BATCH: usize = 64;
 
-/// Writes the recordings of `files` to `dir`, on the stack `hd` compiles on:
-/// a corpus case nests past a main thread's.
-pub fn record(root: &Path, dir: &Path, files: &[String]) {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(hd_sched::pool::WORKER_STACK)
-            .spawn_scoped(scope, || record_all(root, dir, files))
-            .expect("the builds' thread")
-            .join()
-            .expect("the builds");
-    });
+/// Builds on the stack `hd` compiles on: a case nests past a main thread's.
+fn main() {
+    let dir = std::env::args_os()
+        .nth(1)
+        .expect("usage: link_recordings DIR");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::thread::Builder::new()
+        .stack_size(hd_sched::pool::WORKER_STACK)
+        .spawn(move || record_all(&root, Path::new(&dir)))
+        .expect("the builds' thread")
+        .join()
+        .expect("the builds");
 }
 
-fn record_all(root: &Path, dir: &Path, files: &[String]) {
+/// The conformance cases a recording builds, by path under
+/// `spec/conformance/`: the `runtime` phase of `cases.tsv`. A `parse` or
+/// `type` case is only checked there.
+fn linked_conformance(root: &Path) -> BTreeSet<String> {
+    let table =
+        std::fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
+    (table.lines().skip(1))
+        .filter_map(|line| {
+            let mut cols = line.split('\t');
+            let path = cols.next()?;
+            (cols.next()? == "runtime").then(|| path.to_owned())
+        })
+        .collect()
+}
+
+/// The hd files to link, below `root`.
+fn corpus(root: &Path) -> Vec<String> {
+    let mut dirs = ["spec/conformance", "examples"]
+        .map(|dir| root.join(dir))
+        .to_vec();
+    let mut files = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("a folder of the checkout") {
+            let path = entry.expect("a folder's entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "hd") {
+                let own = path.strip_prefix(root).expect("a path below the root");
+                files.push(own.to_string_lossy().into_owned());
+            }
+        }
+    }
+    files.sort_stable();
+    files
+}
+
+fn record_all(root: &Path, dir: &Path) {
     std::fs::create_dir_all(dir).expect("the recordings' directory");
-    let conformance = super::linked_conformance(root);
+    let files = corpus(root);
+    let conformance = linked_conformance(root);
     let own: Vec<(usize, String)> = (files.iter().enumerate())
-        .filter(|(_, f)| !f.starts_with("lib/std/"))
         .filter(|(_, f)| {
             f.strip_prefix("spec/conformance/")
                 .is_none_or(|case| conformance.contains(case))

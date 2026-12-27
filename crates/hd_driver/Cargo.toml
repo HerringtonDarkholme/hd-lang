@@ -70,13 +70,6 @@ name = "count_audit"
 # Its test checks that one named program reports its count sites (#2765).
 test = true
 
-# The self-host equivalence harness (#3388): runs each `selfhost/` stage on
-# Node, or its release `.cwasm` with the `wasmtime` feature, as CI does.
-# It parses its own arguments (`-- --report`).
-[[test]]
-name = "selfhost"
-harness = false
-
 [lints]
 workspace = true
 

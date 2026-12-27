@@ -56,8 +56,7 @@ depth itself, so a token is 9 bytes.
 - **No early decoding.** Identifier and literal tokens are spans. Escapes
   and numeric values are decoded later, when a value is needed.
 - **Complexity.** O(n) time, 9 bytes per significant token plus 11
-  per line. `selfhost/src/bin/syntax.hd --time` times lexing and parsing
-  separately, so a regression points at its phase.
+  per line.
 
 ### 4.2 Layout
 

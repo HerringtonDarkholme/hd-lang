@@ -501,31 +501,17 @@ pub(crate) mod meta {
     }
 }
 
-/// An item's reference slot counts, kept with it in the pool: the low
-/// word is [`Types::ref_slots`], the high word
-/// [`Types::fn_written_slots`]; a list's are its items' sums. Each count
-/// saturates at `u32::MAX`, past every limit (`types.limit.references`).
+/// An item's reference slot count ([`Types::ref_slots`]), kept with it in the
+/// pool; a list's is its items' sum. It saturates at `u32::MAX`, past every
+/// limit (`types.limit.references`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Slots(u64);
+struct Slots(u32);
 
 impl Slots {
     const NONE: Slots = Slots(0);
 
-    fn new(refs: u32, written: u32) -> Self {
-        Slots(u64::from(written) << 32 | u64::from(refs))
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    const fn refs(self) -> u32 {
-        self.0 as u32
-    }
-    const fn written(self) -> u32 {
-        (self.0 >> 32) as u32
-    }
     fn plus(self, o: Slots) -> Slots {
-        Slots::new(
-            self.refs().saturating_add(o.refs()),
-            self.written().saturating_add(o.written()),
-        )
+        Slots(self.0.saturating_add(o.0))
     }
 }
 
@@ -592,7 +578,7 @@ struct Cols {
     meta: AppendVec<u32>,
     /// Each item's reference slot counts ([`Slots`]), kept with the item as
     /// its meta word is, so a count is one read.
-    slots: AppendVec<u64>,
+    slots: AppendVec<u32>,
     extra: AppendVec<u32>,
     tys: AppendVec<Ty>,
 }
@@ -1107,11 +1093,6 @@ impl InternPool {
     pub fn adt(&self, t: Ty) -> Option<(DefId, TyList)> {
         self.types().adt(t)
     }
-    /// [`Types::trait_value_parts`].
-    #[must_use]
-    pub fn trait_value_parts(&self, t: Ty) -> (DefId, TyList) {
-        self.types().trait_value_parts(t)
-    }
     /// [`Types::sole_arg`].
     #[must_use]
     pub fn sole_arg(&self, t: Ty, def: DefId) -> Option<Ty> {
@@ -1124,10 +1105,6 @@ impl InternPool {
     #[must_use]
     pub fn has_param(&self, t: Ty) -> bool {
         self.types().has_param(t)
-    }
-    #[must_use]
-    pub fn has_opaque(&self, t: Ty) -> bool {
-        self.types().has_opaque(t)
     }
     pub fn subst(&self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
         self.types().subst(t, f)
@@ -1915,23 +1892,6 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// `def[arg]`: `Option[T]` for `T?` (`types.option.sugar`).
-    #[must_use]
-    pub fn applied(self, def: DefId, arg: Ty) -> Ty {
-        self.intern_ty(&TyData::Adt(AdtId::Declared(def), self.list(&[arg])))
-    }
-
-    /// The trait and argument-list identity of a type its producer made a
-    /// trait value.
-    #[must_use]
-    pub(crate) fn trait_value_parts(self, t: Ty) -> (DefId, TyList) {
-        let (c, i) = self.at(t.0);
-        // ruled out: callers name the producer that makes `t` a trait value.
-        debug_assert_eq!(c.tag[i], PoolTag::TraitValue);
-        let off = c.data[i];
-        (DefId::from_raw(c.extra[off]), TyList(c.extra[off + 1]))
-    }
-
     /// Decodes a type (`docs/compiler/data-structures.md` §3.4).
     #[must_use]
     pub fn get(self, t: Ty) -> TyData {
@@ -2032,10 +1992,6 @@ impl<'a> Types<'a> {
     #[must_use]
     pub fn has_poison(self, t: Ty) -> bool {
         self.meta_of(t) & meta::HAS_POISON != 0
-    }
-    #[must_use]
-    pub fn has_opaque(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_OPAQUE != 0
     }
     #[must_use]
     pub fn has_param(self, t: Ty) -> bool {
@@ -2229,22 +2185,11 @@ impl<'a> Types<'a> {
     pub fn has_assoc(self, t: Ty) -> bool {
         self.meta_of(t) & meta::HAS_ASSOC != 0
     }
-    /// Whether `t` holds a canonical placeholder (`docs/compiler/type-checking.md` (trait solver) §2.2).
-    #[must_use]
-    pub fn has_canon(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_CANON != 0
-    }
     /// Whether `t` holds a reference type of either kind, local or counted,
     /// or an opaque type that borrows.
     #[must_use]
     pub fn has_ref(self, t: Ty) -> bool {
         self.meta_of(t) & meta::HAS_REF != 0
-    }
-
-    /// Whether `t` holds a function type.
-    #[must_use]
-    pub fn has_fn(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_FN != 0
     }
 
     /// Type constructors on the longest path from `t` down to a leaf
@@ -2261,19 +2206,7 @@ impl<'a> Types<'a> {
     /// written lifetimes follow this order (`FnSig::lifetimes`).
     #[must_use]
     pub fn ref_slots(self, t: Ty) -> usize {
-        self.slots_word(t.0).refs() as usize
-    }
-
-    /// The reference slots of every function type in `t`, which a
-    /// signature or a field records the written lifetimes of
-    /// (`fn.type.lifetime.call.written`, `FnSig::fn_lifetimes`): each
-    /// function type, after the function types in its own inputs and
-    /// result, adds the [`Self::ref_slots`] of its inputs and then of its
-    /// result. Anonymous sums keep their existing conservative signature
-    /// maps; no record reaches a function type inside one.
-    #[must_use]
-    pub fn fn_written_slots(self, t: Ty) -> usize {
-        self.slots_word(t.0).written() as usize
+        self.slots_word(t.0).0 as usize
     }
 
     /// The [`Slots`] of a type built from `t`'s parts, from their own
@@ -2284,28 +2217,12 @@ impl<'a> Types<'a> {
         let of = |t: Ty| self.slots_word(t.0);
         let list = |l: TyList| self.slots_word(l.0);
         match t {
-            TyData::Ref { counted, inner, .. } => {
-                let inner = of(*inner);
-                Slots::new(
-                    inner.refs().saturating_add(u32::from(!counted)),
-                    inner.written(),
-                )
-            }
-            TyData::Opaque { borrows, .. } => Slots::new(u32::from(*borrows), 0),
+            TyData::Ref { counted, inner, .. } => of(*inner).plus(Slots(u32::from(!counted))),
+            TyData::Opaque { borrows, .. } => Slots(u32::from(*borrows)),
             // A closure's slots are its signature's, as a function value's.
             TyData::Closure { sig, .. } => of(*sig),
-
-            // Anonymous sums retain their conservative signature maps.
-            TyData::Adt(def, args) if *def == ANON_SUM => Slots::new(list(*args).refs(), 0),
             TyData::Adt(_, args) | TyData::TraitValue { args, .. } => list(*args),
-            // A function type's own slots are outside every enclosing
-            // type's reference slots; its written slots are those of the
-            // function types in its inputs and result, then the reference
-            // slots of its inputs and of its result.
-            TyData::Fn { params, result, .. } => {
-                let parts = list(*params).plus(of(*result));
-                Slots::new(0, parts.written().saturating_add(parts.refs()))
-            }
+            // A function type's slots are outside every enclosing type's.
             _ => Slots::NONE,
         }
     }
@@ -2807,7 +2724,6 @@ mod tests {
             )
         );
         assert_ne!(applied, make(owner, 0, super::Ty::STRING, concrete_bound));
-        assert!(pool.has_opaque(applied));
         assert!(!pool.has_param(applied));
         assert_ne!(applied, super::Ty::I32);
     }

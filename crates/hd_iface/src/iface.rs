@@ -254,7 +254,7 @@ pub struct FnSig {
     /// For each parameter, then for the result: the lifetime each local
     /// reference slot of the inputs and then of the result of each
     /// function type in its type writes, in
-    /// [`hd_types::Types::fn_written_slots`] order, 0 where it writes
+    /// `Pool.fn_written_slots` (`selfhost/src/types/pool.hd`) order, 0 where it writes
     /// none; an elided result slot has the inputs' one written lifetime.
     /// The type keeps no names (`fn.type.lifetime.identity`), so a call
     /// of such a value learns here at which lifetimes it passes each
@@ -341,7 +341,7 @@ pub struct Field {
     pub lifetimes: Vec<u16>,
     /// The struct's lifetime each local reference slot of the inputs and
     /// then of the result of each function type in `ty` writes, numbered
-    /// as `lifetimes`, in [`hd_types::Types::fn_written_slots`] order, 0
+    /// as `lifetimes`, in `Pool.fn_written_slots` (`selfhost/src/types/pool.hd`) order, 0
     /// where it writes none (`fn.type.lifetime.call.written`). Empty when
     /// none writes one.
     pub fn_lifetimes: Vec<u16>,

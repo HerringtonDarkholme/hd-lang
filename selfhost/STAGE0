@@ -1,10 +1,5 @@
-# The stage0 compiler of the self-host port (#3384): the released `hd`
-# that must build this package. `cargo test -p hd_driver --features
-# wasmtime --test selfhost -- --report` builds the package with the `hd`
-# that HD_STAGE0 names, checks that its `--version` is this one, and
-# reports the stage's Wasm size and lexer and parser times built by it
-# beside those built by this checkout. Equivalence is always checked
-# against this checkout's Rust stages.
+# The stage0 compiler (#3384): the released `hd` that builds this package's
+# stages (`scripts/build-stages.sh`), so it must take every form used here.
 version = "0.0.15"
 tag = "v0.0.15"
 commit = "9103877017af28ca34da2d78d351b2ecd9405de7"

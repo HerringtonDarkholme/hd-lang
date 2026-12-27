@@ -14,7 +14,7 @@ pub mod node_host;
 mod own;
 pub mod spans;
 mod wat;
-pub use cases::{parse, run_dir, whole_view};
+pub use cases::{parse, run_dir};
 pub use wat::wat_for;
 
 use hd_base::SliceSort as _;

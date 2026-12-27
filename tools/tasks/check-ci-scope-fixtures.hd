@@ -211,9 +211,6 @@ NOT_INPUTS := [
     # it is its own test target, in the workspace remainder shard, which
     # every run runs.
     "crates",
-    # crates/hd_driver/tests/selfhost.rs names one of its inputs; it is its
-    # own test target.
-    "tools/src/metrics_worker.hd",
     # crates/hd_driver/src/opt_answers.rs: the name of a question of a stage.
     "docs",
 ]
