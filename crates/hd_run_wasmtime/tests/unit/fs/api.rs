@@ -305,19 +305,17 @@ mod tests {
             ),
         ]);
         let sandbox = Sandbox::default();
+        let place = |key, path| {
+            let reach = grants.reach(key, path, &dir, true);
+            sandbox.place(reach, path, false).unwrap()
+        };
         let job = || {
             Box::new(Job {
                 method: "copy".into(),
                 path: "source".into(),
                 to: Some("target".into()),
-                place: sandbox
-                    .place(&grants, "FsRead", &source, true, false)
-                    .unwrap(),
-                to_place: Some(
-                    sandbox
-                        .place(&grants, "FsWrite", &target, true, false)
-                        .unwrap(),
-                ),
+                place: place("FsRead", &source),
+                to_place: Some(place("FsWrite", &target)),
                 payload: None,
                 options: None,
                 cwd: dir.to_path_buf(),

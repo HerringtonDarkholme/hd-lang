@@ -117,8 +117,7 @@ impl PackageRefusal<'_> {
 
 /// A path with `..` and `.` resolved by its text alone: `a/b/../c` is
 /// `a/c`, whatever `a/b` is.
-#[must_use]
-pub fn lexical_path(path: &Path) -> PathBuf {
+fn lexical_path(path: &Path) -> PathBuf {
     let mut lexical = PathBuf::new();
     for c in path.components() {
         match c {
@@ -142,7 +141,7 @@ pub fn lexical_path(path: &Path) -> PathBuf {
 /// first.
 #[must_use]
 pub fn resolve_path(path: &Path) -> PathBuf {
-    resolve_following(path, 0)
+    resolve_following(path, &mut 0)
 }
 
 /// The path a filesystem refusal names and suggests granting. Preserve
@@ -172,11 +171,12 @@ pub fn refused_path(path: &Path, cwd: &Path, follow: bool) -> String {
     }
 }
 
-/// How many symbolic links one resolution follows before it stops, as
-/// the OS does with `ELOOP`; the access then fails on its own.
+/// How many symbolic links to nothing one resolution follows before it stops,
+/// as the OS does with `ELOOP`; the access then fails on its own. The count is
+/// of the whole path, so links that name links cannot multiply the work.
 const MAX_LINKS: u32 = 40;
 
-fn resolve_following(path: &Path, links: u32) -> PathBuf {
+fn resolve_following(path: &Path, links: &mut u32) -> PathBuf {
     let lexical;
     let path = if cfg!(windows) {
         lexical = lexical_path(path);
@@ -247,15 +247,29 @@ thread_local! {
 /// `path`, whose parent is resolved, resolved by the OS, or through the
 /// symbolic link it names when the link's target does not exist; `None`
 /// when no such file or link exists.
-fn step(path: &Path, links: u32) -> Option<PathBuf> {
+fn step(path: &Path, links: &mut u32) -> Option<PathBuf> {
     if let Ok(real) = real(path) {
         return Some(real);
     }
-    let target = std::fs::read_link(path)
-        .ok()
-        .filter(|_| links < MAX_LINKS)?;
+    if *links == MAX_LINKS {
+        return None;
+    }
+    let target = std::fs::read_link(path).ok()?;
+    *links += 1;
     let from = path.parent().unwrap_or(Path::new(""));
-    Some(resolve_following(&from.join(target), links + 1))
+    Some(resolve_following(&from.join(target), links))
+}
+
+/// Where a file operation acts, by the grant of its trait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// By name: the trait has no limit.
+    Any,
+    /// At the resolved path `target`, which is `entry` or below it.
+    Under { entry: PathBuf, target: PathBuf },
+    /// Nowhere. `follows` says whether where the last link leads is not
+    /// covered, or the link itself.
+    Refused { follows: bool },
 }
 
 impl Grants {
@@ -296,21 +310,56 @@ impl Grants {
         self.limit(key) != Some(&Limit::Deny)
     }
 
-    /// Whether an `FsRead` or `FsWrite` grant covers `path`, relative to
-    /// `cwd` when relative: an entry covers the file it names or every
-    /// path under the directory it names (`cli.cap.scope.path`). An
-    /// `FsWrite` entry grants no read (`cli.cap.scope.write-not-read`),
-    /// since each trait has its own limit.
+    /// Where an operation under `key` on `path`, relative to `cwd` when
+    /// relative, acts: an entry covers the file it names or every path under
+    /// the directory it names (`cli.cap.scope.path`), and the longest one that
+    /// does is the one reached. `follow` says whether the operation follows a
+    /// link at the last name. When it does not, both where that link leads and
+    /// the link itself must be covered. An `FsWrite` entry grants no read
+    /// (`cli.cap.scope.write-not-read`), since each trait has its own limit.
+    ///
+    /// cost: with entries, [`resolve_path`] once, or twice for an operation on
+    /// a link, and one pass over the entries for each.
     #[must_use]
-    pub fn covers_path(&self, key: &str, path: &Path, cwd: &Path) -> bool {
-        match self.limit(key) {
-            None => true,
-            Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => {
-                let target = resolve_path(&cwd.join(path));
-                list.iter().any(|e| target.starts_with(Path::new(e)))
+    pub fn reach(&self, key: &str, path: &Path, cwd: &Path, follow: bool) -> Reach {
+        let entries = match self.limit(key) {
+            None => return Reach::Any,
+            Some(Limit::Deny) => return Reach::Refused { follows: true },
+            Some(Limit::Entries(entries)) => entries,
+        };
+        let covering = |target: &Path| {
+            (entries.iter().map(Path::new))
+                .filter(|e| target.starts_with(e))
+                .max_by_key(|e| e.components().count())
+        };
+        let path = cwd.join(path);
+        let mut target = resolve_path(&path);
+        let Some(mut entry) = covering(&target) else {
+            return Reach::Refused { follows: true };
+        };
+        // Windows resolves every `..` by its text first, so the last name is
+        // that of the lexical path.
+        let path = if cfg!(windows) {
+            lexical_path(&path)
+        } else {
+            path
+        };
+        if !follow && let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+            target = resolve_path(parent).join(name);
+            match covering(&target) {
+                Some(own) => entry = own,
+                None => return Reach::Refused { follows: false },
             }
         }
+        let entry = entry.to_owned();
+        Reach::Under { entry, target }
+    }
+
+    /// Whether an `FsRead` or `FsWrite` grant covers `path`, relative to
+    /// `cwd` when relative, and where it leads (`cli.cap.scope.path`).
+    #[must_use]
+    pub fn covers_path(&self, key: &str, path: &Path, cwd: &Path) -> bool {
+        !matches!(self.reach(key, path, cwd, true), Reach::Refused { .. })
     }
 
     /// Whether an `Http` or `Net` grant covers `host` and `port`
@@ -551,7 +600,7 @@ mod tests {
 
     use hd_host_abi::schema::{Identity, Interface};
 
-    use super::{Consent, Grants, Limit, ListenRefusal, PackageRefusal, env_notice};
+    use super::{Consent, Grants, Limit, ListenRefusal, PackageRefusal, Reach, env_notice};
     use crate::resolve_path;
 
     /// A grant that limits each trait to these entries.
@@ -660,6 +709,47 @@ mod tests {
             counts[1] - counts[0] <= 4,
             "OS calls at 9 and 81 missing names: {counts:?}"
         );
+    }
+
+    /// A file operation asks for its path once: where it acts is what was
+    /// checked. One on a link itself needs the link's own place as well.
+    #[test]
+    fn an_operation_resolves_its_path_once() {
+        let dir = hd_base::path::canonicalize(std::env::temp_dir()).expect("temp dir");
+        let g = below("FsRead", &dir);
+        for (follow, asked) in [(true, 1), (false, 2)] {
+            super::REAL_CALLS.with(|calls| calls.set(0));
+            let reach = g.reach("FsRead", Path::new("."), &dir, follow);
+            let (entry, target) = (dir.clone(), dir.clone());
+            assert_eq!(reach, Reach::Under { entry, target });
+            assert_eq!(super::REAL_CALLS.with(std::cell::Cell::get), asked);
+        }
+        assert_eq!(g.reach("FsWrite", &dir, &dir, true), Reach::Any);
+        let above = g.reach("FsRead", Path::new(".."), &dir, false);
+        assert_eq!(above, Reach::Refused { follows: true });
+    }
+
+    /// One path follows 40 links to nothing in all, however links name links:
+    /// here each of 20 names the one before it twice, which is 2^20 steps when
+    /// each depth has a count of its own.
+    #[cfg(unix)]
+    #[test]
+    fn links_that_name_links_cannot_multiply_the_work() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("hd-grant-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = hd_base::path::canonicalize(&dir).unwrap();
+        symlink("nothing", dir.join("l0")).unwrap();
+        for i in 1..20 {
+            let twice = format!("l{0}/../l{0}", i - 1);
+            symlink(twice, dir.join(format!("l{i}"))).unwrap();
+        }
+        super::REAL_CALLS.with(|calls| calls.set(0));
+        let _ = super::resolve_path(&dir.join("l19"));
+        let asked = super::REAL_CALLS.with(std::cell::Cell::get);
+        assert!(asked < 1000, "{asked} calls of the system");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
