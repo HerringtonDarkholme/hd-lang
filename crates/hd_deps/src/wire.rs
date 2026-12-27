@@ -19,10 +19,6 @@ pub(crate) enum Job<'a> {
         start: &'a str,
         names: &'a [String],
     },
-    File {
-        path: &'a str,
-        written: &'a str,
-    },
     Load {
         directories: &'a [&'a str],
         toolchain: &'a str,
@@ -99,29 +95,6 @@ pub struct Targets {
     pub members: Option<Vec<Member>>,
 }
 
-/// A FILE that a command names.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct FileIn {
-    /// The package around it, and its path there as discovery lists it.
-    pub package: Option<PathBuf>,
-    pub listed: String,
-    /// Whether it is a single-file program for `hd check` and `hd test`
-    /// (`cli.file.check-test`, `cli.package.no-root`).
-    pub alone: bool,
-    /// What it is as a single-file program, or why a manifest that says so
-    /// cannot be read.
-    pub single: Result<Single, String>,
-}
-
-/// A FILE as a single-file program.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Single {
-    /// The name of its package.
-    pub name: String,
-    /// The grants of the package around it.
-    pub capabilities: Vec<(String, Grant)>,
-}
-
 /// The packages that a command works on, and what they reach
 /// (`selfhost/src/deps/program.hd`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -141,19 +114,13 @@ pub struct Files {
     pub files: Vec<String>,
 }
 
-/// What `hd run NAME` can run, and the file of its entry module.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Runnable {
-    pub name: String,
-    pub file: String,
-}
-
 /// A package that a command works on.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Program {
     /// Its files, by their place in [`Loaded::files`].
     pub files: usize,
-    pub executables: Vec<Runnable>,
+    /// The modules of its executables below the source root.
+    pub entries: Vec<String>,
     /// Each requirement's key, and its package: 0 for this one, and `i + 1`
     /// for `dependencies[i]`.
     pub requires: Vec<(String, u16)>,

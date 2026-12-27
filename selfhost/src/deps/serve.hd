@@ -1,7 +1,7 @@
 ## The jobs of the packages stage (`src/bin/packages_stage.hd`), and their
 ## answers, both JSON. `crates/hd_deps` asks for them, for Rust tests.
 use pkg.deps.machine.Machine
-use pkg.deps.place.{file_in, targets}
+use pkg.deps.place.targets
 use pkg.deps.program.Loader
 use pkg.deps.remote.Remote
 use pkg.project.manifest.{Grant, Manifest, parse_manifest}
@@ -18,8 +18,6 @@ pub enum Job:
     ## A `Targets`, of a command that starts in a directory with the `-p`
     ## flags `names`.
     Targets(start: string, names: List[string])
-    ## A `FileIn`.
-    File(path: string, written: string)
     ## A `Loaded` of the packages in `directories`.
     Load(directories: List[string], toolchain: string)
 
@@ -57,7 +55,6 @@ pub fn answer!(job: string) -> string $ FsRead + Machine:
         .Manifest(text, toolchain) =>
             said(parse_manifest(text).map(fn(m): read(m, toolchain)))
         .Targets(start, names) => said(targets!(start, &names))
-        .File(path, written) => said(file_in!(path, written))
         .Load(directories, toolchain) =>
             let mut loader = Loader::new(toolchain, .None)
             let mut remote = Remote::new("")

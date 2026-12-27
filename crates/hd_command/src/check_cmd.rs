@@ -207,15 +207,10 @@ fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reus
         Goal::Analyze
     };
     let out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
-    found(program, role, sources, out)
+    found(role, sources, out)
 }
 
-fn found(
-    program: &disk::Program,
-    role: &Role,
-    sources: &disk::DiskSources,
-    mut out: Output,
-) -> Vec<u8> {
+fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(&out.counters.modules_checked);
     for module in &out.counters.modules_checked {
@@ -264,7 +259,7 @@ fn found(
     let links = role.links && !failed;
     w.u8(u8::from(links));
     if links {
-        doc_job::material(Some(program), &out, &mut w);
+        doc_job::exported(&out, &mut w);
     }
     w.bytes
 }

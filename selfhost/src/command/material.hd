@@ -1,10 +1,10 @@
 ## What the pages of a package, or of std, are made from: what the compiler's
-## check gives ([`Material`]), the documented texts with the files that they
+## check gives ([`Exported`]), the documented texts with the files that they
 ## include, and std's own texts ([`Std`]). `hd doc` writes the pages, and `hd
 ## lint` asks for the links in them that lead to nothing.
 ##
-## Cost: one read of each documented source that the check did not read, of
-## each file that one includes, and of each source of std.
+## Cost: one read of each documented source, of each file that one includes, and
+## of each source of std.
 use pkg.diag.record.{Place, Report, error}
 use pkg.disk.includes.Includes
 use pkg.disk.std_tree.{Place as Tree, StdTree}
@@ -24,13 +24,13 @@ use std.fs.{FsRead, read_text}
 use std.path.Path
 
 ## A source below a package's source root: the path that the compiler lists it
-## by, its path below the package, and its text, when the check read it.
-struct Source:
-    listed: string
-    shown: string
-    text: string?
+## by, its path below the package, and what it holds in place of what is on disk.
+pub struct Source:
+    pub listed: string
+    pub shown: string
+    pub text: string? = .None
 
-## A package of the check, and the requirement that names it.
+## A package that is documented, and the requirement that names it.
 pub struct Sources:
     ## The requirement's key, empty for the package itself.
     pub key: string
@@ -38,7 +38,7 @@ pub struct Sources:
     ## The version that the requirement selected; none for a local package.
     pub version: string?
     pub directory: string
-    files: List[Source]
+    pub files: List[Source]
 
 impl Sources:
     ## The text of its library's root module; none without one.
@@ -47,37 +47,25 @@ impl Sources:
             return .None
         read_text!(Path(self.directory).join(file.shown)).ok()
 
-## What the check of a package gives its pages, or, with no package, that of
-## std.
+## What the pages of a package are made from.
 pub struct Material:
     ## The package itself, and then what it requires.
     pub packages: List[Sources]
-    # The modules of its executables.
-    entries: List[string]
-    # The modules that other packages see, by full path.
-    pages: List[string]
-    # What the names in each module mean, for the links.
-    scopes: List[(string, List[(string, Named)])]
-    # The interface of each unit, which says what a text does not.
-    units: List[(string, List[u8])]
+    ## The modules of its executables.
+    pub entries: List[string]
+    pub exported: *Exported
+
+## What the check of a package, or of std, says of its modules.
+pub struct Exported:
+    ## The modules that other packages see, by full path.
+    pub pages: List[string]
+    ## What the names in each module mean, for the links.
+    pub scopes: List[(string, List[(string, Named)])]
+    ## The interface of each unit, which says what a text does not.
+    pub units: List[(string, List[u8])]
 
 fn maybe(r: &mut Reader) -> string?:
     if r.u8() == 1: .Some(r.str()) else: .None
-
-fn texts(r: &mut Reader) -> List[string]:
-    [for _ in 0..r.count() => r.str()]
-
-fn read_source(r: &mut Reader) -> Source:
-    listed := r.str()
-    shown := r.str()
-    Source { listed, shown, text: maybe(r) }
-
-fn read_package(r: &mut Reader) -> Sources:
-    key := r.str()
-    name := r.str()
-    version := maybe(r)
-    directory := r.str()
-    Sources { key, name, version, directory, files: [for _ in 0..r.count() => read_source(r)] }
 
 fn read_named(r: &mut Reader) -> (string, Named):
     name := r.str()
@@ -95,12 +83,10 @@ fn read_unit(r: &mut Reader) -> (string, List[u8]):
     unit := r.str()
     (unit, r.blob())
 
-pub fn read_material(r: &mut Reader) -> Material:
-    packages := [for _ in 0..r.count() => read_package(r)]
-    entries := texts(r)
-    pages := texts(r)
+pub fn read_exported(r: &mut Reader) -> Exported:
+    pages := [for _ in 0..r.count() => r.str()]
     scopes := [for _ in 0..r.count() => read_scope(r)]
-    Material { packages, entries, pages, scopes, units: [for _ in 0..r.count() => read_unit(r)] }
+    Exported { pages, scopes, units: [for _ in 0..r.count() => read_unit(r)] }
 
 ## The documented modules of a package, with what they include.
 pub struct Documented:
@@ -160,17 +146,37 @@ impl Material:
             name: package.name,
             root,
             modules: from.modules.clone(),
-            doc_pages: self.pages.clone(),
+            doc_pages: self.exported.pages.clone(),
             deps: if own: self.keys() else: [(package_ident(package.key), root)],
             std: std.modules.clone(),
             include: fn(path): includes.held(path),
             std_include: std.reader(),
-            scopes: if own: self.scopes.clone() else: []
+            scopes: if own: self.exported.scopes.clone() else: []
         }
         if units:
-            self.interfaces(&mut p)
+            self.exported.interfaces(&mut p)
         p
 
+    ## The file of each module of the package itself, as it lists them.
+    pub fn sources(&self) -> Map[string, string]:
+        root := package_ident(self.packages[0].name)
+        let mut sources: Map[string, string] = {}
+        for file in &self.packages[0].files:
+            sources[module_path(root, file.listed)] = file.listed
+        sources
+
+    ## The links in the documentation of the package itself that lead to
+    ## nothing (`cli.doc.link.broken.lint`). Cost: that of its pages, without
+    ## their HTML.
+    pub fn broken_links!(&self, std: &Std) -> Result[List[BrokenLink], Report] $ FsRead:
+        package := &self.packages[0]
+        documented := self.documented!(package, false, false)?
+        p := self.package(package, &documented, std, true)
+        # Without templates a page is its texts, whose links are looked up.
+        let examples: Map[string, Example] = {}
+        .Ok(render(box(p), box(Bar {}), box(Templates { sources: {} }), &examples).broken)
+
+impl Exported:
     ## The view of std for its own pages.
     pub fn std(&self, std: &Std) -> Package:
         let mut p = Package {
@@ -192,25 +198,6 @@ impl Material:
         let (impls, outside) = read_units(p.root, &self.units)
         p.impls = impls
         p.outside = outside
-
-    ## The file of each module of the package itself, as it lists them.
-    pub fn sources(&self) -> Map[string, string]:
-        root := package_ident(self.packages[0].name)
-        let mut sources: Map[string, string] = {}
-        for file in &self.packages[0].files:
-            sources[module_path(root, file.listed)] = file.listed
-        sources
-
-    ## The links in the documentation of the package itself that lead to
-    ## nothing (`cli.doc.link.broken.lint`). Cost: that of its pages, without
-    ## their HTML.
-    pub fn broken_links!(&self, std: &Std) -> Result[List[BrokenLink], Report] $ FsRead:
-        package := &self.packages[0]
-        documented := self.documented!(package, false, false)?
-        p := self.package(package, &documented, std, true)
-        # Without templates a page is its texts, whose links are looked up.
-        let examples: Map[string, Example] = {}
-        .Ok(render(box(p), box(Bar {}), box(Templates { sources: {} }), &examples).broken)
 
 ## The report of an include line of the file `shown` that cannot be read
 ## (`cli.doc.include.span`).
@@ -308,9 +295,7 @@ pub fn program(test: &DocTest) -> string:
     test.head + test.registration + test.body
 
 tests:
-    use pkg.command.testing.write_material
     use pkg.deps.testing.Counted
-    use pkg.types.wire.{reader, writer}
     use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
 
     it("each documented source and each file that they include is read once"):
@@ -324,11 +309,15 @@ tests:
                 for i in 0..n:
                     files.push("src/m$i.hd")
                     write_text!(Path("/w/src/m$i.hd"), "## @include(\"a.md\")\n").unwrap()
-            let mut w = writer()
-            write_material(&mut w, "shop", "/w", &files, &["shop"], "money", "/m")
-            let mut r = reader(w.bytes)
-            material := read_material(&mut r)
-            assert(r.ok() && r.at_end())
+            shop := Sources {
+                key: "",
+                name: "shop",
+                version: .None,
+                directory: "/w",
+                files: [for file in &files => Source { listed: *file, shown: *file }],
+            }
+            exported := box(Exported { pages: ["shop"], scopes: [], units: [] })
+            material := Material { packages: [shop], entries: [], exported }
             counted := box(Counted { files: disk })
             $.with(FsRead=counted):
                 let .Ok(found) = material.documented!(&material.packages[0], false, true) else:

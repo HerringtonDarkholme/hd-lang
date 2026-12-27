@@ -12,7 +12,7 @@
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.compile.{asked, job}
 use pkg.command.doc_tests.{Flags, read_flags}
-use pkg.command.material.{Material, read_material}
+use pkg.command.material.{Exported, read_exported}
 use pkg.diag.record.{Report, read_reports}
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
@@ -116,7 +116,7 @@ pub struct Ran:
     ## What the lints found, each with its file and its bytes there.
     pub findings: List[(Finding, Report)] = []
     pub texts: List[(usize, List[u8])] = []
-    pub material: Material? = .None
+    pub exported: (*Exported)? = .None
 
 pub struct Finding:
     pub file: usize
@@ -184,8 +184,8 @@ fn read_ran(r: &mut Reader) -> Ran:
     places := [for _ in 0..r.count() => read_finding(r)]
     findings := places.into_iter().zip(read_reports(r)).collect()
     texts := [for _ in 0..r.count() => read_text(r)]
-    let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
-    Ran { modules, reports, files, uses, findings, texts, material }
+    let exported: (*Exported)? = if r.u8() == 1: .Some(box(read_exported(r))) else: .None
+    Ran { modules, reports, files, uses, findings, texts, exported }
 
 fn read_finding(r: &mut Reader) -> Finding:
     file := usize(r.u32())
