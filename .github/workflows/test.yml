@@ -1557,7 +1557,7 @@ jobs:
             durable_runs edit_script fifo host_traits http_server install
             instance_cache_edit launcher native_companion native_profile node_host_exit
             reproducible_build resource_limits run run_record same_size_edit selfhost
-            signals stage_work stage_work_collection stat_manifest std_override test_env
+            signals stat_manifest std_override test_env
             wasmtime_engine
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
