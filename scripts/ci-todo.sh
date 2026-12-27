@@ -2,7 +2,7 @@
 # The job families that one run of the Test workflow has to run
 # (.github/workflows/test.yml, the Already tested job).
 #
-#   scripts/ci-todo.sh EVENT REF SCOPE [JOBS]
+#   scripts/ci-todo.sh EVENT SCOPE [JOBS]
 #
 # SCOPE holds the `key=value` lines of scripts/ci-scope.sh. JOBS holds the
 # jobs that ran for the same tree before, one `{name, conclusion}` a line.
@@ -15,18 +15,13 @@
 # of 10 trees again in full, 170 runner minutes each, 7 of them only because
 # no macOS machine had come for the first run.
 #
-# main always runs Build: a branch reads only its own caches and main's, so
-# what Build saves on main is what every agent branch starts from. The host
-# jobs save theirs in the scheduled runs, twice a day.
-#
 # cost: one jq pass over the jobs, about 25 for each earlier run.
 set -euo pipefail
-event=${1:?usage: scripts/ci-todo.sh EVENT REF SCOPE [JOBS]}
-ref=${2:?no ref}
-scope=${3:?no scope file}
-jobs=${4:-/dev/null}
+event=${1:?usage: scripts/ci-todo.sh EVENT SCOPE [JOBS]}
+scope=${2:?no scope file}
+jobs=${3:-/dev/null}
 
-jq -rn --arg event "$event" --arg ref "$ref" --rawfile scope "$scope" --slurpfile jobs "$jobs" '
+jq -rn --arg event "$event" --rawfile scope "$scope" --slurpfile jobs "$jobs" '
   ($scope | split("\n") | map(select(contains("=")) | split("=") | {(.[0]): .[1]}) | add // {}) as $in
   | ($jobs | group_by(.name) | map({name: .[0].name, green: any(.conclusion == "success")})) as $ran
   # A family that never ran has no job here, so it is not green. A job that
@@ -45,7 +40,7 @@ jq -rn --arg event "$event" --arg ref "$ref" --rawfile scope "$scope" --slurpfil
     + wanted("macos"; $in.run == "true"; green("^Host tests on macos"))
     ) as $hosts
   # Every family but the host ones runs what Build made.
-  | (if ($scheduled | not) and (($built | length) > 0 or $ref == "refs/heads/main" or (green("^Build$") | not))
+  | (if ($scheduled | not) and (($built | length) > 0 or (green("^Build$") | not))
      then ["build"] else [] end) as $build
   | "todo=\($build + $built + $hosts | tojson)"
 '

@@ -89,7 +89,8 @@ it("cuts a read of input that never comes"):
         "sleep 30 > open 2> errors & silent=\$!",
         "\"\$0\" \"\$@\" < open",
         "status=\$?",
-        "kill \$silent",
+        # The shell may say that it ended, while it waits for it.
+        "{ kill \$silent; wait \$silent; } 2> errors",
         "exit \$status",
     ].join("\n")
     cut(&at.shell!(script, [WASM, "--engine=node", "--time-limit=1s"]).run!().unwrap(), "prompt\n")
