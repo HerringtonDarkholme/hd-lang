@@ -27,7 +27,7 @@ use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
 use pkg.program.written.{Family, factory_result, family, generator_names}
-use pkg.resolve.item.{Item, Records, decode_into, get_item}
+use pkg.resolve.item.{Decoded, Item, decode_into, get_item}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
@@ -143,7 +143,7 @@ pub struct Build:
     raws: *mut Map[u32, Kept[*Raw]]
     # The stored declarations of each module or unit that one was read of, by
     # the driver's number.
-    sections: *mut Map[u32, *mut Records]
+    sections: *mut Map[u32, *mut Decoded]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     loans: *mut Map[u32, Kept[u32]]
@@ -659,19 +659,37 @@ impl Build:
     # sends once. It reads no body, so no use of it is noted.
     # cost: the section's tables and index once, then the item's own record.
     fn stored(&self, number: u32, def: u32) -> Item?:
+        let mut section = self.section(number)?
+        section.records.item(def)
+
+    # Section `number`, whole but for the records of its items.
+    fn section(&self, number: u32) -> (*mut Decoded)?:
         let mut sections = self.sections
         match sections.get(&number):
-            .Some(known) =>
-                let mut records = *known
-                return records.item(def)
+            .Some(known) => return .Some(*known)
             .None => pass
         let (mut r, _) = self.ask("section", &self.tables(), &[number])
         let mut pool = self.pool
         let mut paths = self.paths
-        read := decode_into(&mut *pool, &mut *paths, r.blob())?
-        let mut records = box(read.records)
-        sections[number] = records
-        records.item(def)
+        let section: *mut Decoded = box(decode_into(&mut *pool, &mut *paths, r.blob())?)
+        sections[number] = section
+        .Some(section)
+
+    ## The implementations of a trait that section `number` declares; `.None`
+    ## when it does not read.
+    ## cost: the section's index once, and each one's own record.
+    pub fn implementations(&self, number: u32) -> List[*Item]?:
+        let mut section = self.section(number)?
+        let mut out: List[*Item] = []
+        for def in section.of_traits.clone():
+            out.push(box(section.records.item(def)?))
+        .Some(out)
+
+    ## The instance of `def` at `args` as every stage and the driver key it: the
+    ## arguments of its row parameters open (`pkg.mono.rows.rowless`).
+    pub fn node(&self, def: u32, args: u32) -> (u32, u32):
+        item := self.item(def)
+        (def, rowless_in(self.pool, &item.scope, &item.rows, args))
 
     ## What the driver said of `def`.
     pub fn raw(&self, def: u32) -> *Raw:
@@ -1446,16 +1464,17 @@ impl Nominal for Build:
 
 tests:
     use std.testing.assert_equal
+    use pkg.program.items.TYPED
+    use pkg.types.intern.HIDDEN
     use pkg.types.pool.I32
     use pkg.types.wire.{read_told, table_telling}
 
-    # Says of each item it is asked about that it has no declaration and is its
-    # own owner or `owner`'s.
+    # Says of each item it is asked about that it has no declaration, and of
+    # each hidden one that its body has no result and no parameter.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
         told: *mut Told
-        owner: u32? = .None
         asked: usize = 0
 
     impl Asker for Supplying:
@@ -1468,9 +1487,11 @@ tests:
             let mut words = writer()
             for _ in 0..r.count():
                 words.len(0)
-                words.u8(0)
-                own := t.def(r.u32()).unwrap()
-                words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))
+                hidden := paths.kind(t.def(r.u32()).unwrap()) == HIDDEN
+                words.u8(if hidden: TYPED else: 0)
+                if hidden:
+                    words.u32(NONE)
+                    words.len(0)
             let mut w = writer()
             w.len(0)
             tables.tell(&*paths, &mut *told, &mut w)
@@ -1495,15 +1516,14 @@ tests:
         plain := paths.item("app", "main", "f")
         assert_equal((build.raw(plain).result, driver.asked), (NONE, 2))
 
-    it("a factory has its owner's declaration too"):
+    it("a function's facts have its declaration too"):
         let mut driver = box(
             Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
         )
         build := new_build(driver, &Settings { whole: true }, true)
         let mut paths = build.paths
-        def := paths.item("app", "main", "structure choices")
+        def := paths.intern(paths.item("app", "main", "f"), HIDDEN, "facts")
         driver.pool = build.pool
         driver.paths = build.paths
-        driver.owner = .Some(paths.item("app", "main", "Structure"))
         build.declare(&[def])
         assert_equal((build.raws.len(), driver.asked), (2, 2))

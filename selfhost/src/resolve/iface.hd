@@ -15,6 +15,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.anchor.{AnchorRow, encode_diags}
 use pkg.resolve.digest.Digest
 use pkg.resolve.heads.{BINDING, FN, TRAIT}
+use pkg.resolve.impl_table.reaches_out
 use pkg.resolve.item.{Export, Item, TEMPLATE, encode_items, is_template, record_params}
 use pkg.resolve.names.Names
 use pkg.resolve.parts.{header_parts, is_free, parts_of, std_parts, ty_parts}
@@ -366,7 +367,9 @@ pub fn write_iface(
         hidden = private_impl_items(&names.pool, &items)
         items = interface_items(&names.pool, &items)
     exports := &built.names.exports
-    blob := encode_items(names, &items, exports, &built.unit.module_marks)
+    own := [for m in &unit.mods => names.module(m.path)]
+    out := reaches_out(&names.pool, &items, fn(d: u32) -> bool: own.contains(&names.module_node(d)))
+    blob := encode_items(names, &items, exports, &built.unit.module_marks, reaches_out=out)
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
     let heads = xxh3_128(&blob)
     let api = heads

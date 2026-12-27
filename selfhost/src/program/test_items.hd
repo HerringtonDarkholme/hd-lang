@@ -3,7 +3,7 @@
 use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
-use pkg.program.items.{BODY, DROPPED, HAS_ITEM}
+use pkg.program.items.{BODY, HAS_ITEM}
 use pkg.program.memory.write_mask
 use pkg.program.settings.Settings
 use pkg.resolve.item.{
@@ -92,6 +92,10 @@ impl Declaring:
             sections[item.def] = encode_items(names, &[box(item.clone())], &[], &[])
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
+
+    ## Has `item` as the section of its number.
+    pub fn keep(&self, pool: *mut Pool, paths: *mut Paths, item: Item) -> void:
+        self.write(pool, paths, box(Told::new()), &[([], 0, item)], &mut writer())
 
 ## The answer to a "section" question that `r` holds.
 pub fn section(sections: *mut Map[u32, List[u8]], r: &mut Reader) -> List[u8]:
@@ -235,7 +239,7 @@ impl Items:
 
     fn byte(&self, def: u32) -> u8:
         decl := self.decls.get(&def).unwrap()
-        HAS_ITEM | (if decl.has_body: BODY else: 0) | (if decl.hooked: DROPPED else: 0)
+        HAS_ITEM | (if decl.has_body: BODY else: 0)
 
     fn item(&self, def: u32) -> Item:
         let mut paths = self.paths
@@ -280,7 +284,7 @@ impl Items:
                 match &decl.holds:
                     .Some(types) =>
                         fields := [for ty in types => Field { name: unnamed, ty: *ty }]
-                        .Struct(fields, TypeAttrs { not_copy: decl.hooked })
+                        .Struct(fields, TypeAttrs { not_copy: decl.hooked, has_drop: decl.hooked })
                     .None => .Fn(sig, FnAttrs { call })
         Item { def, name, public: true, data }
 
@@ -303,23 +307,11 @@ impl Items:
             w.u32(*module)
             w.len(1)
             w.u32(tables.def(&*self.paths, *module))
-            empty := []
-            rows := self.impls.get(module).unwrap_or(&empty)
-            w.len(rows.len())
-            for made in rows:
-                w.u8(0)
-                w.u32(tables.def(&*self.paths, made.trait_))
-                w.u32(tables.def(&*self.paths, made.def))
-                w.u8(0)
-                w.u32(self.row(&mut tables, made.self_ty))
-                w.u32(self.no_arguments(&mut tables))
-                # No lifetime, no parameter of its head, no step and no
-                # associated type; written.
-                for _ in 0..2:
-                    w.u8(0)
-                for _ in 0..2:
-                    w.len(0)
-                w.u8(0)
+            made := [for i in self.impls.get(module).unwrap_or(&[]) => i.def]
+            w.len(made.len())
+            for def in made:
+                self.declaring.keep(self.pool, self.paths, self.item(def))
+                w.u32(def)
         self.tell(&tables, out)
         out.bytes.append(&mut w.bytes)
 

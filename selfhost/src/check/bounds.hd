@@ -20,33 +20,21 @@ use pkg.check.normalize.rigid
 use pkg.check.deps.outlives.{Prover, Written, escapes, prover}
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.check.contain.{Contained, Holding, contained}
-use pkg.resolve.item.{
-    DELEGATED,
-    DERIVATION,
-    DERIVED,
-    is_template,
-    Item,
-    TUPLE_TEMPLATE,
-    UNION_TEMPLATE,
-}
+use pkg.resolve.impl_table.{Callables, table_of}
+use pkg.resolve.item.{is_template, Item}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
-use pkg.resolve.state.{STATIC_LIFETIME, Unit}
+use pkg.resolve.state.Unit
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
 use pkg.types.few.Seen
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
-    ImplOrigin,
     HeadKey,
     ImplRef,
-    ImplRow,
-    ImplTable,
     ImplView,
     MemberStep,
-    PlanStep,
     head_key,
-    impl_table,
     owner_map,
     unit_impls,
     universe_impls,
@@ -206,73 +194,6 @@ fn head_of(pool: &Pool, t: u32) -> u32:
         .Adt(_, _) =>
             pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
         _ => POISON
-
-# The implementations `items` as a table (`impl_table`). Rows of one trait come
-# together; their order within one would decide only between heads that
-# overlap, and no two of a closure do.
-fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
-    pool := &u.names.pool
-    known := &u.names.known
-    let mut by_trait: Map[u32, List[*Item]] = {}
-    for it in items:
-        match &it.data:
-            .Impl(data) =>
-                match by_trait.get_mut(&data.trait_def):
-                    .Some(list) => list.push(*it)
-                    .None => by_trait[data.trait_def] = [*it]
-            _ => pass
-    let mut table = impl_table()
-    for (trait_, list) in &by_trait:
-        for it in list:
-            let .Impl(data) = &it.data else:
-                continue
-            let mut plan: List[PlanStep] = []
-            for k in 0..it.generics.len():
-                param := u8(k)
-                for b in &it.generics[k].bounds:
-                    let .TraitValue(def, args, bindings) = pool.get(*b) else:
-                        continue
-                    plan.push(.Bound(param, def, args))
-                    if def == known.fn_trait || def == known.fn_mut_trait:
-                        plan.push(.Call(param, args, known.suspend))
-                    # A binding to a bare parameter fixes it.
-                    for (assoc, t) in &bindings:
-                        match pool.get(t):
-                            .Param(owner, index) if owner == it.def =>
-                                plan.push(.Bind(param, def, args, assoc, u8(index)))
-                            _ => pass
-            origin := if data.kind == TUPLE_TEMPLATE:
-                ImplOrigin.TupleTemplate
-            else if data.kind == UNION_TEMPLATE:
-                .UnionTemplate
-            else if data.kind == DELEGATED:
-                .Delegated(0)
-            else if data.kind == DERIVED || data.kind == DERIVATION:
-                .Derived(*trait_)
-            else:
-                .Written
-            outlives := (
-                data.self_lifetimes.contains(&STATIC_LIFETIME)
-                || data.trait_slots.contains(&STATIC_LIFETIME)
-            )
-            table.push(
-                pool,
-                ImplRow {
-                    trait_: *trait_,
-                    def: it.def,
-                    n_params: u8(it.generics.len()),
-                    head_self: data.self_ty,
-                    head_args: data.trait_args,
-                    head_outlives: outlives,
-                    self_head_params: data.self_head_params,
-                    plan,
-                    assoc: data.assoc.clone(),
-                    origin,
-                    rank: 0,
-                },
-            )
-    table.index()
-    table
 
 ## How a call reaches a trait's method (`ChoiceKind`): an implementation,
 ## by its definition; a clause of the environment, by [`BY_BOUND`]; a trait
@@ -1616,7 +1537,13 @@ impl Bounds:
             .Some(rows) => rows
             .None =>
                 names := &self.u.names
-                table := box(table_of(&*self.u, &found.impls))
+                known := &names.known
+                calls := Callables {
+                    fn_trait: known.fn_trait,
+                    fn_mut_trait: known.fn_mut_trait,
+                    suspend: known.suspend,
+                }
+                table := box(table_of(&names.pool, &calls, &found.impls))
                 box(unit_impls(id, table, &names.pool, &names.paths, &view.owners))
         found.rows = .Some(rows)
         view.extra.add(id, rows)

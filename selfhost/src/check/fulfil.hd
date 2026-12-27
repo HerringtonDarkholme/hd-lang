@@ -23,10 +23,10 @@ use pkg.resolve.item.{
     UNION_TEMPLATE,
     WRITTEN,
     is_impl,
+    STATIC_LIFETIME,
 }
 use pkg.resolve.names.Names
 use pkg.resolve.src.{Span, Src}
-use pkg.resolve.state.STATIC_LIFETIME
 use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK}
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.intern.NONE

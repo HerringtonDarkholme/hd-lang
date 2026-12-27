@@ -579,7 +579,8 @@ impl Asked:
         if wanted.is_empty():
             return
         let mut q = self.question()
-        for (def, args) in &wanted:
+        for (def, given) in &wanted:
+            let (_, args) = self.build.node(def, given)
             q.def(def)
             q.list(args)
         let mut r = q.ask("c_copies")
@@ -909,12 +910,19 @@ impl ProgramEnv for Asked:
         self.build.loan(item, args).map(fn(k): u8(k))
 
     fn source_is_std(&self, at: &SourceAt) -> bool:
-        if at.derived && self.build.raw(at.item).std_template():
-            return true
-        # The package its path begins with; one that a template of another
-        # package wrote is the template's.
+        # The package its path begins with; one that a template wrote is the
+        # template's, which its trait's package declares
+        # (`annot.template.module`).
         paths := self.build.paths
         let root = at.item
+        member := if at.derived: self.build.raw(at.item).member_of() else: NONE
+        if member != NONE:
+            match &self.build.raw(member).item:
+                .Some(item) =>
+                    match &item.data:
+                        .Impl(head) if head.trait_def != NONE => root = head.trait_def
+                        _ => pass
+                .None => pass
         while paths.parent(root) != NONE:
             root = paths.parent(root)
         paths.segment(root) == "std"
@@ -987,7 +995,7 @@ impl ProgramEnv for Asked:
             .None => pass
         let mut q = self.question()
         q.def(def)
-        q.list(args)
+        q.list(self.build.node(def, args)._1)
         let found: Held? = match self.one_body("c_exclusive", &q):
             .Ok(held) => .Some(held)
             .Err(_) => .None

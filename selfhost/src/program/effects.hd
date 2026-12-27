@@ -23,7 +23,6 @@ use pkg.inline.allocations.CallMemory
 use pkg.inline.program.Hashed
 use pkg.mono.instances.MAX_DEPTH
 use pkg.mono.keys.{Canons, canons}
-use pkg.mono.rows.rowless_in
 use pkg.mono.stable.stable
 use pkg.mono.subst.{close, substitute_in}
 use pkg.mono.type_depth.{Depths, depths}
@@ -439,8 +438,7 @@ impl Effects:
 
     # The number of `def`'s instance at `args`.
     fn node(&self, def: u32, args: u32) -> usize:
-        item := self.build.item(def)
-        key := (def, rowless_in(self.build.pool, &item.scope, &item.rows, args))
+        key := self.build.node(def, args)
         let mut found = self.found
         match found.places.get(&key):
             .Some(k) => return *k

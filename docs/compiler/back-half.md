@@ -275,7 +275,7 @@ Requirement rows never become type arguments
   first 64 bits of the key's content hash, so adding a key elsewhere
   changes no context-using body. Every instance of an item takes the
   open row as the argument of each of its own and inherited row
-  parameters (`Env::node`), so one instance serves every row
+  parameters (`pkg.program.build.Build.node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
   placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned

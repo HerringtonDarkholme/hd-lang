@@ -18,6 +18,7 @@ pub use self.{
     hints,
     inherent,
     iface,
+    impl_table,
     impls,
     items,
     job,

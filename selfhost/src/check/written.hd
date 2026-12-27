@@ -17,9 +17,8 @@ use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
 use pkg.check.header.Heads
 use pkg.check.lacks.{field_note, float_note, marked_fields}
 use pkg.check.normalize.{normal_in, rigid}
-use pkg.resolve.item.{AliasUse, Generic, Item}
+use pkg.resolve.item.{AliasUse, Generic, Item, STATIC_LIFETIME}
 use pkg.resolve.lower.bound_goals
-use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.canon.TraitRef
 use pkg.types.few.Seen

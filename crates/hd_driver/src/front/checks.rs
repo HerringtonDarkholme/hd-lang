@@ -5,9 +5,9 @@ use hd_base::work::{Counter, add};
 use hd_base::{FileId, Span};
 
 use super::{
-    Arc, CheckInput, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, Item, ModuleId,
-    NotImplemented, OwnerMap, Plans, Reader, Run, Stage, UnitId, UnitImpls, UnitJob, Writer, is,
-    join_sections, lock, u32_of, unit_stage,
+    Arc, CheckInput, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
+    NotImplemented, OwnerMap, Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock,
+    u32_of, unit_stage,
 };
 use crate::Owed;
 use crate::unit_stage::UnitGoal;
@@ -197,22 +197,6 @@ impl Run<'_> {
             }
             o
         })
-    }
-
-    /// A unit's impls, frozen with its interface (`docs/compiler/type-checking.md` (trait solver) §3.2,
-    /// §3.3); `None` when the interface was not built.
-    pub(crate) fn unit_impls(&self, f: UnitId) -> Option<&UnitImpls> {
-        self.unit_impls[f.idx()]
-            .get_or_init(|| {
-                let iface = self.iface_of(f)?;
-                // Only the impls' records are read (#213).
-                let impls: Vec<&Item> = iface.items.impls().collect();
-                let table = hd_iface::impl_table(&self.names(), &impls);
-                let fi = UnitImpls::new(f, table, self.pool.types(), &self.paths, self.owners());
-                lock(&self.counters).view_units += 1;
-                Some(Arc::new(fi))
-            })
-            .as_deref()
     }
 
     /// The member steps of the templates that module `m` declares

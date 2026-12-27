@@ -23,6 +23,9 @@ use pkg.types.wire.{
     writer,
 }
 
+## Lifetime number of `'static`.
+pub let STATIC_LIFETIME: u16 = 0xFFFF
+
 ## One generic parameter (`iface::Generic`).
 @derive(Eq, Clone)
 pub struct Generic:
@@ -668,12 +671,15 @@ pub struct Export:
 
 ## The bytes of `items`, `exports` (sorted by module and name) and module
 ## marks (`encode_items`): entry-local tables, then the records at offsets
-## their index names, so one decodes alone.
+## their index names, so one decodes alone; and whether a goal may need an
+## implementation among them that no name of it leads to (`reaches_out` of
+## `pkg.resolve.impl_table`).
 pub fn encode_items(
     names: *mut Names,
     items: &List[*Item],
     exports: &List[Export],
     module_marks: &List[ModuleMark],
+    reaches_out: bool = false,
 ) -> List[u8]:
     let mut body = ItemWriter::new(names)
     let mut index = writer()
@@ -712,6 +718,8 @@ pub fn encode_items(
     out.append(index.bytes)
     out.blob(&body.out.bytes)
     out.append(tail.bytes)
+    # Last, where the driver reads it without the rest (`impls_of`).
+    out.u8(bit(reaches_out, 0))
     out.bytes
 
 ## The hash of `items`, in which the hash that `hashes` has for a type stands
@@ -850,6 +858,7 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
         experimental := r.u8() & 1 != 0
         message := opt_sym(&mut r, &tables)?
         module_marks.push(ModuleMark { module, mark: Mark { experimental, message } })
+    _ := r.u8()
     if !r.ok():
         return .None
     records := Records { blob: r, tables, base, offsets }

@@ -15,7 +15,6 @@ use super::own::reads::Reads;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, SliceSort as _};
 use hd_tir::{Body, NONE};
-use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -211,23 +210,18 @@ impl Env<'_> {
             BodyKind::Default | BodyKind::Fact => item.is_none(),
             _ => false,
         });
-        let is_std = |def| self.run.is_std_def(def);
         let held = self.run.scenario_hold_target();
         w.u8(u8::try_from(flags(&[
             item.is_some(),
             self.has_body(def),
-            self.has_drop(def),
             unsigned && self.init_suspends(def),
             typed.is_some(),
             held.is_some_and(|(held, _)| held == def),
             typed.is_some_and(|body| body.kind == BodyKind::Default),
-            self.template_method(def).is_some_and(is_std),
         ]))
         .ok()?);
         if item.is_some() {
             w.u32(self.p.items.section_of(def)?);
-        } else {
-            w.u32(tables.def(self.generics_owner(def)));
         }
         let Some(body) = typed else {
             return Some(());
@@ -284,12 +278,12 @@ impl Env<'_> {
         Some(())
     }
 
-    /// Tables, then the implementations of each unit that declares one of the
-    /// words' definitions (`pkg.program.choosing.Choosing.read_impls`): its
-    /// number, the path of each of its modules, and its rows, each after how
-    /// a goal finds it. For no words, the program's test implementations and
-    /// each unit with a row that no goal's trait or type leads to. Cost:
-    /// linear in those rows.
+    /// Tables, then each unit that declares one of the words' definitions
+    /// (`pkg.program.choosing.Choosing.read_impls`): its number, the path of
+    /// each of its modules, and the numbers of the sections that hold its
+    /// declarations. For no words, each unit with an implementation that no
+    /// goal's trait or type leads to. Cost: a step for each of their modules,
+    /// and for no words, for each module of the program.
     fn impls_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
         let mut units = Vec::new();
         let start = r.at_end();
@@ -297,42 +291,30 @@ impl Env<'_> {
             let owner = self.run.owners().owner(&self.run.paths, t.def(r.u32())?);
             units.extend(owner);
         }
+        let table = &self.run.table;
+        let sections =
+            |id: hd_base::UnitId| self.p.items.sections_of(id, &table.units[id.idx()].modules);
         if start {
-            units.extend((self.run.table.units.iter()).map(|u| u.id).filter(|&id| {
-                (self.run.unit_impls(id)).is_some_and(hd_types::impls::UnitImpls::in_universe)
-            }));
+            let reaches = |id| {
+                let mut all = sections(id).into_iter();
+                all.any(|number| self.p.items.reaches_out(number))
+            };
+            units.extend((table.units.iter()).map(|u| u.id).filter(|&id| reaches(id)));
         }
         units.sort_stable_by_key(|u| u.idx());
         units.dedup();
         let names = self.run.names();
-        let own = (start && !self.p.test_impls.def.is_empty()).then_some(&self.p.test_impls);
         self.rows(w, |rows| {
-            rows.count(units.len() + usize::from(own.is_some()));
-            if let Some(table) = own {
-                rows.count(OWN_TABLE as usize);
-                rows.count(0);
-                rows.impls(table, |_| 0)?;
-            }
+            rows.count(units.len());
             for id in units {
                 rows.count(id.idx());
-                let modules = &self.run.table.units[id.idx()].modules;
+                let modules = &table.units[id.idx()].modules;
                 rows.count(modules.len());
                 for module in modules {
-                    let path = names.module(&self.run.table.modules[module.idx()].path);
+                    let path = names.module(&table.modules[module.idx()].path);
                     rows.def(DefId::from_raw(path.raw()));
                 }
-                let Some(impls) = self.run.unit_impls(id) else {
-                    rows.count(0);
-                    continue;
-                };
-                rows.impls(&impls.table, |row| {
-                    let among = |rows: &[u32]| rows.binary_search(&row).is_ok();
-                    if among(&impls.arg_impls) {
-                        1
-                    } else {
-                        u8::from(among(&impls.unowned)) * 2
-                    }
-                })?;
+                rows.column(&sections(id));
             }
             Some(())
         })

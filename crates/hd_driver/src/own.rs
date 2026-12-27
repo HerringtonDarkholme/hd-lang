@@ -24,7 +24,7 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_opt::steps::Step;
 use hd_tir::Body;
-use hd_types::{Ty, TyData, TyList};
+use hd_types::{Ty, TyList};
 
 use self::kept::{KeptBody, Named};
 use self::reads::{Kind, Reads};
@@ -59,12 +59,8 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-/// The marker that an instance has for each row parameter (`pkg.mono`): the
-/// row's keys come in the context.
-const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
-
 /// An instance the summaries describe: an item and its type arguments as
-/// collection keys them ([`Env::node`]). A non-generic item's, and
+/// collection keys them (`pkg.program.build.Build.node`). A non-generic item's, and
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
@@ -105,29 +101,6 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// Instance `(def, args)` as collection keys it ([`Node`]): a
-    /// row-polymorphic body is compiled once, whatever keys its row argument
-    /// lists, and takes those keys' providers in a context
-    /// (`req.poly.one-body`, `docs/compiler/back-half.md` §12.4).
-    pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
-        let pool = &self.run.pool;
-        let owner = self.generics_owner(def);
-        let rows = self.generic_rows(owner);
-        if !rows.contains(&true) {
-            return (def, args);
-        }
-        // A trait's own arguments stay as they are: they choose its
-        // implementation.
-        let fixed = (self.parent(owner)).filter(|&(parent, _)| self.impl_head(parent).is_none());
-        let fixed = fixed.map_or(0, |(_, n)| n);
-        let open = pool.intern_ty(&TyData::Canon(OPEN_ROW));
-        let mut all = pool.list_items(args).to_vec();
-        for (arg, _) in (all.iter_mut().zip(rows).skip(fixed)).filter(|&(_, row)| row) {
-            *arg = open;
-        }
-        (def, pool.list(&all))
-    }
-
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
     fn render_lifted(&self, (def, args): Node, owned: &Body) {

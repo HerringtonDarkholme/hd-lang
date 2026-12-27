@@ -16,7 +16,7 @@ use super::{
     Arc, BuildProfile, CacheSection, CheckInput, CheckOut, CheckOutput, EntryKind, Goal, Hash128,
     HashSet, InitRun, InputEntries, Item, ModuleId, Mutex, Names, NotImplemented, OnceLock,
     OwnerMap, Plans, Reader, ReplInputs, ReusedIface, Run, SkimOut, Stage, UnitId, UnitIface,
-    UnitImpls, UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
+    UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;

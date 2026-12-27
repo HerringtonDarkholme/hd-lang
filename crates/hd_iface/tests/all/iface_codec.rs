@@ -1,14 +1,24 @@
-//! Interface cache codecs: auxiliary sections, damaged blobs and lazy reads.
+//! Interface cache codecs: auxiliary sections, damaged blobs and lazy reads, of
+//! an interface that hd wrote.
 
 use std::sync::Arc;
 
-use hd_iface::KnownItems;
 use hd_iface::iface::{
-    CallAttrs, FnAttrs, FnSig, Item, ItemData, Names, TypeAttrs, decode_items, decode_lazy,
-    decode_lazy_in, decode_module_uses, decode_private_names, encode_items,
+    Item, Names, decode_items, decode_lazy, decode_lazy_in, decode_module_uses,
+    decode_private_names,
 };
+use hd_iface::{KnownItems, MarkKind};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_types::{InternPool, Prim, TyData};
+use hd_types::InternPool;
+
+/// A declaration of each kind of record.
+const SOURCE: &str = include_str!("declarations.hd");
+
+/// Its interface, as a build stores it.
+fn stored() -> &'static [u8] {
+    static BLOB: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    BLOB.get_or_init(|| super::resolved::stored(SOURCE))
+}
 
 /// A section of rows of strings, as the front stage writes it.
 fn section<const N: usize>(rows: &[[&str; N]]) -> Vec<u8> {
@@ -46,34 +56,6 @@ impl Run {
             syms: &self.syms,
             known: &self.known,
         }
-    }
-
-    fn items(&self) -> Vec<Item> {
-        let names = self.names();
-        let integer = self.pool.intern_ty(&TyData::Prim(Prim::I32));
-        vec![
-            Item::new(
-                names.item("app.data", "Record"),
-                self.syms.intern("Record"),
-                true,
-                ItemData::Struct(Vec::new(), TypeAttrs::default()),
-            ),
-            Item::new(
-                names.item("app.data", "make"),
-                self.syms.intern("make"),
-                true,
-                ItemData::Fn(
-                    FnSig::simple(Vec::new(), Vec::new(), integer),
-                    FnAttrs {
-                        call: CallAttrs {
-                            configured: true,
-                            ..CallAttrs::default()
-                        },
-                        ..FnAttrs::default()
-                    },
-                ),
-            ),
-        ]
     }
 }
 
@@ -138,46 +120,37 @@ fn auxiliary_sections_reject_invalid_utf8() -> Result<(), &'static str> {
 }
 
 #[test]
-fn lazy_index_and_configured_iteration_decode_only_requested_records() -> Result<(), &'static str> {
+fn an_interface_decodes_the_records_it_is_asked_for() {
     let run = Run::new();
     let names = run.names();
-    let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
-    let (items, exports) = decode_lazy(&names, Arc::from(bytes)).ok_or("lazy index")?;
-    assert_eq!(items.len(), 2);
-    assert!(exports.is_empty());
-    assert_eq!(items.defs(), &[wanted[0].def, wanted[1].def]);
+    let (all, _) = decode_items(&names, stored()).expect("the items read");
+    let (items, exports) = decode_lazy(&names, Arc::from(stored())).expect("the index reads");
+    assert_eq!(items.len(), all.len());
+    assert_eq!(items.decoded(), 0, "the index reads no record");
+    let place = |name: &str| (all.iter().position(|i| names.text(i.name) == name)).expect("item");
+    // The parameter names come with the index, before any record.
+    let first = place("first");
+    assert_eq!(names.param_name(items.defs()[first], 0), "T");
+    assert!(exports.iter().any(|e| names.text(e.name) == "first"));
+    let marks = items.module_marks();
+    assert_eq!((marks.len(), marks[0].1.kind), (1, MarkKind::Experimental));
     assert_eq!(items.decoded(), 0);
-    assert!(items.get(2).is_none());
-    assert_eq!(items.decoded(), 0);
-    assert_eq!(items.configured().collect::<Vec<_>>(), vec![&wanted[1]]);
-    assert_eq!(items.decoded(), 1);
-    assert_eq!(items.configured().collect::<Vec<_>>(), vec![&wanted[1]]);
-    assert_eq!(items.decoded(), 1);
-    assert_eq!(
-        (&items).into_iter().collect::<Vec<_>>(),
-        wanted.iter().collect::<Vec<_>>()
-    );
-    assert_eq!(items.decoded(), 2);
-    Ok(())
-}
-
-#[test]
-fn an_empty_interface_has_no_item() -> Result<(), &'static str> {
-    let run = Run::new();
-    let names = run.names();
-    let bytes = encode_items(&names, &[], &[], &[]).map_err(|_| "encode")?;
-    let (items, exports) = decode_lazy(&names, Arc::from(bytes)).ok_or("empty interface")?;
-    assert_eq!(items.len(), 0);
-    assert_eq!(items.iter().count(), 0);
-    assert!(items.get(0).is_none());
-    assert!(exports.is_empty());
-    Ok(())
+    for _ in 0..2 {
+        assert_eq!(items.get(first), Some(&all[first]));
+        assert_eq!(items.decoded(), 1, "one record, decoded once");
+    }
+    assert!(items.get(all.len()).is_none());
+    let configured: Vec<_> = items.configured().map(|i| names.text(i.name)).collect();
+    assert_eq!(configured, ["profile"]);
+    assert_eq!(items.decoded(), 2, "only the configured record");
+    assert!(items.iter().eq(all.iter()));
+    let iface = hd_iface::unit_iface("app", items, Vec::new(), Vec::new());
+    assert_eq!(iface.item(all[first].def), Some(&all[first]));
 }
 
 /// The auxiliary section of `items`' documentation
 /// (`selfhost/src/resolve/iface.hd` writes it).
-fn encode_docs(items: &[Item]) -> Vec<u8> {
+fn docs_of(items: &[Item]) -> Vec<u8> {
     let mut w = hd_base::wire::Writer::default();
     w.len_of(items);
     for item in items {
@@ -194,14 +167,12 @@ fn encode_docs(items: &[Item]) -> Vec<u8> {
 }
 
 #[test]
-fn docs_refresh_updates_already_decoded_and_still_lazy_records() -> Result<(), &'static str> {
+fn docs_attach_to_read_and_unread_records_and_damaged_ones_change_nothing() {
     let run = Run::new();
     let names = run.names();
-    let mut wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
-    let (mut items, _) = decode_lazy(&names, Arc::from(bytes.clone())).ok_or("decode")?;
+    let (mut wanted, _) = decode_items(&names, stored()).expect("the items read");
+    let (mut items, _) = decode_lazy(&names, Arc::from(stored())).expect("the index reads");
     assert_eq!(items.get(0), Some(&wanted[0]));
-    assert_eq!(items.decoded(), 1);
     for revision in ["initial", "updated"] {
         for item in &mut wanted {
             item.docs = vec![
@@ -209,315 +180,55 @@ fn docs_refresh_updates_already_decoded_and_still_lazy_records() -> Result<(), &
                 (vec!["member".into()], "member docs".into()),
             ];
         }
-        items
-            .attach_docs(&encode_docs(&wanted))
-            .ok_or("attach docs")?;
-        assert_eq!(items.decoded(), 1, "metadata never forces the second item");
+        (items.attach_docs(&docs_of(&wanted))).expect("the docs read");
+        assert_eq!(items.decoded(), 1, "docs decode no record");
         assert_eq!(items.get(0), Some(&wanted[0]));
     }
-    assert_eq!(items.get(1), Some(&wanted[1]));
-    assert_eq!(items.decoded(), 2);
-    assert_eq!(
-        encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode docs")?,
-        bytes
-    );
-    Ok(())
-}
-
-#[test]
-fn rejected_docs_leave_all_existing_docs_unchanged() -> Result<(), &'static str> {
-    let run = Run::new();
-    let names = run.names();
-    let mut wanted = run.items();
-    for item in &mut wanted {
-        item.docs = vec![(Vec::new(), "original".into())];
-    }
-    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
-    let (mut items, _) = decode_lazy(&names, Arc::from(bytes)).ok_or("decode")?;
-    let docs = encode_docs(&wanted);
-    items.attach_docs(&docs).ok_or("original docs")?;
-    assert_eq!(items.get(0), Some(&wanted[0]));
-    assert!(items.attach_docs(&encode_docs(&wanted[..1])).is_none());
+    let docs = docs_of(&wanted);
+    assert!(items.attach_docs(&docs_of(&wanted[..1])).is_none());
     for end in 0..docs.len() {
         assert!(items.attach_docs(&docs[..end]).is_none(), "prefix {end}");
     }
     let mut trailing = docs;
     trailing.push(0);
     assert!(items.attach_docs(&trailing).is_none());
-    assert_eq!(items.get(0), Some(&wanted[0]));
-    assert_eq!(items.get(1), Some(&wanted[1]));
-    Ok(())
+    assert!(items.iter().eq(wanted.iter()));
 }
 
 #[test]
-fn interface_range_owns_the_blob_without_reading_surrounding_bytes() -> Result<(), &'static str> {
+fn interface_range_owns_the_blob_without_reading_surrounding_bytes() {
     let run = Run::new();
     let names = run.names();
-    let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
-    let mut packed = vec![0xff; 17];
-    packed.extend_from_slice(&bytes);
-    packed.extend_from_slice(&[0xff; 13]);
-    let packed: Arc<[u8]> = Arc::from(packed);
-    let (items, _) =
-        decode_lazy_in(&names, Arc::clone(&packed), 17..17 + bytes.len()).ok_or("range")?;
+    let (wanted, _) = decode_items(&names, stored()).expect("the items read");
+    let packed: Arc<[u8]> = Arc::from([&[0xff; 17], stored(), &[0xff; 13]].concat());
+    let range = 17..17 + stored().len();
+    let (items, _) = decode_lazy_in(&names, Arc::clone(&packed), range).expect("range");
     drop(packed);
-    assert_eq!(items.get(1), Some(&wanted[1]));
-    assert_eq!(items.get(0), Some(&wanted[0]));
-    assert!(decode_lazy_in(&names, Arc::from(bytes.as_slice()), 0..bytes.len() + 1).is_none());
-    Ok(())
+    assert!(items.iter().eq(wanted.iter()));
+    let past = 0..stored().len() + 1;
+    assert!(decode_lazy_in(&names, Arc::from(stored()), past).is_none());
 }
 
+/// A blob cut short is a cache miss, and so is one that names a row or a tag
+/// that nothing writes; no damage stops the compiler.
 #[test]
-fn every_truncated_item_blob_is_a_cache_miss() -> Result<(), &'static str> {
+fn a_damaged_interface_is_a_cache_miss() {
     let run = Run::new();
     let names = run.names();
-    let wanted = run.items();
-    let bytes = encode_items(&names, &wanted, &[], &[]).map_err(|_| "encode")?;
-    assert_eq!(decode_items(&names, &bytes), Some((wanted, Vec::new())));
-    for end in 0..bytes.len() {
+    for end in 0..stored().len() {
         assert!(
-            decode_items(&names, &bytes[..end]).is_none(),
+            decode_items(&names, &stored()[..end]).is_none(),
             "prefix {end}"
         );
     }
-    Ok(())
-}
-
-/// A corrupt item record is an ordinary cache miss, including on lazy reads.
-/// The builtin control also has none of a callable's or declared type's attrs.
-#[test]
-fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() {
-    let run = Run::new();
-    let names = run.names();
-    let builtin = Item::new(
-        names.item("codec.control", "BareBuiltin"),
-        names.syms.intern("BareBuiltin"),
-        true,
-        ItemData::Builtin(TypeAttrs::default()),
-    );
-    assert!(builtin.call().is_none());
-    let mut bytes =
-        encode_items(&names, std::slice::from_ref(&builtin), &[], &[]).expect("encode builtin");
-    assert_eq!(
-        decode_items(&names, &bytes),
-        Some((vec![builtin.clone()], vec![]))
-    );
-    let (good, _) = decode_lazy(&names, Arc::from(bytes.clone())).expect("valid index");
-    assert_eq!(good.get(0), Some(&builtin));
-
-    // put_item's builtin discriminator is followed only by its empty
-    // attribute flags, the empty export count and the empty module-mark
-    // count. Check that boundary explicitly before corrupting its kind byte.
-    let tag = bytes.len() - 2 * size_of::<u32>() - 2;
-    assert_eq!(bytes[tag], 9);
-    assert_eq!(&bytes[tag + 1..], &[0; 1 + 2 * size_of::<u32>()]);
-    bytes[tag] = u8::MAX;
-    assert!(decode_items(&names, &bytes).is_none());
-    let (bad, _) =
-        decode_lazy(&names, Arc::from(bytes)).expect("record corruption leaves index valid");
-    assert_eq!(bad.decoded(), 0);
-    assert!(bad.get(0).is_none());
-    assert_eq!(bad.decoded(), 1);
-    assert!(bad.get(0).is_none());
-    assert_eq!(bad.decoded(), 1, "a cached failure is not decoded again");
-}
-
-/// std's `Suspend` is a builtin declared `@must_use` (`flow.must-use.discard`),
-/// and the mark survives the interface codec.
-#[test]
-fn must_use_builtin_round_trips() {
-    let run = Run::new();
-    let names = run.names();
-    let marks = TypeAttrs {
-        must_use: Some(hd_iface::MustUse { message: None }),
-        ..TypeAttrs::default()
-    };
-    let suspend = Item::new(
-        run.known.suspend,
-        run.syms.intern("Suspend"),
-        true,
-        ItemData::Builtin(marks),
-    );
-    let bytes =
-        encode_items(&names, std::slice::from_ref(&suspend), &[], &[]).expect("encode builtin");
-    assert_eq!(decode_items(&names, &bytes), Some((vec![suspend], vec![])));
-}
-
-#[test]
-fn damaged_exports_are_cache_misses() -> Result<(), &'static str> {
-    let run = Run::new();
-    let names = run.names();
-    let wanted = run.items();
-    let exports = [hd_iface::iface::Export {
-        module: "app.exported".into(),
-        name: wanted[0].name,
-        def: wanted[0].def,
-        kind: hd_iface::iface::HeadKind::Struct,
-    }];
-    let bytes = encode_items(&names, &wanted, &exports, &[]).map_err(|_| "encode")?;
-    assert_eq!(
-        decode_items(&names, &bytes),
-        Some((wanted, exports.to_vec()))
-    );
-    let mut bad_kind = bytes.clone();
-    let last = bad_kind.last_mut().ok_or("export tag")?;
-    *last = 0xff;
-    assert!(decode_items(&names, &bad_kind).is_none());
-    let mut bad_module = bytes;
-    let at = bad_module
-        .windows(12)
-        .position(|s| s == b"app.exported")
-        .ok_or("export module")?;
-    bad_module[at] = 0xff;
-    assert!(decode_items(&names, &bad_module).is_none());
-    Ok(())
-}
-
-/// Result-path metadata is read back from disk independently of the source
-/// resolver (ref.result.path.form, ref.result.path.lifetime). Re-intern in a
-/// different session so matching numeric symbol IDs cannot mask a lost path.
-#[test]
-fn result_paths_survive_eager_and_lazy_interfaces_in_a_fresh_session() {
-    let source = include_str!("inputs/result_paths.hd");
-    let writer = Run::new();
-    let (items, exports) = super::resolved::resolve_in(writer.names(), source);
-    let bytes = encode_items(&writer.names(), &items, &exports, &[]).expect("encode result paths");
-
-    let reader = Run::new();
-    reader.paths.item("other", "before", "Earlier");
-    reader.syms.intern("an earlier symbol");
-    assert_ne!(writer.syms.intern("name"), reader.syms.intern("name"));
-    let names = reader.names();
-    let (eager, _) = decode_items(&names, &bytes).expect("eager result paths");
-    let (lazy, _) = decode_lazy(&names, Arc::from(bytes)).expect("lazy result paths");
-    assert_eq!(lazy.decoded(), 0);
-
-    for (function, expected) in [
-        (
-            "parts",
-            vec![(0, 1, vec!["name", "first"]), (1, 0, vec!["name", "last"])],
-        ),
-        ("tuple", vec![(0, 0, vec!["_1", "name", "first"])]),
-    ] {
-        let index = eager
-            .iter()
-            .position(|item| names.text(item.name) == function)
-            .expect("function in eager interface");
-        let item = lazy.get(index).expect("function in lazy interface");
-        assert_eq!(item, &eager[index]);
-        let sig = item.sig().expect("function signature");
-        let actual: Vec<_> = sig
-            .paths
-            .iter()
-            .map(|path| {
-                (
-                    path.slot,
-                    path.param,
-                    path.fields
-                        .iter()
-                        .map(|field| names.text(*field))
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect();
-        assert_eq!(actual, expected, "{function}");
+    let mut missed = 0;
+    let mut bytes = stored().to_vec();
+    for at in 0..bytes.len() {
+        let was = std::mem::replace(&mut bytes[at], 0xff);
+        // Fresh tables, as a damaged name is a new one.
+        let run = Run::new();
+        missed += usize::from(decode_items(&run.names(), &bytes).is_none());
+        bytes[at] = was;
     }
-    assert_eq!(
-        lazy.decoded(),
-        2,
-        "only the requested signatures are decoded"
-    );
-}
-
-/// Generic kind and impl metadata are queried the same way before and
-/// after caching, even when diagnostics do not ask for a const-slot label.
-#[test]
-fn generic_and_impl_metadata_survive_interface_roundtrip() -> Result<(), &'static str> {
-    let run = Run::new();
-    let names = run.names();
-    let text = include_str!("inputs/generic_item_metadata.hd");
-    let (items, exports) = super::resolved::resolve_in(names, text);
-    let bytes = encode_items(&names, &items, &exports, &[]).map_err(|_| "encode resolved items")?;
-    let (decoded, decoded_exports) = decode_items(&names, &bytes).ok_or("decode resolved items")?;
-    assert_eq!(decoded_exports, exports);
-    for view in [&items, &decoded] {
-        let configure = view
-            .iter()
-            .find(|item| item.def == names.item("app", "configure"))
-            .ok_or("resolved function")?;
-        let ItemData::Fn(signature, _) = &configure.data else {
-            return Err("function signature");
-        };
-        let kinds: Vec<_> = signature
-            .generics
-            .iter()
-            .map(|generic| {
-                let kind = match generic.const_type {
-                    Some(_) => "const",
-                    None if generic.row => "row",
-                    None => "type",
-                };
-                (names.text(generic.name), kind)
-            })
-            .collect();
-        assert_eq!(kinds, [("T", "type"), ("N", "const"), ("R", "row")]);
-        let mark = names.item("app", "Mark");
-        assert!(view.iter().any(|item| {
-            matches!(&item.data, ItemData::Impl { trait_, .. } if *trait_ == mark)
-        }));
-    }
-    Ok(())
-}
-
-#[test]
-fn builtin_operations_survive_eager_and_lazy_interfaces() -> Result<(), &'static str> {
-    use hd_base::BuiltinOp;
-    let run = Run::new();
-    let names = run.names();
-    let fresh = Run::new();
-    let operations = [
-        BuiltinOp::Add,
-        BuiltinOp::Sub,
-        BuiltinOp::Mul,
-        BuiltinOp::Div,
-        BuiltinOp::Rem,
-        BuiltinOp::Neg,
-        BuiltinOp::BitAnd,
-        BuiltinOp::BitOr,
-        BuiltinOp::BitXor,
-        BuiltinOp::Not,
-        BuiltinOp::Shl,
-        BuiltinOp::Shr,
-        BuiltinOp::Eq,
-        BuiltinOp::Cmp,
-        BuiltinOp::PartialCmp,
-        BuiltinOp::Abs,
-        BuiltinOp::Trunc,
-        BuiltinOp::Floor,
-        BuiltinOp::Ceil,
-        BuiltinOp::RoundTiesEven,
-        BuiltinOp::Sqrt,
-        BuiltinOp::Copysign,
-        BuiltinOp::RuntimeType,
-    ];
-    for op in operations {
-        assert_eq!(BuiltinOp::from_byte(op as u8), Some(op));
-        let mut items = run.items();
-        let ItemData::Fn(_, attrs) = &mut items[1].data else {
-            return Err("function attributes");
-        };
-        attrs.call.builtin = Some(op);
-        let bytes =
-            encode_items(&names, &items, &[], &[]).map_err(|_| "encode intrinsic operation")?;
-        let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
-        let (lazy, _) = decode_lazy(&fresh.names(), Arc::from(bytes)).ok_or("lazy operation")?;
-        for item in [&decoded[1], lazy.get(1).ok_or("lazy declaration")?] {
-            assert_eq!(item.builtin(), Some(op));
-        }
-    }
-    for invalid in (BuiltinOp::RuntimeType as u8 + 1)..=u8::MAX {
-        assert_eq!(BuiltinOp::from_byte(invalid), None);
-    }
-    Ok(())
+    assert!(missed * 2 > bytes.len(), "{missed} of {}", bytes.len());
 }

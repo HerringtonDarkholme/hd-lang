@@ -1,0 +1,102 @@
+## The solver's table of the implementations that a unit declares, from their
+## declarations: the check of a unit and the program stage each make one of
+## the units that they read (`docs/compiler/type-checking.md` (trait solver)
+## §3.3).
+use std.ops.Fn
+use pkg.resolve.item.{
+    DELEGATED,
+    DERIVATION,
+    DERIVED,
+    Item,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    STATIC_LIFETIME,
+}
+use pkg.types.impls.{ImplOrigin, ImplRow, ImplTable, PlanStep, head_key, impl_table}
+use pkg.types.pool.Pool
+
+## The traits of functions, whose bound on a parameter fixes what it names,
+## and `Suspend`.
+pub struct Callables:
+    pub fn_trait: u32
+    pub fn_mut_trait: u32
+    pub suspend: u32
+
+## The implementations `items` as a table (`impl_table`). Rows of one trait come
+## together; their order within one would decide only between heads that
+## overlap, and no two of a closure do.
+pub fn table_of(pool: &Pool, known: &Callables, items: &List[*Item]) -> ImplTable:
+    let mut by_trait: Map[u32, List[*Item]] = {}
+    for it in items:
+        match &it.data:
+            .Impl(data) =>
+                match by_trait.get_mut(&data.trait_def):
+                    .Some(list) => list.push(*it)
+                    .None => by_trait[data.trait_def] = [*it]
+            _ => pass
+    let mut table = impl_table()
+    for (trait_, list) in &by_trait:
+        for it in list:
+            let .Impl(data) = &it.data else:
+                continue
+            let mut plan: List[PlanStep] = []
+            for k in 0..it.generics.len():
+                param := u8(k)
+                for b in &it.generics[k].bounds:
+                    let .TraitValue(def, args, bindings) = pool.get(*b) else:
+                        continue
+                    plan.push(.Bound(param, def, args))
+                    if def == known.fn_trait || def == known.fn_mut_trait:
+                        plan.push(.Call(param, args, known.suspend))
+                    # A binding to a bare parameter fixes it.
+                    for (assoc, t) in &bindings:
+                        match pool.get(t):
+                            .Param(owner, index) if owner == it.def =>
+                                plan.push(.Bind(param, def, args, assoc, u8(index)))
+                            _ => pass
+            origin := if data.kind == TUPLE_TEMPLATE:
+                ImplOrigin.TupleTemplate
+            else if data.kind == UNION_TEMPLATE:
+                .UnionTemplate
+            else if data.kind == DELEGATED:
+                .Delegated(0)
+            else if data.kind == DERIVED || data.kind == DERIVATION:
+                .Derived(*trait_)
+            else:
+                .Written
+            outlives := (
+                data.self_lifetimes.contains(&STATIC_LIFETIME)
+                || data.trait_slots.contains(&STATIC_LIFETIME)
+            )
+            table.push(
+                pool,
+                ImplRow {
+                    trait_: *trait_,
+                    def: it.def,
+                    n_params: u8(it.generics.len()),
+                    head_self: data.self_ty,
+                    head_args: data.trait_args,
+                    head_outlives: outlives,
+                    self_head_params: data.self_head_params,
+                    plan,
+                    assoc: data.assoc.clone(),
+                    origin,
+                    rank: 0,
+                },
+            )
+    table.index()
+    table
+
+## Whether a goal may need one of `items` that names neither a trait nor a type
+## of a module that `mine` takes. The program reads such a unit's
+## implementations before it solves any goal.
+pub fn reaches_out[F < Fn(u32) -> bool](pool: &Pool, items: &List[*Item], mine: F) -> bool:
+    items.any(fn(it):
+        match &it.data:
+            .Impl(data) if it.of_trait() =>
+                of_type := match head_key(pool, data.self_ty):
+                    .Ctor(def) => mine(def)
+                    _ => false
+                !of_type && !mine(data.trait_def)
+            _ => false
+    )

@@ -4,8 +4,7 @@
 ##
 ## Cost: one step a slot of the signature's types.
 use pkg.check.deps.layout.{Key, Layouts, Slot, is_param, local_ref, proj_holds}
-use pkg.resolve.item.{Crossing, FnSig, Generic, ResultPath}
-use pkg.resolve.state.STATIC_LIFETIME
+use pkg.resolve.item.{Crossing, FnSig, Generic, ResultPath, STATIC_LIFETIME}
 use pkg.types.pool.{NO_DEPS, Pool}
 
 ## The lifetime of an input slot that writes none: its own, this plus the

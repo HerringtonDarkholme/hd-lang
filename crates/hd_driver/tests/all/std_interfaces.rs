@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use hd_cache::{CacheStore, MemoryStore};
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
-use hd_iface::{ItemData, Names, decode_items, encode_items};
+use hd_iface::{ItemData, Names, decode_items};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -235,22 +235,10 @@ fn blobs_decode_to_equal_interfaces() {
     let out = cold_hello();
     assert!(!out.ifaces.is_empty());
     for (unit, blob) in &out.ifaces {
-        let again = fresh(|n| {
-            let (items, exports) = decode_items(n, blob).expect("decode");
-            let (items2, exports2) = decode_items(n, blob).expect("decode twice");
-            assert_eq!((&items, &exports), (&items2, &exports2), "{unit}");
-            encode_items(n, &items, &exports, &[]).expect("encode")
+        fresh(|n| {
+            let once = decode_items(n, blob).expect("decode");
+            assert_eq!(once, decode_items(n, blob).expect("decode twice"), "{unit}");
         });
-        assert_eq!(
-            &again[..],
-            &blob[..],
-            "{unit}: re-encoding changed the bytes"
-        );
-        let third = fresh(|n| {
-            let (items, exports) = decode_items(n, &again).expect("decode");
-            encode_items(n, &items, &exports, &[]).expect("encode")
-        });
-        assert_eq!(third, again, "{unit}");
     }
 }
 

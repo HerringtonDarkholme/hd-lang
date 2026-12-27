@@ -831,7 +831,8 @@ impl Stage:
                 return declared
             let mut tables = build.tables()
             let mut words: List[u32] = List::with_capacity(2 * wanted.len())
-            for (item, args) in wanted:
+            for (item, given) in wanted:
+                let (_, args) = build.node(item, given)
                 words.push(tables.def(&*build.paths, item))
                 words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
             let (mut r, _) = build.ask("c_lent", &tables, &words)
@@ -1210,15 +1211,12 @@ fn nothing_of_std(talk: &Talk, t: &Tables, r: &mut Reader) -> List[u8]?:
     paths := talk.paths
     if !defs.any(fn(d): paths.display(*d).starts_with("std/")):
         return .None
-    let mut tables = table_telling(talk.told)
-    rows := [for d in &defs => tables.def(&*talk.paths, *d)]
     let mut w = writer()
     w.len(0)
-    talk.tell(&tables, &mut w)
-    for row in rows:
+    talk.tell(&table_telling(talk.told), &mut w)
+    for _ in &defs:
         w.len(0)
         w.u8(0)
-        w.u32(row)
     .Some(w.bytes)
 
 # A driver of handle factories: each calls the items it is mapped to. Any

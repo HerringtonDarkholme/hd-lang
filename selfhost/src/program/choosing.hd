@@ -18,30 +18,17 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.program.build.Build
 use pkg.program.facts.ItemFacts
+use pkg.resolve.impl_table.{Callables, table_of}
+use pkg.resolve.item.Item
 use pkg.types.answer.{Evidence, proofs}
 use pkg.types.canon.TraitRef
-use pkg.types.impl_rows.{read_plan, read_row}
-use pkg.types.impls.{
-    ImplRef,
-    ImplView,
-    MemberStep,
-    OWN_TABLE,
-    UnitImpls,
-    impl_table,
-    owner_map,
-    universe_impls,
-    unseen,
-}
+use pkg.types.impl_rows.read_plan
+use pkg.types.impls.{ImplRef, ImplView, MemberStep, owner_map, unit_impls, universe_impls, unseen}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads_of_rows, self_fixed_args}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{Solver, global_memo, solver}
-
-# How a unit's row is found beside its trait and type: through an argument
-# of its trait, or by no name of a goal.
-let BY_ARGUMENT: u8 = 1
-let UNOWNED: u8 = 2
 
 # What the goal being solved named that the stage had not read.
 struct Lacked:
@@ -156,6 +143,7 @@ pub struct Choosing:
     modules: *mut Set[u32]
     rows: *mut Map[u32, ImplRef]
     plans: *mut Map[u32, List[MemberStep]?]
+    callables: Callables
     # Whether the rows that no goal names are read.
     started: bool = false
 
@@ -194,7 +182,14 @@ pub fn choosing(build: &Build) -> Choosing:
         }
     )
     declared := box(Declared { build: build.clone(), lacked })
+    let mut names = build.paths
+    callables := Callables {
+        fn_trait: names.item("std", "ops", "Fn"),
+        fn_mut_trait: names.item("std", "ops", "FnMut"),
+        suspend: build.known.types.suspend,
+    }
     Choosing {
+        callables,
         build: build.clone(),
         view,
         solver: box(solver(view, declared, box(global_memo()), box(proofs()))),
@@ -230,9 +225,10 @@ impl Choosing:
         !self.build.declines()
 
     # Takes the implementations of the units that declare `defs`; or, for
-    # none, the program's test implementations and each unit with a row that
-    # no goal leads to. The answer has a count of units: each its number,
-    # the path of each of its modules, and its rows, a byte before each.
+    # none, of each unit with one that no goal leads to (`reaches_out` of
+    # `pkg.resolve.impl_table`). The answer has a count of units: each its
+    # number, the path of each of its modules, and the numbers of the sections
+    # that hold its declarations.
     fn read_impls(&mut self, defs: &List[u32]) -> void:
         build := &self.build
         let mut tables = build.tables()
@@ -252,27 +248,18 @@ impl Choosing:
                 module := t.def(r.u32()).unwrap_or(NONE)
                 _ := self.modules.insert(module)
                 self.view.owners.insert(module, unit)
-            let mut table = impl_table()
-            let mut arg_impls: List[u32] = []
-            let mut unowned: List[u32] = []
-            for row in 0..r.u32():
-                how := r.u8()
-                let .Some(read) = read_row(&mut r, &t) else:
-                    build.decline("implementations the driver does not know")
-                    return
-                if how == BY_ARGUMENT:
-                    arg_impls.push(row)
-                else if how == UNOWNED:
-                    unowned.push(row)
-                self.rows[read.def] = ImplRef { module: unit, row }
-                table.push(&*build.pool, read)
-            table.index()
-            if unit == OWN_TABLE:
-                self.view.own = .Some(box(table))
-                continue
-            impls := box(UnitImpls { table: box(table), arg_impls, unowned })
-            self.view.extra.add(unit, impls)
-            self.view.units[unit] = impls
+            let mut items: List[*Item] = []
+            for _ in 0..r.count():
+                match build.implementations(r.u32()):
+                    .Some(all) => items.extend(all)
+                    .None => build.decline("implementations that do not read")
+            table := box(table_of(&*build.pool, &self.callables, &items))
+            for row in 0..table.len():
+                self.rows[table.def[row]] = ImplRef { module: unit, row: u32(row) }
+            view := &mut *self.view
+            impls := box(unit_impls(unit, table, &*build.pool, &*build.paths, &view.owners))
+            view.extra.add(unit, impls)
+            view.units[unit] = impls
         if !r.ok():
             build.decline("implementations the driver does not know")
 

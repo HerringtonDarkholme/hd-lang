@@ -108,7 +108,7 @@ pub struct ProgramItems(crate::ProgramItems);
 
 impl ProgramItems {
     pub fn add_checked(&mut self, items: hd_iface::Items) {
-        self.0.add_checked(items);
+        self.0.add(super::ItemSource::Check(Box::new(items)), true);
     }
 
     #[must_use]

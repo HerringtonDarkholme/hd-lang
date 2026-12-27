@@ -18,8 +18,8 @@ use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult
 use hd_iface::{ImplKind, ItemData};
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
-use hd_types::impl_wire::{ImplRow, write_plan};
-use hd_types::impls::{ImplTable, MemberStep};
+use hd_types::impl_wire::write_plan;
+use hd_types::impls::MemberStep;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -132,15 +132,6 @@ impl Rows<'_> {
         for &word in words {
             self.words.u32(word);
         }
-    }
-
-    /// The rows of `table`, each after the byte `how` gives for it.
-    pub(super) fn impls(&mut self, table: &ImplTable, how: impl Fn(u32) -> u8) -> Option<()> {
-        self.count(table.def.len());
-        (0..table.def.len()).try_for_each(|i| {
-            self.words.u8(how(u32_of(i)));
-            ImplRow::of(table, i).write(&mut self.tables, &mut self.words)
-        })
     }
 
     pub(super) fn plan(&mut self, steps: Option<&[MemberStep]>) -> Option<()> {
@@ -359,7 +350,7 @@ impl Env<'_> {
                 self.rows(w, |rows| rows.types(&types))
             }
             "c_exclusive" => {
-                let copy = self.exclusive_copy(t.def(r.u32())?, t.list(r.u32())?);
+                let copy = self.exclusive_copy((t.def(r.u32())?, t.list(r.u32())?));
                 if let Some(copy) = opt(copy, w) {
                     w.u32(1);
                     self.give_held(&copy, given, w)?;
@@ -368,7 +359,7 @@ impl Env<'_> {
             }
             "c_copies" => {
                 while !r.at_end() {
-                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    let node = (t.def(r.u32())?, t.list(r.u32())?);
                     w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
                     w.blob(&self.fact(node, Fact::Takes));
                 }
@@ -376,7 +367,7 @@ impl Env<'_> {
             }
             "c_lent" => {
                 while !r.at_end() {
-                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    let node = (t.def(r.u32())?, t.list(r.u32())?);
                     w.blob(&self.fact(node, Fact::Read(Kind::Lent)));
                 }
                 Some(())
@@ -511,22 +502,18 @@ impl Env<'_> {
     /// Owns `nodes` all at once, so that independent ones are owned on every
     /// thread.
     fn own_together(&self, nodes: &[(DefId, TyList)]) {
-        let roots: Vec<_> = nodes
-            .iter()
-            .map(|&(def, args)| self.node(def, args))
-            .collect();
-        self.run.owned_bottom_up(self.p, &roots);
+        self.run.owned_bottom_up(self.p, nodes);
     }
 
     /// What the scans of an owned instance's body ask for, where the job that
     /// made it found that.
-    fn scans(&self, (def, args): (DefId, TyList)) -> Option<Arc<[u8]>> {
-        lock(&self.p.scans).get(&self.node(def, args)).cloned()
+    fn scans(&self, node: Node) -> Option<Arc<[u8]>> {
+        lock(&self.p.scans).get(&node).cloned()
     }
 
     /// The exclusive copy of an owned instance's body, where it has one.
-    fn exclusive_copy(&self, def: DefId, args: TyList) -> Option<Arc<KeptBody>> {
-        (self.run.summaries.as_ref())?.copy(self.node(def, args))
+    fn exclusive_copy(&self, node: Node) -> Option<Arc<KeptBody>> {
+        (self.run.summaries.as_ref())?.copy(node)
     }
 
     /// What the scans of `nodes` start with: the types that the source body
@@ -569,7 +556,7 @@ impl Env<'_> {
                     args => self.instance_body(def, args).ok()?,
                 };
                 rows.count(k);
-                let copy = self.exclusive_copy(def, args);
+                let copy = self.exclusive_copy((def, args));
                 for body in [body, copy] {
                     rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
                 }

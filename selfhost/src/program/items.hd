@@ -63,18 +63,15 @@ use pkg.types.wire.{Reader, Tables, Told, read_told}
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never, .Never]
 
 ## What the driver says of an item in a byte: whether it has a declaration;
-## whether the program holds a body of it; whether a type has a `Drop`;
-## whether an init suspends; whether its body's types follow, for want of a
-## signature; whether a scenario holds it; whether that body is a default;
-## and whether the template that a derived method copies is std's.
+## whether the program holds a body of it; whether an init suspends; whether
+## its body's types follow, for want of a signature; whether a scenario holds
+## it; and whether that body is a default.
 pub let HAS_ITEM: u8 = 1
 pub let BODY: u8 = 2
-pub let DROPPED: u8 = 4
-pub let INIT_SUSPENDS: u8 = 8
-pub let TYPED: u8 = 16
-pub let HELD: u8 = 32
-pub let DEFAULT: u8 = 64
-pub let STD_TEMPLATE: u8 = 128
+pub let INIT_SUSPENDS: u8 = 4
+pub let TYPED: u8 = 8
+pub let HELD: u8 = 16
+pub let DEFAULT: u8 = 32
 
 ## An item as the driver answers it.
 pub struct Raw:
@@ -94,10 +91,6 @@ impl Raw:
     pub fn typed(&self) -> bool:
         self.flags & TYPED != 0
 
-    ## Whether the template that it copies, a derived method, is std's.
-    pub fn std_template(&self) -> bool:
-        self.flags & STD_TEMPLATE != 0
-
     ## Its declaration's signature.
     pub fn sig(&self) -> (*FnSig)?:
         self.item?.sig()
@@ -112,7 +105,7 @@ impl Raw:
 
 ## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
 ## the number of the section that holds its declaration, which the build reads
-## itself, else the row of the item whose parameters its types use. For `TYPED` follow the rows of its result and of its parameters.
+## itself. For `TYPED` follow the rows of its result and of its parameters.
 ## Before each is what its answer read: whoever uses one item depends on no
 ## other that was asked for with it.
 pub fn read_raws(
@@ -127,18 +120,20 @@ pub fn read_raws(
     let mut out: List[(u32, Raw)] = []
     for def in defs:
         note := reads.learn(r)
-        out.push((note, read_raw(r, &t, *def)?))
+        out.push((note, read_raw(r, &t, paths, *def)?))
     if r.ok(): .Some(out) else: .None
 
 fn types(r: &mut Reader, t: &Tables) -> List[u32]:
     [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
 
-fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
+fn read_raw(r: &mut Reader, t: &Tables, paths: &Paths, def: u32) -> Raw?:
     let mut out = Raw { flags: r.u8(), owner: def }
     if out.flags & HAS_ITEM != 0:
         out.section = r.u32()
-    else:
-        out.owner = t.def(r.u32())?
+    else if out.typed():
+        # A default's body or a function's facts: its types use the parameters
+        # of the declaration it is a member of.
+        out.owner = paths.parent(def)
     if out.typed():
         out.result = t.ty(r.u32()).unwrap_or(NONE)
         out.params = types(r, t)
@@ -252,7 +247,6 @@ pub fn item_facts(
             (true, generated(paths, def)),
             (any_row, ROW_PARAMS),
             (raw.flags & BODY != 0, HAS_BODY),
-            (raw.flags & DROPPED != 0, HAS_DROP),
             (defaulted, SIGNED),
             (raw.flags & INIT_SUSPENDS != 0, SUSPENDS),
             (def == known.fact_find, READS_FACT),
@@ -313,6 +307,7 @@ pub fn item_facts(
         .None => pass
     match value_attrs(&*item):
         .Some(attrs) =>
+            out.mark(&[(attrs.has_drop, HAS_DROP)])
             out.mark(&[(attrs.not_copy, NOT_COPY), (attrs.not_clone || attrs.has_drop, NOT_CLONE)])
         .None => pass
     match &item.data:

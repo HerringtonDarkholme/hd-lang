@@ -22,7 +22,7 @@ use pkg.resolve.assoc.{
 use pkg.resolve.const_eval.const_argument
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.numeric_type_hint
-use pkg.resolve.item.{AliasUse, Generic, ResultPath}
+use pkg.resolve.item.{AliasUse, Generic, ResultPath, STATIC_LIFETIME}
 use pkg.resolve.known.PRELUDE
 use pkg.resolve.names.Names
 use pkg.resolve.resolver.{Written, export_failure}
@@ -41,7 +41,6 @@ use pkg.resolve.state.{
     NameEntry,
     Param,
     RowEntry,
-    STATIC_LIFETIME,
     Slot,
     TyParam,
     param_named,

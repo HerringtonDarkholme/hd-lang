@@ -8,8 +8,8 @@ use std.cmp.min
 use std.collections.Set
 use pkg.check.by_type.{ByType, by_type}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, holds_local_ref}
-use pkg.resolve.item.{Field, Generic}
-use pkg.resolve.state.{STATIC_LIFETIME, Unit}
+use pkg.resolve.item.{Field, Generic, STATIC_LIFETIME}
+use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, VOID, is_local}
 

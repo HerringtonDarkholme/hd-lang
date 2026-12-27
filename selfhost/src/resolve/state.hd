@@ -40,9 +40,6 @@ use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.{NONE, Symbols}
 use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
 
-## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
-pub let STATIC_LIFETIME: u16 = 0xFFFF
-
 ## Generic parameters, and lifetimes, one declaration has in scope
 ## (`types.limit.generic-params`), each kind counted apart. A parameter past
 ## it is left out, so every parameter's number fits its `u16`, and a lookup by

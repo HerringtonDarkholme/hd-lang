@@ -42,10 +42,10 @@ use pkg.check.rows.pending.waits
 use pkg.check.rows.solve.Edge
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.check.writable.{no_callee_place, place_writable}
-use pkg.resolve.item.{FnSig, Generic, Item}
+use pkg.resolve.item.{FnSig, Generic, Item, STATIC_LIFETIME}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
-use pkg.resolve.state.{FN_PARAMS, Lower, STATIC_LIFETIME, Unit}
+use pkg.resolve.state.{FN_PARAMS, Lower, Unit}
 use pkg.syntax.kind.{
     BLOCK,
     CLOSURE_EXPR,

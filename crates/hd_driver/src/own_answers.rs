@@ -196,7 +196,7 @@ impl Env<'_> {
         let t = self.read_told(r, told)?;
         let mut w = Message::new(told);
         for _ in 0..r.count() {
-            let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+            let node = (t.def(r.u32())?, t.list(r.u32())?);
             let (mut words, mut reads) = (Writer::default(), Reads::default());
             self.summary_words(node, &mut words, &mut reads);
             w.blob(reads.rows());

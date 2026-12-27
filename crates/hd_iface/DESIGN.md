@@ -234,9 +234,8 @@ are frozen (`build_unit`, `resolve/unit.hd`):
    only headers, F's own and its dependencies'.
 6. Write the blob and its digest, `api_hash` among its hashes.
 
-Each run builds a unit's impl table and its `arg_impls` rows from the
-interface's impl items (`impl_table`, `src/iface.rs`; `UnitImpls` in
-`crates/hd_types/src/impls.rs`), including each impl's bound plan. A
+A stage builds a unit's impl table and its `arg_impls` rows from the stored
+impl items (§4.12.1), including each impl's bound plan. A
 trait's `dyn` availability is computed on demand from its items. Both
 are cheap to derive, so the interface does not store them.
 
@@ -452,28 +451,16 @@ deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G)) for G in m
 hd's ownership rules say exactly where an impl may live: the module that
 declares the trait, the target's outer constructor, or a trait argument's
 outer constructor ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
-So no global impl index is needed. Each unit gets an `ImplTable`
-(`crates/hd_types/src/impls.rs`), built once per run from its interface, which
-the stages read as rows (`selfhost/src/types/impl_rows.hd`):
+So no global impl index is needed. A stage makes a unit's `ImplTable`
+(`selfhost/src/types/impls.hd`) from the implementations in its stored
+declarations (`table_of` of `selfhost/src/resolve/impl_table.hd`) when a goal
+first names the unit: the check from the unit's interface, the program stage
+from the sections that the driver names (`hd_driver`'s `impls_of`). A row
+holds the head, the bound plan, the associated types and where the
+implementation comes from.
 
-```rust
-pub struct ImplTable {                    // per unit, SoA
-    pub trait_: Vec<DefId>,
-    pub def: Vec<DefId>,
-    pub n_params: Vec<u8>,
-    pub head_self: Vec<Ty>,
-    pub head_args: Vec<TyList>,
-    pub head_outlives: Vec<bool>,         // written head slots need positional outlives checks
-    pub self_head_params: Vec<bool>,      // every parameter occurs in the self head
-    pub plan: Vec<Vec<PlanStep>>,         // the bound plan
-    pub assoc: Vec<Vec<(DefId, Ty)>>,     // associated-type bindings
-    pub origin: Vec<ImplOrigin>,          // Written | Derived | Delegated | Error | NumericFamily | TupleTemplate | UnionTemplate
-}
-```
-
-Rows are sorted by the trait's path hash, then the impl's, so candidate
-order is content order. A stage indexes the rows it reads by trait and head
-key (`Table` of `selfhost/src/types/impls.hd`): a goal's candidates are the
+Rows of one trait come together, in the order of the declarations. A stage indexes the rows it reads by trait and head
+key (`ImplTable.index`): a goal's candidates are the
 exact head-key bucket plus the `Param` rows and, for a tuple, the `TupleAny`
 rows. The column layout is in
 [docs/compiler/data-structures.md §3.17](../../docs/compiler/data-structures.md#317-impl-tables).
@@ -483,7 +470,7 @@ of at most `2 + len(Args)` units: the trait's, the target
 constructor's, and each argument constructor's. Blanket impls
 (`impl[T] Tr for T`) can only be in the trait's module. Block-local
 impls are rows of their module's own table, hidden from contexts that do
-not see them. `UnitImpls` (`crates/hd_types/src/impls.rs`) sorts each
+not see them. `UnitImpls` (`selfhost/src/types/impls.hd`) sorts each
 unit's other rows into two lists that cover what owner lookup misses:
 
 - **Unowned rows.** std's impls for built-in targets kept in another std
@@ -491,6 +478,10 @@ unit's other rows into two lists that cover what owner lookup misses:
   their uses add no second error.
 - **Open trait arguments.** An impl owned only through a trait argument
   is in its unit's `arg_impls` list.
+
+The last byte of an items section says whether it has a row of either list
+(`reaches_out`), so the program stage reads those units before it solves a
+goal, and no other unit until a goal names it.
 
 An **impl universe** merges both lists over the units of a dependency
 closure that hold any (`UniverseImpls`): the synthetic unowned table and

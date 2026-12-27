@@ -109,9 +109,6 @@ pub struct Counters {
     /// Per stage: the `graph` parts (`Coherence`, `InitOrder`,
     /// `HeaderCheck`) this run computed instead of reading their entries.
     pub parts_computed: BTreeMap<&'static str, usize>,
-    /// Unit impl tables initialized for the shared checking/program views,
-    /// once per built unit, whatever the number of bodies or solver probes.
-    pub view_units: usize,
     /// The steps the check keys took over the unit graph: one per unit
     /// and per use edge, for each closure digest folded and each unit's
     /// check reads hashed, once a run (#2986).

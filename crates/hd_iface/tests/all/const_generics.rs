@@ -8,20 +8,7 @@ use hd_types::{InternPool, ParamRef, Prim, TyData};
 #[test]
 fn const_parameters_and_parameter_arguments_survive_an_interface() {
     let text = "pub struct Buffer[T, N < const usize]:\n    value: T\n\npub struct Flag[B < const bool, S < const string]:\n    value: i32\n\npub fn keep[T, N < const usize](value: Buffer[T, N]) -> Buffer[T, N]:\n    value\n";
-    let (pool, paths, syms) = (
-        InternPool::new(),
-        PathTable::new(),
-        ShardedInterner::default(),
-    );
-    let known = KnownItems::new(&paths);
-    let names = Names {
-        pool: &pool,
-        paths: &paths,
-        syms: &syms,
-        known: &known,
-    };
-    let (items, exports) = super::resolved::resolve_in(names, text);
-    let bytes = hd_iface::encode_items(&names, &items, &exports, &[]).expect("encode");
+    let bytes = super::resolved::stored(text);
 
     // A fresh session, whose tables number paths and symbols differently.
     let (pool, paths, syms) = (

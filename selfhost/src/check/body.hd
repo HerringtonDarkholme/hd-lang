@@ -418,7 +418,7 @@ use pkg.resolve.heads.{
     TRAIT as TRAIT_HEAD,
     body_nodes,
 }
-use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, Variant}
+use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, Variant, STATIC_LIFETIME}
 use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix, strip_piece}
 use pkg.resolve.names.Names
 use pkg.resolve.scc.components
@@ -438,7 +438,6 @@ use pkg.resolve.state.{
     ConstEntry,
     NameEntry,
     RowEntry,
-    STATIC_LIFETIME,
     TyParam,
     Unit,
     top_bindings as constant_bindings,

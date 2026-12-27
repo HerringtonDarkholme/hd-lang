@@ -4,15 +4,13 @@
 //! blob carries them through entry-local tables.
 
 use hd_base::HashMap;
-use hd_base::SliceSort as _;
 use std::sync::Arc;
 
 use crate::known::KnownItems;
-use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, PathId, StageResult, Symbol};
+use hd_base::wire::Reader;
+use hd_base::{DefId, Hash128, PathId, Symbol};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
-use hd_types::impls::{ImplOrigin, ImplTable, PlanStep};
-use hd_types::wire::{TableWriter, Tables};
+use hd_types::wire::Tables;
 use hd_types::{InternPool, Prim, RowId, Ty, TyData, TyList};
 
 /// The run-wide tables a resolver writes into.
@@ -239,12 +237,6 @@ pub struct Crossing {
     pub lifetime: u16,
 }
 
-/// The slot lifetime of a reference written `&'static T` (`ref.static.form`),
-/// in [`FnSig::lifetimes`], [`Field::lifetimes`] and the written slots of
-/// a binding: a reserved number past every lifetime in scope, which the
-/// limit on generic parameters keeps far below.
-pub(crate) const STATIC_LIFETIME: u16 = u16::MAX;
-
 /// A result reference slot written `&'param.field T` (`ref.result.path.form`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultPath {
@@ -455,11 +447,6 @@ impl ImplKind {
         ImplKind::Error,
         ImplKind::Poison,
     ];
-    /// Whether the head takes a coherence slot and an impl-table row.
-    #[must_use]
-    pub(crate) fn is_impl(self) -> bool {
-        !matches!(self, ImplKind::Template | ImplKind::Poison)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -498,10 +485,6 @@ pub enum ItemData {
         /// (`annot.impl-fact.fills-defaults`): as a derivation's source, its
         /// `build` fills each member that declares a default from it.
         fills_defaults: bool,
-        /// Carries `@literal_default` (`annot.literal-default`): its target
-        /// is the type a value takes when the trait is all that is known of
-        /// it, as a list literal with no expected type.
-        literal_default: bool,
         /// Every implementation parameter occurs directly in its self head.
         /// Cached during the existing validated head traversal; a false value
         /// conservatively forbids receiver-only diagnostic attribution.
@@ -624,16 +607,6 @@ pub enum AllocKind {
 }
 
 impl AllocKind {
-    /// The byte an interface record stores.
-    #[must_use]
-    pub(crate) fn byte(self) -> u8 {
-        match self {
-            AllocKind::None => 0,
-            AllocKind::Fresh => 1,
-            AllocKind::Free => 2,
-        }
-    }
-
     /// The kind `byte` stores; `None` for a byte no kind writes.
     #[must_use]
     pub(crate) fn from_byte(b: u8) -> Option<Self> {
@@ -694,29 +667,6 @@ impl Item {
     #[must_use]
     pub fn configured(&self) -> bool {
         self.call().is_some_and(|c| c.configured)
-    }
-    /// Whether this is a `@literal_default` implementation
-    /// (`annot.literal-default`).
-    #[must_use]
-    pub(crate) fn literal_default(&self) -> bool {
-        matches!(
-            self.data,
-            ItemData::Impl {
-                literal_default: true,
-                ..
-            }
-        )
-    }
-    /// The item's index flags: whether its `Self` is its first parameter,
-    /// and the attributes found without its record.
-    fn index_flags(&self, own: bool) -> u8 {
-        u8::from(own)
-            | if self.configured() { CONFIGURED } else { 0 }
-            | if self.literal_default() {
-                LITERAL_DEFAULT_ITEM
-            } else {
-                0
-            }
     }
     /// A module-level function's attributes.
     #[must_use]
@@ -857,38 +807,6 @@ pub fn decode_private_names(names: &Names<'_>, b: &[u8]) -> Option<Vec<(String, 
     r.ok().then_some(out)
 }
 
-fn put_generics(w: &mut Writer, t: &mut TableWriter<'_>, gs: &[Generic]) -> StageResult<()> {
-    w.len_of(gs);
-    for g in gs {
-        w.u32(t.sym(g.name));
-        w.u32(g.bound.map_or(u32::MAX, |b| t.def(b)));
-        w.len_of(&g.bounds);
-        for b in &g.bounds {
-            w.u32(t.ty(*b)?);
-        }
-        w.u32(match g.default {
-            Some(d) => t.ty(d)?,
-            None => u32::MAX,
-        });
-        let variance = match g.variance {
-            1 => 0b0100,
-            -1 => 0b1000,
-            _ => 0,
-        };
-        let konst = u8::from(g.const_type.is_some()) << 5;
-        let anonymous = u8::from(g.anonymous) << 6;
-        let outer = u8::from(g.outer) << 7;
-        w.u8(u8::from(g.row) | variance | (u8::from(g.lifetime) << 4) | konst | anonymous | outer);
-        w.u32(u32::from(g.outlives));
-        put_lifetime_lists(w, &g.bound_lifetimes);
-        put_lifetime_lists(w, std::slice::from_ref(&g.default_lifetimes));
-        if let Some(p) = g.const_type {
-            w.u8(p as u8);
-        }
-    }
-    Ok(())
-}
-
 fn get_generics(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Generic>> {
     let mut out = Vec::new();
     for _ in 0..r.count() {
@@ -933,21 +851,6 @@ fn get_generics(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Generic>> {
     Some(out)
 }
 
-/// A list of slot-lifetime lists, as [`Generic::bound_lifetimes`].
-fn put_lifetime_lists(w: &mut Writer, lists: &[Vec<u16>]) {
-    w.len_of(lists);
-    for l in lists {
-        put_lifetimes(w, l);
-    }
-}
-
-fn put_lifetimes(w: &mut Writer, l: &[u16]) {
-    w.len_of(l);
-    for x in l {
-        w.u32(u32::from(*x));
-    }
-}
-
 fn get_lifetime_lists(r: &mut Reader<'_>) -> Option<Vec<Vec<u16>>> {
     let mut out = Vec::new();
     for _ in 0..r.count() {
@@ -960,48 +863,6 @@ fn get_lifetimes(r: &mut Reader<'_>) -> Option<Vec<u16>> {
     (0..r.count())
         .map(|_| u16::try_from(r.u32()).ok())
         .collect()
-}
-
-fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()> {
-    put_generics(w, t, &s.generics)?;
-    w.len_of(&s.params);
-    for (i, (n, ty)) in s.params.iter().enumerate() {
-        w.u32(t.sym(*n));
-        w.u32(t.ty(*ty)?);
-        w.u8(u8::from(s.defaults.get(i).copied().unwrap_or(false)));
-    }
-    w.u32(t.ty(s.ret)?);
-    w.u32(t.row_id(s.row)?);
-    w.u8(u8::from(s.suspends)
-        | (u8::from(s.variadic) << 1)
-        | (u8::from(s.mut_self) << 2)
-        | (u8::from(s.receiver) << 3));
-    w.len_of(&s.lifetimes);
-    for l in &s.lifetimes {
-        w.u32(u32::from(*l));
-    }
-    put_lifetime_lists(w, &s.fn_lifetimes);
-    w.len_of(&s.paths);
-    for p in &s.paths {
-        w.u32(u32::from(p.slot));
-        w.u32(u32::from(p.param));
-        w.len_of(&p.fields);
-        for f in &p.fields {
-            w.u32(t.sym(*f));
-        }
-    }
-    w.len_of(&s.wheres);
-    for (p, b) in &s.wheres {
-        w.u32(t.ty(*p)?);
-        w.u32(t.ty(*b)?);
-    }
-    w.len_of(&s.crossing);
-    for c in &s.crossing {
-        w.u32(u32::from(c.param));
-        w.u32(t.def(c.marker));
-        w.u32(u32::from(c.lifetime));
-    }
-    Ok(())
 }
 
 fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
@@ -1067,24 +928,6 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
     })
 }
 
-fn put_fields(w: &mut Writer, t: &mut TableWriter<'_>, fields: &[Field]) -> StageResult<()> {
-    w.len_of(fields);
-    for f in fields {
-        w.u32(t.sym(f.name));
-        w.u32(t.ty(f.ty)?);
-        w.u8(u8::from(f.public) | (u8::from(f.has_default) << 1) | (u8::from(f.embedded) << 2));
-        w.len_of(&f.lifetimes);
-        for l in &f.lifetimes {
-            w.u32(u32::from(*l));
-        }
-        w.len_of(&f.fn_lifetimes);
-        for l in &f.fn_lifetimes {
-            w.u32(u32::from(*l));
-        }
-    }
-    Ok(())
-}
-
 fn get_fields(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Field>> {
     let mut fields = Vec::new();
     for _ in 0..r.count() {
@@ -1112,14 +955,6 @@ fn get_fields(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Field>> {
     Some(fields)
 }
 
-fn put_pairs(w: &mut Writer, t: &mut TableWriter<'_>, ps: &[(Symbol, DefId)]) {
-    w.len_of(ps);
-    for (n, d) in ps {
-        w.u32(t.sym(*n));
-        w.u32(t.def(*d));
-    }
-}
-
 fn get_pairs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<(Symbol, DefId)>> {
     let mut out = Vec::new();
     for _ in 0..r.count() {
@@ -1129,195 +964,8 @@ fn get_pairs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<(Symbol, DefId)>> {
     Some(out)
 }
 
-fn put_tys(w: &mut Writer, t: &mut TableWriter<'_>, tys: &[Ty]) -> StageResult<()> {
-    w.len_of(tys);
-    for x in tys {
-        w.u32(t.ty(*x)?);
-    }
-    Ok(())
-}
-
 fn get_tys(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Ty>> {
     (0..r.count()).map(|_| t.ty(r.u32())).collect()
-}
-
-/// One item's record, over the tables `t`.
-///
-/// # Errors
-/// A type with no wire form.
-pub fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<()> {
-    w.u32(t.def(it.def));
-    w.u32(t.sym(it.name));
-    w.u8(u8::from(it.public));
-    put_generics(w, t, &it.generics)?;
-    w.len_of(&it.alias_uses);
-    for u in &it.alias_uses {
-        w.u32(u.slot);
-        w.len_of(&u.goals);
-        for &(i, arg, bound) in &u.goals {
-            w.u32(u32::from(i));
-            w.u32(t.ty(arg)?);
-            w.u32(t.ty(bound)?);
-        }
-    }
-    w.len_of(&it.marks);
-    for m in &it.marks {
-        w.len_of(&m.member);
-        for &name in &m.member {
-            w.u32(t.sym(name));
-        }
-        w.u8(u8::from(m.kind == MarkKind::Experimental));
-        w.u32(m.message.map_or(u32::MAX, |s| t.sym(s)));
-    }
-    match &it.data {
-        ItemData::Fn(s, a) => {
-            w.u8(0);
-            put_sig(w, t, s)?;
-            put_call(
-                w,
-                t,
-                a.call,
-                u8::from(a.auto_closing) << 2
-                    | u8::from(a.has_facts) << 3
-                    | u8::from(a.track_caller) << 4
-                    | u8::from(a.reads_args) << 5
-                    | u8::from(a.reads_site) << 6
-                    | u8::from(a.must_use.is_some()) << 7,
-            );
-            w.u8(a.literal_fn);
-            if let Some(m) = a.must_use {
-                put_must_use(w, t, m);
-            }
-        }
-        ItemData::Struct(fields, a) => {
-            w.u8(1);
-            put_fields(w, t, fields)?;
-            put_type_attrs(w, t, a)?;
-        }
-        ItemData::Trait(td) => {
-            w.u8(2);
-            put_pairs(w, t, &td.methods);
-            put_pairs(w, t, &td.assoc);
-            put_tys(w, t, &td.supers)?;
-            put_lifetime_lists(w, &td.super_lifetimes);
-        }
-        ItemData::Impl {
-            trait_,
-            trait_args,
-            trait_lifetimes,
-            self_lifetimes,
-            trait_slots,
-            self_ty,
-            methods,
-            assoc,
-            assoc_lifetimes,
-            by,
-            kind,
-            fills_defaults,
-            literal_default,
-            self_head_params,
-            skips,
-        } => {
-            w.u8(3);
-            w.u32(if *trait_ == DefId::NONE {
-                u32::MAX
-            } else {
-                t.def(*trait_)
-            });
-            w.u32(t.list(*trait_args)?);
-            w.len_of(trait_lifetimes);
-            for l in trait_lifetimes {
-                w.u32(u32::from(*l));
-            }
-            w.len_of(self_lifetimes);
-            for l in self_lifetimes {
-                w.u32(u32::from(*l));
-            }
-            w.len_of(trait_slots);
-            for l in trait_slots {
-                w.u32(u32::from(*l));
-            }
-            w.u32(t.ty(*self_ty)?);
-            put_pairs(w, t, methods);
-            w.len_of(assoc);
-            for (d, x) in assoc {
-                w.u32(t.def(*d));
-                w.u32(t.ty(*x)?);
-            }
-            put_lifetime_lists(w, assoc_lifetimes);
-            w.u32(by.map_or(u32::MAX, |s| t.sym(s)));
-            w.u8(*kind as u8
-                | if *fills_defaults { FILLS_DEFAULTS } else { 0 }
-                | if *literal_default { LITERAL_DEFAULT } else { 0 }
-                | if *self_head_params {
-                    SELF_HEAD_PARAMS
-                } else {
-                    0
-                });
-            put_tys(w, t, skips)?;
-        }
-        ItemData::Method {
-            owner,
-            sig,
-            has_body,
-            call,
-        } => {
-            w.u8(4);
-            w.u32(t.def(*owner));
-            put_sig(w, t, sig)?;
-            put_call(w, t, *call, u8::from(*has_body) << 2);
-        }
-        ItemData::Enum {
-            shared,
-            variants,
-            attrs,
-        } => {
-            w.u8(5);
-            put_fields(w, t, shared)?;
-            w.len_of(variants);
-            for v in variants {
-                w.u32(t.sym(v.name));
-                w.u32(t.def(v.def));
-                put_fields(w, t, &v.fields)?;
-            }
-            put_type_attrs(w, t, attrs)?;
-        }
-        ItemData::AssocType {
-            owner,
-            bounds,
-            bound_lifetimes,
-        } => {
-            w.u8(6);
-            w.u32(t.def(*owner));
-            put_tys(w, t, bounds)?;
-            put_lifetime_lists(w, bound_lifetimes);
-        }
-        ItemData::Alias {
-            body,
-            lifetimes,
-            fn_lifetimes,
-        } => {
-            w.u8(7);
-            w.u32(t.ty(*body)?);
-            put_lifetimes(w, lifetimes);
-            put_lifetimes(w, fn_lifetimes);
-        }
-        ItemData::Newtype(x, a, fn_lifetimes) => {
-            w.u8(8);
-            w.u32(t.ty(*x)?);
-            put_lifetimes(w, fn_lifetimes);
-            put_type_attrs(w, t, a)?;
-        }
-        ItemData::Builtin(a) => {
-            w.u8(9);
-            put_type_attrs(w, t, a)?;
-        }
-        ItemData::Binding(ty) => {
-            w.u8(10);
-            w.u32(t.ty(*ty)?);
-        }
-    }
-    Ok(())
 }
 
 fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
@@ -1430,7 +1078,6 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
                 by,
                 kind,
                 fills_defaults: k & FILLS_DEFAULTS != 0,
-                literal_default: k & LITERAL_DEFAULT != 0,
                 self_head_params: k & SELF_HEAD_PARAMS != 0,
                 skips: get_tys(r, t)?,
             }
@@ -1506,17 +1153,6 @@ const FILLS_DEFAULTS: u8 = 0x80;
 const LITERAL_DEFAULT: u8 = 0x40;
 const SELF_HEAD_PARAMS: u8 = 0x20;
 
-/// A callable's attributes: the intrinsic key, the inline choice, the
-/// allocator kind, and one flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
-/// own flags take bits 2 and up.
-fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
-    w.u32(c.intrinsic.map_or(u32::MAX, |s| t.sym(s)));
-    w.u8(c.builtin.map_or(u8::MAX, |op| op as u8));
-    w.u8(c.inline);
-    w.u8(c.alloc.byte());
-    w.u8(flags | u8::from(c.configured) | u8::from(c.step) << 1);
-}
-
 /// Reads `put_call`'s record; returns the flags byte for the caller's bits.
 fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
     let i = r.u32();
@@ -1541,39 +1177,10 @@ fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
     Some((call, flags))
 }
 
-/// A `@must_use` line, whose presence a flag bit of its owner records:
-/// its message's symbol, or `u32::MAX` for a bare line.
-fn put_must_use(w: &mut Writer, t: &mut TableWriter<'_>, m: MustUse) {
-    w.u32(m.message.map_or(u32::MAX, |s| t.sym(s)));
-}
-
 fn get_must_use(r: &mut Reader<'_>, t: &Tables) -> Option<MustUse> {
     let i = r.u32();
     let message = if i == u32::MAX { None } else { Some(t.sym(i)?) };
     Some(MustUse { message })
-}
-
-/// A struct's, enum's, newtype's or compiler-declared type's attributes.
-/// The common case, none at all, is one byte; otherwise bit 1 adds
-/// `targets`, bit 2 `fact_pattern` and bit 3 `must_use`. Bits 4 and 5 mark `!Clone` and Drop.
-fn put_type_attrs(w: &mut Writer, t: &mut TableWriter<'_>, a: &TypeAttrs) -> StageResult<()> {
-    let flags = u8::from(a.not_copy)
-        | if a.targets.is_some() { 2 } else { 0 }
-        | if a.fact_pattern.is_some() { 4 } else { 0 }
-        | if a.must_use.is_some() { 8 } else { 0 }
-        | (u8::from(a.not_clone) << 4)
-        | (u8::from(a.has_drop) << 5);
-    w.u8(flags);
-    if let Some(m) = a.targets {
-        w.u32(u32::from(m));
-    }
-    if let Some(p) = a.fact_pattern {
-        w.u32(t.ty(p)?);
-    }
-    if let Some(m) = a.must_use {
-        put_must_use(w, t, m);
-    }
-    Ok(())
 }
 
 fn get_type_attrs(r: &mut Reader<'_>, t: &Tables) -> Option<TypeAttrs> {
@@ -1603,104 +1210,11 @@ fn get_type_attrs(r: &mut Reader<'_>, t: &Tables) -> Option<TypeAttrs> {
     })
 }
 
-/// Encodes items and exports: entry-local tables, then the records. The
-/// bytes depend only on content: items in their given (module, source)
-/// order, exports sorted by (module, name).
-pub fn encode_items<'a>(
-    names: &Names<'_>,
-    items: impl IntoIterator<Item = &'a Item>,
-    exports: &[Export],
-    module_marks: &[(DefId, Mark)],
-) -> StageResult<Vec<u8>> {
-    encode_records(names, items, exports.iter().collect(), module_marks)
-}
-
-// Like rustc_metadata's encoder, write records from borrowed declarations.
-// cost: one visit per selected item, plus the existing export sort. Emit
-// the count with the finished index so a filtered view needs no prepass.
-fn encode_records<'a>(
-    names: &Names<'_>,
-    items: impl IntoIterator<Item = &'a Item>,
-    mut ex: Vec<&Export>,
-    module_marks: &[(DefId, Mark)],
-) -> StageResult<Vec<u8>> {
-    let mut t = TableWriter::new(names.pool, names.paths, names.syms);
-    // The records, each at an offset the index names, so one decodes alone.
-    let mut body = Writer::default();
-    let mut index = Writer::default();
-    let mut count = 0_u32;
-    for it in items {
-        // Each record occupies at least one byte in the u32-offset blob.
-        count += 1;
-        index.u32(t.def(it.def));
-        index.u32(u32::try_from(body.bytes.len()).expect("blob"));
-        index.u8(impl_tag(it));
-        let (own, params) = param_names(it);
-        index.u8(it.index_flags(own));
-        index.len_of(params);
-        for g in params {
-            index.u32(t.sym(g.name));
-        }
-        put_item(&mut body, &mut t, it)?;
-    }
-    let mut w = Writer::default();
-    ex.sort_stable_by(|a, b| {
-        (a.module.as_str(), names.text(a.name)).cmp(&(b.module.as_str(), names.text(b.name)))
-    });
-    w.len_of(&ex);
-    for e in ex {
-        w.str(&e.module);
-        w.u32(t.sym(e.name));
-        w.u32(t.def(e.def));
-        w.u8(e.kind as u8);
-    }
-    w.len_of(module_marks);
-    for (module, mark) in module_marks {
-        w.u32(t.def(*module));
-        w.u8(u8::from(mark.kind == MarkKind::Experimental));
-        w.u32(mark.message.map_or(u32::MAX, |s| t.sym(s)));
-    }
-    let mut out = Writer::default();
-    t.write(&mut out);
-    out.u32(count);
-    out.bytes.extend_from_slice(&index.bytes);
-    out.blob(&body.bytes);
-    out.bytes.extend_from_slice(&w.bytes);
-    Ok(out.bytes)
-}
-
-/// An item's index tag: its impl kind's position in `ImplKind::ALL`, with
-/// `INHERENT` set for an inherent block; `TRAIT` for a trait; else
-/// `NOT_IMPL`.
-fn impl_tag(item: &Item) -> u8 {
-    match &item.data {
-        ItemData::Impl { kind, trait_, .. } => {
-            let at = ImplKind::ALL.iter().position(|k| k == kind).unwrap_or(0);
-            u8::try_from(at).unwrap_or(0) | if *trait_ == DefId::NONE { INHERENT } else { 0 }
-        }
-        ItemData::Trait(_) => TRAIT,
-        _ => NOT_IMPL,
-    }
-}
-
 const NOT_IMPL: u8 = 0xff;
 const TRAIT: u8 = 0xfe;
 const INHERENT: u8 = 0x80;
 /// In an item's index flags: the item is `configured`, read without its record.
 const CONFIGURED: u8 = 2;
-/// In an item's index flags: the item is a `@literal_default`
-/// implementation, found without its record.
-const LITERAL_DEFAULT_ITEM: u8 = 4;
-
-/// The generic parameters `record_params` names for an item, and whether
-/// its own `Self` comes first (a trait's).
-fn param_names(item: &Item) -> (bool, &[Generic]) {
-    match &item.data {
-        ItemData::Fn(sig, _) | ItemData::Method { sig, .. } => (false, &sig.generics),
-        ItemData::Trait(_) => (true, &item.generics),
-        _ => (false, &item.generics),
-    }
-}
 
 /// Decodes items and exports into this run; `None` on a malformed blob (a miss).
 #[must_use]
@@ -1741,7 +1255,7 @@ pub fn decode_lazy_in(
         Vec::with_capacity(n),
         Vec::with_capacity(n),
     );
-    let (mut configured, mut literal_defaults) = (Vec::new(), Vec::new());
+    let mut configured = Vec::new();
     for i in 0..n {
         let def = t.def(r.u32())?;
         offsets.push(r.u32());
@@ -1750,9 +1264,6 @@ pub fn decode_lazy_in(
         let own = flags & 1 != 0;
         if flags & CONFIGURED != 0 {
             configured.push(u32::try_from(i).ok()?);
-        }
-        if flags & LITERAL_DEFAULT_ITEM != 0 {
-            literal_defaults.push(u32::try_from(i).ok()?);
         }
         let owner = PathId::from_raw(def.raw());
         if own {
@@ -1798,6 +1309,8 @@ pub fn decode_lazy_in(
         };
         module_marks.push((module, mark));
     }
+    // Whether a goal may need an implementation that no name of it leads to.
+    r.u8();
     if !r.ok() {
         return None;
     }
@@ -1811,7 +1324,6 @@ pub fn decode_lazy_in(
     });
     let mut items = Items::with_source(defs, tags, source);
     items.configured = configured;
-    items.literal_defaults = literal_defaults;
     items.module_marks = module_marks;
     Some((items, exports))
 }
@@ -1839,8 +1351,6 @@ pub struct Items {
     tags: Vec<u8>,
     /// The positions of the `configured` items, so one is found without its record.
     configured: Vec<u32>,
-    /// The positions of the `@literal_default` implementations, likewise.
-    literal_defaults: Vec<u32>,
     /// The lifecycle lines of the unit's modules, by module path
     /// (`annot.lifecycle.module`).
     module_marks: Vec<(DefId, Mark)>,
@@ -1866,7 +1376,6 @@ impl Items {
             defs,
             tags,
             configured: Vec::new(),
-            literal_defaults: Vec::new(),
             module_marks: Vec::new(),
             slots,
             source,
@@ -2060,444 +1569,5 @@ pub fn unit_iface(
         broken_names: hd_base::HashSet::default(),
         templates: std::sync::OnceLock::new(),
         module_uses,
-    }
-}
-
-/// The solver's impl table (`docs/compiler/type-checking.md` (trait solver) §3.3) over the impls of a
-/// scope: rows grouped by trait, in stable path order within a trait.
-/// Templates take no row; inherent blocks are not trait impls.
-#[must_use]
-pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
-    // Keep each row's validated implementation data through sorting rather
-    // than rebuilding an item lookup and recovering from impossible misses.
-    struct Row<'a> {
-        trait_: DefId,
-        item: &'a Item,
-        self_ty: Ty,
-        args: TyList,
-        kind: ImplKind,
-        assoc: &'a [(DefId, Ty)],
-        outlives: bool,
-        self_head_params: bool,
-        rank: Hash128,
-    }
-    let mut rows: Vec<Row<'_>> = impls
-        .iter()
-        .filter_map(|i| match &i.data {
-            ItemData::Impl {
-                trait_,
-                self_ty,
-                trait_args,
-                kind,
-                assoc,
-                self_lifetimes,
-                trait_slots,
-                self_head_params,
-                ..
-            } if *trait_ != DefId::NONE && kind.is_impl() => Some(Row {
-                trait_: *trait_,
-                item: i,
-                self_ty: *self_ty,
-                args: *trait_args,
-                kind: *kind,
-                assoc,
-                self_head_params: *self_head_params,
-                outlives: self_lifetimes
-                    .iter()
-                    .chain(trait_slots)
-                    .any(|&l| l == STATIC_LIFETIME),
-                rank: names.path_hash(i.def),
-            }),
-            _ => None,
-        })
-        .collect();
-    rows.sort_stable_by_key(|r| (names.path_hash(r.trait_), r.rank));
-    let mut t = ImplTable::default();
-    for r in rows {
-        let Row {
-            trait_,
-            item,
-            self_ty,
-            args,
-            kind,
-            assoc,
-            outlives,
-            self_head_params,
-            rank: _,
-        } = r;
-        let def = item.def;
-        let generics = &item.generics;
-        t.trait_.push(trait_);
-        t.def.push(def);
-        t.n_params
-            .push(u8::try_from(generics.len()).unwrap_or(u8::MAX));
-        t.head_self.push(self_ty);
-        t.head_args.push(args);
-        t.head_outlives.push(outlives);
-        t.self_head_params.push(self_head_params);
-        let mut plan = Vec::new();
-        for (gi, g) in generics.iter().enumerate() {
-            for b in &g.bounds {
-                if let TyData::TraitValue {
-                    def: tr,
-                    args,
-                    bindings,
-                } = names.pool.get(*b)
-                {
-                    let param = u8::try_from(gi).unwrap_or(u8::MAX);
-                    plan.push(PlanStep::Bound {
-                        param,
-                        trait_: tr,
-                        args,
-                    });
-                    let known = &names.known;
-                    if tr == known.fn_trait || tr == known.fn_mut_trait {
-                        plan.push(PlanStep::Call {
-                            param,
-                            args,
-                            suspend: known.suspend,
-                        });
-                    }
-                    // A binding to a bare impl parameter fixes it.
-                    for (assoc, bt) in bindings {
-                        if let TyData::Param(p) = names.pool.get(bt)
-                            && p.owner == def
-                        {
-                            plan.push(PlanStep::Bind {
-                                param,
-                                trait_: tr,
-                                args,
-                                assoc,
-                                target: u8::try_from(p.index).unwrap_or(u8::MAX),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        t.plan.push(plan);
-        t.assoc.push(assoc.to_vec());
-        t.origin.push(match kind {
-            ImplKind::TupleTemplate => ImplOrigin::TupleTemplate,
-            ImplKind::UnionTemplate => ImplOrigin::UnionTemplate,
-            ImplKind::Delegated => ImplOrigin::Delegated { field: 0 },
-            ImplKind::Derived | ImplKind::Derivation => ImplOrigin::Derived { template: trait_ },
-            ImplKind::Written | ImplKind::Template | ImplKind::Error | ImplKind::Poison => {
-                ImplOrigin::Written
-            }
-        });
-    }
-    t
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        AllocKind, CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item,
-        ItemData, MustUse, Names, TypeAttrs, decode_items, decode_lazy, encode_items,
-    };
-    use hd_intern::{PathTable, ShardedInterner};
-    use hd_types::{InternPool, ParamRef, Ty, TyData};
-
-    #[test]
-    fn an_interface_decodes_the_records_it_is_asked_for() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let names = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let items: Vec<Item> = (0..3)
-            .map(|i| {
-                let name = format!("item{i}");
-                Item::new(
-                    names.item("app", &name),
-                    syms.intern(&name),
-                    true,
-                    ItemData::Struct(Vec::new(), TypeAttrs::default()),
-                )
-            })
-            .collect();
-        let blob = encode_items(&names, &items, &[], &[]).unwrap();
-        let (lazy, _) = decode_lazy(&names, std::sync::Arc::from(blob)).unwrap();
-        let iface = super::unit_iface("app", lazy, Vec::new(), Vec::new());
-        assert_eq!(
-            iface.items.decoded(),
-            0,
-            "an interface reads only the index"
-        );
-        assert_eq!(iface.item(items[1].def), Some(&items[1]));
-        assert_eq!(iface.item(items[1].def), Some(&items[1]));
-        assert_eq!(
-            iface.items.decoded(),
-            1,
-            "only the selected record decodes, once"
-        );
-    }
-
-    #[test]
-    fn receiver_head_fact_survives_eager_and_lazy_records_and_impl_tables() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let names = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let mut encoded_len = None;
-        for fact in [false, true] {
-            let data = ItemData::Impl {
-                trait_: names.item("app", "Trait"),
-                trait_args: pool.list(&[]),
-                trait_lifetimes: Vec::new(),
-                self_lifetimes: Vec::new(),
-                trait_slots: Vec::new(),
-                self_ty: Ty::I32,
-                methods: Vec::new(),
-                assoc: Vec::new(),
-                assoc_lifetimes: Vec::new(),
-                by: None,
-                kind: super::ImplKind::Written,
-                fills_defaults: false,
-                literal_default: false,
-                self_head_params: fact,
-                skips: Vec::new(),
-            };
-            let item = Item::new(
-                names.item("app", "implementation"),
-                syms.intern("implementation"),
-                false,
-                data,
-            );
-            let blob = encode_items(&names, std::slice::from_ref(&item), &[], &[])
-                .expect("encode implementation");
-            if let Some(previous) = encoded_len {
-                assert_eq!(blob.len(), previous);
-            }
-            encoded_len = Some(blob.len());
-            let (decoded, _) = decode_items(&names, &blob).expect("eager implementation");
-            assert_eq!(decoded[0], item);
-            let (lazy, _) =
-                decode_lazy(&names, std::sync::Arc::from(blob)).expect("lazy implementation");
-            assert_eq!(lazy.get(0), Some(&item));
-            let table = super::impl_table(&names, &[&decoded[0]]);
-            assert_eq!(table.self_head_params, [fact]);
-            assert_eq!(table.head_self.len(), table.self_head_params.len());
-        }
-    }
-
-    #[test]
-    fn items_round_trip_into_a_fresh_run() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let n = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let f = n.item("app.geo", "first");
-        let t = pool.intern_ty(&TyData::Param(ParamRef { owner: f, index: 0 }));
-        let mut anonymous = Generic::plain(syms.intern("T"));
-        anonymous.anonymous = true;
-        let sig = FnSig::simple(vec![anonymous], vec![(syms.intern("a"), t)], t);
-        let attrs = FnAttrs {
-            call: CallAttrs {
-                intrinsic: Some(syms.intern("first")),
-                builtin: Some(super::BuiltinOp::Abs),
-                inline: INLINE_NEVER,
-                alloc: AllocKind::Free,
-                configured: true,
-                step: true,
-            },
-            literal_fn: 1,
-            auto_closing: true,
-            has_facts: true,
-            track_caller: true,
-            reads_site: true,
-            reads_args: true,
-            must_use: Some(MustUse {
-                message: Some(syms.intern("keep the first")),
-            }),
-        };
-        let item = Item::new(f, syms.intern("first"), true, ItemData::Fn(sig, attrs));
-        let items = vec![item];
-        let exports = vec![Export {
-            module: "app.geo".into(),
-            name: syms.intern("first"),
-            def: f,
-            kind: HeadKind::Fn,
-        }];
-        let geo = super::DefId::from_raw(n.module("app.geo").raw());
-        let marks = [(
-            geo,
-            super::Mark {
-                member: Vec::new(),
-                kind: super::MarkKind::Deprecated,
-                message: Some(syms.intern("use app.map")),
-            },
-        )];
-        let blob = encode_items(&n, &items, &exports, &marks).expect("encode");
-        let (pool2, paths2, syms2) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known2 = crate::KnownItems::new(&paths2);
-        let n2 = Names {
-            pool: &pool2,
-            paths: &paths2,
-            syms: &syms2,
-            known: &known2,
-        };
-        let (back, ex) = decode_items(&n2, &blob).expect("decode");
-        assert_eq!(back[0].def, n2.item("app.geo", "first"));
-        assert_eq!(ex[0].def, n2.item("app.geo", "first"));
-        let ItemData::Fn(sig, back_attrs) = &back[0].data else {
-            panic!("not a function");
-        };
-        assert_eq!(back_attrs.call.inline, INLINE_NEVER);
-        assert_eq!(back_attrs.call.alloc, AllocKind::Free);
-        assert!(back_attrs.call.configured && back[0].configured());
-        assert!(back_attrs.call.step);
-        assert_eq!(back_attrs.literal_fn, 1);
-        assert!(back_attrs.auto_closing && back_attrs.has_facts);
-        assert!(back_attrs.track_caller && back_attrs.reads_site && back_attrs.reads_args);
-        assert_eq!(
-            back_attrs
-                .must_use
-                .as_ref()
-                .and_then(|m| m.message)
-                .map(|k| n2.text(k)),
-            Some("keep the first")
-        );
-        assert_eq!(back[0].intrinsic().map(|k| n2.text(k)), Some("first"));
-        assert!(sig.generics[0].anonymous);
-        // A module's lifecycle line comes back under the module's path.
-        let (lazy, _) = decode_lazy(&n2, std::sync::Arc::from(blob.as_slice())).expect("lazy");
-        let [(module, mark)] = lazy.module_marks() else {
-            panic!("one module mark");
-        };
-        assert_eq!(module.raw(), n2.module("app.geo").raw());
-        assert_eq!(mark.kind, super::MarkKind::Deprecated);
-        assert_eq!(mark.message.map(|m| n2.text(m)), Some("use app.map"));
-        let marks = lazy.module_marks().to_vec();
-        assert_eq!(encode_items(&n2, &back, &ex, &marks).expect("again"), blob);
-        // The parameter names come with the index, before any record.
-        assert_eq!(n2.param_name(back[0].def, 0), "T");
-    }
-
-    #[test]
-    fn alias_lifetime_slots_round_trip() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let names = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let def = names.item("app", "Borrowed");
-        let body = pool.reference(Ty::VOID, false, false);
-        let item = Item::new(
-            def,
-            syms.intern("Borrowed"),
-            true,
-            ItemData::Alias {
-                body,
-                lifetimes: vec![1],
-                fn_lifetimes: vec![0, 2],
-            },
-        );
-        let blob = encode_items(&names, &[item], &[], &[]).expect("encode");
-
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let names = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let (items, _) = decode_items(&names, &blob).expect("decode");
-        let ItemData::Alias {
-            lifetimes,
-            fn_lifetimes,
-            ..
-        } = &items[0].data
-        else {
-            panic!("not an alias");
-        };
-        assert_eq!((&lifetimes[..], &fn_lifetimes[..]), (&[1][..], &[0, 2][..]));
-    }
-
-    /// A lazily read interface decodes only the records asked for
-    /// (docs/compiler/data-structures.md §3.9.1, #213): its index names
-    /// every item's definition and parameters without decoding one.
-    #[test]
-    fn a_lazy_interface_decodes_only_the_items_it_is_asked_for() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let known = crate::KnownItems::new(&paths);
-        let n = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
-        let items: Vec<Item> = (0..10)
-            .map(|i| {
-                let name = format!("f{i}");
-                let f = n.item("app.geo", &name);
-                let t = pool.intern_ty(&TyData::Param(ParamRef { owner: f, index: 0 }));
-                let sig = FnSig::simple(
-                    vec![Generic::plain(syms.intern("T"))],
-                    vec![(syms.intern("a"), t)],
-                    t,
-                );
-                Item::new(
-                    f,
-                    syms.intern(&name),
-                    true,
-                    ItemData::Fn(sig, FnAttrs::default()),
-                )
-            })
-            .collect();
-        let blob = encode_items(&n, &items, &[], &[]).expect("encode");
-        let (items2, _) = decode_lazy(&n, std::sync::Arc::from(blob.as_slice())).expect("decode");
-        assert_eq!(items2.len(), 10);
-        assert_eq!(items2.decoded(), 0, "the index reads no record");
-        assert_eq!(items2.defs()[7], n.item("app.geo", "f7"));
-        assert_eq!(items2.get(7).expect("item").name, syms.intern("f7"));
-        assert_eq!(items2.get(7).expect("again").def, n.item("app.geo", "f7"));
-        assert_eq!(items2.decoded(), 1, "one record, decoded once");
-        assert_eq!(items2.iter().count(), 10);
-        assert_eq!(items2.decoded(), 10);
     }
 }

@@ -12,8 +12,7 @@
 ## a head and one of each bound with arguments.
 use std.collections.Set
 use pkg.check.deps.layout.{ALL_SLOTS, FieldMap, Key, Layouts}
-use pkg.resolve.item.{Generic, ImplData, Item}
-use pkg.resolve.state.STATIC_LIFETIME
+use pkg.resolve.item.{Generic, ImplData, Item, STATIC_LIFETIME}
 use pkg.types.answer.{NO_PROOF, Proof, Proofs}
 use pkg.types.impls.{ImplTable, ImplView, MEMBER_PARAM}
 use pkg.types.intern.NONE

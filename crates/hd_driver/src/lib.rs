@@ -34,7 +34,7 @@ use hd_intern::{PathTable, ShardedInterner};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_sched::SerialOrder;
 use hd_tir::{Body, Capture, SourceAt, u32_of};
-use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
+use hd_types::impls::{MemberStep, OwnerMap};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
@@ -765,16 +765,6 @@ struct ProgramTables {
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
-    /// A test program's impls that no unit table holds: those of the
-    /// `tests:` blocks, which only the test role checks
-    /// (`names.tests.module-items`, `module.test.code`). The program view
-    /// reads them as its own table, so a memo entry that probed one is
-    /// never shared with a library-role context, nor one of theirs used
-    /// here. Empty outside a test run.
-    test_impls: ImplTable,
-    /// The declarations with a `std.rt.Drop` implementation, found once on
-    /// the first layout that asks.
-    drop_impls: OnceLock<HashSet<DefId>>,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
     /// The nodes that the dev ownership walks reached, or probed the store
@@ -797,6 +787,9 @@ struct ProgramTables {
 #[derive(Default)]
 struct ProgramItems {
     sources: Vec<ItemSource>,
+    /// The source of each checked module, and of each unit's interface.
+    checked: HashMap<usize, u32>,
+    interfaces: HashMap<usize, u32>,
     /// By declaration: its source and its position there.
     slots: Vec<Option<(u32, u32)>>,
     /// std's modules, whose entries are read on first use.
@@ -821,6 +814,8 @@ struct StdModules {
     cx: Option<EntryCx>,
     /// By the module's path node: its position in `modules`.
     by_node: HashMap<PathId, u32>,
+    /// By the module's number in the run: the same.
+    by_module: HashMap<usize, u32>,
     modules: Vec<StdModule>,
     /// By declaration, for the paths known when the tables were built: 0 for not
     /// looked up yet, 1 for no std module, else 2 plus its position in `modules`.
@@ -988,6 +983,34 @@ impl ProgramItems {
         }
     }
 
+    /// The numbers of the sections that hold the declarations of unit `id`:
+    /// its `modules`', or its interface's where one of them has none.
+    fn sections_of(&self, id: UnitId, modules: &[ModuleId]) -> Vec<u32> {
+        let of_std = |m: usize| {
+            let at = self.std.by_module.get(&m)?;
+            Some(u32_of(self.sources.len()) + at)
+        };
+        let of = |m: &ModuleId| {
+            self.checked
+                .get(&m.idx())
+                .copied()
+                .or_else(|| of_std(m.idx()))
+        };
+        (modules.iter().map(of).collect::<Option<Vec<_>>>()).unwrap_or_else(|| {
+            self.interfaces
+                .get(&id.idx())
+                .copied()
+                .into_iter()
+                .collect()
+        })
+    }
+
+    /// Whether section `number` has an implementation that no goal's trait or
+    /// type leads to, which its last byte says (`pkg.resolve.item.encode_items`).
+    fn reaches_out(&self, number: u32) -> bool {
+        (self.section(number)).is_some_and(|section| section.last() == Some(&1))
+    }
+
     /// The impls this program holds whose kind and inherence `want` accepts,
     /// reading only their records.
     fn impls(&self, want: fn(hd_iface::ImplKind, bool) -> bool) -> impl Iterator<Item = &Item> {
@@ -1018,12 +1041,14 @@ impl ProgramItems {
     }
 
     /// A checked module's items replace earlier versions of those items.
-    fn add_checked(&mut self, items: hd_iface::Items) {
+    fn add_checked(&mut self, m: usize, items: hd_iface::Items) {
+        self.checked.insert(m, u32_of(self.sources.len()));
         self.add(ItemSource::Check(Box::new(items)), true);
     }
 
     /// A unit interface's items fill gaps without replacing checked declarations.
-    fn add_interface(&mut self, iface: Arc<UnitIface>) {
+    fn add_interface(&mut self, unit: usize, iface: Arc<UnitIface>) {
+        self.interfaces.insert(unit, u32_of(self.sources.len()));
         self.add(ItemSource::Interface(iface), false);
     }
 
@@ -1200,7 +1225,6 @@ struct Run<'a> {
     syms: Arc<ShardedInterner>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
-    unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
     /// What the settings and the packages decide, from the graph's job.
     decided: modules::Decided,
@@ -2178,7 +2202,6 @@ fn run_setup<'r>(
         paths,
         known,
         syms,
-        unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
         decided,
         host_packages: packages.host_packages.clone(),
@@ -2939,7 +2962,6 @@ impl Run<'_> {
             build_profile: self.build_profile,
         });
         let mut bodies: HashMap<Hash128, LazyBody> = HashMap::default();
-        let mut test_role_impls = Vec::new();
         for m in 0..self.table.modules.len() {
             let Some(Some(c)) = self.check[m].get() else {
                 if self.table.modules[m].package != 0 || !self.builds_module(m) {
@@ -2955,6 +2977,7 @@ impl Run<'_> {
             if self.reads_on_first_use(m) {
                 let at = u32_of(items.std.modules.len());
                 items.std.by_node.insert(self.module_node(m), at);
+                items.std.by_module.insert(m, at);
                 items.std.modules.push(StdModule {
                     m,
                     entry: Arc::clone(entry),
@@ -2963,17 +2986,9 @@ impl Run<'_> {
                 continue;
             }
             let range = item_section(entry)?;
-            let test_role = self.role(m) == "test";
             let decoded = hd_iface::decode_lazy_in(&names, Arc::clone(entry), range)?.0;
             let configured = configured_bodies(&names, &decoded, self.build_profile);
-            if test_role {
-                for (i, def) in decoded.defs().iter().enumerate() {
-                    if decoded.impl_kind(i).is_some() {
-                        test_role_impls.push(*def);
-                    }
-                }
-            }
-            items.add_checked(decoded);
+            items.add_checked(m, decoded);
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
             for (mut item, at) in body_index(entry)? {
@@ -2994,24 +3009,9 @@ impl Run<'_> {
         }
         for f in 0..self.table.units.len() {
             if let Some(i) = self.iface_of(UnitId::from_raw(u32_of(f))) {
-                items.add_interface(Arc::clone(i));
+                items.add_interface(f, Arc::clone(i));
             }
         }
-        let mut listed = HashSet::default();
-        if !test_role_impls.is_empty() {
-            for f in 0..self.table.units.len() {
-                if let Some(fi) = self.unit_impls(UnitId::from_raw(u32_of(f))) {
-                    listed.extend(fi.table.def.iter().copied());
-                }
-            }
-        }
-        // A `tests:` block's impls are in its module's test-role entry but
-        // in no unit interface, which is built without test code.
-        let test_impls: Vec<&Item> = (test_role_impls.iter())
-            .filter(|d| !listed.contains(*d))
-            .filter_map(|d| items.get(*d))
-            .collect();
-        let test_impls = hd_iface::impl_table(&names, &test_impls);
         // A module cycle's runs that split a module's init: one body per
         // run (`module.init.cycle.step`).
         for cycles in self.init_runs.iter().filter_map(OnceLock::get) {
@@ -3048,8 +3048,6 @@ impl Run<'_> {
                 bad: std::sync::atomic::AtomicBool::new(false),
                 own_error: Mutex::new(None),
             },
-            test_impls,
-            drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
             probed: Mutex::default(),
             scans: Mutex::default(),
@@ -3584,16 +3582,9 @@ impl Run<'_> {
                 })
                 .collect();
             definitions.sort_stable_by_key(|d| names.path(*d));
-            let generic = |d: DefId| {
-                p.items
-                    .get(d)
-                    .and_then(|item| item.sig())
-                    .is_none_or(|s| !s.generics.is_empty())
-                    || env.parent(d).is_some_and(|(_, n)| n != 0)
-            };
             // Their modules do not matter: the program starts from the case's.
             let cases = (definitions.iter().copied())
-                .filter(|d| !generic(*d))
+                .filter(|d| !env.is_generic(*d))
                 .map(|d| (d, Some(0)))
                 .collect();
             let starts = Starts {
@@ -3618,7 +3609,7 @@ impl Run<'_> {
             let mut notes = Vec::new();
             for d in definitions {
                 crate::work::root_lookup();
-                if generic(d) && !present[d.raw() as usize] {
+                if env.is_generic(d) && !present[d.raw() as usize] {
                     notes.push(format!(
                         "skipped {}: no concrete instantiation named by the case",
                         names.path(d)
@@ -3751,34 +3742,6 @@ impl ProgramTables {
 }
 
 impl Env<'_> {
-    fn drop_impls(&self) -> &HashSet<DefId> {
-        self.p.drop_impls.get_or_init(|| {
-            let mut found = HashSet::default();
-            for item in self.p.items.impls(|_, inherent| !inherent) {
-                if let ItemData::Impl {
-                    trait_, self_ty, ..
-                } = item.data
-                    && trait_ == self.run.known.drop_trait
-                    && let TyData::Adt(of, _) = self.run.pool.get(self_ty)
-                {
-                    found.extend(of.get());
-                }
-            }
-            found
-        })
-    }
-}
-
-impl Env<'_> {
-    /// Whether `def` implements `std.rt.Drop`, so that releasing one of
-    /// its values has work even when it holds no counted reference
-    /// (`module.rt.drop.glue`).
-    fn has_drop(&self, def: DefId) -> bool {
-        self.drop_impls().contains(&def)
-    }
-}
-
-impl Env<'_> {
     fn sig(&self, def: DefId) -> Option<&hd_iface::FnSig> {
         self.p.items.get(def)?.sig()
     }
@@ -3881,9 +3844,7 @@ impl Env<'_> {
     /// (`Env::instance_body`); else [`Env::body`]. The passes
     /// add counts and read modes only.
     pub(crate) fn shape_body(&self, def: DefId) -> Option<&Body> {
-        let generic = self.parent(def).is_some_and(|(_, n)| n > 0)
-            || self.sig(def).is_some_and(|s| !s.generics.is_empty());
-        if !generic {
+        if !self.is_generic(def) {
             return self.body(def);
         }
         let lazy = self.run.lazy_body(self.p, def)?;
@@ -3904,8 +3865,7 @@ impl Env<'_> {
         if args == TyList::EMPTY {
             return Ok(None);
         }
-        let node = self.node(def, args);
-        self.owned_instance(node)
+        self.owned_instance((def, args))
     }
 }
 
@@ -3923,87 +3883,27 @@ impl Env<'_> {
         };
         self.run.node(module.idx(), at.node)
     }
-    pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
-        let own = self
-            .sig(def)
-            .map(|s| &s.generics)
-            .or_else(|| self.p.items.get(def).map(|item| &item.generics));
-        let parent = self.parent(def);
-        let n = parent.map_or(0, |(_, n)| n);
-        let mut rows = Vec::with_capacity(n + own.map_or(0, Vec::len));
-        rows.resize(n, false);
-        if let Some((parent, n)) = parent
-            && let Some(item) = self.p.items.get(parent)
-        {
-            // A trait's implicit Self precedes its declared parameters.
-            let start = n.saturating_sub(item.generics.len());
-            for (index, generic) in item.generics.iter().enumerate() {
-                if let Some(slot) = rows.get_mut(start + index) {
-                    *slot = generic.row;
-                }
-            }
-        }
-        rows.extend(own.into_iter().flatten().map(|g| g.row));
-        rows
-    }
-    pub(crate) fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
-        let ItemData::Method { owner, .. } = &self.p.items.get(def)?.data else {
-            return None;
+    /// Whether `def` declares or inherits a generic parameter: a trait's
+    /// method inherits its `Self`, and a struct or enum owns its declaration
+    /// `Structure`'s hidden methods (`docs/compiler/back-half.md` §12.3).
+    pub(crate) fn is_generic(&self, def: DefId) -> bool {
+        let Some(item) = self.p.items.get(def) else {
+            return false;
         };
-        let o = self.p.items.get(*owner)?;
-        match &o.data {
-            // A struct or enum owns its declaration `Structure`'s
-            // hidden methods (`docs/compiler/back-half.md` §12.3).
+        let own = item.sig().map_or(&item.generics, |sig| &sig.generics);
+        if !own.is_empty() {
+            return true;
+        }
+        let ItemData::Method { owner, .. } = item.data else {
+            return false;
+        };
+        (self.p.items.get(owner)).is_some_and(|owner| match owner.data {
+            ItemData::Trait(_) => true,
             ItemData::Impl { .. } | ItemData::Struct(_, _) | ItemData::Enum { .. } => {
-                Some((*owner, o.generics.len()))
+                !owner.generics.is_empty()
             }
-            ItemData::Trait(_) => Some((*owner, 1 + o.generics.len())),
-            _ => None,
-        }
-    }
-    pub(crate) fn generics_owner(&self, def: DefId) -> DefId {
-        // A declared item is never a default or facts body: the item
-        // table answers for every function, with no decode.
-        if self.p.items.get(def).is_some() {
-            return def;
-        }
-        // Else the decoded body's kind, not the owned body: the inliner
-        // substitutes a callee's types while its caller's passes wait
-        // (`own.rs`), and owning a body there would start another walk.
-        // The kind follows from the body's path (a hidden default or
-        // facts member), so it is no read of the body's content: an owned
-        // form that asks records no read (`own::reading`), and an edit to
-        // the body leaves its callers' owned forms in the store (#2637).
-        let hash = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
-        let default = (self.p.body_entry(hash, def))
-            .and_then(|b| self.run.decode(b))
-            .is_some_and(|(b, _)| {
-                matches!(b.kind, hd_tir::BodyKind::Default | hd_tir::BodyKind::Fact)
-            });
-        if default {
-            let p = self
-                .run
-                .names()
-                .paths
-                .parent(hd_base::PathId::from_raw(def.raw()));
-            return DefId::from_raw(p.raw());
-        }
-        def
-    }
-    pub(crate) fn impl_head(&self, impl_: DefId) -> Option<(Ty, TyList, usize)> {
-        let it = self.p.items.get(impl_)?;
-        match &it.data {
-            ItemData::Impl {
-                self_ty,
-                trait_args,
-                ..
-            } => Some((
-                self.run.pool.erase_fn_deps(*self_ty),
-                self.run.pool.erase_fn_deps_list(*trait_args),
-                it.generics.len(),
-            )),
-            _ => None,
-        }
+            _ => false,
+        })
     }
 }
 

@@ -12,8 +12,7 @@
 use std.collections.Set
 use pkg.check.deps.layout.Layouts
 use pkg.check.deps.outlives.{Origins, Proved, Prover, goal_lifetimes, goal_tuple, line_up_goal}
-use pkg.resolve.item.Generic
-use pkg.resolve.state.STATIC_LIFETIME
+use pkg.resolve.item.{Generic, STATIC_LIFETIME}
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.pool.VOID

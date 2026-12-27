@@ -9,7 +9,7 @@
 use pkg.resolve.fn_written.all_zero
 use pkg.resolve.assoc.TraitView
 use pkg.resolve.fresh.{fresh_default, fresh_defaults}
-use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
+use pkg.resolve.item.{Crossing, Field, FnSig, Generic, STATIC_LIFETIME}
 use pkg.resolve.lower.{
     begin_slots,
     bind_bounds,
@@ -37,7 +37,7 @@ use pkg.resolve.lower.{
     with_held,
 }
 use pkg.resolve.names.Names
-use pkg.resolve.state.{FN_PARAMS, Lower, NameEntry, ResultPaths, STATIC_LIFETIME, TyParam, Unit}
+use pkg.resolve.state.{FN_PARAMS, Lower, NameEntry, ResultPaths, TyParam, Unit}
 use pkg.resolve.variance.{Seen, Variances, unseen, walk}
 use pkg.syntax.kind.{
     BLOCK,

@@ -70,6 +70,7 @@ use pkg.lint.finding.Finding
 use pkg.resolve.decorators.cfg_profile
 use pkg.resolve.diag.{Diag, Severity}
 use pkg.resolve.iface.{finish, tagged}
+use pkg.resolve.impl_table.reaches_out
 use pkg.resolve.item.{FnSig, Item, ItemData, encode_items}
 use pkg.resolve.module.{Parts, test_errors}
 use pkg.resolve.names.{MEMBER, Names}
@@ -451,7 +452,9 @@ fn entry_sections(
     content.hash(hashed("init-summary", &flow))
     # A link reads the declarations too: a trait's methods are a handle's
     # imports, a struct's fields its codec, and the test cases what it runs.
-    kinds := encode_items(names, items, &[], &[])
+    module := names.module(asked.path)
+    out := reaches_out(&names.pool, items, fn(d: u32) -> bool: names.module_node(d) == module)
+    kinds := encode_items(names, items, &[], &[], reaches_out=out)
     items_hash := hashed("items", &kinds)
     content.hash(items_hash)
     # What an entry point needs is in the items and the bodies.

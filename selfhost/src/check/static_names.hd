@@ -11,7 +11,7 @@ use pkg.check.deps.call.WrittenCalls
 use pkg.check.deps.gen.Static
 use pkg.check.deps.layout.{Key, Layouts}
 use pkg.check.deps.regions.STATIC_VALUE
-use pkg.resolve.state.STATIC_LIFETIME
+use pkg.resolve.item.STATIC_LIFETIME
 use pkg.tir.body.{Callee, calls_signature, is_const, word}
 use pkg.tir.tag.{AWAIT, CALL, CLOSURE, ITEM_REF, NEW_VARIANT}
 use pkg.types.intern.NONE

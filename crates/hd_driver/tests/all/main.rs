@@ -63,7 +63,6 @@ mod owned_release_edit;
 mod parallel_bodies;
 mod pathological;
 mod profile_handles;
-mod program_view_work;
 mod recursive_layouts;
 mod release_profile_run;
 mod resume_dispatch;

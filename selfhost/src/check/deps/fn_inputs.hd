@@ -25,9 +25,8 @@ use std.ops.Fn
 use pkg.check.deps.layout.{Key, Layouts, local_ref, referent}
 use pkg.check.deps.sig.{ANON, DepSig, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig, ref_ids_of}
 use pkg.check.deps.var.Var
-use pkg.resolve.item.{Field, FnSig}
+use pkg.resolve.item.{Field, FnSig, STATIC_LIFETIME}
 use pkg.resolve.names.Names
-use pkg.resolve.state.STATIC_LIFETIME
 use pkg.tir.body.{
     Body,
     L_PARAM,

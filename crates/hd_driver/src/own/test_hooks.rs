@@ -66,8 +66,15 @@ pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
     // verify_owned still checks invariant 24 for each marked instance.
     let template = !body.instance()
         && run.with_env(p, |env| {
-            let owner = env.generics_owner(body.item);
-            !env.generic_rows(owner).is_empty()
+            // A default's body or a function's facts use the parameters of
+            // the declaration they are members of.
+            let owner = if p.items.get(body.item).is_some() {
+                body.item
+            } else {
+                let path = hd_base::PathId::from_raw(body.item.raw());
+                hd_base::DefId::from_raw(run.names().paths.parent(path).raw())
+            };
+            env.is_generic(owner)
         });
     assert!(
         body.elaborated() && (body.instance() || template),
