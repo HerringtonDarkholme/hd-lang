@@ -456,11 +456,17 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   against its own inputs (`Kind.recorded` in `key.hd`, which lists why for
   each), where a stale location costs a recompute. The record is written
   at settlement only when its set changed: one row of 58 bytes per key
-  the run used. Its bytes count in the cap: the write moves the running
+  the run used. A run that finds its answer in an entry above, as an
+  unchanged build finds its program, reads none of those below, and the
+  next edit needs them. So an unused row goes only when the run wrote an
+  entry of its kind. Its bytes count in the cap: the write moves the running
   total of the shard its name falls in, and a collection's walk counts
   the file and evicts rows to what the records leave. A run marks its
   record used, as it marks a pack, and a collection removes records no
-  run used for a week.
+  run used for a week. The host has the record too: a warm build finds
+  and reads some 78,000 entries by itself, on every thread at once and
+  without the stage, whose one job at a time they waited for before, and
+  tells the stage at the end which rows it used.
 - **Logs and folds.** A batch is framed: its op count and a
   checksum of its 59-byte ops (set a row, remove a row, track or untrack a
   pack, name a segment). A torn or failing batch ends the log; readers

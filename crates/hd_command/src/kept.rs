@@ -5,21 +5,23 @@
 //! file calls that the stage asks for ([`machine`]) and has the bytes: those
 //! of the entries that wait for their publication, and those that it reads
 //! from a pack where the stage says they lie, without the stage and by as many
-//! threads as ask at once.
+//! threads as ask at once. Where the last run found an entry ([`places`]) it is
+//! read without the stage at all.
 //!
 //! A command's entries wait in memory, so that it prints its diagnostics
 //! before any reaches the disk, and a killed run loses only those. One that
 //! puts more than [`WAITING_BYTES`] publishes each time that many wait, and
 //! holds them no longer.
 //!
-//! cost: a hit or a miss is one job of the stage, a few microseconds, and for
-//! a hit the read of its bytes. The stage does one job at a time; one that
-//! waits for another command holds up nobody ([`Stage::job`]).
+//! cost: a hit where the last run had it is a search of its record and the
+//! read of the bytes. Any other hit, or a miss, is also one job of the stage, a
+//! few microseconds. The stage does one job at a time; one that waits for
+//! another command holds up nobody ([`Store::job`]).
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use hd_base::wire::{Reader, Writer};
@@ -28,10 +30,12 @@ use hd_cache::{CacheStore, EntryKind};
 use hd_stages::Front;
 
 mod machine;
+mod places;
 #[cfg(test)]
 mod tests;
 
 use machine::Machine;
+use places::Places;
 
 /// How many bytes of entries wait in memory before they are published. Only a
 /// cold run of a large program makes more, whose peak they are part of: a
@@ -44,6 +48,7 @@ const USES: usize = 1024;
 
 /// The jobs of the stage, by number.
 #[derive(Clone, Copy)]
+#[repr(u8)]
 enum Job {
     Wake,
     Start,
@@ -57,6 +62,9 @@ enum Job {
     Finish,
     #[cfg(feature = "wasmtime")]
     Due,
+    Places = 11,
+    Pack,
+    Saw,
 }
 
 pub(crate) type Entry = (EntryKind, Hash128);
@@ -114,6 +122,8 @@ pub(crate) struct Store {
     /// The lock order is the stage's, then `waiting`'s.
     stage: Mutex<Option<Stage>>,
     waiting: Arc<Mutex<Waiting>>,
+    /// Where the last run's entries lie, from the first read on.
+    places: OnceLock<Places>,
     used: Mutex<Vec<Entry>>,
     /// The toolchains of the entries put.
     made: Mutex<Vec<Hash128>>,
@@ -194,6 +204,7 @@ impl Store {
             settings,
             stage: Mutex::new(None),
             waiting: Arc::default(),
+            places: OnceLock::new(),
             used: Mutex::default(),
             made: Mutex::default(),
             discarded: AtomicBool::new(false),
@@ -272,14 +283,17 @@ impl Store {
     /// `claimed` says that the caller computes a missing one at once, as it
     /// does for some kinds always (`Kind.claimed` of `cache/key.hd`).
     fn read(&self, entry: Entry, claimed: bool) -> Option<Arc<[u8]>> {
+        if let Some(pending) = locked(&self.waiting).entries.get(&entry) {
+            return Some(Arc::clone(&pending.bytes));
+        }
+        if let Some(bytes) = self.places().read(self, entry) {
+            return Some(bytes);
+        }
         let mut out = about(entry);
         out.u8(claimed.into());
         out.u64(thread());
         out.u32(hd_cache::task_depth());
         loop {
-            if let Some(pending) = locked(&self.waiting).entries.get(&entry) {
-                return Some(Arc::clone(&pending.bytes));
-            }
             let found = self.job(Job::Get, &out.bytes, |r, machine| match r.u8() {
                 0 => Found::Miss,
                 1 => machine
@@ -290,20 +304,30 @@ impl Store {
             match found {
                 Found::Miss => return None,
                 Found::Placed(file, offset, len) => {
-                    let mut bytes = vec![0; usize::try_from(len).ok()?];
-                    machine::read_exact_at(&file, &mut bytes, offset).ok()?;
-                    return Some(bytes.into());
+                    return machine::read_exact_at(&file, usize::try_from(len).ok()?, offset).ok();
                 }
-                // Another thread published it and let it go since the look
-                // above, or lost the disk, and then it is in memory.
-                Found::Kept => {}
+                // Another thread put it since the look above. When it also
+                // published it since and let it go, the disk has it.
+                Found::Kept => {
+                    if let Some(pending) = locked(&self.waiting).entries.get(&entry) {
+                        return Some(Arc::clone(&pending.bytes));
+                    }
+                }
             }
         }
     }
 
-    fn keep(&self, entry: Entry, bytes: Arc<[u8]>) {
+    /// Where the last run's entries lie; the first read asks for them.
+    fn places(&self) -> &Places {
+        self.places.get_or_init(|| {
+            let record = self.job(Job::Places, &[], |r, _| r.rest().to_vec());
+            Places::new(record.unwrap_or_default())
+        })
+    }
+
+    fn keep(&self, entry: Entry, bytes: &Arc<[u8]>) {
         self.check_valid();
-        if let Some(toolchain) = hd_cache::entry_toolchain(&bytes) {
+        if let Some(toolchain) = hd_cache::entry_toolchain(bytes) {
             let mut made = locked(&self.made);
             if !made.contains(&toolchain) {
                 made.push(toolchain);
@@ -312,7 +336,7 @@ impl Store {
         let mut out = about(entry);
         out.u64(bytes.len() as u64);
         let pending = Pending {
-            bytes: Arc::clone(&bytes),
+            bytes: Arc::clone(bytes),
             waits: false,
         };
         // Before the job, which may have the stage write it at once.
@@ -322,7 +346,7 @@ impl Store {
             let mut waiting = locked(&self.waiting);
             waiting.bytes += bytes.len();
             let put = waiting.entries.get_mut(&entry);
-            if let Some(put) = put.filter(|put| Arc::ptr_eq(&put.bytes, &bytes)) {
+            if let Some(put) = put.filter(|put| Arc::ptr_eq(&put.bytes, bytes)) {
                 put.waits = true;
             }
             waiting.bytes > WAITING_BYTES
@@ -390,6 +414,9 @@ impl Store {
         self.check_valid();
         // On its own, so that a trace tells it from what settles the cache.
         self.publish();
+        if let Some(places) = self.places.get() {
+            self.job(Job::Saw, &places.end(), |_, _| ());
+        }
         let mut out = Writer::default();
         out.u64(self.settings.cap);
         out.u8(self.settings.maker.is_some().into());
@@ -451,7 +478,7 @@ impl CacheStore for Store {
         hd_base::work::uncounted(|| self.read((kind, *key), true))
     }
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        hd_base::work::uncounted(|| self.keep((kind, *key), bytes.into()));
+        hd_base::work::uncounted(|| self.keep((kind, *key), &bytes.into()));
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         hd_base::work::uncounted(|| {
