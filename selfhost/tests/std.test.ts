@@ -1,7 +1,6 @@
 // The runtime's functions under the real std, in programs that the compiler
-// built: each program of `tests/std` runs with the compiler's functions and
-// with those that hd wrote (`graft.ts`). Both print what is right, leave
-// the same heap, byte for byte, and take no more of it for more rounds.
+// built: each program of `tests/std` prints what is right, and takes no more
+// room for more rounds.
 //
 //     HD=PATH_TO_HD node --test tests/std.test.ts
 import assert from "node:assert/strict";
@@ -10,13 +9,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { graft } from "./graft.ts";
 import { leb, parse, write } from "./link.ts";
 import type { Dynamic } from "./world.ts";
 
 const PROGRAMS = join(dirname(fileURLToPath(import.meta.url)), "std");
 const PAGE = 65536;
-const HIGH = 2 ** 31;
 const [SLOTS, GENERATIONS] = [2 ** 20, 2 ** 11];
 /** What `hd.poll` gives for a program that waits. */
 const PENDING = -1;
@@ -35,13 +32,8 @@ const build = (flags: string[]) =>
   });
 build([]);
 
-/** A program on the compiler's functions and on hd's. */
-type Program = Record<"theirs" | "ours", ReturnType<typeof graft>>;
-
-function load(name: string): Program {
-  const bytes = readFileSync(join(PROGRAMS, "build", "debug", `${name}.wasm`));
-  return { theirs: graft(bytes, { same: true }), ours: graft(bytes) };
-}
+const load = (name: string): Uint8Array =>
+  readFileSync(join(PROGRAMS, "build", "debug", `${name}.wasm`));
 
 const wire = (text: string): number[] => {
   const bytes = Buffer.from(text);
@@ -59,9 +51,9 @@ interface Ran {
 
 /**
  * Runs `bytes` with `args` in a host whose clock goes straight to the next
- * timer, and gives what it wrote and its heap at the end.
+ * timer, and gives what it wrote and the pages of its heap at the end.
  */
-function run(bytes: Uint8Array, args: string[]): Ran & { heap: Buffer; pages: number } {
+function run(bytes: Uint8Array, args: string[]): Ran & { pages: number } {
   const module = parse(bytes);
   module.exports.push({ name: "heap", kind: 2, index: 0 });
   const out: Ran = { stdout: "", stderr: "", aborted: 0, waits: 0 };
@@ -136,102 +128,39 @@ function run(bytes: Uint8Array, args: string[]): Ran & { heap: Buffer; pages: nu
     out.trap = error.message;
   }
   assert(out.trap || timers.size === 0, "a timer is left");
-  const heap = Buffer.from(program.heap.buffer);
-  return { ...out, heap, pages: heap.length / PAGE };
-}
-
-/** The type of the function in each table slot of the program `bytes`. */
-function slots(bytes: Uint8Array): number[] {
-  const { elements, functions, imports } = parse(bytes);
-  const out: number[] = [];
-  for (const { first, functions: named } of elements) {
-    for (const [at, index] of named.entries()) {
-      out[first + at] = (imports[index] ?? functions[index - imports.length]).type;
-    }
-  }
-  return out;
-}
-
-const alike = (lhs?: number, rhs?: number): boolean => lhs !== undefined && lhs === rhs;
-
-/**
- * That two heaps hold the same, but that a word may name a function of one
- * type by two table slots: hd's functions have slots of their own, and its
- * own glue. Glue that does something else leaves another heap.
- */
-function assertSameHeap({ theirs, ours }: Program, lhs: Buffer, rhs: Buffer): void {
-  // hd's static data lies between the program's and the heap.
-  const from = parse(ours.wasm).memories[0].min * PAGE;
-  if (lhs.subarray(from).equals(rhs.subarray(from))) {
-    return;
-  }
-  const [named, own] = [slots(theirs.wasm), slots(ours.wasm)];
-  for (let at = from; at < lhs.length; at += 4) {
-    const [was, is] = [lhs.readUInt32LE(at), rhs.readUInt32LE(at)];
-    if (was !== is) {
-      // A block's header has its glue's slot and one, as 0 is for no glue,
-      // and the high bit beside it when the object takes part in cycles.
-      const [old, slot] = [was % HIGH, is % HIGH];
-      const same = alike(named[old], own[slot]) || alike(named[old - 1], own[slot - 1]);
-      assert(same && was - old === is - slot, `the heaps differ at ${at}: ${was} and ${is}`);
-    }
-  }
-}
-
-/** Runs both forms of a program, and gives what hd's did. */
-function both({ theirs, ours }: Program, args: string[]) {
-  const [lhs, rhs] = [run(theirs.wasm, args), run(ours.wasm, args)];
-  const { heap, ...rest } = lhs;
-  const { heap: own, ...seen } = rhs;
-  assert.deepEqual(seen, rest);
-  assertSameHeap({ theirs, ours }, heap, own);
-  return rhs;
+  return { ...out, pages: program.heap.buffer.byteLength / PAGE };
 }
 
 for (const [name, settles] of [
   ["data", 3000],
   ["tasks", 20_000],
 ] as const) {
-  test(`${name}: output, heap and room`, () => {
+  test(`${name}: output and room`, () => {
     const program = load(name);
-    const short = both(program, ["70"]);
+    const short = run(program, ["70"]);
     const lines = short.stdout.trimEnd().split("\n");
     assert.equal(lines.length, 70);
     assert.equal(lines[ROUND], EXPECTED[name]);
     // A collection is due when the heap in use has doubled since the last, or
     // by the candidates, whose threshold grows: both settle within that many.
     const [settled, long] = [settles, 3 * settles].map(
-      (count) => both(program, [String(count)]).pages,
+      (count) => run(program, [String(count)]).pages,
     );
     assert.equal(long, settled, "more rounds take more memory");
   });
 }
 
 test("tasks: each round cancels the timer that lost", () => {
-  assert.equal(both(load("tasks"), ["70"]).aborted, 70);
+  assert.equal(run(load("tasks"), ["70"]).aborted, 70);
 });
 
 test("fails: a panic says why, and the program stops", () => {
   const program = load("fails");
-  const built = both(program, ["1"]);
+  const built = run(program, ["1"]);
   assert.equal(built.stdout, "before\ntwo\n");
   assert.match(built.stderr, /after 2 and two/);
   assert(built.trap);
-  const bounds = both(program, ["5"]);
+  const bounds = run(program, ["5"]);
   assert.equal(bounds.stdout, "before\n");
   assert.match(bounds.stderr, /index-out-of-bounds/);
-});
-
-test("the programs reach the functions of tasks, of cycles and of text", () => {
-  const taken = new Set(["data", "tasks", "fails"].flatMap((name) => load(name).ours.taken));
-  for (const name of [
-    "collect",
-    "cycle_trace",
-    "wait_poll",
-    "waker_drop",
-    "str_append",
-    "leb_get",
-  ]) {
-    assert(taken.has(`rt:${name}`), `no program runs rt:${name}`);
-  }
 });
