@@ -12,20 +12,20 @@ use crate::runtime::epochs;
 
 pub(crate) type Collector = Arc<Mutex<Option<wasmtime::GuestProfiler>>>;
 
-pub(crate) struct Sampling {
+pub(crate) struct Sampling<'a> {
     pub(crate) profiler: Collector,
     output: tempfile::NamedTempFile,
     destination: PathBuf,
-    names: hd_run::frames::LineTable,
+    names: &'a HashMap<u32, String>,
 }
 
-impl Sampling {
+impl<'a> Sampling<'a> {
     pub(crate) fn start(
         engine: &WasmtimeEngine,
         module: &Module,
         name: &str,
         path: &Path,
-        metadata: &[u8],
+        names: &'a HashMap<u32, String>,
     ) -> Result<Self, String> {
         // cost: one explicitly requested output; samples visit only this
         // module's live stack, never accumulated runs or cached modules.
@@ -47,7 +47,6 @@ impl Sampling {
         )
         .map_err(|error| format!("cannot start guest profiling: {error:#}"))?;
         let profiler = Arc::new(Mutex::new(Some(profiler)));
-        let names = hd_run::frames::LineTable::parse(metadata)?;
         Ok(Self {
             profiler,
             output,
@@ -65,8 +64,7 @@ impl Sampling {
             .ok_or_else(|| "guest profiler was already finished".to_owned())?;
         let mut output = self.output;
         // Wasmtime's fallback labels use defined indices, excluding imports
-        // (runtime/profiling.rs::module_symbols). Resolve those labels from
-        // existing metadata only for this requested profile. Cost: linear
+        // (runtime/profiling.rs::module_symbols), as the names do. Cost: linear
         // work in profile bytes and referenced names; artifacts stay unchanged.
         let mut bytes = Vec::new();
         profiler
@@ -75,7 +73,7 @@ impl Sampling {
         let mut profile: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|error| format!("cannot read guest profile: {error}"))?;
         drop(bytes);
-        symbolize(&mut profile, &self.names)?;
+        symbolize(&mut profile, self.names)?;
         {
             let mut writer = BufWriter::new(output.as_file_mut());
             serde_json::to_writer(&mut writer, &profile)
@@ -93,10 +91,7 @@ impl Sampling {
 
 /// Resolve function references while preserving the shared string entries
 /// that module labels can also reference.
-fn symbolize(
-    profile: &mut serde_json::Value,
-    symbols: &hd_run::frames::LineTable,
-) -> Result<(), String> {
+fn symbolize(profile: &mut serde_json::Value, names: &HashMap<u32, String>) -> Result<(), String> {
     let threads = profile["threads"]
         .as_array_mut()
         .ok_or("guest profile has no threads")?;
@@ -126,7 +121,7 @@ fn symbolize(
                     .strip_prefix("<wasm function ")
                     .and_then(|name| name.strip_suffix('>'))
                     .and_then(|index| index.parse::<u32>().ok());
-                if let Some(name) = defined.and_then(|index| symbols.defined_function_name(index)) {
+                if let Some(name) = defined.and_then(|index| names.get(&index)) {
                     let replacement = strings.len();
                     strings.push(serde_json::Value::String(name.to_owned()));
                     resolved.insert(index, replacement);

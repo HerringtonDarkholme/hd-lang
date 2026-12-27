@@ -14,7 +14,7 @@ contract. §3.11 to §3.23 describe each structure.
 | IDs and sentinels | §3.1 | `hd_base` |
 | stable paths, path hashes | §3.2 | `hd_types::intern::PathTable` |
 | strings and symbols | §3.3 | `hd_types::intern::ShardedInterner` |
-| InternPool: types, rows, lists | §3.4, §3.9.2 | `hd_types::pool` |
+| InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd`; the driver's store of rows, `hd_types::pool` |
 | diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
@@ -312,12 +312,13 @@ copied out of the store, and `Collect` reads a body's ids and keeps the rest as 
 
 #### 3.9.2 The InternPool
 
-One pool holds every global type, interned list and row. Resolution
-writes header types; interface readers write types decoded from blobs;
-the checker writes body types; the solver, collection and emission
-read them.
+A stage's pool (`selfhost/src/types/pool.hd`) holds every global type,
+interned list and row that its jobs name. Resolution writes header types;
+interface readers write types decoded from blobs; the checker writes body
+types; the solver, collection and emission read them. The driver, which
+starts the stages, keeps a store of its own (below), and knows no form.
 
-**Layout.** One set of columns, shared by every thread:
+**Layout.** One set of columns:
 
 | Column | Item |
 | --- | --- |
@@ -338,17 +339,23 @@ and trait values, from counts inside it.
 - **Lists are items in their own column.** A list's record is
   `[start, len]` into `tys`, so `list_items` lends `&[Ty]` with no cast.
 - `meta` is computed from the children's flags at intern time.
-- **No per-thread copies.** Threads share one pool. Appends serialize on
-  the one append lock. Zig differs: it keeps one item list per thread
-  (`locals: []Local`), puts the thread id in the top bits of each
-  `Index`, and shards and locks only the dedup maps. hd's one lock has
-  not shown as a cost in serial runs.
 - **Constants are not in the pool**, except an evaluated const generic
   argument (`Const`: its scalar type and value), which is part of a
   type's identity. TIR keeps each body's constants as
   `(Ty, u64)` rows and its string literals in the body (§3.18). A global
   constant pool is not used: per-body rows are simpler, and a constant
   never needs sharing across bodies.
+
+**The driver's store** (`hd_types::pool`) is one per run, shared by every
+thread. A type there is a row as the wire form has it (§3.20.2): a tag and
+its words, equal when they are the same words, since hd's writer has put
+rows and bindings in content order. For each word the store knows only
+whether it is a path, another row or a plain number, and for each row
+whether a type parameter is in it. So it carries any type from one stage to
+another, and a new form costs a tag and its kinds of word. Appends
+serialize on one lock, and the dedup index is sharded; a lookup takes no
+lock. Zig differs: it keeps one item list per thread (`locals: []Local`)
+and puts the thread id in the top bits of each `Index`.
 
 **The body-local pool** has the same columns plus a body-local dedup
 table, so interning the same content twice returns the same index. It
@@ -731,7 +738,7 @@ body: the TIR builder, the local pool, the inference table, scope and
 loop stacks, pending goals, fuel and the body's memo. `BodyCx` holds the
 module-level context the bodies share.
 
-- **Inference table** (`hd_types::unify::InferTable`): columns `parent`,
+- **Inference table** (`selfhost/src/types/unify.hd`): columns `parent`,
   `rank`, `binding` and `kind`, plus the trail.
 - **One local table.** The checker uses TIR's local columns, written
   through the builder.

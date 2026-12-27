@@ -4,7 +4,6 @@
 //! the cases are stage cases (`hd_driver/tests/cases/tests-block-shape/`).
 //! An edit that adds and removes a second block updates a warm report.
 
-use hd_base::diag::Code;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
@@ -21,9 +20,9 @@ fn analyze(store: &dyn hd_cache::CacheStore, files: &[(&str, &str)]) -> Output {
     build(&host, "app", &Goal::Analyze)
 }
 
-fn found(out: &Output) -> Vec<(Code, u32)> {
+fn found(out: &Output) -> Vec<(&str, u32)> {
     (0..out.diags.len())
-        .map(|i| (out.diags.code[i], out.diags.primary[i].lo))
+        .map(|i| (out.diags.code[i].as_str(), out.diags.primary[i].lo))
         .collect()
 }
 
@@ -35,8 +34,8 @@ fn editing_a_block_in_and_out_updates_the_report() {
     let out = analyze(&store, &[("src/main.hd", &good)]);
     assert_eq!(found(&out), [], "{}", out.render());
     let out = analyze(&store, &[("src/main.hd", &bad)]);
-    let codes: Vec<Code> = found(&out).into_iter().map(|f| f.0).collect();
-    assert_eq!(codes, [Code::DuplicateTestsBlock], "{}", out.render());
+    let codes: Vec<&str> = found(&out).into_iter().map(|f| f.0).collect();
+    assert_eq!(codes, ["duplicate-tests-block"], "{}", out.render());
     let out = analyze(&store, &[("src/main.hd", &good)]);
     assert_eq!(found(&out), [], "{}", out.render());
 }

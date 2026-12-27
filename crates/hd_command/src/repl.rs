@@ -34,35 +34,8 @@ use hd_run::journal::End;
 use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
 use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
-use crate::prompt::{self, Prompt};
+use crate::prompt::Prompt;
 use crate::{Wall, disk, report};
-
-/// What a session has of its process, or of its test.
-pub(crate) struct Given {
-    /// Where the session starts; the working directory when there is none.
-    cwd: Option<PathBuf>,
-    /// The engine of a test's session, whatever the program names.
-    kind: Option<EngineKind>,
-    /// The guest's standard streams.
-    io: HostIo,
-    /// The cap of the journal, in bytes.
-    journal_cap: usize,
-    /// Has Ctrl-C stop the input that runs. What it gives lives as long as the
-    /// session.
-    stops: Box<dyn FnOnce(SessionStopper) -> Box<dyn std::any::Any + Send> + Send>,
-}
-
-impl Default for Given {
-    fn default() -> Self {
-        Given {
-            cwd: None,
-            kind: None,
-            io: guest_io(),
-            journal_cap: hd_run::journal::SESSION_CAP,
-            stops: Box::new(on_interrupt),
-        }
-    }
-}
 
 /// This process's own streams, which the program `hd` shares.
 #[cfg(feature = "wasmtime")]
@@ -139,13 +112,9 @@ fn on_interrupt(_: SessionStopper) -> Box<dyn std::any::Any + Send> {
 /// The session of one run of the program `hd`, and the terminal's editor.
 #[derive(Default)]
 pub(crate) struct Desk {
-    given: Mutex<Given>,
     running: Mutex<Option<Running>>,
     #[cfg(feature = "wasmtime")]
     prompt: Prompt,
-    /// Makes a test's lines, which it has in place of the terminal's.
-    #[cfg(feature = "wasmtime")]
-    lines: Mutex<Option<prompt::Open>>,
 }
 
 /// A job, and where its answer goes.
@@ -163,23 +132,10 @@ fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Desk {
-    /// The desk of a test's session.
-    #[cfg(all(test, feature = "wasmtime"))]
-    fn new(given: Given, lines: prompt::Open) -> Self {
-        Desk {
-            given: Mutex::new(given),
-            lines: Mutex::new(Some(lines)),
-            ..Desk::default()
-        }
-    }
-
     /// Has the terminal's editor go on (`Launcher.prompt!`).
     #[cfg(feature = "wasmtime")]
     pub(crate) fn prompt(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
-        self.prompt.answer(said, || {
-            let lines = lock(&self.lines).take();
-            lines.unwrap_or_else(|| Box::new(prompt::editor))
-        })
+        self.prompt.answer(said)
     }
 
     /// Starts a session on `kind` over the package `program`, or none
@@ -190,14 +146,8 @@ impl Desk {
         terminal: bool,
         program: Option<disk::Program>,
     ) -> Result<Vec<u8>, String> {
-        let given = std::mem::take(&mut *lock(&self.given));
-        let cwd = match given.cwd {
-            Some(cwd) => cwd,
-            None => std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?,
-        };
+        let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
         let program = scope(program, &cwd)?;
-        let kind = given.kind.unwrap_or(kind);
-        let (io, cap) = (given.io, given.journal_cap);
         let (jobs, asked) = mpsc::channel::<Asked>();
         let (start, started) = mpsc::channel();
         // The session has a store of its own, and one of them at a time writes
@@ -211,7 +161,7 @@ impl Desk {
                 // Before the engine, so its inputs reuse earlier runs' functions.
                 #[cfg(feature = "wasmtime")]
                 let _code = crate::engine::code_cache();
-                let mut shell = match Shell::new(kind, cwd, program, cap, io) {
+                let mut shell = match Shell::new(kind, cwd, program) {
                     Ok(shell) => shell,
                     Err(e) => {
                         let _ = start.send(Err(e));
@@ -230,7 +180,7 @@ impl Desk {
         *lock(&self.running) = Some(Running {
             jobs,
             thread,
-            _stops: terminal.then(|| (given.stops)(stopper)),
+            _stops: terminal.then(|| on_interrupt(stopper)),
         });
         Ok(Vec::new())
     }
@@ -266,12 +216,6 @@ fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, St
     )
 }
 
-/// The pipeline of every module a session builds (`docs/compiler/optimizer.md` (optimization pipelines) §5): the
-/// REPL runs unoptimized, on the default backend.
-#[cfg(all(test, feature = "wasmtime"))]
-pub(crate) const PIPELINE: crate::Pipeline =
-    crate::Pipeline::of(crate::engine::EngineKind::Wasmtime, false);
-
 /// What the session thread does for the program: the engine's session, which
 /// holds the journal, and what builds its inputs.
 struct Shell {
@@ -294,17 +238,9 @@ struct Shell {
 }
 
 impl Shell {
-    fn new(
-        kind: EngineKind,
-        cwd: PathBuf,
-        program: disk::Program,
-        journal_cap: usize,
-        io: HostIo,
-    ) -> Result<Shell, String> {
-        let mut session = ReplSession::new(kind, io, &cwd)?;
-        session.set_journal_cap(journal_cap);
+    fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Result<Shell, String> {
         Ok(Shell {
-            session,
+            session: ReplSession::new(kind, guest_io(), &cwd)?,
             cwd,
             program,
             store: crate::disk_store(),
@@ -445,7 +381,6 @@ impl Shell {
         };
         let goal = Goal::ReplInput { input: number };
         let out = hd_driver::build_packages(&host, &self.program.package, &packages, &goal);
-        crate::note_built(&out);
         // A session that is killed leaves what its inputs took to compile.
         self.store.publish();
         let mut found = out.reports.clone();
@@ -549,7 +484,3 @@ fn put_ran(out: &mut Writer, ran: Ran) {
         _ => "",
     });
 }
-
-#[cfg(all(test, feature = "wasmtime"))]
-#[path = "repl_tests.rs"]
-mod tests;

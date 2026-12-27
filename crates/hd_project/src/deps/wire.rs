@@ -154,7 +154,5 @@ pub struct HostPackage {
 }
 
 fn code<'de, D: Deserializer<'de>>(from: D) -> Result<Code, D::Error> {
-    let name = String::deserialize(from)?;
-    Code::from_name(&name)
-        .ok_or_else(|| serde::de::Error::custom(format!("`{name}` is no diagnostic code")))
+    Ok(Code::named(&String::deserialize(from)?))
 }

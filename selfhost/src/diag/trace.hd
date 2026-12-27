@@ -1,9 +1,8 @@
 ## The lines that a report shows of a panic's frames (`flow.panic.report`,
-## `cli.test.report.frame`). The compiler finds the frames in the module's line
-## table (`crates/hd_run/src/frames.rs`), and this words them.
+## `cli.test.report.frame`). [`pkg.diag.line_table`] finds the frames, and this
+## words them.
 ##
 ## Cost: a bounded number of steps for each frame ([`collapsed`]).
-use pkg.types.wire.Reader
 use std.cmp.min
 use std.ops.Fn
 
@@ -24,20 +23,6 @@ pub struct Trace:
     ## Whether the integer type at its site is a literal's `usize` default, and
     ## the local that the site reads there (`flow.panic.report.fallback`).
     pub fallback: (string?)? = .None
-
-pub fn read_trace(r: &mut Reader) -> Trace:
-    frames := [for _ in 0..r.count() => read_frame(r)]
-    order := [for _ in 0..r.count() => usize(r.u32())]
-    let fallback: (string?)? = match r.u8():
-        0 => .None
-        1 => .Some(.None)
-        _ => .Some(.Some(r.str()))
-    Trace { frames, order, fallback }
-
-fn read_frame(r: &mut Reader) -> Frame:
-    file := r.str()
-    name := r.str()
-    Frame { file, name, line: r.u32() }
 
 impl Trace:
     ## Its frames as `FILE:LINE FUNCTION` lines, where `placed` says which file
@@ -97,7 +82,6 @@ fn collapsed(frames: &List[string]) -> List[string]:
     out
 
 tests:
-    use pkg.types.wire.{reader, writer}
     use std.testing.{assert_equal, it_each}
 
     # A line that is no frame is in parentheses.
@@ -125,20 +109,15 @@ tests:
         )
 
     it("places the frames and leaves some out"):
-        let mut w = writer()
-        w.len(3)
-        for (file, name, line) in [("a.hd", "a.f", 3), ("gen.hd", "g", 1), ("b.hd", "b.f", 9)]:
-            w.str(file)
-            w.str(name)
-            w.u32(line)
-        w.len(4)
-        for at in [2u32, 1, 2, 0]:
-            w.u32(at)
-        w.u8(2)
-        w.str("n")
-        let mut r = reader(w.bytes)
-        trace := read_trace(&mut r)
-        assert(r.ok() && r.at_end())
+        trace := Trace {
+            frames: [
+                Frame { file: "a.hd", name: "a.f", line: 3 },
+                Frame { file: "gen.hd", name: "g", line: 1 },
+                Frame { file: "b.hd", name: "b.f", line: 9 },
+            ],
+            order: [2, 1, 2, 0],
+            fallback: .Some(.Some("n")),
+        }
         lines := trace.lines(fn(frame):
             if frame.file == "gen.hd": .None else: .Some(("m/${frame.file}", frame.line + 1))
         )

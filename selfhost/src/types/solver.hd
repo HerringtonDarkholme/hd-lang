@@ -1,11 +1,10 @@
-## The trait solver: a port of `hd_types::solver`'s `Search`, its memos and its
-## entry point (§6).
+## The trait solver: its search, its memos and its entry point (§6).
 ##
 ## [`Solver.solve`] answers one goal in a body's context. As in rustc's
 ## next solver, a goal is canonicalized first ([`canonicalize`]) and
 ## answered once per canonical form: the body's memo and the run's global
 ## memo keep each goal's answer with the goals its proof asked, so a goal
-## asked again costs one probe. Where hd differs, as in the Rust solver:
+## asked again costs one probe. Where hd differs:
 ## the impl heads alone pick an impl, before any bound is solved (rule
 ## TS-2), so a goal never tries one head's bounds and then another's; and
 ## the fuel a goal costs is a function of the goal alone, not of what the

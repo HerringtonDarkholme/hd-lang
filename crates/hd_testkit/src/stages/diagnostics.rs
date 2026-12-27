@@ -46,7 +46,7 @@ pub(super) fn render(out: &hd_driver::Output) -> String {
     for (i, report) in out.reports.iter().enumerate() {
         let at = place(report.file.as_ref(), report.line, report.column);
         let _ = write!(text, "{}: {at}: ", report.severity_word());
-        if let Some(code) = report.code {
+        if let Some(code) = &report.code {
             let _ = write!(text, "{}: ", code.as_str());
         }
         let _ = writeln!(text, "{}", report.message);

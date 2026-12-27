@@ -283,7 +283,7 @@ impl<'r, 'a> Link<'r, 'a> {
         // long. Alone, the instance that links does all the work itself.
         let workers = if threads == 1 { 1 } else { 2 * threads };
         let runner = selfhost::code().map_err(|why| failed(&why))?;
-        let (job, told) = self.job(workers)?;
+        let (job, told) = self.job(workers);
         let callee = |row| self.callee(row);
         let mut serves = Serves {
             link: self,
@@ -313,20 +313,15 @@ impl<'r, 'a> Link<'r, 'a> {
     ///
     /// Cost: one hash of each distinct body, a row for each declaration, and
     /// one copy of the program's file.
-    fn job(&self, workers: usize) -> StageResult<(Vec<u8>, Told)> {
+    fn job(&self, workers: usize) -> (Vec<u8>, Told) {
         let (run, c) = (self.run, &self.c.collected);
         let settings = self.env.opt_settings(false);
         let mut told = Told::default();
         let mut w = Message::new(&mut told);
         w.u32(JOB);
         w.blob(&settings);
-        let result = |rows: &mut Rows<'_>| {
-            rows.def(run.known.result);
-            Some(())
-        };
         self.env
-            .rows(&mut w, result)
-            .ok_or_else(|| failed("a type has no wire form"))?;
+            .rows(&mut w, |rows: &mut Rows<'_>| rows.def(run.known.result));
         w.u32(self.flags);
         w.u32(u32_of(workers));
         w.hash(self.fingerprint());
@@ -335,7 +330,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.blob(session.map_or(&[], crate::wasm::Session::form));
         self.write_bodies(&mut w);
         w.blob(&c.file);
-        Ok((w.finish(), told))
+        (w.finish(), told)
     }
 
     /// What every unit's key holds of the build: the toolchain, the pipeline,
@@ -412,7 +407,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn body_hash<'b>(&self, body: &'b KeptBody, first: &Instance) -> Option<Cow<'b, Named>> {
         let r = self.run;
         let encoded = |body: &Body, known| {
-            let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known)).ok()?;
+            let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known));
             Named::of(&bytes, known)
         };
         let Some(named) = &body.named else {
@@ -442,7 +437,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// whose part after them is `rest` (`pkg.emit.request`).
     ///
     /// # Errors
-    /// A body with a type that no message can hold.
+    /// The stage names a body that is not there.
     fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
         let settings = self.env.opt_settings(false);
@@ -457,7 +452,7 @@ impl<'r, 'a> Link<'r, 'a> {
             let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
             let from = held.bytes.len();
             held.u32(0);
-            body.put(&mut tables, &mut held)?;
+            body.put(&mut tables, &mut held);
             let size = u32_of(held.bytes.len() - from - 4);
             held.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
         }

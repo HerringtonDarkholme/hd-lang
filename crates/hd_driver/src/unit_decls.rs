@@ -19,7 +19,7 @@ use hd_base::{
 };
 use hd_cache::EntryKind;
 use hd_types::part_sets::PartSets;
-use hd_types::{InternPool, Ty, TyData};
+use hd_types::{InternPool, Ty};
 use std::sync::Arc;
 
 use super::{Env, ItemSource};
@@ -177,7 +177,7 @@ impl Decls {
 /// the link's threads read the sets made before without waiting on each
 /// other; a type no thread asked about yet takes the whole memo's lock.
 /// Cost: [`PartSets`], then per call a merge of the sets `tys` name.
-struct TypeDefs(Memo<Ty, Arc<[DefId]>, PartSets<DefId>>);
+struct TypeDefs(Memo<Ty, Arc<[DefId]>, PartSets>);
 
 impl Default for TypeDefs {
     fn default() -> Self {
@@ -192,7 +192,7 @@ impl TypeDefs {
         for &t in tys {
             let set = self.0.get(t, u64::from(t.0), |sets| {
                 let before = sets.made();
-                let set = sets.of(pool, t, own_defs);
+                let set = sets.of(pool, t);
                 crate::work::type_def_visits(sets.made() - before);
                 set
             });
@@ -202,28 +202,4 @@ impl TypeDefs {
         out.dedup();
         out
     }
-}
-
-/// `t`'s own declarations and its parts, for [`TypeDefs`].
-fn own_defs(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, parts: &mut Vec<Ty>) {
-    match pool.get(t) {
-        TyData::Opaque { owner, .. } => defs.push(owner),
-        TyData::Assoc { assoc, .. } => defs.push(assoc),
-        TyData::TraitValue { bindings, .. } => defs.extend(bindings.iter().map(|b| b.0)),
-        // `ty_parts` reaches each of these one's declarations.
-        TyData::Adt(..)
-        | TyData::Ref { .. }
-        | TyData::Fn { .. }
-        | TyData::Closure { .. }
-        | TyData::Row(_)
-        | TyData::Context(_)
-        | TyData::Param(_)
-        | TyData::Prim(_)
-        | TyData::Never
-        | TyData::Poison
-        | TyData::Const(_)
-        | TyData::Infer(_)
-        | TyData::Canon(_) => {}
-    }
-    crate::iface::ty_parts(pool, t, defs, parts);
 }

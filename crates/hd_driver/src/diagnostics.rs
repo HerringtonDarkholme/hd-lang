@@ -191,7 +191,7 @@ impl Files<'_> {
                 (0..diags.len())
                     .map(|row| {
                         let message = diags.get_text(diags.message[row]);
-                        Diag::new(Some(diags.code[row]), diags.severity[row], message)
+                        Diag::new(Some(diags.code[row].clone()), diags.severity[row], message)
                     })
                     .collect()
             }
@@ -267,9 +267,9 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
         );
     } else if let Some(limit) = e.limit {
         let code = match limit {
-            hd_base::Limit::ValueSize => Code::TypeTooLarge,
-            hd_base::Limit::LaneCount => Code::SimdLaneCount,
-            hd_base::Limit::BitcastSize => Code::SimdBitcastSize,
+            hd_base::Limit::ValueSize => Code::TYPE_TOO_LARGE,
+            hd_base::Limit::LaneCount => Code::SIMD_LANE_COUNT,
+            hd_base::Limit::BitcastSize => Code::SIMD_BITCAST_SIZE,
         };
         diags.error(code, span, what);
         if let Some(layout_span) = e.layout_span {
@@ -280,7 +280,7 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
         }
     } else {
         diags.error(
-            Code::Unsupported,
+            Code::UNSUPPORTED,
             span,
             &format!("stage {name}: {what} is not supported"),
         );
@@ -303,7 +303,7 @@ pub fn encode(diags: &[Diag]) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(diags);
     for d in diags {
-        w.str(d.code.map_or("", Code::as_str));
+        w.str(d.code.as_ref().map_or("", Code::as_str));
         w.u8(u8::from(d.severity == Severity::Warning));
         w.str(&d.message);
         match &d.file {
@@ -359,7 +359,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Diag>> {
     for _ in 0..r.count() {
         let code = match r.str() {
             "" => None,
-            name => Some(Code::from_name(name)?),
+            name => Some(Code::named(name)),
         };
         let severity = if r.u8() == 0 {
             Severity::Error

@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, NodeIdx, PathId, StageResult, Symbol, hash128};
+use hd_base::{DefId, Hash128, NodeIdx, PathId, Symbol, hash128};
 use hd_types::intern::{PathTable, ShardedInterner};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
@@ -199,7 +199,7 @@ impl Ids {
         })
     }
 
-    fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
+    fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
         w.len_of(&self.defs);
         for &def in &self.defs {
             w.u32(t.def(def));
@@ -210,13 +210,12 @@ impl Ids {
         }
         w.len_of(&self.types);
         for &ty in &self.types {
-            w.u32(t.ty(ty)?);
+            w.u32(t.ty(ty));
         }
         w.len_of(&self.lists);
         for &list in &self.lists {
-            w.u32(t.list(list)?);
+            w.u32(t.list(list));
         }
-        Ok(())
     }
 
     /// The place of `def`; `None` for one that the body does not name.
@@ -303,69 +302,48 @@ impl Body {
     }
 
     /// Writes the body into a talk, as `pkg.tir.wire.read_told_body` reads it.
-    ///
-    /// # Errors
-    /// A type of it has no wire form; then nothing is written.
-    pub fn tell(
-        &self,
-        (pool, paths, syms): Names<'_>,
-        told: &mut Told,
-        w: &mut Writer,
-    ) -> StageResult<()> {
+    pub fn tell(&self, (pool, paths, syms): Names<'_>, told: &mut Told, w: &mut Writer) {
         let mut t = TableWriter::new(pool, paths, syms).telling(told);
         let mut body = Writer::default();
-        self.put(&mut t, &mut body)?;
+        self.put(&mut t, &mut body);
         w.u32(u32_of(told.types().len()));
         t.write(w);
         w.bytes.extend_from_slice(&body.bytes);
         let made = t.made();
         told.learn(&made);
-        Ok(())
     }
 
     /// Writes the body against `t`, the tables that several bodies may share,
     /// as `pkg.tir.wire.read_body_in` reads it. So a type, a path or a name
     /// that many bodies name is written once.
-    ///
-    /// # Errors
-    /// As [`Self::tell`]; `t` may then hold rows that no body names, and `w` a
-    /// part of the body.
-    pub fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
-        self.put_ids(t, w)?;
+    pub fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
+        self.put_ids(t, w);
         w.blob(&self.block);
-        Ok(())
     }
 
-    fn put_ids(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
-        self.ids.put(t, w)?;
+    fn put_ids(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
+        self.ids.put(t, w);
         match &self.edits {
             Some(edits) => edits.put(&self.ids, t, w),
             None => w.u8(0),
         }
-        Ok(())
     }
 
     /// The body with its own tables, as a view's stage reads it.
-    ///
-    /// # Errors
-    /// A type of it has no wire form.
-    pub fn write(&self, names: Names<'_>) -> StageResult<Vec<u8>> {
-        let (mut w, block, _) = self.head(names, &[])?;
+    pub fn write(&self, names: Names<'_>) -> Vec<u8> {
+        let (mut w, block, _) = self.head(names, &[]);
         w.bytes.extend_from_slice(&self.block);
-        Ok(whole(w, block, block + self.nodes_at()))
+        whole(w, block, block + self.nodes_at())
     }
 
     /// The body as the store keeps it, which hashes, writes and reads back
     /// each byte, and the paths it names. It names each of `known`, types
     /// that the entry's key holds, by its place there.
-    ///
-    /// # Errors
-    /// As [`Self::write`].
-    pub fn stored(&self, tables: Names<'_>, known: &[Ty]) -> StageResult<(Vec<u8>, Vec<PathId>)> {
-        let (mut w, block, named) = self.head(tables, known)?;
+    pub fn stored(&self, tables: Names<'_>, known: &[Ty]) -> (Vec<u8>, Vec<PathId>) {
+        let (mut w, block, named) = self.head(tables, known);
         if self.block.first() != Some(&PLAIN) {
             w.bytes.extend_from_slice(&self.block);
-            return Ok((whole(w, block, block + self.nodes_at()), named));
+            return (whole(w, block, block + self.nodes_at()), named);
         }
         // The syntax nodes apart, since the body's hash ends before them.
         let (code, nodes) = self.block.split_at(self.nodes_at());
@@ -373,36 +351,29 @@ impl Body {
         pack(code, &mut w);
         let end = w.bytes.len();
         pack(nodes, &mut w);
-        Ok((whole(w, block, end), named))
+        (whole(w, block, end), named)
     }
 
     /// The paths that the body names. Cost: its tables, and no instruction.
-    ///
-    /// # Errors
-    /// As [`Self::write`].
-    pub fn paths(&self, (pool, paths, syms): Names<'_>) -> StageResult<Vec<PathId>> {
+    pub fn paths(&self, (pool, paths, syms): Names<'_>) -> Vec<PathId> {
         let mut t = TableWriter::new(pool, paths, syms);
-        self.put_ids(&mut t, &mut Writer::default())?;
-        Ok(t.paths().collect())
+        self.put_ids(&mut t, &mut Writer::default());
+        t.paths().collect()
     }
 
     /// What comes before the block of a body with its own tables, room for the
     /// header, the tables and its lists of IDs; where the block starts; and
     /// the paths it names.
-    fn head(
-        &self,
-        (pool, paths, syms): Names<'_>,
-        known: &[Ty],
-    ) -> StageResult<(Writer, usize, Vec<PathId>)> {
+    fn head(&self, (pool, paths, syms): Names<'_>, known: &[Ty]) -> (Writer, usize, Vec<PathId>) {
         let mut t = TableWriter::new(pool, paths, syms).knowing(known);
         let mut lists = Writer::default();
-        self.put_ids(&mut t, &mut lists)?;
+        self.put_ids(&mut t, &mut lists);
         let mut w = Writer::default();
         w.bytes.resize(HEADER, 0);
         t.write(&mut w);
         w.bytes.extend_from_slice(&lists.bytes);
         let block = w.bytes.len();
-        Ok((w, block, t.paths().collect()))
+        (w, block, t.paths().collect())
     }
 
     /// Reads what [`Self::stored`] or a stage's `write_body` wrote, with the
@@ -749,20 +720,20 @@ mod tests {
         );
         let tables = (&pool, &paths, &syms);
         let body = told(&paths, 1000, &[5, 6]);
-        let whole = body.write(tables).expect("a wire form");
-        let (wire, named) = body.stored(tables, &[]).expect("a wire form");
+        let whole = body.write(tables);
+        let (wire, named) = body.stored(tables, &[]);
         assert!(wire.len() * 2 < whole.len());
         for bytes in [&wire, &whole] {
             assert_eq!(outline(bytes), Some((BodyKind::Fn, 1000)));
             assert_eq!(outline(&bytes[..HEADER + 2]), None);
         }
-        assert_eq!(named, body.paths(tables).expect("a wire form"));
+        assert_eq!(named, body.paths(tables));
         let (back, read) = Body::read(&wire, tables, &[]).expect("it reads back");
         assert_eq!(read, named);
-        assert_eq!(back.write(tables).expect("a wire form"), whole);
+        assert_eq!(back.write(tables), whole);
         // Neither form's hash covers a syntax node.
         let moved = told(&paths, 1000, &[8, 9]);
-        let (other, _) = moved.stored(tables, &[]).expect("a wire form");
+        let (other, _) = moved.stored(tables, &[]);
         assert_ne!(other, wire);
         assert_eq!(tir_hash(&other), tir_hash(&wire));
         assert_ne!(tir_hash(&wire), hash128(&wire));

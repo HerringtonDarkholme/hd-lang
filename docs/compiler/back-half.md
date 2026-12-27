@@ -119,7 +119,7 @@ and `selfhost/src/link`'s.
 | --- | --- |
 | `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
-| `hd_run` | engine-independent runtime pieces: panic frames, import checks |
+| `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_run_wasmtime` | the wasmtime engine, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
 
@@ -278,7 +278,7 @@ Requirement rows never become type arguments
   open row as the argument of each of its own and inherited row
   parameters (`pkg.program.build.Build.node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
-  placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
+  placeholder (`CANON_MARKERS` of `selfhost/src/types/canon.hd`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned
   body and emitted unit are stored as any other instance's are. Trait-owner arguments, including `Self`, stay
   in instance keys because they select the implementation.

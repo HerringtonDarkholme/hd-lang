@@ -1,662 +1,211 @@
-//! The `InternPool` (`docs/compiler/data-structures.md` §3.4, §3.9.2): every type, row and
-//! type list is one hash-consed item, so global type equality is one
-//! integer compare. Storage is a two-byte shape tag, a `u32` data word, a `u32`
-//! meta word (flags and node count) and variable parts in `extra`.
-//! Types that hold inference variables live in the checked body's
-//! `LocalPool` instead; [`Types`] reads and builds through both.
+//! The types of a run (`docs/compiler/data-structures.md` §3.4, §3.9.2), as
+//! the stages in hd write them: a tag and its words. What a type means is hd's
+//! to know (`selfhost/src/types/pool.hd`). Here each distinct row has one
+//! number, so global type equality is one integer compare, and any thread can
+//! name a type to any stage. Of a row's words only the kind matters: a
+//! declaration or another path, another row, or a plain number.
+//!
+//! A row arrives from hd's writer (`selfhost/src/types/wire.hd`), which puts
+//! the keys of a requirement row and the bindings of a trait value in content
+//! order, and is kept as it came: two rows of one type are the same words.
 
-use hd_base::SliceSort as _;
 use std::cell::RefCell;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use hd_base::{AppendVec, DefId, HashMap, HashSet, InferVar, PathId, WasmTarget};
+use hd_base::{AppendVec, DefId, PathId, WasmTarget};
 
-/// A type: an `InternPool` index. Bit 31 set: a body-local index (§3.4).
+/// A type: its row's number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Ty(pub u32);
 
-/// An anonymous sum has no declaration; its ordered argument list is its
-/// shape, including its arity (`types.union.identity`, `types.union.nesting`).
-/// Its typed identity carries no declaration ID or allocated declaration.
-pub const ANON_SUM: AdtId = AdtId::Sum;
-
-/// The first canonical placeholder that is a marker type rather than a
-/// solver variable: monomorphization reserves `Canon(CANON_MARKERS)` and up,
-/// the top 16 numbers, for type arguments no source type spells
-/// (`pkg.mono.keys`' `REF` class and open row), so a program's instance bodies
-/// hold them as ordinary types and a cache entry stores them (`wire`). The
-/// solver's placeholders, which only its memo keys hold, number from 0, one
-/// per distinct variable of a goal, and stop below the markers (#2846).
-pub const CANON_MARKERS: u32 = u32::MAX - 0xF;
-
-/// A declared type, or an anonymous shape with no declaration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AdtId {
-    Declared(DefId),
-    Sum,
-    Product { rest: bool },
-}
-
-impl AdtId {
-    /// Anonymous shapes have no declaration to query.
-    #[must_use]
-    pub const fn get(self) -> Option<DefId> {
-        match self {
-            Self::Declared(def) => def.get(),
-            Self::Sum | Self::Product { .. } => None,
-        }
-    }
-}
-
-/// An interned list of types.
+/// A list of types, a row as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TyList(pub u32);
 
-/// An interned row (§3.4 "Rows").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RowId(pub u32);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[repr(u8)]
-pub enum Prim {
-    I8,
-    I16,
-    I32,
-    I64,
-    U8,
-    U16,
-    U32,
-    U64,
-    Usize,
-    F32,
-    F64,
-    Bool,
-    Char,
-    String,
+/// The tags of the rows (`selfhost/src/types/wire.hd` has the same). A number
+/// that is missing here belonged to a form that is gone.
+pub(crate) mod tag {
+    /// `[primitive]`.
+    pub(crate) const PRIM: u8 = 0;
+    pub(crate) const NEVER: u8 = 1;
+    pub(crate) const POISON: u8 = 2;
+    /// `[declaration, index]`.
+    pub(crate) const PARAM: u8 = 6;
+    /// `[parameters, result, row, form, lifetimes...]`.
+    pub(crate) const FN: u8 = 8;
+    /// `[type...]`.
+    pub(crate) const LIST: u8 = 9;
+    /// `[trait, arguments, (declaration, type)...]`.
+    pub(crate) const TRAIT_VALUE: u8 = 12;
+    /// `[declaration, trait, self type, arguments]`.
+    pub(crate) const ASSOC: u8 = 13;
+    /// `[n, n keys..., (declaration, index)...]`.
+    pub(crate) const ROW: u8 = 14;
+    /// `[row]`.
+    pub(crate) const ROW_TY: u8 = 15;
+    /// `[row]`.
+    pub(crate) const CONTEXT: u8 = 16;
+    /// `[type]`, as the next three.
+    pub(crate) const REF: u8 = 21;
+    pub(crate) const REF_MUT: u8 = 22;
+    /// `[declaration, site, arguments, bound, whether it borrows]`.
+    pub(crate) const OPAQUE: u8 = 23;
+    pub(crate) const CREF: u8 = 24;
+    pub(crate) const CREF_MUT: u8 = 25;
+    /// `[primitive, low half, high half]`; a string's value is a path.
+    pub(crate) const CONST: u8 = 26;
+    /// `[shape, declaration, arguments]`: 0 is a declared type, and of the
+    /// others, which have no declaration, 2 is a tuple.
+    pub(crate) const ADT: u8 = 28;
+    /// A type by its content hash, in a fingerprint only
+    /// ([`crate::wire::TableWriter::hashing`]).
+    pub(crate) const HASHED: u8 = 29;
+    /// `[declaration, number, arguments, signature, captures, writes]`.
+    pub(crate) const CLOSURE: u8 = 30;
+    /// `[index]`: a type argument that no source type spells.
+    pub(crate) const MARKER: u8 = 31;
+    /// A type that the reader has, by its position in the list both sides
+    /// hold ([`crate::wire::Told`]).
+    pub(crate) const KNOWN: u8 = 32;
 }
 
-impl Prim {
-    pub const ALL: [Prim; 14] = [
-        Prim::I8,
-        Prim::I16,
-        Prim::I32,
-        Prim::I64,
-        Prim::U8,
-        Prim::U16,
-        Prim::U32,
-        Prim::U64,
-        Prim::Usize,
-        Prim::F32,
-        Prim::F64,
-        Prim::Bool,
-        Prim::Char,
-        Prim::String,
-    ];
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Prim::I8 => "i8",
-            Prim::I16 => "i16",
-            Prim::I32 => "i32",
-            Prim::I64 => "i64",
-            Prim::U8 => "u8",
-            Prim::U16 => "u16",
-            Prim::U32 => "u32",
-            Prim::U64 => "u64",
-            Prim::Usize => "usize",
-            Prim::F32 => "f32",
-            Prim::F64 => "f64",
-            Prim::Bool => "bool",
-            Prim::Char => "char",
-            Prim::String => "string",
-        }
-    }
-}
+/// The number of `string` among the primitives.
+const STRING: u32 = 13;
 
-/// A declared type parameter: (owner item, index).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ParamRef {
-    pub owner: DefId,
-    pub index: u16,
-}
-
-/// An evaluated const generic argument (`types.generic.const.identity`):
-/// its value together with its declared scalar type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ConstValue {
-    /// An integer of `prim`, as its bits sign-extended (signed types) or
-    /// zero-extended (unsigned types) to 64.
-    Int {
-        prim: Prim,
-        bits: u64,
-    },
-    Bool(bool),
-    Char(char),
-    /// A string, as its root `PathKind::Text` path, which is stable across
-    /// runs.
-    Str(PathId),
-}
-
-impl ConstValue {
-    /// The declared scalar type.
-    #[must_use]
-    pub fn prim(self) -> Prim {
-        match self {
-            ConstValue::Int { prim, .. } => prim,
-            ConstValue::Bool(_) => Prim::Bool,
-            ConstValue::Char(_) => Prim::Char,
-            ConstValue::Str(_) => Prim::String,
-        }
-    }
-
-    /// The value as one 64-bit word; its meaning follows [`Self::prim`].
-    #[must_use]
-    pub fn bits(self) -> u64 {
-        match self {
-            ConstValue::Int { bits, .. } => bits,
-            ConstValue::Bool(b) => u64::from(b),
-            ConstValue::Char(c) => u64::from(u32::from(c)),
-            ConstValue::Str(s) => u64::from(s.raw()),
-        }
-    }
-
-    /// The inverse of [`Self::prim`] and [`Self::bits`].
-    #[must_use]
-    pub(crate) fn from_bits(prim: Prim, bits: u64) -> Self {
-        match prim {
-            Prim::Bool => ConstValue::Bool(bits != 0),
-            Prim::Char => ConstValue::Char(
-                u32::try_from(bits)
-                    .ok()
-                    .and_then(char::from_u32)
-                    .expect("const char"),
-            ),
-            Prim::String => ConstValue::Str(PathId::from_raw(crate::low32(bits))),
-            prim => ConstValue::Int { prim, bits },
-        }
-    }
-}
-
-/// A declared row parameter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RowParamRef {
-    pub owner: DefId,
-    pub index: u16,
-}
-
-/// A row: sorted keys and declared row parameters. Pending private rows
-/// live only in the body and module tiers, never here.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
-pub struct RowData {
-    pub keys: Vec<Ty>,
-    pub params: Vec<RowParamRef>,
-}
-
-/// A function type's dependency map (`fn.type.lifetime.identity`): which
-/// input reference slots each result reference slot depends on, as the
-/// lifetime of each slot of its inputs and then of its result
-/// ([`Types::ref_slots`] order), numbered by first occurrence
-/// ([`Types::fn_deps`]). `NONE` when the result has no reference slot,
-/// but for an open map: a result with no reference slot that holds a type
-/// parameter, where some input writes a lifetime, keeps which inputs write
-/// one (`fn.type.lifetime.result.param`), and a result slot an instance
-/// adds may depend on those ([`Types::fn_deps_written`]). It is part of the
-/// type's identity and erased by [`Types::erase_fn_deps`], so it never
-/// reaches a monomorphization key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FnDeps(u32);
-
-impl FnDeps {
-    pub const NONE: FnDeps = FnDeps(u32::MAX);
-}
-
-/// Where a reference slot of a function type's instance comes from
-/// ([`Types::instance_deps`]): a slot of the type it instantiates, or a
-/// position of what replaced one of its holes.
-#[derive(Clone, Copy)]
-enum Origin {
-    Slot(usize),
-    Hole(Ty, u32),
-}
-
-/// How a function type's `params` spell its inputs tuple
-/// (`fn.type.ctor.inputs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Inputs {
-    /// One parameter per element.
-    Fixed,
-    /// The inputs end in a rest element `List[T]...`: the last of
-    /// `params` is that `List[T]` and a call collects its arguments
-    /// (`fn.type.vararg-rest`).
-    Rest,
-    /// `params` holds one type that is the whole inputs tuple, of an arity
-    /// not known here: a `Tuple`-bounded parameter, an inference variable,
-    /// a placeholder or a projection, as in `Fn[Args, O, $ R]`
-    /// (`fn.type.ctor.inputs`). Interning a tuple there gives the
-    /// `Fixed` or `Rest` form, so `Fn[(A, B), O, $()]` is `fn(A, B) -> O`.
-    Tuple,
-}
-
-impl Inputs {
-    fn bits(self) -> u32 {
-        match self {
-            Inputs::Fixed => 0,
-            Inputs::Rest => 2,
-            Inputs::Tuple => 4,
-        }
-    }
-
-    /// Decodes the flag word of a function type (`bits`).
-    #[must_use]
-    pub(crate) fn from_bits(w: u32) -> Inputs {
-        if w & 4 != 0 {
-            Inputs::Tuple
-        } else if w & 2 != 0 {
-            Inputs::Rest
-        } else {
-            Inputs::Fixed
-        }
-    }
-
-    /// The flag word of a function type: bit 0 suspends, then the inputs.
-    #[must_use]
-    pub fn word(self, suspends: bool) -> u32 {
-        u32::from(suspends) | self.bits()
-    }
-}
-
-/// The decoded view of one type (`docs/compiler/data-structures.md` §3.4), owned for simplicity.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum TyData {
-    /// A primitive: an integer, a float, `bool`, `char` or `string`
-    /// (`types.prim.set`).
-    Prim(Prim),
-    /// `never`, the type of an expression that does not finish
-    /// (`types.never`).
-    Never,
-    /// Internal, no spec form: the type of an expression whose error was
-    /// already reported. It unifies with anything, so one error isn't
-    /// reported twice.
-    Poison,
-    /// A declared type or anonymous product/sum, with members in written order.
-    /// A product's rest flag and final List member retain rest identity
-    /// (`types.tuple.rest.same`); sums retain arity, duplicates and nesting.
-    Adt(AdtId, TyList),
-    /// A function type `fn(A) -> R $ Row` (`types.fn.constructor`);
-    /// `suspends` marks a bang function, `SuspendFn`.
-    Fn {
-        params: TyList,
-        result: Ty,
-        row: RowId,
-        suspends: bool,
-        /// How `params` spell the inputs tuple (`fn.type.ctor.inputs`,
-        /// `fn.type.vararg-rest`).
-        inputs: Inputs,
-        /// Which inputs each result borrows from
-        /// (`fn.type.lifetime.identity`).
-        deps: FnDeps,
-    },
-    /// A trait value `dyn Trait[args]`, with its associated types bound: the
-    /// referent descriptor of a trait reference
-    /// (`trait.dyn.referent-descriptor`, `trait.identity.trait-value`), and
-    /// also every bound, supertrait and row key (`types.trait.static`).
-    TraitValue {
-        def: DefId,
-        args: TyList,
-        bindings: Vec<(DefId, Ty)>,
-    },
-    /// A generative return type (`types.opaque.occurrence`). Only `bound` is
-    /// visible to checking; the defining body's result supplies its
-    /// representation in mono (`types.opaque.representation`).
-    Opaque {
-        owner: DefId,
-        /// Return-annotation occurrence in source order
-        /// (`types.opaque.identity-position`); local functions start at
-        /// their syntax node + 1.
-        site: u32,
-        /// Whether the declaring function has a local reference parameter,
-        /// so that the hidden value may borrow from it
-        /// (`types.opaque.borrows`): the type then holds a local reference
-        /// in one reference slot of its own.
-        borrows: bool,
-        args: TyList,
-        bound: Ty,
-    },
-    /// A closure literal's own type (`fn.closure.own-type`): the closure of
-    /// sub-body `sub` of item `item`'s body, at `item`'s generic arguments
-    /// `args`. It is called as `sig`, a plain `fn(...)` type; `captures`
-    /// are the types of the locals it captures, in order, and `writes`
-    /// whether it changes one, so implements `FnMut` and not `Fn`
-    /// (`fn.trait.read-only`).
-    Closure {
-        item: DefId,
-        sub: u32,
-        args: TyList,
-        sig: Ty,
-        captures: TyList,
-        writes: bool,
-    },
-    /// A type or const parameter (`types.generic.type-parameter.complete`).
-    /// A const parameter only occurs alone in a const argument slot
-    /// (`types.generic.const.type-position`).
-    Param(ParamRef),
-    /// An evaluated const argument in a const parameter's argument slot
-    /// (`types.generic.const.identity`). It is not a type: it has no values
-    /// and no layout.
-    Const(ConstValue),
-    /// An unnormalized projection: the associated item and its trait
-    /// reference (`trait.assoc.projection`, `trait.assoc.self`).
-    Assoc {
-        assoc: DefId,
-        trait_: DefId,
-        self_ty: Ty,
-        args: TyList,
-    },
-    /// A reference type: a local `&T` or `&mut T` (`ref.type.forms`), or a
-    /// counted `*T` or `*mut T` (`ref.type.counted-forms`). One variant holds
-    /// all four, as `ref.type.kinds` groups them; each kind is its own pool
-    /// tag, so the kinds stay distinct types (`ref.type.distinct`,
-    /// `ref.type.kind-distinct`), through every stage to the backend. A
-    /// counted reference refers to a whole object (`ref.box.object`), so its
-    /// address is a payload start (`docs/compiler/wasm.md` §23.30).
-    Ref {
-        inner: Ty,
-        mutable: bool,
-        counted: bool,
-    },
-    /// Internal, no spec form: an inference variable, a type the checker
-    /// has not solved yet; the solver substitutes its answer.
-    Infer(InferVar),
-    /// Internal, no spec form: a canonical placeholder of the solver
-    /// (`docs/compiler/type-checking.md` (trait solver) §2.2), or, from
-    /// [`CANON_MARKERS`] up, a monomorphization marker.
-    Canon(u32),
-    /// A requirement row in a row parameter's argument slot
-    /// (`req.row.parameter`, `req.row.definition`): an explicit
-    /// `f::[$ Db]`, or the row a call solved for `$R`.
-    Row(RowId),
-    /// A reusable provider context, `$.Context[$ Row]` (`req.context.row`):
-    /// indexed by one concrete, expanded row.
-    Context(RowId),
-}
-
-impl TyData {
-    /// An ordered anonymous sum, represented by the same ADT as an enum.
-    #[must_use]
-    pub fn sum(args: TyList) -> Self {
-        Self::Adt(ANON_SUM, args)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-enum AdtTag {
-    Declared,
-    Sum,
-    Product,
-    RestProduct,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-enum PoolTag {
-    Prim,
-    Never,
-    Poison,
-    Adt(AdtTag),
-    Fn,
-    TraitValue,
-    Opaque,
-    Closure,
-    Param,
-    Assoc,
-    Ref,
-    RefMut,
-    CRef,
-    CRefMut,
-    Infer,
-    Canon,
-    List,
+/// What a word of a row names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Word {
+    Plain,
+    Path,
+    /// A type, a list or a requirement row.
     Row,
-    RowTy,
-    Context,
-    Const,
-    /// A function type's dependency map: `[inputs, results, lifetimes...]`.
-    Deps,
 }
 
-/// Meta flags (§3.9.2).
-pub(crate) mod meta {
-    pub(crate) const HAS_INFER: u32 = 1;
-    pub(crate) const HAS_POISON: u32 = 2;
-    pub(crate) const HAS_PARAM: u32 = 4;
-    pub(crate) const HAS_CANON: u32 = 16;
-    pub(crate) const HAS_REF: u32 = 32;
-    pub(crate) const HAS_OPAQUE: u32 = 64;
-    pub(crate) const HAS_FN: u32 = 128;
-    /// The flag bits; the word's upper half is the depth (`depth`).
-    pub(crate) const FLAGS: u32 = 0xFFFF;
-    const DEPTH_SHIFT: u32 = 16;
+/// What word `i` of a row with these words names.
+pub(crate) fn kind(tag: u8, words: &[Ty], i: usize) -> Word {
+    use Word::{Path, Plain, Row};
 
-    /// The depth a meta word records: type constructors on the longest
-    /// path down to a leaf, a list or a row adding none. Saturates at
-    /// `u16::MAX`, past every limit (`hd_base::limits::TYPE_DEPTH`).
-    #[must_use]
-    pub(crate) const fn depth(m: u32) -> u32 {
-        m >> DEPTH_SHIFT
-    }
-
-    /// The flags of both words, and the greater depth: the meta of a
-    /// list or row of parts with these metas.
-    #[must_use]
-    pub(crate) const fn join(a: u32, b: u32) -> u32 {
-        let d = if depth(a) > depth(b) { a } else { b };
-        (a | b) & FLAGS | d & !FLAGS
-    }
-
-    /// The meta of a type constructor over parts whose joined meta is
-    /// `m`: one level deeper.
-    #[must_use]
-    pub(crate) const fn level(m: u32) -> u32 {
-        let d = depth(m);
-        let d = if d < FLAGS { d + 1 } else { d };
-        m & FLAGS | d << DEPTH_SHIFT
+    let first = words.first().map_or(0, |w| w.0);
+    let pick = |kinds: &[Word]| kinds.get(i).copied().unwrap_or(Word::Plain);
+    match tag {
+        tag::LIST
+        | tag::ROW_TY
+        | tag::CONTEXT
+        | tag::REF
+        | tag::REF_MUT
+        | tag::CREF
+        | tag::CREF_MUT => Row,
+        tag::ADT if first == 0 => pick(&[Plain, Path, Row]),
+        tag::ADT => pick(&[Plain, Plain, Row]),
+        tag::PARAM => pick(&[Path]),
+        tag::FN => pick(&[Row, Row, Row]),
+        tag::TRAIT_VALUE if i == 0 || i > 1 && i.is_multiple_of(2) => Path,
+        tag::TRAIT_VALUE => Row,
+        tag::ASSOC => pick(&[Path, Path, Row, Row]),
+        tag::OPAQUE => pick(&[Path, Plain, Row, Row]),
+        tag::CLOSURE => pick(&[Path, Plain, Row, Row, Row]),
+        tag::CONST if first == STRING => pick(&[Plain, Path]),
+        tag::ROW if i == 0 => Plain,
+        tag::ROW if i <= first as usize => Row,
+        tag::ROW if (i - first as usize) % 2 == 1 => Path,
+        _ => Plain,
     }
 }
 
-/// An item's reference slot count ([`Types::ref_slots`]), kept with it in the
-/// pool; a list's is its items' sum. It saturates at `u32::MAX`, past every
-/// limit (`types.limit.references`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Slots(u32);
-
-impl Slots {
-    const NONE: Slots = Slots(0);
-
-    fn plus(self, o: Slots) -> Slots {
-        Slots(self.0.saturating_add(o.0))
-    }
-}
-
-impl PoolTag {
-    /// Content-hash tag: its constructor in the low byte, ADT shape above it.
-    /// Hash discrimination only; no index space or program limit is consumed.
-    const fn word(self) -> u32 {
-        match self {
-            Self::Prim => 0,
-            Self::Never => 1,
-            Self::Poison => 2,
-            Self::Fn => 6,
-            Self::TraitValue => 7,
-            Self::Opaque => 8,
-            Self::Param => 9,
-            Self::Assoc => 10,
-            Self::Ref => 11,
-            Self::RefMut => 12,
-            Self::CRef => 13,
-            Self::CRefMut => 14,
-            Self::Infer => 15,
-            Self::Canon => 16,
-            Self::List => 17,
-            Self::Row => 18,
-            Self::RowTy => 19,
-            Self::Context => 20,
-            Self::Const => 21,
-            Self::Deps => 22,
-            Self::Closure => 23,
-            Self::Adt(kind) => 3 | (kind as u32) << 8,
+/// Whether a stored row can have this tag and so many words.
+pub(crate) fn well_formed(tag: u8, words: &[Ty]) -> bool {
+    let len = words.len();
+    match tag {
+        tag::NEVER | tag::POISON => len == 0,
+        tag::PRIM | tag::MARKER | tag::ROW_TY | tag::CONTEXT => len == 1,
+        tag::REF | tag::REF_MUT | tag::CREF | tag::CREF_MUT => len == 1,
+        tag::PARAM => len == 2,
+        tag::ADT | tag::CONST => len == 3,
+        tag::ASSOC => len == 4,
+        tag::OPAQUE => len == 5,
+        tag::CLOSURE => len == 6,
+        tag::FN => len >= 4,
+        tag::TRAIT_VALUE => len >= 2 && len.is_multiple_of(2),
+        tag::ROW => {
+            let keys = words.first().map_or(usize::MAX, |n| n.0 as usize);
+            keys < len && (len - 1 - keys).is_multiple_of(2)
         }
-    }
-
-    /// Whether `data` is an offset into `extra` (§3.9.2's table); the other
-    /// tags keep their whole payload inline in `data`.
-    const fn has_record(self) -> bool {
-        matches!(
-            self,
-            PoolTag::Adt(AdtTag::Declared)
-                | PoolTag::Fn
-                | PoolTag::TraitValue
-                | PoolTag::Opaque
-                | PoolTag::Closure
-                | PoolTag::Param
-                | PoolTag::Assoc
-                | PoolTag::List
-                | PoolTag::Row
-                | PoolTag::Const
-                | PoolTag::Deps
-        )
+        tag::LIST => true,
+        _ => false,
     }
 }
 
-/// The pool's columns (§3.9.2): one fixed-size row per item, and the
-/// variable parts of every item in one flat `extra` column. An item with
-/// a record keeps the record's first `extra` word in `data`; the record's
-/// length follows from its tag and, for rows and trait values, from count
-/// words inside it. A list's items live in the `tys` column and its
-/// record is `[start, len]` there, so a list is lent as one `&[Ty]`.
+/// Set in a row's tag when the row holds a type parameter at any depth.
+const OPEN: u8 = 0x80;
+
+/// The rows, append-only: a row's words are a run of `words`. A word that is
+/// no type is wrapped like one, so that a list is lent where it lies.
 #[derive(Default)]
-struct Cols {
-    tag: AppendVec<PoolTag>,
-    data: AppendVec<u32>,
-    meta: AppendVec<u32>,
-    /// Each item's reference slot counts ([`Slots`]), kept with the item as
-    /// its meta word is, so a count is one read.
-    slots: AppendVec<u32>,
-    extra: AppendVec<u32>,
-    tys: AppendVec<Ty>,
+struct Rows {
+    tag: AppendVec<u8>,
+    start: AppendVec<u32>,
+    len: AppendVec<u32>,
+    words: AppendVec<Ty>,
 }
 
-impl Cols {
-    /// Appends one item. The caller serializes appends, so the columns
-    /// stay row-aligned.
-    fn push(&self, c: &Content<'_>, meta: u32, slots: Slots) -> u32 {
-        let data = if c.tag == PoolTag::List {
-            let len = crate::word(c.tys.len());
-            let start = self.tys.push_run(len, Ty::NEVER, c.tys.iter().copied());
-            self.extra.push_run(2, 0, [start, len])
-        } else if c.tag.has_record() {
-            let len = crate::word(c.head.len());
-            self.extra.push_run(len, 0, c.head.iter().copied())
-        } else {
-            c.data
-        };
-        let i = self.tag.push(c.tag);
-        self.data.push(data);
-        self.meta.push(meta);
-        self.slots.push(slots.0);
-        i
+impl Rows {
+    fn tag(&self, id: u32) -> u8 {
+        self.tag[id] & !OPEN
     }
 
-    /// The `extra` record of item `i` (empty for an inline item).
-    fn record(&self, i: u32) -> &[u32] {
-        self.record_of(self.tag[i], self.data[i])
+    fn words(&self, id: u32) -> &[Ty] {
+        self.words.run(self.start[id], self.len[id])
     }
 
-    /// The record of an item with this tag and `data` word.
-    fn record_of(&self, tag: PoolTag, off: u32) -> &[u32] {
-        if !tag.has_record() {
-            return &[];
-        }
-        let x = |k: u32| self.extra[off + k];
-        let len = match tag {
-            PoolTag::Adt(AdtTag::Declared) | PoolTag::Param | PoolTag::List => 2,
-            PoolTag::Assoc => 4,
-            PoolTag::Const => 3,
-            PoolTag::Opaque => 5,
-            PoolTag::Closure => 6,
-            PoolTag::Fn => 5,
-            PoolTag::Deps => 2 + x(0) + x(1),
-            PoolTag::TraitValue => 3 + 2 * x(2),
-            PoolTag::Row => {
-                let n = x(0);
-                2 + n + 2 * x(1 + n)
-            }
-            _ => unreachable!("inline tag"),
-        };
-        self.extra.run(off, len)
+    fn is(&self, id: u32, tag: u8, words: &[Ty]) -> bool {
+        self.tag(id) == tag && self.words(id) == words
     }
 
-    /// The items of list `i`, borrowed from the `tys` column.
-    fn list(&self, i: u32) -> &[Ty] {
-        debug_assert!(self.tag[i] == PoolTag::List, "not a list");
-        let off = self.data[i];
-        self.tys.run(self.extra[off], self.extra[off + 1])
+    /// Appends one row. The caller serializes appends, so the columns stay
+    /// aligned.
+    fn push(&self, tag: u8, words: &[Ty]) -> u32 {
+        let named = |i: usize| kind(tag, words, i);
+        let open = tag == tag::PARAM
+            || (words.iter().enumerate()).any(|(i, w)| match named(i) {
+                Word::Row => self.tag[w.0] & OPEN != 0,
+                Word::Path => tag == tag::ROW,
+                Word::Plain => false,
+            });
+        let len = crate::word(words.len());
+        let start = self.words.push_run(len, Ty::NEVER, words.iter().copied());
+        let id = self.tag.push(tag | if open { OPEN } else { 0 });
+        self.start.push(start);
+        self.len.push(len);
+        id
     }
 }
 
-/// An item's content as the interner sees it: the tag, the inline `data`
-/// word (inline tags only), the `extra` record (`head`) and, for a list,
-/// its items, so content is hashed and compared where it lies.
-#[derive(Clone, Copy)]
-struct Content<'a> {
-    tag: PoolTag,
-    data: u32,
-    head: &'a [u32],
-    tys: &'a [Ty],
+/// A 64-bit hash of a row (Fx-style word mixing with a final fold). It picks
+/// shards and probe slots only; nothing hashed or printed reads it.
+fn hash(tag: u8, words: &[Ty]) -> u64 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mix = |h: u64, w: u32| (h.rotate_left(5) ^ u64::from(w)).wrapping_mul(K);
+    let mut h = words.iter().map(|w| w.0).fold(mix(0, tag.into()), mix);
+    h ^= h >> 29;
+    h = h.wrapping_mul(K);
+    h ^ (h >> 32)
 }
 
-impl Content<'_> {
-    /// A 64-bit content hash (Fx-style word mixing with a final fold). It
-    /// picks shards and probe slots only; nothing hashed or printed reads it.
-    fn hash(&self) -> u64 {
-        const K: u64 = 0x517c_c1b7_2722_0a95;
-        let mix = |h: u64, w: u32| (h.rotate_left(5) ^ u64::from(w)).wrapping_mul(K);
-        let mut h = mix(0, self.tag.word());
-        if self.tag.has_record() {
-            h = self.head.iter().copied().fold(h, mix);
-            h = self.tys.iter().map(|t| t.0).fold(h, mix);
-        } else {
-            h = mix(h, self.data);
-        }
-        h ^= h >> 29;
-        h = h.wrapping_mul(K);
-        h ^ (h >> 32)
-    }
-
-    /// Whether item `i` of `cols` has this content.
-    fn matches(&self, cols: &Cols, i: u32) -> bool {
-        match cols.tag[i] {
-            t if t != self.tag => false,
-            PoolTag::List => cols.list(i) == self.tys,
-            t if t.has_record() => cols.record(i) == self.head,
-            _ => cols.data[i] == self.data,
-        }
-    }
-}
 /// A slot word's hash and id.
 fn split(w: u64) -> (u32, u32) {
     (low(w >> 32), low(w) - 1)
 }
 
-/// The low 32 bits of a word.
+/// The low 32 bits of `w`.
 fn low(w: u64) -> u32 {
-    crate::low32(w)
+    let [a, b, c, d, ..] = w.to_le_bytes();
+    u32::from_le_bytes([a, b, c, d])
 }
 
 /// A hash-to-index table (§3.9.4: hash maps are only indexes): open
 /// addressing over `(hash, id)` words. Content lives in the columns; a
-/// probe compares the stored hash, then the item.
+/// probe compares the stored hash, then the row.
 #[derive(Default)]
 struct IdTable {
     /// `hash << 32 | (id + 1)`; 0 is an empty slot.
@@ -722,17 +271,16 @@ static NEXT_POOL: AtomicU64 = AtomicU64::new(1);
 
 thread_local! {
     /// This thread's read-through table (§3.3 item 6): the pool it serves
-    /// and direct-mapped `hash << 32 | (id + 1)` slots. An interned item
-    /// never changes, so a slot is never stale; a hit is still checked
-    /// against the item's content, because slots are shared by hashes.
+    /// and direct-mapped `hash << 32 | (id + 1)` slots. A row never changes,
+    /// so a slot is never stale; a hit is still checked against the row,
+    /// because slots are shared by hashes.
     static READ_THROUGH: RefCell<(u64, Vec<u64>)> = const { RefCell::new((0, Vec::new())) };
 }
 
-/// The global pool. Columns are append-only. Dedup goes through a
-/// thread's read-through table, then one of 64 locked shards; a miss
-/// appends under one append lock, which keeps the columns row-aligned.
+/// The rows of a run. Dedup goes through a thread's read-through table, then
+/// one of 64 locked shards; a miss appends under one append lock.
 pub struct InternPool {
-    cols: Cols,
+    rows: Rows,
     append: Mutex<()>,
     shards: Box<[Shard]>,
     uid: u64,
@@ -741,168 +289,12 @@ pub struct InternPool {
     target: WasmTarget,
 }
 
-impl Default for InternPool {
-    fn default() -> Self {
-        let p = Self {
-            cols: Cols::default(),
-            append: Mutex::new(()),
-            shards: (0..SHARDS).map(|_| Shard::default()).collect(),
-            uid: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
-            target: WasmTarget::Wasm32,
-        };
-        // Pre-seeding (§3.3 item 5): primitives first, so `Ty::I32` etc. are constants.
-        for prim in Prim::ALL {
-            p.intern_ty(&TyData::Prim(prim));
-        }
-        p.intern_ty(&TyData::Never);
-        p.intern_ty(&TyData::Poison);
-        p.list(&[]);
-        p.row(&RowData::default());
-        // `void` is the empty tuple (`types.void`).
-        p.product(TyList::EMPTY, None);
-        p
-    }
-}
-
-/// Bit 31 of an index: the item is in a body-local pool (§3.9.2).
-const LOCAL: u32 = 1 << 31;
-/// Bits 27..30 of a local index: its pool's generation, so an index used
-/// against another body's pool fails loudly.
-const GEN_SHIFT: u32 = 27;
-const GEN_MASK: u32 = 0xF;
-/// Bits 0..26 of a local index: the row.
-const LOCAL_ROW: u32 = (1 << GEN_SHIFT) - 1;
-
-static NEXT_LOCAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// The body-local pool (§3.9.2, §3.4): the types that hold inference
-/// variables, in the global pool's columns, owned by one body and dropped
-/// with it, so variables never reach the shared pool. Unlike the design
-/// it is hash-consed, through a body-local table, because the checker
-/// compares variable-holding types with `==`. `resolve` interns the
-/// variable-free results in the global pool.
-pub(crate) struct LocalPool {
-    cols: Cols,
-    index: RefCell<IdTable>,
-    generation: u32,
-}
-
-impl Default for LocalPool {
-    fn default() -> Self {
-        Self {
-            cols: Cols::default(),
-            index: RefCell::new(IdTable::default()),
-            generation: NEXT_LOCAL.fetch_add(1, Ordering::Relaxed) & GEN_MASK,
-        }
-    }
-}
-
-impl LocalPool {
-    fn intern(&self, c: &Content<'_>, meta: u32, slots: Slots) -> u32 {
-        let h32 = low(c.hash());
-        let mut idx = self.index.borrow_mut();
-        let found = idx.find(h32, |i| c.matches(&self.cols, i));
-        let row = found.unwrap_or_else(|| {
-            let i = self.cols.push(c, meta, slots);
-            idx.insert(h32, i);
-            i
-        });
-        assert!(row <= LOCAL_ROW, "body-local pool over capacity");
-        LOCAL | self.generation << GEN_SHIFT | row
-    }
-}
-
-/// What [`Types::map_children`] does with each child of a type.
-pub(crate) trait TyMap {
-    fn ty(&mut self, t: Ty) -> Ty;
-    fn row(&mut self, r: RowId) -> RowId;
-    /// Whether a rebuilt function type keeps its dependency map as it is,
-    /// rather than renumbering it for the mapped parameters and result.
-    fn keeps_deps(&self) -> bool {
-        false
-    }
-    /// Whether the map failed: the rebuild then interns nothing.
-    fn failed(&self) -> bool {
-        false
-    }
-}
-
-/// A view of the types one piece of code can see: the global pool and,
-/// while a body is checked, that body's local pool. Every read and build
-/// goes through it; an index with bit 31 set reads the local pool, and a
-/// built item that holds an inference variable goes there.
-#[derive(Clone, Copy)]
-pub struct Types<'a> {
-    global: &'a InternPool,
-    local: Option<&'a LocalPool>,
-}
-
-impl<'a> Types<'a> {
-    /// The global pool alone: building a variable-holding type panics.
-    #[must_use]
-    pub fn of(global: &'a InternPool) -> Self {
-        Self {
-            global,
-            local: None,
-        }
-    }
-
-    /// The columns and row of an index.
-    fn at(self, id: u32) -> (&'a Cols, u32) {
-        if id & LOCAL == 0 {
-            return (&self.global.cols, id);
-        }
-        let l = self.local.expect("a body-local type read outside its body");
-        assert_eq!(
-            (id >> GEN_SHIFT) & GEN_MASK,
-            l.generation,
-            "a body-local type read in another body"
-        );
-        (&l.cols, id & LOCAL_ROW)
-    }
-
-    fn meta_word(self, id: u32) -> u32 {
-        let (c, i) = self.at(id);
-        c.meta[i]
-    }
-
-    fn slots_word(self, id: u32) -> Slots {
-        let (c, i) = self.at(id);
-        Slots(c.slots[i])
-    }
-
-    /// Interns in the local pool when the item holds a variable, else in
-    /// the global pool.
-    fn intern(self, tag: PoolTag, data: u32, rec: (&[u32], &[Ty]), meta: u32, slots: Slots) -> u32 {
-        if meta & meta::HAS_INFER == 0 {
-            return self.global.intern(tag, data, rec, meta, slots);
-        }
-        let (head, tys) = rec;
-        self.local
-            .expect("an inference variable built outside a body")
-            .intern(
-                &Content {
-                    tag,
-                    data,
-                    head,
-                    tys,
-                },
-                meta,
-                slots,
-            )
-    }
-}
-
 impl Ty {
-    #[must_use]
-    pub const fn prim(p: Prim) -> Ty {
-        Ty(p as u32)
-    }
-    pub const I32: Ty = Ty::prim(Prim::I32);
-    pub const BOOL: Ty = Ty::prim(Prim::Bool);
-    pub const STRING: Ty = Ty::prim(Prim::String);
+    pub const I32: Ty = Ty(2);
+    pub const USIZE: Ty = Ty(8);
+    pub const BOOL: Ty = Ty(11);
+    pub const STRING: Ty = Ty(STRING);
     pub const NEVER: Ty = Ty(14);
-    pub const POISON: Ty = Ty(15);
     /// `void`, the empty tuple type `()` (`types.void`).
     pub const VOID: Ty = Ty(18);
 }
@@ -911,8 +303,26 @@ impl TyList {
     pub const EMPTY: TyList = TyList(16);
 }
 
-impl RowId {
-    pub const EMPTY: RowId = RowId(17);
+impl Default for InternPool {
+    fn default() -> Self {
+        let pool = Self {
+            rows: Rows::default(),
+            append: Mutex::new(()),
+            shards: (0..SHARDS).map(|_| Shard::default()).collect(),
+            uid: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
+            target: WasmTarget::Wasm32,
+        };
+        // First (§3.3 item 5), so that `Ty::I32` and the others are constants.
+        for primitive in 0..Ty::NEVER.0 {
+            pool.intern(tag::PRIM, &[Ty(primitive)]);
+        }
+        pool.intern(tag::NEVER, &[]);
+        pool.intern(tag::POISON, &[]);
+        pool.list(&[]);
+        pool.intern(tag::ROW, &[Ty(0)]);
+        pool.tuple(&[]);
+        pool
+    }
 }
 
 impl InternPool {
@@ -921,8 +331,7 @@ impl InternPool {
         Self::default()
     }
 
-    /// A pool for a build of `target`: every type it holds is sized for
-    /// that target's `usize` and addresses.
+    /// A pool for a build of `target`.
     #[must_use]
     pub fn for_target(target: WasmTarget) -> Self {
         Self {
@@ -943,65 +352,38 @@ impl InternPool {
         self.target.ptr_bits()
     }
 
-    /// Interns `tag` with an inline `data` word or with the record `head`
-    /// then `tys`. A hit allocates nothing: the content is hashed and
-    /// compared where it lies.
-    fn intern(
-        &self,
-        tag: PoolTag,
-        data: u32,
-        (head, tys): (&[u32], &[Ty]),
-        meta: u32,
-        slots: Slots,
-    ) -> u32 {
-        // A global type never holds a local one (§3.4).
-        assert!(
-            meta & meta::HAS_INFER == 0,
-            "an inference variable reached the global pool"
-        );
-        let c = Content {
-            tag,
-            data,
-            head,
-            tys,
-        };
-        let h = c.hash();
+    /// The number of a row. A hit allocates nothing: the words are hashed and
+    /// compared where they lie.
+    pub(crate) fn intern(&self, tag: u8, words: &[Ty]) -> u32 {
+        let h = hash(tag, words);
         let h32 = low(h);
         let slot = h32 as usize % READ_THROUGH_SLOTS;
+        let same = |id| self.rows.is(id, tag, words);
         let cached = READ_THROUGH.with(|rt| {
             let rt = rt.borrow();
-            if rt.0 != self.uid {
-                return None;
-            }
-            let w = rt.1[slot];
+            let w = if rt.0 == self.uid { rt.1[slot] } else { 0 };
             if w == 0 {
                 return None;
             }
             let (sh, id) = split(w);
-            (sh == h32 && c.matches(&self.cols, id)).then_some(id)
+            (sh == h32 && same(id)).then_some(id)
         });
-        if let Some(i) = cached {
-            return i;
+        if let Some(id) = cached {
+            return id;
         }
         // The hash's top six bits pick one of the 64 shards.
         let shard = &self.shards[usize::from(h.to_be_bytes()[0] >> 2)].0;
-        let mut idx = shard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let found = idx.find(h32, |i| c.matches(&self.cols, i));
-        let i = found.unwrap_or_else(|| {
+        let mut index = shard.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = index.find(h32, same).unwrap_or_else(|| {
             // A miss: append, publish, then index (§3.3 item 2).
-            let i = {
-                let _a = self
-                    .append
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                self.cols.push(&c, meta, slots)
+            let id = {
+                let _held = self.append.lock().unwrap_or_else(PoisonError::into_inner);
+                self.rows.push(tag, words)
             };
-            idx.insert(h32, i);
-            i
+            index.insert(h32, id);
+            id
         });
-        drop(idx);
+        drop(index);
         READ_THROUGH.with(|rt| {
             let mut rt = rt.borrow_mut();
             if rt.0 != self.uid {
@@ -1009,2179 +391,91 @@ impl InternPool {
                 rt.1.clear();
                 rt.1.resize(READ_THROUGH_SLOTS, 0);
             }
-            rt.1[slot] = u64::from(h32) << 32 | (u64::from(i) + 1);
+            rt.1[slot] = u64::from(h32) << 32 | (u64::from(id) + 1);
         });
-        i
+        id
     }
 
-    /// This pool as a [`Types`] view with no body-local pool.
-    #[must_use]
-    pub fn types(&self) -> Types<'_> {
-        Types::of(self)
+    /// The tag and the words of a row.
+    pub(crate) fn row(&self, id: u32) -> (u8, &[Ty]) {
+        (self.rows.tag(id), self.rows.words(id))
     }
-    pub fn list(&self, tys: &[Ty]) -> TyList {
-        self.types().list(tys)
+
+    pub fn list(&self, types: &[Ty]) -> TyList {
+        TyList(self.intern(tag::LIST, types))
     }
+
     /// A list's items, borrowed from the pool: no copy.
     #[must_use]
     pub fn list_items(&self, l: TyList) -> &[Ty] {
-        self.types().list_items(l)
-    }
-    pub fn row(&self, row: &RowData) -> RowId {
-        self.types().row(row)
-    }
-    pub fn product(&self, elems: TyList, rest: Option<Ty>) -> Ty {
-        self.types().product(elems, rest)
-    }
-    pub fn intern_ty(&self, t: &TyData) -> Ty {
-        self.types().intern_ty(t)
-    }
-    #[must_use]
-    pub fn reference(&self, inner: Ty, mutable: bool, counted: bool) -> Ty {
-        self.types().reference(inner, mutable, counted)
-    }
-    #[must_use]
-    pub fn get(&self, t: Ty) -> TyData {
-        self.types().get(t)
-    }
-    /// [`Types::adt`].
-    #[must_use]
-    pub fn adt(&self, t: Ty) -> Option<(DefId, TyList)> {
-        self.types().adt(t)
-    }
-    #[must_use]
-    pub fn has_poison(&self, t: Ty) -> bool {
-        self.types().has_poison(t)
-    }
-    #[must_use]
-    pub fn has_param(&self, t: Ty) -> bool {
-        self.types().has_param(t)
-    }
-    pub fn subst(&self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
-        self.types().subst(t, f)
-    }
-    #[must_use]
-    pub fn subst_owner(&self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
-        self.types().subst_owner(t, owner, args)
-    }
-    /// [`Types::erase_fn_deps`].
-    #[must_use]
-    pub fn erase_fn_deps(&self, t: Ty) -> Ty {
-        self.types().erase_fn_deps(t)
-    }
-    /// [`Types::erase_fn_deps_list`].
-    #[must_use]
-    pub fn erase_fn_deps_list(&self, l: TyList) -> TyList {
-        self.types().erase_fn_deps_list(l)
-    }
-    /// Items in this pool, as the run's metrics report them.
-    #[must_use]
-    pub fn item_count(&self) -> u32 {
-        self.cols.tag.len()
-    }
-}
-
-impl<'a> Types<'a> {
-    fn meta_of(self, t: Ty) -> u32 {
-        self.meta_word(t.0)
-    }
-
-    fn list_meta(self, l: TyList) -> u32 {
-        self.meta_word(l.0)
-    }
-
-    #[must_use]
-    pub fn list(self, tys: &[Ty]) -> TyList {
-        let meta = tys.iter().fold(0, |m, t| meta::join(m, self.meta_of(*t)));
-        let slots = tys
-            .iter()
-            .fold(Slots::NONE, |s, t| s.plus(self.slots_word(t.0)));
-        TyList(self.intern(PoolTag::List, 0, (&[], tys), meta, slots))
-    }
-
-    /// A list's items, borrowed from the pool: no copy.
-    #[must_use]
-    pub fn list_items(self, l: TyList) -> &'a [Ty] {
-        let (c, i) = self.at(l.0);
-        c.list(i)
-    }
-
-    /// Interns a row. A key that is itself a row (`TyData::Row`, a solved
-    /// row variable) is flattened into this one (`req.row.set.parameter`).
-    #[must_use]
-    pub fn row(self, row: &RowData) -> RowId {
-        let mut keys = Vec::new();
-        let mut params = row.params.clone();
-        for k in &row.keys {
-            if let TyData::Row(r) = self.get(*k) {
-                let inner = self.row_data(r);
-                keys.extend(inner.keys);
-                params.extend(inner.params);
-            } else {
-                keys.push(*k);
-            }
-        }
-        keys.sort_stable_by_key(|t| t.0);
-        keys.dedup();
-        params.sort_stable_by_key(|p| (p.owner.raw(), p.index));
-        params.dedup();
-        let mut meta = keys.iter().fold(0, |m, t| meta::join(m, self.meta_of(*t)));
-        if !params.is_empty() {
-            meta |= meta::HAS_PARAM;
-        }
-        let mut words: Vec<u32> = vec![crate::word(keys.len())];
-        words.extend(keys.iter().map(|t| t.0));
-        words.push(crate::word(params.len()));
-        for p in &params {
-            words.push(p.owner.raw());
-            words.push(u32::from(p.index));
-        }
-        RowId(self.intern(PoolTag::Row, 0, (&words, &[]), meta, Slots::NONE))
-    }
-
-    /// Interns a dependency map ([`FnDeps`]): `ins` gives each input
-    /// slot's lifetime and `outs` each result slot's, any nonzero word
-    /// naming one, 0 for a result slot with no source. Only what the
-    /// result depends on counts: an input lifetime no result slot has
-    /// becomes the slot's own, and lifetimes are renumbered by first
-    /// occurrence, so maps that differ only in their names are one. A
-    /// result lifetime no input has becomes 0.
-    #[must_use]
-    pub(crate) fn fn_deps(self, ins: &[u32], outs: &[u32]) -> FnDeps {
-        if outs.is_empty() {
-            return FnDeps::NONE;
-        }
-        let (words, _) = Self::dependency_words(ins, outs);
-        FnDeps(self.intern(PoolTag::Deps, 0, (&words, &[]), 0, Slots::NONE))
-    }
-
-    /// Canonical order follows the inputs, independent of hash-table order.
-    /// Work is one visit per input and two per output; no nesting or retry.
-    fn dependency_words(ins: &[u32], outs: &[u32]) -> (Vec<u32>, usize) {
-        let mut retained = HashSet::default();
-        let mut work = 0;
-        for &lifetime in outs {
-            retained.insert(lifetime);
-            work += 1;
-        }
-        let mut seen = HashMap::default();
-        let mut words = vec![crate::word(ins.len()), crate::word(outs.len())];
-        for (k, &l) in ins.iter().enumerate() {
-            work += 1;
-            let l = if retained.contains(&l) {
-                l
-            } else {
-                1 << 31 | crate::word(k)
-            };
-            let next = seen.len();
-            let at = *seen.entry(l).or_insert(next);
-            words.push(crate::word(at + 1));
-        }
-        for &l in outs {
-            work += 1;
-            let at = (l != 0).then(|| seen.get(&l).copied()).flatten();
-            words.push(at.map_or(0, |at| crate::word(at + 1)));
-        }
-        (words, work)
-    }
-
-    /// The map of a function type whose slots write `written`, one word
-    /// per slot of `params` and then of `result`, 0 where none is written
-    /// (`fn.type.lifetime.elide`): an input slot that writes none has a
-    /// lifetime of its own, and a result slot that writes none takes the
-    /// inputs' one lifetime, or none.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn fn_deps_written(self, params: &[Ty], result: Ty, written: &[u16]) -> FnDeps {
-        let n_in: usize = params.iter().map(|&t| self.ref_slots(t)).sum();
-        let n_out = self.ref_slots(result);
-        let at = |k: usize| written.get(k).copied().filter(|&l| l != 0).map(u32::from);
-        let ins: Vec<u32> = (0..n_in)
-            .map(|k| at(k).unwrap_or(1 << 16 | crate::word(k)))
-            .collect();
-        let mut distinct = ins.clone();
-        distinct.sort_stable();
-        distinct.dedup();
-        let elided = match distinct.as_slice() {
-            [one] => *one,
-            _ => 0,
-        };
-        let outs: Vec<u32> = (0..n_out).map(|j| at(n_in + j).unwrap_or(elided)).collect();
-        if n_out == 0 && self.has_param(result) && (0..n_in).any(|k| at(k).is_some()) {
-            // An open map: which inputs write a lifetime, which a type
-            // parameter of the result may name (`fn.type.lifetime.result.param`).
-            let open: Vec<bool> = (0..n_in).map(|k| at(k).is_some()).collect();
-            return self.fn_deps_open(&open);
-        }
-        self.fn_deps(&ins, &outs)
-    }
-
-    /// An open dependency map ([`FnDeps`]): a result with no reference
-    /// slot yet, and for each input slot whether it writes a lifetime,
-    /// 1, or not, 0.
-    pub(crate) fn fn_deps_open(self, written: &[bool]) -> FnDeps {
-        let mut words = vec![0, 0];
-        for (n, &x) in (1..).zip(written) {
-            words[0] = n;
-            words.push(u32::from(x));
-        }
-        FnDeps(self.intern(PoolTag::Deps, 0, (&words, &[]), 0, Slots::NONE))
-    }
-
-    /// The map an instance of a function type with an open map, whose
-    /// inputs `ins` mark the ones that write a lifetime, takes once its
-    /// result has `n_out` reference slots and its inputs `n_in`
-    /// (`fn.type.lifetime.result.param`): each result slot depends on the
-    /// inputs that write a lifetime, which a type parameter may name, and
-    /// no others. Where the inputs no longer line up with the map, a
-    /// result slot depends on none.
-    fn fn_deps_instance(self, ins: &[u32], n_in: usize, n_out: usize) -> FnDeps {
-        let lined = ins.len() == n_in;
-        // An input that writes none has a lifetime of its own, past every
-        // written one's 1.
-        let ins: Vec<u32> = ((2..).zip(0..n_in))
-            .map(|(own, k)| {
-                if lined && ins.get(k) == Some(&1) {
-                    1
-                } else {
-                    own
-                }
-            })
-            .collect();
-        let w = u32::from(ins.contains(&1));
-        self.fn_deps(&ins, &vec![w; n_out])
-    }
-
-    /// The map of a function type rebuilt from one with `before`'s
-    /// parameters, result and map by replacing type holes (a type
-    /// parameter, an inference variable, a projection) in it
-    /// (`fn.type.lifetime.result.param.position`). A reference slot a
-    /// hole's replacement adds carries the caller's lifetime at that
-    /// position of the replacement, as Rust instantiates a type parameter
-    /// with a type and its lifetimes, so each (hole, position) has its own
-    /// and `fn(T) -> T` at a pair depends position by position. Where the
-    /// result holds a hole and the inputs another one, or write a lifetime
-    /// under an open map, every slot the holes add and each such input
-    /// share one lifetime, the call's (`.shared`), so a result slot a hole
-    /// adds depends on all of them, as `fn(T) -> U?` at `&Node` for both
-    /// depends on its input: what Rust's region inference finds for a
-    /// function value that relates them. Holes are read from `before`, so
-    /// a hole replaced before another, as an inference variable solved
-    /// first, still counts: while the inputs hold a hole, or the result
-    /// holds one but no slot yet, the map stays open and marks the inputs
-    /// that share the lifetime, which [`Self::fn_ty_deps`] reads as its
-    /// instance. A slot that `before` had keeps its lifetime. `before`'s
-    /// map when nothing was added, or when the two do not line up or the
-    /// map cannot say it (a union's members rebuilt). Cost: one walk of
-    /// each type, which, as [`Self::ref_slots`], does not enter the
-    /// function types inside it.
-    fn instance_deps(self, (gp, gr, gd): (&[Ty], Ty, FnDeps), (ip, ir): (&[Ty], Ty)) -> FnDeps {
-        let slots = |ps: &[Ty]| ps.iter().map(|&p| self.ref_slots(p)).sum::<usize>();
-        let (g_in, g_out) = (slots(gp), self.ref_slots(gr));
-        let result_slots = self.has_ref(ir);
-        let open: Vec<u32> = match self.deps_of(gd) {
-            Some((i, [])) if i.len() == g_in => i.to_vec(),
-            _ => Vec::new(),
-        };
-        let g_open = !open.is_empty();
-        // No slot added, or a result with no slot that no replacement can
-        // give one: the map stays as it is, but for an open map whose
-        // result has its slots, which closes.
-        if (slots(ip) == g_in || !result_slots && !self.has_param(ir) && !self.has_infer(ir))
-            && (!result_slots || self.ref_slots(ir) == g_out)
-            && !(g_open && result_slots && !self.holds_hole(ip))
-        {
-            return gd;
-        }
-        if gp.len() != ip.len() {
-            return gd;
-        }
-        let mut ins = Vec::new();
-        let mut at = 0;
-        for (&g, &i) in gp.iter().zip(ip) {
-            if !self.slot_origins(g, i, &mut at, &mut ins) {
-                return gd;
-            }
-        }
-        let (g_ins, g_outs) = match self.deps_of(gd) {
-            Some((i, o)) if i.len() == g_in && o.len() == g_out && !o.is_empty() => {
-                (i.to_vec(), o.to_vec())
-            }
-            _ => (Vec::new(), Vec::new()),
-        };
-        // Whether the slots the holes add share one lifetime: an open map,
-        // or a hole of `before`'s result beside another of its inputs.
-        let joined = g_open || {
-            let (mut outs_h, mut ins_h) = (Vec::new(), Vec::new());
-            self.holes(&[gr], &mut outs_h);
-            self.holes(gp, &mut ins_h);
-            outs_h.iter().any(|h| ins_h.iter().any(|g| g != h))
-        };
-        let shared = |o: &Origin| match *o {
-            Origin::Slot(k) => open.get(k) == Some(&1),
-            Origin::Hole(..) => joined,
-        };
-        let marks: Vec<bool> = ins.iter().map(shared).collect();
-        if !result_slots {
-            return if marks.contains(&true) {
-                self.fn_deps_open(&marks)
-            } else {
-                gd
-            };
-        }
-        let mut outs = Vec::new();
-        let mut at_out = 0;
-        if !self.slot_origins(gr, ir, &mut at_out, &mut outs) {
-            return gd;
-        }
-        // An instance whose inputs still hold a hole keeps the map open,
-        // so the slots a later replacement adds share the lifetime too.
-        if joined && g_outs.is_empty() && marks.contains(&true) && self.holds_hole(ip) {
-            return self.fn_deps_open(&marks);
-        }
-        let hole: u32 = 1 << 30;
-        let mut holes: HashMap<(Ty, u32), u32> = HashMap::default();
-        let mut fresh: u32 = hole;
-        let mut next = || {
-            fresh = fresh.saturating_add(1);
-            fresh
-        };
-        let in_words: Vec<u32> = (ins.iter().zip(&marks))
-            .map(|(o, &m)| match *o {
-                _ if m => hole,
-                Origin::Slot(k) => g_ins.get(k).copied().unwrap_or_else(&mut next),
-                Origin::Hole(h, m) => *holes.entry((h, m)).or_insert_with(&mut next),
-            })
-            .collect();
-        let out_words: Vec<u32> = outs
-            .iter()
-            .map(|&o| match o {
-                Origin::Slot(_) if g_open => hole,
-                Origin::Slot(j) => g_outs.get(j).copied().unwrap_or(0),
-                Origin::Hole(..) if joined => hole,
-                Origin::Hole(h, m) => holes.get(&(h, m)).copied().unwrap_or(0),
-            })
-            .collect();
-        self.fn_deps(&in_words, &out_words)
-    }
-
-    /// Whether one of `ts` holds a type hole outside a function type.
-    fn holds_hole(self, ts: &[Ty]) -> bool {
-        let mut found = Vec::new();
-        self.holes(ts, &mut found);
-        !found.is_empty()
-    }
-
-    /// Appends the distinct type holes (a type parameter, an inference
-    /// variable, a projection) `ts` hold outside a function type, where
-    /// [`Self::ref_slots`] counts slots. Cost: one visit of each distinct
-    /// part, skipping parts that hold no hole.
-    fn holes(self, ts: &[Ty], out: &mut Vec<Ty>) {
-        let mut stack: Vec<Ty> = ts.to_vec();
-        let mut seen: HashSet<Ty> = HashSet::default();
-        while let Some(t) = stack.pop() {
-            if !self.has_param(t) && !self.has_infer(t) || !seen.insert(t) {
-                continue;
-            }
-            match self.get(t) {
-                TyData::Param(_) | TyData::Infer(_) | TyData::Assoc { .. } => {
-                    if !out.contains(&t) {
-                        out.push(t);
-                    }
-                }
-                TyData::Fn { .. } => {}
-                _ => self.children(t, &mut stack),
-            }
+        match self.row(l.0) {
+            (tag::LIST, items) => items,
+            _ => &[],
         }
     }
 
-    /// Appends the origin of each reference slot of `i`, an instance of
-    /// `g`, in [`Self::ref_slots`] order, numbering `g`'s own slots from
-    /// `at`. False when the two do not line up. Parts are pushed in
-    /// reverse ([`hd_base::stack::all`]), so slots append in order.
-    fn slot_origins(self, g: Ty, i: Ty, at: &mut usize, out: &mut Vec<Origin>) -> bool {
-        hd_base::stack::all((g, i, 0), |(g, i, depth), stack| {
-            if depth > hd_base::limits::TYPE_DEPTH {
-                return false;
-            }
-            if g == i {
-                let n = self.ref_slots(g);
-                out.extend((*at..*at + n).map(Origin::Slot));
-                *at += n;
-                return true;
-            }
-            if !self.has_ref(i) && !self.has_ref(g) {
-                return true;
-            }
-            let d = depth + 1;
-            let pairs = |stack: &mut Vec<_>, a: TyList, b: TyList| {
-                let (a, b) = (self.list_items(a), self.list_items(b));
-                stack.extend(a.iter().zip(b).rev().map(|(&x, &y)| (x, y, d)));
-                a.len() == b.len()
-            };
-            match (self.get(g), self.get(i)) {
-                (TyData::Param(_) | TyData::Infer(_) | TyData::Assoc { .. }, _)
-                    if self.ref_slots(g) == 0 =>
-                {
-                    out.extend((0..self.ref_slots(i)).map(|m| Origin::Hole(g, crate::word(m))));
-                    true
-                }
-                (
-                    TyData::Ref {
-                        inner: a,
-                        counted: ca,
-                        ..
-                    },
-                    TyData::Ref {
-                        inner: b,
-                        counted: cb,
-                        ..
-                    },
-                ) if ca == cb => {
-                    if !ca {
-                        out.push(Origin::Slot(*at));
-                        *at += 1;
-                    }
-                    stack.push((a, b, d));
-                    true
-                }
-                // A function type inside has no slot of the outer one.
-                (TyData::Fn { .. }, TyData::Fn { .. }) => true,
-                // Product identity includes the rest flag; the final member is
-                // visited after fixed members, as the source's slots require.
-                (TyData::Adt(x, a), TyData::Adt(y, b)) if x == y && x != AdtId::Sum => {
-                    pairs(stack, a, b)
-                }
-                (
-                    TyData::TraitValue {
-                        def: x, args: a, ..
-                    },
-                    TyData::TraitValue {
-                        def: y, args: b, ..
-                    },
-                ) if x == y => pairs(stack, a, b),
-                _ => false,
-            }
-        })
+    /// The tuple of these types.
+    pub fn tuple(&self, items: &[Ty]) -> Ty {
+        let none = PathId::NONE.raw();
+        Ty(self.intern(tag::ADT, &[Ty(2), Ty(none), Ty(self.list(items).0)]))
     }
 
-    /// A dependency map's input and result lifetimes; `None` for `NONE`.
-    #[must_use]
-    pub(crate) fn deps_of(self, d: FnDeps) -> Option<(&'a [u32], &'a [u32])> {
-        if d == FnDeps::NONE {
-            return None;
-        }
-        let (c, i) = self.at(d.0);
-        let x = c.record_of(PoolTag::Deps, c.data[i]);
-        let n = x[0] as usize;
-        Some((&x[2..2 + n], &x[2 + n..]))
+    /// The declared type `def` with no arguments.
+    pub fn declared(&self, def: DefId) -> Ty {
+        Ty(self.intern(tag::ADT, &[Ty(0), Ty(def.raw()), Ty(TyList::EMPTY.0)]))
     }
 
-    /// The dependency map of the function type `t`, under any `mut`,
-    /// when it lines up with the type's reference slots. An open map whose
-    /// result has slots, as an instance a hole of its inputs still leaves
-    /// open has ([`Self::instance_deps`]), reads as its instance: each
-    /// result slot depends on the inputs it marks.
-    #[cfg(test)]
+    /// `&mut inner`, or `*mut inner` when it is counted.
+    pub fn exclusive(&self, inner: Ty, counted: bool) -> Ty {
+        let tag = if counted { tag::CREF_MUT } else { tag::REF_MUT };
+        Ty(self.intern(tag, &[inner]))
+    }
+
+    /// The declaration that `t`, a closure's type, is in, its number there and
+    /// its type arguments; `None` for another type.
     #[must_use]
-    pub(crate) fn fn_ty_deps(self, t: Ty) -> Option<(&'a [u32], &'a [u32])> {
-        match self.get(t) {
-            TyData::Fn {
-                params,
-                result,
-                deps,
-                ..
-            } => {
-                let (ins, outs) = self.deps_of(deps)?;
-                let n_in: usize = self
-                    .list_items(params)
-                    .iter()
-                    .map(|&p| self.ref_slots(p))
-                    .sum();
-                let n_out = self.ref_slots(result);
-                if outs.is_empty() && n_out > 0 && ins.len() == n_in {
-                    return self.deps_of(self.fn_deps_instance(ins, n_in, n_out));
-                }
-                (ins.len() == n_in && outs.len() == n_out).then_some((ins, outs))
+    pub fn closure(&self, t: Ty) -> Option<(DefId, u32, TyList)> {
+        match self.row(t.0) {
+            (tag::CLOSURE, [item, number, args, ..]) => {
+                Some((DefId::from_raw(item.0), number.0, TyList(args.0)))
             }
             _ => None,
         }
     }
 
-    fn row_meta(self, r: RowId) -> u32 {
-        self.meta_word(r.0)
+    /// Whether `t` holds a type parameter.
+    #[must_use]
+    pub fn has_param(&self, t: Ty) -> bool {
+        self.rows.tag[t.0] & OPEN != 0
     }
 
-    #[must_use]
-    pub(crate) fn row_data(self, r: RowId) -> RowData {
-        let (c, i) = self.at(r.0);
-        let w = c.record(i);
-        let n = w[0] as usize;
-        let keys = w[1..=n].iter().map(|&k| Ty(k)).collect();
-        let params = w[n + 2..]
-            .chunks(2)
-            .map(|c| RowParamRef {
-                owner: DefId::from_raw(c[0]),
-                index: crate::low16(c[1]),
-            })
-            .collect();
-        RowData { keys, params }
-    }
-
-    /// Interns a type: in the body's local pool when it holds an inference
-    /// variable, else in the global pool (§3.4). A function type whose
-    /// inputs tuple is a tuple type takes its one-parameter-per-element
-    /// form ([`Inputs::Tuple`]).
-    #[must_use]
-    pub fn intern_ty(self, t: &TyData) -> Ty {
-        use PoolTag as T;
-        if let TyData::Fn {
-            params,
-            result,
-            row,
-            suspends,
-            inputs: Inputs::Tuple,
-            deps,
-        } = t
-            && let [one] = self.list_items(*params)
-            && let TyData::Adt(AdtId::Product { rest }, params) = self.get(*one)
-        {
-            let inputs = if rest { Inputs::Rest } else { Inputs::Fixed };
-            return self.intern_ty(&TyData::Fn {
-                params,
-                result: *result,
-                row: *row,
-                suspends: *suspends,
-                inputs,
-                deps: *deps,
-            });
-        }
-        // An open map whose result an instance gave reference slots
-        // (`fn.type.lifetime.result.param`), once its inputs hold no hole
-        // a later replacement adds shared slots to
-        // (`fn.type.lifetime.result.param.position.shared`).
-        if let TyData::Fn {
-            params,
-            result,
-            row,
-            suspends,
-            inputs,
-            deps,
-        } = t
-            && let Some((ins, [])) = self.deps_of(*deps)
-            && self.ref_slots(*result) > 0
-            && !self.holds_hole(self.list_items(*params))
-        {
-            let n_in = self
-                .list_items(*params)
-                .iter()
-                .map(|&p| self.ref_slots(p))
-                .sum();
-            let deps = self.fn_deps_instance(ins, n_in, self.ref_slots(*result));
-            return self.intern_ty(&TyData::Fn {
-                params: *params,
-                result: *result,
-                row: *row,
-                suspends: *suspends,
-                inputs: *inputs,
-                deps,
-            });
-        }
-        let j = meta::join;
-        let (tag, data, meta): (PoolTag, u32, u32) = match t {
-            TyData::Prim(p) => (T::Prim, *p as u32, 0),
-            TyData::Never => (T::Never, 0, 0),
-            TyData::Poison => (T::Poison, 0, meta::HAS_POISON),
-            TyData::Adt(id, args) => {
-                let (kind, data) = match id {
-                    AdtId::Declared(_) => (AdtTag::Declared, 0),
-                    AdtId::Sum => (AdtTag::Sum, args.0),
-                    AdtId::Product { rest: false } => (AdtTag::Product, args.0),
-                    AdtId::Product { rest: true } => (AdtTag::RestProduct, args.0),
-                };
-                (T::Adt(kind), data, meta::level(self.list_meta(*args)))
-            }
-
-            TyData::Fn {
-                params,
-                result,
-                row,
-                ..
-            } => (
-                T::Fn,
-                0,
-                meta::HAS_FN
-                    | meta::level(j(
-                        j(self.list_meta(*params), self.meta_of(*result)),
-                        self.row_meta(*row),
-                    )),
-            ),
-            TyData::TraitValue { args, bindings, .. } => (
-                T::TraitValue,
-                0,
-                meta::level(
-                    bindings
-                        .iter()
-                        .fold(self.list_meta(*args), |m, (_, t)| j(m, self.meta_of(*t))),
-                ),
-            ),
-            TyData::Opaque {
-                args,
-                bound,
-                borrows,
-                ..
-            } => (
-                T::Opaque,
-                0,
-                meta::HAS_OPAQUE
-                    | if *borrows { meta::HAS_REF } else { 0 }
-                    | meta::level(j(self.list_meta(*args), self.meta_of(*bound))),
-            ),
-            TyData::Closure {
-                args,
-                sig,
-                captures,
-                ..
-            } => (
-                T::Closure,
-                0,
-                meta::HAS_FN
-                    | meta::level(j(
-                        j(self.list_meta(*args), self.meta_of(*sig)),
-                        self.list_meta(*captures),
-                    )),
-            ),
-            TyData::Param(_) => (T::Param, 0, meta::HAS_PARAM),
-            TyData::Const(_) => (T::Const, 0, 0),
-            TyData::Assoc { self_ty, args, .. } => (
-                T::Assoc,
-                0,
-                meta::level(j(self.meta_of(*self_ty), self.list_meta(*args))),
-            ),
-            TyData::Ref {
-                inner,
-                mutable,
-                counted,
-            } => (
-                match (*counted, *mutable) {
-                    (false, false) => T::Ref,
-                    (false, true) => T::RefMut,
-                    (true, false) => T::CRef,
-                    (true, true) => T::CRefMut,
-                },
-                inner.0,
-                meta::HAS_REF | meta::level(self.meta_of(*inner)),
-            ),
-            TyData::Infer(v) => (T::Infer, v.raw(), meta::HAS_INFER),
-            TyData::Canon(i) => (T::Canon, *i, meta::HAS_CANON),
-            TyData::Row(r) => (T::RowTy, r.0, meta::level(self.row_meta(*r))),
-            TyData::Context(r) => (T::Context, r.0, meta::level(self.row_meta(*r))),
-        };
-        let slots = self.slots_of_data(t);
-        let mut buf = [0u32; 6];
-        let rec: &[u32] = match t {
-            TyData::Adt(AdtId::Declared(def), args) => {
-                buf[..2].copy_from_slice(&[def.raw(), args.0]);
-                &buf[..2]
-            }
-
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                deps,
-            } => {
-                buf[..5].copy_from_slice(&[
-                    params.0,
-                    result.0,
-                    row.0,
-                    inputs.word(*suspends),
-                    deps.0,
-                ]);
-                &buf[..5]
-            }
-            TyData::Closure {
-                item,
-                sub,
-                args,
-                sig,
-                captures,
-                writes,
-            } => {
-                buf = [
-                    item.raw(),
-                    *sub,
-                    args.0,
-                    sig.0,
-                    captures.0,
-                    u32::from(*writes),
-                ];
-                &buf
-            }
-            TyData::Opaque {
-                owner,
-                site,
-                borrows,
-                args,
-                bound,
-            } => {
-                buf[..5].copy_from_slice(&[
-                    owner.raw(),
-                    *site,
-                    args.0,
-                    bound.0,
-                    u32::from(*borrows),
-                ]);
-                &buf[..5]
-            }
-            TyData::Param(p) => {
-                buf[..2].copy_from_slice(&[p.owner.raw(), u32::from(p.index)]);
-                &buf[..2]
-            }
-            TyData::Const(v) => {
-                let bits = v.bits();
-                buf[..3].copy_from_slice(&[v.prim() as u32, low(bits), low(bits >> 32)]);
-                &buf[..3]
-            }
-            TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty,
-                args,
-            } => {
-                buf[..4].copy_from_slice(&[assoc.raw(), trait_.raw(), self_ty.0, args.0]);
-                &buf[..4]
-            }
-            TyData::TraitValue {
-                def,
-                args,
-                bindings,
-            } => {
-                let mut b = bindings.clone();
-                b.sort_stable_by_key(|(d, _)| d.raw());
-                let mut w = vec![def.raw(), args.0, crate::word(b.len())];
-                for (d, t) in b {
-                    w.push(d.raw());
-                    w.push(t.0);
+    /// Appends the declarations that `t` names itself to `defs`, and the types
+    /// that it is made of to `types`: a list's items and a requirement row's
+    /// keys in the place of either. cost: one pass over them.
+    pub fn parts(&self, t: Ty, defs: &mut Vec<DefId>, types: &mut Vec<Ty>) {
+        let (tag, words) = self.row(t.0);
+        for (i, word) in words.iter().enumerate() {
+            match kind(tag, words, i) {
+                // A parameter is no declaration, and neither is a text.
+                Word::Path if tag != tag::PARAM && tag != tag::CONST => {
+                    defs.push(DefId::from_raw(word.0));
                 }
-                return Ty(self.intern(tag, data, (&w, &[]), meta, slots));
-            }
-            _ => &[],
-        };
-        Ty(self.intern(tag, data, (rec, &[]), meta, slots))
-    }
-
-    /// Constructs an anonymous product. Only the source's rest form needs
-    /// a new combined member list; ordinary products reuse `elems` directly.
-    #[must_use]
-    pub fn product(self, elems: TyList, rest: Option<Ty>) -> Ty {
-        let args = if let Some(rest) = rest {
-            let mut parts = self.list_items(elems).to_vec();
-            parts.push(rest);
-            self.list(&parts)
-        } else {
-            elems
-        };
-        self.intern_ty(&TyData::Adt(
-            AdtId::Product {
-                rest: rest.is_some(),
-            },
-            args,
-        ))
-    }
-
-    /// A declared ADT's definition and argument-list identity.
-    /// ruled out: anonymous sums have no declaration to query.
-    #[must_use]
-    pub fn adt(self, t: Ty) -> Option<(DefId, TyList)> {
-        let (c, i) = self.at(t.0);
-        if c.tag[i] != PoolTag::Adt(AdtTag::Declared) {
-            return None;
-        }
-        let off = c.data[i];
-        let def = DefId::from_raw(c.extra[off]);
-        def.get().map(|def| (def, TyList(c.extra[off + 1])))
-    }
-
-    /// Decodes a type (`docs/compiler/data-structures.md` §3.4).
-    #[must_use]
-    pub fn get(self, t: Ty) -> TyData {
-        let (c, i) = self.at(t.0);
-        let (tag, d) = (c.tag[i], c.data[i]);
-        let x = c.record_of(tag, d);
-        match tag {
-            PoolTag::Prim => TyData::Prim(Prim::ALL[d as usize]),
-            PoolTag::Never => TyData::Never,
-            PoolTag::Poison => TyData::Poison,
-            PoolTag::Adt(kind) => {
-                let (id, args) = match kind {
-                    AdtTag::Declared => (AdtId::Declared(DefId::from_raw(x[0])), TyList(x[1])),
-                    AdtTag::Sum => (AdtId::Sum, TyList(d)),
-                    AdtTag::Product => (AdtId::Product { rest: false }, TyList(d)),
-                    AdtTag::RestProduct => (AdtId::Product { rest: true }, TyList(d)),
-                };
-                TyData::Adt(id, args)
-            }
-
-            PoolTag::Fn => TyData::Fn {
-                params: TyList(x[0]),
-                result: Ty(x[1]),
-                row: RowId(x[2]),
-                suspends: x[3] & 1 != 0,
-                inputs: Inputs::from_bits(x[3]),
-                deps: FnDeps(x[4]),
-            },
-            PoolTag::TraitValue => TyData::TraitValue {
-                def: DefId::from_raw(x[0]),
-                args: TyList(x[1]),
-                bindings: x[3..]
-                    .chunks(2)
-                    .map(|c| (DefId::from_raw(c[0]), Ty(c[1])))
-                    .collect(),
-            },
-            PoolTag::Opaque => TyData::Opaque {
-                owner: DefId::from_raw(x[0]),
-                site: x[1],
-                borrows: x[4] != 0,
-                args: TyList(x[2]),
-                bound: Ty(x[3]),
-            },
-            PoolTag::Closure => TyData::Closure {
-                item: DefId::from_raw(x[0]),
-                sub: x[1],
-                args: TyList(x[2]),
-                sig: Ty(x[3]),
-                captures: TyList(x[4]),
-                writes: x[5] != 0,
-            },
-            PoolTag::Param => TyData::Param(ParamRef {
-                owner: DefId::from_raw(x[0]),
-                index: crate::low16(x[1]),
-            }),
-            PoolTag::Const => TyData::Const(ConstValue::from_bits(
-                Prim::ALL[x[0] as usize],
-                u64::from(x[1]) | u64::from(x[2]) << 32,
-            )),
-            PoolTag::Assoc => TyData::Assoc {
-                assoc: DefId::from_raw(x[0]),
-                trait_: DefId::from_raw(x[1]),
-                self_ty: Ty(x[2]),
-                args: TyList(x[3]),
-            },
-            PoolTag::Ref => TyData::Ref {
-                inner: Ty(d),
-                mutable: false,
-                counted: false,
-            },
-            PoolTag::RefMut => TyData::Ref {
-                inner: Ty(d),
-                mutable: true,
-                counted: false,
-            },
-            PoolTag::CRef => TyData::Ref {
-                inner: Ty(d),
-                mutable: false,
-                counted: true,
-            },
-            PoolTag::CRefMut => TyData::Ref {
-                inner: Ty(d),
-                mutable: true,
-                counted: true,
-            },
-            PoolTag::Infer => TyData::Infer(InferVar::from_raw(d)),
-            PoolTag::Canon => TyData::Canon(d),
-            PoolTag::RowTy => TyData::Row(RowId(d)),
-            PoolTag::Context => TyData::Context(RowId(d)),
-            PoolTag::List | PoolTag::Row | PoolTag::Deps => unreachable!("not a type index"),
-        }
-    }
-
-    #[must_use]
-    pub(crate) fn has_infer(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_INFER != 0
-    }
-    #[must_use]
-    pub(crate) fn has_poison(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_POISON != 0
-    }
-    #[must_use]
-    pub fn has_param(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_PARAM != 0
-    }
-    /// Appends `t`'s child types to `out` in written order, as
-    /// [`Self::map_children`] visits them, with a row's keys in the row's
-    /// place. A leaf appends nothing. Cost: one pass over the children.
-    pub fn children(self, t: Ty, out: &mut Vec<Ty>) {
-        match self.get(t) {
-            TyData::Adt(_, args) => {
-                out.extend_from_slice(self.list_items(args));
-            }
-            TyData::Opaque { args, bound, .. } => {
-                out.extend_from_slice(self.list_items(args));
-                out.push(bound);
-            }
-            TyData::Closure {
-                args,
-                sig,
-                captures,
-                ..
-            } => {
-                out.extend_from_slice(self.list_items(args));
-                out.push(sig);
-                out.extend_from_slice(self.list_items(captures));
-            }
-
-            TyData::Ref { inner, .. } => out.push(inner),
-            TyData::Fn {
-                params,
-                result,
-                row,
-                ..
-            } => {
-                out.extend_from_slice(self.list_items(params));
-                out.push(result);
-                out.extend(self.row_data(row).keys);
-            }
-            TyData::Row(row) | TyData::Context(row) => out.extend(self.row_data(row).keys),
-            TyData::TraitValue { args, bindings, .. } => {
-                out.extend_from_slice(self.list_items(args));
-                out.extend(bindings.into_iter().map(|(_, b)| b));
-            }
-            TyData::Assoc { self_ty, args, .. } => {
-                out.push(self_ty);
-                out.extend_from_slice(self.list_items(args));
-            }
-            TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Param(_)
-            | TyData::Const(_)
-            | TyData::Infer(_)
-            | TyData::Canon(_) => {}
-        }
-    }
-
-    /// Rebuilds `t` with each child type mapped by `m.ty` and each row by
-    /// `m.row`, children in written order: arguments, elements then rest,
-    /// members, a referent, parameters then result then row, a bound after
-    /// its arguments, bindings after arguments, an associated type's base
-    /// before its arguments. A leaf comes back as it is. Every walk that
-    /// rebuilds a type shares this one map; after a map fails
-    /// ([`TyMap::failed`]) it interns nothing and gives `t` back. Cost: one
-    /// call per child and one intern.
-    pub(crate) fn map_children<M: TyMap + ?Sized>(self, t: Ty, m: &mut M) -> Ty {
-        let list = |m: &mut M, l: TyList| {
-            let items: Vec<Ty> = self.list_items(l).iter().map(|&x| m.ty(x)).collect();
-            if m.failed() { l } else { self.list(&items) }
-        };
-        let data = match self.get(t) {
-            TyData::Adt(def, args) => TyData::Adt(def, list(m, args)),
-            TyData::Opaque {
-                owner,
-                site,
-                borrows,
-                args,
-                bound,
-            } => {
-                let args = list(m, args);
-                TyData::Opaque {
-                    owner,
-                    site,
-                    borrows,
-                    args,
-                    bound: m.ty(bound),
-                }
-            }
-            TyData::Closure {
-                item,
-                sub,
-                args,
-                sig,
-                captures,
-                writes,
-            } => {
-                let args = list(m, args);
-                let sig = m.ty(sig);
-                TyData::Closure {
-                    item,
-                    sub,
-                    args,
-                    sig,
-                    captures: list(m, captures),
-                    writes,
-                }
-            }
-
-            TyData::Ref {
-                inner,
-                mutable,
-                counted,
-            } => TyData::Ref {
-                inner: m.ty(inner),
-                mutable,
-                counted,
-            },
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                deps,
-            } => {
-                let before = params;
-                let params = list(m, params);
-                let result_before = result;
-                let result = m.ty(result);
-                let deps = if m.keeps_deps() {
-                    deps
-                } else {
-                    self.instance_deps(
-                        (self.list_items(before), result_before, deps),
-                        (self.list_items(params), result),
-                    )
-                };
-                TyData::Fn {
-                    params,
-                    result,
-                    row: m.row(row),
-                    suspends,
-                    inputs,
-                    deps,
-                }
-            }
-            TyData::Row(r) => TyData::Row(m.row(r)),
-            TyData::Context(r) => TyData::Context(m.row(r)),
-            TyData::TraitValue {
-                def,
-                args,
-                bindings,
-            } => {
-                let args = list(m, args);
-                TyData::TraitValue {
-                    def,
-                    args,
-                    bindings: bindings.into_iter().map(|(d, b)| (d, m.ty(b))).collect(),
-                }
-            }
-            TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty,
-                args,
-            } => {
-                let self_ty = m.ty(self_ty);
-                TyData::Assoc {
-                    assoc,
-                    trait_,
-                    self_ty,
-                    args: list(m, args),
-                }
-            }
-            TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Param(_)
-            | TyData::Const(_)
-            | TyData::Infer(_)
-            | TyData::Canon(_) => return t,
-        };
-        if m.failed() {
-            return t;
-        }
-        self.intern_ty(&data)
-    }
-
-    /// Whether `t` holds a reference type of either kind, local or counted,
-    /// or an opaque type that borrows.
-    #[must_use]
-    pub(crate) fn has_ref(self, t: Ty) -> bool {
-        self.meta_of(t) & meta::HAS_REF != 0
-    }
-
-    /// Type constructors on the longest path from `t` down to a leaf
-    /// ([`meta::depth`]), read from its meta word: no walk.
-    #[must_use]
-    pub fn depth(self, t: Ty) -> u32 {
-        meta::depth(self.meta_of(t))
-    }
-
-    /// The local reference slots of `t`: each `&T` and `&mut T` outside
-    /// function types, through counted references
-    /// (`ref.local.holding.counted`), and each opaque type that borrows
-    /// (`types.opaque.borrows`), in pre-order. A signature's
-    /// written lifetimes follow this order (`FnSig::lifetimes`).
-    #[must_use]
-    pub(crate) fn ref_slots(self, t: Ty) -> usize {
-        self.slots_word(t.0).0 as usize
-    }
-
-    /// The [`Slots`] of a type built from `t`'s parts, from their own
-    /// words: one read per part, so each distinct type is counted once,
-    /// when it is interned, and a doubled type (`type R{i} = (R{i-1},
-    /// R{i-1})`) costs its distinct nodes, not its `2^i` paths (#2024).
-    fn slots_of_data(self, t: &TyData) -> Slots {
-        let of = |t: Ty| self.slots_word(t.0);
-        let list = |l: TyList| self.slots_word(l.0);
-        match t {
-            TyData::Ref { counted, inner, .. } => of(*inner).plus(Slots(u32::from(!counted))),
-            TyData::Opaque { borrows, .. } => Slots(u32::from(*borrows)),
-            // A closure's slots are its signature's, as a function value's.
-            TyData::Closure { sig, .. } => of(*sig),
-            TyData::Adt(_, args) | TyData::TraitValue { args, .. } => list(*args),
-            // A function type's slots are outside every enclosing type's.
-            _ => Slots::NONE,
-        }
-    }
-
-    /// `t` with every function type's dependency map erased
-    /// ([`FnDeps::NONE`]): the identity monomorphization keys and the
-    /// backend read. A map is `NONE` unless its result holds a reference
-    /// slot, so only a type with a function type and a reference
-    /// ([`meta::HAS_FN`], [`meta::HAS_REF`]) is walked, each distinct part
-    /// once. The checker applies it to a finished body and the driver to the
-    /// declarations the backend reads; every reference type stays, its kind
-    /// included (`ref.type.kind-distinct`).
-    #[must_use]
-    pub(crate) fn erase_fn_deps(self, t: Ty) -> Ty {
-        EraseDeps::ty(self, t)
-    }
-
-    /// [`Self::erase_fn_deps`] over a list.
-    #[must_use]
-    pub(crate) fn erase_fn_deps_list(self, l: TyList) -> TyList {
-        EraseDeps::list(self, l)
-    }
-
-    /// Replaces declared parameters: `f` maps a parameter to its argument,
-    /// or `None` to keep it.
-    ///
-    /// Each distinct node is substituted once per call (memoized by type
-    /// id, as `f` is a function of the parameter alone), so the work is the
-    /// type's distinct nodes with a parameter, not its expansion as a tree:
-    /// `(T, T)` nested n deep is n + 1 nodes, not 2^n leaves (#1886).
-    pub(crate) fn subst(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
-        Subst::new(self, f).ty(t)
-    }
-
-    /// [`Self::subst`] of `owner`'s parameters by `args`, by index; a
-    /// parameter of another owner, or past `args`, stays.
-    #[must_use]
-    pub(crate) fn subst_owner(self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
-        self.subst(t, &|p| {
-            (p.owner == owner)
-                .then(|| args.get(usize::from(p.index)).copied())
-                .flatten()
-        })
-    }
-
-    /// The reference type to `inner`, mutable or not, counted or local.
-    #[must_use]
-    pub fn reference(self, inner: Ty, mutable: bool, counted: bool) -> Ty {
-        self.intern_ty(&TyData::Ref {
-            inner,
-            mutable,
-            counted,
-        })
-    }
-}
-
-/// One `subst` call: `f`, and its results by type id.
-struct Subst<'a, 'f> {
-    pool: Types<'a>,
-    f: &'f dyn Fn(ParamRef) -> Option<Ty>,
-    memo: SubstMemo,
-}
-
-impl<'a, 'f> Subst<'a, 'f> {
-    fn new(pool: Types<'a>, f: &'f dyn Fn(ParamRef) -> Option<Ty>) -> Self {
-        Subst {
-            pool,
-            f,
-            memo: SubstMemo::new(),
-        }
-    }
-}
-
-impl TyMap for Subst<'_, '_> {
-    fn ty(&mut self, t: Ty) -> Ty {
-        let pool = self.pool;
-        if !pool.has_param(t) {
-            return t;
-        }
-        if let TyData::Param(p) = pool.get(t) {
-            return (self.f)(p).unwrap_or(t);
-        }
-        if let Some(done) = self.memo.get(t) {
-            return done;
-        }
-        crate::work::type_node();
-        let out = pool.map_children(t, self);
-        self.memo.insert(t, out);
-        out
-    }
-
-    fn row(&mut self, r: RowId) -> RowId {
-        let pool = self.pool;
-        if pool.row_meta(r) & meta::HAS_PARAM == 0 {
-            return r;
-        }
-        let d = pool.row_data(r);
-        let mut out = RowData {
-            keys: d.keys.iter().map(|k| self.ty(*k)).collect(),
-            params: Vec::new(),
-        };
-        for p in d.params {
-            match (self.f)(ParamRef {
-                owner: p.owner,
-                index: p.index,
-            }) {
-                Some(t) => out.keys.push(t),
-                None => out.params.push(p),
-            }
-        }
-        pool.row(&out)
-    }
-}
-
-/// One `subst` call's results by type id: the first few in a fixed array,
-/// scanned (a substitution through a small type allocates nothing), then
-/// a hash map once they overflow it.
-struct SubstMemo {
-    small: [(Ty, Ty); 8],
-    len: usize,
-    big: HashMap<Ty, Ty>,
-}
-
-impl SubstMemo {
-    fn new() -> Self {
-        Self {
-            small: [(Ty(0), Ty(0)); 8],
-            len: 0,
-            big: HashMap::default(),
-        }
-    }
-
-    fn get(&self, t: Ty) -> Option<Ty> {
-        if self.big.is_empty() {
-            self.small[..self.len]
-                .iter()
-                .find(|&&(k, _)| k == t)
-                .map(|&(_, v)| v)
-        } else {
-            self.big.get(&t).copied()
-        }
-    }
-
-    fn insert(&mut self, t: Ty, out: Ty) {
-        if self.len < self.small.len() {
-            self.small[self.len] = (t, out);
-            self.len += 1;
-        } else {
-            if self.big.is_empty() {
-                self.big.extend(self.small.iter().copied());
-            }
-            self.big.insert(t, out);
-        }
-    }
-}
-
-/// What [`Types::erase_fn_deps`] erases, function types' dependency maps:
-/// each distinct part of a type is visited once, since
-/// a type built by doubling shares its parts and a walk without the memo
-/// would be exponential in its depth.
-struct EraseDeps;
-
-impl EraseDeps {
-    /// Whether a part with these meta flags may hold something to erase.
-    const fn holds(m: u32) -> bool {
-        m & (meta::HAS_FN | meta::HAS_REF) == meta::HAS_FN | meta::HAS_REF
-    }
-
-    fn ty(p: Types<'_>, t: Ty) -> Ty {
-        if !Self::holds(p.meta_of(t)) {
-            return t;
-        }
-        Self::ty_in(p, t, &mut hd_base::HashMap::default())
-    }
-
-    fn list(p: Types<'_>, l: TyList) -> TyList {
-        if !Self::holds(p.list_meta(l)) {
-            return l;
-        }
-        Self::list_in(p, l, &mut hd_base::HashMap::default())
-    }
-
-    fn list_in(p: Types<'_>, l: TyList, memo: &mut hd_base::HashMap<Ty, Ty>) -> TyList {
-        if !Self::holds(p.list_meta(l)) {
-            return l;
-        }
-        let items: Vec<Ty> = p
-            .list_items(l)
-            .iter()
-            .map(|&e| Self::ty_in(p, e, memo))
-            .collect();
-        p.list(&items)
-    }
-
-    fn ty_in(p: Types<'_>, t: Ty, memo: &mut hd_base::HashMap<Ty, Ty>) -> Ty {
-        if !Self::holds(p.meta_of(t)) {
-            return t;
-        }
-        if let Some(&r) = memo.get(&t) {
-            return r;
-        }
-        let mut children = Vec::new();
-        hd_base::stack::all((t, false), |(t, ready), stack| {
-            if !Self::holds(p.meta_of(t)) || memo.contains_key(&t) {
-                return true;
-            }
-            if !ready {
-                stack.push((t, true));
-                children.clear();
-                p.children(t, &mut children);
-                stack.extend(children.iter().rev().map(|&t| (t, false)));
-                return true;
-            }
-            crate::work::type_node();
-            let mapped = |t| memo.get(&t).copied().unwrap_or(t);
-            let list = |l| {
-                p.list(
-                    &p.list_items(l)
-                        .iter()
-                        .map(|&t| mapped(t))
-                        .collect::<Vec<_>>(),
-                )
-            };
-            let map_row = |r| {
-                if !Self::holds(p.row_meta(r)) {
-                    return r;
-                }
-                let d = p.row_data(r);
-                p.row(&RowData {
-                    keys: d.keys.into_iter().map(mapped).collect(),
-                    params: d.params,
-                })
-            };
-            let d = match p.get(t) {
-                TyData::Ref {
-                    inner,
-                    mutable,
-                    counted,
-                } => TyData::Ref {
-                    inner: mapped(inner),
-                    mutable,
-                    counted,
+                Word::Path | Word::Plain => {}
+                Word::Row => match self.row(word.0) {
+                    (tag::LIST, items) => types.extend_from_slice(items),
+                    (tag::ROW, words) => {
+                        let keys = words[0].0 as usize;
+                        types.extend_from_slice(&words[1..=keys]);
+                    }
+                    _ => types.push(*word),
                 },
-                TyData::Adt(def, args) => TyData::Adt(def, list(args)),
-                TyData::Opaque {
-                    owner,
-                    site,
-                    borrows,
-                    args,
-                    bound,
-                } => TyData::Opaque {
-                    owner,
-                    site,
-                    borrows,
-                    args: list(args),
-                    bound: mapped(bound),
-                },
-                TyData::Closure {
-                    item,
-                    sub,
-                    args,
-                    sig,
-                    captures,
-                    writes,
-                } => TyData::Closure {
-                    item,
-                    sub,
-                    args: list(args),
-                    sig: mapped(sig),
-                    captures: list(captures),
-                    writes,
-                },
-
-                TyData::Fn {
-                    params,
-                    result,
-                    row,
-                    suspends,
-                    inputs,
-                    deps: _,
-                } => TyData::Fn {
-                    params: list(params),
-                    result: mapped(result),
-                    row: map_row(row),
-                    suspends,
-                    inputs,
-                    deps: FnDeps::NONE,
-                },
-                TyData::Row(r) => TyData::Row(map_row(r)),
-                TyData::Context(r) => TyData::Context(map_row(r)),
-                TyData::TraitValue {
-                    def,
-                    args,
-                    bindings,
-                } => TyData::TraitValue {
-                    def,
-                    args: list(args),
-                    bindings: bindings.into_iter().map(|(d, b)| (d, mapped(b))).collect(),
-                },
-                TyData::Assoc {
-                    assoc,
-                    trait_,
-                    self_ty,
-                    args,
-                } => TyData::Assoc {
-                    assoc,
-                    trait_,
-                    self_ty: mapped(self_ty),
-                    args: list(args),
-                },
-                // A leaf holds nothing to erase.
-                TyData::Prim(_)
-                | TyData::Never
-                | TyData::Poison
-                | TyData::Param(_)
-                | TyData::Const(_)
-                | TyData::Infer(_)
-                | TyData::Canon(_) => return true,
-            };
-            memo.insert(t, p.intern_ty(&d));
-            true
-        });
-        memo.get(&t).copied().unwrap_or(t)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ANON_SUM, AdtId, PoolTag};
-
-    #[test]
-    fn dependency_canonicalization_preserves_order_with_linear_work() {
-        for width in [100, 1000] {
-            for depth in [1, 20] {
-                let slots = width * depth;
-                let inputs: Vec<u32> = (1..=slots).collect();
-                let outputs: Vec<u32> = inputs.iter().rev().copied().collect();
-                let (words, work) = super::Types::dependency_words(&inputs, &outputs);
-                assert_eq!(work, 3 * slots as usize);
-                assert_eq!(&words[2..2 + slots as usize], &inputs);
-                assert_eq!(&words[2 + slots as usize..], &outputs);
             }
         }
-        let (words, work) = super::Types::dependency_words(&[7, 9, 7, 0], &[7, 0, 13]);
-        assert_eq!(words, [4, 3, 1, 2, 1, 3, 1, 0, 0]);
-        assert_eq!(work, 10);
-        let pool = super::InternPool::new();
-        assert_eq!(
-            pool.types().fn_deps(&[7, 9, 7, 0], &[7, 0, 13]),
-            pool.types().fn_deps(&[41, 73, 41, 0], &[41, 0, 99]),
-            "renaming origins keeps the same interned dependency map"
-        );
     }
 
-    #[test]
-    fn opaque_identity_substitutes_args_without_revealing_a_body() {
-        let pool = super::InternPool::new();
-        let owner = hd_base::DefId::from_raw(71);
-        let parameter = super::ParamRef { owner, index: 0 };
-        let t = pool.intern_ty(&super::TyData::Param(parameter));
-        let bound = pool.intern_ty(&super::TyData::TraitValue {
-            def: hd_base::DefId::from_raw(73),
-            args: pool.list(&[t]),
-            bindings: vec![],
-        });
-        let make = |owner, site, arg, bound| {
-            pool.intern_ty(&super::TyData::Opaque {
-                owner,
-                site,
-                borrows: false,
-                args: pool.list(&[arg]),
-                bound,
-            })
-        };
-        let opaque = make(owner, 0, t, bound);
-        let applied = pool.subst(opaque, &|p| (p == parameter).then_some(super::Ty::I32));
-        let concrete_bound = pool.subst(bound, &|p| (p == parameter).then_some(super::Ty::I32));
-        assert_eq!(applied, make(owner, 0, super::Ty::I32, concrete_bound));
-        assert_ne!(applied, make(owner, 1, super::Ty::I32, concrete_bound));
-        assert_ne!(
-            applied,
-            make(
-                hd_base::DefId::from_raw(72),
-                0,
-                super::Ty::I32,
-                concrete_bound
-            )
-        );
-        assert_ne!(applied, make(owner, 0, super::Ty::STRING, concrete_bound));
-        assert!(!pool.has_param(applied));
-        assert_ne!(applied, super::Ty::I32);
-    }
-
-    use super::{FnDeps, Inputs, InternPool, ParamRef, Prim, RowData, RowId, Ty, TyData, TyList};
-    use hd_base::DefId;
-
-    #[test]
-    fn head_readers_do_not_unwrap_other_type_forms() {
-        let g = InternPool::new();
-        let p = g.types();
-        let def = DefId::from_raw(7);
-        let args = p.list(&[Ty::I32]);
-        let adt = p.intern_ty(&TyData::Adt(AdtId::Declared(def), args));
-        let value = p.intern_ty(&TyData::TraitValue {
-            def,
-            args,
-            bindings: vec![],
-        });
-        for inner in [adt, value] {
-            for form in [
-                TyData::Ref {
-                    inner,
-                    mutable: false,
-                    counted: false,
-                },
-                TyData::Ref {
-                    inner,
-                    mutable: true,
-                    counted: false,
-                },
-                TyData::Adt(AdtId::Product { rest: false }, args),
-                TyData::Adt(
-                    AdtId::Product { rest: true },
-                    p.list(
-                        &p.list_items(args)
-                            .iter()
-                            .copied()
-                            .chain([inner])
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-            ] {
-                let t = p.intern_ty(&form);
-                assert_eq!(p.adt(t), None);
-            }
-        }
-        for t in [Ty::I32, Ty::NEVER, Ty::POISON, Ty::VOID] {
-            assert_eq!(p.adt(t), None);
-        }
-    }
-
-    #[test]
-    fn preseeded_constants() {
-        let p = InternPool::new();
-        assert_eq!(p.get(Ty::I32), TyData::Prim(Prim::I32));
-        assert_eq!(p.get(Ty::NEVER), TyData::Never);
-        assert_eq!(p.get(Ty::POISON), TyData::Poison);
-        assert_eq!(p.list(&[]), TyList::EMPTY);
-        assert_eq!(p.row(&RowData::default()), RowId::EMPTY);
-        assert_eq!(p.product(TyList::EMPTY, None), Ty::VOID);
-    }
-
-    /// Threads racing on the same content get one item, through the
-    /// shards and each thread's read-through table; two pools on one
-    /// thread never share a read-through hit.
-    #[test]
-    fn concurrent_interning_dedups() {
-        let p = InternPool::new();
-        let ids: Vec<Vec<TyList>> = std::thread::scope(|s| {
-            let hs: Vec<_> = (0..4)
-                .map(|_| {
-                    s.spawn(|| {
-                        (0..2000u32)
-                            .map(|n| {
-                                let o = p.reference(
-                                    Ty::prim(Prim::ALL[(n % 14) as usize]),
-                                    false,
-                                    false,
-                                );
-                                p.list(&[o, Ty::prim(Prim::ALL[(n / 14 % 14) as usize])])
-                            })
-                            .collect()
-                    })
-                })
-                .collect();
-            hs.into_iter().map(|h| h.join().expect("join")).collect()
-        });
-        assert!(ids.windows(2).all(|w| w[0] == w[1]));
-        let q = InternPool::new();
-        let a = q.list(&[Ty::BOOL, Ty::I32]);
-        let b = p.list(&[Ty::BOOL, Ty::I32]);
-        assert_eq!(q.list_items(a), p.list_items(b));
-    }
-
-    #[test]
-    fn every_form_round_trips_and_dedups() {
-        let p = InternPool::new();
-        let list = p.list(&[Ty::I32, Ty::STRING]);
-        let def = DefId::from_raw(7);
-        let row = p.row(&RowData {
-            keys: vec![Ty::STRING, Ty::I32],
-            params: vec![],
-        });
-        let forms = [
-            TyData::Adt(AdtId::Declared(def), list),
-            TyData::Adt(AdtId::Product { rest: false }, list),
-            TyData::Adt(
-                AdtId::Product { rest: true },
-                p.list(
-                    &p.list_items(list)
-                        .iter()
-                        .copied()
-                        .chain([Ty::BOOL])
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            TyData::sum(list),
-            TyData::Fn {
-                params: list,
-                result: Ty::VOID,
-                row,
-                suspends: true,
-                inputs: Inputs::Fixed,
-                deps: crate::pool::FnDeps::NONE,
-            },
-            TyData::Fn {
-                params: list,
-                result: Ty::VOID,
-                row,
-                suspends: false,
-                inputs: Inputs::Rest,
-                deps: crate::pool::FnDeps::NONE,
-            },
-            TyData::TraitValue {
-                def,
-                args: TyList::EMPTY,
-                bindings: vec![(DefId::from_raw(9), Ty::I32)],
-            },
-            TyData::Param(super::ParamRef {
-                owner: def,
-                index: 1,
-            }),
-            TyData::Assoc {
-                assoc: DefId::from_raw(3),
-                trait_: def,
-                self_ty: Ty::I32,
-                args: list,
-            },
-            TyData::Ref {
-                inner: Ty::STRING,
-                mutable: false,
-                counted: false,
-            },
-            TyData::Ref {
-                inner: Ty::I32,
-                mutable: true,
-                counted: false,
-            },
-            TyData::Canon(2),
-            TyData::Canon(300),
-            TyData::Canon(crate::CANON_MARKERS),
-        ];
-        for f in forms {
-            let t = p.intern_ty(&f);
-            assert_eq!(p.get(t), f);
-            assert_eq!(p.intern_ty(&f), t, "hash-consed");
-        }
-        assert_eq!(p.types().row_data(row).keys.len(), 2);
-    }
-
-    #[test]
-    fn products_share_adt_identity() {
-        let p = InternPool::new();
-        let fixed = p.list(&[Ty::I32, Ty::STRING]);
-        let product = p.product(fixed, None);
-        let sum = p.intern_ty(&TyData::sum(fixed));
-        let rest = p.intern_ty(&TyData::Adt(AdtId::Product { rest: true }, fixed));
-        assert_ne!(product, sum);
-        assert_ne!(product, rest);
-        assert_eq!(p.product(fixed, None), product);
-        assert_eq!(p.adt(product), None);
-        assert_eq!(p.adt(sum), None);
-        assert_eq!(p.product(p.list(&[Ty::I32]), Some(Ty::STRING)), rest);
-        assert_eq!(std::mem::size_of::<PoolTag>(), 2);
-    }
-
-    #[test]
-    fn union_identity_keeps_order_duplicates_nesting_and_substitution() {
-        let p = InternPool::new();
-        let union = |members: &[Ty]| p.intern_ty(&TyData::sum(p.list(members)));
-        let ab = union(&[Ty::I32, Ty::STRING]);
-        assert!(matches!(p.get(ab), TyData::Adt(ANON_SUM, _)));
-        assert!(p.adt(ab).is_none());
-        let ba = union(&[Ty::STRING, Ty::I32]);
-        let duplicate = union(&[Ty::I32, Ty::I32]);
-        let flat = union(&[Ty::I32, Ty::STRING, Ty::BOOL]);
-        let nested_left = union(&[ab, Ty::BOOL]);
-        let nested_right = union(&[Ty::I32, union(&[Ty::STRING, Ty::BOOL])]);
-
-        assert_ne!(ab, ba);
-        assert_ne!(duplicate, Ty::I32);
-        assert_ne!(flat, nested_left);
-        assert_ne!(flat, nested_right);
-        assert_ne!(nested_left, nested_right);
-
-        let owner = DefId::from_raw(81);
-        let parameter = super::ParamRef { owner, index: 0 };
-        let generic = union(&[
-            p.intern_ty(&TyData::Param(parameter)),
-            p.intern_ty(&TyData::Param(parameter)),
-        ]);
-        assert_eq!(
-            p.subst(generic, &|p| (p == parameter).then_some(Ty::I32)),
-            duplicate
-        );
-    }
-
-    /// Rows are sets (`req.row.set.union`, `req.row.set.duplicate`,
-    /// `req.row.set.parameter`): key order and repeats do not change the
-    /// interned row, a solved row key flattens into its keys, and a
-    /// different key set is a different row.
-    #[test]
-    fn rows_intern_as_sets() {
-        let p = InternPool::new();
-        let r = super::RowParamRef {
-            owner: DefId::from_raw(4),
-            index: 0,
-        };
-        let row = |keys: &[Ty], params: &[super::RowParamRef]| {
-            p.row(&RowData {
-                keys: keys.to_vec(),
-                params: params.to_vec(),
-            })
-        };
-        let ab = row(&[Ty::STRING, Ty::I32], &[r]);
-        assert_eq!(row(&[Ty::I32, Ty::STRING], &[r]), ab);
-        assert_eq!(row(&[Ty::I32, Ty::STRING, Ty::I32], &[r, r]), ab);
-        let inner = p.intern_ty(&TyData::Row(row(&[Ty::I32], &[r])));
-        assert_eq!(row(&[Ty::STRING, inner, Ty::I32], &[]), ab);
-        assert_ne!(row(&[Ty::I32], &[r]), ab, "a missing key is another row");
-        assert_ne!(row(&[Ty::I32, Ty::STRING], &[]), ab, "so is a missing R");
-    }
-
-    /// `Fn[Args, O, $()]` keeps `Args` as its one input until `Args` is a
-    /// tuple, which then gives the plain or rest form.
-    #[test]
-    fn tuple_inputs_take_the_plain_form() {
-        let p = InternPool::new();
-        let param = p.intern_ty(&TyData::Param(super::ParamRef {
-            owner: DefId::from_raw(7),
-            index: 0,
-        }));
-        let of = |input: Ty| {
-            p.intern_ty(&TyData::Fn {
-                params: p.list(&[input]),
-                result: Ty::I32,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Tuple,
-                deps: crate::pool::FnDeps::NONE,
-            })
-        };
-        let generic = of(param);
-        assert!(matches!(
-            p.get(generic),
-            TyData::Fn {
-                inputs: Inputs::Tuple,
-                ..
-            }
-        ));
-        let pair = p.list(&[Ty::I32, Ty::STRING]);
-        let plain = p.intern_ty(&TyData::Fn {
-            params: pair,
-            result: Ty::I32,
-            row: RowId::EMPTY,
-            suspends: false,
-            inputs: Inputs::Fixed,
-            deps: crate::pool::FnDeps::NONE,
-        });
-        let tuple = p.product(pair, None);
-        assert_eq!(of(tuple), plain);
-        assert_eq!(p.subst(generic, &|_| Some(tuple)), plain);
-        let rest = p.product(p.list(&[Ty::I32]), Some(Ty::STRING));
-        let TyData::Fn { params, inputs, .. } = p.get(of(rest)) else {
-            panic!("a function type");
-        };
-        assert_eq!((params, inputs), (pair, Inputs::Rest));
-        let unit = p.product(TyList::EMPTY, None);
-        assert!(matches!(
-            p.get(of(unit)),
-            TyData::Fn {
-                params: TyList::EMPTY,
-                inputs: Inputs::Fixed,
-                ..
-            }
-        ));
-        assert_eq!(of(Ty::VOID), of(unit), "`void` is `()`");
-    }
-
-    /// `&T`: a one-child type for the tests below.
-    fn shared(inner: Ty) -> TyData {
-        TyData::Ref {
-            inner,
-            mutable: false,
-            counted: false,
-        }
-    }
-
-    #[test]
-    fn poison_marks_its_holders() {
-        let p = InternPool::new();
-        let opt = p.intern_ty(&shared(Ty::POISON));
-        assert!(p.has_poison(opt));
-    }
-
-    /// `fn(&'a i32, &i32) -> T` keeps which inputs write a lifetime, and
-    /// an instance whose result holds a reference depends on those
-    /// (`fn.type.lifetime.result.param`); with no written input, or
-    /// inputs that no longer line up, it depends on none.
-    #[test]
-    fn an_open_map_gives_an_instance_result_the_written_inputs() {
-        let pool = InternPool::new();
-        let types = pool.types();
-        let r = pool.reference(Ty::I32, false, false);
-        let t = pool.intern_ty(&TyData::Param(ParamRef {
-            owner: DefId::from_raw(1),
-            index: 0,
-        }));
-        let open = types.fn_deps_written(&[r, r], t, &[1, 0]);
-        assert_eq!(types.deps_of(open), Some((&[1, 0][..], &[][..])));
-        assert_eq!(types.fn_deps_written(&[r, r], t, &[]), FnDeps::NONE);
-        assert_eq!(
-            types.fn_deps_written(&[r, r], Ty::I32, &[1, 0]),
-            FnDeps::NONE
-        );
-        let f = |params: &[Ty], result: Ty| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(params),
-                result,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps: open,
-            })
-        };
-        assert_eq!(
-            types.fn_ty_deps(f(&[r, r], t)),
-            Some((&[1, 0][..], &[][..]))
-        );
-        let at_first = types.fn_deps(&[1, 2], &[1]);
-        assert_eq!(types.fn_ty_deps(f(&[r, r], r)), types.deps_of(at_first));
-        let none = types.fn_deps(&[1, 2, 3], &[0]);
-        assert_eq!(types.fn_ty_deps(f(&[r, r, r], r)), types.deps_of(none));
-    }
-
-    /// `fn(T) -> T` and `fn(T, U) -> T` at references: a result slot a
-    /// type parameter fills depends on the input slots at the same
-    /// position of the same parameter, and on no other
-    /// (`fn.type.lifetime.result.param`), whether a substitution or an
-    /// inference variable fills it.
-    #[test]
-    fn an_instance_result_shares_the_lifetimes_of_its_parameters_inputs() {
-        let pool = InternPool::new();
-        let types = pool.types();
-        let r = pool.reference(Ty::I32, false, false);
-        let param = |index| {
-            pool.intern_ty(&TyData::Param(ParamRef {
-                owner: DefId::from_raw(1),
-                index,
-            }))
-        };
-        let (t, u) = (param(0), param(1));
-        let f = |params: &[Ty], result: Ty| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(params),
-                result,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps: FnDeps::NONE,
-            })
-        };
-        let at = |x: Ty, y: Ty| move |p: ParamRef| Some(if p.index == 0 { x } else { y });
-        let deps = |t| types.fn_ty_deps(t).map(|(i, o)| (i.to_vec(), o.to_vec()));
-        let ident = types.subst(f(&[t], t), &at(r, r));
-        assert_eq!(deps(ident), Some((vec![1], vec![1])));
-        // A result that a type parameter fills alone depends position by
-        // position; with another type parameter's input, every slot they
-        // add shares the call's one lifetime: `fn(T, U) -> T` may return
-        // its second input, and `fn(T) -> U` what its input refers to.
-        let pair = pool.product(pool.list(&[r, r]), None);
-        let both = types.subst(f(&[t], t), &at(pair, pair));
-        assert_eq!(deps(both), Some((vec![1, 2], vec![1, 2])));
-        let first = types.subst(f(&[t, u], t), &at(r, r));
-        assert_eq!(deps(first), Some((vec![1, 1], vec![1])));
-        let other = types.subst(f(&[t], u), &at(r, r));
-        assert_eq!(deps(other), Some((vec![1], vec![1])));
-        let pairs = types.subst(f(&[t, u], t), &at(pair, r));
-        assert_eq!(deps(pairs), Some((vec![1, 1, 1], vec![1, 1])));
-        // A result slot a type parameter adds with no input slot one adds
-        // has no source.
-        let none = types.subst(f(&[Ty::I32], u), &at(r, r));
-        assert_eq!(deps(none), Some((vec![], vec![0])));
-        // `fn(T) -> U?` at `T = &i32` before `U` is known: an open map
-        // marks the input `T` added, which a later `U = &i32` depends on.
-        let later = pool.intern_ty(&TyData::Param(ParamRef {
-            owner: DefId::from_raw(2),
-            index: 0,
-        }));
-        let half = types.subst(f(&[t], u), &at(r, later));
-        assert_eq!(deps(half), Some((vec![1], vec![])));
-        let whole = types.subst(half, &|p: ParamRef| {
-            (p.owner == DefId::from_raw(2)).then_some(r)
-        });
-        assert_eq!(deps(whole), Some((vec![1], vec![1])));
-        // `fn(T, U) -> T` with `T` replaced before `U`: the map stays open
-        // while `U` is a hole, so `U`'s slot shares the lifetime once
-        // replaced too.
-        let staged = types.subst(f(&[t, u], t), &at(r, later));
-        assert_eq!(deps(staged), Some((vec![1], vec![1])));
-        let solved = types.subst(staged, &|p: ParamRef| {
-            (p.owner == DefId::from_raw(2)).then_some(r)
-        });
-        assert_eq!(deps(solved), Some((vec![1, 1], vec![1])));
-        // A result that no replacement can give a slot keeps its map.
-        let scalar = types.subst(f(&[t], u), &at(r, Ty::I32));
-        assert_eq!(deps(scalar), None);
-    }
-
-    /// [`Types::instance_deps`] over each shape a type parameter may sit
-    /// in: under a local and a counted reference, in a tuple with a rest,
-    /// in a generic instance, next to a part that changes but holds no
-    /// reference, and with an open map; and the shapes it leaves the map
-    /// of: an anonymous sum and a type deeper than `TYPE_DEPTH`.
-    #[test]
-    fn an_instance_map_follows_each_shape_a_type_parameter_fills() {
-        let pool = InternPool::new();
-        let types = pool.types();
-        let rf = |inner, counted| pool.reference(inner, false, counted);
-        let r = rf(Ty::I32, false);
-        let param = |index| {
-            pool.intern_ty(&TyData::Param(ParamRef {
-                owner: DefId::from_raw(1),
-                index,
-            }))
-        };
-        let (t, u) = (param(0), param(1));
-        let f = |params: &[Ty], result: Ty, deps: FnDeps| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(params),
-                result,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps,
-            })
-        };
-        let plain = |params: &[Ty], result: Ty| f(params, result, FnDeps::NONE);
-        let at = |x: Ty, y: Ty| move |p: ParamRef| Some(if p.index == 0 { x } else { y });
-        let deps = |t| types.fn_ty_deps(t).map(|(i, o)| (i.to_vec(), o.to_vec()));
-        let tuple = |elems: &[Ty], rest| pool.product(pool.list(elems), rest);
-        // `fn(&T) -> &T` at `&i32`: the outer reference is the type's own
-        // slot, whose map (none here) the instance keeps; the inner is
-        // `T`'s, shared. `fn(*T) -> T` passes the counted reference by.
-        let by_ref = types.subst(plain(&[rf(t, false)], rf(t, false)), &at(r, r));
-        assert_eq!(deps(by_ref), Some((vec![1, 2], vec![0, 2])));
-        let counted = types.subst(plain(&[rf(t, true)], t), &at(r, r));
-        assert_eq!(deps(counted), Some((vec![1], vec![1])));
-        // A tuple with a rest, and a generic instance.
-        let list = |a| {
-            pool.intern_ty(&TyData::Adt(
-                AdtId::Declared(DefId::from_raw(5)),
-                pool.list(&[a]),
-            ))
-        };
-        let rest = types.subst(plain(&[tuple(&[t], Some(list(u)))], t), &at(r, r));
-        assert_eq!(deps(rest), Some((vec![1, 1], vec![1])));
-        let inst = types.subst(plain(&[list(t)], t), &at(r, r));
-        assert_eq!(deps(inst), Some((vec![1], vec![1])));
-        let trait_value = pool.intern_ty(&TyData::TraitValue {
-            def: DefId::from_raw(6),
-            args: pool.list(&[t]),
-            bindings: Vec::new(),
-        });
-        let by_dyn = types.subst(plain(&[trait_value], t), &at(r, r));
-        assert_eq!(deps(by_dyn), Some((vec![1], vec![1])));
-        // `U` at `i32` changes a part that holds no reference.
-        let beside = types.subst(plain(&[u, t], t), &at(r, Ty::I32));
-        assert_eq!(deps(beside), Some((vec![1], vec![1])));
-        // An open map, `fn(&'a i32, T) -> T`: the written input joins the
-        // lifetime the holes share, and so with `U` in the result too.
-        let open = types.fn_deps_written(&[r, t], t, &[1, 0]);
-        let joined = types.subst(f(&[r, t], t, open), &at(r, r));
-        assert_eq!(deps(joined), Some((vec![1, 1], vec![1])));
-        let pair_out = tuple(&[t, u], None);
-        let open2 = types.fn_deps_written(&[r, t], pair_out, &[1, 0]);
-        let unjoined =
-            types.instance_deps((&[r, t], pair_out, open2), (&[r, r], tuple(&[r, r], None)));
-        assert_eq!(types.deps_of(unjoined), Some((&[1, 1][..], &[1, 1][..])));
-        // A union in the inputs, or in the result, keeps the map.
-        let union = pool.intern_ty(&TyData::sum(pool.list(&[t, rf(Ty::BOOL, false)])));
-        let in_union = types.subst(plain(&[union], t), &at(r, r));
-        assert_eq!(deps(in_union), None);
-        let out_union = types.subst(plain(&[t], union), &at(r, r));
-        assert_eq!(deps(out_union), None);
-        // Past `TYPE_DEPTH`, the walk stops and keeps the map.
-        let mut deep = (t, Ty::I32);
-        for _ in 0..=hd_base::limits::TYPE_DEPTH {
-            deep = (tuple(&[r, deep.0], None), tuple(&[r, deep.1], None));
-        }
-        let generic = plain(&[deep.0, u], u);
-        let too_deep = types.subst(generic, &|p: ParamRef| {
-            Some(if p.index == 0 { Ty::I32 } else { r })
-        });
-        assert_eq!(deps(too_deep), None);
-    }
-
-    /// [`Types::instance_deps`] lines a generic type up with its
-    /// instance on its own stack: a type 1,000 levels deep, each level a
-    /// local reference beside the next, maps on a 96 KiB thread.
-    #[test]
-    fn an_instance_map_at_the_type_depth_fits_a_small_stack() {
-        std::thread::Builder::new()
-            // cost: one 96 KiB thread for this test.
-            .stack_size(96 << 10)
-            .spawn(|| {
-                let pool = InternPool::new();
-                let types = pool.types();
-                let r = pool.reference(Ty::I32, false, false);
-                let t = pool.intern_ty(&TyData::Param(ParamRef {
-                    owner: DefId::from_raw(1),
-                    index: 0,
-                }));
-                let mut deep = (t, r);
-                for _ in 1..hd_base::limits::TYPE_DEPTH {
-                    let pair = |x| pool.product(pool.list(&[r, x]), None);
-                    deep = (pair(deep.0), pair(deep.1));
-                }
-                let n = hd_base::limits::TYPE_DEPTH as usize;
-                let open = types.fn_deps_written(&[deep.0], t, &[0]);
-                let map = types.instance_deps((&[deep.0], t, open), (&[deep.1], r));
-                let (ins, outs) = types.deps_of(map).expect("a map");
-                assert_eq!((ins.len(), outs.len()), (n, 1));
-            })
-            .expect("thread")
-            .join()
-            .expect("no stack overflow");
-    }
-
-    /// Every form that can hold a function type with a reference is walked:
-    /// the erasure reaches the map through each holder, and a holder with
-    /// nothing to erase comes back unchanged.
-    #[test]
-    fn erasing_fn_deps_reaches_every_holder_form() {
-        use crate::pool::FnDeps;
-        let pool = InternPool::new();
-        let types = pool.types();
-        let local = pool.reference(Ty::I32, false, false);
-        let lending = |deps| {
-            pool.intern_ty(&TyData::Fn {
-                params: pool.list(&[local]),
-                result: local,
-                row: RowId::EMPTY,
-                suspends: false,
-                inputs: Inputs::Fixed,
-                deps,
-            })
-        };
-        let (with, without) = (lending(types.fn_deps(&[1], &[1])), lending(FnDeps::NONE));
-        let def = hd_base::DefId::from_raw(7);
-        let other = hd_base::DefId::from_raw(8);
-        let row = |t: Ty| {
-            pool.row(&RowData {
-                keys: vec![t],
-                params: vec![],
-            })
-        };
-        let holders: Vec<Box<dyn Fn(Ty) -> TyData + '_>> = vec![
-            Box::new(|t| TyData::Adt(AdtId::Declared(def), pool.list(&[t]))),
-            Box::new(|t| TyData::Opaque {
-                owner: def,
-                site: 1,
-                borrows: false,
-                args: pool.list(&[t]),
-                bound: t,
-            }),
-            Box::new(|t| TyData::Adt(AdtId::Product { rest: true }, pool.list(&[Ty::I32, t]))),
-            Box::new(|t| TyData::sum(pool.list(&[Ty::I32, t]))),
-            Box::new(|t| TyData::Row(row(t))),
-            Box::new(|t| TyData::Context(row(t))),
-            Box::new(|t| TyData::TraitValue {
-                def,
-                args: pool.list(&[t]),
-                bindings: vec![(other, t)],
-            }),
-            Box::new(|t| TyData::Assoc {
-                assoc: def,
-                trait_: other,
-                self_ty: t,
-                args: pool.list(&[t]),
-            }),
-        ];
-        for (i, holder) in holders.iter().enumerate() {
-            let held = pool.intern_ty(&holder(with));
-            let erased = pool.intern_ty(&holder(without));
-            assert_eq!(pool.erase_fn_deps(held), erased, "holder {i}");
-            assert_eq!(pool.erase_fn_deps(erased), erased, "holder {i} unchanged");
-        }
-    }
-
-    struct RowMap {
-        types: Vec<Ty>,
-        rows: Vec<RowId>,
-        replacement: RowId,
-    }
-
-    impl super::TyMap for RowMap {
-        fn ty(&mut self, t: Ty) -> Ty {
-            self.types.push(t);
-            t
-        }
-        fn row(&mut self, r: RowId) -> RowId {
-            self.rows.push(r);
-            self.replacement
-        }
-    }
-
-    #[test]
-    fn child_mapping_treats_row_and_context_as_one_row_child() {
-        let pool = InternPool::new();
-        let types = pool.types();
-        let key = |raw| {
-            types.intern_ty(&TyData::TraitValue {
-                def: DefId::from_raw(raw),
-                args: TyList::EMPTY,
-                bindings: vec![],
-            })
-        };
-        let row = types.row(&RowData {
-            keys: vec![key(1)],
-            params: vec![],
-        });
-        let replacement = types.row(&RowData {
-            keys: vec![key(2)],
-            params: vec![],
-        });
-        for constructor in [TyData::Row, TyData::Context] {
-            let before = types.intern_ty(&constructor(row));
-            let expected = types.intern_ty(&constructor(replacement));
-            let mut map = RowMap {
-                types: vec![],
-                rows: vec![],
-                replacement,
-            };
-            assert_eq!(types.map_children(before, &mut map), expected);
-            assert_eq!(map.rows, [row]);
-            assert!(
-                map.types.is_empty(),
-                "the row mapper owns traversal of its keys"
-            );
-        }
+    /// Rows in this pool, as the run's metrics report them.
+    #[must_use]
+    pub fn item_count(&self) -> u32 {
+        self.rows.tag.len()
     }
 }

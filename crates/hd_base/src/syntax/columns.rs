@@ -129,7 +129,7 @@ pub fn decode_diagnostics(bytes: &[u8], source_len: u32) -> Result<Vec<Diagnosti
     let all: Option<Vec<_>> = (0..r.count())
         .map(|_| {
             Some(Diagnostic {
-                code: Code::from_name(r.str())?,
+                code: Code::named(r.str()),
                 severity: [Severity::Error, Severity::Warning][usize::from(r.u8() != 0)],
                 primary: span(&mut r)?,
                 message: r.str().to_owned(),

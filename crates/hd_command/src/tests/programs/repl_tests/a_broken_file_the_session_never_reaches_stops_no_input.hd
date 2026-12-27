@@ -1,3 +1,0 @@
-use self.util.{double}
-
-fn bonus() -> i32: double(+7)

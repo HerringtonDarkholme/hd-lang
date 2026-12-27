@@ -1,4 +1,4 @@
-## Compiler-supplied impls: a port of `hd_types::sealed` (trait solver). One
+## Compiler-supplied impls, for the trait solver. One
 ## function answers each sealed trait the compiler implements from the type's
 ## form ([`row`]); the rows read no impl table, so their answers depend on no
 ## impl universe. `Copy` and the markers walk a type's parts ([`parts`]), as

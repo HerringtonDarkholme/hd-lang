@@ -86,7 +86,7 @@
   },
   "long-session": {
     "pillar": 2,
-    "summary": "weekly retained and peak RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
+    "summary": "weekly retained and peak RSS across 1,000 inputs of one hd --repl session",
     "task": "long-session"
   },
   "startup": {

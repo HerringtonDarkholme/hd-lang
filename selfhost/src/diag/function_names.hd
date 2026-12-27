@@ -4,6 +4,7 @@
 ##
 ## Cost: one pass over the sections that name functions, and a step for each
 ## function.
+use pkg.diag.line_table.function_names
 use pkg.host_abi.bytes.Writer
 use pkg.host_abi.sections.{CUSTOM, CUT, FUNCTIONS, IMPORTS, Section, imports, name as section_name}
 use pkg.types.wire.{Reader, reader}
@@ -12,11 +13,12 @@ use pkg.types.wire.{Reader, reader}
 let FUNCTION_NAMES: u8 = 1
 
 ## The `name` section, from its number on, of the module that has `sections`:
-## its imports, its functions' types and its own `name` section.
+## its imports, its functions' types, its own `name` section, and those of hd
+## that name its functions, if they are to count.
 ##
-## A function has its name of `names`, or else that of the module's section,
-## or else an import's module and field (`rt:panic`), or else its index. What
-## the module's section says of anything else stays.
+## A function has its name of `names`, or else that of the module's sections
+## ([`function_names`]), or else an import's module and field (`rt:panic`), or
+## else its index. What the module's `name` section says of anything else stays.
 pub fn name_section(
     sections: &List[Section],
     names: &List[(u32, string)],
@@ -41,23 +43,19 @@ pub fn name_section(
     for (id, bytes) in sections:
         if id == CUSTOM:
             let mut r = reader(bytes.clone())
-            _ := section_name(&mut r)
+            if section_name(&mut r) != "name":
+                continue
             while r.ok() && !r.at_end():
                 part := r.u8()
                 body := sized(&mut r)
-                if part == FUNCTION_NAMES:
-                    let mut r = reader(body)
-                    for _ in 0..r.small():
-                        if !r.ok():
-                            return .Err(CUT)
-                        index := usize(r.small())
-                        rename(&mut functions, index, section_name(&mut r))
-                else:
+                if part != FUNCTION_NAMES:
                     kept.byte(part)
                     kept.len(body.len())
                     kept.bytes.extend(body)
             if !r.ok():
                 return .Err(CUT)
+    for (index, name) in function_names(sections)?:
+        rename(&mut functions, usize(index), name)
     for (index, name) in names:
         rename(&mut functions, usize(index), name)
     .Ok(section(&functions, kept.bytes))

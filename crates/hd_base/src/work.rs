@@ -53,7 +53,6 @@ counters! {
     EnumSteps = "enum_steps",
     Control = "control",
     TraitLookup = "trait_lookup",
-    TypeNodes = "type_nodes",
     LoopScans = "loop_scans",
     RootLookups = "root_lookups",
     ItemDecodes = "item_decodes",

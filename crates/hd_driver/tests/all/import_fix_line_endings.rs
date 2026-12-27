@@ -3,7 +3,7 @@
 //! form: the same package checked with LF and then CRLF bytes, on one
 //! warm store, gets each file's own edit.
 
-use hd_base::diag::{Code, DiagBuf};
+use hd_base::diag::DiagBuf;
 use hd_driver::{Goal, build};
 use hd_project::MemorySources;
 
@@ -18,7 +18,7 @@ fn diags(main: &str) -> DiagBuf {
 /// Each `unknown-trait` fix-it's one edit: its byte and its text.
 fn import_edits(d: &DiagBuf) -> Vec<(u32, String)> {
     (0..d.code.len())
-        .filter(|&i| d.code[i] == Code::UnknownTrait)
+        .filter(|&i| d.code[i] == "unknown-trait")
         .map(|i| {
             let fixes = d.fixes[i];
             assert_eq!(fixes.len, 1);

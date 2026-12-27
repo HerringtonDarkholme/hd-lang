@@ -16,7 +16,6 @@ use std::time::Instant;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::{Goal, Host, TestCase};
 use hd_project::SourceSet as _;
-use hd_run::frames::LineTable;
 
 use crate::asked::put_text;
 use crate::engine::EngineKind;
@@ -418,23 +417,10 @@ pub(crate) struct Built {
 }
 
 /// What names one program's panic frames (`cli.test.report.frame`): what its
-/// build knows of its bodies, and its line table, which is placed in the
-/// sources at the program's first trap and shared by every case after it
+/// build knows of its bodies. The program `hd` asks for its line table at the
+/// program's first trap and keeps it for every case after it
 /// (`docs/compiler/wasm.md` §15.9, Q2).
-struct Frames {
-    positions: Arc<hd_driver::Positions>,
-    table: OnceLock<Result<LineTable, String>>,
-}
-
-impl Frames {
-    fn table(&self, wasm: &[u8], src: &disk::DiskSources) -> Result<&LineTable, &String> {
-        let table = self.table.get_or_init(|| {
-            let placed = self.positions.section(wasm, &|file| src.display(file))?;
-            LineTable::parse(wasm)?.placed(&placed)
-        });
-        table.as_ref()
-    }
-}
+struct Frames(Arc<hd_driver::Positions>);
 
 /// The files that a package's builds read, each once.
 #[derive(Default)]
@@ -544,10 +530,7 @@ fn make(
             if let Some(wasm) = hosted {
                 crate::asked::build::put_said(&mut answer, wasm);
             }
-            let frames = Frames {
-                positions: Arc::clone(&positions),
-                table: OnceLock::new(),
-            };
+            let frames = Frames(Arc::clone(&positions));
             let classes = match &wasm {
                 Some(wasm) if property => positions.classes(wasm),
                 _ => Ok(String::new()),
@@ -651,23 +634,25 @@ pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// `test frames`: what a trap in a program of a package says of its panic, or
-/// why its frames have no lines. A stored build finds it by building again.
+/// `test frames`: the line table of a program of a package, which names the
+/// frames of its panics, or why they have no lines. A stored build finds it by
+/// building again.
 pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package(r.u32())?;
     let program = r.u32() as usize;
-    let trap: Vec<_> = (0..r.count()).map(|_| (r.u32(), r.u32())).collect();
     crate::asked::whole(&r)?;
     let wasm = package.built.get(program).and_then(|b| b.wasm.as_deref());
-    let table = match (wasm, package.frames(program)) {
-        (Some(wasm), Some(frames)) => frames.table(wasm, &package.program.sources),
-        _ => Ok(&LineTable::default()),
-    };
     let mut out = Writer::default();
-    put_text(&mut out, table.err().map(String::as_str));
-    if let Ok(table) = table {
-        report::put_trace(&mut out, table, &trap);
-    }
+    let table = if let (Some(wasm), Some(Frames(positions))) = (wasm, package.frames(program)) {
+        let sources = &package.program.sources;
+        (positions.section(wasm, &|file| sources.display(file)))
+            .and_then(|placed| report::line_table(wasm, &placed))
+    } else {
+        // No sections.
+        Ok(0u32.to_le_bytes().to_vec())
+    };
+    put_text(&mut out, table.as_ref().err().map(String::as_str));
+    out.bytes.extend(table.unwrap_or_default());
     Ok(out.bytes)
 }
 

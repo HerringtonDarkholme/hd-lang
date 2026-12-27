@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Type storage, inference primitives, rows and solver data (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Stable paths, symbols and the store of type rows (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
 testing = []

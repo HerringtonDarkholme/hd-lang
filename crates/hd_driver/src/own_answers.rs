@@ -66,11 +66,9 @@ impl Env<'_> {
             for m in members {
                 w.u8(u8::from(self.entry_root(m.body.item)));
                 w.u8(u8::from(m.silent));
-                self.tell_body(&m.body, w)?;
-                (self.write_list(m.args, w))
-                    .ok_or_else(|| "its arguments have no wire form".to_owned())?;
+                self.tell_body(&m.body, w);
+                self.write_list(m.args, w);
             }
-            Ok(())
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, read| {
             reads.extend(&read);
@@ -90,7 +88,7 @@ impl Env<'_> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::VERIFY);
             w.u8(u8::from(self.entry_root(body.item)));
-            self.tell_body(body, w)
+            self.tell_body(body, w);
         };
         Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
@@ -104,7 +102,7 @@ impl Env<'_> {
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::PRICE);
-            self.tell_body(body, w)
+            self.tell_body(body, w);
         };
         Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
@@ -123,7 +121,7 @@ impl Env<'_> {
     ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::CALLS);
-            self.tell_body(body, w)
+            self.tell_body(body, w);
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;

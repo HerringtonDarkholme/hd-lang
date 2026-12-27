@@ -104,7 +104,7 @@ impl Env<'_> {
         }
         if let Some((body, hash)) = &copy.body {
             w.hash(*hash);
-            self.tell_body(body, w).ok()?;
+            self.tell_body(body, w);
         }
         Some(())
     }

@@ -88,7 +88,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Diag> {
     match hd_driver::selfhost::file(text) {
         Ok(file) => {
             for d in &file.diagnostics {
-                found.push(d.code, d.severity, d.primary, &d.message);
+                found.push(d.code.clone(), d.severity, d.primary, &d.message);
             }
         }
         Err(why) => {

@@ -1,6 +1,4 @@
-## Canonical goals and the folds over a goal's variables: a port of the
-## canonicalization half of `hd_types::solver` (`canonicalize`, `fold_vars`,
-## `canon_answer`'s and `decanon_answer`'s folds).
+## Canonical goals and the folds over a goal's variables.
 ##
 ## A goal's inference variables become placeholders `Canon(i)`, numbered
 ## by first occurrence, so goals that differ only in their variables

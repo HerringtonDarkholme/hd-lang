@@ -66,14 +66,25 @@ impl Directories:
             .Some(error) => .Err(error)
             .None => .Ok(())
 
-## Removes a tree, also one with read-only entries.
+# How often a removal goes on after an entry went away beside it.
+GONE_AT_MOST := 100
+
+## Removes a tree, also one with read-only entries, or a cache whose `hd cache
+## gc`, which a command starts and does not wait for, still removes packs.
 pub fn remove!(
     path: Path,
     reader: *dyn FsRead,
     writer: *mut dyn FsWrite,
 ) -> Result[void, ToolError]:
-    if writer.remove_dir_all!(path).is_ok():
-        return .Ok(())
+    # cost: each try removes what the last one left, so only the entries that
+    # another process removes meanwhile are looked at again.
+    for _ in 0..GONE_AT_MOST:
+        match writer.remove_dir_all!(path):
+            .Ok(_) => return .Ok(())
+            .Err(.NotFound(gone)) =>
+                if gone == path:
+                    return .Ok(())
+            .Err(_) => break
     $.with(FsRead=reader, FsWrite=writer):
         writable!(path)?
     writer.remove_dir_all!(path).map_err(fn(error): ToolError.Host("$error"))

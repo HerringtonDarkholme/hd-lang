@@ -29,7 +29,11 @@ fn whole_program() -> Goal {
 }
 
 fn codes(out: &Output) -> Vec<&str> {
-    out.diags.code.iter().map(|c| c.as_str()).collect()
+    out.diags
+        .code
+        .iter()
+        .map(hd_base::diag::Code::as_str)
+        .collect()
 }
 
 /// Generic calls at types that share their parts: pairs of pairs, and a

@@ -54,7 +54,7 @@ Section 1.6 states the interface between the two.
 | --- | --- | --- |
 | Resolution (`selfhost/src/resolve`, before) | uses, module scope, paths in headers, unit interfaces, impl tables, derived heads, the header checks that need no goal, the overlap check | anything in a body except path lookup through the frozen scope |
 | **Type checker (`selfhost/src/check`, this document)** | name lookup of locals, every expression, statement and pattern in a body; inference variables; coercions; rows used by bodies; suspension checks; exhaustiveness and match decisions; mutability; definite initialization; omitted results and rows; parameter-environment elaboration (`body::add_bound`); normalization of projections; body diagnostics; the header checks that need goals (`header.hd`) | trait impl search, impl matching, TIR encoding, instantiation |
-| Trait solver (`hd_types::solver`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
+| Trait solver (`selfhost/src/types/solver.hd`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
 | TIR builder (`pkg.tir.builder`, called by the checker) | the instruction encoding, checkpoints | types, names, any decision the checker makes |
 | Collection and emission (`selfhost/src/mono`, after) | instances, layout, Wasm | re-deriving anything TIR states |
 
@@ -135,9 +135,9 @@ empty init summary.
 
 ### 1.4 The Type Accessor API
 
-The checker reads and builds types through `hd_types::Types`, a copyable
-view of the global `InternPool` and, while a body is checked, that body's
-`LocalPool`.
+The checker reads and builds types through its pool
+(`selfhost/src/types/pool.hd`): the global rows and, while a body is
+checked, that body's local ones. In outline:
 
 ```rust
 pub struct Ty(pub u32);       // bit 31: a body-local index (holds inference variables)
@@ -701,7 +701,7 @@ list.
 
 ### 3.2 Union-Find
 
-- `InferTable` (`hd_types::unify`) is union-find over `InferVar` with
+- `InferTable` (`selfhost/src/types/unify.hd`) is union-find over `InferVar` with
   **union by rank** and no path compression, so a lookup never writes and
   every path is at most log2(n) links long. The root holds the binding.
 - `unify(a, b)` resolves both sides shallowly, then:
@@ -1558,7 +1558,7 @@ Each spec section maps to one checker module:
 | --- | --- |
 | conformance typing fixtures (`spec/conformance`) | accept or reject and the `code:` of each diagnostic, through the portable command contract; failures listed in `KNOWN_FAILURES.tsv` |
 | driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
-| unit tests | `hd_types` unifier, pool and solver tests |
+| unit tests | the unifier's, the pool's and the solver's own `tests:` in `selfhost/src` |
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |
 
@@ -2140,7 +2140,7 @@ a further matching impl can therefore change that inference.
 ### 3.9 Compiler-Supplied Impls
 
 Each sealed trait is answered from the type's form by one table,
-`hd_types::sealed::row`: one `match` over the sealed trait and the type,
+`row` of `selfhost/src/types/sealed.hd`: one `match` over the sealed trait and the type,
 not special cases scattered through matching.
 
 | Trait | Holds for | Subgoals | Evidence |
@@ -2170,7 +2170,7 @@ read declarations through `SolveCx::decls` (the sealed traits' ids, a
 type's declaration kind, a trait's supertraits), the same in every
 context of a run. `select` returns `Selection::Builtin` for them.
 
-The table has no `Suspend` row. `Send`, `Sync` and `Wire` are answered beside their explicit impls, as library markers. The `Fn`, `FnMut`, `Clone` and member-wise clone rows are in `hd_types::solver`. `Inspectable`'s compiler-supplied `runtime_type` body is a panicking vtable slot (docs/compiler/back-half.md §13.6).
+The table has no `Suspend` row. `Send`, `Sync` and `Wire` are answered beside their explicit impls, as library markers. The `Fn`, `FnMut`, `Clone` and member-wise clone rows are in `selfhost/src/types/solver.hd`. `Inspectable`'s compiler-supplied `runtime_type` body is a panicking vtable slot (docs/compiler/back-half.md §13.6).
 
 **Written impls that act like built-ins.** Two kinds live in std's tables
 as ordinary rows with special head keys:
@@ -2980,7 +2980,7 @@ What bounds each case:
 | [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait), [Inference Through A Bound](../../spec/lang/04-type-system.md#inference-through-a-bound) | `Search::instantiations`; `instantiate.hd` |
 | [Generic Bounds And Static Dispatch](../../spec/lang/09-traits.md#generic-bounds-and-static-dispatch) | `Search::implements`, the memo (depth) |
 | [Dynamic Trait Values](../../spec/lang/09-traits.md#dynamic-trait-values) | resolution (per-member availability); `trait_value_holds` |
-| [Sealed Traits](../../spec/lang/09-traits.md#sealed-traits), [Runtime Type Identity](../../spec/lang/09-traits.md#runtime-type-identity), [`AnyVal` And `AnyRef`](../../spec/lang/04-type-system.md#anyval-and-anyref) | `hd_types::sealed` |
+| [Sealed Traits](../../spec/lang/09-traits.md#sealed-traits), [Runtime Type Identity](../../spec/lang/09-traits.md#runtime-type-identity), [`AnyVal` And `AnyRef`](../../spec/lang/04-type-system.md#anyval-and-anyref) | `selfhost/src/types/sealed.hd` |
 | [Trait Delegation](../../spec/lang/09-traits.md#trait-delegation) | delegated heads; `delegate.hd` |
 | [Error Derivation](../../spec/lang/14-annotations.md#error-derivation) | generated heads; `error.hd` |
 | [Tuple Templates](../../spec/lang/14-annotations.md#tuple-templates) | tuple-template plans (`MemberStep`) |
