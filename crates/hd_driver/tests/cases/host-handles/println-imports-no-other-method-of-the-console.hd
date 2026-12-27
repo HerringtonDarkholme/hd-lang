@@ -1,0 +1,6 @@
+# @dump: functions
+# @build: release
+# A program imports only the host methods that it calls: `write_sync`, and not
+# `write_error_sync`.
+pub fn main() -> void $ Console:
+    println("hello")

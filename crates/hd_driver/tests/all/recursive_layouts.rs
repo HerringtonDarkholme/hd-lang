@@ -1,8 +1,6 @@
-//! Recursive type layouts (#120; `crates/hd_wasm/DESIGN.md` §15.2, §15.3): an
-//! enum recurs through `&` (`data.enum.recursive`), and data types and
-//! trait values that name themselves have finite RC layouts through counted pointers.
-//! Programs build through the driver and run on V8 (`host/run.ts`), as the
-//! conformance runner does, so each module also validates there.
+//! Large groups and long chains of recursive layouts (#120): their depth is
+//! no native stack depth. Small ones are the stage cases of
+//! `tests/cases/recursive-layouts/`.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -59,58 +57,6 @@ fn output_of(name: &str, main: &str) -> String {
         String::from_utf8_lossy(&ran.stderr)
     );
     String::from_utf8(ran.stdout).expect("UTF-8")
-}
-
-#[test]
-fn a_generic_binary_tree_inserts_walks_and_derives() {
-    let main = include_str!("programs/recursive_layouts/tree.hd");
-    assert_eq!(
-        output_of("tree", main),
-        "[1, 2, 3, 5, 8, 9]\ntrue\nfalse\n\
-         Tree.Node(left=Tree.Node(left=Tree.Leaf, value=1, right=Tree.Leaf), value=2, right=Tree.Leaf)\n\
-         [\"a\", \"m\", \"z\"]\n"
-    );
-}
-
-#[test]
-fn a_json_like_value_holds_lists_and_maps_of_itself() {
-    // Five payload fields: the box is a base and one subtype per variant.
-    let main = include_str!("programs/recursive_layouts/value.hd");
-    assert_eq!(
-        output_of("value", main),
-        "8\n{name:'hd',tags:[true,null,25],nested:{name:null}}\n[]\n"
-    );
-}
-
-#[test]
-fn a_linked_list_through_an_optional_field() {
-    let main = include_str!("programs/recursive_layouts/list.hd");
-    assert_eq!(output_of("list", main), "6\n3\n1\n");
-}
-
-#[test]
-fn mutually_recursive_expressions_and_statements() {
-    let main = include_str!("programs/recursive_layouts/expr.hd");
-    assert_eq!(
-        output_of("expr", main),
-        "42\ntrue\nfalse\n\
-         Expr.Block(body=Stmt.Let(name=\"a\", value=Expr.Lit(value=1)), result=Expr.Var(name=\"a\"))\n"
-    );
-}
-
-#[test]
-fn closures_trait_values_and_boxed_tuples_that_name_their_data() {
-    // Each recursion runs through a type that is not data: a closure's
-    // code type, a vtable's slot type, a tuple's box.
-    let main = include_str!("programs/recursive_layouts/groups.hd");
-    assert_eq!(output_of("groups", main), "42\na>b>c\n3\n");
-}
-
-#[test]
-fn an_enum_reference_at_growing_arguments() {
-    // `E[T]` holds `&E[T?]`: the reference ends every value layout.
-    let main = include_str!("programs/recursive_layouts/grow.hd");
-    assert_eq!(output_of("grow", main), "1\n0\n");
 }
 
 /// One group of `n` struct types (a ring through `&`), a chain of `n`
