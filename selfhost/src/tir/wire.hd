@@ -860,16 +860,6 @@ pub fn read_body(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Body?:
     end := r.pos() + r.left()
     read_block(&mut r, end, &ids)
 
-## Decodes a body whose rows are in `t`, the tables that several bodies share
-## (`hd_driver::tir::body::Body::put`). `.None` when it does not end at byte `end`.
-pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
-    ids := BodyIds::read(r, t)?
-    size := usize(r.u32())
-    if !r.ok() || size > r.left():
-        return .None
-    b := read_block(r, r.pos() + size, &ids)?
-    if r.pos() == end: .Some(b) else: .None
-
 # A body's block, which ends at byte `end`.
 fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:
     from := r.pos()

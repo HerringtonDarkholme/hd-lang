@@ -175,7 +175,7 @@ mod flags {
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 23;
+const REQUEST_VERSION: u32 = 24;
 
 /// What a question of the job is, in its last byte (`pkg.link.host`).
 const PARTS: u8 = 1;
@@ -443,11 +443,7 @@ impl<'r, 'a> Link<'r, 'a> {
             let at = u32::from_le_bytes(*number) as usize;
             let body = self.bodies.get(at).ok_or_else(another_form)?;
             let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
-            let from = held.bytes.len();
-            held.u32(0);
-            body.put(run.tables(), &mut tables, &mut held);
-            let size = u32_of(held.bytes.len() - from - 4);
-            held.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
+            held.blob(body.bytes());
         }
         crate::wasm::work::link_bodies(bodies.len());
         let mut w = Writer::default();

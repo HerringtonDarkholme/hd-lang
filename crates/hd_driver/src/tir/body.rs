@@ -17,10 +17,10 @@
 use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, NodeIdx, Symbol, hash128};
+use hd_base::{DefId, Hash128, NodeIdx, hash128};
 use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::wire::{TableWriter, Tables};
-use hd_types::{InternPool, Ty, TyList};
+use hd_types::wire::Tables;
+use hd_types::{InternPool, Ty};
 
 use crate::tir::pack::{pack, start, unpack};
 use crate::tir::{NONE, u32_of};
@@ -101,13 +101,11 @@ pub struct Body {
     ids: OnceLock<Arc<Ids>>,
 }
 
-/// The IDs a body names, each once.
+/// The declarations and the types that a body names, each once.
 #[derive(Debug, Default)]
 struct Ids {
     defs: Vec<DefId>,
-    syms: Vec<Symbol>,
     types: Vec<Ty>,
-    lists: Vec<TyList>,
 }
 
 /// Where the block has what the driver reads: the form's byte, the kind's, the
@@ -169,31 +167,11 @@ fn rows<T>(r: &mut Reader<'_>, id: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> 
 
 impl Ids {
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        Some(Self {
-            defs: rows(r, |row| t.def(row))?,
-            syms: rows(r, |row| t.sym(row))?,
-            types: rows(r, |row| t.ty(row))?,
-            lists: rows(r, |row| t.list(row))?,
-        })
-    }
-
-    fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
-        w.len_of(&self.defs);
-        for &def in &self.defs {
-            w.u32(t.def(def));
-        }
-        w.len_of(&self.syms);
-        for &sym in &self.syms {
-            w.u32(t.sym(sym));
-        }
-        w.len_of(&self.types);
-        for &ty in &self.types {
-            w.u32(t.ty(ty));
-        }
-        w.len_of(&self.lists);
-        for &list in &self.lists {
-            w.u32(t.list(list));
-        }
+        let defs = rows(r, |row| t.def(row))?;
+        // The names, which the driver asks nothing of.
+        rows(r, Some)?;
+        let types = rows(r, |row| t.ty(row))?;
+        Some(Self { defs, types })
     }
 }
 
@@ -244,7 +222,7 @@ impl Body {
         let mut r = Reader::new(self.wire.get(HEADER..self.block)?);
         let t = Tables::read(&mut r, pool, paths, syms)?;
         let ids = Ids::read(&mut r, &t)?;
-        (r.ok() && r.at_end()).then_some(ids)
+        r.ok().then_some(ids)
     }
 
     /// Its IDs; none where its tables do not read, which a stage that read it
@@ -280,14 +258,6 @@ impl Body {
         pack(nodes, &mut w);
         w.bytes[..4].copy_from_slice(&u32_of(end - HEADER).to_le_bytes());
         w.bytes
-    }
-
-    /// Writes the body against `t`, the tables that several bodies may share,
-    /// as `pkg.tir.wire.read_body_in` reads it. So a type, a path or a name
-    /// that many bodies name is written once.
-    pub fn put(&self, names: Names<'_>, t: &mut TableWriter<'_>, w: &mut Writer) {
-        self.ids(names).put(t, w);
-        w.blob(self.block());
     }
 
     /// Word `k` of the outline, whose head [`Self::of`] found.
