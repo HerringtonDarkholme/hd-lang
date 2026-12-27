@@ -55,7 +55,8 @@ impl Texts:
 
 ## Value `i`, a concatenation or an interpolation of `parts`: one part is
 ## itself, `x = x + y` appends to the buffer that place `x` holds, and more
-## are copied into one new buffer.
+## are copied behind the first when that one lies at the end of a buffer with
+## room, else into one new buffer.
 pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     if parts.is_empty():
         em.code.addr(EMPTY_STRING)
@@ -83,6 +84,19 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
         em.comp(*p, 1)?
         em.code.addr_op(op.I32_ADD, op.I64_ADD)
     em.code.set(len)
+    if !is_const(parts[0]):
+        first := parts[0]
+        for k in 0..2:
+            em.comp(first, k)?
+        em.code.get(len)
+        em.code.i32(0)
+        after(em)
+        em.code.set(at)
+        em.code.get(at)
+        em.comp(first, 1)?
+        em.code.addr_op(op.I32_ADD, op.I64_ADD)
+        em.code.set(to)
+        return copied(em, i, &parts.slice(1, parts.len()), (at, to, len))
     # A literal part's bytes say that the whole is not empty.
     let some = false
     for p in parts:
@@ -100,6 +114,17 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     em.code.set(at)
     em.code.get(at)
     em.code.set(to)
+    copied(em, i, parts, (at, to, len))
+
+## Calls `std.rt.tail.text_after` on the address, the length, the whole's and
+## the flag on the stack: the address of a string that starts with those bytes.
+pub fn after(em: &mut Em) -> void:
+    em.code.call(.Inst(em.link.runtime.text_after))
+
+# Copies `parts` from the address in local `to` on, and gives value `i`, the
+# string at `at` of `len` bytes.
+fn copied(em: &mut Em, i: u32, parts: &List[u32], locals: (u32, u32, u32)) -> Result[void, string]:
+    let (at, to, len) = locals
     for p in parts:
         em.code.get(to)
         em.comp(*p, 0)?

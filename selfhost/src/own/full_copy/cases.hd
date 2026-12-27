@@ -166,6 +166,27 @@ tests:
             for k in 0..count:
                 assert_equal(defs.slice(3 * k, 3 * k + 3), [RESERVE, WRITE, COMMIT])
 
+    it("a string that the bytes start with is copied where they go"):
+        for known in [true, false]:
+            let mut b = builder(15, 0)
+            block := b.open_block()
+            n := b.const_value(u32(USIZE), 2)
+            width := b.const_value(u32(USIZE), 1)
+            byte := b.const_value(u32(U8), 65)
+            first := if known: b.const_str("a") else: call(&mut b, EFFECT, &[], STRING)
+            owner := call(&mut b, FRESH, &[n, first, width], STRING)
+            ptr := address(&mut b, owner)
+            _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+            close(&mut b, owner)
+            root := b.close_block(block, NONE, u32(VOID), 0)
+            let mut body = finish(b, root)
+            assert_equal(moves(&mut body), known)
+            if known:
+                assert_equal(called(&body), [RESERVE, BASE, WRITE, COPY, COMMIT])
+                calls := [for i in 0..body.len() if body.tags[i] == CALL => i]
+                assert_equal(body.call_args(calls[1]), [first])
+                assert_equal(body.call_args(calls[3])[2], width)
+
     it("an effect or a shown address keeps the order"):
         for (barrier, leak) in [(true, false), (false, true)]:
             let mut b = transfers(1, barrier, leak)

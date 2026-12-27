@@ -80,6 +80,7 @@ pub fn runtime(checked: bool) -> Runtime:
         loan_share: key(23),
         loan_unshare: key(24),
         loan_shared: key(25),
+        text_after: key(48),
         checked: audit,
     }
 
@@ -116,6 +117,7 @@ pub fn std_given(ptr: u8) -> List[Given]:
             (19, "observe_unique", [I32], [I32]),
             (20, "drain_quarantine", [], []),
             (21, "collected", [ptr], []),
+            (48, "text_after", [ptr, ptr, ptr, I32], [ptr]),
         ],
     )
 
