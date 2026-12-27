@@ -25,7 +25,7 @@ use pkg.tir.body.word
 use pkg.tir.wire.tell_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
-use pkg.types.wire.{TableWriter, Told, Writer, table_writer, writer}
+use pkg.types.wire.{Deep, TableWriter, Told, Writer, table_writer, writer}
 
 # Whose a body is that instances run.
 let OF_ITEM: u8 = 0
@@ -587,6 +587,7 @@ pub fn tell(
     pool: *mut Pool,
     paths: *mut Paths,
     told: *mut Told,
+    deep: *mut Deep,
     repr: fn(u32) -> u32?,
     tables: TableWriter,
     w: &mut Writer,
@@ -603,5 +604,5 @@ pub fn tell(
     w.append(t.part())
     let ok = t.ok
     for b in &t.made:
-        ok = tell_body(b.body, pool, paths, w) && ok
+        ok = tell_body(b.body, deep, pool, paths, w) && ok
     ok

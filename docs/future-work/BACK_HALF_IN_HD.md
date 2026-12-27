@@ -9,20 +9,23 @@ them: a type pool, a path table, the bodies, and one table for each pair of
 an instance and the driver of the types they told each other. Each message
 is read into the driver's IDs and written out of them again.
 
-A message names a declaration by the hash of its path and a type by the
-hash of its content, both of which hd computes already
-(`Paths.hash`, `table_hashing`). The driver keeps bytes by hash and reads
-none of them:
+A body crosses as the bytes its maker wrote, with its own tables, and the
+driver reads none of its columns. Few types of a program nest deeply, so the
+tables hold a type whole down to the eighth level of its nesting. A type at
+each eighth level is named by the hash of its row (`Deep` in
+`selfhost/src/types/wire.hd`), and the driver keeps those rows by hash:
 
 ```text
-stage A -> driver   new names: [(hash, row)], then the message, which names hashes
-driver              names[hash] = row, if it has none; passes the message on
-stage B -> driver   the hashes it does not have (one question, before it reads)
-driver -> stage B   their rows
+stage A -> driver   the rows it made since its last message, then the body
+driver  -> stage B  the rows that B was not told of, then the body
+stage B -> driver   deep_take hash, for a row that no message held
 ```
 
-A row names its parts by their hashes, so it means the same in every
-instance, and B interns it in its own numbers.
+A row names its own deep parts by hash, so it means the same in every
+instance and every build. Each has a store entry of its own; a stored body
+that names a row the store has dropped is a miss. A body's tables still list
+every declaration that a deep type names, since the driver reads what a
+stored body depends on there.
 
 ## Open Questions
 
@@ -43,19 +46,20 @@ What stays is the store, the threads, and the instances of the stages.
 
 - **Bytes.** A dev build of the front stage sends 89,033 tables of 15.7 MB
   and bodies of 23.9 MB. With no type told before, the tables are 21.9 MB:
-  16% more in all. Naming by hash sends each row once to the driver and once
-  to each instance that reads it.
-- **Time.** One probe of a map for each distinct name of a message, in place
-  of one read and one write of a table in the driver.
-- **Threads.** The names are one append-only map under a lock for each part of
-  the hash. No instance waits for another.
+  16% more in all. A nest of n types costs n / 8 rows, each told once, and at
+  most eight levels in each body that names it.
+- **Time.** One read of a type's depth for each type of a body. No question,
+  since the rows come with the bodies; a body that names no deep type is marked
+  so, and the driver looks for no rows.
+- **Threads.** The rows are one map under a lock. No instance waits for
+  another.
 
 ## Order Of Work
 
 Each step lands alone, with the main pipeline using it.
 
-1. The names table, and bodies that cross as their stored bytes.
-2. The questions of the optimizer and of Collect, by hash.
+1. Bodies that cross as their stored bytes, with deep types by hash.
+2. The questions of the optimizer and of Collect.
 3. The ownership walk's entries and records, in the walk's own job.
 4. Link's requests and keys.
 5. What tools ask of a build, then `hd_types` is deleted.
@@ -75,5 +79,7 @@ A step that makes the compiler build itself slower is fixed before it lands.
 
 - **One instance that holds the program and answers all.** Every worker would
   wait for it, so parallel work becomes serial.
-- **Tables with every message.** No names table, but 40% more table bytes, and
-  a deep type is written whole each time: quadratic in a nest.
+- **Tables with every body, whole.** A deep type is written again in each body
+  that names it: quadratic in a nest.
+- **Every name by hash.** A question for each new name of ordinary code, to save
+  bytes that only a nest repeats.

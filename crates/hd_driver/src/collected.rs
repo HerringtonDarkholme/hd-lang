@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::tir::{Body, SourceAt};
+use crate::tir::SourceAt;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx};
 use hd_types::wire::{Tables, Told};
@@ -134,7 +134,10 @@ impl Env<'_> {
         // The bodies made there come last, in their order.
         for &k in &made {
             bodies[k].body = Some(Arc::new(
-                Body::of(instances[bodies[k].first].item, r.blob())?.into(),
+                (self
+                    .run
+                    .told_body(instances[bodies[k].first].item, r, told)?)
+                .into(),
             ));
         }
         let out = Collected {

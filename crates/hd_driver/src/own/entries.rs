@@ -254,10 +254,9 @@ impl Env<'_> {
     fn entry(&self, sections: Vec<CacheSection>) -> Option<Entry> {
         let mut sections = sections.into_iter();
         let (told, reads) = (sections.next()?, sections.next()?);
-        self.unchanged_reads(&reads).then(|| Entry {
-            told,
-            bodies: sections.collect(),
-        })
+        let bodies: Vec<_> = sections.collect();
+        let whole = self.unchanged_reads(&reads) && bodies.iter().all(|b| self.run.has_deep(b));
+        whole.then_some(Entry { told, bodies })
     }
 
     /// Takes the owned form that an earlier build kept of node `n` in this dev

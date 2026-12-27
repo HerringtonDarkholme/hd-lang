@@ -32,6 +32,7 @@ use self::recorded::{Fact, Summaries};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
+mod deep;
 pub(super) mod entries;
 pub(super) mod kept;
 pub(super) mod names;

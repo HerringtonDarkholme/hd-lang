@@ -37,7 +37,9 @@ impl Run<'_> {
             Some(self.iface_of(unit)?.stored())
         };
         for (path, bytes) in bodies {
-            let text = tir_view::text(&names, bytes, &[], &section);
+            // A checked body names no deep type by hash, so no rows come first.
+            let bytes = [&[0; 4][..], bytes].concat();
+            let text = tir_view::text(&names, &bytes, &[], &section);
             lock(&self.tir_text).insert(path, text);
         }
     }

@@ -83,7 +83,7 @@ pub(super) struct Instance {
 /// instance has once it read them.
 pub(super) struct Message<'t> {
     words: Writer,
-    told: &'t mut Told,
+    pub(super) told: &'t mut Told,
     /// What the answer that it is read of the program.
     pub(super) reads: Reads,
 }
@@ -101,6 +101,18 @@ impl<'t> Message<'t> {
     pub(super) fn tell(&mut self, (tables, made): (Vec<u8>, Vec<Ty>)) {
         self.words.bytes.extend(tables);
         self.told.learn(&made);
+    }
+
+    /// Writes `body`, after the rows of its deep types that the instance lacks.
+    pub(super) fn body(&mut self, run: &super::Run<'_>, body: &Body) {
+        run.tell_deep(std::iter::once(body), &mut self.told.deep, &mut self.words);
+        self.words.blob(body.bytes());
+    }
+
+    /// Writes the outline of `body` so; nothing for none.
+    pub(super) fn outline(&mut self, run: &super::Run<'_>, body: Option<&Body>) {
+        run.tell_deep(body.into_iter(), &mut self.told.deep, &mut self.words);
+        self.words.blob(body.map_or_default(Body::outline));
     }
 
     /// Its bytes, for a job, which reads nothing.
@@ -170,7 +182,7 @@ impl Env<'_> {
     /// # Errors
     /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let made = self.instance_job(node, false, |r, _| Body::of(node.0, r.blob()))?;
+        let made = self.instance_job(node, false, |r, told| self.run.told_body(node.0, r, told))?;
         Ok(made.map(|(body, hash, facts, reads)| Expanded {
             body,
             hash,
@@ -243,7 +255,7 @@ impl Env<'_> {
     pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
         let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            w.blob(body.bytes());
+            w.body(self.run, body);
         };
         self.plain_job("the calls of a body", write, |r| {
             Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
@@ -470,6 +482,9 @@ impl Env<'_> {
     /// several items or callees, whose answers each state their own.
     pub(super) fn stated_answer(&self, asked: Question<'_>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
+        if asked.kind == "deep_take" {
+            return self.deep_answer(asked.bytes);
+        }
         let made = match asked.kind {
             "own_summaries" => self.summaries_answer(asked.bytes, told),
             "item" => self.items_answer(asked.bytes, told),

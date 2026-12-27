@@ -35,12 +35,12 @@ use pkg.program.build.Build
 use pkg.tables.cx.{Cx as Host, new_cx}
 use pkg.tables.host.step_leaf
 use pkg.tir.body.{Body, KIND_FN, word}
-use pkg.tir.wire.{read_body, read_outline}
+use pkg.tir.wire.{read_outline, read_shared}
 use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
-use pkg.types.wire.{Reader, Tables, read_tables, reader}
+use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader}
 
 ## The version of the request this reads (`hd_driver::link`).
 pub let VERSION: u32 = 24
@@ -378,7 +378,8 @@ impl Link:
             return .None
         self.request.seek(start)
         let (mut pool, mut paths) = (self.cx.pool, self.paths)
-        read_body(self.request.blob(), &mut *pool, &mut *paths)
+        deep := self.asking?.build.deep
+        read_shared(self.request.blob(), deep, &mut *pool, &mut *paths)
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
@@ -479,9 +480,10 @@ impl Reached:
                     let gives = false
                     if of.sub == .Body(0):
                         one.whole = true
+                        learn_rows(self.build.deep, &mut r)
                         bytes := r.blob()
                         if !bytes.is_empty():
-                            body := read_outline(bytes, &mut *pool, &mut *paths)?
+                            body := read_outline(bytes, self.build.deep, &mut *pool, &mut *paths)?
                             gives = body.kind == KIND_FN
                             one.bodied = true
                             one.params = body.params()?
@@ -796,6 +798,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let (mut pool, mut paths) = (build.pool, build.paths)
     t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
     shim_items := [t.def(r.u32())?, t.def(r.u32())?]
+    learn_rows(build.deep, &mut r)
     let mut bodies: List[usize] = []
     for _ in 0..r.count():
         bodies.push(r.pos())

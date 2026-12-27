@@ -1349,6 +1349,8 @@ struct RunCaches {
     /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
     /// refused it.
     instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<KeptBody>>>>>,
+    /// The rows of deep types that a stage told or an entry named (`own::deep`).
+    deep: Mutex<HashMap<Hash128, Arc<[u8]>>>,
     /// For the `own` view, the sub-bodies of the generic local functions an
     /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
@@ -3126,8 +3128,10 @@ impl Run<'_> {
         // The function values each call may keep (`Env::kept_args`).
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
-        let bytes = body.bytes();
-        tir_view::text(&self.names(), bytes, &kept, &|def| {
+        let mut deep = Writer::default();
+        self.tell_deep(std::iter::once(body), &mut HashSet::default(), &mut deep);
+        deep.bytes.extend_from_slice(body.bytes());
+        tir_view::text(&self.names(), &deep.bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
         })
     }
@@ -3723,11 +3727,11 @@ impl Env<'_> {
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
-    /// The outline of `item`'s body after the ownership passes, which says what
-    /// each of its closures captures; `None` before they ran on it.
-    pub(crate) fn owned_outline(&self, item: DefId) -> Option<&[u8]> {
+    /// `item`'s body after the ownership passes, whose outline says what each of
+    /// its closures captures; `None` before they ran on it.
+    pub(crate) fn owned_body(&self, item: DefId) -> Option<&Body> {
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        Some(self.run.kept_body(self.p, owned.as_ref().ok()?)?.outline())
+        self.run.kept_body(self.p, owned.as_ref().ok()?)
     }
 
     /// `def`'s body at `args`, with its types substituted, its impls

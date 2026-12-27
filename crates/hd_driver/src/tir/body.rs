@@ -25,7 +25,7 @@ use crate::tir::{NONE, u32_of};
 /// A stored body starts with two words: how many bytes after them its hash
 /// covers, which is all but the locations, and after how many its block
 /// starts.
-const HEADER: usize = 8;
+pub(crate) const HEADER: usize = 8;
 
 /// What a body is the code of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,6 +102,7 @@ pub struct Body {
 mod at {
     pub(super) const KIND: usize = 1;
     pub(super) const PHASE: usize = 2;
+    /// 1 for an instance's, and 2 where the tables name a deep type by hash.
     pub(super) const INSTANCE: usize = 3;
     pub(super) const NODES: usize = 8;
     pub(super) const OUTLINE: usize = 12;
@@ -152,8 +153,8 @@ pub fn item(bytes: &[u8], (pool, paths, syms): Names<'_>) -> Option<DefId> {
     let mut r = Reader::new(bytes.get(HEADER..)?);
     let t = Tables::read(&mut r, pool, paths, syms)?;
     let defs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-    let block = HEADER + word(bytes, 4)? as usize;
-    t.def(*defs.get(word(bytes, block + 4)? as usize)?)
+    let body = Body::of(DefId::NONE, bytes)?;
+    t.def(*defs.get(word(body.block(), 4)? as usize)?)
 }
 
 impl Body {
@@ -266,7 +267,17 @@ impl Body {
     /// Whether it is one instance's body, not a generic item's own.
     #[must_use]
     pub fn instance(&self) -> bool {
-        self.block().get(at::INSTANCE) == Some(&1)
+        self.marked(1)
+    }
+
+    /// Whether its tables name a deep type by hash (`pkg.types.wire.Deep`).
+    #[must_use]
+    pub fn names_deep(&self) -> bool {
+        self.marked(2)
+    }
+
+    fn marked(&self, bit: u8) -> bool {
+        (self.block().get(at::INSTANCE)).is_some_and(|mark| mark & bit != 0)
     }
 
     /// The syntax node of each instruction.

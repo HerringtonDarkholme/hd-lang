@@ -453,3 +453,45 @@ fn a_closed_std_instance_survives_a_new_root_but_not_a_std_edit() -> Result<(), 
     );
     Ok(())
 }
+
+/// A stored body names a deep type by the hash of its row, which has an entry
+/// of its own (`pkg.types.wire.Deep`). One whose row the store dropped is made
+/// again, and so is one that names an edited struct only below that level.
+#[test]
+fn a_body_that_names_a_deep_type_needs_its_row_and_its_structs() {
+    use hd_cache::EntryKind;
+    const DEEP: usize = 20;
+    let files = |field: &str| {
+        let (open, close) = ("List[".repeat(DEEP), "]".repeat(DEEP));
+        let (from, to) = ("[".repeat(DEEP), "]".repeat(DEEP));
+        let main = format!(
+            "use pkg.types.Leaf\n\nfn keep[T](x: T) -> List[T]:\n    [x]\n\npub fn main() -> void $ Console:\n    let xs: {open}Leaf{close} = {from}Leaf {{}}{to}\n    println(\"${{keep(xs).len()}}\")\n"
+        );
+        let types = format!("pub struct Leaf:\n    pub a: i32 = 1\n{field}");
+        vec![("types.hd".to_owned(), types), ("main.hd".to_owned(), main)]
+    };
+    let store = hd_testkit::warm_std_store();
+    store.memory().drain_new();
+    let (plain, wider) = (files(""), files("    pub s: string = \"b\"\n"));
+    let cold = build(&store, &plain);
+    // The program's own entries would answer for all of its bodies.
+    let mut made = store.memory().drain_new();
+    made.retain(|(kind, _)| !matches!(kind, EntryKind::Link | EntryKind::Unit));
+    assert!(made.iter().any(|(kind, _)| *kind == EntryKind::Deep));
+    for with_rows in [true, false] {
+        let left = hd_testkit::warm_std_store();
+        for (kind, key) in &made {
+            if with_rows || *kind != EntryKind::Deep {
+                left.put(*kind, key, &store.get(*kind, key).expect("stored"));
+            }
+        }
+        let again = build(&left, &plain);
+        // The first body made again tells its rows, which others name too.
+        assert_eq!(again.counters.instances_owned.is_empty(), with_rows);
+        assert_eq!(again.wasm, cold.wasm);
+    }
+    let edited = build(&store, &wider);
+    let fresh = build(&hd_testkit::warm_std_store(), &wider);
+    assert_ne!(fresh.wasm, cold.wasm);
+    assert_eq!(edited.wasm, fresh.wasm);
+}

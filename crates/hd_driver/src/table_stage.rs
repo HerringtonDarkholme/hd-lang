@@ -10,14 +10,15 @@ use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::Given;
+use crate::tir::Body;
+
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 
 /// What a job about a link may ask of it.
 pub(super) struct OfLink<'a> {
-    /// The outline of an instance's body, by its row, where the job makes
-    /// units.
-    pub(super) callee: Option<&'a dyn Fn(u32) -> Option<&'a [u8]>>,
+    /// An instance's body, by its row, where the job makes units.
+    pub(super) callee: Option<&'a dyn Fn(u32) -> Option<&'a Body>>,
     pub(super) given: RefCell<Given>,
 }
 
@@ -57,10 +58,10 @@ impl Env<'_> {
         if asked.kind != "e_callees" {
             return None;
         }
-        let outline = link.callee?;
+        let callee = link.callee?;
         let mut w = Message::new(told);
         while !r.at_end() {
-            w.blob(outline(r.u32()).unwrap_or_default());
+            w.outline(self.run, callee(r.u32()));
         }
         r.ok().then(|| w.stated())
     }

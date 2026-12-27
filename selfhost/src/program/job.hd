@@ -91,18 +91,20 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
-use pkg.tir.wire.{read_body, tell_body, unwritable, write_body}
+use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.{declaring, section}
 use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
+    Deep,
     Reader,
     TableWriter,
     Tables,
     Told,
     Writer,
+    deep_alone,
     read_told,
     reader,
     table_telling,
@@ -622,7 +624,7 @@ impl Stage:
             (takes(&self.build, &made.body), copy)
         pool := &*self.build.pool
         paths := &*self.build.paths
-        if !tell_body(&made.body, pool, paths, out):
+        if !tell_body(&made.body, self.build.deep, pool, paths, out):
             return .Some(unwritable(&made.body, pool, paths))
         relies := match &made.exclusive:
             .Some((relies, _)) => relies
@@ -636,7 +638,7 @@ impl Stage:
         out.str(view)
         write_takes(plain, exclusive, out)
         match &made.exclusive:
-            .Some((_, copy)) if !tell_body(copy, pool, paths, out) =>
+            .Some((_, copy)) if !tell_body(copy, self.build.deep, pool, paths, out) =>
                 .Some(unwritable(copy, pool, paths))
             _ => .None
 
@@ -802,6 +804,7 @@ impl Stage:
                     build.pool,
                     build.paths,
                     build.told,
+                    build.deep,
                     fn(t): env.closure_repr(pool, t),
                     tables,
                     &mut out,
@@ -1070,7 +1073,7 @@ impl Stage:
                         why := self.component([input], false, [alone.code], &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
-                if !tell_body(&body, pool, paths, &mut out):
+                if !tell_body(&body, self.build.deep, pool, paths, &mut out):
                     what := unwritable(&body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
@@ -1120,6 +1123,7 @@ struct Talk:
     sections: *mut Map[u32, List[u8]]
     # The item that the running question is about.
     asking: *mut u32
+    deep: *mut Deep
 
 impl Talk:
     # Ends `tables` into `w`.
@@ -1131,7 +1135,7 @@ impl Talk:
     fn read_body(&self, r: &mut Reader) -> Body:
         let mut pool = self.pool
         let mut paths = self.paths
-        read_body(r.blob(), &mut *pool, &mut *paths).unwrap()
+        read_told_body(r, self.deep, &mut *pool, &mut *paths).unwrap()
 
     # Whether tables read.
     fn reads(&self, r: &mut Reader) -> bool:
@@ -1141,13 +1145,14 @@ impl Talk:
         read_told(r, &mut *pool, &mut *paths, &mut *told).is_some()
 
     fn body(&self, body: &Body, w: &mut Writer) -> void:
-        assert(tell_body(body, &*self.pool, &*self.paths, w))
+        assert(tell_body(body, self.deep, &*self.pool, &*self.paths, w))
 
 fn talk() -> Talk:
     Talk {
         pool: box(new_pool()),
         paths: box(Paths::new()),
         told: box(Told::new()),
+        deep: deep_alone(),
         jobs: box({}),
         sections: box({}),
         asking: box(NONE),

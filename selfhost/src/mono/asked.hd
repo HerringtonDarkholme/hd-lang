@@ -67,6 +67,7 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, I32, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
+use pkg.types.wire.learn_rows
 use pkg.types.wire.{Reader, TableWriter, Tables, reader, writer}
 
 ## What the build says once, and std's items that its collection names.
@@ -310,11 +311,13 @@ impl Asked:
         if !self.owned.contains_key(&item):
             let mut q = self.question()
             q.def(item)
-            bytes := q.ask("c_owned").blob()
+            let mut r = q.ask("c_owned")
+            learn_rows(self.build.deep, &mut r)
+            bytes := r.blob()
             if bytes.is_empty():
                 return .None
             let (mut into, mut paths) = (self.build.pool, self.build.paths)
-            let .Some(outline) = read_outline(bytes, &mut *into, &mut *paths) else:
+            let .Some(outline) = read_outline(bytes, self.build.deep, &mut *into, &mut *paths) else:
                 self.failed("a closure")
                 return .None
             let mut owned = self.owned

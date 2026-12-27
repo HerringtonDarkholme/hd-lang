@@ -34,10 +34,13 @@ pub enum EntryKind {
     /// What the link of one program made of an instance's unit, for the next
     /// link of that program (`selfhost/src/wasm_opt/kept.hd`).
     Linked,
+    /// The row of a deep type, by its hash, which the bodies of `Owned` entries
+    /// name (`pkg.types.wire.Deep`).
+    Deep,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 14] = [
+    pub const ALL: [EntryKind; 15] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -52,6 +55,7 @@ impl EntryKind {
         EntryKind::Decls,
         EntryKind::Effects,
         EntryKind::Linked,
+        EntryKind::Deep,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -70,6 +74,7 @@ impl EntryKind {
             EntryKind::Decls => "decls",
             EntryKind::Effects => "effects",
             EntryKind::Linked => "linked",
+            EntryKind::Deep => "deep",
         }
     }
 }

@@ -14,12 +14,12 @@ use std::cell::RefCell;
 
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
-use super::collected::{Instance, Providers};
+use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::own::kept::{KeptBody, Named};
@@ -120,6 +120,7 @@ impl Run<'_> {
             };
             #[cfg(feature = "testing")]
             {
+                use super::collected::Instance;
                 let names = self.names();
                 let bodies = || {
                     let bodies = c.collected.bodies(self, p).unwrap_or_default();
@@ -414,12 +415,12 @@ impl<'r, 'a> Link<'r, 'a> {
         Some(Cow::Borrowed(named))
     }
 
-    /// The outline of the body of instance `row`; `None` for one with no body of
+    /// The body of instance `row`; `None` for one with no body of
     /// its own, whose signature says what its callers read.
-    fn callee(&self, row: u32) -> Option<&[u8]> {
+    fn callee(&self, row: u32) -> Option<&Body> {
         let of = self.c.collected.instances.get(row as usize)?;
         let body = self.bodies.get(of.body as usize)?;
-        Some(self.run.kept_body(self.p, body)?.outline())
+        self.run.kept_body(self.p, body)
     }
 
     /// The request to the emitter whose bodies are `bodies`, by number, and
@@ -434,11 +435,15 @@ impl<'r, 'a> Link<'r, 'a> {
         let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
-        held.len_of(bodies);
-        for number in bodies {
-            let at = u32::from_le_bytes(*number) as usize;
-            let body = self.bodies.get(at).ok_or_else(another_form)?;
-            let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
+        let of = |number: &[u8; 4]| {
+            let body = self.bodies.get(u32::from_le_bytes(*number) as usize)?;
+            run.kept_body(self.p, body)
+        };
+        let bodies: Option<Vec<&Body>> = bodies.iter().map(of).collect();
+        let bodies = bodies.ok_or_else(another_form)?;
+        run.tell_deep(bodies.iter().copied(), &mut HashSet::default(), &mut held);
+        held.len_of(&bodies);
+        for body in &bodies {
             held.blob(body.bytes());
         }
         crate::wasm::work::link_bodies(bodies.len());
@@ -639,8 +644,8 @@ struct Talk<'l> {
     of: OfLink<'l>,
 }
 
-/// What a callee's body says, by its row ([`Link::callee`]).
-type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l [u8]>;
+/// A callee's body, by its row ([`Link::callee`]).
+type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l Body>;
 
 impl<'l> Talk<'l> {
     fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {

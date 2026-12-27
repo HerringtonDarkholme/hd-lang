@@ -66,7 +66,7 @@ impl Env<'_> {
             for m in members {
                 w.u8(u8::from(self.entry_root(m.body.item)));
                 w.u8(u8::from(m.silent));
-                w.blob(m.body.bytes());
+                w.body(self.run, &m.body);
                 self.write_list(m.args, w);
             }
         };
@@ -90,7 +90,7 @@ impl Env<'_> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::VERIFY);
             w.u8(u8::from(self.entry_root(body.item)));
-            w.blob(body.bytes());
+            w.body(self.run, body);
         };
         Ok(match self.staged(body, job, |_, _, _| Some(()))? {
             Made::Done(()) => None,
@@ -104,7 +104,7 @@ impl Env<'_> {
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::PRICE);
-            w.blob(body.bytes());
+            w.body(self.run, body);
         };
         Ok(match self.staged(body, job, |r, _, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
@@ -120,7 +120,7 @@ impl Env<'_> {
     pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<(DefId, [bool; 4])>> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::CALLS);
-            w.blob(body.bytes());
+            w.body(self.run, body);
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, _| {
             let tables = self.read_told(r, told)?;
@@ -149,10 +149,10 @@ impl Env<'_> {
         if status != DONE {
             return Some(Err(self.read_stop(status, r, told, &[])?.error));
         }
-        let body = Body::of(item, r.blob())?;
+        let body = self.run.told_body(item, r, told)?;
         let summary = Summary::read(r);
         let exclusive = if summary.has_copy() {
-            Some(Body::of(item, r.blob())?)
+            Some(self.run.told_body(item, r, told)?)
         } else {
             None
         };

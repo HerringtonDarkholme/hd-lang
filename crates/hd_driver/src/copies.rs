@@ -104,7 +104,7 @@ impl Env<'_> {
         }
         if let Some((body, hash)) = &copy.body {
             w.hash(*hash);
-            w.blob(body.bytes());
+            w.body(self.run, body);
         }
         Some(())
     }
@@ -136,7 +136,7 @@ impl Env<'_> {
             KEPT => None,
             READY | READER => {
                 let hash = r.hash();
-                Some((Body::of(node.0, r.blob())?, hash))
+                Some((self.run.told_body(node.0, r, w.told)?, hash))
             }
             _ => return None,
         };

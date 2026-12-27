@@ -12,7 +12,7 @@
 ## depth (#2423). The bytes are the Rust writer's, byte for byte.
 use std.mem.replace
 use std.simd.Simd
-use pkg.hash.xxh3.Hash128
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.ids.Ids
 use pkg.types.intern.{KINDS, NONE, Paths}
@@ -37,6 +37,7 @@ use pkg.types.pool.{
     const_from_bits,
     inputs_from_bits,
     inputs_word,
+    is_local,
 }
 use pkg.types.room.make_room
 
@@ -360,6 +361,10 @@ pub struct TableWriter:
     ## The types written in full, in row order: what a reader of the rows has
     ## once it read them.
     made: List[u32]
+    ## Where the deep types that the tables name by hash are told, and the one
+    ## whose own row this is ([`Deep`]).
+    deep: (*mut Deep)?
+    whole: u32
 
 ## The types two programs that talk have told each other, in the order they
 ## were told. Each keeps its own copy, so a later table names one by its
@@ -414,7 +419,174 @@ pub fn table_writer() -> TableWriter:
         hashed_tys: [],
         known: .None,
         made: [],
+        deep: .None,
+        whole: NONE,
     }
+
+## Every so many levels of a type's nesting, tables that share a [`Deep`] name
+## the type there by its hash. Few types of a program reach the first.
+pub let DEEP_LEVELS: u32 = 8
+
+## Where the rows of deep types are kept between programs that pass each other
+## bodies. A body comes after those of its rows that its reader was not told of
+## ([`tell_rows`]), so few are asked for.
+pub trait DeepRows:
+    ## The row under `hash`; empty when there is none.
+    fn take(&mut self, hash: Hash128) -> List[u8]
+
+## Rows in memory, for programs that talk without the compiler.
+struct KeptRows:
+    rows: Map[Hash128, List[u8]] = {}
+    taken: usize = 0
+
+impl DeepRows for KeptRows:
+    fn take(&mut self, hash: Hash128) -> List[u8]:
+        self.taken += 1
+        match self.rows.get(&hash):
+            .Some(row) => row.clone()
+            .None => []
+
+struct DeepRow:
+    hash: Hash128
+    ## Every path that the type names at any depth, with its ancestors. A blob
+    ## that names the type by hash still has their rows, as the driver reads
+    ## what a stored body depends on there.
+    paths: List[u32]
+
+## The types told by hash, so that a body in a nest is not written with all the
+## levels below it: Merkle's scheme, as git names a tree by its content. The
+## row of a type at such a level is its tables down to the next one, whose
+## hashes stand for the rest, so equal types have equal rows in every program.
+##
+## Cost: each such type is written once and read once, in at most
+## `DEEP_LEVELS` levels of rows and one row for each path that it names.
+pub struct Deep:
+    rows: Map[u32, DeepRow]
+    at: Map[Hash128, u32]
+    ## The rows made here that the next message tells.
+    fresh: List[(Hash128, List[u8])]
+    ## Those told to this program that no body has needed.
+    waiting: Map[Hash128, List[u8]]
+    from: *mut dyn DeepRows
+
+pub fn deep(from: *mut dyn DeepRows) -> Deep:
+    Deep { rows: {}, at: {}, fresh: [], waiting: {}, from }
+
+## Tells the rows that `deep` made since the last message, before a body that
+## may name them.
+pub fn tell_rows(deep: *mut Deep, out: &mut Writer) -> void:
+    let mut shared = deep
+    out.len(shared.fresh.len())
+    for (hash, row) in replace(&mut shared.fresh, []):
+        out.hash(hash)
+        out.take_blob(row)
+
+## Learns the rows that [`tell_rows`] told.
+pub fn learn_rows(deep: *mut Deep, r: &mut Reader) -> void:
+    let mut shared = deep
+    for _ in 0..r.count():
+        hash := r.hash()
+        row := r.blob()
+        if !shared.at.contains_key(&hash):
+            shared.waiting[hash] = row
+
+## One whose rows stay in memory.
+pub fn deep_alone() -> *mut Deep:
+    box(deep(box(KeptRows {})))
+
+# Whether tables with a `Deep` name `t` by its hash. A body's own types hold
+# variables, and their ids are another body's next.
+fn is_cut(pool: &Pool, t: u32) -> bool:
+    if is_local(t):
+        return false
+    d := pool.depth(t)
+    d != 0 && d % DEEP_LEVELS == 0
+
+# Gives the rows of `t` and of the cut types in it that were not given yet, the
+# inner ones first. Whether each has a row: none that holds a variable does.
+fn give_deep(deep: *mut Deep, pool: &Pool, paths: &Paths, t: u32) -> bool:
+    let mut stack: List[(u32, bool)] = [(t, false)]
+    let mut seen = Ids::new()
+    let mut kids: List[u32] = []
+    let mut shared = deep
+    while !stack.is_empty():
+        let (u, ready) = stack.pop().unwrap()
+        if !ready:
+            if seen.contains(u) || shared.rows.contains_key(&u):
+                continue
+            seen.set(u, 0)
+            if is_cut(pool, u):
+                stack.push((u, true))
+            kids.clear()
+            pool.children(u, &mut kids)
+            for k in &kids:
+                stack.push((*k, false))
+            continue
+        let mut w = table_writer()
+        w.deep = .Some(deep)
+        w.whole = u
+        let .Some(row) = w.ty(pool, paths, u) else:
+            return false
+        let mut out = writer()
+        w.write(paths, &mut out)
+        out.u32(row)
+        hash := xxh3_128(&out.bytes)
+        shared.rows[u] = DeepRow { hash, paths: w.paths() }
+        shared.at[hash] = u
+        shared.fresh.push((hash, out.bytes))
+    true
+
+# Reads the row under `hash`, after those that it names and this program has
+# not read; `.None` when one is missing or malformed.
+fn take_deep(deep: *mut Deep, hash: Hash128, pool: &mut Pool, paths: &mut Paths) -> u32?:
+    let mut shared = deep
+    let mut stack: List[(Hash128, Reader?)] = [(hash, .None)]
+    while !stack.is_empty():
+        let (next, row) = stack.pop().unwrap()
+        if shared.at.contains_key(&next):
+            continue
+        match row:
+            .None =>
+                found := match shared.waiting.remove(&next):
+                    .Some(told) => told
+                    .None =>
+                        let mut from = shared.from
+                        from.take(next)
+                if xxh3_128(&found) != next:
+                    return .None
+                let mut r = reader(found)
+                inner := hashes_named(&mut r)?
+                r.seek(0)
+                stack.push((next, .Some(r)))
+                for h in inner:
+                    stack.push((h, .None))
+            .Some(found) =>
+                let mut r = found
+                t := read_in(&mut r, pool, paths, &[], false, .Some(deep))?
+                u := t.ty(r.u32())?
+                if !r.ok():
+                    return .None
+                shared.at[next] = u
+                shared.rows[u] = DeepRow { hash: next, paths: t.paths }
+    shared.at.get(&hash).copied()
+
+# The hashes that the tables which `r` starts at name types by; `.None` when
+# they are cut short.
+fn hashes_named(r: &mut Reader) -> List[Hash128]?:
+    for _ in 0..r.count():
+        r.skip(5)
+        _ := r.text()
+    for _ in 0..r.count():
+        _ := r.text()
+    let mut out: List[Hash128] = []
+    for _ in 0..r.count():
+        tag := r.u8()
+        n := r.count()
+        if tag == TAG_HASHED && n == 4:
+            out.push(r.hash())
+        else:
+            r.skip(4 * n)
+    if r.ok(): .Some(out) else: .None
 
 ## A writer whose tables name each type `told` holds by its position: a
 ## talk's, which [`TableWriter.tell`] ends.
@@ -627,6 +799,7 @@ impl TableWriter:
             # the memo's size per key.
             let mut tmp = table_writer()
             tmp.hashing = self.hashing
+            tmp.deep = self.deep
             tmp.hashes = replace(&mut self.hashes, {})
             written := tmp.ty(pool, paths, *k)
             self.hashes = replace(&mut tmp.hashes, {})
@@ -691,18 +864,20 @@ impl TableWriter:
                     self.ty_index.set(u, last)
                     continue
                 .None => pass
+            if u != self.whole && is_cut(pool, u):
+                match self.deep:
+                    .Some(deep) =>
+                        if !give_deep(deep, pool, paths, u):
+                            return .None
+                        for p in &deep.rows[&u].paths:
+                            _ := self.path(paths, *p)
+                        last = self.hash_row(u, deep.rows[&u].hash)
+                        continue
+                    .None => pass
             if self.hashing:
                 match self.hashes.get(&u):
                     .Some(h) =>
-                        hash := *h
-                        words := [
-                            u32(hash.lo & 0xFFFFFFFF),
-                            u32(hash.lo >> 32),
-                            u32(hash.hi & 0xFFFFFFFF),
-                            u32(hash.hi >> 32),
-                        ]
-                        last = self.row(TAG_HASHED, &words)
-                        self.ty_index.set(u, last)
+                        last = self.hash_row(u, *h)
                         self.hashed_tys.push(u)
                         continue
                     .None => pass
@@ -717,6 +892,27 @@ impl TableWriter:
                 self.walk.swap(lo, hi)
                 lo += 1
         .Some(last)
+
+    ## Whether the tables name a deep type by its hash.
+    pub fn names_deep(&self) -> bool:
+        self.deep.is_some() && self.ty_rows.any(fn(r): r.tag == TAG_HASHED)
+
+    ## Names the deep types that the tables hold by hash, whose rows `deep` is
+    ## given.
+    pub fn sharing(&mut self, deep: *mut Deep) -> void:
+        self.deep = .Some(deep)
+
+    # The row of `t` that is `hash`.
+    fn hash_row(&mut self, t: u32, hash: Hash128) -> u32:
+        words := [
+            u32(hash.lo & 0xFFFFFFFF),
+            u32(hash.lo >> 32),
+            u32(hash.hi & 0xFFFFFFFF),
+            u32(hash.hi >> 32),
+        ]
+        row := self.row(TAG_HASHED, &words)
+        self.ty_index.set(t, row)
+        row
 
     ## The row of `t`, which is not written yet.
     fn ty_row(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
@@ -865,14 +1061,18 @@ pub fn read_tables(
     paths: &mut Paths,
     known: &List[u32],
 ) -> Tables?:
-    read_in(r, pool, paths, known, false)
+    read_in(r, pool, paths, known, false, .None)
+
+## [`read_tables`] of tables whose deep types `deep` has the rows of.
+pub fn read_sharing(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, deep: *mut Deep) -> Tables?:
+    read_in(r, pool, paths, &[], false, .Some(deep))
 
 ## Reads the tables [`TableWriter.tell`] wrote, and learns what they tell;
 ## `.None` when `told` is not what their writer had.
 pub fn read_told(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Tables?:
     if usize(r.u32()) != told.types.len():
         return .None
-    t := read_in(r, pool, paths, &told.types, false)?
+    t := read_in(r, pool, paths, &told.types, false, .None)?
     told.learn(&t.made())
     .Some(t)
 
@@ -880,7 +1080,7 @@ pub fn read_told(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut 
 ## inference variables and canonical placeholders (`TAG_INFER`,
 ## `TAG_CANON`), into a pool with an open body (`Pool.begin_body`).
 pub fn read_variables(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Tables?:
-    read_in(r, pool, paths, &[], true)
+    read_in(r, pool, paths, &[], true, .None)
 
 fn read_in(
     r: &mut Reader,
@@ -888,6 +1088,7 @@ fn read_in(
     paths: &mut Paths,
     known: &List[u32],
     variables: bool,
+    deep: (*mut Deep)?,
 ) -> Tables?:
     let mut t = Tables { paths: [], syms: [], rows: [], tags: [] }
     count := r.count()
@@ -915,7 +1116,16 @@ fn read_in(
         words.clear()
         for _ in 0..n:
             words.push(r.u32())
-        v := read_row(&t, pool, tag, &words, known, variables)?
+        v := match deep:
+            .Some(shared) if tag == TAG_HASHED && n == 4 =>
+                hash := Hash128 {
+                    lo: u64(words[0]) | (u64(words[1]) << 32),
+                    hi: u64(words[2]) | (u64(words[3]) << 32),
+                }
+                match shared.at.get(&hash):
+                    .Some(known) => *known
+                    .None => take_deep(shared, hash, pool, paths)?
+            _ => read_row(&t, pool, tag, &words, known, variables)?
         t.rows.push(v)
         t.tags.push(tag)
     if r.ok(): .Some(t) else: .None
@@ -1312,6 +1522,62 @@ tests:
                 read := read_tables(&mut r, &mut pool, &mut paths, &known).unwrap()
                 assert_equal(read.ty(row), .Some(part))
             assert_equal(rows, depth)
+
+    it("names a nest's deep types by hash: each level is told once, however many blobs name it"):
+        # A body per level of a nest, as a build has: with each written whole,
+        # four times the levels was sixteen times the rows.
+        let mut spent: List[usize] = []
+        for depth in [32, 128]:
+            let mut pool = new_pool()
+            let mut paths = Paths::new()
+            let mut kept = box(KeptRows {})
+            let mut told = box(deep(kept))
+            leaf := item(&mut paths, "nest", "Leaf")
+            let mut t = pool.intern_ty(&.Adt(.Declared(leaf), EMPTY_LIST))
+            let mut blobs: List[(List[u8], u32, string)] = []
+            let bytes: usize = 0
+            for _ in 0..depth:
+                one := pool.list(&[t])
+                t = pool.intern_ty(&.Adt(.Product(false), one))
+                let mut w = table_writer()
+                w.sharing(told)
+                row := w.ty(&pool, &paths, t).unwrap()
+                # What a stored body depends on is read from its paths.
+                assert(w.paths().contains(&leaf))
+                assert(w.ty_rows() <= 2 * usize(DEEP_LEVELS) + 2)
+                blob := bytes_of(&w, &paths)
+                for (hash, bytes) in &told.fresh:
+                    kept.rows[hash] = bytes.clone()
+                told.fresh.clear()
+                bytes += blob.len()
+                blobs.push((blob, row, "${pool.depth(t)}"))
+            assert_equal(kept.rows.len(), usize(depth) / usize(DEEP_LEVELS))
+            for (_, row) in &kept.rows:
+                bytes += row.len()
+            spent.push(bytes)
+            # Another program reads the deepest first, then the others.
+            let mut pool2 = new_pool()
+            let mut paths2 = Paths::new()
+            read := box(deep(kept))
+            blobs.reverse()
+            for (blob, row, levels) in &blobs:
+                let mut r = reader(blob.clone())
+                found := read_sharing(&mut r, &mut pool2, &mut paths2, read).unwrap()
+                assert_equal("${pool2.depth(found.ty(row).unwrap())}", levels)
+            assert_equal(kept.taken, usize(depth) / usize(DEEP_LEVELS))
+            # A program that read a type writes the bytes its writer did.
+            let mut again = table_writer()
+            again.sharing(read)
+            let (blob, row, _) = &blobs[0]
+            let mut r = reader(blob.clone())
+            deepest := read_sharing(&mut r, &mut pool2, &mut paths2, read).unwrap().ty(row).unwrap()
+            _ := again.ty(&pool2, &paths2, deepest)
+            assert_equal(bytes_of(&again, &paths2), blob.clone())
+            # A row that is gone is a miss, not another type.
+            gone := box(deep(box(KeptRows {})))
+            let mut r = reader(blob.clone())
+            assert(read_sharing(&mut r, &mut new_pool(), &mut Paths::new(), gone).is_none())
+        assert(spent[1] <= 5 * spent[0])
 
     it("writes a row's keys in content order, whatever order they were interned in"):
         let mut first: List[u8] = []
