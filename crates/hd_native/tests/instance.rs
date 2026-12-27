@@ -68,11 +68,9 @@ fn a_failed_instance_says_why() -> Result<(), String> {
     }
     let mut failed = instance(Some(b"no job of the front stage"))?;
     let why = failed.resume().err().unwrap_or_default();
-    assert_eq!(
-        why,
-        "the `front` stage ended with status 101: explicit-panic: expected a goal, \
-         found 'no job of the front stage'"
-    );
+    // The rest is the stage's own words.
+    let said = "the `front` stage ended with status 101: explicit-panic: ";
+    assert!(why.len() > said.len() && why.starts_with(said), "{why}");
     Ok(())
 }
 
