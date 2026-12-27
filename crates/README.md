@@ -25,7 +25,7 @@ in each crate's `Cargo.toml`.
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
-| `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
+| `hd_testkit` | Determinism and incremental-test support, and what starts the test suites whose runners are hd (`selfhost/src/cases`, `selfhost/src/testkit`) | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
@@ -204,9 +204,10 @@ check keys, so it cannot reuse an unchecked result.
   tree), `tests/wasm/` (wat) and `tests/` itself (the rest); run them with
   `cargo test -p hd_driver --test stages`. The runner is hd,
   [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
-  build holds: run `scripts/build-stages.sh` after an edit there. It asks
-  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) for the views that
-  need a stage still in Rust. The header's directives are in
+  build holds: run `scripts/build-stages.sh` after an edit there. It makes
+  every view, from what
+  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) answers of a build
+  and of a run of its program. The header's directives are in
   [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
   case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).

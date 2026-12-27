@@ -1213,7 +1213,6 @@ fn nothing_of_std(talk: &Talk, t: &Tables, r: &mut Reader) -> List[u8]?:
         return .None
     let mut w = writer()
     w.len(0)
-    talk.tell(&table_telling(talk.told), &mut w)
     for _ in &defs:
         w.len(0)
         w.u8(0)
@@ -1267,7 +1266,7 @@ impl Asker for Family:
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
                 declaring(self.talk.pool, self.talk.paths, self.talk.sections)
-                    .write(self.talk.pool, self.talk.paths, self.talk.told, &items, &mut w)
+                    .write(self.talk.pool, self.talk.paths, &items, &mut w)
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
@@ -1307,7 +1306,7 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
     let mut w = writer()
     item := function(*talk.asking, result, call)
     declaring(talk.pool, talk.paths, talk.sections)
-        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
 # An item that is an ordinary function, which gives no guard back.
@@ -1321,7 +1320,7 @@ fn generic_item(talk: &Talk) -> List[u8]:
     def := *talk.asking
     item := Item { def, name: 0, public: true, data: .Fn(sig, FnAttrs {}) }
     declaring(talk.pool, talk.paths, talk.sections)
-        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
 # No body, and a function that gives no guard back.
@@ -1445,7 +1444,8 @@ fn coded(talk: &Talk, body: &Body) -> List[u8]:
     let mut code = writer()
     code.u8(1)
     code.hash(ZERO)
-    talk.body(body, &mut code)
+    code.u8(0)
+    code.blob(&write_body(body, &*talk.pool, &*talk.paths).unwrap())
     code.bytes
 
 # The answer for a constant that `init` stores.

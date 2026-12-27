@@ -60,10 +60,11 @@ use pkg.tir.body.{
     PROJ_INDEX,
     PROJ_KIND,
 }
+use pkg.tir.edits.{Edits, FOREIGN, INSTEAD, STEP}
 use pkg.tir.opaque.{facts, result_at, reveal}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
-use pkg.tir.wire.{read_told_body}
+use pkg.tir.wire.{read_body, read_told_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
 use pkg.types.wire.{
@@ -380,16 +381,6 @@ impl Build:
         let mut told = self.told
         read_told_body(r, &mut *pool, &mut *paths, &mut *told)
 
-    ## A body as the checker made it, with its constant vectors folded
-    ## (`std-simd.from-fn.constant`), before any pass reads or copies it.
-    ## Cost: one scan of its calls, and none without `std.simd`.
-    pub fn read_checked(&self, r: &mut Reader) -> Body?:
-        let mut body = self.read_body(r)?
-        vectors := &self.known.vectors
-        if vectors.from_fn != NONE:
-            _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.usize_bits)
-        .Some(body)
-
     ## The answer to a `kind` question about what `tables` names, by `words`,
     ## and its note.
     pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
@@ -629,16 +620,8 @@ impl Build:
         let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
         let mut reads = self.reads
-        let .Some(found) = read_raws(
-            &mut r,
-            &mut *pool,
-            &mut *paths,
-            &mut *told,
-            &mut *reads,
-            defs,
-        ) else:
+        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *reads, defs) else:
             return false
         let mut raws = self.raws
         let k = 0
@@ -910,16 +893,35 @@ impl Build:
             .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    # A byte, then a body's hash and wire form when it is 1.
+    # A byte, then when it is 1 a checked body: its key, what to change in it
+    # (`pkg.tir.edits`), and its bytes as the store has them. Its constant
+    # vectors are folded (`std-simd.from-fn.constant`) before any pass reads or
+    # copies it.
+    # Cost: the body's bytes once, and a scan of its calls for one of a fetched
+    # package and where the program has `std.simd`.
     fn hashed(&self, r: &mut Reader) -> Hashed?:
         if r.u8() == 0:
             return .None
         hash := r.hash()
-        match self.read_checked(r):
-            .Some(body) => .Some(Hashed { body, hash })
-            .None =>
-                self.decline("a body that does not read")
-                .None
+        bits := r.u8()
+        let mut edits = Edits { foreign: bits & FOREIGN != 0 }
+        if bits & INSTEAD != 0:
+            from := self.named_item(r)
+            edits.instead = .Some((from, self.named_item(r)))
+        if bits & STEP != 0:
+            item := self.named_item(r)
+            start := r.u32()
+            edits.step = .Some((item, start, r.u32()))
+        let mut pool = self.pool
+        let mut paths = self.paths
+        let .Some(mut body) = read_body(r.blob(), &mut *pool, &mut *paths) else:
+            self.decline("a body that does not read")
+            return .None
+        edits.apply(&mut body, fn(d): self.item(d).takes_site())
+        vectors := &self.known.vectors
+        if vectors.from_fn != NONE:
+            _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.usize_bits)
+        .Some(Hashed { body, hash })
 
     ## The checked body of `def`, one object however often it is asked for.
     pub fn body(&self, def: u32) -> (*Hashed)?:
@@ -1464,13 +1466,15 @@ impl Nominal for Build:
 
 tests:
     use std.testing.assert_equal
-    use pkg.program.items.TYPED
+    use pkg.program.items.CODE
+    use pkg.tir.body.KIND_FACT
+    use pkg.tir.wire.write_body
     use pkg.types.intern.HIDDEN
     use pkg.types.pool.I32
-    use pkg.types.wire.{read_told, table_telling}
+    use pkg.types.wire.read_told
 
     # Says of each item it is asked about that it has no declaration, and of
-    # each hidden one that its body has no result and no parameter.
+    # each hidden one that its body is a function's facts.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
@@ -1483,19 +1487,16 @@ tests:
             let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
             let mut r = reader(request.clone())
             t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-            let mut tables = table_telling(told)
-            let mut words = writer()
-            for _ in 0..r.count():
-                words.len(0)
-                hidden := paths.kind(t.def(r.u32()).unwrap()) == HIDDEN
-                words.u8(if hidden: TYPED else: 0)
-                if hidden:
-                    words.u32(NONE)
-                    words.len(0)
             let mut w = writer()
             w.len(0)
-            tables.tell(&*paths, &mut *told, &mut w)
-            w.bytes.append(&mut words.bytes)
+            for _ in 0..r.count():
+                def := t.def(r.u32()).unwrap()
+                w.len(0)
+                if paths.kind(def) != HIDDEN:
+                    w.u8(0)
+                    continue
+                w.u8(CODE)
+                w.blob(&write_body(&Body { item: def, kind: KIND_FACT }, &*pool, &*paths).unwrap())
             w.bytes
 
     it("a family's factory has its result by its name alone"):

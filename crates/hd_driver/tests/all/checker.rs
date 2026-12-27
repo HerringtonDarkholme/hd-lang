@@ -64,7 +64,10 @@ fn check_entry_bytes_scale_with_module_size() {
 
     let measure = |n: usize| {
         let mut src = MemorySources::default();
-        src.insert("src/lib.hd", &hd_testkit::programs::small_functions(n));
+        src.insert(
+            "src/lib.hd",
+            &hd_testkit::program(hd_testkit::Shape::SmallFunctions, n),
+        );
         let store = crate::warm_store();
         let host = hd_testkit::serial_host(&src, &store);
         let out = build(&host, "app", &Goal::Analyze);

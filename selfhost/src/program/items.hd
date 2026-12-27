@@ -57,7 +57,10 @@ use pkg.resolve.item.{
 }
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_ROW, Pool}
-use pkg.types.wire.{Reader, Tables, Told, read_told}
+use pkg.tir.body.{KIND_DEFAULT, KIND_FACT, KIND_INIT}
+use pkg.tir.facts.params
+use pkg.tir.wire.read_body
+use pkg.types.wire.Reader
 
 # The hints of an `@inline` attribute's byte (`CallAttrs.inline`).
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never, .Never]
@@ -69,9 +72,8 @@ let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never, .Never]
 pub let HAS_ITEM: u8 = 1
 pub let BODY: u8 = 2
 pub let INIT_SUSPENDS: u8 = 4
-pub let TYPED: u8 = 8
+pub let CODE: u8 = 8
 pub let HELD: u8 = 16
-pub let DEFAULT: u8 = 32
 
 ## An item as the driver answers it.
 pub struct Raw:
@@ -80,6 +82,10 @@ pub struct Raw:
     ## it has one.
     pub section: u32 = NONE
     pub flags: u8 = 0
+    ## Whether its body says what it takes and gives, for want of a signature;
+    ## and whether that is a parameter's default.
+    pub typed: bool = false
+    pub default: bool = false
     ## Whose parameters its types use: itself, or the item around a default.
     pub owner: u32 = NONE
     ## What a body with no signature takes and gives. A factory of the
@@ -88,9 +94,6 @@ pub struct Raw:
     pub result: u32 = NONE
 
 impl Raw:
-    pub fn typed(&self) -> bool:
-        self.flags & TYPED != 0
-
     ## Its declaration's signature.
     pub fn sig(&self) -> (*FnSig)?:
         self.item?.sig()
@@ -103,40 +106,45 @@ impl Raw:
             .Method(of, _, _, _) => of
             _ => NONE
 
-## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
+## A record for each of `defs`: its byte, and for `HAS_ITEM`
 ## the number of the section that holds its declaration, which the build reads
-## itself. For `TYPED` follow the rows of its result and of its parameters.
+## itself. For `CODE` follow the bytes of its body, which has no signature.
 ## Before each is what its answer read: whoever uses one item depends on no
 ## other that was asked for with it.
 pub fn read_raws(
     r: &mut Reader,
     pool: &mut Pool,
     paths: &mut Paths,
-    told: &mut Told,
     reads: &mut Reads,
     defs: &List[u32],
 ) -> List[(u32, Raw)]?:
-    t := read_told(r, pool, paths, told)?
     let mut out: List[(u32, Raw)] = []
     for def in defs:
         note := reads.learn(r)
-        out.push((note, read_raw(r, &t, paths, *def)?))
+        out.push((note, read_raw(r, pool, paths, *def)?))
     if r.ok(): .Some(out) else: .None
 
-fn types(r: &mut Reader, t: &Tables) -> List[u32]:
-    [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
-
-fn read_raw(r: &mut Reader, t: &Tables, paths: &Paths, def: u32) -> Raw?:
+fn read_raw(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, def: u32) -> Raw?:
     let mut out = Raw { flags: r.u8(), owner: def }
     if out.flags & HAS_ITEM != 0:
         out.section = r.u32()
-    else if out.typed():
+    if out.flags & CODE == 0:
+        return .Some(out)
+    b := read_body(r.blob(), pool, paths)?
+    # A declared item's own body is an init, whatever its kind says of the
+    # default it may be.
+    declared := out.flags & HAS_ITEM != 0
+    out.default = b.kind == KIND_DEFAULT && !declared
+    out.typed = b.kind == KIND_INIT || out.default || (b.kind == KIND_FACT && !declared)
+    if !out.typed:
+        return .Some(out)
+    if !declared:
         # A default's body or a function's facts: its types use the parameters
         # of the declaration it is a member of.
         out.owner = paths.parent(def)
-    if out.typed():
-        out.result = t.ty(r.u32()).unwrap_or(NONE)
-        out.params = types(r, t)
+    if !b.sub_root.is_empty():
+        out.result = b.ty[usize(b.sub_root[0])]
+    out.params = [for l in params(&b) => b.local_ty[usize(l)]]
     .Some(out)
 
 # Which of the parameters that an item's own path owns are rows, after
@@ -202,7 +210,7 @@ pub fn item_facts(
     above: (*Item)?,
 ) -> ItemFacts:
     let mut out = no_intrinsic()
-    defaulted := raw.flags & DEFAULT != 0
+    defaulted := raw.default
     if defaulted:
         out.params = raw.params.clone()
         out.result = raw.result

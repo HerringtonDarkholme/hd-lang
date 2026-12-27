@@ -8,7 +8,6 @@
 ## therefore costs O(log n) in the edits of the round, not a scan of those
 ## taken (#1851). rustfix finds an edit's place in a list of the file's
 ## parts, which it searches and splits for each edit.
-use pkg.diag.record.Edit
 
 ## The bytes `start..end` of the round's file `file`.
 @derive(Eq, Debug)

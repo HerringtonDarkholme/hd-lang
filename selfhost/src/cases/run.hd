@@ -5,31 +5,10 @@
 ## each other and one that fails says so alone (`src/bin/cases_stage.hd`).
 use pkg.cases.case.{Build, Program, parse}
 use pkg.cases.diff.diff
-use pkg.cases.views.made
+use pkg.cases.suite.{Suite, below}
+use pkg.cases.views.view
 use std.encoding.{Deserialize, Serialize}
 use std.text.StringBuilder
-
-## What another stage shows as a view.
-pub enum Shown:
-    Text(text: string)
-    ## There is no such view.
-    Unknown
-    ## The view failed, and why.
-    Failed(why: string)
-
-## A crate's `tests` folder, whose paths have `/`, and the views that are not
-## made in hd yet.
-pub trait Suite:
-    ## The text of a file; none when there is no such file.
-    fn read!(&self, path: string) -> Result[string?, string]
-    ## The names in a folder, and whether each is a folder; none when there is
-    ## no such folder.
-    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]
-    ## Writes a file, and makes the folders to it.
-    fn write!(&mut self, path: string, text: string) -> Result[void, string]
-    fn remove!(&mut self, path: string) -> Result[void, string]
-    ## The view `name` of `program` as `build`.
-    fn view!(&mut self, name: string, build: Build, program: Program) -> Shown
 
 ## What one case did: the baselines it has, none when its header does not
 ## say, and what is wrong.
@@ -37,26 +16,6 @@ pub trait Suite:
 pub struct Ran:
     pub baselines: List[string]?
     pub failures: List[string]
-
-## The files below `folder`, by their paths: the names of a folder in byte
-## order, and what is in a folder where its name is.
-##
-## Cost: one question per folder, and a sort of its names.
-fn below!(folder: string) -> Result[List[string], string] $ Suite:
-    let mut files: List[string] = []
-    let mut rest = [(folder, true)]
-    while (next := rest.pop()).is_some():
-        let .Some((path, is_folder)) = next else:
-            break
-        if !is_folder:
-            files.push(path)
-            continue
-        let mut names = $.use(Suite).list!(path)?.unwrap_or([])
-        names.sort_by_key(fn(n): n._0)
-        names.reverse()
-        for (name, inner) in names:
-            rest.push(("$path/$name", inner))
-    .Ok(files)
 
 ## The cases to run, in order: all of them, or with `only`, which is
 ## `HD_STAGE_ONLY`, those whose paths under `cases/` start with one of its
@@ -127,26 +86,13 @@ fn shown!(
 ) -> Result[string, string] $ Suite:
     out := StringBuilder::new()
     for (words, build) in builds:
-        text := match made(dump, program):
-            .Some(text) => text
-            .None =>
-                match $.use(Suite).view!(dump, build.clone(), program.clone()):
-                    .Text(text) => text
-                    .Unknown => return .Err("is no view of this suite")
-                    .Failed(why) => return .Err("at $words: $why")
-        # A program that hangs or is too slow for a stage case is a failure and
-        # never a baseline, so a hang cannot be blessed (#3152).
-        if overran(text):
-            return .Err("at $words: the program did not end within the host's limit")
+        text := match view!(dump, build.clone(), program):
+            .Ok(text) => text
+            .Err(why) => return .Err("at $words: $why")
         if builds.len() > 1:
             out.push("== @build: $words\n")
         out.push(text)
     .Ok(out.build())
-
-# Whether a view shows a run that the Node host stopped at its limit
-# (`TIMED_OUT` of `crates/hd_testkit/src/stages/node_host.rs`).
-fn overran(text: string) -> bool:
-    text.lines().any(fn(l): l.starts_with("host failed: the run did not end within"))
 
 ## What is wrong with a suite, empty for nothing: what each case said, in the
 ## order of the cases, then, when `whole` says that every case ran, the
@@ -174,11 +120,16 @@ pub fn finish!(ran: List[Ran], whole: bool, bless: bool) -> Result[string, strin
     .Ok(failures.join("\n\n"))
 
 tests:
-    # A suite in memory, whose views show their name, or what `views` says.
+    use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran as Output}
+
+    # A suite in memory, whose programs do `ran`, or do not build for `why`.
     struct Fake:
         files: Map[string, string] = {}
-        views: Map[string, Shown] = {}
-        asked: List[string] = []
+        ran: Output = printed("hi\n")
+        why: string? = .None
+
+    fn printed(text: string) -> Output:
+        .Ended(0, text.to_utf8(), [])
 
     impl Suite for Fake:
         fn read!(&self, path: string) -> Result[string?, string]:
@@ -203,16 +154,38 @@ tests:
             _ := self.files.remove(&path)
             .Ok(())
 
-        fn view!(&mut self, name: string, build: Build, program: Program) -> Shown:
-            self.asked.push(name)
-            match self.views.get(&name):
-                .Some(.Text(text)) => .Text(text.clone())
-                .Some(.Failed(why)) => .Failed(why.clone())
-                .Some(.Unknown) => .Unknown
-                .None => .Text("$name of ${program.text.len()} bytes, ${build.target}\n")
+        fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]:
+            match self.why:
+                .Some(why) => .Err(why)
+                .None => .Ok(Built { module: true })
+
+        fn module!(
+            &mut self,
+            build: Build,
+            program: Program,
+            asked: List[Asked],
+        ) -> Result[Module, string]:
+            .Err("no build")
+
+        fn bodies!(
+            &mut self,
+            goal: Goal,
+            build: Build,
+            program: Program,
+        ) -> Result[List[Body], string]:
+            .Err("no build")
+
+        fn run!(
+            &mut self,
+            goal: Goal,
+            build: Build,
+            program: Program,
+            chosen: string?,
+        ) -> Result[Output, string]:
+            .Ok(self.ran.clone())
 
     fn input() -> string:
-        "# @dump: tokens tree wat\nx := 1\n"
+        "# @dump: tokens tree stdout\nx := 1\n"
 
     fn suite(cases: List[(string, string)]) -> *mut Fake:
         let mut files: Map[string, string] = {}
@@ -230,21 +203,19 @@ tests:
 
     it("blessing writes only baselines, and a run without them fails"):
         suite := suite([("topic/one.hd", input())])
-        assert(run!(suite).contains("baselines/topic/one.wat does not exist"))
+        assert(run!(suite).contains("baselines/topic/one.stdout does not exist"))
         assert_equal(run!(suite, bless=true), "")
         assert_equal(suite.files.len(), 4)
         assert_equal(
-            suite.files.get(&"baselines/topic/one.wat").copied(),
+            suite.files.get(&"baselines/topic/one.stdout").copied(),
             .Some(
-                ";; Generated by HD_BLESS=1 from topic/one.hd; do not edit.\nwat of 32 bytes, v8\n",
+                "# Generated by HD_BLESS=1 from topic/one.hd; do not edit.\nexit: 0\n-- stdout\nhi\n",
             ),
         )
         first := suite.files.get(&"baselines/topic/one.tokens").copied().unwrap_or("")
         assert(first.starts_with("# Generated by HD_BLESS=1 from topic/one.hd"))
         assert_equal(run!(suite), "")
         assert_equal(suite.files.get(&"cases/topic/one.hd").copied(), .Some(input()))
-        # Only `wat` is another stage's.
-        assert_equal(suite.asked.filter(fn(v): v != "wat").len(), 0)
         suite.files["baselines/topic/one.tokens"] = "stale\n"
         assert(
             run!(suite)
@@ -287,27 +258,24 @@ tests:
     it("a view that fails fails its case, and its baseline stays"):
         suite := suite([("a.hd", input()), ("b.hd", input())])
         assert_equal(run!(suite, bless=true), "")
-        suite.views["wat"] = .Failed("a view failed")
-        report := "cases/a.hd `wat` at dev: a view failed\n\ncases/b.hd `wat` at dev: a view failed"
+        suite.why = .Some("a view failed")
+        report := "cases/a.hd `stdout` at dev: a view failed\n\ncases/b.hd `stdout` at dev: a view failed"
         assert_equal(run!(suite), report)
         assert_equal(run!(suite, bless=true), report)
-        assert(suite.files.contains_key(&"baselines/a.wat"))
-        suite.views["wat"] = .Unknown
-        assert(run!(suite).starts_with("cases/a.hd `wat` is no view of this suite"))
+        assert(suite.files.contains_key(&"baselines/a.stdout"))
 
-    it("a run past the host's limit is never a baseline"):
+    it("a program that overruns is never a baseline"):
         suite := suite([("a.hd", "# @dump: stdout\n# @build: dev | release\n")])
-        suite.views["stdout"] = .Text("host failed: the run did not end within 60s\n")
+        suite.ran = .Overran
         report := run!(suite, bless=true)
         assert_equal(
             report,
             "cases/a.hd `stdout` at dev: the program did not end within the host's limit",
         )
         assert_equal(suite.files.len(), 1)
-        # A program may print the words, and a host may fail otherwise.
-        for text in ["exit: 0\nthe run did not end within reason\n", "host failed: it crashed\n"]:
-            suite.views["stdout"] = .Text(text)
-            assert_equal(run!(suite, bless=true), "")
+        # A host that fails otherwise is a behavior.
+        suite.ran = .Failed("it crashed")
+        assert_equal(run!(suite, bless=true), "")
         assert_equal(
             suite.files.get(&"baselines/a.stdout").copied(),
             .Some(
@@ -320,4 +288,4 @@ tests:
         assert_equal(run!(suite, bless=true), "")
         suite.files["cases/a.hd"] = "x := 1\n"
         assert_equal(run!(suite, bless=true), "cases/a.hd: no `# @dump:` directive")
-        assert(suite.files.contains_key(&"baselines/a.wat"))
+        assert(suite.files.contains_key(&"baselines/a.stdout"))

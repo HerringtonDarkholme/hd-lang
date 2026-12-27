@@ -6,11 +6,11 @@
 //! several tests at once, and the installs conflicted or hung.
 //!
 //! The compiler is found once per test binary ([`rustc`]): with rustup, the
-//! build's own toolchain if it is installed, else the default one, read
-//! from `rustup toolchain list -v` with auto-install off, outside the
-//! repository; without rustup, the sysroot of the `rustc` on `PATH`. Builds
-//! run one at a time, each with a bounded wait, and a failure panics with
-//! the reason.
+//! build's own toolchain if it is installed, else the default one, as
+//! `selfhost/src/testkit/toolchains.hd` reads `rustup toolchain list -v`, with
+//! auto-install off, outside the repository; without rustup, the sysroot of
+//! the `rustc` on `PATH`. Builds run one at a time, each with a bounded wait,
+//! and a failure panics with the reason.
 //!
 //! Cost: one `rustup` process per test binary, then one compiler process
 //! per library.
@@ -121,10 +121,10 @@ fn resolve() -> Result<PathBuf, String> {
         },
         "rustup",
     ) {
-        return pick(&list, option_env!("RUSTUP_TOOLCHAIN"), |path| {
-            path.is_file()
-        })
-        .ok_or_else(|| format!("rustup lists no installed toolchain with a rustc:\n{list}"));
+        let folders = crate::jobs::toolchains(&list, option_env!("RUSTUP_TOOLCHAIN"))?;
+        return (folders.into_iter().map(|folder| folder.join(&rustc)))
+            .find(|path| path.is_file())
+            .ok_or_else(|| format!("rustup lists no installed toolchain with a rustc:\n{list}"));
     }
     let sysroot = output(
         {
@@ -141,35 +141,6 @@ fn resolve() -> Result<PathBuf, String> {
     } else {
         Err(format!("no rustc at {}", path.display()))
     }
-}
-
-/// The `rustc` of the toolchain to use from `rustup toolchain list -v`'s
-/// `list`, each line `NAME [(default)] [(active)] PATH`: the one named
-/// `build`, else the default, else the first, among those whose `rustc`
-/// `exists`.
-fn pick(list: &str, build: Option<&str>, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let rustc = Path::new("bin").join(exe("rustc"));
-    let toolchains: Vec<(&str, bool, PathBuf)> = list
-        .lines()
-        .filter_map(|line| {
-            let (name, mut rest) = line.trim().split_once(char::is_whitespace)?;
-            let mut default = false;
-            // The markers before the path, which may hold spaces.
-            while let Some(after) = rest.trim_start().strip_prefix('(') {
-                let (marker, tail) = after.split_once(')')?;
-                default |= marker.contains("default");
-                rest = tail;
-            }
-            Some((name, default, Path::new(rest.trim()).join(&rustc)))
-        })
-        .filter(|(_, _, rustc)| exists(rustc))
-        .collect();
-    toolchains
-        .iter()
-        .find(|(name, _, _)| build.is_some_and(|b| name.starts_with(b) || b.starts_with(name)))
-        .or_else(|| toolchains.iter().find(|(_, default, _)| *default))
-        .or_else(|| toolchains.first())
-        .map(|(_, _, rustc)| rustc.clone())
 }
 
 /// The `rustc` every test library is built with, found once.
@@ -211,31 +182,6 @@ pub fn build(source: &Path, out: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// CI's test job: the build's toolchain is not installed, so the
-    /// default one is used, and nothing is installed.
-    #[test]
-    fn a_missing_build_toolchain_falls_back_to_the_default() {
-        let list = "stable-x86_64-unknown-linux-gnu (active, default) /r/toolchains/stable\n\
-                    1.97.1-x86_64-unknown-linux-gnu /r/toolchains/1.97.1\n";
-        let rustc = |t: &str| {
-            Path::new("/r/toolchains")
-                .join(t)
-                .join("bin")
-                .join(exe("rustc"))
-        };
-        let only_stable = |p: &Path| p.starts_with("/r/toolchains/stable");
-        assert_eq!(
-            pick(list, Some("1.97.1-x86_64-unknown-linux-gnu"), only_stable),
-            Some(rustc("stable"))
-        );
-        assert_eq!(
-            pick(list, Some("1.97.1-x86_64-unknown-linux-gnu"), |_| true),
-            Some(rustc("1.97.1")),
-            "the build's own, when installed"
-        );
-        assert_eq!(pick(list, None, |_| false), None);
-    }
 
     /// Locally the compiler is a toolchain's own, not a proxy.
     #[test]

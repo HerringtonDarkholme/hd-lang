@@ -73,18 +73,15 @@ impl Declaring:
         &self,
         pool: *mut Pool,
         paths: *mut Paths,
-        told: *mut Told,
         items: &List[(List[u8], u8, Item)],
         out: &mut Writer,
     ) -> void:
         let mut names = self.names
         let mut pool = pool
         let mut paths = paths
-        let mut told = told
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
         let mut sections = self.sections
-        table_telling(told).tell(&names.paths, &mut *told, out)
         for (read, flags, item) in items:
             out.blob(read)
             out.u8(flags)
@@ -95,7 +92,7 @@ impl Declaring:
 
     ## Has `item` as the section of its number.
     pub fn keep(&self, pool: *mut Pool, paths: *mut Paths, item: Item) -> void:
-        self.write(pool, paths, box(Told::new()), &[([], 0, item)], &mut writer())
+        self.write(pool, paths, &[([], 0, item)], &mut writer())
 
 ## The answer to a "section" question that `r` holds.
 pub fn section(sections: *mut Map[u32, List[u8]], r: &mut Reader) -> List[u8]:
@@ -231,7 +228,7 @@ impl Items:
         # ruled out: a test asks about what it declared.
         defs := [for _ in 0..r.u32() => t.def(r.u32()).unwrap()]
         items := [for d in defs => (self.read(), self.byte(d), self.item(d))]
-        self.declaring.write(self.pool, self.paths, self.told, &items, out)
+        self.declaring.write(self.pool, self.paths, &items, out)
 
     # What an answer read, one query of a byte, where the test counts notes.
     fn read(&self) -> List[u8]:

@@ -1,13 +1,14 @@
 //! Plain hd stage cases and separate generated baselines.
 //! `HD_BLESS=1` updates only `tests/baselines/`.
 
-use hd_testkit::stages::{Build, Program, node_host, program_wasm, shown_run, stdout};
+use hd_testkit::stages::node_host::{self, Ran};
+use hd_testkit::stages::{Build, Program, program_wasm};
 use std::time::Duration;
 
 #[test]
 fn stage_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
+    hd_testkit::stages::run_dir(&dir);
     // Every `stdout` case of the target shares one Node host; another
     // starts only after one crashed or overran. A run narrowed by
     // HD_STAGE_ONLY may select no `stdout` case and start none.
@@ -24,18 +25,18 @@ fn stage_fixtures_match() {
 #[test]
 fn syntax_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/syntax");
-    hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
+    hd_testkit::stages::run_dir(&dir);
 }
 
 /// The cases of the linear-memory backend, most of them the code it emits.
 #[test]
 fn wasm_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasm");
-    hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
+    hd_testkit::stages::run_dir(&dir);
 }
 
-/// The `stdout` view's text of a lone `node host/run.ts` run of `wasm`.
-fn lone_run(wasm: &[u8], name: &str) -> String {
+/// What a lone `node host/run.ts` run of `wasm` does.
+fn lone_run(wasm: &[u8], name: &str) -> Ran {
     let path =
         std::env::temp_dir().join(format!("hd-stage-lone-{}-{name}.wasm", std::process::id()));
     std::fs::write(&path, wasm).expect("write the program");
@@ -45,13 +46,30 @@ fn lone_run(wasm: &[u8], name: &str) -> String {
         .output()
         .expect("node");
     let _ = std::fs::remove_file(&path);
-    let exit = ran
-        .status
-        .code()
-        .map_or_else(|| "signal".to_owned(), |c| c.to_string());
-    shown_run(&exit, &ran.stdout, &ran.stderr)
+    let exit = ran.status.code().expect("no signal ends it");
+    Ran {
+        exit: u8::try_from(exit).expect("a status"),
+        stdout: ran.stdout,
+        stderr: ran.stderr,
+    }
 }
 
+/// What the program of `text` does on the shared host, and its module.
+fn shared_run(text: &str, limit: Duration) -> (Result<Ran, String>, Vec<u8>) {
+    let program = Program::new(text).expect("program");
+    let wasm = program_wasm(&program, Build::default()).expect("builds");
+    (node_host::run(&wasm, &[], limit), wasm)
+}
+
+fn ended(exit: u8, stdout: &str, stderr: &str) -> Ran {
+    Ran {
+        exit,
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+    }
+}
+
+const LIMIT: Duration = Duration::from_mins(1);
 const PANICS: &str = include_str!("programs/stages/panics.hd");
 const PRINTS: &str = include_str!("programs/stages/prints.hd");
 const GLOBAL: &str = include_str!("programs/stages/global.hd");
@@ -59,40 +77,30 @@ const GLOBAL: &str = include_str!("programs/stages/global.hd");
 #[test]
 fn the_shared_host_answers_as_a_lone_run_and_keeps_no_state_between_runs() {
     let expected = [
-        "exit: 3\n-- stdout\nbefore\n-- stderr\npanic: explicit-panic: stopped here\n",
-        "exit: 0\n-- stdout\none\n-- stderr\ntwo\n",
+        (
+            PANICS,
+            ended(3, "before\n", "panic: explicit-panic: stopped here\n"),
+        ),
+        (PRINTS, ended(0, "one\n", "two\n")),
         // The second run of the same program sees its own fresh global.
-        "exit: 0\n-- stdout\n3\n",
-        "exit: 0\n-- stdout\n3\n",
+        (GLOBAL, ended(0, "3\n", "")),
+        (GLOBAL, ended(0, "3\n", "")),
     ];
-    for (k, (text, expected)) in [PANICS, PRINTS, GLOBAL, GLOBAL]
-        .iter()
-        .zip(expected)
-        .enumerate()
-    {
-        let p = Program::new(text).expect("program");
-        let wasm = program_wasm(&p, Build::default()).expect("builds");
-        let shared = stdout(&p, Build::default());
-        assert_eq!(shared, expected, "run {k}");
-        assert_eq!(shared, lone_run(&wasm, &k.to_string()), "run {k}");
+    for (k, (text, expected)) in expected.into_iter().enumerate() {
+        let (shared, wasm) = shared_run(text, LIMIT);
+        assert_eq!(shared.as_ref(), Ok(&expected), "run {k}");
+        assert_eq!(lone_run(&wasm, &k.to_string()), expected, "run {k}");
     }
 }
 
 #[test]
 fn a_run_that_overruns_fails_alone_and_the_next_gets_a_new_host() {
-    let spin = Program::new(include_str!("programs/stages/spin.hd")).expect("program");
-    let failed = node_host::run(
-        &program_wasm(&spin, Build::default()).expect("builds"),
-        &[],
-        Duration::from_millis(500),
-    );
+    let spin = include_str!("programs/stages/spin.hd");
+    let (failed, _) = shared_run(spin, Duration::from_millis(500));
     assert!(
         failed.as_ref().is_err_and(|e| e.contains("did not end")),
         "{failed:?}"
     );
-    let prints = Program::new(PRINTS).expect("program");
-    assert_eq!(
-        stdout(&prints, Build::default()),
-        "exit: 0\n-- stdout\none\n-- stderr\ntwo\n"
-    );
+    let (next, _) = shared_run(PRINTS, LIMIT);
+    assert_eq!(next, Ok(ended(0, "one\n", "two\n")));
 }

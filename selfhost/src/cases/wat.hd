@@ -1,0 +1,926 @@
+## The `wat` view (#662): the Wasm instructions whose origin lies inside the
+## subject, per function, printed so the excerpt reads by eye and stays put when
+## unrelated code changes.
+##
+## - Functions print by name: the case's own without `app/main/`, an instance's
+##   body without its `#0`, a runtime helper without the module-order `#k` that
+##   tells helpers of one name apart. A generic instance adds its type arguments
+##   (`identity[i32]`), and a std function prints by its own name (`println`), or
+##   by its path when another function in the view has that name.
+## - Locals print by name: a parameter or a local by its source name (`b.x` for a
+##   struct field of a local of several values, `f.K` for the `K`th value of
+##   another), a parameter with a role by the role (`ctx`, `frame`, `env`, ...),
+##   and any other local as `t0`, `t1`, ... in the order the excerpt first names
+##   it.
+## - The releases at a function's exit come from where each place began: a
+##   local's binding statement, a temporary's instruction. The rest of the exit
+##   (the closing `end`, the result) comes from the whole body.
+## - A global prints by its binding's path or the runtime's name for it, static
+##   data by its address with a comment saying what it holds, and a type by its
+##   WAT signature.
+## - Memories are `buf`, `heap` and `stack`. Labels go; branch depths stay.
+## - Two different things that would print alike take `'1`, `'2`, ... in the
+##   order the view first names them.
+## - A function with any instruction in the subject also prints every instruction
+##   that has no source position (exit releases, the free of a temporary, inlined
+##   glue) under `;; (no span)`, so the excerpt hides nothing the function
+##   executes.
+## - The excerpt is a WAT module with only referenced imports. Source lines and
+##   omitted code are comments; control delimiters remain so a filtered body
+##   parses without pretending it validates.
+##
+## The build and the text of each instruction come from the suite
+## (`crates/hd_testkit/src/stages/answers.rs`), whose printer writes functions,
+## locals and types by their numbers.
+##
+## Cost: a pass over the functions of the build, and one over the instructions of
+## those that the view shows.
+use pkg.cases.build.{Asked, Built, Code, Function, Module, Static, of_case}
+use pkg.cases.case.{Build, Program}
+use pkg.cases.selectors.{Selected, selected, unemitted, unknown}
+use pkg.cases.text.{Lines, quoted}
+use std.text.StringBuilder
+
+# Whether an identifier may have each byte.
+let PLAIN: List[bool] = [for b in 0u8..=255 => b >= 0x21 && b <= 0x7E && !"\"(),;[]{}".to_utf8()
+    .contains(&b)]
+
+## One word of an instruction: text, or something that is named once the whole
+## view is known.
+enum Word:
+    Text(text: string)
+    Function(at: u32)
+    Local(at: u32)
+    Global(at: u32)
+    Memory(at: u32)
+    Table(at: u32)
+
+# Where a kept instruction of an excerpt comes from.
+enum From:
+    ## The subject, at this byte of the source.
+    Source(at: usize)
+    ## No source position (an exit release, a temporary's free, inlined glue):
+    ## printed under `;; (no span)` so the excerpt hides nothing a subject
+    ## function executes.
+    NoSpan
+    ## A control delimiter kept only so the excerpt parses.
+    Structure
+
+struct Excerpt:
+    function: Function
+    code: Code
+    rows: List[(From, List[Word])]
+
+## The functions of `built` that a view of `program` built as `build` shows:
+## those of the case, and those that a selector names.
+pub fn chosen(program: &Program, build: &Build, built: &Built) -> List[Asked]:
+    names := selected(&program.helpers)
+    let mut asked: List[Asked] = []
+    for (place, f) in built.functions.iter().enumerate():
+        if of_case(f, build) || names.has(f):
+            asked.push(Asked { place, bodies: bodies(f) })
+    asked
+
+fn bodies(f: &Function) -> List[string]:
+    let .Some(item) = f.item else:
+        return []
+    # The digits after the last `#`; what follows them is a part's name.
+    k := f.name.rsplit_once("#").map(fn(parts): parts._1).unwrap_or("")
+    end := k.to_utf8().position(fn(b): !digit(*b)).unwrap_or(k.len())
+    if end == 0: [item] else: ["$item#${k.slice(0, end)}", item]
+
+## The selectors of `program` that name no function of `built`.
+pub fn missed(program: &Program, built: &Built) -> List[string]:
+    unemitted(&selected(&program.helpers), &built.functions)
+
+## Why a case with the selectors `missed` fails: `dev`, its dev build, has no
+## function for some of them either. None when it has them all, so that the
+## case's build optimized them away.
+pub fn wrong(missed: &List[string], dev: &Built) -> string?:
+    none := unemitted(&selected(missed), &dev.functions)
+    if none.is_empty():
+        return .None
+    .Some(none.map(fn(name): unknown(*name, &dev.functions)).join("\n"))
+
+## The view of `program`: `code` is that of the functions `asked`, none for a
+## build without a module, and `missed` are the selectors that this build
+## optimized away.
+pub fn wat(
+    program: &Program,
+    built: &Built,
+    missed: &List[string],
+    asked: &List[Asked],
+    code: Module?,
+) -> string:
+    out := StringBuilder::new()
+    out.push("(module\n")
+    for code in code:
+        for name in missed:
+            out.push("  ;; @helper $name: inlined or removed by this build\n")
+        module(out, program, built, &Header::of(&code, &built.functions), asked, code.codes)
+    for line in built.render().lines():
+        out.push("  ;; $line\n")
+    out.push(")\n")
+    out.build()
+
+fn module(
+    out: *mut StringBuilder,
+    program: &Program,
+    built: &Built,
+    module: &Header,
+    asked: &List[Asked],
+    codes: List[Code],
+) -> void:
+    names := selected(&program.helpers)
+    # Each function's excerpt, as words, before anything is named.
+    let mut excerpts: List[Excerpt] = []
+    for (one, code) in asked.iter().zip(codes):
+        f := &built.functions[one.place]
+        rows := focused(program, &code, module, names.has(f))
+        if !rows.is_empty():
+            excerpts.push(Excerpt { function: f.clone(), code, rows })
+    let (mut functions, mut globals) = (Names {}, Names {})
+    let (mut memories, mut tables): (Map[u32, bool], Map[u32, bool]) = ({}, {})
+    let mut shown: Map[u32, bool] = {}
+    for one in &excerpts:
+        held := by_number(one.code.globals.clone())
+        shown[one.function.index] = true
+        functions.see(one.function.index, module.function_names(one.function.index))
+        for (_, words) in &one.rows:
+            for word in words:
+                match word:
+                    .Function(at) => functions.see(at, module.function_names(at))
+                    .Global(at) =>
+                        name := held.get(&at).copied().map(short_name).unwrap_or("global$at")
+                        globals.see(at, [name])
+                    .Memory(at) => memories[at] = true
+                    .Table(at) => tables[at] = true
+                    _ => pass
+    functions.settle()
+    globals.settle()
+    for (at, _) in &functions.seen:
+        if !shown.contains_key(&at):
+            name := functions.name(at)
+            import(out, name, "func ${id(name)}${module.signature_of(at)}")
+    for (at, _) in &globals.seen:
+        name := globals.name(at)
+        import(out, name, "global ${id(name)} ${module.globals[usize(at)]}")
+    for at in sorted(&memories):
+        name := memory_name(at)
+        import(out, name, "memory \$$name ${module.memories[usize(at)]}")
+    for at in sorted(&tables):
+        import(out, "table$at", "table \$table$at ${module.tables[usize(at)]}")
+    lines := Lines::of(program.text)
+    for one in &excerpts:
+        function(out, one, module, &functions, &globals, &lines)
+    if excerpts.is_empty():
+        out.push("  ;; no code from the subject\n")
+        for note in &built.notes:
+            out.push("  ;; ${note.replace("app.main.", "")}\n")
+
+fn sorted(numbers: &Map[u32, bool]) -> List[u32]:
+    [for (at, _) in numbers => *at].sorted()
+
+fn import(out: *mut StringBuilder, name: string, what: string) -> void:
+    out.push("  (import \"fixture\" ${quoted(name)} ($what))\n")
+
+# The first of `pairs` for each number.
+fn by_number[T](pairs: List[(u32, T)]) -> Map[u32, T]:
+    let mut known: Map[u32, T] = {}
+    for (at, value) in pairs:
+        _ := known.get_or_insert(at, value)
+    known
+
+fn function(
+    out: *mut StringBuilder,
+    one: &Excerpt,
+    module: &Header,
+    functions: &Names,
+    globals: &Names,
+    lines: &Lines,
+) -> void:
+    types := module.local_types(one)
+    count := module.params(one.function.index)
+    let mut locals = Locals::of(one)
+    for (_, words) in &one.rows:
+        for word in words:
+            match word:
+                .Local(at) => locals.see(at)
+                _ => pass
+    for at in 0..count:
+        locals.see(u32(at))
+    locals.names.settle()
+    out.push("  (func ${id(functions.name(one.function.index))}")
+    for at in 0..count:
+        out.push(" (param ${id(locals.names.name(u32(at)))} ${types[at]})")
+    out.push(module.results_of(one.function.index))
+    declared := [for (at, _) in &locals.names.seen if usize(at) >= count => at]
+    for at in declared.sorted():
+        out.push(" (local ${id(locals.names.name(at))} ${types[usize(at)]})")
+    out.push("\n")
+    let depth: usize = 0
+    let source: usize? = .None
+    let unspanned = false
+    for (from, words) in &one.rows:
+        match from:
+            .Source(at) =>
+                line := lines.of_byte(at)
+                if source != .Some(line):
+                    out.push("    ;; ${line + 1} | ${lines.text(line)}\n")
+                    source = .Some(line)
+                unspanned = false
+            .NoSpan =>
+                if !unspanned:
+                    out.push("    ;; (no span)\n")
+                    unspanned = true
+                source = .None
+            .Structure => pass
+        op := first(words)
+        if (op == "end" || op == "else") && depth > 0:
+            depth -= 1
+        out.push("    ${"  ".repeat(depth)}")
+        for (k, word) in words.iter().enumerate():
+            if k > 0:
+                out.push(" ")
+            out.push(
+                match word:
+                    .Text(text) => text
+                    .Function(at) => id(functions.name(at))
+                    .Local(at) => id(locals.names.name(at))
+                    .Global(at) => id(globals.name(at))
+                    .Memory(at) => "\$${memory_name(at)}"
+                    .Table(at) => "\$table$at"
+            )
+        out.push("\n")
+        if op == "block" || op == "loop" || op == "if" || op == "else":
+            depth += 1
+    out.push("  )\n")
+
+# The text that an instruction starts with.
+fn first(words: &List[Word]) -> string:
+    match words.first_ref():
+        .Some(.Text(text)) => text
+        _ => ""
+
+fn delimiter(op: string) -> bool:
+    op == "block" || op == "loop" || op == "if" || op == "else" || op == "end"
+
+let OMITTED: string = ";; ..."
+
+# The subject's instructions, every instruction of a subject function with no
+# source position, and only the control delimiters needed to parse the excerpt.
+# Omitted runs are comments, not code. A `whole` function, one that a selector
+# names, keeps every instruction. Empty when it has nothing of the subject.
+fn focused(
+    program: &Program,
+    code: &Code,
+    module: &Header,
+    whole: bool,
+) -> List[(From, List[Word])]:
+    held := by_number([for (at, data) in &code.statics => (at, static_label(data, module))])
+    words := code.instructions.map(fn(one): split(one._0, &held, module))
+    subject := code.instructions.map(fn(one):
+        one._1.is_some_and(fn(at): program.inside(at._0, at._1))
+    )
+    shows := whole || subject.any(fn(k): *k)
+    unspanned := [for (k, one) in code.instructions.iter().enumerate() => shows && one._1.is_none(
+    ) && !delimiter(first(&words[k]))]
+    let mut keep = [for k in 0..words.len() => subject[k] || unspanned[k]]
+    # How many instructions before each are kept.
+    let mut before: List[usize] = [0]
+    for k in &keep:
+        before.push(before[before.len() - 1] + (if *k: 1 else: 0))
+    # The open blocks: where each starts, and its `else`.
+    let mut open: List[(usize, usize?)] = []
+    let function_end: usize? = .None
+    for k in 0..words.len():
+        op := first(&words[k])
+        if op == "block" || op == "loop" || op == "if":
+            open.push((k, .None))
+        else if op == "else":
+            let (start, _) = open.pop().expect("an `else` is in an `if`")
+            open.push((start, .Some(k)))
+        else if op == "end":
+            match open.pop():
+                .Some((start, otherwise)) =>
+                    if before[k + 1] > before[start]:
+                        keep[start] = true
+                        keep[k] = true
+                        for k in otherwise:
+                            keep[k] = true
+                # The implicit end of the function becomes the `)`.
+                .None =>
+                    keep[k] = false
+                    function_end = .Some(k)
+    let mut out: List[(From, List[Word])] = []
+    let (omitted, any) = (false, false)
+    for (k, words) in words.into_iter().enumerate():
+        if function_end == .Some(k):
+            continue
+        if keep[k]:
+            let from: From = match code.instructions[k]._1:
+                .Some((at, _)) if subject[k] => .Source(at)
+                _ if unspanned[k] => .NoSpan
+                _ => .Structure
+            out.push((from, words))
+            omitted = false
+            any = true
+        else if !omitted:
+            out.push((.Structure, [.Text(OMITTED)]))
+            omitted = true
+    if any: out else: []
+
+# The words of `line`, an instruction as the printer writes it: without labels,
+# and with functions, locals, globals, memories and types named. `held` is what
+# the static data at each address holds.
+fn split(line: string, held: &Map[u32, string], module: &Header) -> List[Word]:
+    # The printer's own comments: `;; label = @1` and `(;@1;)`.
+    let text = line.split_once(";;").map(fn(parts): parts._0).unwrap_or(line)
+    while (open := text.split_once("(;")).is_some():
+        let .Some((head, rest)) = open else:
+            break
+        let .Some((_, tail)) = rest.split_once(";)") else:
+            break
+        text = "$head$tail"
+    # The body's last `end`.
+    if text.is_empty() || text.trim() == ")":
+        text = "end"
+    let words: List[string] = text.split_whitespace().collect()
+    if words.is_empty():
+        return []
+    op := words[0]
+    let mut out: List[Word] = [.Text(op)]
+    if words.len() == 2:
+        for at in words[1].parse::[u32]().ok():
+            if op == "local.get" || op == "local.set" || op == "local.tee":
+                return [.Text(op), .Local(at)]
+            if op == "global.get" || op == "global.set":
+                return [.Text(op), .Global(at)]
+            if op == "call" || op == "return_call" || op == "ref.func":
+                return [.Text(op), .Function(at)]
+        if op == "i32.const":
+            for at in words[1].parse::[i64]().ok():
+                for label in held.get(&u32(at & 0xFFFFFFFF)):
+                    return [.Text(op), .Text(words[1]), .Text(";; &$label")]
+    let k: usize = 1
+    # The next word if it is a number, else 0, which the printer leaves out.
+    let mut next = fn() -> u32:
+        let .Some(word) = words.get(k) else:
+            return 0
+        let .Ok(at) = word.parse::[u32]() else:
+            return 0
+        k += 1
+        at
+    if op.contains(".load") || op.contains(".store"):
+        out.push(.Memory(next()))
+    else if op.starts_with("memory."):
+        out.push(.Memory(next()))
+        if op == "memory.copy":
+            out.push(.Memory(next()))
+    else if op == "call_indirect" || op == "return_call_indirect":
+        out.push(.Table(next()))
+    while k < words.len():
+        # `(type N)`: the signature it names.
+        if words[k] == "(type" && k + 1 < words.len():
+            at := type_of("(type ${words[k + 1]}")
+            out.push(.Text(module.types[at].trim()))
+            k += 2
+        else:
+            out.push(.Text(words[k]))
+            k += 1
+    out
+
+## The linear backend's memories by index (`docs/compiler/wasm.md` §23.2).
+fn memory_name(at: u32) -> string:
+    match at:
+        0 => "heap"
+        1 => "buf"
+        2 => "stack"
+        _ => "memory?"
+
+# What static data holds, as the view names it.
+fn static_label(data: &Static, module: &Header) -> string:
+    match data:
+        .Bytes(bytes) =>
+            match string::from_utf8(bytes.clone()):
+                .Ok(text) if !text.contains("\0") => quoted(text)
+                _ => "bytes[${bytes.len()}]"
+        .Named(name) => short_name(name)
+        .Vtable(slots) =>
+            "vtable[${slots.map(fn(at): short_name(module.function(*at))).join(", ")}]"
+
+# WAT supports quoted identifiers for source names containing spaces, brackets
+# or Unicode; ordinary identifier characters stay unquoted.
+fn id(name: string) -> string:
+    plain := !name.is_empty() && name.to_utf8().all(fn(b): PLAIN[usize(*b)])
+    if plain: "\$$name" else: "\$${quoted(name)}"
+
+## A function's name without what changes with unrelated code or only repeats the
+## obvious: the case's own module path, an instance body's `#0`, a helper's
+## module-order `#k`.
+pub fn short_name(name: string) -> string:
+    name := name.strip_prefix("app/main/")
+        .or_else(fn(): name.strip_prefix("std/rt_tests.stage_case/"))
+        .unwrap_or(name)
+    # A suspending body's part: `f#0.poll`.
+    match name.split_once("#0."):
+        .Some((base, part)) => return "$base.$part"
+        .None => pass
+    match name.rsplit_once("#"):
+        .Some((base, k)) if k == "0" || name.starts_with("rt:") && digits(k) => base
+        _ => name
+
+fn digits(text: string) -> bool:
+    text.to_utf8().all(fn(b): digit(*b))
+
+fn digit(b: u8) -> bool:
+    b >= 0x30 && b <= 0x39
+
+# A function's names for the view, shortest first: a std function by its own
+# name (`println`, `List.push`), then by its path (`std/console/println`);
+# either with an instance's type arguments (`identity[i32]`).
+fn function_names(name: string, type_args: &List[string]) -> List[string]:
+    let mut full = short_name(name)
+    if !type_args.is_empty():
+        full = "$full[${type_args.map(fn(a): type_name(*a)).join(", ")}]"
+    match full.strip_prefix("std/"):
+        .Some(rest) =>
+            [rest.rsplit_once("/").map(fn(parts): parts._1).unwrap_or(rest), full]
+        .None => [full]
+
+# A type argument's printed name without the case's own module path:
+# `List[Body]`, not `List[main.Body]`.
+fn type_name(printed: string) -> string:
+    out := StringBuilder::new()
+    let (from, at) = (0usize, 0usize)
+    for c in printed.chars():
+        if !(c.is_alphanumeric() || c == '_' || c == '.'):
+            out.push(own(printed.slice(from, at)))
+            out.push("$c")
+            from = at + "$c".len()
+        at += "$c".len()
+    out.push(own(printed.slice(from, at)))
+    out.build()
+
+fn own(path: string) -> string:
+    for module in ["app.main.", "main.", "app."]:
+        for rest in path.strip_prefix(module):
+            return rest
+    path
+
+# Names for things the view shows. Each thing has its texts, shortest first, and
+# prints by the first that no other thing in the view shares at the same rank;
+# things alike in every text take `'1`, `'2`, ... in the order first seen.
+struct Names:
+    # Each thing's texts, in the order first seen.
+    seen: List[(u32, List[string])] = []
+    known: Map[u32, bool] = {}
+    # What each prints by, once all are seen.
+    names: Map[u32, string] = {}
+
+impl Names:
+    fn see(&mut self, at: u32, texts: List[string]) -> void:
+        if self.known.insert(at, true).is_none():
+            self.seen.push((at, texts))
+
+    # Names all that were seen. Cost: a step for each of their texts.
+    fn settle(&mut self) -> void:
+        ranks := self.seen.map(fn(one): one._1.len()).into_iter().max().unwrap_or(0)
+        let mut left = [for (at, _) in &self.seen => at]
+        for rank in 0..ranks:
+            let mut alike: Map[string, usize] = {}
+            for (_, texts) in &self.seen:
+                *alike.get_or_insert(at_rank(texts, rank), 0) += 1
+            for (at, texts) in &self.seen:
+                text := at_rank(texts, rank)
+                if alike.get(&text).copied() == .Some(1) && !self.names.contains_key(&at):
+                    self.names[at] = text
+        let mut taken: Map[string, usize] = {}
+        for (at, texts) in &self.seen:
+            text := at_rank(texts, ranks)
+            count := taken.get_or_insert(text, 0)
+            *count += 1
+            if !self.names.contains_key(&at):
+                self.names[at] = "$text'${*count}"
+
+    fn name(&self, at: u32) -> string:
+        self.names.get(&at).copied().unwrap_or("#$at")
+
+fn at_rank(texts: &List[string], rank: usize) -> string:
+    texts.get(rank).or_else(fn(): texts.last()).unwrap_or("")
+
+# The names of one function's locals.
+struct Locals:
+    known: List[string?]
+    # The names of the locals of the body as the ownership view has it, after
+    # instantiation renumbers them.
+    source: Map[string, string] = {}
+    names: Names = Names {}
+    temporaries: usize = 0
+
+impl Locals:
+    fn of(one: &Excerpt) -> Locals:
+        let mut locals = Locals { known: one.code.locals.clone() }
+        for line in one.code.own.lines():
+            for rest in line.trim().strip_prefix("local \$"):
+                for (k, rest) in rest.split_once(" "):
+                    name := rest.split_once(":").map(fn(parts): parts._0).unwrap_or(rest).trim()
+                    if !(name.is_empty() || name.starts_with("\$") || name.starts_with("_")):
+                        locals.source[k] = name
+        locals
+
+    fn see(&mut self, at: u32) -> void:
+        if self.names.known.contains_key(&at):
+            return
+        text := match self.known.get(usize(at)):
+            .Some(.Some(name)) => self.printed(name)
+            _ => .None
+        shown := match text:
+            .Some(text) => text
+            .None =>
+                self.temporaries += 1
+                "t${self.temporaries - 1}"
+        self.names.see(at, [shown])
+
+    fn printed(&self, name: string) -> string?:
+        let .Some(local) = name.strip_prefix("\$") else:
+            return .Some(name)
+        match local.split_once("."):
+            .Some((k, part)) => .Some("${self.source.get(&k)?}.$part")
+            .None => self.source.get(&local).copied()
+
+# What the view reads of the module's own lines.
+struct Header:
+    # Each function type's signature: ` (param i32) (result i32)`.
+    types: List[string] = []
+    # By index: the imports, then those with a body.
+    functions: Map[u32, Callable] = {}
+    globals: List[string] = []
+    memories: List[string] = []
+    tables: List[string] = []
+
+struct Callable:
+    name: string
+    type_args: List[string]
+    # Its number in the module's types.
+    type_at: usize
+
+impl Header:
+    fn of(code: &Module, functions: &List[Function]) -> Header:
+        let mut module = Header {}
+        heads := by_number(code.heads.clone())
+        for line in &code.lines:
+            # `(memory (;0;) 1)`, or `(import "env" "m" (memory (;0;) 1))`.
+            let .Some((head, rest)) = line.rsplit_once("(;") else:
+                continue
+            let .Some((_, rest)) = rest.split_once(";) ") else:
+                continue
+            let (outer, kind) = head.rsplit_once("(").unwrap_or(("", ""))
+            let mut parts = parted(rest)
+            match kind.trim():
+                "type" => module.types.push(" ${signature(rest)}".trim_end())
+                "func" =>
+                    at := u32(module.functions.len())
+                    module.functions[at] = Callable {
+                        name: imported(outer),
+                        type_args: [],
+                        type_at: type_of(rest),
+                    }
+                "global" => module.globals.push(parts[0])
+                "memory" => module.memories.push(parts.join(" "))
+                # Its least size and what it holds.
+                "table" =>
+                    number := fn(p: &string) -> bool: digits(*p)
+                    kept := parts.position(number).unwrap_or(0)
+                    module.tables.push("${parts[kept]} ${parts[parts.len() - 1]}")
+                _ => pass
+        for f in functions:
+            module.functions[f.index] = Callable {
+                name: f.name,
+                type_args: f.type_args.clone(),
+                type_at: heads.get(&f.index).copied().map(type_of).unwrap_or(0),
+            }
+        module
+
+    fn callable(&self, at: u32) -> &Callable:
+        self.functions.get(&at).expect("a function of the module")
+
+    fn function(&self, at: u32) -> string:
+        self.callable(at).name
+
+    fn function_names(&self, at: u32) -> List[string]:
+        f := self.callable(at)
+        function_names(f.name, &f.type_args)
+
+    fn signature_of(&self, at: u32) -> string:
+        self.types[self.callable(at).type_at]
+
+    fn results_of(&self, at: u32) -> string:
+        match self.signature_of(at).split_once(" (result "):
+            .Some((_, results)) => " (result $results"
+            .None => ""
+
+    # How many parameters a function has.
+    fn params(&self, at: u32) -> usize:
+        group(self.signature_of(at), "param").len()
+
+    fn local_types(&self, one: &Excerpt) -> List[string]:
+        let mut types = group(self.signature_of(one.function.index), "param")
+        types.extend(group(one.code.own_locals, "local"))
+        types
+
+# `(func (param i32) (result i32)))` without what is around the signature.
+fn signature(rest: string) -> string:
+    inner := rest.strip_prefix("(func").unwrap_or(rest).trim()
+    inner.strip_suffix("))").unwrap_or(inner)
+
+# The number in `(type 3)`.
+fn type_of(line: string) -> usize:
+    let .Some((_, rest)) = line.split_once("(type ") else:
+        return 0
+    rest.split_once(")").and_then(fn(parts): parts._0.parse::[usize]().ok()).unwrap_or(0)
+
+# `(import "module" "name" ` as `module/name`.
+fn imported(head: string) -> string:
+    parts := head.split("\"").collect::[List[string]]()
+    if parts.len() < 5: "" else: "${parts[1]}/${parts[3]}"
+
+# The types in `(param i32 i64)`, which is in `text`.
+fn group(text: string, name: string) -> List[string]:
+    match text.split_once("($name "):
+        .Some((_, rest)) => parted(rest)
+        .None => []
+
+# The parts of `text` that spaces divide, up to its end or the `)` that closes
+# what is around it. A part in parentheses is one: `(mut i32)`.
+fn parted(text: string) -> List[string]:
+    let mut parts: List[string] = []
+    let (from, depth) = (0usize, 0usize)
+    bytes := text.to_utf8()
+    for (at, b) in bytes.iter().enumerate():
+        if *b == 0x28:
+            depth += 1
+        else if *b == 0x29:
+            if depth == 0:
+                if from < at:
+                    parts.push(text.slice(from, at))
+                return parts
+            depth -= 1
+        else if *b == 0x20 && depth == 0:
+            if from < at:
+                parts.push(text.slice(from, at))
+            from = at + 1
+    if from < bytes.len():
+        parts.push(text.slice(from, bytes.len()))
+    parts
+
+tests:
+    use pkg.cases.build.{At, Report, Span}
+    use pkg.cases.case.parse
+    use std.testing.it_each
+
+    it_each(
+        "a name drops what moves with unrelated code",
+        [
+            ("app/main/step#0", "step"),
+            ("app/main/adder#1", "adder#1"),
+            ("app/main/wait#0.poll", "wait.poll"),
+            ("rt:release_ref#3", "rt:release_ref"),
+            ("std/rt.alloc/retain#0", "std/rt.alloc/retain"),
+            ("std/rt_tests.stage_case/f#0", "f"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(short_name(row._0), row._1)
+    )
+
+    it("a WAT string escapes no dollar sign"):
+        assert_equal(id("f[{open row}] \$ \"\\\$\n"), "\$\"f[{open row}] \$ \\\"\\\\\$\\n\"")
+        assert_equal(id("app/\$repl1/name"), "\$app/\$repl1/name")
+
+    # What each of `things` prints by.
+    fn named(things: List[(u32, List[string])]) -> List[string]:
+        let mut names = Names {}
+        for (at, texts) in &things:
+            names.see(at, texts.clone())
+        names.settle()
+        [for (at, _) in &things => names.name(at)]
+
+    it("a std function prints by its own name unless two share it"):
+        std_one := (1u32, function_names("std/console/println#0", &[]))
+        identity := (2u32, function_names("app/main/identity#0", &["main.Body"]))
+        len := (3u32, function_names("std/list/len#0", &["List[app.main.Body]"]))
+        assert_equal(
+            named([std_one.clone(), identity, len]),
+            ["println", "identity[Body]", "len[List[Body]]"],
+        )
+        own := (4u32, function_names("app/main/println#0", &[]))
+        assert_equal(named([std_one, own]), ["std/console/println", "println"])
+
+    it("alike names number in the order first seen"):
+        assert_equal(
+            named([(9, ["f"]), (4, ["g"]), (2, ["f"]), (9, ["f"])]),
+            ["f'1", "g", "f'2", "f'1"],
+        )
+
+    fn head() -> List[string]:
+        [
+            "(module",
+            "(@custom \"hd.build\" (before first) \"\\01\")",
+            "(type (;0;) (func))",
+            "(type (;1;) (func (param i32 i64) (result i32)))",
+            "(import \"hd:rt\" \"panic\" (func (;0;) (type 0)))",
+            "(table (;0;) 4 4 funcref)",
+            "(memory (;0;) 129)",
+            "(memory (;1;) i64 1 2 shared)",
+            "(global (;0;) (mut i32) i32.const 0)",
+            "(global (;1;) i64 i64.const 0)",
+            "(elem (;0;) (i32.const 0) func 1)",
+        ]
+
+    # A build whose only function of the case is `f`, and a runtime helper.
+    fn build() -> Built:
+        Built {
+            module: true,
+            functions: [
+                Function { index: 2, name: "app/main/f#0", item: .Some("app/main/f") },
+                Function { index: 1, name: "rt:enc#7" },
+            ],
+            notes: ["`app.main.g` is generic"],
+            reports: [report("warning", "a warning")],
+        }
+
+    fn report(severity: string, message: string) -> Report:
+        Report {
+            severity,
+            code: .Some("a-code"),
+            message,
+            at: At {},
+            span: Span { file: "main.hd", lo: 13, hi: 14 },
+            labels: [],
+            fixes: [],
+        }
+
+    fn printed(codes: List[Code]) -> Module?:
+        .Some(
+            Module {
+                lines: head(),
+                heads: [
+                    (1, "(func (;1;) (type 0))"),
+                    (2, "(func (;2;) (type 1) (param i32 i64) (result i32)"),
+                ],
+                codes,
+            },
+        )
+
+    fn code(instructions: List[(string, (usize, usize)?)]) -> Code:
+        Code {
+            own_locals: "(local i32 i32 f64)",
+            instructions,
+            locals: [.Some("\$0"), .None, .Some("\$1"), .None, .Some("ctx")],
+            statics: [(64, .Bytes([0x68, 0x69])), (4294967295, .Vtable([2, 0]))],
+            globals: [(1, "app/main/total")],
+            counts: [],
+            own: "fn f\n  local \$0 a: i32\n  local \$1 \$tmp: i32\n",
+        }
+
+    # The view of one function of `text` with the instructions `lines`.
+    fn view(text: string, lines: List[(string, (usize, usize)?)]) -> string:
+        case := parse("# @dump: wat\n$text").expect("a case")
+        built := build()
+        asked := chosen(&case.program, &case.builds[0]._1, &built)
+        codes := [for one in &asked => if one.place == 0: code(lines.clone()) else: code([])]
+        wat(&case.program, &built, &missed(&case.program, &built), &asked, printed(codes))
+
+    it("names, types and imports are those of what the instructions name"):
+        let at: (usize, usize)? = .Some((13, 14))
+        assert_equal(
+            view(
+                "x := 1\n",
+                [
+                    ("local.get 1", at),
+                    ("i32.const 64", at),
+                    ("i32.const -1", at),
+                    ("i32.const 7", at),
+                    ("i32.load 1 offset=4", at),
+                    ("memory.copy", at),
+                    ("call 0", at),
+                    ("call_indirect (type 1)", at),
+                    ("global.get 1", at),
+                    ("global.set 0", at),
+                    ("local.tee 4", at),
+                    ("local.set 3", at),
+                    (")", at),
+                ],
+            ),
+            [
+                "(module",
+                "  (import \"fixture\" \"hd:rt/panic\" (func \$hd:rt/panic))",
+                "  (import \"fixture\" \"total\" (global \$total i64))",
+                "  (import \"fixture\" \"global0\" (global \$global0 (mut i32)))",
+                "  (import \"fixture\" \"heap\" (memory \$heap 129))",
+                "  (import \"fixture\" \"buf\" (memory \$buf i64 1 2 shared))",
+                "  (import \"fixture\" \"table0\" (table \$table0 4 funcref))",
+                "  (func \$f (param \$a i32) (param \$t0 i64) (result i32) (local \$t1 i32) (local \$ctx f64)",
+                "    ;; 2 | x := 1",
+                "    local.get \$t0",
+                "    i32.const 64 ;; &\"hi\"",
+                "    i32.const -1 ;; &vtable[f, hd:rt/panic]",
+                "    i32.const 7",
+                "    i32.load \$buf offset=4",
+                "    memory.copy \$heap \$heap",
+                "    call \$hd:rt/panic",
+                "    call_indirect \$table0 (param i32 i64) (result i32)",
+                "    global.get \$total",
+                "    global.set \$global0",
+                "    local.tee \$ctx",
+                "    local.set \$t1",
+                "  )",
+                "  ;; warning: main.hd:13..14: a-code: a warning",
+                ")",
+            ].join("\n")
+            + "\n",
+        )
+
+    it("an excerpt keeps the blocks around the subject, and what has no source"):
+        text := "x := 1\n#    ^\n"
+        inside := (18usize, 19usize)
+        shown := view(
+            text,
+            [
+                ("nop", .Some((13, 14))),
+                ("block ;; label = @1", .Some((13, 14))),
+                ("loop ;; label = @2", .Some((13, 14))),
+                ("nop", .Some((13, 14))),
+                ("end", .Some((13, 14))),
+                ("if ;; label = @2", .None),
+                ("i32.const 1", .Some(inside)),
+                ("br_if 1 (;@1;)", .None),
+                ("else", .None),
+                ("nop", .Some((13, 14))),
+                ("end", .None),
+                ("end", .None),
+                ("drop", .None),
+                (")", .None),
+            ],
+        )
+        let (_, body) = shown.split_once("(func ").expect("a function")
+        let (_, body) = body.split_once("\n").expect("its body")
+        let (body, _) = body.split_once("\n  )\n").expect("its end")
+        assert_equal(
+            body.lines().map(fn(l): l.strip_prefix("    ").unwrap_or(l)).collect(),
+            [
+                ";; ...",
+                "block",
+                "  ;; ...",
+                "  if",
+                ";; 2 | x := 1",
+                "    i32.const 1",
+                ";; (no span)",
+                "    br_if 1",
+                "  else",
+                "    ;; ...",
+                "  end",
+                "end",
+                "drop",
+            ],
+        )
+
+    it("a function outside the subject is in no excerpt"):
+        assert_equal(
+            view("x := 1\n#    ^\n", [("nop", .Some((13, 14))), (")", .None)]),
+            "(module\n  ;; no code from the subject\n  ;; `g` is generic\n  ;; warning: main.hd:13..14: a-code: a warning\n)\n",
+        )
+
+    it("a selected helper prints whole, and one that the build removed has a line"):
+        case := parse("# @dump: wat\n# @helpers: enc gone\nx := 1\n").expect("a case")
+        built := build()
+        asked := chosen(&case.program, &case.builds[0]._1, &built)
+        assert_equal([for one in &asked => one.place], [0, 1])
+        gone := missed(&case.program, &built)
+        assert_equal(gone.clone(), ["gone"])
+        assert(wrong(&gone, &built).unwrap_or("").starts_with("`@helper gone` names no function"))
+        assert_equal(wrong(&["enc"], &built), .None)
+        # An empty function's `end` prints on its first line.
+        empty := code([("", .None)])
+        call := code([("nop", .None), (")", .None)])
+        shown := wat(&case.program, &built, &gone, &asked, printed([empty, call]))
+        assert(shown.starts_with("(module\n  ;; @helper gone: inlined or removed by this build\n"))
+        assert(shown.contains("  (func \$rt:enc\n    ;; (no span)\n    nop\n  )\n"))
+        assert(!shown.contains("(func \$f "))
+
+    it("a lifted local function has its own body"):
+        let mut f = build().functions[0].clone()
+        assert_equal(bodies(&f), ["app/main/f#0", "app/main/f"])
+        f.name = "app/main/f#12.poll"
+        assert_equal(bodies(&f), ["app/main/f#12", "app/main/f"])
+        f.name = "app/main/f"
+        assert_equal(bodies(&f), ["app/main/f"])
+        f.item = .None
+        assert_equal(bodies(&f), [])
+
+    it("a build without a module shows what it reports"):
+        case := parse("# @dump: wat\nx := 1\n").expect("a case")
+        built := Built { reports: [report("error", "a\n  b")] }
+        assert_equal(
+            wat(&case.program, &built, &[], &[], .None),
+            "(module\n  ;; error: main.hd:13..14: a-code: a\n  ;;   b\n)\n",
+        )

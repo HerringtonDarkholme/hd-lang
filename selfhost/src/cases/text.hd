@@ -1,0 +1,26 @@
+## The lines of a text, and a text in quotes.
+
+## `text` in quotes, with the escapes that WAT also has. hd's debug text has one
+## more, `\$`: each `$` has it.
+pub fn quoted(text: string) -> string:
+    debug(text).replace("\\\$", "\$")
+
+pub struct Lines:
+    lines: List[string]
+    starts: List[usize]
+
+impl Lines:
+    ## Cost: O(the text).
+    pub fn of(text: string) -> Lines:
+        let mut starts: List[usize] = [0]
+        for (at, _) in text.match_indices("\n"):
+            starts.push(at + 1)
+        Lines { lines: text.lines().collect(), starts }
+
+    ## The line of the byte `at`. Cost: a binary search.
+    pub fn of_byte(&self, at: usize) -> usize:
+        self.starts.partition_point(fn(s): *s <= at) - 1
+
+    ## A line without its end.
+    pub fn text(&self, line: usize) -> string:
+        self.lines.get(line).unwrap_or("")

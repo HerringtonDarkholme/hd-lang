@@ -291,13 +291,17 @@ impl ItemFacts:
     pub fn suspends(&self) -> bool:
         self.flags & SUSPENDS != 0
 
+    ## Whether it takes a record of where it is called.
+    pub fn takes_site(&self) -> bool:
+        self.flags & HIDDEN_SITE != 0
+
     ## How many value parameters a body of it has: its signature's, and the
     ## call's own place, a `string`, where a `@track_caller` function reads it
     ## (`fn.caller.site-argument`). `.None` for an item with no signature.
     pub fn arity(&self) -> usize?:
         if self.flags & DECLARED == 0:
             return .None
-        .Some(self.params.len() + (if self.flags & HIDDEN_SITE != 0: 1 else: 0))
+        .Some(self.params.len() + (if self.takes_site(): 1 else: 0))
 
     ## Whether a call of it takes the context of a row.
     pub fn needs_row(&self) -> bool:

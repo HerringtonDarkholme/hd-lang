@@ -1,0 +1,298 @@
+## What the suite says of a program that it builds: the data that the views
+## read. `hd_testkit::stages::answers` writes the same fields, and chooses none
+## of them.
+use pkg.cases.case.{Build, Program}
+use pkg.cases.dump.Dump
+use std.encoding.{Deserialize, Serialize}
+
+## What a program is built for.
+@derive(Eq, Debug, Serialize)
+pub enum Goal:
+    ## Every function that the case declares, with where each instruction comes
+    ## from, the layouts of its structs, and its bodies as the ownership passes
+    ## leave them.
+    Emit
+    ## Its bodies as the checker leaves them.
+    Bodies
+    ## What `hd check` reports of the package, or with `tests` what
+    ## `hd check --tests` does.
+    Check
+    ## The program of `main`.
+    Program
+    ## The same, with its functions.
+    Functions
+    ## The program of the `tests:` blocks, as `hd test` builds it.
+    Tests
+
+## A build, but for what is long: its code and its bodies.
+@derive(Deserialize)
+pub struct Built:
+    ## In content order.
+    pub reports: List[Report] = []
+    ## The path and the text of each file that a span of them is in, in the
+    ## order of the build's files.
+    pub texts: List[(string, string)] = []
+    ## Why a `Goal.Emit` build has nothing to emit.
+    pub notes: List[string] = []
+    ## Whether it has a module.
+    pub module: bool = false
+    ## The functions that have a body in the module.
+    pub functions: List[Function] = []
+    pub layouts: List[Layout] = []
+    pub `tests`: List[Test] = []
+
+## A diagnostic.
+@derive(Deserialize)
+pub struct Report:
+    pub severity: string
+    pub code: string?
+    pub message: string
+    pub at: At
+    pub span: Span
+    pub labels: List[Label]
+    pub fixes: List[Fix]
+
+## Another place that a diagnostic names.
+@derive(Deserialize)
+pub struct Label:
+    pub message: string
+    pub at: At
+    pub span: Span
+
+@derive(Deserialize)
+pub struct Fix:
+    pub title: string
+    ## Whether `hd check --fix` tries it.
+    pub exact: bool
+    pub edits: List[Edit]
+
+## The bytes of `span` become `text`.
+@derive(Deserialize)
+pub struct Edit:
+    pub span: Span
+    pub text: string
+
+## Where a report says that it is. One that no source causes has no file.
+@derive(Deserialize)
+pub struct At:
+    pub file: string? = .None
+    pub line: usize? = .None
+    pub column: usize? = .None
+
+## The bytes `lo..hi` of a file.
+@derive(Deserialize)
+pub struct Span:
+    pub file: string
+    pub lo: usize
+    pub hi: usize
+
+@derive(Deserialize)
+pub struct Function:
+    pub index: u32
+    pub name: string
+    ## The item that it compiles; a runtime helper has none.
+    pub item: string? = .None
+    ## An instance's type arguments, as they print.
+    pub type_args: List[string] = []
+
+## The memory of a struct that the case declares.
+@derive(Deserialize)
+pub struct Layout:
+    ## The struct's path.
+    pub item: string
+    pub name: string
+    ## Whether an object of it can be on a cycle.
+    pub cycle_capable: bool
+    pub place: Place
+    ## Its fields, and those inside each.
+    pub fields: List[Field]
+
+@derive(Deserialize)
+pub struct Field:
+    pub path: string
+    pub ty: string
+    pub offset: u32
+    pub place: Place
+
+## What a value takes in memory, and what lies in it.
+@derive(Deserialize)
+pub struct Place:
+    pub size: u32
+    pub align: u32
+    ## The offset of each counted reference in it, and whether only some
+    ## variants of an enum hold it.
+    pub counted: List[(u32, bool)]
+    pub niche: Niche?
+
+## The scalar of `bytes` bytes at `offset` holds only `start..=end`, which
+## wraps.
+@derive(Deserialize)
+pub struct Niche:
+    pub offset: u32
+    pub bytes: u8
+    pub start: u64
+    pub end: u64
+
+## A function whose body a view asks for.
+@derive(Serialize)
+pub struct Asked:
+    ## Its place in the build's functions.
+    pub place: usize
+    ## Where the build may have its owned body, the best first: a lifted
+    ## generic local function (`ITEM#K`) has its own.
+    pub bodies: List[string]
+
+## The code of a build's module, whose printer writes functions, locals and
+## types by their numbers.
+@derive(Deserialize)
+pub struct Module:
+    ## The printed lines before the first body: the types, imports, tables,
+    ## memories and globals.
+    pub lines: List[string]
+    ## The first printed line of each body, `(func (;3;) (type 1) ...`, by its
+    ## function's index.
+    pub heads: List[(u32, string)]
+    ## The functions asked for, in that order.
+    pub codes: List[Code]
+
+@derive(Deserialize)
+pub struct Code:
+    ## The line of its locals past the parameters, if it has any.
+    pub own_locals: string
+    ## Each instruction as it prints, and the bytes of the case's text that it
+    ## comes from. The `end` of an empty function is empty: it prints on the
+    ## function's first line.
+    pub instructions: List[(string, (usize, usize)?)]
+    ## What each local is: `$N` for local `N` of the owned body, `$N.K` for its
+    ## `K`th value, or a role.
+    pub locals: List[string?]
+    ## Static data by the address that the body names it by.
+    pub statics: List[(u32, Static)]
+    pub globals: List[(u32, string)]
+    ## The reference count operations that are left in it.
+    pub counts: List[Count]
+    ## The first of the asked bodies that the build has, or none.
+    pub own: string
+
+## What static data holds.
+@derive(Deserialize)
+pub enum Static:
+    Bytes(bytes: List[u8])
+    Named(name: string)
+    ## A vtable, by the function of each slot.
+    Vtable(slots: List[u32])
+
+@derive(Deserialize)
+pub struct Count:
+    ## `retain`, `release` or `free`.
+    pub action: string
+    ## The type that it counts, or a named runtime object.
+    pub subject: string
+    ## Why the operation stands.
+    pub reason: string
+    pub span: (usize, usize)?
+
+## A test case.
+@derive(Deserialize)
+pub struct Test:
+    ## `it`, `it_each`, `it_prop` or `it_prop_with`.
+    pub kind: string
+    pub name: string
+    pub file: string
+    pub line: u32
+    pub ignore: string? = .None
+    pub expect_panic: string? = .None
+    ## Its numbers in the program, for a case that can run.
+    pub run: (u32, u32)? = .None
+
+## What a program did on the default host.
+@derive(Deserialize)
+pub enum Ran:
+    ## It ended with the status `exit`.
+    Ended(exit: u8, stdout: List[u8], stderr: List[u8])
+    ## The host stopped it at its limit.
+    Overran
+    ## The host failed.
+    Failed(why: string)
+
+## A body of the case's package.
+@derive(Deserialize)
+pub struct Body:
+    pub path: string
+    ## A line `%N = ...` for each instruction, and lines for what the body has
+    ## beside them.
+    pub text: string
+    ## The bytes of the case's text that each instruction comes from.
+    pub spans: List[(usize, usize)?]
+
+impl Built:
+    pub fn failed(&self) -> bool:
+        self.reports.any(fn(r): r.severity == "error")
+
+    ## Its diagnostics, each at its bytes. Cost: O(their text).
+    pub fn render(&self) -> string:
+        let mut lines: List[string] = []
+        for r in &self.reports:
+            code := r.code.map(fn(code): "$code: ").unwrap_or("")
+            lines.push("${r.severity}: ${bytes(&r.span)}: $code${r.message}")
+            for label in &r.labels:
+                lines.push("  note: ${bytes(&label.span)}: ${label.message}")
+        lines.join("\n")
+
+    ## The text of a view whose rows are `out`, with its diagnostics after the
+    ## program. `nothing` is the row of one that has none and no error.
+    pub fn finish(&self, out: *mut Dump, program: &Program, nothing: string? = .None) -> string:
+        for row in nothing:
+            if out.is_empty() && !self.failed():
+                out.row(row)
+        rendered := self.render().trim_end()
+        if !rendered.is_empty():
+            out.at(program.text.len())
+            out.row(rendered)
+        out.finish()
+
+fn bytes(span: &Span) -> string:
+    "${span.file}:${span.lo}..${span.hi}"
+
+## The functions that the case declares, by their places.
+pub fn declared(build: &Build, built: &Built) -> List[usize]:
+    [for (place, f) in built.functions.iter().enumerate() if of_case(f, build) => place]
+
+## Whether the case declares the item that `f` compiles.
+pub fn of_case(f: &Function, build: &Build) -> bool:
+    prefix := if build.std: "std/rt_tests.stage_case/" else: "app/"
+    f.item.is_some_and(fn(item): item.starts_with(prefix))
+
+tests:
+    fn at(lo: usize, hi: usize) -> Span:
+        Span { file: "main.hd", lo, hi }
+
+    fn built(reports: List[Report]) -> Built:
+        Built { reports }
+
+    fn report(severity: string, code: string?) -> Report:
+        Report {
+            severity,
+            code,
+            message: "one\ntwo",
+            at: At {},
+            span: at(0, 1),
+            labels: [Label { message: "here", at: At {}, span: at(7, 8) }],
+            fixes: [],
+        }
+
+    it("a report shows its bytes, its code if it has one, and its labels"):
+        assert_equal(
+            built([report("warning", .Some("a-code")), report("error", .None)]).render(),
+            "warning: main.hd:0..1: a-code: one\ntwo\n  note: main.hd:7..8: here\nerror: main.hd:0..1: one\ntwo\n  note: main.hd:7..8: here",
+        )
+
+    it("a view of nothing says so, unless the build failed"):
+        program := Program::new("x := 1\n# subject\ny := 2\n").expect("a program")
+        finish := fn(built: Built) -> string:
+            built.finish(box(Dump::new(&program)), &program, .Some("nothing"))
+        assert_equal(finish(built([])), "nothing\n")
+        warned := finish(built([report("warning", .None)]))
+        assert(warned.starts_with("nothing\nwarning: "), reason=warned)
+        failed := finish(built([report("error", .None)]))
+        assert(failed.starts_with("error: main.hd"), reason=failed)

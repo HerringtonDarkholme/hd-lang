@@ -1,0 +1,55 @@
+## A small std of a test's own, and a test's code in front of a module of std.
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.syntax.std_manifest.{BUNDLE, File, MANIFEST, archive}
+
+## The manifest of `files`, each a path and its text, or with `bundle` the
+## bundle, as `src/bin/std_files.hd` writes them.
+##
+## Cost: a lex and a skim of each source of a manifest.
+pub fn std_archive(files: &List[(string, string)], bundle: bool) -> List[u8]:
+    let mut all: List[File] = []
+    for (path, text) in files:
+        skimmed := !bundle && path.ends_with(".hd")
+        skim := if skimmed: file_skim(&lex(text.to_utf8()), text) else: []
+        all.push(File { path, text, skim })
+    if bundle:
+        archive(BUNDLE, "std-sources", &all)
+    else:
+        archive(MANIFEST, "native-std-manifest", &all)
+
+## The module `text` with its documentation, the `##` lines that it starts with
+## and a blank line (`lex.doc.module.v2`), as plain comments of the same
+## length: below other code that block would document nothing
+## (`doc-comment-without-target`).
+pub fn undocumented(text: string) -> string:
+    let end: usize = 0
+    let blank = false
+    for line in text.split_inclusive("\n"):
+        if !line.starts_with("##"):
+            blank = line.trim().is_empty()
+            break
+        end += line.len()
+    if end == 0 || !blank:
+        return text
+    lines := [for line in text.slice(0, end)
+        .split_inclusive("\n") => "# ${line.slice(2, line.len())}"]
+    lines.join("") + text.slice(end, text.len())
+
+tests:
+    use pkg.syntax.std_manifest.read_manifest
+
+    it("a manifest has a skim of each source alone, and a bundle the texts"):
+        files := [("a.hd", "pub fn a() -> i32: 1\n"), ("b.md", "Guide.")]
+        read := read_manifest(std_archive(&files, false)).expect("a manifest")
+        assert_equal(
+            [for f in &read.files => (f.path, f.is_document())],
+            [("a.hd", false), ("b.md", true)],
+        )
+        bundle := string::from_utf8_lossy(std_archive(&files, true))
+        assert(bundle.starts_with(BUNDLE) && bundle.ends_with("i32: 1\nGuide."))
+
+    it("a module's documentation becomes comments, and other comments stay"):
+        assert_equal(undocumented("## A\n## B\n\n## of f\nfn f"), "#  A\n#  B\n\n## of f\nfn f")
+        for text in ["## of f\nfn f\n", "fn f\n", "", "## A\n"]:
+            assert_equal(undocumented(text), text)
