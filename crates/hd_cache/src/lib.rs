@@ -14,7 +14,7 @@ pub mod store;
 pub use disk::{DiskStore, IndexedEntry, LockFile};
 pub use flight::{FlightRun, SingleFlight};
 pub use store::{
-    CacheStore, DeferredStore, EntryKind, MemoryStore, OverlayStore, Recent, RecentRun,
+    CacheStore, DeferredStore, EntryKind, MAX_ENTRY, MemoryStore, OverlayStore, Recent, RecentRun,
     decode_entry, encode_entry,
 };
 

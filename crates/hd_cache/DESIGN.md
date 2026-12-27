@@ -704,7 +704,10 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   checked. A frame read is limited to 64 MiB and to the opened pack's
   bounds; compaction streams payload ranges instead of collecting a whole
   pack in memory. An entry over the limit is left out of its
-  batch, a miss for its next reader; the rest of the batch is kept.
+  batch, a miss for its next reader; the rest of the batch is kept. A
+  caller whose value can be larger stores it in parts, each its own entry
+  under a key made from its bytes, and one entry that lists them
+  (`hd_driver`'s `values.rs`): the build of a large package's tests.
 - **Crash recovery and GC races.** The collection walks with no lock,
   then deletes a pending file only when it can take its lock. A lease is
   locked before it is named `.pending`; a `.new` file an hour old is a
@@ -1014,9 +1017,13 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   A leased pack, a crowded run's open one, is not a source.
 - **Private accounting.** Private Clpack code keeps no size
   record: a command that publishes a loose entry asks for a collection,
-  which lists every loose shard and cleans each one over its share of the
-  cap by its per-shard mtime LRU. Between collections loose bytes may pass
-  the cap by one interval's writes, as ccache's cleanup lags its counters.
+  which lists every loose shard. When all of them together are over half the
+  cap, it removes the files used longest ago, down to 90% of that. The order
+  is over all shards: one file is a whole program's code, and a share of the
+  cap per shard, 40 MiB, removed the 200 MB of a large package's tests after
+  the run that wrote them. Half, so that the packs keep a place. Between
+  collections loose bytes may pass that by one interval's writes, as ccache's
+  cleanup lags its counters.
   A selected root may alias its directory; kind and shard links remain
   excluded. A collection measures the loose bytes first and gives the
   packed store the rest of the cap. Automatic collection counts an
@@ -1070,9 +1077,10 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   tracker, and holds the package-cache lock that other cargos wait for;
   hd's collector holds a lock no publisher or reader takes. ccache keeps
   per-directory size counters and cleans a full directory down to
-  `limit_multiple` of its share; hd cleans its loose shards to a share
-  the same way, without counters. The packed store needs a whole walk to
-  find orphans, so it collects whole, per interval. sccache's single server walks once at startup and
+  `limit_multiple` of its share, since its entries are small; hd's loose
+  files are few and large, so one order covers them, without counters. The
+  packed store needs a whole walk to find orphans, so it collects whole, per
+  interval. sccache's single server walks once at startup and
   evicts on insert; hd has no server, so LRU order lives in the shared
   index. rustc's incremental GC try-locks other sessions' lock files and
   deletes only those it can lock, as hd's lease and collection locks do.
