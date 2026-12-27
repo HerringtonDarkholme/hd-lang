@@ -80,7 +80,6 @@ impl Made {
             // Each runs for a command or a test of its own.
             Program::Syntax
             | Program::Lex
-            | Program::Lint
             | Program::Diag
             | Program::Edit
             | Program::Packages

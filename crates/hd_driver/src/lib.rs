@@ -2836,23 +2836,6 @@ pub fn source_flags(
     out
 }
 
-/// What is wrong with the places of the files of `sources`, as package
-/// `package`'s: each a file, the code and the message.
-#[must_use]
-pub fn layout_problems(
-    package: &str,
-    sources: &dyn SourceSet,
-    store: &dyn CacheStore,
-) -> Vec<(String, Code, String)> {
-    // The build itself reports why there is no table.
-    let Ok(table) = one_package(package, sources, store) else {
-        return Vec::new();
-    };
-    (table.problems.into_iter())
-        .map(|(file, code, message)| (table.files[file.idx()].clone(), code, message))
-        .collect()
-}
-
 /// The module table of `sources` alone, as package `package`.
 fn one_package(
     package: &str,

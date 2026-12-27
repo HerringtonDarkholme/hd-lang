@@ -61,11 +61,6 @@ module = "bin.lex_stage"
 name = "std-files"
 module = "bin.std_files"
 
-# The linter, which `hd lint` runs.
-[[executable]]
-name = "lint-stage"
-module = "bin.lint_stage"
-
 # The words of what a command reports, and the fixes of `hd check --fix`,
 # which `hd` runs.
 [[executable]]

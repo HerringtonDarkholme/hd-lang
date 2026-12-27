@@ -7,13 +7,12 @@
 ## Cost: the build. Besides it one step for each file and case of a program,
 ## for each unit test module the files that it reaches, and a read of each
 ## source with documentation that may hold a doc test.
+use pkg.command.doc_tests.{Doc, Flags, at_source, documented, placed}
 use pkg.command.engine.Engine
-use pkg.command.material.{program, unread}
-use pkg.command.test_jobs.{Case, Compiled, Doc, DocLine, Fixed, Flags, Made, Plan, Planned}
+use pkg.command.test_jobs.{Case, Compiled, Fixed, Made, Plan, Planned}
 use pkg.command.test_jobs.{Program, Record, Selection, Source, Unit, Wanted}
 use pkg.command.test_jobs.{find, keep, make, put_wanted}
-use pkg.diag.record.{Place, Report, write_reports}
-use pkg.disk.includes.Includes
+use pkg.diag.record.{Report, write_reports}
 use pkg.doc.examples.DocTest
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
@@ -44,19 +43,25 @@ pub fn plan!(
             (wanted, planned)
         .Files(flags) =>
             without := untested(unit, &flags)
-            docs := match docs!(unit, &flags, selection.filter):
-                .Ok(docs) => docs
+            filter := selection.filter
+            # One that must not compile is built only when the filter selects it,
+            # for nothing else is wanted of its build.
+            documented := match documented!(unit, &flags, &[], fn(test):
+                test.compile_fail.is_none() || filter.is_none_or(fn(part): test.name.contains(part))
+            ):
+                .Ok(documented) => documented
                 .Err(errors) =>
                     reports.extend(errors)
                     return .Ok((reports, .None))
-            wanted := Wanted { without, docs }
+            reads := documented.reads
+            wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
             made := make!(at, &w.bytes)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
             failed := found.any(fn(report): report.is_error())
             if !failed:
-                keep!(at, &found, &planned)?
+                keep!(at, &reads, &found, &planned)?
             reports.extend(found)
             if failed:
                 return .Ok((reports, .None))
@@ -91,67 +96,6 @@ fn untested(unit: &Unit, flags: &List[Flags]) -> List[string]:
         if (task || entries.contains(&of.file)) && !tested:
             out.push(of.file)
     out
-
-## The doc tests of the source files, or of FILE's (`cli.test.doc.default`),
-## each with a program below `tests/` (`crates/hd_tir/DESIGN.md` §4.13.9), or
-## what is wrong with the lines that include a file. One that must not compile
-## is built only when the filter selects it, for nothing else is wanted of its
-## build.
-fn docs!(
-    unit: &Unit,
-    flags: &List[Flags],
-    filter: string?,
-) -> Result[List[Doc], List[Report]] $ FsRead:
-    let mut docs: List[Doc] = []
-    let mut errors: List[Report] = []
-    if unit.file.is_some_and(fn(file): is_integration(file)):
-        return .Ok(docs)
-    let mut includes = Includes::new(.Package(unit.root))
-    let number: usize = 0
-    for of in flags:
-        if !(of.fences || of.includes) || !of.file.starts_with("src/"):
-            continue
-        if unit.file.is_some_and(fn(file): file != of.file):
-            continue
-        below := unit.below(of.file)
-        # The build says what is wrong with a file that cannot be read.
-        let .Ok(text) = read_text!(Path(unit.root).join(below)) else:
-            continue
-        found := match includes.documentation!(text, module_below(of.file), true):
-            .Ok(found) => found
-            .Err(why) =>
-                errors.push(unread(below, &why))
-                continue
-        let mut files = [(of.file, below)]
-        for path in &found.includes:
-            files.push(
-                match includes.place(*path):
-                    .Some((file, below)) => ("$file", below)
-                    .None => (*path, *path)
-            )
-        for test in &found.examples:
-            path := "tests/\$doc$number.hd"
-            number += 1
-            if test.compile_fail.is_none() || filter.is_none_or(fn(part): test.name.contains(part)):
-                docs.push(doc(path, test, &files))
-    if errors.is_empty(): .Ok(docs) else: .Err(errors)
-
-fn doc(path: string, test: &DocTest, files: &List[(string, string)]) -> Doc:
-    lines := [for line in &test.lines => DocLine {
-        file: line.file,
-        line: u32(line.line),
-        shift: line.shift,
-    }]
-    # Few files have an include line.
-    last := test.lines.iter().map(fn(line): line.file).max().unwrap_or(0)
-    Doc {
-        path,
-        name: test.name,
-        text: program(test),
-        files: [for i in 0..=last => files[i]],
-        lines,
-        compile_fail: test.compile_fail,
-    }
 
 ## What builds and runs the tests of `unit` on `engine`, besides its own files:
 ## the program `hd`, the engine, and the packages that it reaches.
@@ -440,43 +384,6 @@ fn snapshot_module(file: string) -> string:
 fn doc_module(doc: &Doc, file: usize) -> string:
     let (listed, below) = doc.files[file]
     snapshot_module(if file == 0: listed else: below)
-
-## `report`, whose files `named` names.
-fn placed[F < Fn(string) -> string](report: &Report, named: F) -> Report:
-    let mut report = report.clone()
-    report.place.file = [for file in report.place.file => named(file)].pop()
-    for label in &mut report.labels:
-        label.place.file = [for file in label.place.file => named(file)].pop()
-    for fix in &mut report.fixes:
-        for edit in &mut fix.edits:
-            edit.file = named(edit.file)
-    report
-
-## A report of the program of `doc`, whose files are as they are below the
-## package's directory, at the source file and the lines that it came from
-## (`cli.test.doc.source`). Its columns and its fixes are of the program's
-## text, so they go.
-fn at_source(report: Report, doc: &Doc) -> Report:
-    let mut report = report
-    for label in &mut report.labels:
-        if label.place.file == .Some(doc.path):
-            label.place = source_place(&label.place, doc)
-    if report.place.file == .Some(doc.path):
-        report.place = source_place(&report.place, doc)
-        report.fixes = []
-    report
-
-fn line_of(doc: &Doc, line: u64?) -> DocLine?:
-    doc.line(u32(line?))
-
-fn source_place(place: &Place, doc: &Doc) -> Place:
-    let .Some(start) = line_of(doc, place.line) else:
-        return Place {}
-    let end_line: u64? = .None
-    for end in line_of(doc, place.end_line):
-        if end.file == start.file:
-            end_line = .Some(u64(end.line))
-    Place { file: .Some(doc.below(start.file)), line: .Some(u64(start.line)), end_line }
 
 ## What a report says, wherever it ends and whatever it fixes.
 fn said(report: &Report) -> List[u8]:

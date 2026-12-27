@@ -202,7 +202,6 @@ fn ran!(
                     write_reports(&mut w, &[])
                     w.bytes.extend(kept.clone())
             "test programs" =>
-                w.u8(0)
                 _ := r.u32()
                 let mut r = reader(r.blob())
                 for _ in 0..r.count():

@@ -11,6 +11,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+#[cfg(feature = "testing")]
 pub mod examples;
 pub mod fields;
 pub mod host_abi;
@@ -42,8 +43,6 @@ pub enum Program {
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
-    /// The linter, an instance per command.
-    Lint,
     /// The words of a command's report, and its fixes, an instance per
     /// command.
     Diag,
@@ -72,14 +71,13 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 8] = [
+    pub const RUN: [Program; 7] = [
         Program::Code,
         Program::Diag,
         Program::Front,
         Program::Hd,
         Program::HostAbi,
         Program::Lex,
-        Program::Lint,
         Program::Opt,
     ];
 
@@ -117,7 +115,6 @@ impl Program {
             Program::Code => "code",
             Program::Packages => "packages",
             Program::Lex => "lex",
-            Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
@@ -139,7 +136,6 @@ impl Program {
             Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
             Program::Lex => Some(LEX),
-            Program::Lint => Some(LINT),
             Program::Diag => Some(DIAG),
             Program::HostAbi => Some(HOST_ABI),
             Program::Hd => Some(HD),

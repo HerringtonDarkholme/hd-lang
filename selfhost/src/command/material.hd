@@ -18,7 +18,7 @@ use pkg.doc.links.BrokenLink
 use pkg.doc.shell.Bar
 use pkg.doc.site.render
 use pkg.hash.xxh3.Hash128
-use pkg.modules.paths.{module_below, package_ident, role_of}
+use pkg.modules.paths.{module_below, module_path, package_ident, role_of}
 use pkg.types.wire.Reader
 use std.fs.{FsRead, read_text}
 use std.path.Path
@@ -192,6 +192,14 @@ impl Material:
         let (impls, outside) = read_units(p.root, &self.units)
         p.impls = impls
         p.outside = outside
+
+    ## The file of each module of the package itself, as it lists them.
+    pub fn sources(&self) -> Map[string, string]:
+        root := package_ident(self.packages[0].name)
+        let mut sources: Map[string, string] = {}
+        for file in &self.packages[0].files:
+            sources[module_path(root, file.listed)] = file.listed
+        sources
 
     ## The links in the documentation of the package itself that lead to
     ## nothing (`cli.doc.link.broken.lint`). Cost: that of its pages, without

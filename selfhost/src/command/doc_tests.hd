@@ -1,0 +1,196 @@
+## The documentation of a package as its checks and its tests read it: its doc
+## tests, each a program of its own (`module.test.doc`), and the files that it
+## includes, which say whether a kept result of an earlier run still holds.
+##
+## Cost: one read of each source that may have either, and of each file that one
+## includes.
+use pkg.command.contents.content_hash
+use pkg.command.material.{program, unread}
+use pkg.command.test_jobs.Unit
+use pkg.diag.record.{Place, Report}
+use pkg.disk.includes.Includes
+use pkg.doc.examples.DocTest
+use pkg.hash.xxh3.Hash128
+use pkg.modules.paths.{is_integration, module_below}
+use pkg.types.wire.{Reader, Writer}
+use std.collections.Set
+use std.fs.{FsRead, read_text}
+use std.ops.Fn
+use std.path.Path
+
+## What a file has, which says what its tests take
+## (`hd_driver::SourceFlags`).
+pub struct Flags:
+    ## As the package lists it.
+    pub file: string
+    pub tests_block: bool = false
+    ## A fence, so perhaps a doc test.
+    pub fences: bool = false
+    ## A line that includes a file in its documentation.
+    pub includes: bool = false
+
+## A doc test, which is a program of its own (`module.test.doc.program`).
+pub struct Doc:
+    ## The path that its program is built at.
+    pub path: string
+    pub name: string
+    ## The text of its program.
+    pub text: string
+    ## The files that its lines are from: the source, and each that it
+    ## includes. Each is as the package lists it, or for an included one its
+    ## path on the disk, and below the package's directory.
+    pub files: List[(string, string)]
+    pub lines: List[DocLine]
+    ## The code that its compilation is to report
+    ## (`module.test.doc.compile-fail`).
+    pub compile_fail: string? = .None
+
+impl Doc:
+    ## The file and the line that a line of the program is from
+    ## (`cli.test.doc.source`); the source's first for one that no line is.
+    pub fn origin(&self, line: u32) -> (usize, u32):
+        self.line(line).map_or((0, 1), fn(from): (from.file, from.line))
+
+    ## A file of [`files`] below the package's directory.
+    pub fn below(&self, file: usize) -> string:
+        self.files[file]._1
+
+    pub fn line(&self, line: u32) -> DocLine?:
+        self.lines.get(usize(line.checked_sub(1)?))
+
+## The source of a line of a doc test's program (`cli.test.doc.source`).
+@derive(Eq, Debug)
+pub struct DocLine:
+    ## Its file, by its place in [`Doc.files`]: 0 is a `##` line of the source.
+    pub file: usize
+    pub line: u32
+    ## How many columns right of its place in the block the line is.
+    pub shift: i32
+
+## A file that documentation includes: its path in the line that does, its path
+## without links, and the hash of its text.
+pub struct Read:
+    pub path: string
+    pub file: string
+    pub hash: Hash128
+
+## What the documentation of a package holds.
+pub struct Documented:
+    pub docs: List[Doc] = []
+    pub reads: List[Read] = []
+
+pub fn read_flags(r: &mut Reader) -> Flags:
+    file := r.str()
+    held := r.u8()
+    Flags { file, tests_block: held & 1 != 0, fences: held & 2 != 0, includes: held & 4 != 0 }
+
+pub fn put_reads(w: &mut Writer, reads: &List[Read]) -> void:
+    w.len(reads.len())
+    for read in reads:
+        w.str(read.path)
+        w.str(read.file)
+        w.hash(read.hash)
+
+## The documentation of the sources of `unit`, or of its FILE's
+## (`cli.test.doc.default`), whose files have `flags`, or what is wrong with the
+## lines that include a file. The doc tests are those that `wanted` takes, each
+## with a program below `tests/` (`crates/hd_tir/DESIGN.md` §4.13.9). `texts` is
+## read in place of what the files that it lists hold.
+pub fn documented![F < Fn(&DocTest) -> bool](
+    unit: &Unit,
+    flags: &List[Flags],
+    texts: &List[(string, string)],
+    wanted: F,
+) -> Result[Documented, List[Report]] $ FsRead:
+    let mut out = Documented {}
+    let mut errors: List[Report] = []
+    if unit.file.is_some_and(fn(file): is_integration(file)):
+        return .Ok(out)
+    let mut includes = Includes::new(.Package(unit.root))
+    let number: usize = 0
+    let mut met: Set[string] = Set::new()
+    for of in flags:
+        if !(of.fences || of.includes) || !of.file.starts_with("src/"):
+            continue
+        if unit.file.is_some_and(fn(file): file != of.file):
+            continue
+        below := unit.below(of.file)
+        text := match texts.iter().find(fn(given): given._0 == of.file):
+            .Some((_, text)) => text
+            .None =>
+                # The build says what is wrong with a file that cannot be read.
+                let .Ok(text) = read_text!(Path(unit.root).join(below)) else:
+                    continue
+                text
+        found := match includes.documentation!(text, module_below(of.file), true):
+            .Ok(found) => found
+            .Err(why) =>
+                errors.push(unread(below, &why))
+                continue
+        let mut files = [(of.file, below)]
+        for path in &found.includes:
+            let (file, below) = includes.place(*path).expect("it was just read")
+            files.push(("$file", below))
+            if met.insert(*path):
+                hash := content_hash(&includes.held(*path).expect("it was just read").to_utf8())
+                out.reads.push(Read { path: *path, file: "$file", hash })
+        for test in &found.examples:
+            path := "tests/\$doc$number.hd"
+            number += 1
+            if wanted(test):
+                out.docs.push(doc(path, test, &files))
+    if errors.is_empty(): .Ok(out) else: .Err(errors)
+
+fn doc(path: string, test: &DocTest, files: &List[(string, string)]) -> Doc:
+    lines := [for line in &test.lines => DocLine {
+        file: line.file,
+        line: u32(line.line),
+        shift: line.shift,
+    }]
+    # Few files have an include line.
+    last := test.lines.iter().map(fn(line): line.file).max().unwrap_or(0)
+    Doc {
+        path,
+        name: test.name,
+        text: program(test),
+        files: [for i in 0..=last => files[i]],
+        lines,
+        compile_fail: test.compile_fail,
+    }
+
+## `report`, whose files `named` names.
+pub fn placed[F < Fn(string) -> string](report: &Report, named: F) -> Report:
+    let mut report = report.clone()
+    report.place.file = [for file in report.place.file => named(file)].pop()
+    for label in &mut report.labels:
+        label.place.file = [for file in label.place.file => named(file)].pop()
+    for fix in &mut report.fixes:
+        for edit in &mut fix.edits:
+            edit.file = named(edit.file)
+    report
+
+## A report of the program of `doc`, whose files are as they are below the
+## package's directory, at the source file and the lines that it came from
+## (`cli.test.doc.source`). Its columns and its fixes are of the program's
+## text, so they go.
+pub fn at_source(report: Report, doc: &Doc) -> Report:
+    let mut report = report
+    for label in &mut report.labels:
+        if label.place.file == .Some(doc.path):
+            label.place = source_place(&label.place, doc)
+    if report.place.file == .Some(doc.path):
+        report.place = source_place(&report.place, doc)
+        report.fixes = []
+    report
+
+fn line_of(doc: &Doc, line: u64?) -> DocLine?:
+    doc.line(u32(line?))
+
+fn source_place(place: &Place, doc: &Doc) -> Place:
+    let .Some(start) = line_of(doc, place.line) else:
+        return Place {}
+    let end_line: u64? = .None
+    for end in line_of(doc, place.end_line):
+        if end.file == start.file:
+            end_line = .Some(u64(end.line))
+    Place { file: .Some(doc.below(start.file)), line: .Some(u64(start.line)), end_line }

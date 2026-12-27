@@ -18,7 +18,6 @@ mod engine;
 mod host_text;
 mod kept;
 mod launcher;
-mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_job;
 mod node;

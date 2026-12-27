@@ -16,8 +16,9 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
 ## has every event that waits, so many short cases take few jobs.
-use pkg.command.compile.{Builds, Providers, asked, job, put_engine, put_providers, put_text, talked}
+use pkg.command.compile.{Builds, Providers, asked, job, put_engine, put_providers, put_text}
 use pkg.command.denied.Needs
+use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Package
 use pkg.command.words.Cap
@@ -84,51 +85,11 @@ pub enum Found:
     ## The flags of its files.
     Files(files: List[Flags])
 
-## What a file has, which says what its tests take
-## (`hd_driver::SourceFlags`).
-pub struct Flags:
-    ## As the package lists it.
-    pub file: string
-    pub tests_block: bool = false
-    ## A fence, so perhaps a doc test.
-    pub fences: bool = false
-    ## A line that includes a file in its documentation.
-    pub includes: bool = false
-
 ## What a run builds.
 pub struct Wanted:
     ## The files of the package that no test program holds.
     pub without: List[string] = []
     pub docs: List[Doc] = []
-
-## A doc test, which is a program of its own (`module.test.doc.program`).
-pub struct Doc:
-    ## The path that its program is built at.
-    pub path: string
-    pub name: string
-    ## The text of its program.
-    pub text: string
-    ## The files that its lines are from: the source, and each that it
-    ## includes. Each is as the package lists it, or for an included one its
-    ## path on the disk, and below the package's directory.
-    pub files: List[(string, string)]
-    pub lines: List[DocLine]
-    ## The code that its compilation is to report
-    ## (`module.test.doc.compile-fail`).
-    pub compile_fail: string? = .None
-
-impl Doc:
-    ## The file and the line that a line of the program is from
-    ## (`cli.test.doc.source`); the source's first for one that no line is.
-    pub fn origin(&self, line: u32) -> (usize, u32):
-        self.line(line).map_or((0, 1), fn(from): (from.file, from.line))
-
-    ## A file of [`files`] below the package's directory.
-    pub fn below(&self, file: usize) -> string:
-        self.files[file]._1
-
-    pub fn line(&self, line: u32) -> DocLine?:
-        self.lines.get(usize(line.checked_sub(1)?))
 
 ## What the build of a [`Wanted`] gives.
 pub struct Made:
@@ -313,15 +274,6 @@ pub struct Ended:
     ## What failing `snapshot` calls recorded in an update run.
     pub snapshots: List[string] = []
 
-## The source of a line of a doc test's program (`cli.test.doc.source`).
-@derive(Eq, Debug)
-pub struct DocLine:
-    ## Its file, by its place in [`Doc.files`]: 0 is a `##` line of the source.
-    pub file: usize
-    pub line: u32
-    ## How many columns right of its place in the block the line is.
-    pub shift: i32
-
 fn flag(r: &mut Reader) -> bool:
     r.u8() == 1
 
@@ -381,21 +333,16 @@ pub fn find!(unit: u32) -> Result[(List[Report], Found), string] $ Launcher:
                 wanted := r.blob()
                 reports := read_reports(r)
                 .Kept(wanted, reports, planned(r))
-            _ => .Files([for _ in 0..r.count() => flags(r)])
+            _ => .Files([for _ in 0..r.count() => read_flags(r)])
         (problems, found)
     )
 
-fn flags(r: &mut Reader) -> Flags:
-    file := r.str()
-    held := r.u8()
-    Flags { file, tests_block: held & 1 != 0, fences: held & 2 != 0, includes: held & 4 != 0 }
-
 ## Builds the programs of `wanted`, which [`put_wanted`] wrote.
-pub fn make!(unit: u32, wanted: &List[u8]) -> Result[Made, string] $ FsRead + Launcher:
+pub fn make!(unit: u32, wanted: &List[u8]) -> Result[Made, string] $ Launcher:
     let mut w = job("test programs")
     w.u32(unit)
     w.blob(wanted)
-    talked!(w, fn(r):
+    asked!(w, fn(r):
         files := [for _ in 0..r.count() => hashed(r)]
         Made { files, programs: [for _ in 0..r.count() => compiled(r)] }
     )
@@ -405,13 +352,16 @@ fn hashed(r: &mut Reader) -> (string, Hash128):
     (file, r.hash())
 
 ## Keeps the plan of the programs that were just built, whose cases run next.
+## `reads` is what the documentation of the package includes.
 pub fn keep!(
     unit: u32,
+    reads: &List[Read],
     reports: &List[Report],
     planned: &Planned,
 ) -> Result[void, string] $ Launcher:
     let mut w = job("test keep")
     w.u32(unit)
+    put_reads(&mut w, reads)
     write_reports(&mut w, reports)
     put_planned(&mut w, planned)
     asked!(w, fn(_r): ())

@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use hd_diag::Code;
-use hd_project::{Grant, HostDeclarations, HostPath, LintTable, Manifest};
+use hd_project::{Grant, HostDeclarations, HostPath, Manifest};
 use serde::{Deserialize, Deserializer};
 
 #[cfg(feature = "testing")]
@@ -200,7 +200,6 @@ pub struct Program {
     pub problems: Vec<Report>,
     pub capabilities: Vec<(String, Grant)>,
     pub dev_capabilities: Vec<(String, Grant)>,
-    pub lint: Option<LintTable>,
     /// `[build] target`, as written.
     pub target: Option<String>,
 }

@@ -1,0 +1,169 @@
+## The jobs of `hd check` and `hd lint` that the compiler does while its driver
+## is in Rust: what an earlier check kept, the checks themselves, and keeping
+## what they found. [`pkg.command.check_plan`] says what is checked and makes
+## the reports of it. The other side is `crates/hd_command/src/check_cmd.rs`.
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `check` | the [`Target`]s of a command and the texts of files | a [`Kept`] for each |
+## | `check roles` | [`Role`]s, those of a target together | a [`Ran`] for each |
+## | `check keep` | [`Keep`]s | nothing |
+##
+## The places in the second and the third are those in the last `check`.
+##
+## Cost: a job's bytes and its answer's, once each way.
+use pkg.command.compile.{asked, job}
+use pkg.command.doc_tests.{Flags, Read, put_reads, read_flags}
+use pkg.command.material.{Material, read_material}
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.types.wire.{Reader, Writer, writer}
+
+## The files of a package that a check covers, and what its report is of.
+pub struct Scope:
+    ## The hash of what the report depends on besides the package.
+    pub tag: Hash128
+    ## The files that the check leaves out, as the package lists them.
+    pub without: List[string] = []
+
+pub struct Target:
+    ## The number of its program.
+    pub number: u64
+    pub scopes: List[Scope]
+    ## Whether the check reads documentation.
+    pub documented: bool = false
+
+## What an earlier check of a target kept: the report of the last of its scopes
+## that has one, and unless that is the last of all the flags of its files, when
+## the check reads documentation.
+pub struct Kept:
+    pub report: (usize, List[Report])? = .None
+    pub flags: List[Flags] = []
+
+## One check of a scope.
+pub struct Role:
+    pub target: usize
+    pub scope: usize
+    ## Whether the test code is checked too, in the view that it has.
+    pub test_code: bool = false
+    ## The doc tests, each its path and its text.
+    pub docs: List[(string, string)] = []
+    ## The files whose modules are checked, with what those use; none for all.
+    pub roots: List[string]? = .None
+    ## Whether to find what a lint reports.
+    pub lints: bool = false
+    ## Whether to give the texts of the package's files.
+    pub texts: bool = false
+    ## Whether to give what the links of the documentation need.
+    pub links: bool = false
+
+## What a [`Role`] found.
+pub struct Ran:
+    ## The modules whose bodies were checked.
+    pub modules: List[string] = []
+    pub reports: List[Report] = []
+    ## Its files, and for each those that it uses, when the role has roots.
+    pub files: List[string] = []
+    pub uses: List[List[usize]] = []
+    ## What the lints found, each with its file and its bytes there.
+    pub findings: List[(Finding, Report)] = []
+    pub texts: List[(usize, List[u8])] = []
+    pub material: Material? = .None
+
+pub struct Finding:
+    pub file: usize
+    pub lo: u32
+    pub hi: u32
+
+## A report to keep, and the files that its check read besides the package's.
+pub struct Keep:
+    pub target: usize
+    pub scope: usize
+    pub reads: List[Read]
+    pub reports: List[Report]
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+fn put_pairs(w: &mut Writer, pairs: &List[(string, string)]) -> void:
+    w.len(pairs.len())
+    for (name, text) in pairs:
+        w.str(name)
+        w.str(text)
+
+## What the cache has of `targets`. `texts` are what files hold in place of what
+## is on disk, by the path that a package lists them by.
+pub fn kept!(
+    targets: &List[Target],
+    texts: &List[(string, string)],
+) -> Result[List[Kept], string] $ Launcher:
+    let mut w = job("check")
+    w.len(targets.len())
+    for target in targets:
+        w.u64(target.number)
+        w.len(target.scopes.len())
+        for scope in &target.scopes:
+            w.hash(scope.tag)
+            put_texts(&mut w, &scope.without)
+        put_flag(&mut w, target.documented)
+    put_pairs(&mut w, texts)
+    asked!(w, fn(r): [for _ in 0..r.count() => read_kept(r)])
+
+fn read_kept(r: &mut Reader) -> Kept:
+    let report: (usize, List[Report])? = .None
+    if r.u8() == 1:
+        scope := usize(r.u32())
+        report = .Some((scope, read_reports(r)))
+    Kept { report, flags: [for _ in 0..r.count() => read_flags(r)] }
+
+pub fn ran!(roles: &List[Role]) -> Result[List[Ran], string] $ Launcher:
+    let mut w = job("check roles")
+    w.len(roles.len())
+    for role in roles:
+        w.u32(u32(role.target))
+        w.u32(u32(role.scope))
+        put_pairs(&mut w, &role.docs)
+        put_flag(&mut w, role.roots.is_some())
+        for roots in role.roots.as_ref():
+            put_texts(&mut w, roots)
+        for flag in [role.test_code, role.lints, role.texts, role.links]:
+            put_flag(&mut w, flag)
+    asked!(w, fn(r): [for _ in 0..r.count() => read_ran(r)])
+
+fn read_ran(r: &mut Reader) -> Ran:
+    modules := [for _ in 0..r.count() => r.str()]
+    reports := read_reports(r)
+    files := [for _ in 0..r.count() => r.str()]
+    uses := [for _ in 0..r.count() => [for _ in 0..r.count() => usize(r.u32())]]
+    places := [for _ in 0..r.count() => read_finding(r)]
+    findings := places.into_iter().zip(read_reports(r)).collect()
+    texts := [for _ in 0..r.count() => read_text(r)]
+    let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
+    Ran { modules, reports, files, uses, findings, texts, material }
+
+fn read_finding(r: &mut Reader) -> Finding:
+    file := usize(r.u32())
+    lo := r.u32()
+    Finding { file, lo, hi: r.u32() }
+
+fn read_text(r: &mut Reader) -> (usize, List[u8]):
+    file := usize(r.u32())
+    (file, r.blob())
+
+pub fn keep!(kept: &List[Keep]) -> Result[void, string] $ Launcher:
+    let mut w = job("check keep")
+    w.len(kept.len())
+    for one in kept:
+        w.u32(u32(one.target))
+        w.u32(u32(one.scope))
+        put_reads(&mut w, &one.reads)
+        let mut reports = writer()
+        write_reports(&mut reports, &one.reports)
+        w.blob(&reports.bytes)
+    asked!(w, fn(_r): ())

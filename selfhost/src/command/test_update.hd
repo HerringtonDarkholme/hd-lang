@@ -10,7 +10,8 @@
 ##
 ## Cost: one step for each snapshot; for each file its text once, whatever its
 ## count of calls.
-use pkg.command.test_jobs.{Doc, DocLine, source}
+use pkg.command.doc_tests.{Doc, DocLine}
+use pkg.command.test_jobs.source
 use pkg.host.Launcher
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.STRING

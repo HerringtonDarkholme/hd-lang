@@ -1,9 +1,10 @@
 ## A machine for the tests of the commands, and a compiler that says what it is
 ## asked.
+use pkg.command.check_jobs.Ran
 use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
-use pkg.diag.record.{Report, write_reports}
+use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
@@ -180,6 +181,13 @@ pub struct Compiler:
     pub names: List[string] = []
     ## The reports of each build. One with an error has no module.
     pub reports: List[Report] = []
+    ## What each role of a check finds besides them, and the flags of the files.
+    pub found: Ran = Ran { modules: ["shop", "shop.a", "shop.b"] }
+    pub flags: List[(string, u8)] = []
+    ## What the links of the documentation need ([`write_material`]).
+    pub material: List[u8]? = .None
+    ## Whether the last check had texts.
+    pub fixed: bool = false
     pub contract: Contract = Contract {}
     pub tables: List[Table] = []
     pub needs: List[string] = []
@@ -199,6 +207,34 @@ pub struct Compiler:
     pub kept: Map[Hash128, List[u8]] = {}
     ## The program that has a run's host providers.
     pub providers: (string?, string)? = .None
+
+# `material` is its bytes, for a role that asks for it.
+fn write_ran(w: &mut Writer, ran: &Ran, material: List[u8]?) -> void:
+    put := fn(w: &mut Writer, texts: &List[string]):
+        w.len(texts.len())
+        for text in texts:
+            w.str(*text)
+    put(&mut *w, &ran.modules)
+    write_reports(w, &ran.reports)
+    put(&mut *w, &ran.files)
+    w.len(ran.uses.len())
+    for uses in &ran.uses:
+        w.len(uses.len())
+        for used in uses:
+            w.len(*used)
+    w.len(ran.findings.len())
+    for (at, _) in &ran.findings:
+        w.len(at.file)
+        w.u32(at.lo)
+        w.u32(at.hi)
+    write_reports(w, &ran.findings.map(fn(found): found._1.clone()))
+    w.len(ran.texts.len())
+    for (file, text) in &ran.texts:
+        w.len(file)
+        w.blob(text)
+    w.u8(if material.is_some(): 1 else: 0)
+    for material in material:
+        w.bytes.extend(material)
 
 ## What is said of a durable run's status.
 pub enum KeptAs:
@@ -230,11 +266,30 @@ fn grants(r: &mut Reader) -> string:
                 said += entries.join(",")
     said
 
-fn levels(r: &mut Reader) -> string:
-    if r.u8() == 0:
-        return ""
-    all := [for _ in 0..r.count() => "${r.str()}=${r.u8()}"]
-    " levels(${all.join(",")})"
+fn names(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+## A target of `check` as a line has it: its number, and the files that each
+## of its scopes leaves out.
+fn check_target(r: &mut Reader) -> string:
+    number := r.u64()
+    let mut scopes: List[string] = []
+    for _ in 0..r.count():
+        _ := r.hash()
+        scopes.push(names(r).join(","))
+    " $number(${scopes.join(" | ")})${flag(r, "documented")}"
+
+## A role of `check roles` as a line has it.
+fn check_role(r: &mut Reader) -> string:
+    let said = " ${r.u32()}.${r.u32()}"
+    for _ in 0..r.count():
+        said += " ${r.str()}"
+        _ := r.str()
+    if r.u8() == 1:
+        said += " roots=${names(r).join(",")}"
+    for name in ["tests", "lints", "texts", "links"]:
+        said += flag(r, name)
+    said
 
 fn engine(r: &mut Reader) -> string:
     if r.u8() == 0: " node" else: " wasmtime"
@@ -327,7 +382,6 @@ impl Compiler:
                 "$builds$path holds=${string::from_utf8_lossy(r.blob()).trim_end()}"
             "module" => self.module(&mut r, &mut w)
             "package" =>
-                w.u8(0)
                 write_reports(&mut w, &self.reports)
                 number := r.u64()
                 c_tables := r.u8() == 1
@@ -346,22 +400,41 @@ impl Compiler:
                 else:
                     w.str(why)
                 " $path${(if image: " image" else: "")}"
-            "levels" =>
-                named := levels(&mut r)
-                if named.contains("unknown"):
-                    return .Err("no such lint")
-                named
             "check" =>
-                targets := [for _ in 0..r.count(
-                ) => " ${r.u64()}${shown(text(&mut r), "only")}${shown(text(&mut r), "member")}"]
-                scope := "${flag(&mut r, "tests")}${flag(&mut r, "all")}${levels(&mut r)}"
+                targets := [for _ in 0..r.count() => check_target(&mut r)]
                 texts := [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
-                # It asks nothing.
-                w.u8(0)
-                w.u64(3)
                 # A text that a job holds has no fault.
-                write_reports(&mut w, &(if texts.is_empty(): self.reports.clone() else: []))
-                "${targets.join("")}$scope${texts.join("")}"
+                self.fixed = !texts.is_empty()
+                w.len(targets.len())
+                for _ in &targets:
+                    w.u8(0)
+                    w.len(self.flags.len())
+                    for (file, flags) in &self.flags:
+                        w.str(file)
+                        w.u8(flags)
+                "${targets.join("")}${texts.join("")}"
+            "check roles" =>
+                roles := [for _ in 0..r.count() => check_role(&mut r)]
+                w.len(roles.len())
+                for role in &roles:
+                    let mut found = self.found.clone()
+                    found.reports = if self.fixed: [] else: self.reports.clone()
+                    write_ran(
+                        &mut w,
+                        &found,
+                        self.material.clone().filter(fn(_m): role.ends_with(" links"))
+                    )
+                roles.join("")
+            "check keep" =>
+                let said = ""
+                for _ in 0..r.count():
+                    said += " ${r.u32()}.${r.u32()}"
+                    for _ in 0..r.count():
+                        said += " ${r.str()}=${r.str()}"
+                        _ := r.hash()
+                    let mut reports = reader(r.blob())
+                    said += " ${read_reports(&mut reports).len()}"
+                said
             "real" =>
                 w.len(2)
                 w.str("Clock")
@@ -444,8 +517,6 @@ impl Compiler:
         image := flag(r, "image")
         epochs := flag(r, "epochs")
         there := text(r)
-        # It asks nothing.
-        w.u8(0)
         write_reports(w, &self.reports)
         if !self.reports.is_empty():
             w.u8(0)

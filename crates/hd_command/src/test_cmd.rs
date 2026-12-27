@@ -17,7 +17,6 @@ use std::time::Instant;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::{Executor, Goal, Host, ResultKey, TestCase};
 use hd_project::{Grant, SourceSet as _};
-use hd_stages::examples::{DocTest, Wants};
 
 use crate::asked::put_text;
 use crate::doc_include::Trace;
@@ -252,15 +251,7 @@ pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     // Each file's flags from its skim, read only for a changed file.
     let flags = hd_driver::source_flags(&loaded.package, &loaded.sources, &store);
     crate::publish_last(store);
-    out.len_of(&flags);
-    for file in &flags {
-        out.str(&file.path);
-        let held = [file.tests_block, file.fences, file.doc_includes];
-        out.u8((0..)
-            .zip(held)
-            .map(|(bit, held)| u8::from(held) << bit)
-            .sum());
-    }
+    put_flags(&mut out, &flags);
     let making = Making {
         at,
         shared,
@@ -274,6 +265,19 @@ pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         Ok(())
     })?;
     Ok(out.bytes)
+}
+
+/// The flags of a package's files, as `Flags` of `doc_tests.hd` is read.
+pub(crate) fn put_flags(out: &mut Writer, flags: &[hd_driver::SourceFlags]) {
+    out.len_of(flags);
+    for file in flags {
+        out.str(&file.path);
+        let held = [file.tests_block, file.fences, file.doc_includes];
+        out.u8((0..)
+            .zip(held)
+            .map(|(bit, held)| u8::from(held) << bit)
+            .sum());
+    }
 }
 
 /// The package at `at`, between its jobs.
@@ -315,6 +319,7 @@ pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 /// whose cases run next.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let at = r.u32();
+    let trace = Trace::read(r);
     let planned = r.rest().to_vec();
     let Making {
         shared,
@@ -332,13 +337,12 @@ pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     };
     if key.is_some() {
         let store = crate::last_store();
-        let trace = Trace::of(&loaded, &store, unit.file.as_deref());
         kept::write(
             &loaded,
             key,
             Holds::Program,
             &store,
-            trace.as_ref(),
+            Some(&trace),
             &stored.bytes(),
         );
         crate::publish_last(store);
@@ -663,78 +667,6 @@ pub(crate) fn collapse(frames: &[String]) -> Vec<String> {
         i += k * (repeats + 1);
     }
     out
-}
-
-/// A doc test's program, added to the sources at `path`.
-pub(crate) struct Doc {
-    pub(crate) path: String,
-    pub(crate) test: DocTest,
-}
-
-impl Doc {
-    /// Moves a diagnostic of the program to the source file and the `##`
-    /// lines it came from (`cli.test.doc.source`): its start and end lines
-    /// map alike. Its columns and its fixes name the program's text, so
-    /// they go.
-    pub(crate) fn relocate(&self, d: &mut report::Diag) {
-        if d.file.as_deref() == Some(self.path.as_str()) {
-            let start = d
-                .line
-                .and_then(|line| self.test.lines.get(line.saturating_sub(1)));
-            let end = d
-                .end_line
-                .and_then(|line| self.test.lines.get(line.saturating_sub(1)));
-            d.file = start.map(|o| o.file.to_string());
-            d.line = start.map(|o| o.line as usize);
-            d.end_line = end
-                .filter(|end| start.is_some_and(|start| start.file == end.file))
-                .map(|o| o.line as usize);
-            d.column = None;
-            d.end_column = None;
-            d.fixes.clear();
-        }
-    }
-}
-
-/// The doc tests of the package's source files, or of FILE's module
-/// (`cli.test.doc.default`), each as a synthetic integration-view module
-/// under the test root (`crates/hd_tir/DESIGN.md` §4.13.9). Only a listed
-/// file whose flags show a fence is read (`hd_driver::source_flags`).
-pub(crate) fn doc_tests(
-    sources: &disk::DiskSources,
-    flags: &[hd_driver::SourceFlags],
-    file: Option<&str>,
-    wants: Wants,
-) -> Result<Vec<Doc>, Vec<report::Diag>> {
-    let listed: hd_base::HashSet<String> = sources.list().into_iter().map(|e| e.path).collect();
-    let files: Vec<_> = flags
-        .iter()
-        .filter(|f| {
-            (f.fences || f.doc_includes)
-                && f.path.starts_with("src/")
-                && file.is_none_or(|only| only == f.path)
-                && listed.contains(&f.path)
-        })
-        .filter_map(|f| Some((f.path.clone(), sources.text(&f.path)?)))
-        .collect();
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    for read in sources.documentation(wants, &files) {
-        match read {
-            Ok(found) => out.extend(found.tests.iter().cloned()),
-            Err(error) => errors.push((*error).clone()),
-        }
-    }
-    if errors.is_empty() {
-        let docs = out.into_iter().enumerate().map(|(n, test)| Doc {
-            path: format!("tests/$doc{n}.hd"),
-            test,
-        });
-        Ok(docs.collect())
-    } else {
-        report::relocate(&mut errors, |path| sources.display(path));
-        Err(errors)
-    }
 }
 
 /// The files that a package's builds read, each once.
@@ -1634,13 +1566,12 @@ mod stored_build_tests {
             built,
         }
         .bytes();
-        let trace = Trace::of(&load(), &store, unit.file.as_deref());
         kept::write(
             &program,
             key,
             Holds::Program,
             &store,
-            trace.as_ref(),
+            Some(&Trace::default()),
             &bytes,
         );
         let program = load();

@@ -106,9 +106,9 @@ Tools and front ends:
   the driver what it loaded. `hd_deps` reads that, and loads native std
   sources lazily from their generated manifest. Rust tests, which have no
   program `hd`, load packages with its `testing` stage.
-- `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
-  hd programs that `hd_stages` holds. `hd_driver` gives the linter each
-  checked module with its facts.
+- `selfhost/src/fmt`: the formatter, in the program `hd`.
+- `selfhost/src/lint`: the linter. Its rules run in a module's check, in the
+  front stage; its levels and `# lint-allow:` comments in the program `hd`.
 - `selfhost/src/diag`: the words of what `hd` reports and the rounds of
   `--fix`, another such program.
 - `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an

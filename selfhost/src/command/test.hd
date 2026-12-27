@@ -15,7 +15,8 @@ use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
-use pkg.command.test_jobs.{Case, Child, Chosen, Doc, Ended, Plan, Run, Selection, Unit}
+use pkg.command.doc_tests.Doc
+use pkg.command.test_jobs.{Case, Child, Chosen, Ended, Plan, Run, Selection, Unit}
 use pkg.command.test_jobs.{events, hold, start}
 use pkg.command.test_plan.plan as planned
 use pkg.command.test_records.{Records, Settings}
@@ -676,8 +677,7 @@ tests:
                     program := r.u64()
                     file := text(&mut r).unwrap_or("-")
                     units.push("$program $file ${[for _ in 0..4 => "${r.u8()}"].join(" ")}")
-                    # It asks nothing, and gives a module without a need.
-                    w.u8(0)
+                    # A module without a need.
                     write_reports(&mut w, &[])
                     w.u8(1)
                     w.u8(0)

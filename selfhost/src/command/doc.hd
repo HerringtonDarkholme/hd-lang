@@ -546,7 +546,6 @@ tests:
                         w.str(text)
                     w.hash(identity(&std_manifest()).unwrap()._0)
                 "doc" =>
-                    w.u8(0)
                     write_reports(&mut w, &found)
                     if found.iter().any(fn(r): r.is_error()):
                         w.u8(0)

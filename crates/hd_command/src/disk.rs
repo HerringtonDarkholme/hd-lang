@@ -40,8 +40,6 @@ pub struct DiskSources {
     read: Arc<std::sync::Mutex<HashMap<String, Arc<[u8]>>>>,
     /// The first file that held something else when it was read here.
     changed: Arc<OnceLock<String>>,
-    /// Documentation-only views never replace compiler or reflection sources.
-    docs: Arc<std::sync::Mutex<crate::doc_include::Cache>>,
 }
 
 impl DiskSources {
@@ -66,33 +64,6 @@ impl DiskSources {
         std::borrow::Cow::Owned(sources)
     }
 
-    /// The files whose package-relative path `keep` accepts, copying no
-    /// other file's row.
-    pub fn only(&self, keep: impl Fn(&str) -> bool) -> DiskSources {
-        DiskSources {
-            root: self.root.clone(),
-            files: self
-                .files
-                .iter()
-                .filter(|e| keep(&e.path))
-                .cloned()
-                .collect(),
-            src: self.src.clone(),
-            synthetic: self
-                .synthetic
-                .iter()
-                .filter(|s| keep(&s.0))
-                .cloned()
-                .collect(),
-            identity: self.identity,
-            partial: true,
-            held: Arc::clone(&self.held),
-            read: Arc::clone(&self.read),
-            changed: Arc::clone(&self.changed),
-            docs: Arc::clone(&self.docs),
-        }
-    }
-
     /// Adds a file no disk holds, listed at `path` (a doc test's program,
     /// `crates/hd_tir/DESIGN.md` §4.13.9).
     pub fn add_synthetic(&mut self, path: &str, text: impl AsRef<[u8]>) {
@@ -109,9 +80,6 @@ impl DiskSources {
     /// `hd check --fix` checks an edit before it writes it
     /// (`cli.check.fix.safe`).
     pub fn set_text(&mut self, path: &str, text: &str) {
-        if let Ok(mut docs) = self.docs.lock() {
-            docs.forget(path);
-        }
         if let Some(e) = self.files.iter_mut().find(|e| e.path == path) {
             e.stamp = content_stamp(text.as_bytes());
         }
@@ -129,11 +97,6 @@ impl DiskSources {
 
     /// A listed path as it is on disk, relative to the package directory.
     pub fn display(&self, path: &str) -> String {
-        if Path::new(path).is_absolute()
-            && let Some(display) = self.docs.lock().ok().and_then(|docs| docs.display(path))
-        {
-            return display;
-        }
         match (&self.src, path.strip_prefix("src/")) {
             (Some(dir), Some(rest)) => format!("{dir}/{rest}"),
             _ => path.to_owned(),
@@ -172,29 +135,9 @@ impl DiskSources {
         self.root.join(self.display(path))
     }
 
-    /// The documentation of each of `files`, a path and its text.
-    pub(crate) fn documentation(
-        &self,
-        wants: hd_stages::examples::Wants,
-        files: &[(String, Arc<str>)],
-    ) -> Vec<crate::doc_include::Read> {
-        let mut docs = (self.docs.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        docs.documentation(&self.root, wants, files)
-    }
-
     /// The package's directory.
     pub(crate) fn directory(&self) -> &Path {
         &self.root
-    }
-
-    pub(crate) fn with_doc_cache<R>(
-        &self,
-        f: impl FnOnce(&mut crate::doc_include::Cache, &Path) -> R,
-    ) -> Option<R> {
-        self.docs
-            .lock()
-            .ok()
-            .map(|mut docs| f(&mut docs, &self.root))
     }
 }
 
@@ -203,11 +146,6 @@ impl SourceSet for DiskSources {
         self.files.clone()
     }
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        if Path::new(path).is_absolute()
-            && let Some(text) = self.docs.lock().ok().and_then(|docs| docs.original(path))
-        {
-            return Some(Arc::from(text.as_bytes()));
-        }
         if let Some((_, text)) = self.synthetic.iter().find(|(p, _)| p == path) {
             return Some(text.clone());
         }
@@ -311,9 +249,6 @@ pub struct Program {
     pub package_dir: Option<PathBuf>,
     /// What `hd run NAME` can run (`cli.exe.*`, `cli.task.*`).
     pub executables: Vec<Runnable>,
-    /// This selected package's `[lint]` table. Dependency policy is never
-    /// carried into the root command.
-    pub lint: Option<hd_project::LintTable>,
     /// Its package's `[build] target` (`cli.target.manifest`); `None`
     /// outside a package, without the key, or when the key is invalid.
     pub manifest_target: Option<hd_driver::WasmTarget>,
@@ -341,7 +276,6 @@ impl Program {
             dev_capabilities: Vec::new(),
             package_dir: None,
             executables: Vec::new(),
-            lint: None,
             manifest_target: None,
         }
     }
@@ -563,7 +497,6 @@ pub(crate) fn programs(
             capabilities: p.capabilities,
             dev_capabilities: p.dev_capabilities,
             executables: p.executables,
-            lint: p.lint,
             manifest_target: (p.target).and_then(|t| hd_driver::WasmTarget::parse(&t)),
             ..Program::base(std)
         }
