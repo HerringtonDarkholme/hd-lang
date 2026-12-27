@@ -2,11 +2,13 @@
 //! each one's module is written as Rust (`translate.rs`) and compiled by the
 //! `rustc` that builds `hd` (`compile.rs`), as crates that this one links.
 //!
-//! A build that does not optimize this crate makes none: the release tests'
-//! (the workspace's `Cargo.toml`), or one with debug assertions, which runs its
-//! stages on Node (crates/README.md, "Wasmtime Engine").
+//! A build that does not optimize this crate makes none: the `release`
+//! profile's outside CI's Linux tests (the workspace's `Cargo.toml`), or one
+//! with debug assertions, which runs its stages on Node (crates/README.md,
+//! "Wasmtime Engine").
 //!
-//! cost: eight processor minutes for each build of changed stages.
+//! cost: ten processor minutes for a build of all the stages. Under a compiler
+//! cache, as CI has one, that of the stages that changed.
 
 mod compile;
 mod translate;
@@ -62,6 +64,9 @@ fn main() {
     flags.extend(given);
     let out = variable("OUT_DIR");
     let compiler = Compiler {
+        wrapper: std::env::var("RUSTC_WRAPPER")
+            .ok()
+            .filter(|wrapper| !wrapper.is_empty()),
         rustc: variable("RUSTC"),
         out: out.clone().into(),
         flags,
