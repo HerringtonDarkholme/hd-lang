@@ -73,6 +73,14 @@ impl Unit:
             .Some(package) => package.files.files.clone()
             .None => [for file in self.file => file]
 
+    ## The directory of its package and of each that it reaches; nothing for a
+    ## file of its own.
+    pub fn packages(&self) -> List[string]:
+        self.package.as_ref()
+            .map_or([], fn(package):
+                package.homes.map(fn(home): home.directory)
+            )
+
     ## A file that the package lists, below its directory.
     pub fn below(&self, listed: string) -> string:
         match &self.package:

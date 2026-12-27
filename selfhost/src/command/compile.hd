@@ -7,7 +7,7 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `std` | nothing | where std is, and its identity |
-## | `doc` | a program, or none for std | the reports of its check, and without an error what its pages need ([`Material`]) |
+## | `doc` | a program, or none for std | the reports of its check, and without an error what its modules show ([`Exported`]) |
 ## | `examples` | programs by path | the module of each, checked with what `doc` checked last, and what its names mean |
 ## | `page-files` | nothing | the pages' templates, and the files beside them |
 ## | `analyze` | a program, whose number then names nothing, and a [`Query`] of the language server | the front stage's answer ([`pkg.ide.wire`]) |
@@ -18,7 +18,8 @@
 ## | `compiler` | nothing | what a kept result depends on of this toolchain ([`pkg.command.keep`]) |
 ## | `found` | places in the cache | what it has at each |
 ## | `keep` | results, each with its place | nothing |
-## | `programs`, `single` | what is loaded | the number that each program gets |
+## | `programs` | what is loaded | the number that each program gets |
+## | `single` | a file or a text, and its package's name | its number |
 ## | `granted` | packages that are loaded | the reports that stop it, or what the packages of each say of their host traits (`pkg.graph.owners`) |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
 ## | `package` | a program | the reports of its check |
@@ -43,7 +44,7 @@ use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.Engine
 use pkg.command.limits.Limits
 use pkg.command.providers.Consent
-use pkg.command.material.{Material, Std, read_material}
+use pkg.command.material.{Exported, Std, read_exported}
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports}
 use pkg.disk.std_tree.Place
@@ -107,21 +108,21 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
     Std::open!(&place, identity, $.use(Launcher).version(), examples)
 
 ## Checks `program`, or std, for its documentation: its reports, and without an
-## error what its pages need.
-pub fn documented!(program: &(Subject?)) -> Result[(List[Report], Material?), string] $ Launcher:
+## error what its modules show.
+pub fn documented!(program: &(Subject?)) -> Result[(List[Report], (*Exported)?), string] $ Launcher:
     for program in program.as_ref():
         if program.stops():
             return .Ok((program.problems.clone(), .None))
     let mut w = job("doc")
     put_number(&mut w, program.as_ref().map(fn(program): program.number))
-    let (reports, material) = asked!(w, fn(r):
+    let (reports, exported) = asked!(w, fn(r):
         reports := read_reports(r)
-        let material: Material? = if r.u8() == 1: .Some(read_material(r)) else: .None
-        (reports, material)
+        let exported: (*Exported)? = if r.u8() == 1: .Some(box(read_exported(r))) else: .None
+        (reports, exported)
     )?
     match program:
-        .Some(program) => .Ok((program.reports(reports), material))
-        .None => .Ok((reports, material))
+        .Some(program) => .Ok((program.reports(reports), exported))
+        .None => .Ok((reports, exported))
 
 ## Checks `programs`, by path, with what [`documented!`] checked last: the
 ## module of each, and the front stage's answer about their names
@@ -283,20 +284,20 @@ fn numbered(r: &mut Reader) -> Result[u64, string]:
     if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
 
 ## Has the compiler take the file at `path`, or with none standard input, as a
-## program of its own that holds `bytes`. `found` is the JSON text of its
-## `pkg.deps.place.FileIn`. Gives its number.
+## program of its own that holds `bytes`, in a package named `package`. Gives its
+## number.
 pub fn single!(
     builds: &Builds,
     path: string?,
     bytes: &List[u8],
-    found: string,
+    package: string,
 ) -> Result[u64, string] $ Launcher:
     let mut w = job("single")
     put_jobs(&mut w, builds)
     w.str(builds.wasm())
     put_text(&mut w, path)
     w.blob(bytes)
-    w.str(found)
+    w.str(package)
     asked!(w, fn(r): r.u64())
 
 ## The Wasm features that a module may use.

@@ -12,7 +12,7 @@ use hd_stages::Front;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::deps::wire::{FileIn, Job, Loaded, ManifestError, Read, Targets};
+use crate::deps::wire::{Job, Loaded, ManifestError, Read, Targets};
 
 type Start = fn() -> Result<Box<dyn Front>, String>;
 
@@ -74,13 +74,6 @@ pub fn load(directories: &[&Path]) -> Result<Loaded, String> {
 pub fn targets(start: &Path, names: &[String]) -> Result<Targets, String> {
     let start = utf8(start)?;
     run::<Result<_, String>>(&Job::Targets { start, names })?
-}
-
-/// Whose the file at the absolute `path` is. The command line wrote its
-/// directory as `written`.
-pub fn file_in(path: &Path, written: &Path) -> Result<FileIn, String> {
-    let (path, written) = (utf8(path)?, utf8(written)?);
-    run(&Job::File { path, written })
 }
 
 /// Reads an `hd.toml`. When the stage itself fails, the error says so.

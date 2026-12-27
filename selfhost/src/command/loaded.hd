@@ -8,6 +8,7 @@ use pkg.command.basis.Basis
 use pkg.command.compile.{Builds, Subject, owned, programs, single}
 use pkg.command.contents.{content_hash, contents}
 use pkg.command.keep.{Kept, compiler, keep}
+use pkg.command.material.{Exported, Material, Source, Sources}
 use pkg.command.places.{cache_root, here}
 use pkg.command.providers.{Consent, Home, homes}
 use pkg.deps.assets.{Assets, Wanted}
@@ -18,7 +19,7 @@ use pkg.deps.place.{FileIn, file_in, targets}
 use pkg.deps.program.{Choice, Files, HostPackage, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
 use pkg.deps.select.Edited
-use pkg.deps.sources.has
+use pkg.deps.sources.{Sources as Root, has}
 use pkg.deps.workspace.{Manifests, Start, read_sum}
 use pkg.diag.record.{Report, error}
 use pkg.graph.owners.Owners
@@ -42,8 +43,29 @@ pub struct Package:
     pub program: Program
     ## Where its packages are, for what provides their host traits.
     pub homes: List[Home] = []
+    ## The files of all that the command loaded.
+    pub all: *List[Files] = box([])
 
 impl Package:
+    ## What its pages are made from, of which the check said `exported`. `texts`
+    ## is what files of it hold in place of what is on disk.
+    pub fn material(&self, exported: *Exported, texts: &List[(string, string)]) -> Material:
+        let mut own = sources("", .None, &self.files)
+        let held: Map[string, string] = texts.iter().copied().collect()
+        for file in &mut own.files:
+            file.text = held.get(&file.listed).copied()
+        let mut packages = [own]
+        for (key, at) in &self.program.requires:
+            # A package that requires itself has its own modules.
+            if at == 0:
+                continue
+            version := self.program.host_packages[at].versioned_source.and_then(
+                fn(source): source.rsplit_once("@")
+            )
+                .map(fn(parts): parts._1)
+            packages.push(sources(key, version, &self.all[self.program.dependencies[at - 1].files]))
+        Material { packages, entries: self.program.entries.clone(), exported }
+
     ## What a build of it takes.
     pub fn subject(&self) -> Subject:
         Subject {
@@ -52,6 +74,20 @@ impl Package:
             problems: self.program.problems.clone(),
             source: self.files.source_directory,
         }
+
+# The files below the source root of the package that `key` names.
+fn sources(key: string, version: string?, of: &Files) -> Sources:
+    root := Root { directory: of.source_directory }
+    Sources {
+        key,
+        name: of.name,
+        version,
+        directory: of.directory,
+        files: [for listed in &of.files if listed.starts_with("src/") => Source {
+            listed: *listed,
+            shown: root.display(*listed),
+        }],
+    }
 
 ## The end of a command that needs a package and finds none
 ## (`cli.run.package-only`).
@@ -257,11 +293,12 @@ fn taken!(
     numbers := programs!(builds, json(&loaded), w.bytes)?
     keep!(&[for (place, bytes) in &contents.tables => Kept { place, bytes: bytes.clone() }])?
     let Loaded { files, programs } = loaded
+    all := box(files)
     let mut out: List[Package] = []
     for (i, (program, number)) in programs.into_iter().zip(numbers).enumerate():
         program := program?
-        homes := homes(&program, &files)
-        own := files[program.files].clone()
+        homes := homes(&program, all)
+        own := all[program.files].clone()
         let mut basis: Basis? = .None
         if compiler.keeps:
             hashes := &contents.hashes[program.files]
@@ -274,7 +311,7 @@ fn taken!(
                     hosted: program.host_packages.any(hosted),
                 },
             )
-        out.push(Package { number: number?, basis, files: own, program, homes })
+        out.push(Package { number: number?, basis, files: own, program, homes, all })
     .Ok(out)
 
 # Whether `package` has providers of its host traits.
@@ -375,7 +412,8 @@ pub fn alone!(
             there := has!(Path(file), .File)
             (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
     about := json(&found)
-    number := single!(builds, path, &bytes, about)?
+    program := found.single?
+    number := single!(builds, path, &bytes, program.name)?
     compiler := compiler!()?
     let mut basis: Basis? = .None
     if compiler.keeps:
@@ -388,13 +426,12 @@ pub fn alone!(
                 files: [(file, content_hash(&bytes))],
             },
         )
-    single := found.single?
-    subject := Subject { number, basis, problems: single.problems, written: path }
+    subject := Subject { number, basis, problems: program.problems, written: path }
     .Ok(
         if text.is_some():
             Alone { subject, directory: .None, capabilities: [] }
         else:
-            Alone { subject, directory: found.package, capabilities: single.capabilities }
+            Alone { subject, directory: found.package, capabilities: program.capabilities }
     )
 
 tests:
@@ -456,3 +493,47 @@ tests:
         assert_equal(libraries_of([("pkg.Off", .All), ("dep.lamp.Off", .Deny)]), [])
         assert_equal(libraries_of([("pkg.Off", .Scopes(["/a"]))]), [])
         assert_equal(libraries_of([("pkg.Off", .Deny), ("pkg.Off", .All)]), [])
+
+    it("the pages of a package are made from its files and what it requires"):
+        of := fn(name: string, files: List[string]) -> Files:
+            Files { directory: "/w/$name", name, source_directory: "lib", files }
+        reached := fn(files: usize) -> Dependency:
+            Dependency { files, identity: "", fetched: files == 2, requires: [] }
+        host := fn(versioned_source: string?) -> HostPackage:
+            HostPackage {
+                identity: "",
+                versioned_source,
+                declarations: .None,
+                manifest: "",
+                libraries: [],
+            }
+        all := [
+            of("app", ["src/lib.hd", "src/a.hd", "tests/t.hd"]),
+            of("lamp", ["src/lib.hd"]),
+            of("web", ["src/lib.hd"]),
+        ]
+        package := Package {
+            number: 0,
+            files: all[0].clone(),
+            program: Program {
+                files: 0,
+                # Itself, and then what it reaches, one only through `web`.
+                requires: [("app", 0), ("net", 1)],
+                dependencies: [reached(2), reached(1)],
+                host_packages: [host(.None), host(.Some("github.com/a@b/web@1.2.0")), host(.None)],
+                entries: ["main"],
+            },
+            all: box(all),
+        }
+        exported := box(Exported { pages: [], scopes: [], units: [] })
+        material := package.material(exported, &[("src/a.hd", "new"), ("src/gone.hd", "")])
+        shown := fn(file: &Source) -> string:
+            "${file.listed}=${file.shown}=${file.text.unwrap_or("-")}"
+        assert_equal(
+            [for p in &material.packages => "${p.key} ${p.name} ${p.version.unwrap_or("-")} ${p.directory} ${p.files.map(shown).join(" ")}"],
+            [
+                " app - /w/app src/lib.hd=lib/lib.hd=- src/a.hd=lib/a.hd=new",
+                "net web 1.2.0 /w/web src/lib.hd=lib/lib.hd=-",
+            ],
+        )
+        assert_equal(material.entries, ["main"])

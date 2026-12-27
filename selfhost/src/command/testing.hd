@@ -144,33 +144,9 @@ impl FsRead for Counted:
         self.asked.push("canonicalize $path")
         self.files.canonicalize!(path)
 
-## What a check of the package `name` in `directory` with
-## `files` says, which requires the package `key` in `required`.
-pub fn write_material(
-    w: &mut Writer,
-    name: string,
-    directory: string,
-    files: &List[string],
-    pages: &List[string],
-    key: string,
-    required: string,
-) -> void:
-    w.len(2)
-    for (key, name, directory, files) in [
-        ("", name, directory, files.clone()),
-        (key, key, required, ["src/lib.hd"]),
-    ]:
-        w.str(key)
-        w.str(name)
-        w.u8(0)
-        w.str(directory)
-        w.len(files.len())
-        for file in files:
-            w.str(file)
-            w.str(file)
-            w.u8(0)
-    # No executable but `src/main.hd`; then the pages, no scope and no unit.
-    w.len(0)
+## What a check says of a package that shows others the modules `pages`: no
+## scope and no unit.
+pub fn write_exported(w: &mut Writer, pages: &List[string]) -> void:
     w.len(pages.len())
     for page in pages:
         w.str(*page)
@@ -189,8 +165,8 @@ pub struct Compiler:
     ## What each role of a check finds besides them, and the flags of the files.
     pub found: Ran = Ran { modules: ["shop", "shop.a", "shop.b"] }
     pub flags: List[(string, u8)] = []
-    ## What the links of the documentation need ([`write_material`]).
-    pub material: List[u8]? = .None
+    ## What the links of the documentation need ([`write_exported`]).
+    pub exported: List[u8]? = .None
     ## Whether the last check had texts.
     pub fixed: bool = false
     pub contract: Contract = Contract {}
@@ -212,8 +188,8 @@ pub struct Compiler:
     ## The program that has a run's host providers.
     pub providers: (string?, string)? = .None
 
-# `material` is its bytes, for a role that asks for it.
-fn write_ran(w: &mut Writer, ran: &Ran, material: List[u8]?) -> void:
+# `exported` is its bytes, for a role that asks for it.
+fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
     put := fn(w: &mut Writer, texts: &List[string]):
         w.len(texts.len())
         for text in texts:
@@ -236,9 +212,9 @@ fn write_ran(w: &mut Writer, ran: &Ran, material: List[u8]?) -> void:
     for (file, text) in &ran.texts:
         w.len(file)
         w.blob(text)
-    w.u8(if material.is_some(): 1 else: 0)
-    for material in material:
-        w.bytes.extend(material)
+    w.u8(if exported.is_some(): 1 else: 0)
+    for exported in exported:
+        w.bytes.extend(exported)
 
 ## What a file that a command runs holds.
 pub enum Written:
@@ -344,9 +320,15 @@ fn check_target(r: &mut Reader) -> string:
         scopes.push(names(r).join(","))
     " $number(${scopes.join(" | ")})${flag(r, "documented")}"
 
-## A role of `check roles` as a line has it.
-fn check_role(r: &mut Reader) -> string:
-    let said = " ${r.u32()}.${r.u32()}"
+## The roles of a work of `check roles`, each as a line has it.
+fn check_work(r: &mut Reader) -> List[string]:
+    target := r.u32()
+    for _ in 0..r.count():
+        _ := (r.u32(), r.u8())
+    [for _ in 0..r.count() => check_role(r, target)]
+
+fn check_role(r: &mut Reader, target: u32) -> string:
+    let said = " $target.${r.u32()}"
     for _ in 0..r.count():
         said += " ${r.str()}"
         _ := r.str()
@@ -536,7 +518,10 @@ impl Compiler:
                         w.u8(flags)
                 "${targets.join("")}${texts.join("")}"
             "check roles" =>
-                roles := [for _ in 0..r.count() => check_role(&mut r)]
+                _ := r.u32()
+                let mut roles: List[string] = []
+                for _ in 0..r.count():
+                    roles.extend(check_work(&mut r))
                 w.len(roles.len())
                 for role in &roles:
                     let mut found = self.found.clone()
@@ -544,7 +529,7 @@ impl Compiler:
                     write_ran(
                         &mut w,
                         &found,
-                        self.material.clone().filter(fn(_m): role.ends_with(" links"))
+                        self.exported.clone().filter(fn(_m): role.ends_with(" links"))
                     )
                 roles.join("")
             "digest" =>

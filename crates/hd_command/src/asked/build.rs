@@ -123,12 +123,11 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::set_jobs(r);
     let target = super::target(r.str())?;
-    let (path, bytes, found) = (text(r), r.blob(), r.str());
+    let (path, bytes, package) = (text(r), r.blob(), r.str());
     whole(r)?;
-    let found = serde_json::from_str(found).map_err(|e| e.to_string())?;
     let mut program = match path {
-        Some(path) => disk::load_alone(Path::new(path), bytes, found)?,
-        None => disk::load_text(bytes, found)?,
+        Some(path) => disk::load_alone(Path::new(path), bytes, package)?,
+        None => disk::load_text(bytes, package)?,
     };
     program.target = target;
     let mut out = Writer::default();

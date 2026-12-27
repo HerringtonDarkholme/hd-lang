@@ -8,13 +8,13 @@
 ## Cost: the compiler's check. Besides it one step for each file of a package and
 ## each report, and a parse of each source with a `# lint-allow:` comment.
 use pkg.command.basis.Place as Where
-use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, hold, ran}
+use pkg.command.check_jobs.{Finding, Ran, Role, Target as Job, hold, ran, works}
 use pkg.command.compile.open_std
 use pkg.command.contents.content_hash
 use pkg.command.doc_tests.{Doc, Flags, Read, at_source, documented, put_reads, read_reads}
 use pkg.command.doc_tests.hold as still_hold
 use pkg.command.keep.{Kept, keep, kept_reports, lookup, reports_bytes}
-use pkg.command.material.{Material, Std}
+use pkg.command.material.{Exported, Std}
 use pkg.command.test_jobs.Unit
 use pkg.diag.record.{Place, Report, error}
 use pkg.hash.xxh3.Hash128
@@ -69,6 +69,8 @@ struct Plan['a]:
     others: List[Report]
     # The levels of the lints; none for `hd check`.
     policy: Policy?
+    # What files hold in place of what is on disk.
+    texts: &'a List[(string, string)]
     docs: List[Doc] = []
     # What its documentation includes; none when that cannot be read, or was
     # not.
@@ -98,12 +100,13 @@ pub fn checked!(check: &Check) -> Result[(u64, List[Report]), string] $ FsRead +
             if !plan.over && plan.found[scope].is_none():
                 roles.push(plan.role(at, scope))
                 of.push((held[at], scope))
-    let mut out = if roles.is_empty(): [] else: ran!(&roles)?
+    packages := [for i in &held => plans[*i].target.unit.packages()]
+    let mut out = if roles.is_empty(): [] else: ran!(&works(roles.clone(), &packages))?
     if check.levels.is_some():
-        linted!(&plans, &of, roles, &mut out)?
+        linted!(&plans, &of, roles, &packages, &mut out)?
     let std: Std? = .None
     for (ran, (at, scope)) in out.into_iter().zip(of):
-        if ran.material.is_some() && std.is_none():
+        if ran.exported.is_some() && std.is_none():
             std = .Some(open_std!(false)?)
         plans[at].judge!(scope, &ran, &std)
     let mut keeps: List[Kept] = []
@@ -150,7 +153,7 @@ fn place(report: &Report) -> (string?, u64?, u64?, string?):
 ## (`cli.check.tests`), and `--all` the tasks too (`cli.check.all`). FILE brings
 ## in its kind. What is wrong with the places of the files left out, such as
 ## `cli.task.beside-directory`, holds whatever the check covers.
-fn scoped['a](target: &'a Target, check: &Check) -> Plan['a]:
+fn scoped['a](target: &'a Target, check: &'a Check) -> Plan['a]:
     unit := &target.unit
     only := unit.file.map(role_of)
     test_code := check.test_code || check.all || only == .Some(.Test)
@@ -178,7 +181,17 @@ fn scoped['a](target: &'a Target, check: &Check) -> Plan['a]:
             of := tag(test_code && i + 1 == scopes.len(), unit, check, basis.hd)
             places[i] = .Some(basis.place(of, fn(file): !without.contains(&file)))
     found := [for _ in &scopes => .None]
-    Plan { target, test_code, scopes, places, others, policy: .None, found, over }
+    Plan {
+        target,
+        test_code,
+        scopes,
+        places,
+        others,
+        policy: .None,
+        texts: &check.texts,
+        found,
+        over,
+    }
 
 ## What a report depends on besides the package, `hd` being the program that
 ## words it.
@@ -365,9 +378,9 @@ impl['a] Plan['a]:
             code := report.code.expect("a finding is a lint's")
             for severity in policy.verdict(&allows, code, file, lo, hi):
                 out.push(Report { ...report.clone(), severity })
-        for material in ran.material.as_ref():
+        for exported in ran.exported.as_ref():
             out.extend(
-                self.links!(policy, material, std.as_ref().unwrap(), fn(file):
+                self.links!(policy, *exported, std.as_ref().unwrap(), fn(file):
                     reached.as_ref()
                         .is_none_or(fn(reached):
                             ran.files.position(fn(f): *f == file).is_some_and(fn(at): reached[at])
@@ -379,10 +392,12 @@ impl['a] Plan['a]:
     fn links![F < Fn(string) -> bool](
         &self,
         policy: &Policy,
-        material: &Material,
+        exported: *Exported,
         std: &Std,
         within: F,
     ) -> List[Report] $ FsRead:
+        package := self.target.unit.package.as_ref().expect("only a package's links are asked for")
+        material := package.material(exported, self.texts)
         broken := match material.broken_links!(std):
             .Ok(broken) => broken
             .Err(why) => return [why]
@@ -478,6 +493,7 @@ fn linted!(
     plans: &List[Plan],
     of: &List[(usize, usize)],
     roles: List[Role],
+    packages: &List[List[string]],
     out: &mut List[Ran],
 ) -> Result[void, string] $ Launcher:
     let mut again: List[Role] = []
@@ -491,7 +507,7 @@ fn linted!(
             again.push(Role { ...roles[i].clone(), lints: true, texts: true, links })
             places.push(i)
     if !again.is_empty():
-        for (ran, i) in ran!(&again)?.into_iter().zip(places):
+        for (ran, i) in ran!(&works(again, packages))?.into_iter().zip(places):
             out[i] = ran
     .Ok(())
 
