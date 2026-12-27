@@ -384,8 +384,11 @@ A shipped `hd`, and one that `cargo install` builds, runs the stages of a
 build as machine code that `rustc` made (`hd_native`): the front, optimizer and
 code stages, and those of packages and of host bindings. Their modules are the ones that other builds run, so there is
 one source and one compiler. The profiles `dev` and `release` do not make it
-(the workspace's `Cargo.toml`), so no daily build or test waits for it, and
-`cargo test -p hd_native --profile dist` tests it.
+(the workspace's `Cargo.toml`), so no daily build or test waits for it.
+`cargo test -p hd_native --profile dist` tests it, and so does CI: its Linux
+build turns it on (`.github/cargo-tests.toml`), where it saves about a quarter
+of a conformance run's processor time. The stages on Wasmtime are tested by
+the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
 
 - **The build.** `hd_native`'s build script writes each module as Rust
   (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
