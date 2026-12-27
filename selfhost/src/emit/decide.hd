@@ -153,6 +153,10 @@ pub fn cell(em: &mut Em, a: u32, d: &Discr) -> Result[void, string]:
         .Some(word) =>
             em.code.get(word)
             .Ok(())
+        .None if em.link.cx.is_block(em.ty_of(a)) =>
+            em.code.get(em.computed(a)[0])
+            em.code.load(&d.leaf, 0)
+            .Ok(())
         .None => em.comp(a, usize(d.value))
 
 ## Turns the cell on the stack into whether test `is` holds.

@@ -57,7 +57,7 @@ pub fn init_symbols(names: &List[Sym], inits: &Inits) -> List[bool]:
                         for all in units:
                             for (key, _) in all:
                                 _ := keys.insert(key)
-                    .EntryPoll(_, _, _, _, then, _, _) =>
+                    .EntryPoll(_, _, _, _, then, _, _, _) =>
                         for (key, _) in then:
                             _ := keys.insert(key)
                     _ => pass

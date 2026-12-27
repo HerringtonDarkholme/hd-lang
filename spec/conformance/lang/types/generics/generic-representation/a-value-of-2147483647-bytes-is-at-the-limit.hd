@@ -1,5 +1,6 @@
-# test: a tuple of 2,147,483,647 bytes, the most one value may take, checks
+# test: a tuple of 2,147,483,647 bytes, the most one value may take, builds and runs
 # Spec 04 Types: types.limit.value-size.
+# expect-stdout: 0
 type B0 = u8
 type B1 = (B0, B0)
 type B2 = (B1, B1)
@@ -67,6 +68,6 @@ type Limit = (
     B0,
 )
 
-fn main() -> void $ Console:
+pub fn main() -> void $ Console:
     let xs: List[Limit] = []
     println(xs.len().to_string())

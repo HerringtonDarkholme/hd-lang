@@ -58,18 +58,15 @@
                     i32.store $heap offset=20
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=32
+                    i32.const 0
                     i32.store $heap
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=36
+                    i32.const 0
                     i32.store $heap offset=4
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=40
+                    i32.const 0
                     i32.store8 $heap offset=8
                     local.get $t0
                     i32.load $heap offset=8
@@ -332,18 +329,15 @@
                     i32.store $heap offset=20
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=32
+                    i32.const 0
                     i32.store $heap
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=36
+                    i32.const 0
                     i32.store $heap offset=4
                     local.get $t0
                     i32.load $heap offset=8
-                    local.get $t0
-                    i32.load $heap offset=40
+                    i32.const 0
                     i32.store8 $heap offset=8
                     local.get $t0
                     i32.load $heap offset=8

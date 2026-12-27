@@ -65,94 +65,74 @@
     local.get $x
     i32.store $heap offset=64
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 37 |     println("${sum(mk_outer(+1))}")
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 72
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 72
+    i32.sub
+    local.tee $t0
+    global.set $stack
     block
-      global.get $stack
-      global.get $stack_limit
-      i32.sub
-      i32.const 72
-      i32.lt_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      global.get $stack
-      i32.const 72
-      i32.sub
-      local.tee $t0
-      global.set $stack
       i32.const 1
       local.get $t0
       call $mk_outer
       local.get $t0
       call $sum
-      local.get $t0
-      i32.const 72
-      i32.add
-      global.set $stack
       i64.extend_i32_s
       local.tee $t1
       call $"impl StringBuilder.signed_width"
-      local.tee $t0
-      local.set $t2
+      local.tee $t2
+      local.set $t3
       i32.const 0
-      local.get $t2
+      local.get $t3
       i32.add
       call $"impl StringBuilder.value_new"
-      local.set $t2
-      local.tee $t3
+      local.set $t3
       local.tee $t4
+      local.tee $t5
       call $retain
-      local.get $t4
-      local.get $t2
+      local.get $t5
+      local.get $t3
       call $"impl StringBuilder.value_at"
       i32.const 0
       local.get $t1
-      local.get $t0
-      call $"impl StringBuilder.room_signed"
-      local.get $t3
       local.get $t2
+      call $"impl StringBuilder.room_signed"
+      local.get $t4
+      local.get $t3
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     end
+    local.get $t0
+    i32.const 72
+    i32.add
+    global.set $stack
   )
-  (func $sum (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i64)
+  (func $sum (param $t i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 34 | fn sum(t: Outer) -> i32: t.inner.a + t.inner.q + t.v
-    local.get $t0
+    local.get $t
     i32.load $heap
-    local.get $t0
+    local.get $t
     i32.load $heap offset=64
-    local.set $t1
-    i64.extend_i32_s
-    local.get $t1
-    i64.extend_i32_s
-    i64.add
-    local.tee $t2
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t2
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t2
-    i32.wrap_i64
-    local.get $t0
-    i32.load $heap offset=68
     local.set $t0
     i64.extend_i32_s
     local.get $t0
     i64.extend_i32_s
     i64.add
-    local.tee $t2
+    local.tee $t1
     i64.const 2147483647
     i64.gt_s
-    local.get $t2
+    local.get $t1
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -160,7 +140,27 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t2
+    local.get $t1
+    i32.wrap_i64
+    local.get $t
+    i32.load $heap offset=68
+    local.set $t
+    i64.extend_i32_s
+    local.get $t
+    i64.extend_i32_s
+    i64.add
+    local.tee $t1
+    i64.const 2147483647
+    i64.gt_s
+    local.get $t1
+    i64.const -2147483648
+    i64.lt_s
+    i32.or
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t1
     i32.wrap_i64
   )
   (func $mk_outer (param $x i32) (param $t0 i32)

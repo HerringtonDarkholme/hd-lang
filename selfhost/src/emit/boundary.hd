@@ -8,8 +8,8 @@
 ## them is one [`Census`], shared by its instances; an instance adds its lend
 ## mask and whether it suspends.
 ##
-## Cost: two passes over the body, then one visit of each read of a parameter
-## and, for a closure, of its own instructions.
+## Cost: two passes over the body and one over its types, then one visit of
+## each read of a parameter and, for a closure, of its own instructions.
 use pkg.emit.emitter.Em
 use pkg.emit.facts.{Facts, GIVES, LEAVES, TAIL}
 use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
@@ -63,10 +63,22 @@ pub struct Census:
     shared: Map[u32, bool]
     # Whether some point of the body waits.
     waits: bool
+    ## Whether a local or a value of the body is kept by address, so that a
+    ## body of small values alone, as most are, has nothing for
+    ## `pkg.emit.indirect` to plan.
+    pub blocks: bool
 
 impl Census:
     pub fn none() -> Census:
-        Census { consumers: [], lends: [], params: {}, moved: {}, shared: {}, waits: false }
+        Census {
+            consumers: [],
+            lends: [],
+            params: {},
+            moved: {},
+            shared: {},
+            waits: false,
+            blocks: false,
+        }
 
     # Whether read `i` hands its value's count to no one.
     fn only_lends(&self, i: u32) -> bool:
@@ -86,6 +98,20 @@ fn forwards(t: u8) -> bool:
         || t == tag.SWITCH_TAG
         || t == tag.SWITCH_INT
     )
+
+## Whether a local or a value of `b` is kept by address ([`Census.blocks`]).
+pub fn holds_blocks(cx: &mut Cx, b: &Body) -> bool:
+    holds_block(cx, &b.local_ty) || holds_block(cx, &b.ty)
+
+# Whether some type of `tys` is kept by address. Neighbours are often alike,
+# and such a run asks once.
+fn holds_block(cx: &mut Cx, tys: &List[u32]) -> bool:
+    let was = NONE
+    for t in tys:
+        if *t != was && *t != NONE && cx.is_block(*t):
+            return true
+        was = *t
+    false
 
 ## The census of `b`, whose facts are `f`.
 pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:

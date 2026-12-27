@@ -5,7 +5,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $parameter_scope (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $parameter_scope (param $value i32) (param $t1 i32) (local $t0 i32)
     ;; 31 |     identity(value)
     global.get $stack
     global.get $stack_limit
@@ -22,12 +22,12 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.const 68
     memory.copy $heap $heap
     block
       block
-        local.get $t2
+        local.get $t1
         local.get $t0
         i32.const 68
         memory.copy $heap $heap
@@ -46,7 +46,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $parameter_scope (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $parameter_scope (param $value i32) (param $t1 i32) (local $t0 i32)
     ;; 31 |     identity(value)
     global.get $stack
     global.get $stack_limit
@@ -63,10 +63,10 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.const 68
     memory.copy $heap $heap
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 68
     memory.copy $heap $heap

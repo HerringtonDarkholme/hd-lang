@@ -30,6 +30,8 @@ use pkg.emit.op.{
     IF,
     LOCAL_GET,
     LOCAL_SET,
+    MEMORY_COPY,
+    MEMORY_FILL,
     SIMD,
     SIMD_MEM,
     UNREACHABLE,
@@ -74,7 +76,7 @@ let RESULT: u64 = 1
 ## The load of a vector piece of `bytes` bytes (`simd::v128_load`): a
 ## narrower piece moves only its own, the rest of the `v128` a copy of them
 ## or zeros.
-pub fn vector_load(bytes: u8, offset: u32, align: u32) -> Op:
+pub fn vector_load(bytes: u32, offset: u32, align: u32) -> Op:
     simd := match bytes:
         1 => 0x07
         2 => 0x08
@@ -85,7 +87,7 @@ pub fn vector_load(bytes: u8, offset: u32, align: u32) -> Op:
 
 ## The store of a vector piece's first `bytes` bytes, lane 0 of a
 ## `store_lane` below 16 (`simd::v128_store`).
-pub fn vector_store(bytes: u8, offset: u32, align: u32) -> Op:
+pub fn vector_store(bytes: u32, offset: u32, align: u32) -> Op:
     simd := match bytes:
         1 => 0x58
         2 => 0x59
@@ -110,7 +112,7 @@ pub fn vector_half(half: u32) -> Op:
         Op { code: SIMD, a: 0x1E, b: 1, simd: 0 }
 
 ## The binary logarithm of an access of `bytes`: 1, 2, 4, 8 or 16.
-fn align_of(bytes: u8) -> u32:
+fn align_of(bytes: u32) -> u32:
     bytes.trailing_zeros()
 
 pub struct Code:
@@ -453,8 +455,13 @@ impl Code:
         x
 
     ## Loads leaf `l` of the value `base` bytes past the address on the
-    ## stack.
+    ## stack. A block's value is its address, so nothing is copied: code
+    ## that keeps the value past a change of that memory copies it first.
     pub fn load(&mut self, l: &Leaf, base: u32) -> void:
+        if l.is_block():
+            if base + l.offset != 0:
+                self.addr_add(base + l.offset)
+            return
         if l.val == V128:
             self.put(vector_load(l.bytes, base + l.offset, align_of(l.bytes)))
             return
@@ -473,8 +480,17 @@ impl Code:
         self.put(mem(code, u64(base + l.offset), align_of(l.bytes), HEAP))
 
     ## Stores the value on the stack as leaf `l` of the value `base` bytes
-    ## past the address under it.
+    ## past the address under it: of a block, the bytes at that value.
     pub fn store_leaf(&mut self, l: &Leaf, base: u32) -> void:
+        if l.is_block():
+            if base + l.offset != 0:
+                from := self.local(self.ptr())
+                self.set(from)
+                self.addr_add(base + l.offset)
+                self.get(from)
+            self.addr(l.bytes)
+            self.op1(MEMORY_COPY, HEAP)
+            return
         if l.val == V128:
             self.put(vector_store(l.bytes, base + l.offset, align_of(l.bytes)))
             return
@@ -514,6 +530,31 @@ impl Code:
             self.get(at)
             self.get(xs[k])
             self.store_leaf(&leaves[k], 0)
+
+    ## Writes zeros over `leaves` of the value `base` bytes past the address in
+    ## local `at`.
+    pub fn clear(&mut self, at: u32, base: u32, leaves: &List[Leaf]) -> void:
+        for k in outermost(leaves):
+            l := &leaves[k]
+            self.get(at)
+            if l.is_block():
+                if base + l.offset != 0:
+                    self.addr_add(base + l.offset)
+                self.i32(0)
+                self.addr(l.bytes)
+                self.op1(MEMORY_FILL, HEAP)
+            else:
+                self.push_zero(l.val)
+                self.store_leaf(l, base)
+
+    ## Copies `size` bytes from `from` to `to`, each a local and an offset.
+    pub fn copy(&mut self, to: (u32, u32), from: (u32, u32), size: u32) -> void:
+        for (at, off) in [to, from]:
+            self.get(at)
+            if off != 0:
+                self.addr_add(off)
+        self.addr(size)
+        self.op1(MEMORY_COPY, HEAP)
 
     ## The address of static record `bytes`, `relocs` of whose words are static
     ## addresses themselves.

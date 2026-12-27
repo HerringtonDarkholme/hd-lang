@@ -88,7 +88,7 @@ fn cancels(s: &Sym) -> bool:
         .Helper(.CleanupCold) => true
         .Helper(.Shaped(of)) =>
             match &*of:
-                .Race(part, _, _) => part == 0
+                .Race(part, _, _, _) => part == 0
                 _ => false
         .Helper(.WakerNew) => true
         _ => false

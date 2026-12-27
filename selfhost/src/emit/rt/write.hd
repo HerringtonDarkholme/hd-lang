@@ -309,6 +309,29 @@ impl Asm:
         self.addr_add(bytes)
         self.global_set(.Stack)
 
+    ## Keeps a call's result that lives by address over the calls that follow:
+    ## `at` holds its address, in the frame the callee just left, and then that
+    ## of a copy of its `room` bytes in a frame of this function, whose bytes
+    ## this gives. A `room` of 0 is a result in locals, which needs no frame.
+    pub fn hold(&mut self, at: &List[u32], room: u32) -> u32:
+        if room == 0:
+            return 0
+        bytes := (room + 7) / 8 * 8
+        base := self.enter(bytes)
+        self.get(base)
+        self.get(at[0])
+        self.addr(room)
+        self.copy(HEAP, HEAP)
+        self.get(base)
+        self.set(at[0])
+        bytes
+
+    ## Ends the frame of `bytes` that [`Asm.hold`] made, whose address local
+    ## `at` holds. The bytes stay as they are until the next call.
+    pub fn let_go(&mut self, at: &List[u32], bytes: u32) -> void:
+        if bytes != 0:
+            self.leave(at[0], bytes)
+
     ## Calls `name` of host module `module`.
     pub fn import(
         &mut self,

@@ -12,6 +12,9 @@
 ## before anything is allocated for it, so a bad one panics and cannot ask
 ## for more than the buffer holds.
 ##
+## A value kept by address ([`stored`]) crosses in place: its encoder takes the
+## address and its decoder the address to fill, each part at its offset.
+##
 ## Cost: linear in the value's bytes; no value is copied twice.
 use pkg.emit.code.{EMPTY_STRING, F32, F64, HEAP, I32, I64}
 use pkg.emit.count.{Lies, emit}
@@ -33,6 +36,7 @@ use pkg.emit.sym.{
     LEnum,
     LHandle,
     LHeld,
+    LPart,
     LSeq,
     LTable,
     LTy,
@@ -71,15 +75,34 @@ pub fn classes(t: &LTy) -> List[u8]:
             .Record(fields) =>
                 for k in 0..fields.len():
                     work.push(&fields[fields.len() - 1 - k])
+            .Placed(b) => out.push(b.ptr)
             .Enum(e) =>
                 for l in &e.layout.mem.leaves:
                     out.push(l.val)
             .Handle(h) => out.extend([h.ptr, h.ptr])
             .Codec(c) => out.extend(c.vals.clone())
-            .Named(_, vals) => out.extend(vals.clone())
+            .Named(_, leaves) =>
+                for l in leaves:
+                    out.push(l.val)
             .Seq(q) => out.extend(q.held.vals.clone())
             .Table(m) => out.extend(m.held.vals.clone())
     out
+
+## The bytes of a value of type `t` that is kept by address.
+fn stored(t: &LTy) -> u32?:
+    match t:
+        .Placed(b) => .Some(b.size)
+        .Enum(e) => block_bytes(&e.layout.mem.leaves)
+        .Codec(c) => block_bytes(&c.leaves)
+        .Named(_, leaves) => block_bytes(leaves)
+        .Seq(q) => block_bytes(&q.held.leaves)
+        .Table(m) => block_bytes(&m.held.leaves)
+        _ => .None
+
+fn block_bytes(leaves: &List[Leaf]) -> u32?:
+    match leaves.first():
+        .Some(l) if l.is_block() => .Some(l.bytes)
+        _ => .None
 
 ## Whether a value of type `t` has no bytes and no values, so that no call
 ## encodes or decodes it.
@@ -202,13 +225,12 @@ pub fn host_call(
         .Scalar(v) => [v]
         _ => [I32]
     f.import(module.clone(), method.clone(), takes, gives)
+    let mut held: (u32, u32)? = .None
     match res:
         .Usize => f.widen()
         .Buf(t) =>
             f.op(op.DROP)
-            f.i32(0)
-            f.run(with_parts(.Dec(t.clone())))
-            f.op(op.DROP)
+            held = receive(&mut f, t)
         .Handle(h) =>
             number := f.local(I32)
             f.set(number)
@@ -217,7 +239,36 @@ pub fn host_call(
     match owned:
         .Some(area) => release_arguments(&mut f, p, &area.parts, &given)
         .None => pass
+    hand_on(&mut f, held)
     f.finish()
+
+## Decodes the result of type `t` at the buffer's start onto the stack. One
+## kept by address goes in a frame of this function's, whose address and
+## bytes these are, for [`hand_on`].
+pub fn receive(f: &mut Asm, t: &LTy) -> (u32, u32)?:
+    match stored(t):
+        .Some(size) =>
+            bytes := (size + 7) / 8 * 8
+            base := f.enter(bytes)
+            f.i32(0)
+            f.get(base)
+            f.run(with_parts(.Dec(t.clone())))
+            f.op(op.DROP)
+            .Some((base, bytes))
+        .None =>
+            f.i32(0)
+            f.run(with_parts(.Dec(t.clone())))
+            f.op(op.DROP)
+            .None
+
+## Ends the frame that [`receive`] made, after the last call of this function,
+## and pushes the address: the caller copies the value before it calls more.
+pub fn hand_on(f: &mut Asm, held: (u32, u32)?) -> void:
+    match held:
+        .Some((base, bytes)) =>
+            f.leave(base, bytes)
+            f.get(base)
+        .None => pass
 
 ## `rt:handle_slot(data, params, context?) -> results`: a host handle's
 ## vtable slot, which gives the call the number in the box. A host method
@@ -457,12 +508,13 @@ fn hold(f: &mut Asm, base: u32, from: u32, leaves: &List[Leaf], ls: &List[u32]) 
 
 # Encoders.
 
-## Encodes the value of type `t` at the address in local `at`.
-fn enc_at(f: &mut Asm, t: &LTy, at: u32, leaves: &List[Leaf]) -> void:
+## Encodes the value of type `t` that lies `off` bytes past the address in
+## local `at`.
+fn enc_at(f: &mut Asm, t: &LTy, at: u32, off: u32, leaves: &List[Leaf]) -> void:
     if is_empty(t):
         return
     f.get(0)
-    f.push_leaves(at, 0, leaves)
+    f.push_leaves(at, off, leaves)
     f.run(with_parts(.Enc(t.clone())))
     f.set(0)
 
@@ -493,6 +545,9 @@ pub fn enc(p: &Program, t: &LTy) -> Unit:
         .Handle(_) => panic("an encoder of a handle")
         # ruled out: a definition is a record or an enum.
         .Named(_, _) => panic("a recursive type that is its own number")
+        .Placed(b) =>
+            for one in &b.parts:
+                enc_at(&mut f, &one.ty, 1, one.offset, &one.leaves)
         .Int(bits, signed) =>
             wide := f.local(I64)
             f.get(1)
@@ -545,7 +600,7 @@ pub fn enc(p: &Program, t: &LTy) -> Unit:
                 f.with_i32(op.I32_AND, ON_PATH)
                 refuse(&mut f, "boundary-cycle: a value reaches itself")
                 on_path(&mut f, count, op.I32_ADD)
-            enc_at(&mut f, &o.ty, 1, &o.elem.leaves)
+            enc_at(&mut f, &o.ty, 1, 0, &o.elem.leaves)
             if o.tracked:
                 on_path(&mut f, count, op.I32_SUB)
         .Seq(q) => enc_seq(&mut f, &*q, &given)
@@ -573,16 +628,26 @@ fn on_path(f: &mut Asm, count: u32, code: u8) -> void:
 ## The variant's index, then its fields under a test of the cell.
 fn enc_enum(f: &mut Asm, e: &LEnum, given: &List[u32]) -> void:
     flat := &*e.layout
+    placed := flat.mem.is_block()
+    cell := match &flat.disc:
+        .One(_) => 0
+        .Cell(d) if placed =>
+            cell := f.local(d.leaf.val)
+            f.get(given[0])
+            f.load(&d.leaf, 0)
+            f.set(cell)
+            cell
+        .Cell(d) => given[usize(d.value)]
     f.get(0)
     match &flat.disc:
         .One(k) => f.i32(k)
-        .Cell(d) => discr.read_index(&mut f.Code, &d, given[usize(d.value)])
+        .Cell(d) => discr.read_index(&mut f.Code, &d, cell)
     f.op(op.I64_EXTEND_I32_U)
     f.run(.LebPut)
     f.set(0)
     for v in 0..e.variants.len():
         fields := &e.variants[v]
-        if fields.iter().all(fn(one): is_empty(*one)):
+        if fields.iter().all(fn(one): is_empty(&one.ty)):
             continue
         let tested = match &flat.disc:
             .One(k) =>
@@ -593,13 +658,17 @@ fn enc_enum(f: &mut Asm, e: &LEnum, given: &List[u32]) -> void:
                 test := d.enc.is_of(u32(v))
                 if test == .Never:
                     continue
-                f.get(given[usize(d.value)])
+                f.get(cell)
                 discr.holds(&mut f.Code, &test)
                 f.then()
                 true
         for k in 0..fields.len():
+            one := &fields[k]
+            if placed:
+                enc_at(f, &one.ty, given[0], one.offset, &one.leaves)
+                continue
             own := [for at in &flat.positions[v][k] => given[usize(*at)]]
-            enc_locals(f, &fields[k], &own)
+            enc_locals(f, &one.ty, &own)
         if tested:
             f.end()
 
@@ -629,7 +698,7 @@ fn enc_seq(f: &mut Asm, q: &LSeq, given: &List[u32]) -> void:
         .None => copy_out(f, n, from)
         .Some(t) =>
             f.while_nonzero(n)
-            enc_at(f, t, from, &q.leaves)
+            enc_at(f, t, from, 0, &q.leaves)
             advance(f, from, q.size)
             f.drop_one(n)
             f.repeat()
@@ -672,8 +741,8 @@ fn enc_table(f: &mut Asm, p: &Program, m: &LTable, given: &List[u32]) -> void:
         # them by, as its entry is two addresses.
         .One(_) => panic("a cursor that never ends")
     entry := &w.next.positions[usize(w.some)][0]
-    enc_at(f, &m.key, item[usize(entry[0])], &w.key_leaves)
-    enc_at(f, &m.val, item[usize(entry[1])], &w.val_leaves)
+    enc_at(f, &m.key, item[usize(entry[0])], 0, &w.key_leaves)
+    enc_at(f, &m.val, item[usize(entry[1])], 0, &w.val_leaves)
     f.repeat()
     if counts(&w.cursor_counted):
         spent := f.load_locals(cursor, &w.cursor.leaves)
@@ -682,21 +751,54 @@ fn enc_table(f: &mut Asm, p: &Program, m: &LTable, given: &List[u32]) -> void:
 
 # Decoders.
 
-## Decodes a value of type `t` into new locals.
+## Decodes a value of type `t`, which locals hold, into new ones.
 fn dec_into(f: &mut Asm, t: &LTy) -> List[u32]:
     if is_empty(t):
         return []
+    if stored(t).is_some():
+        # ruled out: a type with a part kept by address is itself kept so, and
+        # `dec_at` decodes each.
+        panic("a value kept by address in locals")
     f.get(0)
     f.run(with_parts(.Dec(t.clone())))
     f.set(0)
     take(f, &classes(t))
 
-## `rt:dec(at) -> (value, at)`, the decoder of `t`.
+## Decodes a value of type `t` to `off` bytes past the address in local `at`,
+## where it has `leaves`.
+fn dec_at(f: &mut Asm, t: &LTy, at: u32, off: u32, leaves: &List[Leaf]) -> void:
+    if stored(t).is_some():
+        f.get(0)
+        f.get(at)
+        if off != 0:
+            f.addr_add(off)
+        f.run(with_parts(.Dec(t.clone())))
+        f.set(0)
+        return
+    vals := dec_into(f, t)
+    f.store_locals(at, &[for l in leaves => l.after(off)], &vals)
+
+## Decodes a value of type `t` for a call: into new locals, or to `off` bytes
+## past the address in local `base`, whose address a new local then holds.
+fn dec_given(f: &mut Asm, t: &LTy, base: u32, off: u32) -> List[u32]:
+    if stored(t).is_none():
+        return dec_into(f, t)
+    at := f.local(f.ptr())
+    f.get(base)
+    f.addr_add(off)
+    f.set(at)
+    dec_at(f, t, at, 0, &[])
+    [at]
+
+## `rt:dec(at) -> (value, at)`, the decoder of `t`, or `rt:dec(at, to) -> at`
+## of a `t` kept by address, which it writes at `to`.
 pub fn dec(p: &Program, t: &LTy) -> Unit:
     ptr := if p.memory64: I64 else: I32
-    let mut results = classes(t)
+    placed := stored(t).is_some()
+    params := if placed: [I32, ptr] else: [I32]
+    let mut results = if placed: [] else: classes(t)
     results.push(I32)
-    let mut f = p.func("rt:dec", [I32], results)
+    let mut f = p.func("rt:dec", params, results)
     match definition(p, t):
         .Void => pass
         .Never(label) =>
@@ -723,7 +825,8 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
             f.get(n)
             f.widen()
         .Object(o) =>
-            vals := dec_into(&mut f, &o.ty)
+            placed := stored(&o.ty).is_some()
+            vals := if placed: [] else: dec_into(&mut f, &o.ty)
             made := f.local(ptr)
             f.addr(o.elem.size)
             counted := counts(&o.elem.counted)
@@ -744,13 +847,20 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
                 .None
             f.run(new_helper(p, size, o.elem.cyclic && counted))
             f.set(made)
-            f.store_locals(made, &o.elem.leaves, &vals)
+            if placed:
+                dec_at(&mut f, &o.ty, made, 0, &o.elem.leaves)
+            else:
+                f.store_locals(made, &o.elem.leaves, &vals)
             f.get(made)
+        .Placed(b) =>
+            for one in &b.parts:
+                dec_at(&mut f, &one.ty, 1, one.offset, &one.leaves)
         .Record(fields) =>
             let mut all: List[u32] = []
             for one in fields:
                 all.extend(dec_into(&mut f, one))
             push_all(&mut f, &all)
+        .Enum(e) if placed => dec_placed(&mut f, &*e)
         .Enum(e) => dec_enum(&mut f, &*e)
         .Handle(h) =>
             # A host numbers its handles as it likes, past the buffer's size too.
@@ -764,6 +874,10 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
             text := dec_into(&mut f, &.Str(ptr))
             push_all(&mut f, &text)
             f.inst(c.codec)
+            if placed:
+                # Its address is in the frame that the codec just left.
+                made := take(&mut f, &c.vals)
+                f.store_locals(1, &c.leaves, &made)
         .Seq(q) => dec_seq(&mut f, p, &*q)
         .Table(m) => dec_table(&mut f, p, &*m)
     f.get(0)
@@ -862,18 +976,50 @@ fn dec_float(f: &mut Asm, bytes: u32, load: u8) -> void:
     buffer_op(f, load)
     f.bump(0, bytes)
 
-## An enum: its values are zero but for those the variant makes, each under a
-## test of the index. A tag is the index itself, set once.
-fn dec_enum(f: &mut Asm, e: &LEnum) -> void:
-    flat := &*e.layout
+## Reads a variant's index of `e` into a new local, and refuses one that names
+## none.
+fn read_variant(f: &mut Asm, e: &LEnum) -> u32:
     index := f.local(I64)
-    values := [for l in &flat.mem.leaves => f.local(l.val)]
     read_number(f)
     f.set(index)
     f.get(index)
     f.i64(u64(e.variants.len()))
     f.op(op.I64_GE_U)
     refuse(f, MALFORMED)
+    index
+
+## An enum kept by address, written where local 1 says: the variant's fields
+## at their offsets, and the cell that says it.
+fn dec_placed(f: &mut Asm, e: &LEnum) -> void:
+    flat := &*e.layout
+    index := read_variant(f, e)
+    for v in 0..e.variants.len():
+        raw := match &flat.disc:
+            .Cell(d) => d.enc.raw(u32(v))
+            .One(_) => .None
+        fields := &e.variants[v]
+        if raw == .None && fields.iter().all(fn(one): is_empty(&one.ty)):
+            continue
+        f.get(index)
+        f.i64(u64(v))
+        f.op(op.I64_EQ)
+        f.then()
+        for one in fields:
+            dec_at(f, &one.ty, 1, one.offset, &one.leaves)
+        match (&flat.disc, raw):
+            (.Cell(d), .Some(raw)) =>
+                f.get(1)
+                f.scalar(d.leaf.val, u64(raw))
+                f.store_leaf(&d.leaf, 0)
+            _ => pass
+        f.end()
+
+## An enum: its values are zero but for those the variant makes, each under a
+## test of the index. A tag is the index itself, set once.
+fn dec_enum(f: &mut Asm, e: &LEnum) -> void:
+    flat := &*e.layout
+    values := [for l in &flat.mem.leaves => f.local(l.val)]
+    index := read_variant(f, e)
     let tag: usize? = match &flat.disc:
         .Cell(d) =>
             if d.enc == .Direct: .Some(usize(d.value)) else: .None
@@ -900,7 +1046,7 @@ fn dec_enum(f: &mut Asm, e: &LEnum) -> void:
         f.i64(u64(v))
         f.op(op.I64_EQ)
         f.then()
-        fields := [for t in &e.variants[v] => dec_into(f, t)]
+        fields := [for one in &e.variants[v] => dec_into(f, &one.ty)]
         for c in 0..made.len():
             if tag == .Some(c):
                 continue
@@ -943,8 +1089,7 @@ fn dec_seq(f: &mut Asm, p: &Program, q: &LSeq) -> void:
             f.get(start)
             f.set(to)
             f.while_below(i, n)
-            vals := dec_into(f, t)
-            f.store_locals(to, &q.leaves, &vals)
+            dec_at(f, t, to, 0, &q.leaves)
             advance(f, to, q.size)
             f.next(i)
     f.get(start)
@@ -952,22 +1097,35 @@ fn dec_seq(f: &mut Asm, p: &Program, q: &LSeq) -> void:
     f.widen()
     f.inst(run_of_room)
     run := take(f, &b.run)
-    let (base, bytes, at) = made_empty(f, n, with_capacity, &q.held)
+    let (base, bytes, at) = made_empty(f, n, with_capacity, &q.held, 0)
     f.get(at)
     push_all(f, &run)
     f.inst(extend)
     release(f, p, &run, &b.left)
-    f.push_leaves(at, 0, &q.held.leaves)
+    give_held(f, at, &q.held)
     f.leave(base, bytes)
 
-## A new collection with room for local `n` entries, in a frame: the frame,
-## its bytes and the collection's address.
-fn made_empty(f: &mut Asm, n: u32, with_capacity: Hash128, held: &LHeld) -> (u32, u32, u32):
+## The collection at the address in local `at` as this decoder's result.
+fn give_held(f: &mut Asm, at: u32, held: &LHeld) -> void:
+    if block_bytes(&held.leaves).is_some():
+        f.store_locals(1, &held.leaves, &[at])
+    else:
+        f.push_leaves(at, 0, &held.leaves)
+
+## A new collection with room for local `n` entries, in a frame with `more`
+## bytes at its end: the frame, its bytes and the collection's address.
+fn made_empty(
+    f: &mut Asm,
+    n: u32,
+    with_capacity: Hash128,
+    held: &LHeld,
+    more: u32,
+) -> (u32, u32, u32):
     f.get(n)
     f.widen()
     f.inst(with_capacity)
     made := take(f, &held.vals)
-    bytes := held_bytes(held.size)
+    bytes := held_bytes(held.size) + more
     base := f.enter(bytes)
     (base, bytes, hold(f, base, 0, &held.leaves, &made))
 
@@ -976,11 +1134,14 @@ fn dec_table(f: &mut Asm, p: &Program, m: &LTable) -> void:
     b := recorded(&m.build)
     let (with_capacity, insert) = b.calls
     n := read_length(f)
-    let (base, bytes, at) = made_empty(f, n, with_capacity, &m.held)
+    # An entry kept by address waits for its insert in the frame.
+    key_room := (stored(&m.key).unwrap_or(0) + 7) / 8 * 8
+    val_room := (stored(&m.val).unwrap_or(0) + 7) / 8 * 8
+    let (base, bytes, at) = made_empty(f, n, with_capacity, &m.held, key_room + val_room)
     i := f.local(I32)
     f.while_below(i, n)
-    key := dec_into(f, &m.key)
-    val := dec_into(f, &m.val)
+    key := dec_given(f, &m.key, base, bytes - key_room - val_room)
+    val := dec_given(f, &m.val, base, bytes - val_room)
     f.get(at)
     push_all(f, &key)
     push_all(f, &val)
@@ -988,5 +1149,5 @@ fn dec_table(f: &mut Asm, p: &Program, m: &LTable) -> void:
     release(f, p, &key, &b.left._0)
     release(f, p, &val, &b.left._1)
     f.next(i)
-    f.push_leaves(at, 0, &m.held.leaves)
+    give_held(f, at, &m.held)
     f.leave(base, bytes)

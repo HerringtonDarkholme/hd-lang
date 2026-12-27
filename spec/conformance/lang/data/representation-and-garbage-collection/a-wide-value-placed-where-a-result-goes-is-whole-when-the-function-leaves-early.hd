@@ -1,0 +1,99 @@
+# test: a wide value placed where a result goes is whole when the function leaves early
+# Spec 08 Data: data.repr.implementation.
+use std.testing.assert_equal
+
+struct Tick:
+    name: string
+    log: *mut List[string]
+    more: List[string]
+
+struct Wide:
+    t: Tick
+    a: List[i64]
+    b: (i64, i64, i64, i64, i64, i64, i64, i64)
+    c: (i64, i64, i64, i64, i64, i64, i64, i64)
+    s: string
+
+struct Two:
+    one: Wide
+    two: Wide
+
+fn wide(log: *mut List[string], name: string) -> Wide:
+    n := i64(name.len())
+    Wide {
+        t: Tick { name: name.clone(), log, more: [name + "-more"] },
+        a: [n, n + 1],
+        b: (n, n, n, n, n, n, n, n),
+        c: (n, n, n, n, n, n, n, n + 7),
+        s: name + "-text",
+    }
+
+fn some(log: *mut List[string], name: string, ok: bool) -> Result[Wide, Wide]:
+    if ok: .Ok(wide(log, name)) else: .Err(wide(log, name + "!"))
+
+fn question(log: *mut List[string], ok: bool) -> Result[Two, Wide]:
+    .Ok(Two { one: wide(log, "first"), two: some(log, "second", ok)? })
+
+fn early(log: *mut List[string], stop: bool) -> (Wide, Wide):
+    (wide(log, "a"), if stop: return (wide(log, "x"), wide(log, "y")) else: wide(log, "b"))
+
+fn late(log: *mut List[string], stop: bool) -> Two:
+    one := wide(log, "l1")
+    two := wide(log, "l2")
+    if stop:
+        return Two { one: two, two: one }
+    Two { one, two }
+
+fn swap(log: *mut List[string]) -> Two:
+    let t = Two { one: wide(log, "p"), two: wide(log, "q") }
+    t = Two { one: t.two, two: t.one }
+    t
+
+fn turns(log: *mut List[string]) -> i64:
+    let sum: i64 = 0
+    let last = wide(log, "start")
+    for k in 0..4:
+        next := Two { one: wide(log, "n$k"), two: if k == 2: continue else: wide(log, "m$k") }
+        last = next.two
+        sum += last.c._7 + next.one.a[1]
+    sum + last.b._0
+
+fn show(w: &Wide) -> string:
+    "${w.s} ${w.t.name} ${w.t.more[0]} ${w.a.len()} ${w.a[0]} ${w.b._3} ${w.c._7}"
+
+tests:
+    it("places wide values"):
+        let mut out: List[string] = []
+        let log: *mut List[string] = box([])
+        for ok in [true, false]:
+            match question(log, ok):
+                .Ok(t) => out.push("ok ${show(&t.one)} | ${show(&t.two)}")
+                .Err(e) => out.push("err ${show(&e)}")
+            out.push("question ${log.join(",")}")
+            log.clear()
+            t := early(log, ok)
+            out.push("early ${show(&t._0)} | ${show(&t._1)} ${log.join(",")}")
+            log.clear()
+            u := late(log, ok)
+            out.push("late ${show(&u.one)} | ${show(&u.two)} ${log.join(",")}")
+            log.clear()
+        s := swap(log)
+        out.push("swap ${show(&s.one)} | ${show(&s.two)} ${log.join(",")}")
+        log.clear()
+        n := turns(log)
+        out.push("turns $n ${log.join(",")}")
+        assert_equal(
+            out,
+            [
+                "ok first-text first first-more 2 5 5 12 | second-text second second-more 2 6 6 13",
+                "question ",
+                "early x-text x x-more 2 1 1 8 | y-text y y-more 2 1 1 8 ",
+                "late l2-text l2 l2-more 2 2 2 9 | l1-text l1 l1-more 2 2 2 9 ",
+                "err second!-text second! second!-more 2 7 7 14",
+                "question ",
+                "early a-text a a-more 2 1 1 8 | b-text b b-more 2 1 1 8 ",
+                "late l1-text l1 l1-more 2 2 2 9 | l2-text l2 l2-more 2 2 2 9 ",
+                "swap q-text q q-more 2 1 1 8 | p-text p p-more 2 1 1 8 ",
+                "turns 38 ",
+            ],
+        )

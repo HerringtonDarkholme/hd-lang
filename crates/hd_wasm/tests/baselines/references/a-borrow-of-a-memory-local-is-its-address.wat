@@ -31,6 +31,10 @@
       i32.add
       call $make4
       local.get $t0
+      i32.const 8
+      i32.add
+      local.set $v
+      local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0

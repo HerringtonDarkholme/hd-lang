@@ -169,7 +169,7 @@
     end
     local.get $t0
   )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get

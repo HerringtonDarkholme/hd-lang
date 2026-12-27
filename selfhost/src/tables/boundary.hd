@@ -13,6 +13,8 @@ use pkg.emit.sym.{
     LFill,
     LHandle,
     LObject,
+    LPart,
+    LPlaced,
     LSeq,
     LTable,
     LTy,
@@ -65,9 +67,8 @@ fn of(cx: &mut Cx, t: u32, walk: &mut Walk) -> Made[LTy]:
                 if p == CHAR: .Char else if p == F32: .F32 else if p == F64: .F64 else: .Str(cx.ptr)
             )
         .Adt(.Product(_), _) =>
-            fields := each(cx, &cx.fields(s), walk)?
             # `void` is the empty tuple.
-            .Ok(if fields.is_empty(): .Void else: .Record(fields))
+            if cx.fields(s).is_empty(): .Ok(.Void) else: record(cx, s, walk)
         .Adt(.Sum, _) => variants(cx, s, walk)
         .Adt(.Declared(def), _) =>
             match walk.way:
@@ -86,26 +87,43 @@ fn of(cx: &mut Cx, t: u32, walk: &mut Walk) -> Made[LTy]:
         # result.
         _ => .Err(.Bug("a type that crosses no host boundary"))
 
-fn each(cx: &mut Cx, tys: &List[u32], walk: &mut Walk) -> Made[List[LTy]]:
+# A struct or a tuple, by its fields; one kept by address, by where they lie.
+fn record(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
+    tys := cx.fields(s)
+    m := cx.mem(s)?
+    if m.is_block():
+        let (_, places) = cx.record(&tys)?
+        offsets := [for p in &places => p.offset]
+        parts := each(cx, &tys, &offsets, walk)?
+        return .Ok(.Placed(box(LPlaced { ptr: cx.ptr, size: m.size, parts })))
     let mut out: List[LTy] = []
-    for t in tys:
+    for t in &tys:
         out.push(of(cx, *t, walk)?)
+    .Ok(.Record(out))
+
+# The parts of types `tys`, which lie at `offsets`.
+fn each(cx: &mut Cx, tys: &List[u32], offsets: &List[u32], walk: &mut Walk) -> Made[List[LPart]]:
+    let mut out: List[LPart] = []
+    for k in 0..tys.len():
+        leaves := cx.leaves(tys[k])?
+        out.push(LPart { offset: offsets[k], leaves, ty: of(cx, tys[k], walk)? })
     .Ok(out)
 
 fn variants(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
     let .Some(payloads) = cx.variants(s) else:
         return .Err(.Bug("an enum with no variants' types"))
-    let mut out: List[List[LTy]] = []
-    for payload in &*payloads:
-        out.push(each(cx, payload, walk)?)
-    .Ok(.Enum(box(LEnum { layout: cx.flat(s)?, variants: out })))
+    layout := cx.flat(s)?
+    let mut out: List[List[LPart]] = []
+    for v in 0..payloads.len():
+        out.push(each(cx, &payloads[v], &layout.offsets[v], walk)?)
+    .Ok(.Enum(box(LEnum { layout, variants: out })))
 
 # A struct or an enum. One that a part of it reaches again is recursive: that
 # part, and every later occurrence, names its one description by number.
 fn data(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
     at := (s, walk.way.map(fn(w): (w.out, w.package)))
     match cx.named_at.get(&at).copied():
-        .Some(id) => return .Ok(.Named(id, cx.vals(s)?))
+        .Some(id) => return .Ok(.Named(id, cx.leaves(s)?))
         .None => pass
     match walk.open.get(&s).copied():
         .Some(known) =>
@@ -115,18 +133,15 @@ fn data(cx: &mut Cx, s: u32, walk: &mut Walk) -> Made[LTy]:
                     cx.named.push(.None)
                     u64(cx.named.len() - 1)
             walk.open[s] = .Some(id)
-            return .Ok(.Named(id, cx.vals(s)?))
+            return .Ok(.Named(id, cx.leaves(s)?))
         .None => pass
     walk.open[s] = .None
-    built := if cx.variants(s).is_some():
-        variants(cx, s, walk)?
-    else:
-        LTy.Record(each(cx, &cx.fields(s), walk)?)
+    built := if cx.variants(s).is_some(): variants(cx, s, walk)? else: record(cx, s, walk)?
     let .Some(.Some(id)) = walk.open.remove(&s) else:
         return .Ok(built)
     cx.named[usize(id)] = .Some(built)
     cx.named_at[at] = id
-    .Ok(.Named(id, cx.vals(s)?))
+    .Ok(.Named(id, cx.leaves(s)?))
 
 # A type with a private field, as the string that its std codec makes when it
 # leaves hd, or reads when it enters.
@@ -286,7 +301,7 @@ pub fn is_tags(ty: &LTy) -> bool:
             match v.len():
                 0 => true
                 1 =>
-                    match &v[0]:
+                    match &v[0].ty:
                         .Void => true
                         .Enum(p) =>
                             p.variants.len() < 128 && p.variants.all(fn(q): q.is_empty())
@@ -297,7 +312,7 @@ pub fn is_tags(ty: &LTy) -> bool:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.emit.layout.VAL_I32
+    use pkg.emit.layout.{Leaf, VAL_I32}
     use pkg.mono.program.Collected
     use pkg.mono.table_env.{Tables, table_env}
     use pkg.program.build.Build
@@ -338,11 +353,12 @@ tests:
                 enums: { option: [[pool.reference(of, false, true)], []] },
             },
         )
+        word := fn(offset: u32) -> Leaf: Leaf { offset, val: VAL_I32, bytes: 4, signed: false }
         first := crossing(&mut cx, of, .Some(Way { out: true }))
-        assert(first == .Ok(.Named(0, [VAL_I32, VAL_I32])))
+        assert(first == .Ok(.Named(0, [word(0), word(4)])))
         assert_equal(crossing(&mut cx, of, .Some(Way { out: true })), first)
         assert_equal(cx.named.len(), 1)
-        assert(crossing(&mut cx, of, .Some(Way {})) == .Ok(.Named(1, [VAL_I32, VAL_I32])))
+        assert(crossing(&mut cx, of, .Some(Way {})) == .Ok(.Named(1, [word(0), word(4)])))
         match &cx.named[0]:
             .Some(.Record(parts)) => assert(&parts[0] == &LTy.Int(32, true))
             _ => panic("a chain is no record")

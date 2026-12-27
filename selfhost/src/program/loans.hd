@@ -29,13 +29,13 @@ impl Shapes for Shaping:
         let mut types = self.build.types()
         types.payload(ty, variant, k)
 
+    fn in_memory(&self, ty: u32) -> bool:
+        let mut types = self.build.types()
+        types.by_address(ty) != .No
+
     fn trait_of(&self, ty: u32) -> u32?:
         t := self.strip(ty)
         self.build.pool.trait_value(t).map(fn(of): of._0)
-
-    fn large(&self, ty: u32) -> bool:
-        let mut types = self.build.types()
-        types.by_address(ty) != .No
 
     fn receiver(&self, method: u32) -> bool?:
         item := self.build.item(method)

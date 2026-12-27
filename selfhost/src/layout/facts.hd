@@ -128,6 +128,9 @@ fn small_referent(cx: &mut Cx, t: u32) -> u32?:
         .TraitValue(_, _, _) => return .None
         .Ref(_, _, _) => return .None
         _ => pass
+    # A value kept by address is one address, but all its bytes to copy.
+    if cx.is_block(target):
+        return .None
     n := cx.vals(target).len()
     # Layout erases newtypes, but promotion keeps the declared referent: a
     # path through `&Meters` must still step through its one field.
@@ -240,6 +243,11 @@ tests:
             held := dropped(&mut c, 22, [i])
             to_held := c.pool.reference(held, false, false)
             assert_equal(lent_referent(&mut c, to_held), .None)
+            # A value kept by address is one address and many scalars.
+            broad := tuple(&mut c, &[for _ in 0..20 => i])
+            to_broad := c.pool.reference(broad, false, false)
+            assert_equal(promotable_referent(&mut c, to_broad), .None)
+            assert_equal(lent_referent(&mut c, to_broad), .None)
             assert_equal(rooted_referent(&mut c, to_held), .Some(held))
 
     it("the parts of a value in place are its fields, or a variant's"):

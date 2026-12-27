@@ -64,8 +64,6 @@ impl Coded for Counted:
 pub struct ShimSyms:
     pub retain: Hash128
     pub release: Hash128
-    pub retain_value: Hash128
-    pub release_value: Hash128
     pub width: u32
     pub hooked: bool
     pub release_at: bool
@@ -78,8 +76,6 @@ impl Coded for ShimSyms:
     fn put(&self, o: &mut Out) -> void:
         self.retain.put(o)
         self.release.put(o)
-        self.retain_value.put(o)
-        self.release_value.put(o)
         self.width.put(o)
         self.hooked.put(o)
         self.release_at.put(o)
@@ -91,8 +87,6 @@ impl Coded for ShimSyms:
     fn get(i: &mut In) -> ShimSyms?:
         let retain: Hash128 = read(i)?
         let release: Hash128 = read(i)?
-        let retain_value: Hash128 = read(i)?
-        let release_value: Hash128 = read(i)?
         let width: u32 = read(i)?
         let hooked: bool = read(i)?
         let release_at: bool = read(i)?
@@ -104,8 +98,6 @@ impl Coded for ShimSyms:
             ShimSyms {
                 retain,
                 release,
-                retain_value,
-                release_value,
                 width,
                 hooked,
                 release_at,
@@ -325,6 +317,8 @@ pub struct RowAdapter:
     pub entries: List[RowEntry]
     pub open: bool
     pub code: Hash128?
+    ## The bytes of a result kept by address, else 0.
+    pub room: u32
 
 impl Coded for RowAdapter:
     fn put(&self, o: &mut Out) -> void:
@@ -333,6 +327,7 @@ impl Coded for RowAdapter:
         self.entries.put(o)
         self.open.put(o)
         self.code.put(o)
+        self.room.put(o)
 
     fn get(i: &mut In) -> RowAdapter?:
         let params: List[u8] = read(i)?
@@ -340,7 +335,7 @@ impl Coded for RowAdapter:
         let entries: List[RowEntry] = read(i)?
         let open: bool = read(i)?
         let code: Hash128? = read(i)?
-        .Some(RowAdapter { params, results, entries, open, code })
+        .Some(RowAdapter { params, results, entries, open, code, room: read(i)? })
 
 ## A value at a host or wire boundary. The module numbers a handle's vtable
 ## and a recursive type, so only a link's request names either.
@@ -353,12 +348,14 @@ pub enum LTy:
     F64
     Str(u8)
     Record(List[LTy])
+    ## A record kept by address.
+    Placed(*LPlaced)
     Enum(*LEnum)
     Handle(*LHandle)
     Codec(*LCodec)
     ## A type that one of its parts reaches again: its number among the
-    ## program's (`Program.named`), and its values.
-    Named(id: u64, vals: List[u8])
+    ## program's (`Program.named`), and its values' leaves.
+    Named(id: u64, leaves: List[Leaf])
     Never(string)
     Object(*LObject)
     Seq(*LSeq)
@@ -390,10 +387,13 @@ impl Coded for LTy:
             .Codec(x) =>
                 o.w.u8(12)
                 x.put(o)
-            .Named(id, vals) =>
+            .Named(id, leaves) =>
                 o.w.u8(13)
                 id.put(o)
-                vals.put(o)
+                leaves.put(o)
+            .Placed(x) =>
+                o.w.u8(14)
+                x.put(o)
             .Never(x) =>
                 o.w.u8(15)
                 x.put(o)
@@ -420,17 +420,57 @@ impl Coded for LTy:
             11 => .Some(.Handle(read(i)?))
             12 => .Some(.Codec(read(i)?))
             13 => .Some(.Named(read(i)?, read(i)?))
+            14 => .Some(.Placed(read(i)?))
             15 => .Some(.Never(read(i)?))
             16 => .Some(.Object(read(i)?))
             17 => .Some(.Seq(read(i)?))
             18 => .Some(.Table(read(i)?))
             _ => .None
 
+## A part of a value kept by address: its type, and its leaves from
+## `offset` bytes in.
+@derive(Eq, Hash, Debug)
+pub struct LPart:
+    pub offset: u32
+    pub leaves: List[Leaf]
+    pub ty: LTy
+
+impl Coded for LPart:
+    fn put(&self, o: &mut Out) -> void:
+        self.offset.put(o)
+        self.leaves.put(o)
+        self.ty.put(o)
+
+    fn get(i: &mut In) -> LPart?:
+        let offset: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let ty: LTy = read(i)?
+        .Some(LPart { offset, leaves, ty })
+
+## A record kept by address, and its bytes.
+@derive(Eq, Hash, Debug)
+pub struct LPlaced:
+    pub ptr: u8
+    pub size: u32
+    pub parts: List[LPart]
+
+impl Coded for LPlaced:
+    fn put(&self, o: &mut Out) -> void:
+        self.ptr.put(o)
+        self.size.put(o)
+        self.parts.put(o)
+
+    fn get(i: &mut In) -> LPlaced?:
+        let ptr: u8 = read(i)?
+        let size: u32 = read(i)?
+        let parts: List[LPart] = read(i)?
+        .Some(LPlaced { ptr, size, parts })
+
 ## An enum at a boundary: its layout and its variants' payloads.
 @derive(Eq, Hash, Debug)
 pub struct LEnum:
     pub layout: *Flat
-    pub variants: List[List[LTy]]
+    pub variants: List[List[LPart]]
 
 impl Coded for LEnum:
     fn put(&self, o: &mut Out) -> void:
@@ -439,7 +479,7 @@ impl Coded for LEnum:
 
     fn get(i: &mut In) -> LEnum?:
         let layout: *Flat = read(i)?
-        let variants: List[List[LTy]] = read(i)?
+        let variants: List[List[LPart]] = read(i)?
         .Some(LEnum { layout, variants })
 
 ## A host handle's trait value: a box holding the handle's number, beside the
@@ -848,6 +888,8 @@ pub enum Shaped:
         then: List[(Hash128, bool)],
         bang: List[u8]?,
         context: List[RootProvider]?,
+        ## The bytes of a result kept by address, else 0; so in each `room`.
+        room: u32,
     )
     CheckedPoll(poll: *Helper, audit: Hash128)
     TestPoll(polls: List[Helper], reinit: List[Hash128])
@@ -874,6 +916,7 @@ pub enum Shaped:
         own: List[(u32, Counted)],
         given: List[(u32, RefLayout)],
         ctx: SlotCtx?,
+        room: u32,
     )
     DynRead(
         target: Hash128,
@@ -885,6 +928,7 @@ pub enum Shaped:
         own: List[(u32, Counted)],
         given: List[(u32, RefLayout)],
         ctx: SlotCtx?,
+        room: u32,
     )
     TypeIdOf(TypeIdParts)
     TypeInfo(TypeIdParts)
@@ -917,7 +961,7 @@ pub enum Shaped:
         counts: *HostCounts,
         res: HostRes,
     )
-    Drive(blocking: bool, cold: *Helper, params: List[u8], results: List[u8])
+    Drive(blocking: bool, cold: *Helper, params: List[u8], results: List[u8], room: u32)
     HostCall(module: string, method: string, args: List[HostArg], result: CallRes, owned: Elem?)
     HandleSlot(inner: *Helper, params: List[u8], ctx: bool, results: List[u8])
     PackageHandleRelease(module: string)
@@ -925,8 +969,8 @@ pub enum Shaped:
     Dec(LTy)
     PendingCold(results: List[u8])
     PendingPoll(results: List[u8])
-    Race(part: u8, results: List[u8], counted: Counted)
-    RaceDrop(results: List[u8], counted: Counted)
+    Race(part: u8, results: List[u8], counted: Counted, room: u32)
+    RaceDrop(results: List[u8], counted: Counted, room: u32)
     All(part: u8, elem: Elem)
 
 impl Coded for Helper:
@@ -1138,7 +1182,7 @@ impl Coded for Shaped:
             .EntryInit(inits) =>
                 o.w.u8(4)
                 inits.put(o)
-            .EntryPoll(main, providers, results, report, then, bang, context) =>
+            .EntryPoll(main, providers, results, report, then, bang, context, room) =>
                 o.w.u8(5)
                 main.put(o)
                 providers.put(o)
@@ -1147,6 +1191,7 @@ impl Coded for Shaped:
                 then.put(o)
                 bang.put(o)
                 context.put(o)
+                room.put(o)
             .CheckedPoll(poll, audit) =>
                 o.w.u8(6)
                 poll.put(o)
@@ -1205,6 +1250,7 @@ impl Coded for Shaped:
                 own,
                 given,
                 ctx,
+                room,
             ) =>
                 o.w.u8(62)
                 target.put(o)
@@ -1218,7 +1264,19 @@ impl Coded for Shaped:
                 own.put(o)
                 given.put(o)
                 ctx.put(o)
-            .DynRead(target, retained_result, read, params, results, receiver, own, given, ctx) =>
+                room.put(o)
+            .DynRead(
+                target,
+                retained_result,
+                read,
+                params,
+                results,
+                receiver,
+                own,
+                given,
+                ctx,
+                room,
+            ) =>
                 o.w.u8(63)
                 target.put(o)
                 retained_result.put(o)
@@ -1229,6 +1287,7 @@ impl Coded for Shaped:
                 own.put(o)
                 given.put(o)
                 ctx.put(o)
+                room.put(o)
             .TypeIdOf(x) =>
                 o.w.u8(68)
                 x.put(o)
@@ -1274,12 +1333,13 @@ impl Coded for Shaped:
                 area.put(o)
                 counts.put(o)
                 res.put(o)
-            .Drive(blocking, cold, params, results) =>
+            .Drive(blocking, cold, params, results, room) =>
                 o.w.u8(88)
                 blocking.put(o)
                 cold.put(o)
                 params.put(o)
                 results.put(o)
+                room.put(o)
             .HostCall(module, method, args, result, owned) =>
                 o.w.u8(89)
                 module.put(o)
@@ -1308,15 +1368,17 @@ impl Coded for Shaped:
             .PendingPoll(results) =>
                 o.w.u8(125)
                 results.put(o)
-            .Race(part, results, counted) =>
+            .Race(part, results, counted, room) =>
                 o.w.u8(135)
                 part.put(o)
                 results.put(o)
                 counted.put(o)
-            .RaceDrop(results, counted) =>
+                room.put(o)
+            .RaceDrop(results, counted, room) =>
                 o.w.u8(136)
                 results.put(o)
                 counted.put(o)
+                room.put(o)
             .All(part, elem) =>
                 o.w.u8(137)
                 part.put(o)
@@ -1331,7 +1393,17 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
     .Some(
         match kind:
             4 => .EntryInit(read(i)?)
-            5 => .EntryPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
+            5 =>
+                .EntryPoll(
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                    read(i)?,
+                )
             6 => .CheckedPoll(read(i)?, read(i)?)
             8 => .TestPoll(read(i)?, read(i)?)
             9 => .TestInit(read(i)?)
@@ -1358,9 +1430,11 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
                     read(i)?,
                     read(i)?,
                     read(i)?,
+                    read(i)?,
                 )
             63 =>
                 .DynRead(
+                    read(i)?,
                     read(i)?,
                     read(i)?,
                     read(i)?,
@@ -1380,7 +1454,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             84 => .HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             85 => .HostPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             87 => .HostDrive(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
-            88 => .Drive(read(i)?, read(i)?, read(i)?, read(i)?)
+            88 => .Drive(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             89 => .HostCall(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             90 => .HandleSlot(read(i)?, read(i)?, read(i)?, read(i)?)
             91 => .PackageHandleRelease(read(i)?)
@@ -1388,8 +1462,8 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             96 => .Dec(read(i)?)
             124 => .PendingCold(read(i)?)
             125 => .PendingPoll(read(i)?)
-            135 => .Race(read(i)?, read(i)?, read(i)?)
-            136 => .RaceDrop(read(i)?, read(i)?)
+            135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
+            136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
             _ => return .None
     )

@@ -29,7 +29,6 @@ pub use self.{
     signed,
     sym,
     tables,
-    taken,
     unit,
     value,
     vector,

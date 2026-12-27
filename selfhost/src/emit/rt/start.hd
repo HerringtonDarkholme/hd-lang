@@ -76,10 +76,13 @@ impl['a] Making['a]:
             p.supers.retain(fn(s): supplied.insert(s._0))
         for p in &mut entries:
             p.supers.retain(fn(s): supplied.insert(s._0))
-        results := &self.made.roots[r].results
+        root := &self.made.roots[r]
+        results := &root.results
         let bang: List[u8]? = if self.suspends(&main): .Some(results.clone()) else: .None
         let context: List[RootProvider]? = if context.is_some(): .Some(entries) else: .None
-        with_parts(.EntryPoll(main, providers, u32(results.len()), report, then, bang, context))
+        with_parts(
+            .EntryPoll(main, providers, u32(results.len()), report, then, bang, context, root.room),
+        )
 
     fn suspends(&self, key: &Hash128) -> bool:
         self.p.frames.contains_key(key)
@@ -308,7 +311,7 @@ tests:
             .CheckedPoll(poll, audit) =>
                 assert_equal(audit, key(18))
                 match &parts(&.Helper(*poll)):
-                    .EntryPoll(main, _, results, _, _, bang, context) =>
+                    .EntryPoll(main, _, results, _, _, bang, context, _) =>
                         assert_equal(main, key(50))
                         assert_equal(results, 2)
                         assert_equal(bang.clone(), .Some([I32, I64]))
@@ -322,7 +325,7 @@ tests:
         match &s.exports[1]._1:
             .Helper(.CollectPoll(poll)) =>
                 match &parts(&.Helper(*poll)):
-                    .EntryPoll(_, providers, _, _, _, _, .Some(context)) =>
+                    .EntryPoll(_, providers, _, _, _, _, .Some(context), _) =>
                         let mut supers: List[(u64, List[u32])] = []
                         for p in providers:
                             supers.extend(p.supers.clone())

@@ -112,13 +112,10 @@ fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
     flags := c.flags
     ret := c.ret
     tys := c.params.clone()
-    ways := c.by_address.clone()
+    gives := c.gives_block
     let mut pops = 2 * c.row.len() + (if flags & ROW_PARAMS != 0: 1 else: 0)
-    worker := match part:
-        .Some(.Indirect) => true
-        _ => false
-    for k in 0..tys.len():
-        pops += if worker && ways[k]: 1 else: em.classes_of(tys[k])?.len()
+    for t in &tys:
+        pops += em.classes_of(*t)?.len()
     results := em.classes_of(ret)?.len()
     suspends := flags & SUSPENDS != 0
     .Ok(
@@ -128,7 +125,8 @@ fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
             # The cold constructor for arguments that its caller lends.
             .Some(.Lent) => .Some((u32(pops), 1))
             .Some(.Indirect) =>
-                if ways[tys.len()]: .Some((u32(pops) + 1, 0)) else: .Some((u32(pops), u32(results)))
+                # A worker takes the address its result goes to.
+                if gives: .Some((u32(pops) + 1, 0)) else: .Some((u32(pops), u32(results)))
             # One that completes at once has no frame.
             .Some(.Body) if flags & READY != 0 => .Some((u32(pops), u32(results)))
             .Some(.Body) => .Some((u32(pops) + 1, u32(results) + 1))

@@ -45,6 +45,8 @@ pub struct Table:
 pub struct Root:
     pub row: List[u32]
     pub results: List[u8]
+    ## The bytes of a result kept by address, else 0.
+    pub room: u32 = 0
 
 ## A key of a row and the host's provider of it, whose vtable is `table`.
 @derive(Eq, Debug)

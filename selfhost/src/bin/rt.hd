@@ -104,10 +104,11 @@ fn roots(p: &Program) -> List[(string, Helper)]:
             [(key(35), true)],
             .None,
             .Some([plain, wrapped]),
+            0,
         ),
     )
     cases := [for k in 0..CASES => with_parts(
-        .EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None),
+        .EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None, 0),
     )]
     inits := [for k in 0..CASES => [(key(1000 + k), k % 2 == 1)]]
     graph := TestGraph {
@@ -128,6 +129,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         entries,
         open: true,
         code: .Some(key(32)),
+        room: 0,
     }
     closed := RowAdapter { ...adapter.clone(), open: false, code: .None }
     value := RefLayout { size: 2 * word, leaves: text.clone(), counted: .Address(0, false) }
@@ -220,6 +222,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
                     [(1, .None), (2, .Address(0, false))],
                     [],
                     .None,
+                    0,
                 ),
             ),
         ),
@@ -236,6 +239,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
                     [(1, .None)],
                     [],
                     .None,
+                    0,
                 ),
             ),
         ),

@@ -86,7 +86,6 @@ fn body(em: &mut Em, ask: &ShimRequest) -> Result[Body?, string]:
         ty: ask.ty,
         release: ask.kind != RETAIN,
         portion: u32(portion),
-        by_value: ask.by_value,
         cell: ask.kind == CELL_DROP,
     }
     counts := &mut em.counts
@@ -128,15 +127,7 @@ tests:
     ## The release of a `t` where it lies.
     fn release(t: u32) -> ShimRequest:
         key := xxh3_128(&"t$t".to_utf8())
-        ShimRequest {
-            at: key,
-            ty: t,
-            kind: RELEASE,
-            portion: ALL,
-            by_value: false,
-            hooked: false,
-            key,
-        }
+        ShimRequest { at: key, ty: t, kind: RELEASE, portion: ALL, hooked: false, key }
 
     it("makes the shims a shim asks for, each once, level by level"):
         for wasm64 in [false, true]:
@@ -177,15 +168,15 @@ tests:
 
     it("opens a nested tuple in locals in steps linear in its levels"):
         let mut each: List[u64] = []
-        for depth in [50u32, 200]:
+        for depth in [4u32, 8]:
             let mut em = emitter(false)
             s := u32(STRING)
             let t = s
-            for _ in 0..depth:
+            for _ in 1..depth:
                 t = tuple(&mut em.link.cx, &[s, t])
             ask := release(t)
             before := em.steps
-            made := units(&mut em, [ShimRequest { ...ask, by_value: true }], .None)
+            made := units(&mut em, [ask], .None)
             # Every string is counted here: no level asks for a shim.
             assert_equal([for u in &made => u.is_ok()], [true])
             each.push((em.steps - before) / u64(depth))

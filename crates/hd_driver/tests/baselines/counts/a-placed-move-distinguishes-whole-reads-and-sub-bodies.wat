@@ -101,7 +101,7 @@
     end
     local.get $t0
   )
-  (func $nested#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32) (local $t2 i32) (local $t3 i32)
+  (func $nested#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
     ;; 31 |     fn(value: string) -> string:
     local.get $t0
     call $retain
@@ -132,10 +132,10 @@
       i32.load $heap offset=4
       local.set $t0
       local.get $env
-      local.get $t2
+      i32.const 0
       i32.store $heap
       local.get $env
-      local.get $t3
+      i32.const 0
       i32.store $heap offset=4
     ;; 31 |     fn(value: string) -> string:
       local.get $env
@@ -147,7 +147,7 @@
     local.get $env
     local.get $t0
   )
-  (func $copied (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t3 i32) (local $value i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
+  (func $copied (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t3 i32) (local $value i32) (local $t0 i32)
     ;; 21 |     _ := same(&value, &value)
     global.get $stack
     global.get $stack_limit
@@ -206,15 +206,15 @@
       local.set $t2
       local.set $t3
       local.get $value
-      local.get $t4
+      i32.const 0
       i32.store $heap
       local.get $value
-      local.get $t5
+      i32.const 0
       i32.store $heap offset=4
     ;; 21 |     _ := same(&value, &value)
-      local.set $t4
+      local.set $value
     end
-    local.get $t4
+    local.get $value
     local.get $t1
     local.get $t3
     local.get $t2

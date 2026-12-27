@@ -62,6 +62,8 @@ pub struct Root['a]:
     pub results: u32
     pub report: Hash128?
     pub then: &'a Inits
+    ## The bytes of a result kept by address, else 0.
+    pub room: u32
 
 ## Runs a root and leaves its status: `main` with its host providers, its
 ## result to `report`, or dropped and followed by a script's later inits,
@@ -77,13 +79,22 @@ fn run_root(f: &mut Asm, p: &Program, r: &Root) -> void:
         .Some(entries) => push_context(f, p, entries, &mut roots)
         .None => .None
     f.inst(r.main)
+    let mut result: List[u32] = []
+    if r.room != 0:
+        result = [f.local(f.ptr())]
+        f.set(result[0])
+    held := f.hold(&result, r.room)
     release_all(f, &owned)
     match made:
         .Some(context) => release_all(f, &[context])
         .None => pass
+    for l in &result:
+        f.get(*l)
+    f.let_go(&result, if r.report.is_some(): 0 else: held)
     match r.report:
         .Some(report) =>
             f.inst(report)
+            f.let_go(&result, held)
             return
         .None => pass
     drop_results(f, r.results)
@@ -228,6 +239,7 @@ pub fn teardown(p: &Program) -> Unit:
         emit(&mut f.Code, p.runtime.retain, &s.counted, &ls, false)
         for k in 0..ls.len():
             match &s.slot:
+                .Some((_, leaves)) if leaves[k].is_block() => f.Code.clear(ls[k], 0, leaves)
                 .Some((at, leaves)) =>
                     f.address(&at)
                     f.push_zero(s.vals[k])
@@ -323,8 +335,8 @@ fn run_poll(f: &mut Asm, p: &Program, poll: Helper) -> void:
     match poll:
         .Shaped(of) =>
             match &*of:
-                .EntryPoll(main, providers, results, report, then, .None, context) =>
-                    root := Root { main, providers, context, results, report, then }
+                .EntryPoll(main, providers, results, report, then, .None, context, room) =>
+                    root := Root { main, providers, context, results, report, then, room }
                     run_root(f, p, &root)
                     return
                 _ => pass

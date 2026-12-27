@@ -58,9 +58,9 @@ pub fn way(cx: &mut Cx, t: u32) -> Way:
         .Parts
 
 ## The shim of `t`, a release that counts every part.
-pub fn release(cx: &mut Cx, t: u32, by_value: bool) -> Body?:
+pub fn release(cx: &mut Cx, t: u32) -> Body?:
     let hooks: List[u32] = []
-    ask := Request { item: 7, ty: t, release: true, portion: 0, by_value }
+    ask := Request { item: 7, ty: t, release: true, portion: 0 }
     made := shim(cx, &ask, way, fn(layer: u32) -> (u32, u32)?: .Some((layer + 1000, 0)))
     match made:
         .Ok(b) => b
@@ -68,7 +68,7 @@ pub fn release(cx: &mut Cx, t: u32, by_value: bool) -> Body?:
 
 ## The release of a `t` in a cell, under its drop slots.
 pub fn cell_release(cx: &mut Cx, t: u32) -> Body:
-    ask := Request { item: 7, ty: t, release: true, portion: 0, by_value: false, cell: true }
+    ask := Request { item: 7, ty: t, release: true, portion: 0, cell: true }
     match shim(cx, &ask, way, fn(_layer: u32) -> (u32, u32)?: .None):
         .Ok(b) => b.unwrap()
         .Err(why) => panic(why)

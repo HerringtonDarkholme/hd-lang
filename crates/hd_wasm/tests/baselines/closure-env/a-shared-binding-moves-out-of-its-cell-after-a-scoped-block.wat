@@ -35,7 +35,7 @@
       call $"println[string]"
     end
   )
-  (func $scoped (param $t1 i64) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $photo i32) (local $t0 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32)
+  (func $scoped (param $t1 i64) (param $t2 i32) (param $t3 i32) (result i32 i32) (local $photo i32) (local $t0 i32)
     ;; 25 |     require("positive"):
     global.get $stack
     global.get $stack_limit
@@ -95,13 +95,13 @@
       local.set $t2
       local.set $t3
       local.get $photo
-      local.get $t4
+      i64.const 0
       i64.store $heap offset=8
       local.get $photo
-      local.get $t5
+      i32.const 0
       i32.store $heap
       local.get $photo
-      local.get $t6
+      i32.const 0
       i32.store $heap offset=4
       local.get $photo
       if

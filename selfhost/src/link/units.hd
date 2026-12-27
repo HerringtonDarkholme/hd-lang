@@ -683,7 +683,6 @@ tests:
             ty: u32(I32),
             kind: RELEASE,
             portion: 0,
-            by_value: false,
             hooked: false,
             key: key(n),
         }

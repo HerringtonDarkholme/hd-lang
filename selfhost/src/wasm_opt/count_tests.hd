@@ -57,7 +57,7 @@ enum Kind:
 
 # The test count `i` takes, if any: a count of an address, unless the fast
 # path of a known one is already inline (the count left is its slow path); a
-# shim's count of a value tests nothing.
+# shim's count of a value, or of one in its place, tests nothing.
 fn kind(i: &Ins, c: &Counts) -> Kind?:
     match i:
         .CallCount(count, _) if count.width == 1 =>
@@ -75,6 +75,7 @@ fn kind(i: &Ins, c: &Counts) -> Kind?:
                 .Fresh => .Some(.Other)
                 .Address => .Some(.Other)
                 .Value => .None
+                .Place => .None
         _ => .None
 
 fn fresh(i: &Ins) -> bool:

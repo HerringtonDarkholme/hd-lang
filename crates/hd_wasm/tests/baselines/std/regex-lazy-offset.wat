@@ -10,203 +10,57 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i64) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $found i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $found i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     regex.find_all(text).take(2).count()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 312
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 312
     i32.sub
     local.tee $t0
     global.set $stack
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 96
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 96
-    i32.sub
-    local.tee $t1
-    global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
-    local.get $t1
+    local.get $t0
+    i32.const 216
+    i32.add
     call $"impl Regex.find_all"
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 104
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 104
-    i32.sub
-    local.tee $regex
-    global.set $stack
-    local.get $t1
+    local.get $t0
+    i32.const 216
+    i32.add
     i32.const 2
-    local.get $regex
+    local.get $t0
+    i32.const 112
+    i32.add
+    local.set $t1
     local.set $t2
     local.set $t3
-    local.set $t4
-    local.get $t2
-    local.get $t4
+    local.get $t1
+    local.get $t3
     i32.const 96
     memory.copy $heap $heap
+    local.get $t1
     local.get $t2
-    local.get $t3
     i32.store $heap offset=96
     local.get $t0
-    local.get $regex
-    i32.load $heap
-    local.get $regex
-    i32.load $heap offset=4
-    local.get $regex
-    i32.load $heap offset=48
-    local.get $regex
-    i32.load $heap offset=8
-    local.get $regex
-    i32.load $heap offset=12
-    local.get $regex
-    i32.load $heap offset=24
-    local.get $regex
-    i64.load $heap offset=16
-    local.get $regex
-    i32.load $heap offset=28
-    local.get $regex
-    i32.load $heap offset=32
-    local.get $regex
-    i32.load $heap offset=36
-    local.get $regex
-    i32.load $heap offset=40
-    local.get $regex
-    i32.load $heap offset=52
-    local.get $regex
-    i32.load $heap offset=56
-    local.get $regex
-    i32.load $heap offset=60
-    local.get $regex
-    i32.load $heap offset=64
-    local.get $regex
-    i32.load $heap offset=72
-    local.get $regex
-    i32.load $heap offset=76
-    local.get $regex
-    i32.load $heap offset=80
-    local.get $regex
-    i32.load $heap offset=84
-    local.get $regex
-    i32.load8_u $heap offset=88
-    local.get $regex
-    i32.load $heap offset=96
-    local.get $regex
+    i32.const 8
+    i32.add
+    local.get $t0
+    i32.const 112
+    i32.add
     i32.const 104
-    i32.add
-    global.set $stack
-    local.get $t1
-    i32.const 96
-    i32.add
-    global.set $stack
-    local.set $regex
-    local.set $text.0
-    local.set $text.1
-    local.set $t1
-    local.set $t5
-    local.set $t6
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
-    local.set $t11
-    local.set $t12
-    local.set $t13
-    local.set $t14
-    local.set $t15
-    local.set $t16
-    local.set $t17
-    local.set $t18
-    local.set $t19
-    local.set $t20
+    memory.copy $heap $heap
     local.get $t0
     i64.const 0
     i64.store $heap
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t20
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t19
-    i32.store $heap offset=56
-    local.get $t0
-    local.get $t18
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t17
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $t16
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $t15
-    i64.store $heap offset=24
-    local.get $t0
-    local.get $t14
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t13
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $t12
-    i32.store $heap offset=44
-    local.get $t0
-    local.get $t11
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $t10
-    i32.store $heap offset=60
-    local.get $t0
-    local.get $t9
-    i32.store $heap offset=64
-    local.get $t0
-    local.get $t8
-    i32.store $heap offset=68
-    local.get $t0
-    local.get $t7
-    i32.store $heap offset=72
-    local.get $t0
-    local.get $t6
-    i32.store $heap offset=80
-    local.get $t0
-    local.get $t5
-    i32.store $heap offset=84
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=88
-    local.get $t0
-    local.get $text.1
-    i32.store $heap offset=92
-    local.get $t0
-    local.get $text.0
-    i32.store8 $heap offset=96
-    local.get $t0
-    local.get $regex
-    i32.store $heap offset=104
     block
       loop
         block
@@ -221,7 +75,7 @@
             local.set $regex
             local.set $text.0
             local.set $text.1
-            local.set $t1
+            local.set $t4
             br 1
           end
           local.get $t0
@@ -237,12 +91,12 @@
           local.set $regex
           local.set $text.0
           local.set $text.1
-          local.set $t1
+          local.set $t4
         end
         block
           block
             block
-              local.get $t1
+              local.get $t4
               br_if 0
               br 1
             end
@@ -254,16 +108,16 @@
           end
           br 2
         end
-        local.get $t1
+        local.get $t4
         local.get $text.1
         local.get $text.0
         local.get $regex
         drop
         drop
         drop
-        local.tee $t2
+        local.tee $t1
         if
-          local.get $t2
+          local.get $t1
           call $rt:release_ref
         end
         br 0
@@ -275,7 +129,7 @@
     call $"release_value[std.regex.SearchCursor]"
     local.get $found
     local.get $t0
-    i32.const 112
+    i32.const 312
     i32.add
     global.set $stack
   )

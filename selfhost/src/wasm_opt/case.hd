@@ -42,6 +42,7 @@ fn parse(text: string) -> Ins:
         "retain.any" => return count(u32(a), true, .Address)
         "release.any" => return count(u32(a), false, .Address)
         "release.fresh" => return count(u32(a), false, .Fresh)
+        "release.place" => return count(u32(a), false, .Place)
         "static" =>
             return .Static(DataAddr { data: u32(a), offset: u32(given.get(1).unwrap_or(0)) })
         "slot" => return .TableSlot(u32(a))

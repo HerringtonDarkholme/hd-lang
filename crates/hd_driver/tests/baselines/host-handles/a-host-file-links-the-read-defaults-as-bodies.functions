@@ -239,12 +239,12 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:new/class-10
-rt:alloc_class/10
+rt:new/class-8
+rt:alloc_class/8
 rt:dyn_slot#3
 rt:dyn_slot#4
-rt:new/class-9
-rt:alloc_class/9
+rt:new/class-7
+rt:alloc_class/7
 rt:alloc_class/3
 rt:handle_slot
 rt:hd:FsRead/File.read
@@ -277,7 +277,9 @@ rt:dec#10
 rt:panic#8
 rt:entry_poll
 rt:panic#9
+rt:new/class-6
 rt:alloc_class/2
+rt:alloc_class/6
 rt:host_cancel
 rt:free_class_loaded
 rt:free_class
@@ -741,8 +743,8 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:new/class-7
-rt:alloc_class/7
+rt:new/class-6
+rt:alloc_class/6
 rt:hd:FsRead/File.read
 rt:new
 rt:hd:FsRead/File.read.poll
@@ -773,9 +775,7 @@ rt:dec#10
 rt:panic#7
 rt:entry_poll
 rt:panic#8
-rt:new/class-9
 rt:alloc_class/2
-rt:alloc_class/9
 rt:host_cancel
 rt:free_class_loaded
 rt:free_class

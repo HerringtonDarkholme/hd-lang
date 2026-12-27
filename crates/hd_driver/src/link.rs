@@ -173,7 +173,7 @@ mod flags {
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 22;
+const REQUEST_VERSION: u32 = 23;
 
 /// What a question of the job is, in its last byte (`pkg.link.host`).
 const PARTS: u8 = 1;
@@ -430,7 +430,6 @@ impl<'r, 'a> Link<'r, 'a> {
         Some(CalleeBody {
             function: body.kind == BodyKind::Fn,
             params: body.params().map(|(_, ty)| ty).collect(),
-            taken: body.taken(),
         })
     }
 

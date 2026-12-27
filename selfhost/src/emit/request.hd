@@ -18,7 +18,6 @@ use pkg.emit.layout
 use pkg.emit.layout.{Cx, cx_over}
 use pkg.emit.runtime.Runtime
 use pkg.emit.signed.{DynCall, Row, Signed, signed}
-use pkg.emit.taken.{Signature, by_address}
 use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
@@ -27,7 +26,7 @@ use pkg.mono.bindings.{Bindings, Held, held}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.{Instance, Linking, ProgramFile, program_file}
 use pkg.mono.keys.{Canons, canons}
-use pkg.mono.naming.{printed_type_name, type_name}
+use pkg.mono.naming.{printed_type_name, shown_printed_type, type_name}
 use pkg.mono.program.{CallTarget, Collected, Target as Collects}
 use pkg.mono.rows.{declared_row_keys, has_row_params, row_args_open, row_is_open, row_param_keys}
 use pkg.mono.stable.stable
@@ -44,7 +43,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_driver::link`).
-pub let VERSION: u32 = 22
+pub let VERSION: u32 = 23
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -72,8 +71,8 @@ pub let HELD: u32 = 8
 pub let COINDUCTIVE: u32 = 16
 pub let READY: u32 = 32
 pub let ROW_PARAMS: u32 = 64
-## It is a function of its own that never waits, so its worker may take
-## values by address, and with [`GIVES`] give its result so.
+## It is a function of its own that never waits, so with [`GIVES`] its worker
+## may write its result where the caller says.
 pub let WORKER: u32 = 128
 pub let INIT: u32 = 256
 ## Its held poll flags the frame active.
@@ -97,11 +96,9 @@ pub struct Callee:
     pub row: List[u32]
     ## The keys of its row parameters at `args`, whose context it takes.
     pub param_row: Row
-    ## Whether its worker takes each parameter, then gives its result, by
-    ## address; empty when it has the leaf ABI alone.
-    pub by_address: List[bool]
-    # What its body does with its parameters (`Body.taken`).
-    taken: List[u32]
+    ## Whether it has a worker, which writes its result, kept in memory,
+    ## where the caller says.
+    pub gives_block: bool
     ## For a suspending one, whether its cold call takes each declared
     ## parameter with its count.
     pub transfers: List[bool]
@@ -371,7 +368,7 @@ impl Link:
     ## The name a message gives `t`.
     pub fn printed(&self, t: u32) -> string:
         match self.asking:
-            .Some(asking) => printed_type_name(self.cx.pool, asking.env, t)
+            .Some(asking) => shown_printed_type(self.cx.pool, asking.env, t)
             .None => ""
 
     ## The body of position `at`; `.None` when its bytes are not one, or it
@@ -480,8 +477,7 @@ impl Reached:
                 ret: u32(VOID),
                 row: [],
                 param_row: Row.empty(),
-                taken: [],
-                by_address: [],
+                gives_block: false,
                 transfers: [],
             }
             match &held[k]:
@@ -494,8 +490,6 @@ impl Reached:
                         if kind != NO_BODY:
                             one.bodied = true
                             one.params = [for _ in 0..r.count() => tables.ty(r.u32())?]
-                            taken := r.count()
-                            one.taken = r.words(taken)
                     one.promoted = of.promoted
                     one.flags = self.flags(of, self.rows[k], c.item, gives)
                 .None => pass
@@ -925,14 +919,8 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             .Some(gives) => sign_adapts(&mut cx, &signed, inst, &callees, gives)
             .None => pass
     for k in 0..callees.len():
-        c := &callees[k]
-        if c.flags & WORKER != 0:
-            signed := Signature {
-                params: c.params.clone(),
-                ret: c.ret,
-                gives: c.flags & GIVES != 0,
-            }
-            callees[k].by_address = by_address(&mut cx, &signed, &callees[k].taken)
+        both := WORKER | GIVES
+        callees[k].gives_block = callees[k].flags & both == both && cx.is_block(callees[k].ret)
     .Some(
         Link {
             options,

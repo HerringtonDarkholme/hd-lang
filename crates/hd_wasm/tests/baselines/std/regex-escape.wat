@@ -244,7 +244,7 @@
     end
     local.get $t0
   )
-  (func $escape (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $escape (param $t2 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -286,17 +286,17 @@
       i32.load $heap offset=4
       local.set $t3
       local.get $t1
-      local.get $t4
+      i32.const 0
       i32.store $heap
       local.get $t1
-      local.get $t5
+      i32.const 0
       i32.store $heap offset=4
       local.get $t3
       call $"impl string.chars"
       local.set $t3
+      local.set $t1
       local.set $t4
       local.set $t5
-      local.set $t1
       local.get $t0
       i64.const 0
       i64.store $heap offset=16
@@ -304,13 +304,13 @@
       i32.const 24
       i32.add
       local.tee $t6
-      local.get $t1
+      local.get $t5
       i32.store $heap
       local.get $t6
-      local.get $t5
+      local.get $t4
       i32.store $heap offset=4
       local.get $t6
-      local.get $t4
+      local.get $t1
       i32.store $heap offset=8
       local.get $t6
       local.get $t3
@@ -321,11 +321,11 @@
         loop
           local.get $t3
           call $"impl Iterator[char] for Chars.next"
-          local.set $t4
+          local.set $t1
           block
             block
               block
-                local.get $t4
+                local.get $t1
                 i32.const 1114112
                 i32.ne
                 if
@@ -335,7 +335,7 @@
                 end
                 unreachable
               end
-              local.get $t4
+              local.get $t1
               call $is_meta_character
               if
                 local.get $t2
@@ -344,7 +344,7 @@
                 call $"impl StringBuilder.push"
               end
               local.get $t2
-              local.get $t4
+              local.get $t1
               call $"impl StringBuilder.push_char"
               br 1
             end

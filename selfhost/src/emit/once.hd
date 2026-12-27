@@ -7,6 +7,7 @@ use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.own.count_locals
+use pkg.emit.place.memory
 use pkg.emit.request.CHECKED
 use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.unit.StoredBinding
@@ -86,9 +87,20 @@ pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     held := [for v in results => em.code.local(*v)]
     em.set_all(&held)
     kept(em, AT_WRITE, &held, ret)?
-    for k in 0..held.len():
-        em.code.get(held[k])
-        em.code.global_set(global(em, results, k))
+    if em.link.cx.is_block(ret):
+        # The global names bytes that outlive the frame.
+        size := memory(em, ret)?.size
+        slot := em.code.static_slot(size, 8)
+        at := em.code.local(em.code.ptr())
+        em.code.static_addr(slot)
+        em.code.set(at)
+        em.code.copy((at, 0), (held[0], 0), size)
+        em.code.get(at)
+        em.code.global_set(global(em, results, 0))
+    else:
+        for k in 0..held.len():
+            em.code.get(held[k])
+            em.code.global_set(global(em, results, k))
     em.code.i32(1)
     em.code.global_set(global(em, results, held.len()))
     if em.b.kind == KIND_FACT:

@@ -27,6 +27,8 @@ pub struct Call:
     ## The arguments the call hands over and the target only borrows.
     pub given: List[(u32, RefLayout)]
     pub ctx: SlotCtx?
+    ## The bytes of a result kept by address, else 0.
+    pub room: u32
 
 ## `rt:dyn_slot`: calls `target`, whose receiver is the data itself, or the
 ## `leaves` it points to, with a vtable of its own when `table` names one.
@@ -60,8 +62,11 @@ pub fn dyn_slot(
                 f.Code.f.body.push(.Call(id, Site { at: site.at, tail: true }))
             .Some(other) => f.Code.f.body.push(other)
             .None => pass
-    retain_result(&mut f, p, c)
+    follows := counts(&c.result) || !c.given.is_empty()
+    held := hold_result(&mut f, c, follows)
+    retain_result(&mut f, p, c, &held._0)
     release_given(&mut f, p, c)
+    give_result(&mut f, &held)
     f.finish()
 
 ## `rt:dyn_read`: the receiver is the value at the data's address, read with
@@ -72,10 +77,12 @@ pub fn dyn_read(p: &Program, target: Hash128, read: &RefRead, c: &Call) -> Unit:
     receiver := load_value(&mut f, p, 0, &read.value)
     own_arguments(&mut f, p, c)
     call(&mut f, c, &receiver, .Inst(target))
-    retain_result(&mut f, p, c)
+    held := hold_result(&mut f, c, true)
+    retain_result(&mut f, p, c, &held._0)
     if !counts(&c.receiver):
         count_value(&mut f, p, &read.value, &receiver, false)
     release_given(&mut f, p, c)
+    give_result(&mut f, &held)
     f.finish()
 
 fn slot(p: &Program, name: string, c: &Call) -> Asm:
@@ -124,10 +131,30 @@ fn call(f: &mut Asm, c: &Call, receiver: &List[u32], to: Sym) -> void:
                 f.get(n)
     f.call(to)
 
+## The result on the stack when it is kept by address and something `follows`
+## the call that gave it: in a frame of this function, the local that holds its
+## address and the frame's bytes. Any other stays on the stack.
+fn hold_result(f: &mut Asm, c: &Call, follows: bool) -> (List[u32], u32):
+    if c.room == 0 || !follows:
+        return ([], 0)
+    ls := f.new_locals(&c.results)
+    f.set(ls[0])
+    bytes := f.hold(&ls, c.room)
+    (ls, bytes)
+
+fn give_result(f: &mut Asm, held: &(List[u32], u32)) -> void:
+    f.let_go(&held._0, held._1)
+    for l in &held._0:
+        f.get(*l)
+
 ## One count more on a result the target forwarded from an argument, before
-## any owner of it ends.
-fn retain_result(f: &mut Asm, p: &Program, c: &Call) -> void:
+## any owner of it ends. It is on the stack, unless local `held` has its
+## address.
+fn retain_result(f: &mut Asm, p: &Program, c: &Call, held: &List[u32]) -> void:
     if !counts(&c.result):
+        return
+    if !held.is_empty():
+        emit(&mut f.Code, p.runtime.retain, &c.result, held, true)
         return
     ls := f.new_locals(&c.results)
     for k in 0..ls.len():

@@ -43,21 +43,21 @@
       call $"println[string]"
     end
   )
-  (func $sum (param $t0 i32) (result i32) (local $t1 i64)
+  (func $sum (param $t i32) (result i32) (local $t0 i64)
     ;; 28 | fn sum(t: Big) -> i32: t.a + t.q
-    local.get $t0
+    local.get $t
     i32.load $heap
-    local.get $t0
+    local.get $t
     i32.load $heap offset=64
-    local.set $t0
+    local.set $t
     i64.extend_i32_s
-    local.get $t0
+    local.get $t
     i64.extend_i32_s
     i64.add
-    local.tee $t1
+    local.tee $t0
     i64.const 2147483647
     i64.gt_s
-    local.get $t1
+    local.get $t0
     i64.const -2147483648
     i64.lt_s
     i32.or
@@ -65,7 +65,7 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.wrap_i64
   )
   (func $mk (param $x i32) (param $t0 i32)
@@ -148,6 +148,10 @@
     local.get $t0
     i32.const 68
     memory.copy $heap $heap
+    local.get $t0
+    i32.const 72
+    i32.add
+    local.set $x
     ;; 33 |     sum(a) + sum(b) + b.c
     local.get $t0
     call $sum

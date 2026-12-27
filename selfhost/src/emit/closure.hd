@@ -17,7 +17,8 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
 use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason, retain_copy}
-use pkg.emit.place.{Src, store_src}
+use pkg.emit.indirect
+use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
@@ -204,8 +205,52 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
 
 ## Empties a local whose count moved into an environment.
 fn clear(em: &mut Em, l: u32) -> Result[void, string]:
+    if indirect.clear(em, l)?:
+        return .Ok(())
     for x in &*em.local(l)?:
         em.code.zero(*x)
+    .Ok(())
+
+## The captures of closure `ci` that its environment holds by address and
+## that its code reads there or in a copy: each has a local of its own for
+## that address, made here.
+pub fn arrivals(em: &mut Em, ci: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for c in &captures(em, ci):
+        l := c.local
+        if !c.shared && !em.is_cell(l) && em.link.cx.is_block(em.b.local_ty[usize(l)]):
+            em.locals[l] = box([em.code.local(em.code.ptr())])
+            out.push(l)
+    out
+
+## The locals that closure `ci`'s environment takes the count of.
+pub fn moves(em: &Em, ci: u32) -> List[u32]:
+    [for c in &captures(em, ci) if c.moved => c.local]
+
+## Writes value `v`, a closure of its own type laid out as `repr`, at the
+## address in local `at` as its environment, whose members are laid out as
+## `m` and `parts`: a value kept by address has its own order.
+fn write_image(
+    em: &mut Em,
+    at: u32,
+    v: u32,
+    repr: u32,
+    m: &Mem,
+    parts: &List[Part],
+) -> Result[void, string]:
+    if !em.link.cx.is_block(repr):
+        return store_src(em, at, 0, &m.leaves, &.Ref(v))
+    from := em.computed(v)[0]
+    ms := em.link.cx.members(repr)
+    slot := memory(em, ms.tys[0])?.leaves[0]
+    em.code.get(at)
+    em.code.push_leaves(from, ms.parts[0].offset, &[slot])
+    em.code.store_leaf(&slot, 0)
+    for k in 0..parts.len():
+        leaves := memory(em, ms.tys[k + 1])?.leaves.clone()
+        lie := [for l in &leaves => l.after(ms.parts[k + 1].offset)]
+        ls := em.code.load_locals(from, &lie)
+        store_src(em, at, parts[k].offset, &leaves, &.Locals(ls))?
     .Ok(())
 
 ## `Closure` `i` of its own type, laid out as `repr`: its code's table slot,
@@ -229,6 +274,21 @@ fn value(
                     count_locals(em, srcs[k], tys[k + 1], true)?
             again(em, was)
         .None => pass
+    if em.link.cx.is_block(repr):
+        let (base, off) = indirect.destination(em, i, repr)?
+        ms := em.link.cx.members(repr)
+        slot := memory(em, tys[0])?.leaves[0]
+        em.code.get(base)
+        em.code.table_slot(.Inst(key))
+        em.code.store_leaf(&slot, off + ms.parts[0].offset)
+        for k in 0..caps.len():
+            leaves := memory(em, tys[k + 1])?.leaves.clone()
+            to := off + ms.parts[k + 1].offset
+            store_src(em, base, to, &leaves, &.Locals((*srcs[k]).clone()))?
+        for c in caps:
+            if c.moved:
+                clear(em, c.local)?
+        return indirect.landed(em, i)
     em.code.table_slot(.Inst(key))
     for ls in &srcs:
         for l in &*(*ls):
@@ -252,12 +312,12 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let (m, rest) = image_environment(em, repr)?
     if in_frame:
         at := frame_area(em, m.size)?
-        store_src(em, at, 0, &m.leaves, &.Ref(a))?
+        write_image(em, at, a, repr, &m, &rest)?
         em.code.get(at)
         return em.store(i)
     tys := em.link.cx.members(repr).tys.clone()
     let mut parts = [Part { first: 0, count: 1, offset: 0 }]
-    parts.extend(rest)
+    parts.extend(rest.clone())
     let fields: List[u32?] = [for t in &tys => .Some(*t)]
     counted := counted_parts(em, &fields, &parts)?
     let cyclic = false
@@ -265,7 +325,7 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         cyclic = cyclic || cell.cyclic_holding(em, *t)
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
     own.consume(em, a, i)?
-    store_src(em, at, 0, &m.leaves, &.Ref(a))?
+    write_image(em, at, a, repr, &m, &rest)?
     em.code.get(at)
     em.store(i)
 
@@ -284,6 +344,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         params.extend((*em.classes_of(*p)?).clone())
     params.push(ptr)
     results := if suspends: [ptr] else: (*em.classes_of(result)?).clone()
+    room := if suspends: 0 else: indirect.result_room(em, result)?
     row := provider.row_of(em, from)?
     # Two keys can be one at these type arguments: the first pair counts.
     let mut seen: Map[u32, bool] = {}
@@ -322,7 +383,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     store_slot(
         em,
         at,
-        .Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code }))),
+        .Helper(with_parts(.RowAdapter(RowAdapter { params, results, entries, open, code, room }))),
     )
     p := parts[0]
     store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
@@ -399,8 +460,11 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             # The environment outlives the call: a reference to the copy
             # points there.
             em.captured[l] = parts[k].offset
+        kept := !shared && em.link.cx.is_block(em.b.local_ty[usize(l)])
         let ls: *List[u32] = if boxed:
             box([for v in &*em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(*v)])
+        else if kept:
+            em.locals[&l]
         else:
             em.local(l)?
         let leaves: List[Leaf] = m.leaves.slice(parts[k].first, parts[k].first + parts[k].count)
@@ -446,7 +510,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
         .Some(repr) if em.susp.on || em.susp.slots != 0 =>
             # The task's frame may move under a slot of the local stack, so
             # the image's area lasts for the call alone.
-            let (m, _) = image_environment(em, repr)?
+            let (m, rest) = image_environment(em, repr)?
             size := eights(HEADER + m.size)
             base := em.code.local(em.code.ptr())
             take(&mut em.code, base, size)
@@ -457,12 +521,12 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
             em.code.get(base)
             em.code.addr_add(HEADER)
             em.code.set(env)
-            store_src(em, env, 0, &m.leaves, &.Ref(callee))?
+            write_image(em, env, callee, repr, &m, &rest)?
             em.code.get(env)
             passed = .Some((base, size))
         .Some(repr) =>
             # The frame keeps one area for the images calls pass.
-            let (m, _) = image_environment(em, repr)?
+            let (m, rest) = image_environment(em, repr)?
             size := em.frame.map(fn(f): f._1).unwrap_or(0)
             off := em.spill.unwrap_or(eights(size))
             em.spill = .Some(off)
@@ -471,11 +535,14 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
             em.code.get(base)
             em.code.addr_add(off + HEADER)
             em.code.set(env)
-            # The code reads the captures alone, not its own table slot.
-            for k in 1..m.leaves.len():
-                em.code.get(env)
-                em.comp(callee, k)?
-                em.code.store_leaf(&m.leaves[k], 0)
+            if em.link.cx.is_block(repr):
+                write_image(em, env, callee, repr, &m, &rest)?
+            else:
+                # The code reads the captures alone, not its own table slot.
+                for k in 1..m.leaves.len():
+                    em.code.get(env)
+                    em.comp(callee, k)?
+                    em.code.store_leaf(&m.leaves[k], 0)
             em.code.get(env)
         .None => em.comp(callee, 0)?
     if tys.len() == args.len():
@@ -486,8 +553,9 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
                 lends |= 1 << u64(k)
             own.push_arg(em, i, k, args[k], tys[k], lends)?
     else:
+        let next: usize = 0
         for r in &args:
-            em.push(*r)?
+            next = indirect.spread(em, *r, &tys, next)?
     made := provider.pass_to_value(em, i, t)?
     params.push(em.code.ptr())
     results := em.classes_of(em.ty_of(i))?

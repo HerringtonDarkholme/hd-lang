@@ -324,7 +324,7 @@
     local.get $env
     local.get $ctx
   )
-  (func $rounds (param $n i32) (result i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $tag.0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $rounds (param $n i32) (result i32) (local $self.start i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $tag.0 i32)
     ;; 12 |     let mut xs: List[string] = ["a"]
     global.get $stack
     global.get $stack_limit
@@ -690,21 +690,21 @@
       local.set $t1
       local.set $self.end
       local.get $t2
-      local.get $t9
+      i32.const 0
       i32.store $heap
       local.get $t2
-      local.get $t10
+      i32.const 0
       i32.store $heap offset=4
       local.get $t2
-      local.get $t11
+      i32.const 0
       i32.store $heap offset=8
       local.get $self.end
       local.get $t1
       call $"impl[T] Iterable[T] for List[T].into_iter[string]"
-      local.set $t9
-      local.set $t10
-      local.set $t11
       local.set $t1
+      local.set $self.end
+      local.set $self.start
+      local.set $t2
     ;; 12 |     let mut xs: List[string] = ["a"]
       local.get $t0
       i64.const 0
@@ -712,42 +712,42 @@
       local.get $t0
       i32.const 96
       i32.add
-      local.tee $self.end
+      local.tee $t3
     ;; 17 |     for x in xs:
-      local.get $t1
+      local.get $t2
       i32.store $heap
-      local.get $self.end
-      local.get $t11
+      local.get $t3
+      local.get $self.start
       i32.store $heap offset=4
+      local.get $t3
       local.get $self.end
-      local.get $t10
       i32.store $heap offset=8
-      local.get $self.end
-      local.get $t9
+      local.get $t3
+      local.get $t1
       i32.store $heap offset=12
-      local.get $self.end
-      local.set $t9
+      local.get $t3
+      local.set $t1
       block
         loop
-          local.get $t9
+          local.get $t1
           call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-          local.set $t10
-          local.set $t11
+          local.set $self.end
+          local.set $self.start
           block
             block
               block
-                local.get $t11
+                local.get $self.start
                 if
-                  local.get $t11
-                  local.get $t10
-                  local.set $t1
+                  local.get $self.start
+                  local.get $self.end
+                  local.set $t2
+                  local.set $t4
+                  i32.const 0
                   local.set $self.start
                   i32.const 0
-                  local.set $t11
-                  i32.const 0
-                  local.set $t10
+                  local.set $self.end
                   i32.const 512
-                  local.set $t11
+                  local.set $self.start
                   br 1
                 else
                   br 2
@@ -755,16 +755,16 @@
                 unreachable
               end
     ;; 18 |         total = total + eat(x)
-              local.get $self.start
-              local.get $t1
-              local.set $t10
-              local.set $t11
-              i32.const 0
+              local.get $t4
+              local.get $t2
+              local.set $self.end
               local.set $self.start
               i32.const 0
-              local.set $t1
-              local.get $t11
-              local.get $t10
+              local.set $t4
+              i32.const 0
+              local.set $t2
+              local.get $self.start
+              local.get $self.end
               call $eat
               local.get $n
               i64.extend_i32_u
@@ -794,14 +794,14 @@
         end
       end
       i32.const 0
-      local.set $t9
-      local.get $self.end
+      local.set $t1
+      local.get $t3
       if
-        local.get $self.end
+        local.get $t3
         call $"release_value[std.collections.list.ListIntoIter[string]]"
       end
       i32.const 0
-      local.set $self.end
+      local.set $t3
     ;; 19 |     total
       local.get $n
     ;; 12 |     let mut xs: List[string] = ["a"]

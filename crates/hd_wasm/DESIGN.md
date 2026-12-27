@@ -286,7 +286,10 @@ runtime can change its representation without breaking a program.
 
 A layout is a list of Wasm values in locals, parameters and results, and
 a size, an alignment and field offsets in memory. One representation per
-type in every position; aggregate values are inline in memory.
+type in every position; aggregate values are inline in memory. A struct,
+tuple or enum of more than 16 scalars is a **block**: its one Wasm value
+is the address of its bytes. An enum of 16 bytes or fewer is none, though
+its variants' fields may count more.
 
 | hd value | In locals and results | In memory |
 | --- | --- | --- |
@@ -311,10 +314,20 @@ explicit references; no enum value is boxed implicitly (`data.enum.recursive`,
 - **Struct values inline.** A struct value is inline, so a field
   write is one store. A program declares no `data` type; only a
   compiler-supplied data type is still a counted object with identity.
-- **No bound.** In
-  linear memory a wide value costs only its moves, as in Go and C#. A
-  large struct passed by value is a price hd accepts. A signature too wide for Wasm values passes through the
-  shadow stack (§23.29).
+- **Blocks.** A type of more than `INDIRECT` (16) leaves, wider than one
+  `v128`, is one leaf, the whole of its bytes (`Mem.gathered`), as rustc
+  gives an aggregate `BackendRepr::Memory` and the emitter an
+  `OperandValue::Ref`; a type that holds a block is itself one. Its fields
+  keep their offsets (rustc's `FieldsShape::Arbitrary`), and code reaches
+  a part by the part's own layout, never by listing the leaves above it.
+  So a layout costs O(its own fields), and a chain that doubles its value
+  at each of `k` steps costs O(k) layouts and O(k) code, whatever its
+  2^k bytes. Where rustc's threshold is two scalars, hd's is 16: Wasm has
+  as many locals as it needs, and an engine keeps them in registers.
+- **No bound but the language's.** In linear memory a wide value costs
+  only its moves, as in Go and C#: one `memory.copy` for a block.
+  `types.limit.value-size` is the one limit. A signature too wide for
+  Wasm values passes through the shadow stack (§23.29).
 - **Niches** (`layout::Niche`, §23.14). A
   `bool`'s valid values are 0 and 1, a `char`'s 0 to `0x10FFFF`, a tag's
   its inhabited variants', and an address's every value but 0 (a thin
@@ -649,7 +662,20 @@ lowers their instructions.
 - **One walk, two forms.** `layout::mem` gives a type's values as leaves,
   in the order its locals hold them, each with its offset and width in
   memory, and its size and alignment. Locals and memory never disagree, so
-  moving a value between them is one load or store per leaf.
+  moving a value between them is one load or store per leaf. A block
+  (§23.3) is one leaf: a load gives its address and a store copies its
+  bytes.
+- **Blocks in a body** (`emit/indirect.hd`). The bytes at a block's address
+  stay as they are for as long as the value is read. Each local of a block
+  type has a home, a slot of the function's frame, or, for a parameter
+  that the body only reads, its caller's memory (rustc's
+  `LocalRef::Place`). A read names the bytes where they lie when nothing
+  can write them before its last use, and else copies them once to the
+  frame. A literal, a branch or a call whose value heads for a place writes
+  it there (destination-passing style, as in GHC and MLIR), so a nest of
+  literals writes each byte once. A direct call takes the address its
+  result goes to, as `sret` does. Code is constant for each value, field
+  and call.
 - **Structs and tuples** are their fields' values: a literal pushes them,
   a field read picks some, and a copy-update rebuilds the value from the
   source's values and the replacements. The checker writes a struct's
@@ -791,7 +817,10 @@ their decisions and decides none itself. A count of one address is a
 count call; any other count calls its type's retain or release shim, a
 lowered TIR body per type (`pkg.layout.shims`, as rustc's
 `drop_glue::<T>`), which counts the type's own fields and calls the
-shims of the parts that have their own. A heap object's release glue
+shims of the parts that have their own. A block's shim takes its address
+and counts its parts where they lie. The optimizer drops a count of an
+address in static data, which has no count, but keeps one of a block
+there (`Of.Place`), whose parts may have some. A heap object's release glue
 (`emit/rt/glue.hd`) releases its payload the same way.
 
 - **Runtime roots.** The driver collects the runtime functions and runs
@@ -1597,7 +1626,9 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   host to this backend's layouts.
 - **Boundary types.** `selfhost/src/tables/boundary.hd` describes a checked
   type as an `LTy` from its linear layout: scalars, strings, records, enums,
-  sequences and maps. Records cross as their fields in order; enums
+  sequences and maps. A block (§23.3) is an `LTy::Placed`: its size and its
+  parts, each at its offset, which the codecs read and write where they
+  lie, so a codec costs O(its own fields). Records cross as their fields in order; enums
   cross as a variant index followed by that variant's payload fields.
   The enum codec reads its tagged or niche-filled `layout::Flat`.
   A sequence (`LTy::Seq`, `module.boundary.sequence`) is any type with
@@ -2113,17 +2144,17 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
 
 ### 23.29 Wide Signatures And The Shadow Stack
 
-A value's Wasm values are its flattened fields (§23.3), so a
-function that takes or returns a struct of a thousand fields would have a
-thousand parameters or results. V8 refuses a function type of more than
+A value of more than 16 scalars is one address (§23.3), but a function of
+many smaller parameters, each its flattened fields, may still have a
+thousand Wasm ones. V8 refuses a function type of more than
 1000 parameters or 1000 results at instantiation, and wasmparser, which
 wasmtime validates with, has the same limits. `link/wide.hd` lowers such
 signatures before encoding, as clang's and Rust's wasm32 `byval` and
 `sret` do:
 
 - **The bound** is 64 Wasm values (`WIDTH` of `link/wide.hd`). Any bound under 1000
-  is correct; 64 keeps every ordinary signature, a struct of some thirty
-  strings included, as Wasm values, and moves only rare wide ones. The
+  is correct; 64 keeps every ordinary signature as Wasm values and moves
+  only rare wide ones. The
   parameters and the results are bounded apart.
 - **Wide parameters** become one `i32`: the address of a frame that holds
   each argument in order: 8-byte scalar slots and naturally aligned
@@ -2671,7 +2702,9 @@ in one (`Slots.drive` of `selfhost/src/emit/signed.hd`).
   of their trait gets their drive slots after its method slots, in
   method order (`built` in `selfhost/src/tables/slots.hd`). A program with no such call has
   no drive slot, and its module is unchanged.
-- **The slot.** `(data, arguments) -> (frame, results)`. Frame 0 means
+- **The slot.** `(data, arguments) -> (frame, results)`. A result that is
+  a block comes as its address, which the caller copies before anything
+  else runs. Frame 0 means
   the call is done, and the results come with a count each. Otherwise
   the frame is Pending, the results are zero, and the caller holds the
   frame's count. A host provider's slot (`Helper::HostDrive`) calls
@@ -3135,10 +3168,6 @@ stored emits nothing and starts no other instance.
   change (`Edits`, `wasm_opt/stored.hd`) and on no other. LLVM's ThinLTO
   splits its passes the same way: it simplifies a module before it writes
   the summary and the bitcode that every link starts from.
-- **By address** (`taken.hd`): the job that owns a body leaves in it what
-  the body does with the parameters whose types may live by address
-  (`Body.taken`). Whoever emits the function, or a call of it, asks its own
-  layouts which of them do.
 - **What stays in Rust**: what an
   instance reads of other bodies, such as whose loan its result carries, which
   its unit's key records.

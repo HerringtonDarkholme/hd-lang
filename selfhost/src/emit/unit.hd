@@ -37,13 +37,14 @@ pub struct Site:
     pub tail: bool
 
 ## What a count operation is given: any address, a payload's start, a new
-## object's address, or a value.
+## object's address, a value, or the place in memory where a value lies.
 @derive(Eq, Hash)
 pub enum Of:
     Address
     Known
     Fresh
     Value
+    Place
 
 ## A count operation: the shim or helper it calls, its values' number, and
 ## whether it takes a count or gives one up.
@@ -200,15 +201,14 @@ pub enum Edit:
     FrameSpill(key: Hash128, spill: FrameSpill)
 
 ## A count shim the unit needs: its request's type, kind (`Shim`), portion
-## (`Portion`), whether it takes the value by value, whether it runs a `Drop`
-## hook, so that releasing nothing counted is not doing nothing, and its key.
+## (`Portion`), whether it runs a `Drop` hook, so that releasing nothing
+## counted is not doing nothing, and its key.
 @derive(Eq, Hash)
 pub struct ShimRequest:
     pub at: Hash128
     pub ty: u32
     pub kind: u8
     pub portion: u8
-    pub by_value: bool
     pub hooked: bool
     pub key: Hash128
 
@@ -319,7 +319,7 @@ impl Unit:
             f.list("define ${id & ~LOCAL}", &mut out)
         self.main.list("main", &mut out)
         for s in &self.shims:
-            out.push("shim ${s.key.hex()} t${s.ty} ${s.kind} ${s.portion} ${s.by_value}\n")
+            out.push("shim ${s.key.hex()} t${s.ty} ${s.kind} ${s.portion}\n")
         out.push(
             "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.objects.len()}\n",
         )
@@ -641,7 +641,6 @@ impl Coded for ShimRequest:
         o.ty(self.ty)
         self.kind.put(o)
         self.portion.put(o)
-        self.by_value.put(o)
         self.hooked.put(o)
         self.key.put(o)
 
@@ -650,10 +649,9 @@ impl Coded for ShimRequest:
         ty := i.ty()?
         let kind: u8 = read(i)?
         let portion: u8 = read(i)?
-        let by_value: bool = read(i)?
         let hooked: bool = read(i)?
         let key: Hash128 = read(i)?
-        .Some(ShimRequest { at, ty, kind, portion, by_value, hooked, key })
+        .Some(ShimRequest { at, ty, kind, portion, hooked, key })
 
 # A symbol's number, small when it is the unit's own ([`LOCAL`]) too.
 fn put_id(o: &mut Out, id: u32) -> void:
@@ -946,6 +944,7 @@ impl Coded for Of:
             .Known => o.w.u8(1)
             .Fresh => o.w.u8(2)
             .Value => o.w.u8(3)
+            .Place => o.w.u8(4)
 
     fn get(i: &mut In) -> Of?:
         match i.r.u8():
@@ -953,6 +952,7 @@ impl Coded for Of:
             1 => .Some(.Known)
             2 => .Some(.Fresh)
             3 => .Some(.Value)
+            4 => .Some(.Place)
             _ => .None
 
 impl Coded for CountAction:

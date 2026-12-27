@@ -167,82 +167,27 @@
       br 0
     end
   )
-  (func $kept (param $c i32) (param $x i64) (param $t0 i32) (local $w.a i64) (local $w.b i64) (local $w.c i64) (local $w.d i64) (local $w.e i64) (local $w.f i64) (local $w.g i64) (local $w.h i64) (local $w.i i64) (local $w.j i64) (local $w.k i64) (local $w.l i64) (local $w.m i64) (local $w.n i64) (local $w.o i64) (local $w.p i64)
+  (func $kept (param $c i32) (param $x i64) (param $t1 i32) (local $t0 i32)
     ;; 87 |     let w = if c: make(x) else: make(x + 1)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 136
+    i32.lt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    global.get $stack
+    i32.const 136
+    i32.sub
+    local.tee $t0
+    global.set $stack
     local.get $c
     if
       local.get $x
-      global.get $stack
-      global.get $stack_limit
-      i32.sub
-      i32.const 136
-      i32.lt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      global.get $stack
-      i32.const 136
-      i32.sub
-      local.tee $c
-      global.set $stack
-      local.get $c
+      local.get $t0
       call $make
-      local.get $c
-      i64.load $heap
-      local.get $c
-      i64.load $heap offset=8
-      local.get $c
-      i64.load $heap offset=16
-      local.get $c
-      i64.load $heap offset=24
-      local.get $c
-      i64.load $heap offset=32
-      local.get $c
-      i64.load $heap offset=40
-      local.get $c
-      i64.load $heap offset=48
-      local.get $c
-      i64.load $heap offset=56
-      local.get $c
-      i64.load $heap offset=64
-      local.get $c
-      i64.load $heap offset=72
-      local.get $c
-      i64.load $heap offset=80
-      local.get $c
-      i64.load $heap offset=88
-      local.get $c
-      i64.load $heap offset=96
-      local.get $c
-      i64.load $heap offset=104
-      local.get $c
-      i64.load $heap offset=112
-      local.get $c
-      i64.load $heap offset=120
-      local.get $c
-      i64.load $heap offset=128
-      local.get $c
-      i32.const 136
-      i32.add
-      global.set $stack
-      local.set $x
-      local.set $w.p
-      local.set $w.o
-      local.set $w.n
-      local.set $w.m
-      local.set $w.l
-      local.set $w.k
-      local.set $w.j
-      local.set $w.i
-      local.set $w.h
-      local.set $w.g
-      local.set $w.f
-      local.set $w.e
-      local.set $w.d
-      local.set $w.c
-      local.set $w.b
-      local.set $w.a
     else
       local.get $x
       i64.const 9223372036854775806
@@ -254,139 +199,29 @@
       local.get $x
       i64.const 1
       i64.add
-      global.get $stack
-      global.get $stack_limit
-      i32.sub
-      i32.const 136
-      i32.lt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      global.get $stack
-      i32.const 136
-      i32.sub
-      local.tee $c
-      global.set $stack
-      local.get $c
+      local.get $t0
       call $make
-      local.get $c
-      i64.load $heap
-      local.get $c
-      i64.load $heap offset=8
-      local.get $c
-      i64.load $heap offset=16
-      local.get $c
-      i64.load $heap offset=24
-      local.get $c
-      i64.load $heap offset=32
-      local.get $c
-      i64.load $heap offset=40
-      local.get $c
-      i64.load $heap offset=48
-      local.get $c
-      i64.load $heap offset=56
-      local.get $c
-      i64.load $heap offset=64
-      local.get $c
-      i64.load $heap offset=72
-      local.get $c
-      i64.load $heap offset=80
-      local.get $c
-      i64.load $heap offset=88
-      local.get $c
-      i64.load $heap offset=96
-      local.get $c
-      i64.load $heap offset=104
-      local.get $c
-      i64.load $heap offset=112
-      local.get $c
-      i64.load $heap offset=120
-      local.get $c
-      i64.load $heap offset=128
-      local.get $c
-      i32.const 136
-      i32.add
-      global.set $stack
-      local.set $x
-      local.set $w.p
-      local.set $w.o
-      local.set $w.n
-      local.set $w.m
-      local.set $w.l
-      local.set $w.k
-      local.set $w.j
-      local.set $w.i
-      local.set $w.h
-      local.set $w.g
-      local.set $w.f
-      local.set $w.e
-      local.set $w.d
-      local.set $w.c
-      local.set $w.b
-      local.set $w.a
     end
-    local.get $w.a
     ;; 88 |     if w.a > 0: w else: make(0)
+    local.get $t0
+    i64.load $heap
     i64.const 0
     i64.gt_s
     if
+      local.get $t1
       local.get $t0
-      local.get $w.a
-      i64.store $heap
-      local.get $t0
-      local.get $w.b
-      i64.store $heap offset=8
-      local.get $t0
-      local.get $w.c
-      i64.store $heap offset=16
-      local.get $t0
-      local.get $w.d
-      i64.store $heap offset=24
-      local.get $t0
-      local.get $w.e
-      i64.store $heap offset=32
-      local.get $t0
-      local.get $w.f
-      i64.store $heap offset=40
-      local.get $t0
-      local.get $w.g
-      i64.store $heap offset=48
-      local.get $t0
-      local.get $w.h
-      i64.store $heap offset=56
-      local.get $t0
-      local.get $w.i
-      i64.store $heap offset=64
-      local.get $t0
-      local.get $w.j
-      i64.store $heap offset=72
-      local.get $t0
-      local.get $w.k
-      i64.store $heap offset=80
-      local.get $t0
-      local.get $w.l
-      i64.store $heap offset=88
-      local.get $t0
-      local.get $w.m
-      i64.store $heap offset=96
-      local.get $t0
-      local.get $w.n
-      i64.store $heap offset=104
-      local.get $t0
-      local.get $w.o
-      i64.store $heap offset=112
-      local.get $t0
-      local.get $w.p
-      i64.store $heap offset=120
-      local.get $t0
-      local.get $x
-      i64.store $heap offset=128
+      i32.const 136
+      memory.copy $heap $heap
     else
       i64.const 0
-      local.get $t0
+      local.get $t1
       call $make
     end
+    ;; 87 |     let w = if c: make(x) else: make(x + 1)
+    local.get $t0
+    i32.const 136
+    i32.add
+    global.set $stack
   )
   (func $pick (param $c i32) (param $x i64) (param $t0 i32)
     ;; 54 |     if c: make(x) else: make(x + 7)

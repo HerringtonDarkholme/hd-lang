@@ -551,10 +551,11 @@ rt:hd:Process/which.drive
 rt:hd:Process/spawn.drive
 rt:release_ref
 rt:release_known
-rt:panic#0
 rt:frame_ensure#0
 rt:cancel_child
+rt:free_frame
 rt:frame#0
+rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
@@ -577,7 +578,6 @@ rt:drop#1
 rt:frame_ensure#2
 rt:panic#6
 rt:drop#2
-rt:free_frame
 rt:frame#2
 rt:panic#7
 rt:release_spilled#1
@@ -598,7 +598,6 @@ rt:str_append
 rt:release_spilled#5
 rt:bytes_index
 rt:release_spilled#6
-rt:release_spilled#7
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -665,10 +664,9 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
+rt:release_spilled#7
 rt:release_spilled#8
 rt:release_spilled#9
-rt:release_spilled#10
-rt:release_spilled#11
 rt:panic#16
 rt:opaque
 rt:host_cancel
@@ -955,11 +953,12 @@ rt:hd:Process/run.drive
 rt:hd:Process/status.drive
 rt:hd:Process/which.drive
 rt:hd:Process/spawn.drive
-rt:panic#0
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
+rt:free_frame
 rt:frame#0
+rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
@@ -983,7 +982,6 @@ rt:frame_ensure#2
 rt:panic#5
 rt:drop#1
 rt:release_spilled#1
-rt:free_frame
 rt:frame#2
 rt:panic#6
 rt:bytes_mismatch
@@ -1002,7 +1000,6 @@ rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
-rt:release_spilled#8
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -1074,7 +1071,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:release_spilled#9
+rt:release_spilled#8
 rt:panic#14
 rt:opaque
 rt:host_cancel

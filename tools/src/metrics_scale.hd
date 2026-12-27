@@ -237,10 +237,9 @@ fn measure!(
     .Ok(Run { counters, bytes, formatted })
 
 # The issue of a shape's command that is superlinear today; it fails here
-# once it is linear, so the row goes with its cause.
+# once it is linear, so the row goes with its cause. No shape has a row now.
 fn known_issue(label: string) -> string?:
     match label:
-        "struct-chain-values build" => .Some("#3401")
         _ => .None
 
 # The language's limit that bounds a shape's superlinear work, which no

@@ -49,6 +49,8 @@ use pkg.types.pool.VOID
 pub let ALL: u32 = 0
 pub let THIN: u32 = 1
 pub let REST: u32 = 2
+## The objects that its local references name, which a frame counts.
+pub let REFERENT: u32 = 3
 
 ## A shim body's `Release` statement whose value is a `&mut` of the part in
 ## place, not the part: its reason word's bit beside the portion.
@@ -72,23 +74,20 @@ pub struct Request:
     pub ty: u32
     pub release: bool
     pub portion: u32
-    ## A struct or tuple kept by address takes its values, for a value in
-    ## Wasm locals, and counts each of their counted leaves.
-    pub by_value: bool
     ## The release of a value in a cell, under the drop slots after it that
     ## say what is whole (`Shim::CellDrop`).
     pub cell: bool = false
 
 ## Whether a shim of `t` for `portion` runs `Drop` hooks.
 pub fn hooked(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
-    release && portion != THIN && cx.holds_drop(t)
+    release && portion != THIN && portion != REFERENT && cx.holds_drop(t)
 
 ## Whether a shim of `t` for `portion` takes the value by address and counts
 ## it in place: a release that runs a `Drop` hook, which runs on the object
 ## where it lives (Rust's `drop_in_place`), never on a copy; and any count of
-## a struct or tuple kept by address, whose parts are counted where they lie.
+## a value kept by address, whose parts are counted where they lie.
 pub fn in_place(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
-    hooked(cx, t, release, portion) || cx.by_address(t)
+    hooked(cx, t, release, portion) || cx.is_block(t)
 
 ## A part a shim counts: its value, or, in an in-place shim, its place under
 ## the parameter, as the steps a read of it takes. Those step into each
@@ -125,7 +124,7 @@ struct Writer['a, F]:
 ## each count. `.None` when the type needs none: it counts nothing, or one
 ## address, which the caller states itself. `count` gives each type's
 ## [`Way`] for the portion, and `hook` a type's `std.rt.Drop.drop` instance.
-## O(own fields) in place; by value, O(its values).
+## O(own fields).
 pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
     cx: &mut Cx,
     ask: &Request,
@@ -139,10 +138,7 @@ pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
     if ask.cell:
         return cell_shim(cx, ask, count)
     hooks := hooked(cx, t, ask.release, ask.portion)
-    # A struct or tuple kept by address has two forms: in place, for a value
-    # in memory, and by value, for one in Wasm locals, which have no
-    # address. A release that runs a hook is in place in either case.
-    at := hooks || !ask.by_value && cx.by_address(t)
+    at := in_place(cx, t, ask.release, ask.portion)
     let mut b = builder(ask.item, 0)
     ty := if at: cx.pool.reference(t, true, false) else: t
     param := b.local(ty, 0, L_PARAM, NONE)
@@ -298,18 +294,14 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
 
     # One part: a statement, or its own parts when a product in values. In an
     # in-place shim, a part with a hook is released where it lives: the
-    # statement's value is a `&mut` of it ([`IN_PLACE`]). A shim on values
-    # opens a struct or tuple kept by address too: its by-value shim would
-    # take its values again, so a chain of them would cost O(its depth) per
-    # level.
+    # statement's value is a `&mut` of it ([`IN_PLACE`]).
     fn one(&mut self, t: u32, v: Src, path: u32, stack: &mut List[Part]) -> void:
         own := self.way(t)
         opens := match own:
             .Nothing => return
             .Address => false
             .Parts => !self.at || !in_place(self.cx, t, self.release, self.portion)
-            .Call =>
-                !self.at && !self.cx.is_sum(t) && !hooked(self.cx, t, self.release, self.portion)
+            .Call => false
         if opens:
             self.open(t, v, path, stack)
             return
@@ -410,9 +402,9 @@ tests:
         pair := tuple(&mut c, &[u32(I32), s])
         both := tuple(&mut c, &[s, pair])
         named := newtype(&mut c, 21, both)
-        assert(release(&mut c, pair, false).is_none())
+        assert(release(&mut c, pair).is_none())
         assert_equal(
-            shown(&release(&mut c, named, false).unwrap()),
+            shown(&release(&mut c, named).unwrap()),
             [
                 "%0 read [\$0]",
                 "%1 read [%0 .0]",
@@ -429,7 +421,7 @@ tests:
         s := u32(STRING)
         t := enum_of(&mut c, 20, [[], [s], [u32(I32), s]])
         assert_equal(
-            shown(&release(&mut c, t, false).unwrap()),
+            shown(&release(&mut c, t).unwrap()),
             [
                 "%0 read [\$0]",
                 "%1 read [%0 as .1 .0]",
@@ -453,7 +445,7 @@ tests:
             held := dropped(&mut c, 22, [s])
             holder := tuple(&mut c, &[held, s])
             assert_equal(
-                shown(&release(&mut c, holder, true).unwrap()),
+                shown(&release(&mut c, holder).unwrap()),
                 [
                     "%0 ref [*\$0]",
                     "%1 hook ${holder + 1000}(%0)",
@@ -469,23 +461,20 @@ tests:
         let mut c = cx(false)
         s := u32(STRING)
         big := tuple(&mut c, &(List::filled(9, s)))
-        there := release(&mut c, big, false).unwrap()
+        there := release(&mut c, big).unwrap()
         assert_equal(there.len(), 19)
         assert_equal(shown(&there)[2], "%2 read [*\$0 .1]")
-        values := release(&mut c, big, true).unwrap()
-        assert_equal(values.len(), 20)
-        assert_equal(shown(&values)[1], "%1 read [%0 .0]")
 
-    it("a chain of products costs its length, and no native depth"):
+    it("a level of a chain of products counts its own parts alone"):
         for depth in &[usize(100), 200, 400]:
             let mut c = cx(false)
             s := u32(STRING)
             let t = tuple(&mut c, &[s, s])
             for _ in 1..*depth:
                 t = tuple(&mut c, &[s, t])
-            b := release(&mut c, t, true).unwrap()
-            # A read and a count per string, a read per product, the block.
-            assert_equal(b.len(), 3 * *depth + 3)
+            # A read and a count of the string, a reference to the next level
+            # and its count, and the block.
+            assert_equal(release(&mut c, t).unwrap().len(), 5)
 
     it("a cell's release drops what its slots say is whole, else its parts"):
         for wide in &[false, true]:

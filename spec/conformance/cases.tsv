@@ -448,7 +448,7 @@ lang/expressions/primary-expressions/tuple-rest-a-tuple-expression-needs-the-fix
 lang/types/generics/generic-representation/a-mismatch-on-a-doubled-tuple-names-a-cut-type.hd	type	reject	lang/04-type-system.md#r-types.limit.type-size
 lang/types/generics/generic-representation/a-tuple-of-1024-references-is-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.references
 lang/types/generics/generic-representation/a-tuple-of-2048-references-is-too-large.hd	type	reject	lang/04-type-system.md#r-types.limit.references.error
-lang/types/generics/generic-representation/a-value-of-2147483647-bytes-is-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.value-size
+lang/types/generics/generic-representation/a-value-of-2147483647-bytes-is-at-the-limit.hd	runtime	accept	lang/04-type-system.md#r-types.limit.value-size
 lang/expressions/primary-expressions/tuple-rest-a-tuple-expression-needs-the-fixed-elements-of-a-rest-type-spread-short.hd	type	reject	lang/05-expressions.md#tuple-rest-elements
 lang/expressions/primary-expressions/tuple-rest-a-tuple-spread-takes-a-list-of-the-rest-items-spread-item.hd	type	reject	lang/05-expressions.md#tuple-rest-elements
 lang/expressions/primary-expressions/tuple-selection-with-two-underscores-is-unknown.hd	type	reject	lang/05-expressions.md#r-expr.tuple.select-underscore
@@ -5548,6 +5548,10 @@ lang/references/writing-through-a-reference/wide-counted-struct-copies.hd	runtim
 lang/references/writing-through-a-reference/suspension-writes-through-two-references.hd	runtime	accept	lang/13-values-and-references.md#r-ref.write.seen
 lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.params.disjoint
 lang/data/representation-and-garbage-collection/dropped-suspension-cycles.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.gc
+lang/data/representation-and-garbage-collection/a-wide-value-behaves-as-a-small-one-in-every-type-form.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
+lang/data/representation-and-garbage-collection/a-wide-value-in-every-place-and-call.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
+lang/data/representation-and-garbage-collection/a-wide-value-lives-over-a-wait.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
+lang/data/representation-and-garbage-collection/a-wide-value-placed-where-a-result-goes-is-whole-when-the-function-leaves-early.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.implementation
 lang/traits/trait-declarations/associated-type-bound.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use
 lang/traits/trait-declarations/assoc-bound-use-twenty-deep.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use
 lang/traits/trait-declarations/associated-type-bound-unsatisfied.hd	type	reject	lang/09-traits.md#r-trait.assoc.bound-impl

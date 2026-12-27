@@ -86,7 +86,7 @@
     i32.add
     global.set $stack
   )
-  (func $first (param $t1 i32) (result i32) (local $t0 i32)
+  (func $first (param $v i32) (result i32) (local $t0 i32)
     ;; 30 |     keep(v)._0._0._0._0._0
     global.get $stack
     global.get $stack_limit
@@ -103,7 +103,7 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    local.get $t1
+    local.get $v
     i32.const 128
     memory.copy $heap $heap
     local.get $t0

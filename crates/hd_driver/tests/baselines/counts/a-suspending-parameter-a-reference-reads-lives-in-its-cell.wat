@@ -35,14 +35,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -72,7 +72,7 @@
       i32.add
       local.tee $t1
       i32.const 0
-      i32.const 40
+      i32.const 32
       memory.fill $heap
       local.get $t1
       local.get $provider0
@@ -236,16 +236,13 @@
             local.get $provider1
             i32.store $heap offset=16
             local.get $provider1.vtable
-            local.get $t1
-            i32.load $heap offset=28
+            i32.const 0
             i32.store $heap
             local.get $provider1.vtable
-            local.get $t1
-            i32.load $heap offset=32
+            i32.const 0
             i32.store $heap offset=4
             local.get $provider1.vtable
-            local.get $t1
-            i32.load $heap offset=36
+            i32.const 0
             i32.store $heap offset=8
             local.get $provider1.vtable
             call $rt:release_known
@@ -475,7 +472,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 40
+        i32.const 32
         i32.add
         global.set $stack
         return
@@ -505,7 +502,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 40
+      i32.const 32
       i32.add
       global.set $stack
       return
@@ -539,7 +536,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
     return
@@ -555,7 +552,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
   )
@@ -1218,7 +1215,7 @@
       i32.const 24
       i32.add
       local.get $t1
-      i32.const 40
+      i32.const 32
       memory.copy $heap $heap
       i32.const 1
       local.set $t2

@@ -263,7 +263,7 @@ fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
                 "message": diags.get_text(diags.message[i]),
                 "error": diags.severity[i] == Severity::Error,
                 "internal": diags.is_internal(i),
-                "file": out.files.get(diags.primary[i].file.idx()),
+                "file": diags.primary[i].file.get().and_then(|file| out.files.get(file.idx())),
                 "lo": diags.primary[i].lo,
             })
         })

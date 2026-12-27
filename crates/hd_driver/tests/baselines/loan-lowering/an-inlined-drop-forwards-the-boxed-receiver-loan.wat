@@ -374,7 +374,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 20 |         self.record(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1068,15 +1068,15 @@
                             local.set $gmask
                             local.set $value'2
                             local.get $key.1
-                            local.get $t2
+                            i32.const 0
                             i32.store $heap
                             local.get $key.1
-                            local.get $t3
+                            i32.const 0
                             i32.store $heap offset=4
                             i32.const 1
-                            local.set $t2
+                            local.set $entry
                             local.get $base
-                            local.get $t2
+                            local.get $entry
                             i32.store $heap
                             local.get $base
                             local.get $self.bits
@@ -1100,12 +1100,12 @@
                             local.get $overwrite
                             i32.const 1
                             i32.add
-                            local.set $t2
+                            local.set $gmask
                             local.get $self
                             i32.load $heap offset=24
-                            local.set $t3
+                            local.set $base
                             local.get $self
-                            local.get $t2
+                            local.get $gmask
                             i32.store $heap offset=24
                             local.get $hasher
                             i64.extend_i32_u
@@ -1244,7 +1244,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 16 |         self.assign(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1940,15 +1940,15 @@
                                 local.set $gmask
                                 local.set $value'2
                                 local.get $key.1
-                                local.get $t2
+                                i32.const 0
                                 i32.store $heap
                                 local.get $key.1
-                                local.get $t3
+                                i32.const 0
                                 i32.store $heap offset=4
                                 i32.const 1
-                                local.set $t2
+                                local.set $entry
                                 local.get $base
-                                local.get $t2
+                                local.get $entry
                                 i32.store $heap
                                 local.get $base
                                 local.get $self.bits
@@ -1972,12 +1972,12 @@
                                 local.get $overwrite
                                 i32.const 1
                                 i32.add
-                                local.set $t2
+                                local.set $gmask
                                 local.get $self
                                 i32.load $heap offset=24
-                                local.set $t3
+                                local.set $base
                                 local.get $self
-                                local.get $t2
+                                local.get $gmask
                                 i32.store $heap offset=24
                                 local.get $hasher
                                 i64.extend_i32_u
@@ -2119,7 +2119,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $self'2 i32) (local $t1 i32) (local $key.0 i32) (local $key.1 i32) (local $value'1 i64) (local $self'3 i32) (local $self'4 i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t4 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32) (local $t5 i32) (local $t6 i32)
+  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $self'2 i32) (local $t1 i32) (local $key.0 i32) (local $key.1 i32) (local $value'1 i64) (local $self'3 i32) (local $self'4 i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t4 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 35 |         self.values.put("other", 9, self.other)
     global.get $stack
     global.get $stack_limit
@@ -3052,15 +3052,15 @@
                                     local.set $gmask
                                     local.set $value'2
                                     local.get $key.1
-                                    local.get $t5
+                                    i32.const 0
                                     i32.store $heap
                                     local.get $key.1
-                                    local.get $t6
+                                    i32.const 0
                                     i32.store $heap offset=4
                                     i32.const 1
-                                    local.set $t5
+                                    local.set $entry
                                     local.get $base
-                                    local.get $t5
+                                    local.get $entry
                                     i32.store $heap
                                     local.get $base
                                     local.get $self.bits
@@ -3096,12 +3096,12 @@
                                       call $rt:panic'6
                                       unreachable
                                     end
-                                    local.set $t5
+                                    local.set $gmask
                                     local.get $self'4
                                     i32.load $heap offset=24
-                                    local.set $t6
+                                    local.set $base
                                     local.get $self'4
-                                    local.get $t5
+                                    local.get $gmask
                                     i32.store $heap offset=24
                                     local.get $hasher
                                     i64.extend_i32_u
@@ -3324,7 +3324,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'1 i64) (param $other i32) (local $overwrite i32) (local $gmask i32) (local $t0 i32) (local $j i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.accumulator i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $lx i64) (local $ll i64) (local $t1 i64) (local $entry i32) (local $found_hash i32) (local $found i32) (local $current i32)
     ;; 24 |         if self.len() != other.len():
     global.get $stack
     global.get $stack_limit
@@ -4017,15 +4017,15 @@
                         local.set $gmask
                         local.set $value'2
                         local.get $key.1
-                        local.get $t2
+                        i32.const 0
                         i32.store $heap
                         local.get $key.1
-                        local.get $t3
+                        i32.const 0
                         i32.store $heap offset=4
                         i32.const 1
-                        local.set $t2
+                        local.set $entry
                         local.get $base
-                        local.get $t2
+                        local.get $entry
                         i32.store $heap
                         local.get $base
                         local.get $self.bits
@@ -4049,12 +4049,12 @@
                         local.get $overwrite
                         i32.const 1
                         i32.add
-                        local.set $t2
+                        local.set $gmask
                         local.get $self
                         i32.load $heap offset=24
-                        local.set $t3
+                        local.set $base
                         local.get $self
-                        local.get $t2
+                        local.get $gmask
                         i32.store $heap offset=24
                         local.get $hasher
                         i64.extend_i32_u

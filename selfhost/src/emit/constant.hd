@@ -14,7 +14,7 @@ use pkg.emit.place.{memory, note_stored, write_leaf}
 use pkg.emit.request.Aggregate
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.Static
-use pkg.emit.layout.HEADER
+use pkg.emit.layout.{HEADER, Leaf}
 
 ## The forms of a constant's words (`hd_tir::const_value`).
 let SCALAR: u32 = 0
@@ -29,6 +29,9 @@ enum Piece:
     Addr(at: DataAddr)
     Pending(at: DataAddr)
 
+## A piece, and where it lies in its binding's or its object's bytes.
+type Placed = (Piece, Leaf)
+
 ## Where a list's values go: a literal's data, data the code writes, or
 ## data a static object names.
 enum Home:
@@ -36,11 +39,12 @@ enum Home:
     Written
     Inside
 
-## What is left to read: a value of type `t`, or the object that holds the
-## pieces from `from` on, a `t`'s.
+## What is left to read: a value of type `t`, `off` bytes into its binding or
+## its object, or the object that holds the pieces from `from` on, a `t`'s,
+## whose address goes to `at`.
 enum Step:
-    Value(t: u32, home: Home)
-    Boxed(t: u32, home: Home, from: usize)
+    Value(t: u32, home: Home, off: u32)
+    Boxed(t: u32, home: Home, from: usize, at: Leaf)
 
 ## A written room, its pristine copy and its length in bytes.
 struct Fresh:
@@ -76,24 +80,24 @@ pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]
             em.code.static_addr(f.pristine)
             em.code.addr(f.len)
             em.code.op1(op.MEMORY_COPY, HEAP)
-        m := memory(em, v.ty)?
-        if parts.len() != m.leaves.len():
-            return .Err("a constant value of another layout")
         slot := em.link.addressed.get(&v.binding).map(fn(at): at.clone())
         match &slot:
             .Some(at) =>
-                for k in 0..parts.len():
+                for (part, leaf) in &parts:
                     em.code.address(&at)
-                    push(em, &parts[k], m.leaves[k].val)
-                    em.code.store_leaf(&m.leaves[k], 0)
+                    push(em, &part, leaf.val)
+                    em.code.store_leaf(&leaf, 0)
                 if v.written:
                     note_stored(em, v.binding, v.ty, &slot)?
             .None =>
                 if v.written:
                     note_stored(em, v.binding, v.ty, &.None)?
+                m := memory(em, v.ty)?
+                if m.is_block() || parts.len() != m.leaves.len():
+                    return .Err("a constant value of another layout")
                 for k in 0..parts.len():
-                    val := m.leaves[k].val
-                    push(em, &parts[k], val)
+                    val := parts[k]._1.val
+                    push(em, &parts[k]._0, val)
                     em.code.global_set(.Storage(v.binding, u32(k), val))
     .Ok(())
 
@@ -106,40 +110,55 @@ fn push(em: &mut Em, p: &Piece, val: u8) -> void:
             em.code.push(.Static(at))
 
 ## The values of constant `v` in order.
-fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Piece], string]:
+fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Placed], string]:
     let mut words = Words { all: v.words.clone() }
-    let mut out: List[Piece] = []
-    let mut left = [Step.Value(v.ty, if v.written: .Written else: .Literal)]
+    let mut out: List[Placed] = []
+    let mut left = [Step.Value(v.ty, if v.written: .Written else: .Literal, 0)]
     while true:
         let .Some(step) = left.pop() else:
             break
         match step:
-            .Boxed(t, home, from) =>
+            .Boxed(t, home, from, at) =>
                 inner := out.split_off(from)
-                out.push(object(em, t, home, &inner)?)
-            .Value(t, home) =>
+                out.push((object(em, t, home, &inner)?, at))
+            .Value(t, home, off) =>
                 tag := words.next()?
                 if tag == SCALAR:
-                    out.push(.Bits(words.bits()?))
+                    out.push((.Bits(words.bits()?), only(em, t, off)?))
                 else if tag == LIST:
-                    list(em, t, home, v.reruns, &mut words, &mut out, fresh)?
+                    rows := list(em, t, home, v.reruns, &mut words, fresh)?
+                    leaves := memory(em, t)?.leaves.clone()
+                    if leaves.len() != rows.len():
+                        return .Err("a constant list of another layout")
+                    for k in 0..rows.len():
+                        out.push((rows[k].clone(), leaves[k].after(off)))
                 else if tag == BOX:
                     let .Ref(inner, _, _) = em.link.cx.pool.get(t) else:
                         return .Err("a constant box of no reference")
-                    left.push(.Boxed(inner, home, out.len()))
-                    left.push(.Value(inner, .Inside))
+                    left.push(.Boxed(inner, home, out.len(), only(em, t, off)?))
+                    left.push(.Value(inner, .Inside, 0))
                 else if tag == FIELDS:
-                    tys := match em.link.cx.newtype(t):
-                        .Some(base) => [base]
-                        .None => em.link.cx.members(t).tys.clone()
+                    let (tys, offs) = match em.link.cx.newtype(t):
+                        .Some(base) => ([base], [0u32])
+                        .None =>
+                            ms := em.link.cx.members(t)
+                            (ms.tys.clone(), [for p in &ms.parts => p.offset])
                     n := usize(words.next()?)
                     if n > tys.len():
                         return .Err("a constant struct of fewer fields")
                     for k in 0..n:
-                        left.push(.Value(tys[n - 1 - k], home))
+                        f := n - 1 - k
+                        left.push(.Value(tys[f], home, off + offs[f]))
                 else:
                     return .Err("a constant value of no known form")
     .Ok(out)
+
+## The one leaf of a `t` that lies `off` bytes in.
+fn only(em: &mut Em, t: u32, off: u32) -> Result[Leaf, string]:
+    m := memory(em, t)?
+    if m.is_block() || m.leaves.len() != 1:
+        return .Err("a constant scalar of another layout")
+    .Ok(m.leaves[0].after(off))
 
 ## A constant list's room, capacity and length.
 fn list(
@@ -148,9 +167,9 @@ fn list(
     home: Home,
     reruns: bool,
     words: &mut Words,
-    out: &mut List[Piece],
     fresh: &mut List[Fresh],
-) -> Result[void, string]:
+) -> Result[List[Piece], string]:
+    let mut out: List[Piece] = []
     n := words.next()?
     let .Adt(_, args) = em.link.cx.stripped(t) else:
         return .Err("a constant list of no list")
@@ -161,7 +180,7 @@ fn list(
         # As a buffer of no bytes: its alignment.
         out.push(.Bits(u64(m.align)))
     else:
-        if m.leaves.len() != 1:
+        if m.is_block() || m.leaves.len() != 1:
             return .Err("a constant list of values of several leaves")
         let mut bytes: List[u8] = List::filled(usize(HEADER + n * m.size), 0)
         for k in 0..n:
@@ -178,7 +197,7 @@ fn list(
                 out.push(.Addr(room))
     out.push(.Bits(u64(n)))
     out.push(.Bits(u64(n)))
-    .Ok(())
+    .Ok(out)
 
 ## The address past the header of static data `s`.
 fn placed(em: &mut Em, s: Static) -> DataAddr:
@@ -186,16 +205,14 @@ fn placed(em: &mut Em, s: Static) -> DataAddr:
     em.code.last_static(HEADER)
 
 ## The object that holds a `t`, whose values are `parts`.
-fn object(em: &mut Em, t: u32, home: Home, parts: &List[Piece]) -> Result[Piece, string]:
+fn object(em: &mut Em, t: u32, home: Home, parts: &List[Placed]) -> Result[Piece, string]:
     m := memory(em, t)?
-    if parts.len() != m.leaves.len():
-        return .Err("a constant value of another layout")
     let mut bytes: List[u8] = List::filled(usize(HEADER + m.size), 0)
     let mut relocs: List[(u32, DataAddr)] = []
-    for k in 0..parts.len():
-        match &parts[k]:
-            .Bits(bits) => write_leaf(&mut bytes, HEADER, &m.leaves[k], bits)
-            .Addr(at) => relocs.push((HEADER + m.leaves[k].offset, at))
+    for (part, leaf) in parts:
+        match part:
+            .Bits(bits) => write_leaf(&mut bytes, HEADER, &leaf, bits)
+            .Addr(at) => relocs.push((HEADER + leaf.offset, at))
             .Pending(_) => return .Err("a literal inside a static object")
     pending := match home:
         .Inside => false

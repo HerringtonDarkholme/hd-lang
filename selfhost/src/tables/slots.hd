@@ -169,7 +169,9 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
             },
         )
     # A suspending method's slot makes its cold frame.
-    results := if cx.env.suspends(item): [cx.ptr] else: cx.vals(target.ret)?
+    frame := cx.env.suspends(item)
+    results := if frame: [cx.ptr] else: cx.vals(target.ret)?
+    room := if frame: 0 else: cx.room(target.ret)?
     if !target.is_instance():
         # The compiler's own method has no code to call.
         let mut params = [cx.ptr]
@@ -196,6 +198,7 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
                         own,
                         given,
                         ctx,
+                        room,
                     ),
                 )
             .None =>
@@ -212,6 +215,7 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
                         own,
                         given,
                         ctx,
+                        room,
                     ),
                 )
     )
@@ -261,8 +265,9 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
     if cx.slot_context(method):
         params.push(cx.ptr)
     results := cx.vals(ret)?
+    room := cx.room(ret)?
     let .Shaped(of) = *cold else:
-        return .Ok(with_parts(.Drive(blocking, cold, params, results)))
+        return .Ok(with_parts(.Drive(blocking, cold, params, results, room)))
     match &*of:
         .HostCold(module, name, args, area, counts, res) =>
             return .Ok(
@@ -301,6 +306,7 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
             own,
             given,
             ctx,
+            _,
         ) if (cx.driven.ready.contains(&key)) =>
             called = box(
                 with_parts(
@@ -316,11 +322,12 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
                         own.clone(),
                         given.clone(),
                         ctx.clone(),
+                        room,
                     ),
                 ),
             )
         _ => pass
-    .Ok(with_parts(.Drive(blocking, called, params, results)))
+    .Ok(with_parts(.Drive(blocking, called, params, results, room)))
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -384,7 +391,7 @@ tests:
         assert(made.slots[0] == .Helper((*slots[0]).clone()))
         trap := with_parts(.DynTrap([VAL_I32, VAL_I32], [VAL_I32]))
         assert(made.slots[2] == .Helper(trap))
-        want := with_parts(.Drive(false, slots[2], [VAL_I32, VAL_I32], [VAL_I32]))
+        want := with_parts(.Drive(false, slots[2], [VAL_I32, VAL_I32], [VAL_I32], 0))
         assert(made.drives[0] == .Helper(want))
 
     it("a trait's table has a slot for each method that keeps one"):

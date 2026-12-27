@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "mk" (func $mk (param i32 i32)))
-  (import "fixture" "rt:drop" (func $rt:drop (param i32)))
+  (import "fixture" "release_value[std.rt_tests.stage_case.Big]" (func $"release_value[std.rt_tests.stage_case.Big]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -40,7 +40,7 @@
       local.get $x
       if
         local.get $t0
-        call $rt:drop
+        call $"release_value[std.rt_tests.stage_case.Big]"
       end
     ;; 66 |     b.f2 + b.f3
       i32.const 0
