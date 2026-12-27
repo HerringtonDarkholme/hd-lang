@@ -225,7 +225,8 @@ tests:
         let mut r = reader(section)
         let mut out: List[string] = []
         for _ in 0..r.count():
-            _ := r.hash()
+            # Its key and its profile's flag.
+            _ := (r.hash(), r.u8())
             bytes := r.blob()
             if bytes.is_empty():
                 out.push("-")
@@ -258,19 +259,20 @@ tests:
         )
         assert(of("fn g() -> i32: y\n").whole.is_none())
 
-    it("has two keys for a configured pair, and one of them for one function"):
-        key := fn(source: string) -> List[string]:
+    it("has one key for a configured pair, whose bodies the profile tells apart"):
+        keys := fn(source: string) -> List[(string, u8)]:
             let mut r = reader(of(source).sections[3].clone())
-            let mut out: List[string] = []
+            let mut out: List[(string, u8)] = []
             for _ in 0..r.count():
-                out.push(r.hash().hex())
+                out.push((r.hash().hex(), r.u8()))
                 _ := r.blob()
             out
         head := "use std.meta.cfg\n\n"
-        pair := key(head + "@cfg(.Debug)\nfn f() -> i32: 1\n\n@cfg(.Release)\nfn f() -> i32: 2\n")
-        plain := key("fn f() -> i32: 1\n")
-        assert_equal((pair.len(), plain.len()), (2, 1))
-        assert(pair[0] != pair[1] && pair[0] != plain[0] && pair[1] != plain[0])
+        pair := keys(head + "@cfg(.Debug)\nfn f() -> i32: 1\n\n@cfg(.Release)\nfn f() -> i32: 2\n")
+        plain := keys("fn f() -> i32: 1\n")
+        key := plain[0]._0
+        assert_equal(plain, [(key, 0)])
+        assert_equal(pair, [(key, 2), (key, 4)])
 
     it("has the methods that a derivation adds among its items, each with its body"):
         let (names, all) = given(
