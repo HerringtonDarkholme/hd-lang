@@ -1,0 +1,333 @@
+use pkg.command.test_jobs.{Case, Compiled, Made, Plan, Planned, Program, Record, Selection, Unit}
+use pkg.command.test_plan.plan
+use pkg.diag.record.{Place, Report, write_reports}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use std.fs.FsRead
+use std.host.Env
+use std.path.Path
+use pkg.command.compile.put_text
+use pkg.command.denied.Needs
+use pkg.command.loaded.Package
+use pkg.command.machine.FakeLauncher
+use pkg.command.test_jobs.{put_case, put_planned, put_program}
+use pkg.deps.program.{Files, Program as Loaded}
+use pkg.deps.runnable.Runnable
+use pkg.diag.record.{Edit, Fix, error}
+use pkg.types.wire.{Writer, reader, writer}
+use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+use std.host.ScriptedEnv
+
+let FENCE: string = "## ```hd\n## v()\n## ```\n"
+
+## The package `/w`, whose sources are in `lib`: a doc test in `src/a.hd`,
+## one in a file that `src/b.hd` includes, and one there that must not
+## compile.
+fn unit(file: string? = .None, member: string? = .None) -> Unit:
+    files := Files {
+        directory: "/w",
+        name: "w",
+        source_directory: "lib",
+        files: ["src/a.hd", "src/b.hd", "src/main.hd", "tasks/seed.hd", "tests/t.hd"],
+    }
+    program := Loaded { files: 0, executables: [Runnable { name: "w", file: "src/main.hd" }] }
+    package := Package { number: 0, files, program }
+    Unit { number: 0, root: "/w", file, member, package: .Some(package) }
+
+fn disk!() -> *mut MemoryFs:
+    disk := MemoryFs::new()
+    $.with(FsWrite=disk):
+        for (path, text) in [
+            ("/bin/hd", "1"),
+            ("/bin/node", "1"),
+            ("/w/lib/a.hd", "$FENCE\npub fn v() -> i32: 1\n"),
+            (
+                "/w/lib/b.hd",
+                "## @include(\"g.md\")\n##\n## ```hd\n## # error: unknown-name\n## w()\n## ```\npub fn u(): pass\n",
+            ),
+            ("/w/g.md", "A guide.\n```hd\nu()\n```\n"),
+        ]:
+            create_dir_all!(Path(path).parent().unwrap()).unwrap()
+            write_text!(Path(path), text).unwrap()
+    disk
+
+let FLAGS: List[(string, u8)] = [
+    ("src/a.hd", 3),
+    ("src/b.hd", 6),
+    ("src/main.hd", 0),
+    ("tasks/seed.hd", 0),
+    ("tests/t.hd", 0),
+]
+
+fn put_places(w: &mut Writer, places: &List[usize]) -> void:
+    w.len(places.len())
+    for place in places:
+        w.u32(u32(*place))
+
+## Writes what [`make!`] reads.
+fn put_made(w: &mut Writer, made: &Made) -> void:
+    w.len(made.files.len())
+    for (file, hash) in &made.files:
+        w.str(file)
+        w.hash(hash)
+    w.len(made.programs.len())
+    for program in &made.programs:
+        put_text(w, program.file)
+        write_reports(w, &program.reports)
+        w.hash(program.toolchain)
+        w.hash(program.pipeline)
+        put_places(w, &program.files)
+        w.len(program.uses.len())
+        for used in &program.uses:
+            put_places(w, used)
+        w.len(program.cases.len())
+        for case in &program.cases:
+            put_case(w, case)
+        w.len(program.needs.len())
+        for (file, names) in &program.needs:
+            w.str(file)
+            w.len(names.len())
+            for name in names:
+                w.str(*name)
+        w.len(program.modules.len())
+        for module in &program.modules:
+            put_program(w, module)
+
+let NO_HASH: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+fn at(file: string, line: u64, message: string = "wrong") -> Report:
+    line := Option.Some(line)
+    let mut report = error(message)
+    report.code = .Some("unknown-name")
+    report.place = Place { file: .Some(file), line, column: .Some(3), end_line: line }
+    report.fixes = [
+        Fix {
+            message: "write it",
+            exact: true,
+            edits: [Edit { file, start: 0, end: 0, text: "" }],
+        },
+    ]
+    report
+
+## What the compiler makes of the package: the tests of `src/a.hd` use
+## nothing, those of `src/b.hd` that file, and `tests/t.hd` starts programs.
+fn made(b: u64 = 2, failed: bool = false) -> Made:
+    case := fn(file: string, name: string, line: u32, program: usize) -> Case:
+        Case { program, file, name, line, exports: .Some((1, 2)) }
+    needs := Needs { host: ["Process"] }
+    let mut unit = Compiled {
+        toolchain: NO_HASH,
+        pipeline: NO_HASH,
+        files: [0, 1, 2, 3],
+        uses: [[], [0], [1], [1]],
+        cases: [
+            case("src/a.hd", "a", 5, 0),
+            case("src/b.hd", "b", 6, 1),
+            case("tests/t.hd", "t", 7, 1),
+        ],
+        needs: [("tests/t.hd", ["Http"]), ("src/a.hd", ["Env"])],
+        modules: [Program { name: "" }, Program { name: "", needs }],
+    }
+    if failed:
+        unit.reports = [at("src/a.hd", 3)]
+    doc := fn(number: usize, files: List[usize], reports: List[Report]) -> Compiled:
+        Compiled {
+            file: .Some("tests/\$doc$number.hd"),
+            reports,
+            toolchain: NO_HASH,
+            pipeline: NO_HASH,
+            files,
+            cases: [case("tests/\$doc$number.hd", "doc", 2, 0)],
+            modules: [Program { name: "" }],
+        }
+    let first: List[Report] = if failed:
+        # What the unit tests report too, and an error of its own.
+        [at("src/a.hd", 3), at("tests/\$doc0.hd", 2)]
+    else:
+        []
+    Made {
+        files: [for (file, hash) in [
+            ("<std>/x.hd", 0),
+            ("src/a.hd", 1),
+            ("src/b.hd", b),
+            ("tests/t.hd", 3),
+            ("tests/\$doc0.hd", 4),
+            ("tests/\$doc1.hd", 5),
+            ("tests/\$doc2.hd", 6),
+        ] => (file, Hash128 { lo: hash, hi: 0 })],
+        programs: [
+            unit,
+            doc(0, [0, 1, 4], first),
+            doc(1, [0, 1, 2, 5], []),
+            doc(2, [0, 2, 6], [at("tests/\$doc2.hd", 2)]),
+        ],
+    }
+
+## What [`plan!`] did: its answer, the jobs, and what it wanted built.
+struct Did:
+    reports: List[Report]
+    plan: Plan?
+    jobs: List[string]
+    wanted: List[string]
+
+fn ran!(
+    made: Made,
+    of: Unit = unit(),
+    filter: string? = .None,
+    kept: List[u8] = [],
+    on: (*mut MemoryFs)? = .None,
+) -> Did:
+    files := match on:
+        .Some(files) => files
+        .None => disk!()
+    jobs := box([])
+    wanted := box([])
+    compiler := fn(bytes: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(bytes)
+        let mut w = writer()
+        kind := r.str()
+        jobs.push(kind)
+        match kind:
+            "test build" =>
+                write_reports(&mut w, &[])
+                if kept.is_empty():
+                    w.u8(2)
+                    w.len(FLAGS.len())
+                    for (file, flags) in &FLAGS:
+                        w.str(file)
+                        w.u8(flags)
+                else:
+                    w.u8(1)
+                    w.blob(&[])
+                    write_reports(&mut w, &[])
+                    w.bytes.extend(kept.clone())
+            "test programs" =>
+                w.u8(0)
+                _ := r.u32()
+                let mut r = reader(r.blob())
+                for _ in 0..r.count():
+                    wanted.push("without ${r.str()}")
+                for _ in 0..r.count():
+                    path := r.str()
+                    name := r.str()
+                    text := r.str().replace("\n", "|")
+                    wanted.push("$path $name $text")
+                    for _ in 0..r.count():
+                        wanted.push("from ${r.str()} ${r.str()}")
+                    for _ in 0..r.count():
+                        _ := (r.u32(), r.u32(), r.u32())
+                    if r.u8() == 1:
+                        _ := r.str()
+                put_made(&mut w, &made)
+            _ => ()
+        .Ok(w.bytes)
+    $.with(
+        Env=ScriptedEnv::new({ "PATH": "/none:/bin" }),
+        FsRead=files,
+        Launcher=box(FakeLauncher { compiled: compiler }),
+    ):
+        let (reports, plan) = plan!(0, &of, &Selection { filter }, "/bin/hd").unwrap()
+        Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone() }
+
+fn shown(case: &Case) -> string:
+    fixed := match &case.fixed:
+        .Some(.Passed) => " passed"
+        .Some(.Failed(_)) => " failed"
+        .None => ""
+    here := case.here.map_or("", fn(file): " in $file")
+    "${case.program} ${case.file}:${case.line} ${case.name} ${case.snapshots} ${case.record}$here$fixed"
+
+it("a run builds the doc tests, and leaves out what has no test"):
+    let did = ran!(made())
+    assert_equal(did.jobs, ["test build", "test programs", "test keep"])
+    assert_equal(
+        did.wanted,
+        [
+            "without src/main.hd",
+            "without tasks/seed.hd",
+            "tests/\$doc0.hd doc a[0] it(\"doc a[0]\"):|    v()|",
+            "from src/a.hd lib/a.hd",
+            "tests/\$doc1.hd doc b.u[0] it(\"doc b.u[0]\"):|    u()|",
+            "from src/b.hd lib/b.hd",
+            "from /w/g.md g.md",
+            "tests/\$doc2.hd doc b.u[1] it(\"doc b.u[1]\"):|    # error: unknown-name|    w()|",
+            "from src/b.hd lib/b.hd",
+        ],
+    )
+    # A filter keeps the numbers, and what must not compile stays out.
+    did = ran!(made(), filter=.Some("[0]"))
+    assert_equal(did.wanted.len(), 7)
+    did = ran!(made(), of=unit(file=.Some("src/b.hd")))
+    assert(did.wanted[2].starts_with("tests/\$doc0.hd doc b.u[0]"))
+    assert_equal(ran!(made(), of=unit(file=.Some("tests/t.hd"))).wanted.len(), 2)
+
+it("each case is where its source is, with what it reads"):
+    plan := ran!(made(), of=unit(member=.Some("m"))).plan.unwrap()
+    assert_equal(
+        [for case in &plan.cases => shown(case)],
+        [
+            "0 m/lib/a.hd:5 a a 0",
+            "1 m/lib/b.hd:6 b b 1",
+            "1 m/tests/t.hd:7 t \$tests.t 2 in tests/t.hd",
+            "2 m/lib/a.hd:2 doc a 3 in lib/a.hd",
+            "3 m/g.md:3 doc g.md 4 in lib/b.hd",
+            "4 m/lib/b.hd:4 doc b.u[1] b 5 passed",
+        ],
+    )
+    assert_equal([for p in &plan.programs => p.name], ["", "", "lib/a.hd", "lib/b.hd", "lib/b.hd"])
+    assert_equal(&plan.programs[0].rows, &[("Http", "tests/t.hd")])
+    assert_equal((plan.sources.len(), plan.sources[0]), (5, "lib/a.hd"))
+    assert_equal(plan.doc(3).unwrap().path, "tests/\$doc1.hd")
+    assert(plan.doc(1).is_none())
+    assert_equal(
+        [for r in &plan.records => "${r.id} ${r.whole} ${r.sources.contains(&.Every)}"],
+        [
+            "unit src/a.hd false false",
+            "unit src/b.hd false false",
+            "test tests/t.hd true true",
+            "doc a[0] true false",
+            "doc b.u[0] true false",
+            "doc b.u[1] true false",
+        ],
+    )
+
+it("a change of a file changes the records of the programs that read it"):
+    before := ran!(made()).plan.unwrap()
+    after := ran!(made(b=9)).plan.unwrap()
+    changed := [for i in 0..before.records.len() => before.records[i].sources != after.records[i]
+        .sources]
+    # `tests/t.hd` does not read it.
+    assert_equal(changed, [false, true, false, false, true, true])
+    assert(before.toolchain == after.toolchain)
+    other := disk!()
+    other.write_text!(Path("/bin/node"), "22").unwrap()
+    assert(ran!(made(), on=.Some(other)).plan.unwrap().toolchain != before.toolchain)
+
+it("a report is told once, at the source that its program came from"):
+    did := ran!(made(failed=true), of=unit(member=.Some("m")))
+    assert(did.plan.is_none())
+    assert_equal(did.jobs, ["test build", "test programs"])
+    assert_equal(
+        [for r in &did.reports => (r.place.file, r.place.line, r.place.column, r.fixes.len())],
+        [(.Some("m/lib/a.hd"), .Some(3), .Some(3), 1), (.Some("m/lib/a.hd"), .Some(2), .None, 0)],
+    )
+    assert_equal(did.reports[0].fixes[0].edits[0].file, "m/lib/a.hd")
+
+it("a line that includes no file stops the run"):
+    files := disk!()
+    files.write_text!(Path("/w/lib/b.hd"), "## @include(\"no.md\")\nfn f(): pass\n").unwrap()
+    did := ran!(made(), on=.Some(files))
+    assert_equal(did.jobs, ["test build"])
+    assert_equal(did.reports[0].place.file, .Some("lib/b.hd"))
+
+it("a plan that an earlier run kept is taken as it is"):
+    let mut w = writer()
+    kept := Planned {
+        programs: [Program { name: "x", doc: .Some("d") }],
+        records: [Record { id: "r" }],
+    }
+    put_planned(&mut w, &kept)
+    did := ran!(made(), kept=w.bytes)
+    assert_equal(did.jobs, ["test build"])
+    plan := did.plan.unwrap()
+    assert_equal((plan.programs[0].name, plan.records[0].id), ("x", "r"))

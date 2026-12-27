@@ -33,6 +33,7 @@ use pkg.modules.settings.{
 }
 use pkg.modules.spelled.{Spelled, spelled}
 use pkg.modules.table.{Package, Table, discover}
+use pkg.modules.test_programs.{Wanted, programs}
 use pkg.resolve.visible.hidden_prefix
 use pkg.syntax.columns.{Cursor, text, word}
 
@@ -45,8 +46,10 @@ pub let GRAPH: u8 = 0x67
 ## settings), and the graph of what it reaches: the stage asks for the facts of
 ## those modules.
 pub let REACH: u8 = 0x72
-## The files that sets of modules link, which follow the packages.
-pub let FILES: u8 = 0x66
+## The programs that a test run of the package builds (`pkg.modules.test_programs`),
+## which follow it: the one file of the run, the doc tests' files, and whether
+## the integration tests join the unit tests.
+pub let TESTS: u8 = 0x65
 ## The earlier inputs that a REPL input's build reads. The number of the input,
 ## those of the inputs that failed, and its text follow; no package does.
 pub let SESSION: u8 = 0x73
@@ -66,15 +69,20 @@ pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]
     let mut out: List[u8] = []
     if what == TABLE:
         table_answer(&t, &mut out)
-    else if what == FILES:
-        sets := c.list(modules)
-        let mut all: List[usize] = []
-        for set in &sets:
-            all.extend(set.clone())
-        found := reach(&t, &all, .File, fn(wanted): asked_facts(wanted, ask))
-        word(&mut out, u32(sets.len()))
-        for set in &sets:
-            words(&mut out, &found.closure(set))
+    else if what == TESTS:
+        wanted := Wanted {
+            only: optional(&mut c),
+            docs: c.list(fn(c: &mut Cursor): c.text()).into_iter().collect(),
+            joined: c.byte() != 0,
+        }
+        found := programs(&t, &wanted, fn(modules): asked_facts(modules, ask))
+        word(&mut out, u32(found.len()))
+        for program in &found:
+            maybe(&mut out, program.file)
+            words(&mut out, &program.keep)
+            flag(&mut out, program.module.is_some())
+            text(&mut out, program.module.unwrap_or(""))
+            flag(&mut out, program.here)
     else if what == REACH:
         known := decided(&t, &mut c)
         repl := session(&t, &.Some(about(&mut c)), &Asking { ask })
@@ -284,7 +292,7 @@ fn words(out: &mut List[u8], values: &List[usize]) -> void:
 fn flag(out: &mut List[u8], on: bool) -> void:
     out.push(if on: 1 else: 0)
 
-# A module or a unit that may be missing.
+# A module, a unit or a file that may be missing.
 fn maybe(out: &mut List[u8], at: usize?) -> void:
     word(out, at.map_or(0xFFFF_FFFF, fn(m): u32(m)))
 

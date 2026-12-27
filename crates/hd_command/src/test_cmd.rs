@@ -1,12 +1,13 @@
 //! The compiler's and the engines' half of `hd test`
 //! (`docs/compiler/engines-and-test-runner.md` §19): what the program `hd`
-//! asks for while its driver and engines are in Rust. One job loads what the
-//! command line names, one builds a package's test programs, and one runs
-//! the cases that the program chose, whose results [`tested`] gives as they
-//! end, in the order the workers finish in. Which cases run, their judgement,
-//! the report, the records of `--affected` and the snapshot updates are
-//! `selfhost/src/command/test.hd`'s; `test_jobs.hd` there says what each job
-//! holds.
+//! asks for while its driver and engines are in Rust. One job says what a
+//! package's files hold, one builds the test programs that the program wants,
+//! one keeps its plan of them, and one runs the cases that it chose, whose
+//! results [`tested`] gives as they end, in the order the workers finish in.
+//! The doc tests, the plan, the choice of the cases, their judgement, the
+//! report, the records of `--affected` and the snapshot updates are hd's
+//! (`selfhost/src/command/{test_plan,test}.hd`); `test_jobs.hd` there says what
+//! each job holds.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,9 +17,8 @@ use std::time::Instant;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::{Executor, Goal, Host, ResultKey, TestCase};
 use hd_project::{Grant, SourceSet as _};
-use hd_stages::examples::{DocTest, Line, Wants};
+use hd_stages::examples::{DocTest, Wants};
 
-use crate::affected;
 use crate::asked::put_text;
 use crate::doc_include::Trace;
 use crate::engine::{
@@ -67,6 +67,8 @@ struct Command {
     shared: Arc<Shared>,
     /// The packages, each until it is built.
     units: Vec<Option<Unit>>,
+    /// The one whose test programs are planned.
+    making: Option<Making>,
     /// The last one built, by its number.
     package: Option<(u32, Arc<Package>)>,
     /// The results of the cases that run.
@@ -101,7 +103,7 @@ fn small(n: usize) -> u32 {
 }
 
 /// `tests`: holds the packages that the program has loaded, and how their
-/// test programs are built.
+/// test programs are built. It answers with the path of this program.
 pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let filter = text(r);
     let (engine, release) = (r.str().to_owned(), flag(r));
@@ -126,16 +128,33 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         engine: crate::engine::parse(&engine)?,
         release,
     };
+    // `hd` hashes its own program, which is the runner too.
+    let hd = std::env::current_exe().map_or(String::new(), |hd| hd.to_string_lossy().into_owned());
     // cost: keep the first build's interfaces across the workspace.
     // Each program still checks its own keys and runs its own cases.
     let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
     *COMMAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(Command {
         shared: Arc::new(Shared { options, reuse }),
         units: units.into_iter().map(Some).collect(),
+        making: None,
         package: None,
         events: None,
     });
-    Ok(Vec::new())
+    let mut out = Writer::default();
+    out.str(&hd);
+    Ok(out.bytes)
+}
+
+/// A package whose test programs the program `hd` plans, between `test build`
+/// and `test keep`.
+struct Making {
+    at: u32,
+    shared: Arc<Shared>,
+    unit: Unit,
+    loaded: disk::Program,
+    key: Option<ResultKey>,
+    /// What `test programs` built, and the bytes of what it was to build.
+    made: Option<(Vec<u8>, disk::Program, Vec<Built>)>,
 }
 
 /// A package with its test programs built.
@@ -146,6 +165,8 @@ struct Package {
     /// The package as it was loaded: a build gives `program` the files of
     /// its tests.
     loaded: disk::Program,
+    /// What was built, as the program `hd` said it ([`Wanted`]).
+    wanted: Vec<u8>,
     built: Vec<Built>,
     /// The frames of a stored build's programs, built again on the first
     /// panic that asks for them.
@@ -161,11 +182,11 @@ impl Package {
     }
 
     fn rebuilt(&self) -> Vec<Option<Frames>> {
-        let unit = &self.unit;
         let mut program = self.loaded.clone();
         let store = hd_cache::DeferredStore::new(crate::disk_store());
-        prepare(&mut program, unit, &self.shared, &store)
-            .built
+        let wanted = Wanted::read(&self.wanted);
+        make(&mut program, &self.unit, &self.shared, &wanted, &store)
+            .1
             .into_iter()
             .zip(&self.built)
             .map(|(b, s)| if b.wasm == s.wasm { b.frames } else { None })
@@ -173,97 +194,169 @@ impl Package {
     }
 }
 
-/// `test build`: builds the test programs of a package, and answers with its
-/// reports and, without an error among them, its plan.
-pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+/// `test build`: begins with the tests of a package. It answers with the
+/// reports of its manifest, and without an error among them with what an
+/// earlier run of the same inputs kept, or with what each source file holds.
+///
+/// A run whose sources and build options are unchanged takes the build half
+/// that an earlier one stored (#1510): one lookup, no doc-test skim, no
+/// per-module entry. The outcomes are never stored: they depend on
+/// capabilities, not only on the sources.
+pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let at = r.u32();
-    crate::asked::whole(&r)?;
+    crate::asked::whole(r)?;
     // The package before has printed its reports.
     crate::join_publishing();
     let (shared, unit) = command(|command| {
-        if let Some((_, last)) = command.package.take() {
-            crate::asked::forget(last.unit.number);
-        }
+        let ran = command.package.take().map(|(_, last)| last.unit.number);
+        let stopped = command.making.take().map(|last| last.unit.number);
+        ran.into_iter()
+            .chain(stopped)
+            .for_each(crate::asked::forget);
         let unit = command.units.get_mut(at as usize).and_then(Option::take);
         Ok((Arc::clone(&command.shared), unit))
     })?;
     let unit = unit.ok_or("internal: no such package to test")?;
     let loaded = crate::asked::loaded(unit.number)?;
-    let mut program = loaded.clone();
-    let mut diags = program.problems.clone();
     let mut out = Writer::default();
-    let failed = |out: &mut Writer, diags: &[Diag]| {
-        out.bytes.extend(hd_driver::diagnostics::encode(diags));
-        let failed = diags.iter().any(Diag::is_error);
-        out.u8(u8::from(!failed));
-        failed
-    };
-    if diags.iter().any(Diag::is_error) {
-        failed(&mut out, &diags);
+    out.bytes
+        .extend(hd_driver::diagnostics::encode(&loaded.problems));
+    if loaded.problems.iter().any(Diag::is_error) {
+        out.u8(0);
         return Ok(out.bytes);
     }
     let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let mut head = Writer::default();
-    put_head(&mut head, &program, &unit, &shared.options);
-    // A warm run whose sources and build options are unchanged takes the
-    // build half a run of the same inputs stored (#1510): one lookup, no
-    // doc-test skim, no per-module entry. The outcomes are never stored:
-    // they depend on capabilities, not only on the sources.
-    let key = build_key(&program, &unit, &shared.options);
-    let hit =
-        kept::read(&program, key, Holds::Program, &store).and_then(|kept| decode_prepared(&kept));
-    let prep = hit.unwrap_or_else(|| {
-        let prep = prepare(&mut program, &unit, &shared, &store);
-        if key.is_some() && !prep.diags.iter().any(Diag::is_error) {
-            let trace = Trace::of(&loaded, &store, unit.file.as_deref());
-            kept::write(
-                &loaded,
-                key,
-                Holds::Program,
-                &store,
-                trace.as_ref(),
-                &encode_prepared(&prep),
-            );
-        }
-        prep
-    });
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the program
-    // `hd` prints the reports before it asks for a run or ends.
-    crate::publish_last(store);
-    diags.extend(prep.diags);
-    if !failed(&mut out, &diags) {
-        out.bytes.extend(head.bytes);
-        out.bytes.extend(prep.plan);
+    let key = build_key(&loaded, &unit, &shared.options);
+    let stored = kept::read(&loaded, key, Holds::Program, &store).and_then(|b| Stored::read(&b));
+    if let Some(stored) = stored {
+        crate::publish_last(store);
+        out.u8(1);
+        out.blob(&stored.wanted);
+        out.bytes.extend(stored.planned);
         let package = Arc::new(Package {
             shared,
             unit,
-            program,
+            program: loaded.clone(),
             loaded,
-            built: prep.built,
+            wanted: stored.wanted,
+            built: stored.built,
             again: OnceLock::new(),
         });
         command(|command| {
             command.package = Some((at, package));
             Ok(())
         })?;
+        return Ok(out.bytes);
     }
+    out.u8(2);
+    // Each file's flags from its skim, read only for a changed file.
+    let flags = hd_driver::source_flags(&loaded.package, &loaded.sources, &store);
+    crate::publish_last(store);
+    out.len_of(&flags);
+    for file in &flags {
+        out.str(&file.path);
+        let held = [file.tests_block, file.fences, file.doc_includes];
+        out.u8((0..)
+            .zip(held)
+            .map(|(bit, held)| u8::from(held) << bit)
+            .sum());
+    }
+    let making = Making {
+        at,
+        shared,
+        unit,
+        loaded,
+        key,
+        made: None,
+    };
+    command(|command| {
+        command.making = Some(making);
+        Ok(())
+    })?;
     Ok(out.bytes)
 }
 
-/// What the program reads of a package besides its stored plan: where it is,
-/// its source files, and the hash of what builds
-/// and runs them.
-fn put_head(w: &mut Writer, program: &disk::Program, unit: &Unit, o: &Options) {
-    w.str(&unit.root.to_string_lossy());
-    w.u8(u8::from(program.single_file));
-    let mut sources = Vec::new();
-    // Outside a package no record is kept, so nothing asks for them.
-    if !program.single_file {
-        let listed = program.sources.list();
-        sources.extend(listed.iter().map(|e| program.sources.display(&e.path)));
+/// The package at `at`, between its jobs.
+fn making(at: u32) -> Result<Making, String> {
+    command(|command| {
+        let making = command.making.take().filter(|making| making.at == at);
+        making.ok_or("internal: the package has no plan to make".to_owned())
+    })
+}
+
+/// `test programs`: builds what the program `hd` wants of a package, and
+/// answers with what its plan needs of each program (`Made` of
+/// `test_jobs.hd`).
+pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let (at, wanted) = (r.u32(), r.blob().to_vec());
+    crate::asked::whole(&r)?;
+    let mut making = making(at)?;
+    let store = crate::last_store();
+    let mut program = making.loaded.clone();
+    let (answer, built) = make(
+        &mut program,
+        &making.unit,
+        &making.shared,
+        &Wanted::read(&wanted),
+        &store,
+    );
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the program
+    // `hd` prints the reports before it asks for a run or ends.
+    crate::publish_last(store);
+    making.made = Some((wanted, program, built));
+    command(|command| {
+        command.making = Some(making);
+        Ok(())
+    })?;
+    Ok(answer)
+}
+
+/// `test keep`: stores the plan of the programs that `test programs` built,
+/// whose cases run next.
+pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let at = r.u32();
+    let planned = r.rest().to_vec();
+    let Making {
+        shared,
+        unit,
+        loaded,
+        key,
+        made,
+        ..
+    } = making(at)?;
+    let (wanted, program, built) = made.ok_or("internal: the package is not built")?;
+    let stored = Stored {
+        wanted,
+        planned,
+        built,
+    };
+    if key.is_some() {
+        let store = crate::last_store();
+        let trace = Trace::of(&loaded, &store, unit.file.as_deref());
+        kept::write(
+            &loaded,
+            key,
+            Holds::Program,
+            &store,
+            trace.as_ref(),
+            &stored.bytes(),
+        );
+        crate::publish_last(store);
     }
-    put_texts(w, &sources);
-    w.hash(affected::toolchain(program, o.engine));
+    let package = Arc::new(Package {
+        shared,
+        unit,
+        program,
+        loaded,
+        wanted: stored.wanted,
+        built: stored.built,
+        again: OnceLock::new(),
+    });
+    command(|command| {
+        command.package = Some((at, package));
+        Ok(())
+    })?;
+    Ok(Vec::new())
 }
 
 fn grants(r: &mut Reader<'_>) -> Vec<(String, Grant)> {
@@ -280,170 +373,72 @@ fn grant(r: &mut Reader<'_>) -> Grant {
     }
 }
 
-/// A package's test programs as [`prepare`] builds them.
-struct Prepared {
-    diags: Vec<Diag>,
-    /// What the program `hd` reads of them ([`Plan`]).
-    plan: Vec<u8>,
-    built: Vec<Built>,
+/// What the program `hd` wants built (`Wanted` of `test_jobs.hd`).
+struct Wanted {
+    /// The files that no program holds.
+    without: hd_base::HashSet<String>,
+    docs: Vec<DocProgram>,
 }
 
-/// What `hd` reads of a package's test programs, as `Plan` of
-/// `selfhost/src/command/test_jobs.hd`. A warm run hands it on as it is
-/// stored, so only the program reads it.
-#[derive(Default)]
-struct Plan {
-    programs: List,
-    cases: List,
-    records: List,
-    /// The records by their ids.
-    by_id: hd_base::HashMap<String, u32>,
+/// A doc test's program.
+struct DocProgram {
+    path: String,
+    text: String,
+    source: Arc<DocSource>,
 }
 
-/// A list on the wire, written as its elements come.
-#[derive(Default)]
-struct List {
-    len: u32,
-    items: Writer,
+/// Where the lines of a doc test come from (`cli.test.doc.source`).
+struct DocSource {
+    path: String,
+    /// The files that they come from, below the package's directory.
+    files: Vec<String>,
+    /// The file and the line of each line.
+    lines: Vec<(u32, u32)>,
 }
 
-impl List {
-    /// The writer of one more element.
-    fn push(&mut self) -> &mut Writer {
-        self.len += 1;
-        &mut self.items
+impl DocSource {
+    fn line(&self, line: u32) -> Option<(&str, u32)> {
+        let &(file, line) = self.lines.get(line.checked_sub(1)? as usize)?;
+        Some((self.files.get(file as usize)?, line))
     }
 }
 
-/// Where a test program's record gets a source hash from
-/// (`cli.test.fingerprint`).
-enum Source {
-    Hash(hd_base::Hash128),
-    /// The environment variables of the run.
-    Environment,
-    /// Every source file of the package, which a program that starts the
-    /// package's executables and tasks reads (`cli.test.process`).
-    Every,
+impl Wanted {
+    fn read(bytes: &[u8]) -> Wanted {
+        let r = &mut Reader::new(bytes);
+        let without = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        let docs = (0..r.count()).map(|_| doc_program(r)).collect();
+        Wanted { without, docs }
+    }
 }
 
-impl Plan {
-    fn finish(self) -> Vec<u8> {
-        let mut out = Writer::default();
-        for list in [self.programs, self.cases, self.records] {
-            out.u32(list.len);
-            out.bytes.extend(list.items.bytes);
-        }
-        out.bytes
-    }
-
-    /// The program `built`, whose cases may run only when nothing that it
-    /// needs is denied (`cli.cap.total.test`): the host traits it needs, the
-    /// source paths of each package host trait, and `rows`, the traits that
-    /// its cases' rows name, with the file of each.
-    fn program(&mut self, built: &Built, rows: &[(String, String)]) {
-        let w = self.programs.push();
-        w.str(&built.program);
-        let wasm = built.wasm.as_deref().filter(|_| built.here);
-        let needs = wasm.map(|wasm| {
-            let contract = crate::host_contract(wasm)?;
-            let imports =
-                hd_run::module_imports(wasm).map_err(|e| format!("the built module: {e}"))?;
-            Ok::<_, String>((hd_run::needs(&imports), contract))
-        });
-        let (needs, contract) = match needs {
-            None => (Vec::new(), None),
-            Some(Ok(found)) => found,
-            Some(Err(why)) => {
-                put_text(w, Some(&why));
-                return;
-            }
-        };
-        put_text(w, None);
-        put_texts(w, &needs);
-        let traits = contract.iter().flat_map(|c| &c.interfaces);
-        let traits: Vec<_> = traits.filter(|i| !i.handle).collect();
-        w.len_of(&traits);
-        for interface in traits {
-            put_texts(w, &interface.selectors);
-        }
-        w.len_of(rows);
-        for (need, file) in rows {
-            w.str(need);
-            w.str(file);
-        }
-    }
-
-    /// The case `case` of the program at `program`, `file` as reports name
-    /// it. `fixed` is the outcome of one that never runs: `Err` with why it
-    /// failed.
-    fn case(
-        &mut self,
-        program: usize,
-        case: &TestCase,
-        file: &str,
-        fixed: Option<Result<(), &str>>,
-        (snapshots, record, here): (&str, u32, Option<&str>),
-    ) {
-        let w = self.cases.push();
-        w.u32(small(program));
-        for text in [file, &case.name, &case.kind] {
-            w.str(text);
-        }
-        w.u32(case.line);
-        for text in [&case.ignore, &case.expect_panic] {
-            put_text(w, text.as_deref());
-        }
-        w.u8(u8::from(case.run.is_some()));
-        if let Some((test, init)) = case.run {
-            w.u32(test);
-            w.u32(init);
-        }
-        w.u8(u8::from(fixed.is_some()));
-        if let Some(fixed) = fixed {
-            put_text(w, fixed.err());
-        }
-        w.str(snapshots);
-        w.u32(record);
-        put_text(w, here);
-    }
-
-    /// The number of the record `id`, made by `sources` and `cases` when it
-    /// has none yet. `whole` says whether its cases read the package's files
-    /// (`affected.hd`).
-    fn record(
-        &mut self,
-        id: String,
-        whole: bool,
-        sources: impl FnOnce() -> Vec<Source>,
-        cases: &[&TestCase],
-    ) -> u32 {
-        if let Some(at) = self.by_id.get(&id) {
-            return *at;
-        }
-        let at = self.records.len;
-        let w = self.records.push();
-        w.str(&id);
-        self.by_id.insert(id, at);
-        let sources = sources();
-        w.len_of(&sources);
-        for source in &sources {
-            match source {
-                Source::Hash(hash) => {
-                    w.u8(0);
-                    w.hash(*hash);
-                }
-                Source::Environment => w.u8(1),
-                Source::Every => w.u8(2),
-            }
-        }
-        w.u8(u8::from(whole));
-        w.hash(affected::cases(cases));
-        at
-    }
+fn doc_program(r: &mut Reader<'_>) -> DocProgram {
+    let path = r.str().to_owned();
+    let _name = r.str();
+    let text = r.str().to_owned();
+    let below = |r: &mut Reader<'_>| {
+        let _listed = r.str();
+        r.str().to_owned()
+    };
+    let files = (0..r.count()).map(|_| below(r)).collect();
+    let line = |r: &mut Reader<'_>| {
+        let from = (r.u32(), r.u32());
+        let _shift = r.u32();
+        from
+    };
+    let lines = (0..r.count()).map(|_| line(r)).collect();
+    let _compile_fail = self::text(r);
+    let source = Arc::new(DocSource {
+        path: path.clone(),
+        files,
+        lines,
+    });
+    DocProgram { path, text, source }
 }
 
 /// The key of a package's test build: what the build reads besides the package,
-/// the FILE, member and filter, the engine and the pipeline.
+/// the FILE, member and filter, the engine and the pipeline, and the program
+/// `hd`, which makes the plan.
 fn build_key(program: &disk::Program, unit: &Unit, o: &Options) -> Option<ResultKey> {
     let mut job = hd_base::StableHasher::new("test-build");
     for part in [&unit.file, &unit.member, &o.filter] {
@@ -451,45 +446,59 @@ fn build_key(program: &disk::Program, unit: &Unit, o: &Options) -> Option<Result
         job.str(part.as_deref().unwrap_or(""));
     }
     job.u8(u8::from(unit.alone));
+    job.hash(hd_base::hash128(hd_stages::HD));
     let pipeline = crate::Pipeline::of(o.engine, o.release);
     job.str(&format!("{:?} {pipeline:?}", o.engine));
     program.key(&program.sources, job)
 }
 
-/// `prep` as stored bytes, without its frames.
-fn encode_prepared(prep: &Prepared) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.blob(&hd_driver::diagnostics::encode(&prep.diags));
-    w.blob(&prep.plan);
-    w.len_of(&prep.built);
-    for b in &prep.built {
-        w.u8(u8::from(b.wasm.is_some()));
-        if let Some(wasm) = &b.wasm {
-            w.blob(wasm);
-        }
-        w.u8(u8::from(b.here));
-        w.str(&b.program);
-        w.str(&b.classes);
-    }
-    w.bytes
+/// What a run keeps of a build without an error.
+struct Stored {
+    /// What was built ([`Wanted`]).
+    wanted: Vec<u8>,
+    /// The reports and the plan of the program `hd`, which reads them.
+    planned: Vec<u8>,
+    /// Without the frames, which are left to [`Package::frames`].
+    built: Vec<Built>,
 }
 
-/// [`encode_prepared`]'s bytes, back; `None` when they do not decode.
-/// Each program's frames are left to [`Package::frames`].
-fn decode_prepared(bytes: &[u8]) -> Option<Prepared> {
-    let mut r = Reader::new(bytes);
-    let diags = hd_driver::diagnostics::decode(r.blob())?;
-    let plan = r.blob().to_vec();
-    let built = (0..r.count())
-        .map(|_| Built {
-            wasm: flag(&mut r).then(|| r.blob().to_vec()),
-            here: flag(&mut r),
-            program: r.str().to_owned(),
-            frames: None,
-            classes: r.str().into(),
+impl Stored {
+    fn bytes(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.blob(&self.wanted);
+        w.blob(&self.planned);
+        w.len_of(&self.built);
+        for b in &self.built {
+            w.u8(u8::from(b.wasm.is_some()));
+            if let Some(wasm) = &b.wasm {
+                w.blob(wasm);
+            }
+            w.u8(u8::from(b.here));
+            w.str(&b.file);
+            w.str(&b.classes);
+        }
+        w.bytes
+    }
+
+    /// `None` when the bytes do not decode.
+    fn read(bytes: &[u8]) -> Option<Stored> {
+        let mut r = Reader::new(bytes);
+        let (wanted, planned) = (r.blob().to_vec(), r.blob().to_vec());
+        let built = (0..r.count())
+            .map(|_| Built {
+                wasm: flag(&mut r).then(|| r.blob().to_vec()),
+                here: flag(&mut r),
+                file: r.str().to_owned(),
+                frames: None,
+                classes: r.str().into(),
+            })
+            .collect();
+        (r.ok() && r.at_end()).then_some(Stored {
+            wanted,
+            planned,
+            built,
         })
-        .collect();
-    (r.ok() && r.at_end()).then_some(Prepared { diags, plan, built })
+    }
 }
 
 /// What a chunk of a test program is worth on `engine` (§19.1). Only V8 does
@@ -513,9 +522,9 @@ struct Built {
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`); a unit test has
     /// none.
     here: bool,
-    /// The program a refusal names: an integration test file or a doc
-    /// test, relative to the package directory; empty for the unit tests.
-    program: String,
+    /// The integration test file or the doc test, of the test root; empty
+    /// for the unit tests.
+    file: String,
     /// What names its panics' frames, when it was built.
     frames: Option<Frames>,
     /// Its frame classes (`LineTable::classes`), which a property
@@ -530,10 +539,8 @@ struct Built {
 pub(crate) struct Frames {
     positions: std::sync::Arc<hd_driver::Positions>,
     table: std::sync::OnceLock<Option<hd_run::frames::LineTable>>,
-    /// A doc test's program: its path, and the source line of each of its
-    /// lines (`cli.test.doc.source`) and how far right of it the line sits
-    /// (`cli.test.doc.update-prefix`).
-    doc: Option<(String, Vec<Line>)>,
+    /// Where the lines of a doc test come from.
+    doc: Option<Arc<DocSource>>,
     /// A workspace member's directory, which its files start with.
     member: Option<String>,
 }
@@ -573,9 +580,9 @@ impl Frames {
             .filter_map(|a| {
                 let (file, line) = self.positions.line(&a.item, a.inst)?;
                 let (file, line) = match &self.doc {
-                    Some((path, lines)) if path == file => {
-                        let origin = line.checked_sub(1).and_then(|i| lines.get(i as usize))?;
-                        (src.display(&origin.file), origin.line)
+                    Some(doc) if doc.path == file => {
+                        let (file, line) = doc.line(line)?;
+                        (file.to_owned(), line)
                     }
                     _ => (src.display(file), line),
                 };
@@ -658,42 +665,13 @@ pub(crate) fn collapse(frames: &[String]) -> Vec<String> {
     out
 }
 
-/// The `<module>` part of a snapshot file's path for a case in `file`
-/// (`std-testing.snapshot-file.module`, `.module.root`): its module path
-/// below the package, `tests.<name>` under the test root, and `pkg` for
-/// `src/lib.hd`.
-fn snapshot_module(file: &str) -> String {
-    let below = hd_project::module_below(file);
-    if below.is_empty() {
-        "pkg".to_owned()
-    } else {
-        below
-    }
-}
-
 /// A doc test's program, added to the sources at `path`.
 pub(crate) struct Doc {
     pub(crate) path: String,
-    /// The source file it came from, as the package lists it.
-    pub(crate) file: String,
     pub(crate) test: DocTest,
 }
 
 impl Doc {
-    fn source(&self, program_line: usize) -> &str {
-        program_line
-            .checked_sub(1)
-            .and_then(|i| self.test.lines.get(i))
-            .map_or(self.file.as_str(), |o| o.file.as_ref())
-    }
-    /// The source line of a line of the program (`cli.test.doc.source`).
-    fn line(&self, program_line: usize) -> usize {
-        program_line
-            .checked_sub(1)
-            .and_then(|i| self.test.lines.get(i))
-            .map_or(1, |o| o.line as usize)
-    }
-
     /// Moves a diagnostic of the program to the source file and the `##`
     /// lines it came from (`cli.test.doc.source`): its start and end lines
     /// map alike. Its columns and its fixes name the program's text, so
@@ -741,17 +719,15 @@ pub(crate) fn doc_tests(
         .collect();
     let mut out = Vec::new();
     let mut errors = Vec::new();
-    let read = sources.documentation(wants, &files);
-    for ((file, _), read) in files.iter().zip(read) {
+    for read in sources.documentation(wants, &files) {
         match read {
-            Ok(found) => out.extend(found.tests.iter().map(|test| (file.clone(), test.clone()))),
+            Ok(found) => out.extend(found.tests.iter().cloned()),
             Err(error) => errors.push((*error).clone()),
         }
     }
     if errors.is_empty() {
-        let docs = out.into_iter().enumerate().map(|(n, (file, test))| Doc {
+        let docs = out.into_iter().enumerate().map(|(n, test)| Doc {
             path: format!("tests/$doc{n}.hd"),
-            file,
             test,
         });
         Ok(docs.collect())
@@ -761,78 +737,62 @@ pub(crate) fn doc_tests(
     }
 }
 
-/// [`Prepared`] of the package `program`: its test programs, built;
-/// `program`'s sources lose the untested entry modules and gain the doc
-/// tests.
+/// The files that a package's builds read, each once.
+#[derive(Default)]
+struct Files {
+    places: hd_base::HashMap<String, u32>,
+    rows: Writer,
+}
+
+impl Files {
+    /// The place of file `i` of `out`. The hash of its text is its skim's,
+    /// else its text's.
+    fn place(&mut self, out: &hd_driver::Output, i: usize) -> u32 {
+        let file = &out.files[i];
+        if let Some(at) = self.places.get(file) {
+            return *at;
+        }
+        let at = small(self.places.len());
+        self.places.insert(file.clone(), at);
+        self.rows.str(file);
+        let skimmed = out.source_hashes.get(i).copied().flatten();
+        self.rows.hash(skimmed.unwrap_or_else(|| {
+            hd_base::hash128(out.texts.get(i).map_or("", |text| text).as_bytes())
+        }));
+        at
+    }
+}
+
+/// Builds what is `wanted` of the package `program`: the answer of `test
+/// programs`, and the modules. The sources of `program` lose the files that no
+/// program holds and gain the doc tests.
 ///
-/// cost: the builds; each case, and each file of a build, is looked at once
-/// for the records, beside each record's own files.
-fn prepare(
+/// cost: the builds, and a step for each file and case of one.
+fn make(
     program: &mut disk::Program,
     unit: &Unit,
     shared: &Shared,
+    wanted: &Wanted,
     store: &dyn hd_cache::CacheStore,
-) -> Prepared {
+) -> (Vec<u8>, Vec<Built>) {
     let o = &shared.options;
-    let file = unit.file.as_deref();
-    // `cli.test.tasks.no-tests`: a task or an executable's entry module
-    // without a `tests:` block gets no test build.
-    let entries: Vec<String> = (program.executables.iter())
-        .map(|e| e.file.clone())
-        .collect();
-    // Each file's flags from its skim, read only for a changed file.
-    let flags = hd_driver::source_flags(&program.package, &program.sources, store);
-    let untested: Vec<String> = flags
-        .iter()
-        .filter(|f| {
-            let p = &f.path;
-            let task = p
-                .strip_prefix("tasks/")
-                .is_some_and(|rest| !rest.contains('/'));
-            (task || entries.contains(p))
-                && file != Some(p.as_str())
-                && !f.tests_block
-                && !f.fences
-                && !f.doc_includes
-        })
-        .map(|f| f.path.clone())
-        .collect();
-    // Every source file, which `[host]` resolves against, with the untested
-    // executables a test program leaves out.
+    // Every source file, which `[host]` resolves against, with those that no
+    // test program holds.
     let every = program.sources.clone();
-    program.sources.retain(|p| !untested.iter().any(|u| u == p));
-    let integration_file = hd_driver::integration_test_file;
-    let docs = if file.is_some_and(integration_file) {
-        Vec::new()
-    } else {
-        match doc_tests(&program.sources, &flags, file, Wants::DocTests) {
-            Ok(docs) => docs,
-            Err(diags) => {
-                return Prepared {
-                    diags,
-                    plan: Plan::default().finish(),
-                    built: Vec::new(),
-                };
-            }
-        }
-    };
-    for d in &docs {
-        program.sources.add_synthetic(&d.path, &d.test.program);
+    program.sources.retain(|p| !wanted.without.contains(p));
+    for doc in &wanted.docs {
+        program.sources.add_synthetic(&doc.path, &doc.text);
     }
-    let by_path: hd_base::HashMap<_, _> = docs.iter().map(|d| (d.path.as_str(), d)).collect();
-    let is_doc = |path: &str| by_path.contains_key(path);
-    let plans = if file.is_none() {
-        hd_driver::joined_test_programs(&program.package, &program.sources, &is_doc, store)
-    } else {
-        hd_driver::test_programs(&program.package, &program.sources, file, &is_doc, store)
-    };
-    let specs: Vec<_> = plans
-        .into_iter()
-        .map(|t| {
-            let doc = t.file.as_deref().and_then(|p| by_path.get(p).copied());
-            (t, doc)
-        })
+    let by_path: hd_base::HashMap<&str, _> = (wanted.docs.iter())
+        .map(|doc| (doc.path.as_str(), &doc.source))
         .collect();
+    let docs: Vec<String> = wanted.docs.iter().map(|doc| doc.path.clone()).collect();
+    let tested = hd_driver::Tested {
+        only: unit.file.as_deref(),
+        docs: &docs,
+        joined: unit.file.is_none(),
+    };
+    let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
     let clock = Wall(Instant::now());
     let executor = if o.jobs == 1 {
         Executor::Serial(hd_sched::SerialOrder::Priority)
@@ -851,37 +811,13 @@ fn prepare(
         ..program.packages()
     };
     packages.host_declaration_sources[0] = &every;
-    let package = &program.package;
-    // A case's file as reports name it: below its member's directory.
-    let shown = |file: &str| {
-        let file = program.sources.display(file);
-        match &unit.member {
-            Some(member) => format!("{member}/{file}"),
-            None => file,
-        }
-    };
-    let mut plan = Plan::default();
+    let mut files = Files::default();
+    let mut answer = Writer::default();
+    answer.len_of(&specs);
     let mut built: Vec<Built> = Vec::new();
     // The programs' modules, each kept once for their panic frames.
     let mut positions = hd_driver::PositionPool::default();
-    let mut diags: Vec<Diag> = Vec::new();
-    // What `diags` say: programs that share a module report it alike.
-    let mut told: hd_base::HashSet<Vec<u8>> = hd_base::HashSet::default();
-    for (spec, doc) in &specs {
-        let path = &spec.file;
-        // Whether its cases include integration test cases or a doc test,
-        // which run in the package directory (Test Environments).
-        let integration = path.is_some() || spec.keep.iter().any(|k| integration_file(k));
-        // The file whose environment a case gets, as `Args.program` shows it.
-        let env_file = |case: &TestCase| -> Option<String> {
-            match (path, doc) {
-                (Some(_), Some(d)) => Some(program.sources.display(&d.file)),
-                (Some(p), None) => Some(program.sources.display(p)),
-                (None, _) => {
-                    integration_file(&case.file).then(|| program.sources.display(&case.file))
-                }
-            }
-        };
+    for spec in specs {
         let sources = program.sources.for_test(&spec.keep);
         let host = Host {
             std: program.std,
@@ -892,229 +828,152 @@ fn prepare(
             executor,
         };
         let goal = Goal::Tests {
-            module: spec.module.clone(),
+            module: spec.module,
             filter: o.filter.clone(),
         };
-        let mut out = hd_driver::build_packages(&host, package, &packages, &goal);
+        let mut out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
         crate::note_built(&out);
-        let mut found = report::from_output(&out, program.as_written.as_deref());
-        found.append(&mut out.ungranted);
-        // `cli.test.program`: the program of a doc test or an integration
-        // test file, else one per module of the unit-test program.
-        let (doc_record, case_records) = {
-            let read = affected::Build::new(&out, &sources);
-            // The program, or every chunk of it.
-            let wasms = || out.wasm.iter().chain(&out.chunks).map(Vec::as_slice);
-            let starts = integration && wasms().any(starts_programs);
-            // A program that can read environment variables
-            // (`std.host.Env`) depends on them, which the run hashes.
-            let env = integration && wasms().any(|w| imports(w, "hd:Env"));
-            // Only an integration test file or a doc test reads the
-            // package's files, its environment and its programs.
-            let whole = |own: hd_base::Hash128| {
-                let mut sources = vec![Source::Hash(own)];
-                sources.extend(starts.then_some(Source::Every));
-                sources.extend(env.then_some(Source::Environment));
-                sources.extend(doc.map(|d| {
-                    let mut h = hd_base::StableHasher::new("hd-doc-test");
-                    h.str(&format!("{:?}", d.test.compile_fail));
-                    Source::Hash(h.finish())
-                }));
-                sources
-            };
-            let program_id = match (path, doc) {
-                (_, Some(d)) => Some(d.test.name.clone()),
-                (Some(p), None) => Some(format!("test {p}")),
-                (None, None) => None,
-            };
-            let all: Vec<&TestCase> = out.tests.iter().collect();
-            let mut by_file: hd_base::HashMap<&str, Vec<&TestCase>> = hd_base::HashMap::default();
-            if program_id.is_none() {
-                for case in &out.tests {
-                    by_file.entry(&case.file).or_default().push(case);
-                }
-            }
-            let whole_record = |plan: &mut Plan, id: &String| {
-                plan.record(id.clone(), true, || whole(read.all()), &all)
-            };
-            let doc_record = program_id
-                .as_ref()
-                .filter(|_| doc.is_some_and(|d| d.test.compile_fail.is_some()))
-                .map(|id| whole_record(&mut plan, id));
-            let case_records: Vec<u32> = out
-                .tests
-                .iter()
-                .map(|case| match &program_id {
-                    Some(id) => whole_record(&mut plan, id),
-                    // An integration test file's cases keep the record of
-                    // the program it was before it joined the unit tests'.
-                    None if integration_file(&case.file) => plan.record(
-                        format!("test {}", case.file),
-                        true,
-                        || whole(read.module(&case.file)),
-                        &by_file[case.file.as_str()],
-                    ),
-                    None => plan.record(
-                        format!("unit {}", case.file),
-                        false,
-                        || vec![Source::Hash(read.module(&case.file))],
-                        &by_file[case.file.as_str()],
-                    ),
-                })
-                .collect();
-            (doc_record, case_records)
-        };
-        // `module.test.doc.compile-fail`: it never runs, and passes only
-        // when compiling it reports its code.
-        if let Some(d) = doc
-            && let Some(code) = &d.test.compile_fail
-        {
-            if o.filter
-                .as_ref()
-                .is_some_and(|f| !d.test.name.contains(f.as_str()))
-            {
-                continue;
-            }
-            let reported = found
-                .iter()
-                .any(|x| x.code.is_some_and(|c| c.as_str() == code));
-            let why = (!reported).then(|| {
-                format!("the doc test does not compile with `{code}`, as its `# error:` line says")
-            });
-            let case = TestCase {
-                module: String::new(),
-                file: String::new(),
-                line: u32::try_from(d.line(1)).unwrap_or(u32::MAX),
-                name: d.test.name.clone(),
-                kind: "it".to_owned(),
-                ignore: None,
-                expect_panic: None,
-                run: None,
-                chunk: 0,
-            };
-            plan.case(
-                built.len(),
-                &case,
-                &shown(d.source(1)),
-                Some(why.as_deref().map_or(Ok(()), Err)),
-                (
-                    &snapshot_module(&d.file),
-                    doc_record.unwrap_or_default(),
-                    None,
-                ),
-            );
-            let program = Built {
-                wasm: None,
-                here: false,
-                program: String::new(),
-                frames: None,
-                classes: Arc::default(),
-            };
-            plan.program(&program, &[]);
-            built.push(program);
-            continue;
-        }
-        if let Some(d) = doc {
-            for x in &mut found {
-                d.relocate(x);
-            }
-        }
-        report::relocate(&mut found, |f| sources.display(f));
-        for x in found {
-            if told.insert(report::said(&x)) {
-                diags.push(x);
-            }
-        }
-        let mut property = false;
-        // Each capability an integration test case's row names, with the
-        // case's file (`cli.cap.total.test`).
-        let mut rows = Vec::new();
-        if path.is_none() {
-            for (file, names) in &out.case_needs {
-                if integration_file(file) {
-                    for name in names {
-                        rows.push((name.clone(), program.sources.display(file)));
-                    }
-                }
-            }
-        }
-        for (mut case, record) in std::mem::take(&mut out.tests).into_iter().zip(case_records) {
-            property |= case.kind.starts_with("it_prop");
-            let here = env_file(&case);
-            if let Some(d) = doc {
-                d.source(case.line as usize).clone_into(&mut case.file);
-                case.line = u32::try_from(d.line(case.line as usize)).unwrap_or(u32::MAX);
-            }
-            plan.case(
-                // A split program's case runs in its chunk's.
-                built.len() + case.chunk as usize,
-                &case,
-                &shown(&case.file),
-                None,
-                (&snapshot_module(&case.file), record, here.as_deref()),
-            );
-        }
-        // A doc test's file is the source file of its block.
-        let named = match (path, doc) {
-            (Some(_), Some(d)) => d.file.clone(),
-            (Some(p), None) => p.clone(),
-            (None, _) => String::new(),
-        };
+        put_made(
+            &mut answer,
+            &mut files,
+            &mut out,
+            spec.file.as_deref(),
+            program,
+        );
+        // Only a property case reads the classes, once per program.
+        let property = out.tests.iter().any(|c| c.kind.starts_with("it_prop"));
         let positions = Arc::new(out.positions(&mut positions));
+        let doc = spec.file.as_deref().and_then(|path| by_path.get(path));
         // The program, or each of its chunks (§19.1), with the same sources
         // and environment; each reads its own line table.
-        let programs: Vec<Option<Vec<u8>>> = if out.chunks.is_empty() {
+        let modules: Vec<Option<Vec<u8>>> = if out.chunks.is_empty() {
             vec![out.wasm]
         } else {
             out.chunks.into_iter().map(Some).collect()
         };
-        for wasm in programs {
+        answer.len_of(&modules);
+        for wasm in modules {
+            put_needs(&mut answer, wasm.as_deref().filter(|_| spec.here));
             let frames = Frames {
                 positions: Arc::clone(&positions),
                 table: OnceLock::new(),
-                doc: doc.map(|d| (d.path.clone(), d.test.lines.clone())),
+                doc: doc.map(|doc| Arc::clone(doc)),
                 member: unit.member.clone(),
             };
-            // Only a property case reads the classes, once per program.
             let classes = match &wasm {
                 Some(wasm) if property => frames.classes(wasm).into(),
                 _ => Arc::default(),
             };
-            let program = Built {
+            built.push(Built {
                 wasm,
-                here: integration,
-                program: program.sources.display(&named),
+                here: spec.here,
+                file: spec.file.clone().unwrap_or_default(),
                 frames: Some(frames),
                 classes,
-            };
-            plan.program(&program, &rows);
-            built.push(program);
+            });
         }
     }
-    if let Some(m) = &unit.member {
-        for d in &mut diags {
-            if let Some(f) = &mut d.file {
-                *f = format!("{m}/{f}");
-            }
+    let mut all = Writer::default();
+    all.u32(small(files.places.len()));
+    all.bytes.extend(files.rows.bytes);
+    all.bytes.extend(answer.bytes);
+    (all.bytes, built)
+}
+
+/// What the compiler says of the program `file` besides its modules
+/// (`Compiled` of `test_jobs.hd`).
+fn put_made(
+    w: &mut Writer,
+    files: &mut Files,
+    out: &mut hd_driver::Output,
+    file: Option<&str>,
+    program: &disk::Program,
+) {
+    put_text(w, file);
+    let mut reports = report::from_output(out, program.as_written.as_deref());
+    reports.append(&mut out.ungranted);
+    w.bytes.extend(hd_driver::diagnostics::encode(&reports));
+    w.hash(out.toolchain);
+    w.hash(out.pipeline);
+    w.len_of(&out.files);
+    for i in 0..out.files.len() {
+        w.u32(files.place(out, i));
+    }
+    // A program of its own reads all of its files.
+    let own = if file.is_none() { out.files.len() } else { 0 };
+    w.u32(small(own));
+    for i in 0..own {
+        let reached = out.uses.get(i).map_or(&[][..], Vec::as_slice);
+        w.len_of(reached);
+        for &file in reached {
+            w.u32(small(file));
         }
     }
-    Prepared {
-        diags,
-        plan: plan.finish(),
-        built,
+    w.len_of(&out.tests);
+    for case in &out.tests {
+        put_case(w, case);
+    }
+    let needs = if file.is_none() {
+        &out.case_needs[..]
+    } else {
+        &[]
+    };
+    w.len_of(needs);
+    for (file, names) in needs {
+        w.str(file);
+        put_texts(w, names);
     }
 }
 
-/// Whether a test program can start the package's executables and tasks
-/// (`cli.test.process`): it imports `Process`.
-fn starts_programs(wasm: &[u8]) -> bool {
-    imports(wasm, "hd:Process")
+/// A case as the compiler finds it (`Case` of `test_jobs.hd`): the program `hd`
+/// says where it is told, what it has recorded and where it runs.
+fn put_case(w: &mut Writer, case: &TestCase) {
+    // A split program's case runs in its chunk's.
+    w.u32(case.chunk);
+    for text in [&case.file, &case.name, &case.kind] {
+        w.str(text);
+    }
+    w.u32(case.line);
+    for text in [&case.ignore, &case.expect_panic] {
+        put_text(w, text.as_deref());
+    }
+    w.u8(u8::from(case.run.is_some()));
+    if let Some((test, init)) = case.run {
+        w.u32(test);
+        w.u32(init);
+    }
+    w.u8(0);
+    w.str("");
+    w.u32(0);
+    put_text(w, None);
 }
 
-/// Whether a test program imports from the host module `module`. A module
-/// whose imports cannot be read counts as one that does.
-fn imports(wasm: &[u8], module: &str) -> bool {
-    hd_run::module_imports(wasm).map_or(true, |i| i.iter().any(|(m, _)| m == module))
+/// What the module `wasm` needs of the program that starts it (`Program` of
+/// `test_jobs.hd`): the host traits, and the source paths of each package host
+/// trait. No cases of a program without one run when a need is denied
+/// (`cli.cap.total.test`).
+fn put_needs(w: &mut Writer, wasm: Option<&[u8]>) {
+    w.str("");
+    put_text(w, None);
+    let needs = wasm.map(|wasm| {
+        let contract = crate::host_contract(wasm)?;
+        let imports = hd_run::module_imports(wasm).map_err(|e| format!("the built module: {e}"))?;
+        Ok::<_, String>((hd_run::needs(&imports), contract))
+    });
+    let (fault, needs, contract) = match needs {
+        None => (None, Vec::new(), None),
+        Some(Ok((needs, contract))) => (None, needs, contract),
+        Some(Err(why)) => (Some(why), Vec::new(), None),
+    };
+    put_text(w, fault.as_deref());
+    put_texts(w, &needs);
+    let traits = contract.iter().flat_map(|c| &c.interfaces);
+    let traits: Vec<_> = traits.filter(|i| !i.handle).collect();
+    w.len_of(&traits);
+    for interface in traits {
+        put_texts(w, &interface.selectors);
+    }
+    w.u32(0);
 }
 
 /// The package's executables and tasks, which the program `hd` had built, for
@@ -1491,7 +1350,7 @@ fn try_run(
         let wasm = program.wasm.as_deref().ok_or(NOT_BUILT.to_owned())?;
         let mut id = hd_base::StableHasher::new("test-chunk");
         id.hash(stable);
-        id.str(&program.program);
+        id.str(&program.file);
         id.u64(chunk as u64);
         prepared.push(Some(session.prepare(wasm, program.here, id.finish())?));
     }
@@ -1633,33 +1492,7 @@ fn ended(package: &Package, p: usize, i: usize, c: &CaseRun, expected: Option<&s
     put_texts(&mut w, &frames);
     let snapshots: Vec<&str> = c.snapshots.iter().map(|r| r.text.as_str()).collect();
     put_texts(&mut w, &snapshots);
-    if !snapshots.is_empty() {
-        put_origin(&mut w, package.frames(p));
-    }
     w
-}
-
-/// Where the lines of a program come from: 0 when nothing says, 1 for the
-/// package's own files, and 2 for a doc test, with its path and the source
-/// of each of its lines (`cli.test.doc.source`).
-fn put_origin(w: &mut Writer, frames: Option<&Frames>) {
-    let Some(frames) = frames else {
-        w.u8(0);
-        return;
-    };
-    let Some((path, lines)) = &frames.doc else {
-        w.u8(1);
-        return;
-    };
-    w.u8(2);
-    w.str(path);
-    w.len_of(lines);
-    for line in lines {
-        w.str(&line.file);
-        w.u32(line.line);
-        w.u8(u8::from(line.comment));
-        w.u32(line.shift.cast_unsigned());
-    }
 }
 
 /// The job that builds the tests of `hd test FILE` for `engine` in the package
@@ -1687,10 +1520,16 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
             reuse: None,
         }),
         units: vec![Some(unit)],
+        making: None,
         package: None,
         events: None,
     });
-    build(Reader::new(&0u32.to_le_bytes())).expect("builds");
+    build(&mut Reader::new(&0u32.to_le_bytes())).expect("begins");
+    let mut wanted = Writer::default();
+    wanted.u32(0);
+    // Nothing is left out, and there is no doc test.
+    wanted.blob(&[0; 8]);
+    programs(Reader::new(&wanted.bytes)).expect("builds");
 }
 
 #[cfg(all(test, unix))]
@@ -1698,8 +1537,7 @@ mod stored_build_tests {
     use super::*;
     use hd_testkit::{CountingStore, Scratch};
 
-    /// A package `shop` of `n` modules, each with a `tests:` block, and a
-    /// doc test in the first.
+    /// A package `shop` of `n` modules, each with a `tests:` block.
     fn package(name: &str, n: usize) -> Scratch {
         let dir = Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
@@ -1710,14 +1548,9 @@ mod stored_build_tests {
         for i in 0..n {
             let path = dir.join(format!("src/f{i}/m.hd"));
             std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
-            let doc = if i == 0 {
-                "## ```hd\n## use pkg.f0.m.{v}\n## assert(v() == 0, \"zero\")\n## ```\n"
-            } else {
-                ""
-            };
             std::fs::write(
                 path,
-                format!("{doc}pub fn v() -> i32: {i}\n\ntests:\n    it(\"v is {i}\"):\n        assert(v() == {i}, \"v\")\n"),
+                format!("pub fn v() -> i32: {i}\n\ntests:\n    it(\"v is {i}\"):\n        assert(v() == {i}, \"v\")\n"),
             )
             .expect("module");
         }
@@ -1748,19 +1581,14 @@ mod stored_build_tests {
     }
 
     /// Cost Model (#1510): a warm `hd test` with nothing changed takes its
-    /// build half with one lookup, at 1 module as at 40, and reads
-    /// no source or included file: the programs, the cases and the fingerprints' source parts, as the build made them.
+    /// build half with one lookup, at 1 module as at 40, and reads no source.
     #[test]
     fn a_warm_test_build_has_constant_lookups_at_any_size() {
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
             let load = || disk::load_package(&dir).expect("package");
-            let (cold, prep) = stored_and_read_back(&load, &unit(&dir, None));
+            let cold = stored_and_read_back(&load, &unit(&dir, None));
             assert!(cold > n, "{n}: the build looks up");
-            // The programs come first, then the count of the cases: each
-            // module's and the doc test.
-            let cases = small(n + 1).to_le_bytes();
-            assert!(prep.plan.windows(4).any(|w| w == cases), "{n}");
         }
     }
 
@@ -1779,13 +1607,13 @@ mod stored_build_tests {
         )
         .expect("file");
         let load = || disk::load_file(&dir.join("alone.hd")).expect("file");
-        let (cold, _) = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")));
+        let cold = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")));
         assert!(cold > 3, "the build looks up");
     }
 
     /// Builds the tests of `unit`, keeps them, and reads them back with one
-    /// lookup: the lookups of the build, and what it made.
-    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> (usize, Prepared) {
+    /// lookup: the lookups of the build.
+    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> usize {
         let shared = shared();
         let store = CountingStore::default();
         let find = |program: &disk::Program| {
@@ -1796,10 +1624,16 @@ mod stored_build_tests {
         let (key, none) = find(&load());
         assert!(none.is_none(), "cold");
         let mut program = load();
-        let prep = prepare(&mut program, unit, &shared, &store);
+        let wanted = vec![0; 8];
+        let (_, built) = make(&mut program, unit, &shared, &Wanted::read(&wanted), &store);
         let cold = store.gets();
-        assert!(prep.built.iter().all(|b| b.frames.is_some()));
-        let bytes = encode_prepared(&prep);
+        assert!(built.iter().all(|b| b.frames.is_some()));
+        let bytes = Stored {
+            wanted,
+            planned: vec![1],
+            built,
+        }
+        .bytes();
         let trace = Trace::of(&load(), &store, unit.file.as_deref());
         kept::write(
             &program,
@@ -1811,61 +1645,18 @@ mod stored_build_tests {
         );
         let program = load();
         store.reset();
-        let read = find(&program).1.and_then(|kept| decode_prepared(&kept));
+        let read = find(&program).1.and_then(|kept| Stored::read(&kept));
         let read = read.expect("kept");
         assert_eq!(store.gets(), 1, "warm");
-        assert_eq!(encode_prepared(&read), bytes);
+        assert_eq!(read.bytes(), bytes);
         assert!(read.built.iter().all(|b| b.frames.is_none()));
-        (cold, prep)
+        cold
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{TempDirs, collapse};
-
-    /// All roots reach the same helper. Only one discovery is needed
-    /// for those roots, and the unused helper must never be included.
-    #[test]
-    fn integration_test_files_join_the_unit_tests_program() {
-        use hd_project::{MemorySources, SourceEntry, SourceSet};
-        use std::sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        };
-        struct Counted(MemorySources, AtomicUsize);
-        impl SourceSet for Counted {
-            fn list(&self) -> Vec<SourceEntry> {
-                self.1.fetch_add(1, Ordering::Relaxed);
-                self.0.list()
-            }
-            fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-                self.0.read(path)
-            }
-        }
-        hd_testkit::install_parser();
-        for n in [1, 64, 512] {
-            let mut sources = MemorySources::named("shop");
-            sources.insert("src/lib.hd", "");
-            for i in 0..n {
-                sources.insert(&format!("tests/t{i}.hd"), "use self.common.{expected}\n");
-            }
-            let store = hd_cache::MemoryStore::default();
-            let mut counted = Counted(sources, AtomicUsize::new(0));
-            let plan = |s: &Counted| hd_driver::joined_test_programs("shop", s, &|_| false, &store);
-            assert_eq!(plan(&counted)[0].keep.len(), n + 1);
-            assert_eq!(counted.1.swap(0, Ordering::Relaxed), 1);
-            counted.0.insert("tests/common/mod.hd", "");
-            counted.0.insert("tests/unread/mod.hd", "");
-            let joined = plan(&counted);
-            assert_eq!(counted.1.load(Ordering::Relaxed), 2);
-            assert_eq!(joined.len(), 1);
-            assert!(joined[0].file.is_none());
-            assert_eq!(joined[0].keep.len(), n + 2);
-            assert!(joined[0].keep.iter().any(|f| f == "tests/common/mod.hd"));
-            assert!(!joined[0].keep.iter().any(|f| f == "tests/unread/mod.hd"));
-        }
-    }
 
     #[test]
     fn repeated_frames_collapse_into_a_count() {

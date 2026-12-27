@@ -7,7 +7,6 @@
 //! Developer builds omit Wasmtime by default; native release builds enable
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
-mod affected;
 mod asked;
 mod built;
 mod caps;
@@ -181,6 +180,16 @@ fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     );
     last.push(store);
+}
+
+/// The store that [`publish_last`] was given last, for a job that goes on with
+/// what that one made: nothing is published between the two.
+fn last_store() -> hd_cache::DeferredStore<work::Store> {
+    let last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pop();
+    last.unwrap_or_else(|| hd_cache::DeferredStore::new(disk_store()))
 }
 
 /// Publishes what [`publish_last`] holds while the user's program runs.

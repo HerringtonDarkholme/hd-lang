@@ -122,6 +122,11 @@ pub fn is_root_file(file: string) -> bool:
 pub fn is_entry(file: string) -> bool:
     is_root_file(file) && file != "src/lib.hd"
 
+## Whether a file is an integration test file (`module.test.integration`): one
+## directly under `tests/`.
+pub fn is_integration(file: string) -> bool:
+    file.strip_prefix("tests/").is_some_and(fn(rest): !rest.contains("/"))
+
 ## The role of a file: an entry, test code (a test module or an integration
 ## test file), a task, or library code.
 pub fn role_of(file: string) -> Role:

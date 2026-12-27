@@ -60,21 +60,6 @@ fn job(kind: u8) -> Writer {
     job
 }
 
-/// What the text of `d` says, for telling two texts apart: neither where its
-/// spans end nor what its fix-its write.
-pub(crate) fn said(d: &Diag) -> Vec<u8> {
-    let mut d = d.clone();
-    (d.end_line, d.end_column) = (None, None);
-    for label in &mut d.labels {
-        (label.end_line, label.end_column) = (None, None);
-    }
-    for fix in &mut d.fixes {
-        fix.exact = false;
-        fix.edits.clear();
-    }
-    encode(&[d])
-}
-
 /// The messages of `diags`, for a report that cannot be worded.
 fn messages(diags: &[Diag]) -> String {
     let mut out = String::new();

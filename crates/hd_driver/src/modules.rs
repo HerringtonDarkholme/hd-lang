@@ -17,7 +17,7 @@ use hd_project::{
 };
 
 use crate::skims::FileSkim;
-use crate::{HostPackage, ResultKey, Session, WasmTarget, toolchain};
+use crate::{HostPackage, ResultKey, Session, TestProgram, WasmTarget, toolchain};
 
 /// The answers' client hash under their job's key ([`ResultKey`]).
 const ANSWER: Hash128 = Hash128(0x4d4f_4455_4c45_5353);
@@ -512,13 +512,6 @@ pub(crate) fn graph(
     Ok(found)
 }
 
-fn write_ids(w: &mut Writer, modules: &[usize]) {
-    w.len_of(modules);
-    for &m in modules {
-        w.u32(crate::u32_of(m));
-    }
-}
-
 /// What the graph reads of a file: its uses as written, and what decides
 /// which it makes without a line.
 fn write_facts(w: &mut Writer, skim: &FileSkim) {
@@ -622,21 +615,35 @@ fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
     })
 }
 
-/// For each of `starts`, the modules that one program links with them: those
-/// first, then what their uses reach, deeply (`cli.package.file`).
-pub(crate) fn closures(
+fn test_program(r: &mut Reader<'_>, files: &[String]) -> Option<TestProgram> {
+    let own = r.u32();
+    let keep = ids(r);
+    let named = r.u8() == 1;
+    let module = r.str().to_owned();
+    let name = |at: usize| files.get(at).cloned();
+    Some(TestProgram {
+        file: if own == u32::MAX {
+            None
+        } else {
+            Some(name(own as usize)?)
+        },
+        keep: keep.into_iter().map(name).collect::<Option<_>>()?,
+        module: named.then_some(module),
+        here: r.u8() == 1,
+    })
+}
+
+/// The programs that a test run of the one package of `table` builds, as `w`,
+/// the end of the job, asks (`selfhost/src/modules/test_programs.hd`). `files`
+/// is the package's list.
+pub(crate) fn test_programs(
     table: &ModuleTable,
+    files: &[String],
     store: &dyn CacheStore,
-    starts: &[Vec<usize>],
+    wanted: &Writer,
     skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
-) -> Result<Vec<Vec<usize>>, String> {
-    let mut job = Writer::default();
-    job.u8(b'f');
-    job.bytes.extend(&table.listing);
-    job.len_of(starts);
-    for modules in starts {
-        write_ids(&mut job, modules);
-    }
+) -> Result<Vec<TestProgram>, String> {
+    let job = [b"e", &table.listing[..], &wanted.bytes].concat();
     let mut serve = |_: &str, modules: &[usize]| {
         let mut w = Writer::default();
         for skim in skims(modules) {
@@ -644,9 +651,8 @@ pub(crate) fn closures(
         }
         w.bytes
     };
-    answer(store, &job.bytes, &mut serve, |r| {
-        let sets: Vec<_> = (0..r.count()).map(|_| ids(r)).collect();
-        (sets.iter().flatten().all(|&m| m < table.modules.len())).then_some(sets)
+    answer(store, &job, &mut serve, |r| {
+        (0..r.count()).map(|_| test_program(r, files)).collect()
     })
-    .map(|(sets, _)| sets)
+    .map(|(programs, _)| programs)
 }

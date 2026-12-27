@@ -1,0 +1,494 @@
+## The plan of a package's test run (spec/cli/command-line.md, "Test Runs"):
+## its doc tests, the programs that the compiler builds, and of what it says of
+## them the cases, the needs of each program, the reports, and what a
+## fingerprint holds of each test program (`cli.test.fingerprint`). A run with
+## the inputs of an earlier one takes its plan from the cache.
+##
+## Cost: the build. Besides it one step for each file and case of a program,
+## for each unit test module the files that it reaches, and a read of each
+## source with documentation that may hold a doc test.
+use pkg.command.engine.Engine
+use pkg.command.material.{program, unread}
+use pkg.command.test_jobs.{Case, Compiled, Doc, DocLine, Fixed, Flags, Made, Plan, Planned}
+use pkg.command.test_jobs.{Program, Record, Selection, Source, Unit, Wanted}
+use pkg.command.test_jobs.{find, keep, make, put_wanted}
+use pkg.diag.record.{Place, Report, write_reports}
+use pkg.disk.includes.Includes
+use pkg.doc.examples.DocTest
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.modules.paths.{is_integration, module_below}
+use pkg.mono.stable.{Stable, stable}
+use pkg.types.wire.writer
+use std.collections.Set
+use std.fs.{FsRead, read_text, stat}
+use std.host.Env
+use std.ops.Fn
+use std.path.{Path, main_separator}
+
+## Builds the tests of `unit`, the one at `at` of the command, or takes what an
+## earlier run kept: the reports, and without an error among them the plan. `hd`
+## is the path of this program.
+pub fn plan!(
+    at: u32,
+    unit: &Unit,
+    selection: &Selection,
+    hd: string,
+) -> Result[(List[Report], Plan?), string] $ Env + FsRead + Launcher:
+    let (problems, found) = find!(at)?
+    let mut reports = problems
+    let (wanted, planned) = match found:
+        .Stopped => return .Ok((reports, .None))
+        .Kept(wanted, kept, planned) =>
+            reports.extend(kept)
+            (wanted, planned)
+        .Files(flags) =>
+            without := untested(unit, &flags)
+            docs := match docs!(unit, &flags, selection.filter):
+                .Ok(docs) => docs
+                .Err(errors) =>
+                    reports.extend(errors)
+                    return .Ok((reports, .None))
+            wanted := Wanted { without, docs }
+            let mut w = writer()
+            put_wanted(&mut w, &wanted)
+            made := make!(at, &w.bytes)?
+            let (found, planned) = planned(unit, &wanted.docs, &made)
+            failed := found.any(fn(report): report.is_error())
+            if !failed:
+                keep!(at, &found, &planned)?
+            reports.extend(found)
+            if failed:
+                return .Ok((reports, .None))
+            (w.bytes, planned)
+    let sources: List[string] = if unit.alone:
+        []
+    else:
+        unit.files().map(fn(file): unit.below(*file))
+    plan := Plan {
+        root: unit.root,
+        single_file: unit.alone,
+        sources,
+        toolchain: toolchain!(unit, selection.engine, hd),
+        programs: planned.programs,
+        cases: planned.cases,
+        records: planned.records,
+        wanted,
+    }
+    .Ok((reports, .Some(plan)))
+
+## The tasks and the entry modules of executables without a `tests:` block,
+## which no test program holds (`cli.test.tasks.no-tests`).
+fn untested(unit: &Unit, flags: &List[Flags]) -> List[string]:
+    let mut entries: Set[string] = Set::new()
+    for package in unit.package.as_ref():
+        for executable in &package.program.executables:
+            entries.insert(executable.file)
+    let mut out: List[string] = []
+    for of in flags:
+        task := of.file.strip_prefix("tasks/").is_some_and(fn(rest): !rest.contains("/"))
+        tested := of.tests_block || of.fences || of.includes || unit.file == .Some(of.file)
+        if (task || entries.contains(&of.file)) && !tested:
+            out.push(of.file)
+    out
+
+## The doc tests of the source files, or of FILE's (`cli.test.doc.default`),
+## each with a program below `tests/` (`crates/hd_tir/DESIGN.md` §4.13.9), or
+## what is wrong with the lines that include a file. One that must not compile
+## is built only when the filter selects it, for nothing else is wanted of its
+## build.
+fn docs!(
+    unit: &Unit,
+    flags: &List[Flags],
+    filter: string?,
+) -> Result[List[Doc], List[Report]] $ FsRead:
+    let mut docs: List[Doc] = []
+    let mut errors: List[Report] = []
+    if unit.file.is_some_and(fn(file): is_integration(file)):
+        return .Ok(docs)
+    let mut includes = Includes::new(.Package(unit.root))
+    let number: usize = 0
+    for of in flags:
+        if !(of.fences || of.includes) || !of.file.starts_with("src/"):
+            continue
+        if unit.file.is_some_and(fn(file): file != of.file):
+            continue
+        below := unit.below(of.file)
+        # The build says what is wrong with a file that cannot be read.
+        let .Ok(text) = read_text!(Path(unit.root).join(below)) else:
+            continue
+        found := match includes.documentation!(text, module_below(of.file), true):
+            .Ok(found) => found
+            .Err(why) =>
+                errors.push(unread(below, &why))
+                continue
+        let mut files = [(of.file, below)]
+        for path in &found.includes:
+            files.push(
+                match includes.place(*path):
+                    .Some((file, below)) => ("$file", below)
+                    .None => (*path, *path)
+            )
+        for test in &found.examples:
+            path := "tests/\$doc$number.hd"
+            number += 1
+            if test.compile_fail.is_none() || filter.is_none_or(fn(part): test.name.contains(part)):
+                docs.push(doc(path, test, &files))
+    if errors.is_empty(): .Ok(docs) else: .Err(errors)
+
+fn doc(path: string, test: &DocTest, files: &List[(string, string)]) -> Doc:
+    lines := [for line in &test.lines => DocLine {
+        file: line.file,
+        line: u32(line.line),
+        shift: line.shift,
+    }]
+    # Few files have an include line.
+    last := test.lines.iter().map(fn(line): line.file).max().unwrap_or(0)
+    Doc {
+        path,
+        name: test.name,
+        text: program(test),
+        files: [for i in 0..=last => files[i]],
+        lines,
+        compile_fail: test.compile_fail,
+    }
+
+## What builds and runs the tests of `unit` on `engine`, besides its own files:
+## the program `hd`, the engine, and the packages that it reaches.
+fn toolchain!(unit: &Unit, engine: Engine, hd: string) -> Hash128 $ Env + FsRead + Launcher:
+    let mut h = stable("hd-test-toolchain")
+    # The key of each program holds the compiler's own hash, and `hd` also has
+    # the runner and the JS host.
+    h.str($.use(Launcher).version())
+    executable!(&mut h, Path(hd))
+    h.str(debug(&engine))
+    if engine == .Node:
+        # As the host that starts it finds it.
+        windows := main_separator() == '\\'
+        name := if windows: "node.exe" else: "node"
+        for directory in $.use(Env).get("PATH").unwrap_or("").split(if windows: ";" else: ":"):
+            if executable!(&mut h, Path(directory).join(name)):
+                break
+    for package in unit.package.as_ref():
+        h.str(package.files.name)
+        for dependency in &package.program.dependencies:
+            h.str(dependency.identity)
+    h.finish()
+
+## Hashes an executable, if there is one, by its path, size and modification
+## time: a new build of it changes them.
+fn executable!(h: &mut Stable, path: Path) -> bool $ FsRead:
+    let .Ok(.Some(file)) = stat!(path) else:
+        return false
+    if file.kind != .File:
+        return false
+    h.str("$path")
+    h.u64(file.size)
+    h.str(debug(&file.modified))
+    true
+
+## The reports of the programs of `made`, and what is kept of them. `docs` are
+## those among them.
+fn planned(unit: &Unit, docs: &List[Doc], made: &Made) -> (List[Report], Planned):
+    let mut by_path: Map[string, usize] = {}
+    for i in 0..docs.len():
+        by_path[docs[i].path] = i
+    let mut own: Set[string] = unit.files().into_iter().collect()
+    own.extend([for doc in docs => doc.path])
+    let mut planning = Planning {
+        unit,
+        own: box([for (file, _) in &made.files => own.contains(&file)]),
+    }
+    for program in &made.programs:
+        match program.file.and_then(fn(file): by_path.get(&file).copied()):
+            .Some(i) => planning.doc(&docs[i], program, made)
+            .None => planning.file_tests(program, made)
+    (planning.reports, planning.planned)
+
+struct Planning['a]:
+    unit: &'a Unit
+    # Whether each of `Made.files` is the package's.
+    own: *List[bool]
+    reports: List[Report] = []
+    # What they say: programs that share a module report it alike.
+    told: Set[List[u8]] = Set::new()
+    planned: Planned = Planned {}
+    # The records by their ids.
+    records: Map[string, usize] = {}
+
+impl['a] Planning['a]:
+    ## The unit tests with the integration tests that join them, or an
+    ## integration test file.
+    fn file_tests(&mut self, program: &Compiled, made: &Made) -> void:
+        unit := self.unit
+        for report in &program.reports:
+            self.report(placed(report, fn(file): unit.shown(unit.below(file))))
+        # Each trait that the row of an integration test names, with its file.
+        let mut rows: List[(string, string)] = []
+        for (file, names) in &program.needs:
+            if is_integration(file):
+                for name in names:
+                    rows.push((*name, unit.below(file)))
+        first := self.modules(program, program.file.map_or("", fn(file): unit.below(file)), &rows)
+        reads := reads(program)
+        let mut sources = Sources::new(program, made, self.own)
+        let mut by_file: Map[string, List[usize]] = {}
+        for i in 0..program.cases.len():
+            by_file.get_or_insert(program.cases[i].file, []).push(i)
+        for case in &program.cases:
+            let mut whole = program.file
+            if is_integration(case.file):
+                whole = .Some(case.file)
+            id := if whole.is_some(): "test ${case.file}" else: "unit ${case.file}"
+            record := match self.records.get(&id):
+                .Some(record) => *record
+                .None =>
+                    let mut of: List[Source] = [
+                        .Hash(
+                            if program.file.is_some(): sources.all() else: sources.module(case.file)
+                        )
+                    ]
+                    # An integration test file that joins the unit tests keeps
+                    # the record of the program that it is without them.
+                    if whole.is_some():
+                        of.extend(reads.clone())
+                    cases := cases_hash(program, &by_file[&case.file])
+                    self.record(Record { id, sources: of, whole: whole.is_some(), cases })
+            self.planned.cases.push(
+                Case {
+                    ...case.clone(),
+                    program: first + case.program,
+                    file: unit.shown(unit.below(case.file)),
+                    snapshots: snapshot_module(case.file),
+                    record,
+                    here: whole.map(fn(file): unit.below(file))
+                }
+            )
+
+    ## The program of a doc test.
+    fn doc(&mut self, doc: &Doc, program: &Compiled, made: &Made) -> void:
+        unit := self.unit
+        first := self.modules(program, doc.below(0), &[])
+        for i in first..self.planned.programs.len():
+            self.planned.programs[i].doc = .Some(doc.path)
+        let mut of: List[Source] = [.Hash(Sources::new(program, made, self.own).all())]
+        of.extend(reads(program))
+        let mut h = stable("hd-doc-test")
+        h.str(debug(&doc.compile_fail))
+        of.push(.Hash(h.finish()))
+        cases := cases_hash(program, &[for i in 0..program.cases.len() => i])
+        record := self.record(Record { id: doc.name, sources: of, whole: true, cases })
+        # `module.test.doc.compile-fail`: it never runs, and passes only when
+        # compiling it reports its code.
+        for code in doc.compile_fail:
+            let (file, line) = doc.origin(1)
+            reported := program.reports.any(fn(report): report.code == .Some(code))
+            self.planned.cases.push(
+                Case {
+                    program: first,
+                    file: unit.shown(doc.below(file)),
+                    name: doc.name,
+                    line,
+                    fixed: .Some(
+                        if reported:
+                            .Passed
+                        else:
+                            .Failed(
+                                "the doc test does not compile with `$code`, as its `# error:` line says",
+                            )
+                    ),
+                    snapshots: doc_module(doc, 0),
+                    record,
+                }
+            )
+            return
+        for report in &program.reports:
+            let mut report = placed(report, fn(file): unit.below(file))
+            report = at_source(report, doc)
+            self.report(placed(&report, fn(file): unit.shown(file)))
+        for case in &program.cases:
+            let (file, line) = doc.origin(case.line)
+            self.planned.cases.push(
+                Case {
+                    ...case.clone(),
+                    program: first + case.program,
+                    file: unit.shown(doc.below(file)),
+                    line,
+                    snapshots: doc_module(doc, file),
+                    record,
+                    here: .Some(doc.below(0)),
+                },
+            )
+
+    ## Adds the modules of `program`, which reports call `name`, and gives the
+    ## place of the first.
+    fn modules(&mut self, program: &Compiled, name: string, rows: &List[(string, string)]) -> usize:
+        first := self.planned.programs.len()
+        for module in &program.modules:
+            self.planned.programs.push(Program { ...module.clone(), name, rows: rows.clone() })
+        first
+
+    fn report(&mut self, report: Report) -> void:
+        if self.told.insert(said(&report)):
+            self.reports.push(report)
+
+    fn record(&mut self, record: Record) -> usize:
+        at := self.planned.records.len()
+        self.records[record.id] = at
+        self.planned.records.push(record)
+        at
+
+## What an integration test or a doc test reads of the package besides its own
+## sources: every source when it can start a program, and the environment. A
+## module whose needs cannot be read may need anything.
+fn reads(program: &Compiled) -> List[Source]:
+    let mut out: List[Source] = []
+    if needs(program, "Process"):
+        out.push(.Every)
+    if needs(program, "Env"):
+        out.push(.Environment)
+    out
+
+fn needs(program: &Compiled, name: string) -> bool:
+    program.modules.any(fn(module): module.fault.is_some() || module.needs.host.contains(&name))
+
+## The source hashes of one build: its keys, which hold the version of `hd` and
+## std, the text of each file that it read outside the package, and that of
+## those within that a test program reads.
+struct Sources['a]:
+    program: &'a Compiled
+    made: &'a Made
+    own: *List[bool]
+    outside: Hash128
+    # The place of each of the package's files.
+    places: Map[string, usize] = {}
+    # Per file, the last module whose walk met it.
+    met: List[usize]
+    walks: usize = 0
+
+impl['a] Sources['a]:
+    fn new(program: &'a Compiled, made: &'a Made, own: *List[bool]) -> Sources['a]:
+        let mut h = stable("hd-test-outside")
+        h.hash(program.toolchain)
+        h.hash(program.pipeline)
+        let mut places: Map[string, usize] = {}
+        for i in 0..program.files.len():
+            let (file, hash) = made.files[program.files[i]]
+            if own[program.files[i]]:
+                places[file] = i
+            else:
+                h.str(file)
+                h.hash(hash)
+        met := List.filled(program.files.len(), 0)
+        Sources { program, made, own, outside: h.finish(), places, met }
+
+    ## That of the whole program: an integration test file's or a doc test's,
+    ## which holds only its own module and what that uses (`cli.package.file`).
+    fn all(&self) -> Hash128:
+        self.of(&[for i in 0..self.program.files.len() => i])
+
+    ## That of the unit tests of `file`: its module and those that its uses
+    ## reach, its `tests:` block's too, as `hd test FILE` builds it.
+    ## Implementations are in the module of their trait or their target, so
+    ## nothing outside those changes what the cases do.
+    fn module(&mut self, file: string) -> Hash128:
+        self.walks += 1
+        let mut reached: List[usize] = [for place in self.places.get(&file) => *place]
+        for place in &reached:
+            self.met[*place] = self.walks
+        let next: usize = 0
+        while next < reached.len():
+            for used in &self.program.uses[reached[next]]:
+                if self.met[*used] != self.walks:
+                    self.met[*used] = self.walks
+                    reached.push(*used)
+            next += 1
+        reached.sort()
+        self.of(&reached)
+
+    fn of(&self, files: &List[usize]) -> Hash128:
+        let mut h = stable("hd-test-sources")
+        h.hash(self.outside)
+        for i in files:
+            at := self.program.files[*i]
+            if self.own[at]:
+                h.str(self.made.files[at]._0)
+                h.hash(self.made.files[at]._1)
+        h.finish()
+
+## What a fingerprint holds of the cases at `places`: what the source says of
+## each, never the numbers that it runs by, which other modules shift.
+fn cases_hash(program: &Compiled, places: &List[usize]) -> Hash128:
+    let mut h = stable("hd-test-cases")
+    for i in places:
+        case := &program.cases[*i]
+        h.str(case.file)
+        h.u32(case.line)
+        h.str(case.name)
+        h.str(case.kind)
+        h.str(debug(&case.ignore))
+        h.str(debug(&case.expect_panic))
+    h.finish()
+
+## The `<module>` part of the path of a snapshot file for a case in `file`
+## (`std-testing.snapshot-file.module`, `.module.root`): its module below the
+## package, and `pkg` for the package's own.
+fn snapshot_module(file: string) -> string:
+    below := module_below(file)
+    if below == "": "pkg" else: below
+
+fn doc_module(doc: &Doc, file: usize) -> string:
+    let (listed, below) = doc.files[file]
+    snapshot_module(if file == 0: listed else: below)
+
+## `report`, whose files `named` names.
+fn placed[F < Fn(string) -> string](report: &Report, named: F) -> Report:
+    let mut report = report.clone()
+    report.place.file = [for file in report.place.file => named(file)].pop()
+    for label in &mut report.labels:
+        label.place.file = [for file in label.place.file => named(file)].pop()
+    for fix in &mut report.fixes:
+        for edit in &mut fix.edits:
+            edit.file = named(edit.file)
+    report
+
+## A report of the program of `doc`, whose files are as they are below the
+## package's directory, at the source file and the lines that it came from
+## (`cli.test.doc.source`). Its columns and its fixes are of the program's
+## text, so they go.
+fn at_source(report: Report, doc: &Doc) -> Report:
+    let mut report = report
+    for label in &mut report.labels:
+        if label.place.file == .Some(doc.path):
+            label.place = source_place(&label.place, doc)
+    if report.place.file == .Some(doc.path):
+        report.place = source_place(&report.place, doc)
+        report.fixes = []
+    report
+
+fn line_of(doc: &Doc, line: u64?) -> DocLine?:
+    doc.line(u32(line?))
+
+fn source_place(place: &Place, doc: &Doc) -> Place:
+    let .Some(start) = line_of(doc, place.line) else:
+        return Place {}
+    let end_line: u64? = .None
+    for end in line_of(doc, place.end_line):
+        if end.file == start.file:
+            end_line = .Some(u64(end.line))
+    Place { file: .Some(doc.below(start.file)), line: .Some(u64(start.line)), end_line }
+
+## What a report says, wherever it ends and whatever it fixes.
+fn said(report: &Report) -> List[u8]:
+    let mut report = report.clone()
+    report.place.end_line = .None
+    report.place.end_column = .None
+    for label in &mut report.labels:
+        label.place.end_line = .None
+        label.place.end_column = .None
+    for fix in &mut report.fixes:
+        fix.exact = false
+        fix.edits = []
+    let mut w = writer()
+    write_reports(&mut w, &[report])
+    w.bytes

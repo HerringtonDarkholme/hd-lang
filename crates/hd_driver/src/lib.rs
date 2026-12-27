@@ -428,149 +428,76 @@ impl TestCase {
     }
 }
 
-/// Whether a package-relative file is an integration test file
-/// (`module.test.integration`): a file directly under `tests/`.
-#[must_use]
-pub fn integration_test_file(path: &str) -> bool {
-    path.strip_prefix("tests/")
-        .is_some_and(|rest| !rest.contains('/'))
-}
-
-/// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1), built on
-/// its own: the unit-test program, or an integration test file
-/// (`module.test.integration`).
+/// One program of a test run (`docs/compiler/engines-and-test-runner.md`
+/// §19.1), built on its own: the unit tests', an integration test file's or a
+/// doc test's (`selfhost/src/modules/test_programs.hd`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestProgram {
-    /// The integration test file; `None` for the unit-test program.
+    /// Its own file; `None` for the unit tests'.
     pub file: Option<String>,
-    /// The files its build links: FILE's module or the integration test
-    /// file with what it uses (`cli.package.file`), else every file but
-    /// those under `tests/`. A joined CLI program adds the integration roots
-    /// and the shared test modules they reach.
+    /// The files that its build links, in the order of the package's list.
     pub keep: Vec<String>,
     /// The module whose cases it selects ([`Goal::Tests`]).
     pub module: Option<String>,
+    /// Whether it has integration tests or a doc test, which run in the
+    /// package's directory (`cli.test.env.cwd`).
+    pub here: bool,
 }
 
-/// The programs a test run of `package` builds over `sources`: the
-/// unit-test program unless `only` (`hd test FILE`) is an integration test
-/// file; then each integration test file, or `only` alone when it is one.
-/// When `only` is another file, a file under `tests/` is a program only if
-/// `doc(path)` says it is a doc test of `only`'s (`module.test.doc.program`).
+/// What a test run of a package tests.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tested<'a> {
+    /// The one file of `hd test FILE`.
+    pub only: Option<&'a str>,
+    /// The files that hold a doc test each (`module.test.doc.program`).
+    pub docs: &'a [String],
+    /// Whether the integration tests are part of the unit tests' program.
+    pub joined: bool,
+}
+
+/// The programs that a test run of `package` builds over `sources`, which hd
+/// decides (`selfhost/src/modules/test_programs.hd`). Without a module table
+/// one program has every file, and its build reports why.
+///
+/// cost: one job of the stage, and the skims of the files that it reads.
 #[must_use]
 pub fn test_programs(
     package: &str,
     sources: &dyn SourceSet,
-    only: Option<&str>,
-    doc: &dyn Fn(&str) -> bool,
+    tested: &Tested<'_>,
     store: &dyn CacheStore,
 ) -> Vec<TestProgram> {
-    let paths: Vec<String> = sources.list().into_iter().map(|e| e.path).collect();
-    let alone: Vec<&str> = (paths.iter())
-        .filter(|&p| match only {
-            Some(f) if integration_test_file(f) => p == f,
-            Some(_) => doc(p),
-            None => integration_test_file(p),
-        })
-        .map(String::as_str)
-        .collect();
-    let unit = only.filter(|f| !integration_test_file(f));
-    let linked: Vec<Vec<&str>> = unit.iter().chain(&alone).map(|&f| vec![f]).collect();
-    let mut linked = use_closures(package, sources, &linked, store).into_iter();
-    let mut keep = |file: &str| {
-        let set = linked.next().unwrap_or_default();
-        // A file that is not in the package.
-        if set.is_empty() {
-            vec![file.to_owned()]
-        } else {
-            set
+    let listed: Vec<String> = sources.list().into_iter().map(|e| e.path).collect();
+    let found = one_package(package, sources, store).and_then(|table| {
+        let mut wanted = Writer::default();
+        wanted.u8(u8::from(tested.only.is_some()));
+        if let Some(only) = tested.only {
+            wanted.str(only);
         }
-    };
-    let mut out = Vec::new();
-    if !only.is_some_and(integration_test_file) {
-        out.push(TestProgram {
+        wanted.len_of(tested.docs);
+        for file in tested.docs {
+            wanted.str(file);
+        }
+        wanted.u8(u8::from(tested.joined));
+        let files = package_skims(store, sources, &table);
+        let programs = modules::test_programs(&table, &listed, store, &wanted, &|wanted| {
+            let text = |m: usize| read_text(sources, &table.sources[m].1);
+            wanted
+                .iter()
+                .map(|&m| files.get(&table, m, || text(m)))
+                .collect()
+        })?;
+        files.finish(&table);
+        Ok(programs)
+    });
+    found.unwrap_or_else(|_| {
+        vec![TestProgram {
             file: None,
-            keep: match only {
-                Some(f) => keep(f),
-                None => paths
-                    .iter()
-                    .filter(|p| !p.starts_with("tests/"))
-                    .cloned()
-                    .collect(),
-            },
-            module: only.map(|f| hd_project::module_path(package, f)),
-        });
-    }
-    for p in alone {
-        out.push(TestProgram {
-            file: Some(p.to_owned()),
-            keep: keep(p),
-            module: Some(hd_project::module_path(package, p)),
-        });
-    }
-    out
-}
-
-/// A plain CLI test run joins all integration tests to the unit program.
-/// Doc tests still build alone, since e.g. a compile-fail test must fail
-/// independently. A file selection and the web runner use [`test_programs`].
-#[must_use]
-pub fn joined_test_programs(
-    package: &str,
-    sources: &dyn SourceSet,
-    doc: &dyn Fn(&str) -> bool,
-    store: &dyn CacheStore,
-) -> Vec<TestProgram> {
-    let mut keep = Vec::new();
-    let mut separate = Vec::new();
-    let mut integration = false;
-    let mut nested = false;
-    for entry in sources.list() {
-        let path = entry.path;
-        if !path.starts_with("tests/") {
-            keep.push(path);
-        } else if !integration_test_file(&path) {
-            nested = true;
-        } else if doc(&path) {
-            separate.push(path);
-        } else {
-            integration = true;
-            keep.push(path);
-        }
-    }
-    // Without helpers every possible file is already included. Otherwise
-    // one walk starts at all integration roots (rustc_passes' reachable). It
-    // goes through source modules as well, but only reached helpers are
-    // kept. Cost: one discovery, one visit per reached module and use,
-    // regardless of how many integration files share them.
-    let roots: Vec<&str> = (keep.iter().map(String::as_str))
-        .filter(|p| integration && nested && integration_test_file(p))
-        .collect();
-    let joined = usize::from(!roots.is_empty());
-    let mut programs = vec![roots];
-    programs.truncate(joined);
-    programs.extend(separate.iter().map(|p| vec![p.as_str()]));
-    let mut linked = use_closures(package, sources, &programs, store).into_iter();
-    if joined == 1 {
-        let helpers = linked.next().unwrap_or_default();
-        keep.extend(
-            (helpers.into_iter()).filter(|p| p.starts_with("tests/") && !integration_test_file(p)),
-        );
-        keep.sort_stable();
-    }
-    let mut out = vec![TestProgram {
-        file: None,
-        keep,
-        module: None,
-    }];
-    for (path, keep) in separate.into_iter().zip(linked) {
-        out.push(TestProgram {
-            keep,
-            module: Some(hd_project::module_path(package, &path)),
-            file: Some(path),
-        });
-    }
-    out
+            keep: listed,
+            module: None,
+            here: false,
+        }]
+    })
 }
 
 /// A body as collection reads it, after the ownership passes
@@ -2876,49 +2803,6 @@ fn module_graph(
         skims,
         misused: found,
         decided: made.decided,
-    })
-}
-
-/// For each of `files`, the files of a package that its module reaches
-/// through its `use` lines, deeply, itself first: the part of the package
-/// that `hd test FILE` and `hd check FILE` link with FILE's module
-/// (`cli.package.file`), and that `hd test --affected` maps an edit back
-/// through. A `tests:` block's uses count, though they make no unit
-/// edge: its cases read those modules. Only discovery and skims run, no
-/// check. `files` may take together the files that one program links.
-fn use_closures(
-    package: &str,
-    sources: &dyn SourceSet,
-    programs: &[Vec<&str>],
-    store: &dyn CacheStore,
-) -> Vec<Vec<String>> {
-    if programs.is_empty() {
-        return Vec::new();
-    }
-    let linked = one_package(package, sources, store).and_then(|table| {
-        let at: HashMap<&str, usize> = (table.files.iter().enumerate())
-            .map(|(m, file)| (file.as_str(), m))
-            .collect();
-        let starts: Vec<Vec<usize>> = programs
-            .iter()
-            .map(|files| files.iter().filter_map(|f| at.get(f).copied()).collect())
-            .collect();
-        let files = package_skims(store, sources, &table);
-        let sets = modules::closures(&table, store, &starts, &|wanted| {
-            let text = |m: usize| read_text(sources, &table.sources[m].1);
-            wanted
-                .iter()
-                .map(|&m| files.get(&table, m, || text(m)))
-                .collect()
-        })?;
-        files.finish(&table);
-        let paths = |set: &Vec<usize>| set.iter().map(|&m| table.files[m].clone()).collect();
-        Ok(sets.iter().map(paths).collect())
-    });
-    // The build of the program itself reports why.
-    linked.unwrap_or_else(|_| {
-        let all: Vec<String> = sources.list().into_iter().map(|e| e.path).collect();
-        programs.iter().map(|_| all.clone()).collect()
     })
 }
 

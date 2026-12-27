@@ -10,7 +10,7 @@
 ##
 ## Cost: one step for each snapshot; for each file its text once, whatever its
 ## count of calls.
-use pkg.command.test_jobs.{DocLine, Origin, source}
+use pkg.command.test_jobs.{Doc, DocLine, source}
 use pkg.host.Launcher
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.STRING
@@ -57,32 +57,27 @@ fn parsed(record: string) -> (Site?, string)?:
         _ => return .None
     .Some((.Some(Site { kind, file: fields[1], line, start, end }), fields[7]))
 
-## Where `site`, which a program of `origin` wrote, is in a file of the
-## package: a doc test's lines are those of its block's source.
-fn placed(site: Site, origin: &Origin) -> Site?:
-    match origin:
-        .Unknown => .None
-        .Package => .Some(site)
-        .Doc(path, lines) =>
-            if site.file != path:
-                return .Some(site)
-            first := line_of(lines, site.start._0)?
-            last := line_of(lines, site.end._0)?
-            if first.file != last.file || first.comment != last.comment:
-                return .None
-            .Some(
-                Site {
-                    kind: site.kind,
-                    file: first.file,
-                    line: line_of(lines, site.line)?.line,
-                    start: (first.line, shifted(site.start._1, first.shift)?),
-                    end: (last.line, shifted(site.end._1, last.shift)?),
-                    doc: first.comment,
-                },
-            )
-
-fn line_of(lines: &List[DocLine], line: u32) -> DocLine?:
-    lines.get(usize(line.checked_sub(1)?))
+## Where `site`, which a program wrote, is in a file of the package: in the
+## program of a doc test, the lines are those of its block's source.
+fn placed(site: Site, doc: &(Doc?)) -> Site?:
+    let .Some(doc) = doc else:
+        return .Some(site)
+    if site.file != doc.path:
+        return .Some(site)
+    first := doc.line(site.start._0)?
+    last := doc.line(site.end._0)?
+    if first.file != last.file:
+        return .None
+    .Some(
+        Site {
+            kind: site.kind,
+            file: doc.files[first.file]._0,
+            line: doc.line(site.line)?.line,
+            start: (first.line, shifted(site.start._1, first.shift)?),
+            end: (last.line, shifted(site.end._1, last.shift)?),
+            doc: first.file == 0,
+        },
+    )
 
 fn shifted(column: u32, shift: i32) -> u32?:
     moved := i64(column) - i64(shift)
@@ -115,13 +110,13 @@ impl Updates:
         Updates {}
 
     ## Takes the `snapshots` that a finished case of the test program at
-    ## `program` recorded: why the case fails, if no update can rewrite one of
-    ## them.
+    ## `program` recorded, which is `doc` if it is a doc test: why the case
+    ## fails, if no update can rewrite one of them.
     pub fn record(
         &mut self,
         program: usize,
         snapshots: &List[string],
-        origin: &Origin,
+        doc: &(Doc?),
     ) -> Result[string?, string]:
         let lost: string? = .None
         for record in snapshots:
@@ -129,7 +124,7 @@ impl Updates:
                 return .Err("internal: a snapshot update without its site")
             let place: Site? = .None
             for site in site:
-                place = placed(site, origin)
+                place = placed(site, doc)
             match place:
                 .Some(site) => self.want(site, text, program)
                 .None =>
@@ -374,19 +369,29 @@ tests:
         )
 
     it("a doc test's site is in the lines that its program comes from"):
-        let lines: List[DocLine] = [
-            DocLine { file: "a.hd", line: 4, comment: true, shift: 0 },
-            DocLine { file: "a.hd", line: 5, comment: true, shift: 4 },
-            DocLine { file: "inc.hd", line: 1, comment: false, shift: 0 },
-        ]
-        origin := Origin.Doc("f.hd", lines)
+        doc := Option.Some(
+            Doc {
+                path: "f.hd",
+                name: "doc f[0]",
+                text: "",
+                files: [("a.hd", "a.hd"), ("/w/inc.hd", "inc.hd")],
+                lines: [
+                    DocLine { file: 0, line: 4, shift: 0 },
+                    DocLine { file: 0, line: 5, shift: 4 },
+                    DocLine { file: 1, line: 1, shift: 0 },
+                ],
+            },
+        )
         assert_equal(
-            placed(site(.Add, (2, 14), (2, 17)), &origin),
+            placed(site(.Add, (2, 14), (2, 17)), &doc),
             .Some(Site { ...site(.Add, (5, 10), (5, 13), doc=true), file: "a.hd" }),
         )
-        assert_equal(placed(site(.Add, (2, 14), (3, 1)), &origin), .None)
-        assert_equal(placed(site(.Add, (9, 1), (9, 2)), &origin), .None)
-        assert_equal(placed(site(.Add, (2, 1), (2, 2)), &.Unknown), .None)
+        assert_equal(
+            placed(site(.Add, (3, 1), (3, 2)), &doc),
+            .Some(Site { ...site(.Add, (1, 1), (1, 2)), file: "/w/inc.hd" }),
+        )
+        assert_equal(placed(site(.Add, (2, 14), (3, 1)), &doc), .None)
+        assert_equal(placed(site(.Add, (9, 1), (9, 2)), &doc), .None)
 
     ## A record of a call without `expect` in `f.hd`.
     fn added(line: usize, text: string) -> string:
@@ -410,7 +415,7 @@ tests:
             files.create_dir_all!(Path("/w")).unwrap()
             write_text!(Path("/w/f.hd"), disk).unwrap()
             let mut updates = Updates::new()
-            assert_equal(updates.record(0, &records, &.Package), .Ok(.None))
+            assert_equal(updates.record(0, &records, &.None), .Ok(.None))
             done := updates.apply!().unwrap()
             (done, read_text!(Path("/w/f.hd")).unwrap())
 
@@ -456,7 +461,7 @@ tests:
         let mut updates = Updates::new()
         record := "|<std>/x.hd|1|1|1|1|1|t".replace("|", "\u{1f}")
         assert_equal(
-            updates.record(0, &[record], &.Package),
+            updates.record(0, &[record], &.None),
             .Ok(
                 .Some(
                     "an update run cannot rewrite a snapshot here (a call from a library); the text is \"t\"",
@@ -464,6 +469,6 @@ tests:
             ),
         )
         assert_equal(
-            updates.record(0, &["x"], &.Package),
+            updates.record(0, &["x"], &.None),
             .Err("internal: a snapshot update without its site"),
         )

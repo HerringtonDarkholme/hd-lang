@@ -206,7 +206,7 @@ impl Material:
 
 ## The report of an include line of the file `shown` that cannot be read
 ## (`cli.doc.include.span`).
-fn unread(shown: string, why: &IncludeError) -> Report:
+pub fn unread(shown: string, why: &IncludeError) -> Report:
     let mut report = error("cannot include `${why.path}`: ${why.message}")
     report.code = .Some("doc-include")
     let line: u64? = .Some(u64(why.line))

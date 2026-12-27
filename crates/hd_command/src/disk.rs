@@ -852,7 +852,7 @@ mod stamp_tests {
         assert!(out.diags.is_empty(), "{}", out.render());
         let check = sources.reads.swap(0, Ordering::Relaxed);
         let _ = hd_driver::source_flags(&package, &sources, store);
-        let _ = hd_driver::test_programs(&package, &sources, None, &|_| false, store);
+        let _ = hd_driver::test_programs(&package, &sources, &hd_driver::Tested::default(), store);
         (check, sources.reads.load(Ordering::Relaxed))
     }
 
