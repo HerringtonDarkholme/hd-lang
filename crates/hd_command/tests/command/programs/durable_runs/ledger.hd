@@ -3,7 +3,7 @@ use std.path.Path
 use std.time.{Clock, ms, sleep}
 
 pub fn main!() -> void $ Console + Clock + FsWrite:
-    ledger := Path("PATH")
+    ledger := Path("ledger")
     append_text!(ledger, "charge\n").unwrap()
     sleep!(ms(20))
     append_text!(ledger, "remind\n").unwrap()

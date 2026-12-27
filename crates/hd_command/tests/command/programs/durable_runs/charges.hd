@@ -1,11 +1,14 @@
+use std.fs.{FsRead, read_text}
 use std.http.{Http, post}
+use std.path.Path
 use std.time.{Clock, ms, sleep}
 
 # Three charges in order, each a POST the fake server counts, with a
 # sleep between them.
-pub fn main!() -> void $ Console + Clock + Http:
+pub fn main!() -> void $ Console + Clock + FsRead + Http:
+    port := read_text!(Path("port")).unwrap()
     for i in 0..3:
-        match post!("http://127.0.0.1:PORT/charge/${i}", i):
+        match post!("http://127.0.0.1:${port}/charge/${i}", i):
             .Ok(_) => println("charged ${i}")
             .Err(_) => println("failed ${i}")
         sleep!(ms(1))
