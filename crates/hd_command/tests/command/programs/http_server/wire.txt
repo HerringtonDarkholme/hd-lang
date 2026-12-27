@@ -1,0 +1,32 @@
+headers: HTTP/1.1 200 OK: Method.Get http://localhost/headers?q=1
+cookies 2, length ["39"]
+connection false, date false
+headers: HTTP/1.1 200 OK: Method.Get http://localhost/headers?q=1
+cookies 2, length ["39"]
+connection false, date false
+1.0: hello, ["5"] []
+1.0: hello, ["5"] []
+overflow: HTTP/1.1 503 Service Unavailable, retry after ["1"]
+the first: HTTP/1.1 200 OK: busy
+the refused: HTTP/1.1 200 OK: hello
+chunked upload: HTTP/1.1 200 OK: abcdefghi, no length
+sized upload: HTTP/1.1 200 OK: abcdefghi, 9
+two framings: true, closed after 0 bytes
+two framings: true, closed after 0 bytes
+unread upload: HTTP/1.1 200 OK: complete response
+closed after 0 bytes
+stream: HTTP/1.1 200 OK: onetwothree
+HEAD /: HTTP/1.1 200 OK: 
+GET /none: HTTP/1.1 204 No Content: 
+GET /unchanged: HTTP/1.1 304 Not Modified: 
+after them: HTTP/1.1 200 OK: hello
+large head: HTTP/1.1 431 Request Header Fields Too Large: 
+deadline: HTTP/1.1 504 Gateway Timeout: request timed out
+type ["text/plain; charset=utf-8"]
+stalled upload: HTTP/1.1 504 Gateway Timeout: request timed out
+after a client that never reads: HTTP/1.1 200 OK: hello
+after a client that left: HTTP/1.1 200 OK: hello
+work: HTTP/1.1 200 OK: sent
+after the work: HTTP/1.1 200 OK: hello
+stop: HTTP/1.1 503 Service Unavailable: 
+stopped

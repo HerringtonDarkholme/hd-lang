@@ -392,16 +392,6 @@ impl Server {
         });
         Ok(Self(shared))
     }
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn address(&self) -> SocketAddr {
-        self.0.address
-    }
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn active(&self) -> usize {
-        lock(&self.0.state).jobs.len()
-    }
     pub async fn accept(&self) -> Result<Option<WireIncoming>, Error> {
         let (send, receive) = oneshot::channel();
         let key = {

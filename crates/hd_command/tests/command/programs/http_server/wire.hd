@@ -1,0 +1,297 @@
+use std.cli.{Args, args}
+use std.http.{
+    Body,
+    BodySink,
+    Cookie,
+    HttpServer,
+    Request,
+    RequestInfo,
+    Response,
+    ServerLimits,
+    serve,
+}
+use std.io.{BufReader, IoError, Read, Write}
+use std.net.{Net, TcpStream, connect}
+use std.process.{Command, Process}
+use std.task.join
+use std.time.{Clock, ms, s, sleep}
+
+fn stream!(sink: BodySink) -> void $ Clock:
+    let mut out = sink
+    for text in ["one", "two", "three"]:
+        out.write!(text.to_utf8()).expect("a reading client")
+        sleep!(ms(5))
+
+# Writes until the client has read nothing for the deadline.
+fn flood!(sink: BodySink) -> void:
+    let mut out = sink
+    let chunk: List[u8] = List::filled(65536, 97)
+    while true:
+        match out.write!(chunk.clone()):
+            .Ok(()) => pass
+            .Err(_) => return
+
+fn handle!(request: Request) -> Response $ Clock + RequestInfo:
+    path := request.url.path
+    match path:
+        "/slow" =>
+            sleep!(s(60))
+            Response::status(.Ok).set_text("late")
+        "/busy" =>
+            sleep!(ms(200))
+            Response::status(.Ok).set_text("busy")
+        "/work" =>
+            $.use(RequestInfo).wait_until(sleep(s(60)))
+            Response::status(.Ok).set_text("sent")
+        "/none" => Response::status(.NoContent).set_text("hidden")
+        "/unchanged" => Response::status(.NotModified).set_text("hidden")
+        "/stream" =>
+            let (sink, body) = Body::pipe(1)
+            $.use(RequestInfo).wait_until(stream(sink))
+            Response { status: .Ok, body: body }
+        "/flood" =>
+            let (sink, body) = Body::pipe(1)
+            $.use(RequestInfo).wait_until(flood(sink))
+            Response { status: .Ok, body: body }
+        "/ignored" => Response::status(.Ok).set_text("complete response")
+        "/read" =>
+            let mut reader = request.body.reader().expect("an unread body")
+            let mut read: List[u8] = []
+            while true:
+                chunk := reader.read!(2).expect("a whole upload")
+                if chunk.is_empty():
+                    break
+                read.extend(chunk)
+            length := request.header(.ContentLength).unwrap_or("no length")
+            Response::status(.Ok).set_text("${string::from_utf8_lossy(read)}, $length")
+        "/headers" =>
+            Response::status(.Ok)
+                .set_text("${debug(request.method)} ${request.url}")
+                .set_cookie(Cookie { name: "one", value: "1" })
+                .set_cookie(Cookie { name: "two", value: "2" })
+                .set_header(.ContentLength, "999")
+                .set_header(.Date, "fake")
+                .set_header(.Other("Connection"), "close")
+        _ => Response::status(.Ok).set_text("hello")
+
+struct Socket:
+    stream: *mut dyn TcpStream
+
+impl Read for Socket:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.stream.read!(max).map_err(fn(error): IoError.Other("$error"))
+
+# A client that writes its requests byte by byte, and reads the answers.
+struct Client:
+    stream: *mut dyn TcpStream
+    reader: BufReader[Socket]
+
+fn dial!(port: u16) -> Client $ Net + Clock:
+    # cost: until the server listens.
+    while true:
+        match connect!("127.0.0.1", port):
+            .Ok(stream) =>
+                _ := stream.set_timeout(.Some(s(5)))
+                return Client { stream, reader: BufReader::new(Socket { stream }) }
+            .Err(_) => sleep!(ms(5))
+    panic("unreachable")
+
+struct Reply:
+    status: string
+    headers: List[(string, string)] = []
+    body: string = ""
+
+impl Reply:
+    fn all(&self, name: string) -> List[string]:
+        [for (key, value) in &self.headers if key == name => value]
+
+fn hex(text: &string) -> usize:
+    let n: u32 = 0
+    for c in text.chars():
+        n = n * 16 + c.to_digit(16).expect("a chunk's size")
+    usize(n)
+
+impl Client:
+    fn send!(&mut self, text: string) -> void:
+        self.stream.write!(text.to_utf8()).expect("a server that reads")
+
+    fn get!(&mut self, path: string) -> Reply:
+        self.send!("GET $path HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        self.reply!()
+
+    fn line!(&mut self) -> string:
+        self.reader.read_line!().expect("an answer in time").unwrap_or("").trim_end().to_string()
+
+    fn reply!(&mut self, has_body: bool = true) -> Reply:
+        let mut reply = Reply { status: self.line!() }
+        while true:
+            line := self.line!()
+            let .Some((name, value)) = line.split_once(": ") else:
+                break
+            reply.headers.push((name.to_ascii_lowercase(), value.to_string()))
+        if !has_body:
+            return reply
+        let mut body: List[u8] = []
+        if reply.all("transfer-encoding") == ["chunked"]:
+            while true:
+                size := hex(&self.line!())
+                body.extend(self.reader.read_exact!(size).expect("a whole chunk"))
+                _ := self.line!()
+                if size == 0:
+                    break
+        else:
+            for size in reply.all("content-length"):
+                body = self.reader.read_exact!(size.parse::[usize]().expect("a length"))
+                    .expect("a body")
+        reply.body = string::from_utf8_lossy(body)
+        reply
+
+    # What follows the last answer: nothing, once the server closed.
+    fn rest!(&mut self) -> string:
+        match self.reader.read_to_end!():
+            .Ok(bytes) => "closed after ${bytes.len()} bytes"
+            .Err(error) => "$error"
+
+fn say(what: string, reply: &Reply) -> void $ Console:
+    println("$what: ${reply.status}: ${reply.body}")
+
+# Asks until the server has room for the request.
+fn admitted!(client: &mut Client, path: string) -> Reply $ Clock:
+    # cost: until the request before it has ended.
+    while true:
+        reply := client.get!(path)
+        if !reply.status.contains("503"):
+            return reply
+        sleep!(ms(5))
+    panic("unreachable")
+
+fn upload(path: string, headers: string, body: string) -> string:
+    "POST $path HTTP/1.1\r\nHost: localhost\r\n$headers\r\n$body"
+
+fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
+    let mut client = dial!(port)
+    # One connection carries many requests. The server frames the answer.
+    for _ in 0..2:
+        reply := client.get!("/headers?q=1")
+        say("headers", &reply)
+        println(
+            "cookies ${reply.all("set-cookie").len()}, length ${debug(reply.all("content-length"))}",
+        )
+        println(
+            "connection ${debug(reply.all("connection").contains(&"close"))}, date ${reply.all("date").contains(&"fake")}",
+        )
+
+    # A whole body has a length, so an HTTP/1.0 connection stays open.
+    for _ in 0..2:
+        client.send!("GET / HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
+        reply := client.reply!()
+        println(
+            "1.0: ${reply.body}, ${debug(reply.all("content-length"))} ${debug(reply.all("transfer-encoding"))}",
+        )
+
+    # One request at a time: another is refused until the first has ended.
+    let mut other = dial!(port)
+    client.send!("GET /busy HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    let refused = other.get!("/")
+    # cost: until the server has read the first.
+    while !refused.status.contains("503"):
+        refused = other.get!("/")
+    println("overflow: ${refused.status}, retry after ${debug(refused.all("retry-after"))}")
+    say("the first", &client.reply!())
+    say("the refused", &admitted!(&mut other, "/"))
+
+    # An upload past the bounded first part streams.
+    chunks := "6\r\nabcdef\r\n3\r\nghi\r\n0\r\n\r\n"
+    for (what, header, body) in [
+        ("chunked upload", "Transfer-Encoding: chunked", chunks),
+        ("sized upload", "Content-Length: 9", "abcdefghi"),
+    ]:
+        let mut client = dial!(port)
+        client.send!(upload("/read", "$header\r\n", body))
+        say(what, &client.reply!())
+
+    # `Transfer-Encoding` wins over a length, and the connection ends.
+    for headers in [
+        "Content-Length: 99\r\nTransfer-Encoding: chunked\r\n",
+        "Transfer-Encoding: chunked\r\nContent-Length: 99\r\n",
+    ]:
+        let mut client = dial!(port)
+        client.send!(upload("/read", headers, chunks))
+        reply := client.reply!()
+        # RFC 9112, 6.3: a server may refuse it instead.
+        read := reply.status.contains("400") || reply.body == "abcdefghi, no length"
+        println("two framings: $read, ${client.rest!()}")
+
+    # The body that a handler leaves unread closes its connection.
+    let mut unread = dial!(port)
+    unread.send!(upload("/ignored", "Content-Length: 1000000\r\n", "abc"))
+    say("unread upload", &unread.reply!())
+    println(unread.rest!())
+
+    say("stream", &admitted!(&mut client, "/stream"))
+
+    # A response with no body sends none of the one it was given.
+    for (method, path) in [("HEAD", "/"), ("GET", "/none"), ("GET", "/unchanged")]:
+        client.send!("$method $path HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        say("$method $path", &client.reply!(has_body=false))
+    say("after them", &client.get!("/"))
+
+    # A request head past its bound never reaches a handler, and its upload
+    # may go on.
+    let mut large = dial!(port)
+    padding := "X-Large: ${"a".repeat(400)}\r\nContent-Length: 32768\r\n"
+    large.send!(upload("/", padding, "b".repeat(16384)))
+    say("large head", &Reply { ...large.reply!(), body: "" })
+
+    # The deadline ends a handler, and an upload that never comes.
+    late := client.get!("/slow")
+    say("deadline", &late)
+    println("type ${debug(late.all("content-type"))}")
+    _ := admitted!(&mut client, "/")
+    let mut stalled = dial!(port)
+    stalled.send!(upload("/read", "Content-Length: 1000\r\n", "a"))
+    say("stalled upload", &stalled.reply!())
+    _ := admitted!(&mut client, "/")
+    let mut deaf = dial!(port)
+    # cost: until the request before it has ended.
+    while true:
+        deaf.send!("GET /flood HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        if !deaf.reply!(has_body=false).status.contains("503"):
+            break
+    let mut next = dial!(port)
+    say("after a client that never reads", &admitted!(&mut next, "/"))
+    _ := deaf.stream.close()
+
+    # A client that leaves, and work past its bound, free their places.
+    let mut gone = dial!(port)
+    gone.send!("GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    sleep!(ms(20))
+    _ := gone.stream.close()
+    say("after a client that left", &admitted!(&mut next, "/"))
+    say("work", &next.get!("/work"))
+    say("after the work", &admitted!(&mut next, "/"))
+
+    # A stop drains for its bound, then answers what still runs.
+    next.send!("GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    sleep!(ms(20))
+    _ := Command::new("sh").args(["-c", "kill -TERM \$(cat pid)"]).run!().expect("a signal")
+    say("stop", &Reply { ...next.reply!(), body: "" })
+
+fn listen!() -> string $ Clock + HttpServer:
+    limits := ServerLimits {
+        concurrency: 1,
+        deadline: ms(800),
+        cleanup: ms(50),
+        after: ms(50),
+        drain: ms(50),
+        body: 3,
+        headers: 256,
+    }
+    $.with(HttpServer=$.use(HttpServer).with_limits(limits)):
+        match serve!(handle):
+            .Ok(()) => "stopped"
+            .Err(error) => "$error"
+
+pub fn main!() -> void $ Args + Clock + Console + HttpServer + Net + Process:
+    port := args()[0].parse::[u16]().expect("a port")
+    println(join!(listen(), ask(port))._0)

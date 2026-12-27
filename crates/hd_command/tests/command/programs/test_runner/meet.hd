@@ -1,0 +1,12 @@
+use std.cli.{Args, args}
+use std.fs.{FsRead, FsWrite, stat, write_text}
+use std.path.Path
+use std.time.{Clock, ms, sleep}
+
+# Ends once both of two such programs run: each waits for the other's file.
+pub fn main!() -> void $ Args + Clock + Console + FsRead + FsWrite:
+    let (own, other) = (args()[0], args()[1])
+    write_text!(Path(own), "here").unwrap()
+    while stat!(Path(other)).unwrap().is_none():
+        sleep!(5ms)
+    println("$own met $other")

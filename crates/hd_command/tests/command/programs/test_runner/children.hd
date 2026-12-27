@@ -1,0 +1,24 @@
+use std.fs.{FsRead, stat}
+use std.path.Path
+use std.process.{Command, Process}
+use std.task.{join, race}
+use std.testing.assert_equal
+use std.time.{Clock, ms, sleep}
+
+fn meets!(own: string, other: string) -> string $ Process:
+    Command::new("meet").args([own, other]).run!().expect("meet").stdout
+
+fn spins!() -> string $ Process:
+    Command::new("spin").run!().expect("spin").stdout
+
+fn spinning!() -> string $ Clock + FsRead:
+    while stat!(Path("spinning")).unwrap().is_none():
+        sleep!(5ms)
+    "it spins"
+
+it("runs two children at once"):
+    let (a, b) = join!(meets("a", "b"), meets("b", "a"))
+    assert_equal((a, b), ("a met b\n", "b met a\n"))
+
+it("goes on without a child that computes"):
+    assert_equal(race!(spins(), spinning()), "it spins")

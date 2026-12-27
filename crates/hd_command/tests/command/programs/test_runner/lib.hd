@@ -1,0 +1,73 @@
+use std.testing.Choices
+use std.time.ms
+
+# How many bodies this instance ran.
+let RAN: i64 = 0
+
+fn count() -> i64:
+    RAN += 1
+    RAN
+
+fn size(c: &mut Choices) -> i64:
+    c.int(0..=40)
+
+fn dropped(c: &mut Choices) -> i64:
+    c.assume(false)
+    panic("the case was dropped before this")
+
+fn endless(n: i64) -> i64:
+    1 + endless(n + 1)
+
+fn spin(stop: i32) -> i32:
+    let total: i32 = 0
+    while total != stop:
+        total = (total + 1) % 1000
+    total
+
+tests:
+    use std.testing.{assert, assert_equal, it_each, it_prop_with, skip}
+
+    it("starts in an instance of its own"):
+        assert_equal(count(), 1)
+
+    it_each("starts each row in one", [1, 2, 3], body=fn!(_row: i32):
+        assert_equal(count(), 1)
+    )
+
+    it_each("has no row", [1].filter(fn(n): *n > 1), body=fn!(_row: i32):
+        panic("a row")
+    )
+
+    it_prop_with("fails by what ran before it", gen=size, cases=5, prop=fn!(_n: i64):
+        assert(count() != 3)
+    )
+
+    it_prop_with("skips its replay", gen=size, cases=200, prop=fn!(n: i64):
+        if n >= 3:
+            if count() == 1:
+                skip("no second look")
+            panic("three")
+        _ := count()
+    )
+
+    it_prop_with("hangs in its replay", gen=size, cases=200, prop=fn!(n: i64):
+        if n >= 3:
+            if count() == 1:
+                _ := spin(-1)
+            panic("three")
+        _ := count()
+    )
+
+    it_prop_with("drops before it panics", gen=dropped, cases=2, prop=fn!(_n: i64):
+        pass
+    )
+
+    it_prop_with("runs out of stack", gen=size, cases=200, prop=fn!(n: i64):
+        if n >= 5:
+            assert(endless(n) > 0)
+        if n >= 3:
+            assert(endless(-n) > 0)
+    )
+
+    it("spins", timeout=20ms):
+        _ := spin(-1)

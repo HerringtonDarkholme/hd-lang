@@ -17,11 +17,9 @@
 //! forward.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use crate::host::Host;
-use crate::testing::State;
-use crate::{Module, NativeBodyRunner, TestEngine, TestModule, WasmtimeInstance};
+use crate::{Module, TestEngine, TestModule, WasmtimeInstance};
 
 /// A loaded [`Module`]'s compiled code.
 pub trait ModuleExt {
@@ -48,24 +46,15 @@ impl TestEngineExt for TestEngine {
     }
 }
 
-/// A [`TestModule`]'s compiled code and its prepared imports.
+/// A [`TestModule`]'s compiled code.
 pub trait TestModuleExt {
     /// The code, shared by every compile of the same bytes.
     fn code(&self) -> &Arc<wasmtime::Module>;
-    /// The host kinds whose imports are resolved.
-    fn prepared_hosts(&self) -> usize;
 }
 
 impl TestModuleExt for TestModule {
     fn code(&self) -> &Arc<wasmtime::Module> {
         &self.0.module
-    }
-    fn prepared_hosts(&self) -> usize {
-        self.0
-            .prepared
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
     }
 }
 
@@ -73,40 +62,11 @@ impl TestModuleExt for TestModule {
 pub trait WasmtimeInstanceExt {
     /// The host state of the instance's store.
     fn host(&self) -> &Host;
-    /// Whether the last call trapped.
-    fn last_trapped(&self) -> bool;
 }
 
 impl WasmtimeInstanceExt for WasmtimeInstance {
     fn host(&self) -> &Host {
         self.store.data()
-    }
-    fn last_trapped(&self) -> bool {
-        self.last_trapped
-    }
-}
-
-/// A [`NativeBodyRunner`]'s retained instance.
-pub trait NativeBodyRunnerExt {
-    /// The instance kept for the property's next body, if any.
-    fn instance(&self) -> Option<&WasmtimeInstance>;
-}
-
-impl NativeBodyRunnerExt for NativeBodyRunner {
-    fn instance(&self) -> Option<&WasmtimeInstance> {
-        self.instance.as_ref()
-    }
-}
-
-/// A case [`State`]'s host deadline.
-pub trait StateExt {
-    /// Sets the deadline of the case's host operations.
-    fn set_io_deadline(&self, deadline: Option<Instant>);
-}
-
-impl StateExt for State {
-    fn set_io_deadline(&self, deadline: Option<Instant>) {
-        State::set_io_deadline(self, deadline);
     }
 }
 
@@ -455,9 +415,6 @@ pub mod process {
     pub mod native {
         pub use crate::process::native::*;
     }
-    pub mod test_child {
-        pub use crate::process::test_child::*;
-    }
 }
 pub mod runtime {
     pub mod io {
@@ -497,8 +454,4 @@ pub mod workers {
 }
 pub mod steps {
     pub use crate::steps::{Ended, Stepped, ran};
-}
-
-pub mod server {
-    pub use crate::server::*;
 }
