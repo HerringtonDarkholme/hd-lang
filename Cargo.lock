@@ -817,6 +817,7 @@ dependencies = [
  "rustix",
  "serde",
  "syn 3.0.10",
+ "wasmparser 0.261.0",
 ]
 
 [[package]]
