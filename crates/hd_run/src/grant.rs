@@ -1,15 +1,31 @@
-//! Capability grants as the host applies them (Capability Grants, Grant
-//! Scopes and Environment Grant in `spec/cli/command-line.md`): one resolved
-//! grant per program, and the scope checks a provider asks before it touches
-//! a resource. The program `hd` puts a table and flags together
-//! (`selfhost/src/command/limits.hd`).
+//! What a program may do of its host (Capability Grants, Grant Scopes and
+//! Environment Grant in `spec/cli/command-line.md`): its limits, as the program
+//! `hd` put them together (`selfhost/src/command/limits.hd`), and the questions
+//! that a provider asks before it touches a resource. What an entry covers is
+//! decided in hd (`selfhost/src/run`, by [`crate::rules`]); only that a trait
+//! has no limit, or is denied, is read off here.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use hd_base::path::canonicalize;
+use hd_base::wire::{Reader, Writer};
 use hd_host_abi::schema::Interface;
+
+use crate::rules::answer;
+use parts::Parts;
+
+mod parts;
+
+/// The jobs' numbers (`selfhost/src/run/jobs.hd`).
+const NAMES: u8 = 1;
+const HOST: u8 = 2;
+const LISTEN: u8 = 3;
+const PLACE: u8 = 4;
+const REFUSED: u8 = 5;
+const REAL: u8 = 6;
+const CONSENT: u8 = 7;
 
 /// A trait's resolved limit; a trait with none has no limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,238 +40,161 @@ pub enum Limit {
 /// A program's grant: the limit of each trait that has one
 /// (`cli.cap.order.default`: every other trait has no limit).
 ///
-/// Cost: the limits are indexed by key once per run, when the grant is
-/// resolved; every host operation's check is one O(log L) probe for L
-/// limited traits, not a scan.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Cost: one probe for a trait without a limit or a denied one. One with
+/// entries costs a job in hd, about 1.5 microseconds and a pass over them,
+/// which a name of the environment or of the system costs once.
+#[derive(Clone, Debug, Default)]
 pub struct Grants {
     limits: BTreeMap<String, Limit>,
-    /// The root manifest's consent to load package host providers, and
-    /// every total deny: the one check of [`Consent`].
+    /// The root manifest's consent to load package host providers.
     pub consent: Consent,
+    /// Whether each `Env` and `Sys` name that was asked about is covered: the
+    /// variables that are set and the system's facts, so a program cannot grow
+    /// it.
+    covered: Arc<Mutex<BTreeMap<String, bool>>>,
 }
 
-/// What the root manifest and the flags say about loading a provider
-/// (`cli.host.package.manifest-consent`, `no-flag-consent`,
-/// `cli.cap.order.deny`), indexed once by key: `false` for a key that the
-/// table or any flag denies, `true` for one whose table value is an
-/// explicit `true` and that nothing denies. Wasmtime's native preflight asks
-/// it; the program `hd` makes it (`Consent` of
-/// `selfhost/src/command/providers.hd`), and asks the same before it selects a
-/// provider.
-///
-/// Cost: building it is O(k log k) for k keys; a probe is O(log k).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Consent(BTreeMap<String, bool>);
-
-impl FromIterator<(String, bool)> for Consent {
-    /// Whether each key consents. A deny of a key that is given twice wins.
-    fn from_iter<I: IntoIterator<Item = (String, bool)>>(entries: I) -> Consent {
-        let mut keys = BTreeMap::new();
-        for (key, consents) in entries {
-            *keys.entry(key).or_insert(consents) &= consents;
-        }
-        Consent(keys)
+impl PartialEq for Grants {
+    fn eq(&self, other: &Grants) -> bool {
+        (&self.limits, &self.consent) == (&other.limits, &other.consent)
     }
 }
 
-/// Why the root manifest does not let a package host trait's provider load.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackageRefusal<'a> {
-    /// The table or a flag sets this source path `false`.
-    Denied(&'a str),
-    /// No source path of the trait has an explicit `true` in the table;
-    /// the first path, which the fix names, if it has any.
-    Absent(Option<&'a str>),
+impl Eq for Grants {}
+
+/// Which package host traits' providers may load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Consent {
+    /// Each: the program is `hd`'s own, and `hd` is what provides them.
+    Own,
+    /// What the root manifest and the flags say of each name
+    /// (`cli.host.package.manifest-consent`): `true` for an explicit `true` of
+    /// the table, `false` for a deny.
+    Says(BTreeMap<String, bool>),
+}
+
+impl Default for Consent {
+    fn default() -> Consent {
+        Consent::Says(BTreeMap::new())
+    }
+}
+
+impl FromIterator<(String, bool)> for Consent {
+    fn from_iter<I: IntoIterator<Item = (String, bool)>>(entries: I) -> Consent {
+        Consent::Says(entries.into_iter().collect())
+    }
 }
 
 impl Consent {
-    /// Each key the index decides and whether it consents, in key order: what
-    /// a durable run pins.
+    /// What each name says, in their order: what a durable run pins.
     pub fn entries(&self) -> impl Iterator<Item = (&str, bool)> {
-        self.0
-            .iter()
-            .map(|(key, consents)| (key.as_str(), *consents))
+        let says = match self {
+            Consent::Own => None,
+            Consent::Says(says) => Some(says),
+        };
+        let says = says.into_iter().flatten();
+        says.map(|(name, consents)| (name.as_str(), *consents))
     }
 
-    /// The source path through which the root manifest consents to load a
-    /// provider for `interface`: none of its paths denied, and one with an
-    /// explicit table `true`. O(s log k) for its s source paths.
-    pub fn package<'a>(&self, interface: &'a Interface) -> Result<&'a str, PackageRefusal<'a>> {
-        let mut consented = None;
-        for path in &interface.selectors {
-            match self.0.get(path.as_str()) {
-                Some(false) => return Err(PackageRefusal::Denied(path)),
-                Some(true) if consented.is_none() => consented = Some(path.as_str()),
-                _ => {}
-            }
+    /// Whether the provider of `interface` may load.
+    ///
+    /// # Errors
+    /// Why not, in the words of its refusal.
+    ///
+    /// cost: one job, once for each package host trait of a program.
+    pub fn package(&self, interface: &Interface) -> Result<(), String> {
+        let Consent::Says(says) = self else {
+            return Ok(());
+        };
+        let mut job = job(CONSENT);
+        job.len_of(&Vec::from_iter(says));
+        for (name, consents) in says {
+            job.str(name);
+            job.u8(u8::from(*consents));
         }
-        consented.ok_or(PackageRefusal::Absent(
-            interface.selectors.first().map(String::as_str),
-        ))
-    }
-}
-
-impl PackageRefusal<'_> {
-    /// The refusal of `interface`'s provider, naming its nominal identity.
-    #[must_use]
-    pub fn message(&self, interface: &Interface) -> String {
-        let name = &interface.identity;
-        match self {
-            PackageRefusal::Denied(path) => {
-                format!("package capability denied: {name}, by a `false` grant of `{path}`")
-            }
-            PackageRefusal::Absent(Some(path)) => format!(
-                "package capability {name} is not granted; add `\"{path}\" = true` to the app's `[capabilities]` table"
-            ),
-            PackageRefusal::Absent(None) => format!(
-                "package capability {name} has no source path the app's `[capabilities]` table can grant"
-            ),
+        job.str(&interface.identity.to_string());
+        texts(&mut job, &interface.selectors);
+        let answer = answer(&job.bytes, &mut nothing);
+        let r = &mut Reader::new(&answer);
+        match r.u8() {
+            0 => Err(r.str().to_owned()),
+            _ => Ok(()),
         }
     }
 }
 
-/// A path with `..` and `.` resolved by its text alone: `a/b/../c` is
-/// `a/c`, whatever `a/b` is.
-#[must_use]
-pub fn lexical_path(path: &Path) -> PathBuf {
-    let mut lexical = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::ParentDir => {
-                lexical.pop();
-            }
-            Component::CurDir => {}
-            other => lexical.push(other),
-        }
-    }
-    lexical
+fn job(kind: u8) -> Writer {
+    let mut job = Writer::default();
+    job.u8(kind);
+    job
 }
 
-/// A path resolved as the OS resolves it, so no path escapes a granted
-/// directory (`cli.cap.scope.path.resolved`): the longest existing prefix
-/// by the OS, then each further name, following a symbolic link there
-/// (even one whose target does not exist) before the `..` after it, as a
-/// write or `create_dir_all` would. A name that does not exist is kept as
-/// it is, and a `..` after it removes it. Windows resolves every `..` by
-/// its text before it follows any link, so there the path is made lexical
-/// first.
+fn texts(job: &mut Writer, texts: &[impl AsRef<str>]) {
+    job.len_of(texts);
+    for text in texts {
+        job.str(text.as_ref());
+    }
+}
+
+/// Answers a job that asks for nothing.
+fn nothing(_: &[u8]) -> Vec<u8> {
+    Vec::new()
+}
+
+/// Whether Windows resolves the paths: each `..` by its text first.
+const BY_TEXT: u8 = if cfg!(windows) { 1 } else { 0 };
+
+/// `path` as the OS resolves it, so that no path escapes a granted directory
+/// (`cli.cap.scope.path.resolved`): each link followed, one to nothing too, and
+/// what is not there kept.
+///
+/// cost: one job, and what it asks of the disk.
 #[must_use]
 pub fn resolve_path(path: &Path) -> PathBuf {
-    resolve_following(path, 0)
+    let mut parts = Parts::default();
+    let mut job = job(REAL);
+    job.u8(BY_TEXT);
+    parts.put(&mut job, path);
+    let answer = answer(&job.bytes, &mut |question| parts.disk(question));
+    parts.read(&mut Reader::new(&answer))
 }
 
-/// The path a filesystem refusal names and suggests granting. Preserve
-/// the written spelling unless resolution changes the target; show a
-/// changed target relative to the real working directory when inside it.
-/// `follow` is false when the refused operation acts on the final link
-/// itself rather than on its destination.
+/// The path that a filesystem refusal names and suggests to grant: as it is
+/// written, unless a link leads somewhere else. `follow` is false when the
+/// refused operation is on the last link itself.
+///
+/// cost: as [`resolve_path`] of two paths.
 #[must_use]
 pub fn refused_path(path: &Path, cwd: &Path, follow: bool) -> String {
-    let base = resolve_path(cwd);
-    let target = if !follow && let Some(name) = path.file_name() {
-        let parent = path.parent().unwrap_or(Path::new(""));
-        resolve_path(&cwd.join(parent)).join(name)
-    } else {
-        resolve_path(&cwd.join(path))
-    };
-    if target == lexical_path(&base.join(path)) {
+    let mut parts = Parts::default();
+    let mut job = job(REFUSED);
+    job.u8(BY_TEXT);
+    job.u8(u8::from(follow));
+    parts.put(&mut job, cwd);
+    parts.put(&mut job, path);
+    let answer = answer(&job.bytes, &mut |question| parts.disk(question));
+    let r = &mut Reader::new(&answer);
+    if r.u8() == 0 {
         return path.to_string_lossy().into_owned();
     }
-    let shown = target.strip_prefix(&base).unwrap_or(&target);
+    let shown = parts.read(r);
     if shown.as_os_str().is_empty() {
-        ".".to_owned()
-    } else {
-        shown
-            .to_string_lossy()
-            .replace(std::path::MAIN_SEPARATOR, "/")
+        return ".".to_owned();
     }
+    let separator = std::path::MAIN_SEPARATOR;
+    shown.to_string_lossy().replace(separator, "/")
 }
 
-/// How many symbolic links one resolution follows before it stops, as
-/// the OS does with `ELOOP`; the access then fails on its own.
-const MAX_LINKS: u32 = 40;
-
-fn resolve_following(path: &Path, links: u32) -> PathBuf {
-    let lexical;
-    let path = if cfg!(windows) {
-        lexical = lexical_path(path);
-        &lexical
-    } else {
-        path
-    };
-    let parts: Vec<Component> = path.components().collect();
-    let prefix = |k: usize| -> PathBuf { parts[..k].iter().collect() };
-    // The longest prefix the OS resolves. A prefix resolves only when every
-    // shorter one does, since the OS walks each name's directory before
-    // the name, so after the whole path fails a binary search finds it.
-    // Invariant: prefix `end` does not resolve; prefix `start` resolves
-    // to `found`, or `start` is 0 and is checked last.
-    // cost: O(log n) canonicalize calls, each O(n), for n components.
-    let (mut out, start) = if let Ok(real) = real(path) {
-        (real, parts.len())
-    } else {
-        let (mut start, mut end, mut found) = (0, parts.len(), None);
-        while end - start > 1 {
-            let mid = start + (end - start) / 2;
-            match real(&prefix(mid)) {
-                Ok(real) => (start, found) = (mid, Some(real)),
-                Err(_) => end = mid,
-            }
-        }
-        match found {
-            Some(real) => (real, start),
-            None => real(&prefix(0)).map_or_default(|real| (real, 0)),
-        }
-    };
-    // How many names at the end of `out` do not exist.
-    let mut missing = 0usize;
-    for c in &parts[start..] {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-                missing = missing.saturating_sub(1);
-            }
-            Component::Normal(name) => {
-                let next = out.join(name);
-                if let Some(resolved) = (missing == 0).then(|| step(&next, links)).flatten() {
-                    out = resolved;
-                } else {
-                    missing += 1;
-                    out = next;
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-/// `path` resolved by the OS; the tests count the calls.
-fn real(path: &Path) -> std::io::Result<PathBuf> {
-    #[cfg(test)]
-    REAL_CALLS.with(|calls| calls.set(calls.get() + 1));
-    canonicalize(path)
-}
-
-#[cfg(test)]
-thread_local! {
-    static REAL_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// `path`, whose parent is resolved, resolved by the OS, or through the
-/// symbolic link it names when the link's target does not exist; `None`
-/// when no such file or link exists.
-fn step(path: &Path, links: u32) -> Option<PathBuf> {
-    if let Ok(real) = real(path) {
-        return Some(real);
-    }
-    let target = std::fs::read_link(path)
-        .ok()
-        .filter(|_| links < MAX_LINKS)?;
-    let from = path.parent().unwrap_or(Path::new(""));
-    Some(resolve_following(&from.join(target), links + 1))
+/// Where a file operation acts, by the grant of its trait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// By name: the trait has no limit.
+    Any,
+    /// At the resolved path `target`, which is `entry` or below it.
+    Under { entry: PathBuf, target: PathBuf },
+    /// Nowhere. `follows` says whether where the last link leads is not
+    /// covered, or the link itself.
+    Refused { follows: bool },
 }
 
 impl Grants {
@@ -266,7 +205,7 @@ impl Grants {
     pub fn with_limits(limits: impl IntoIterator<Item = (String, Limit)>) -> Grants {
         Grants {
             limits: limits.into_iter().collect(),
-            consent: Consent::default(),
+            ..Grants::default()
         }
     }
 
@@ -274,8 +213,8 @@ impl Grants {
     #[must_use]
     pub fn with_consent(consent: Consent) -> Grants {
         Grants {
-            limits: BTreeMap::new(),
             consent,
+            ..Grants::default()
         }
     }
 
@@ -284,7 +223,7 @@ impl Grants {
         self.limits.iter().map(|(k, l)| (k.as_str(), l))
     }
 
-    /// The limit of a trait, or `None` for no limit: one O(log L) probe.
+    /// The limit of a trait, or `None` for no limit.
     #[must_use]
     pub fn limit(&self, key: &str) -> Option<&Limit> {
         self.limits.get(key)
@@ -296,82 +235,166 @@ impl Grants {
         self.limit(key) != Some(&Limit::Deny)
     }
 
+    /// Whether the limit of `key` covers what `asks` asks about its entries.
+    fn covers(&self, key: &str, asks: impl FnOnce(&[String]) -> bool) -> bool {
+        match self.limit(key) {
+            None => true,
+            Some(Limit::Deny) => false,
+            Some(Limit::Entries(entries)) => asks(entries),
+        }
+    }
+
+    /// Where an operation under `key` on `path`, in the directory `cwd`,
+    /// acts. `follow` says whether it follows a link at the last name.
+    ///
+    /// cost: with entries, one job and what it asks of the disk: one real path,
+    /// or two for an operation on a link.
+    #[must_use]
+    pub fn reach(&self, key: &str, path: &Path, cwd: &Path, follow: bool) -> Reach {
+        let entries = match self.limit(key) {
+            None => return Reach::Any,
+            Some(Limit::Deny) => return Reach::Refused { follows: true },
+            Some(Limit::Entries(entries)) => entries,
+        };
+        let mut parts = Parts::default();
+        let mut job = job(PLACE);
+        job.u8(BY_TEXT);
+        job.u8(u8::from(follow));
+        job.len_of(entries);
+        for entry in entries {
+            parts.put(&mut job, Path::new(entry));
+        }
+        parts.put(&mut job, cwd);
+        parts.put(&mut job, path);
+        let answer = answer(&job.bytes, &mut |question| parts.disk(question));
+        let r = &mut Reader::new(&answer);
+        match r.u8() {
+            2 => Reach::Under {
+                entry: PathBuf::from(&entries[r.u32() as usize]),
+                target: parts.read(r),
+            },
+            refused => Reach::Refused {
+                follows: refused == 0,
+            },
+        }
+    }
+
     /// Whether an `FsRead` or `FsWrite` grant covers `path`, relative to
-    /// `cwd` when relative: an entry covers the file it names or every
-    /// path under the directory it names (`cli.cap.scope.path`). An
-    /// `FsWrite` entry grants no read (`cli.cap.scope.write-not-read`),
-    /// since each trait has its own limit.
+    /// `cwd` when relative, and where it leads (`cli.cap.scope.path`).
     #[must_use]
     pub fn covers_path(&self, key: &str, path: &Path, cwd: &Path) -> bool {
-        match self.limit(key) {
-            None => true,
-            Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => {
-                let target = resolve_path(&cwd.join(path));
-                list.iter().any(|e| target.starts_with(Path::new(e)))
-            }
-        }
+        !matches!(self.reach(key, path, cwd, true), Reach::Refused { .. })
     }
 
-    /// Whether an `Http` or `Net` grant covers `host` and `port`
-    /// (`cli.cap.scope.host`, `.host.forms`, `cli.cap.scope.net`): an
-    /// entry's host matches the name, `*.example.com` every name ending in
-    /// `.example.com`, and an entry's port, when it gives one, must equal
-    /// `port`. An entry whose port is no port number covers nothing
-    /// (`cli.cap.scope.host.port`).
+    /// Whether an `Http` or `Net` grant covers `host` at `port`, or a lookup
+    /// of it for none (`cli.cap.scope.host`, `cli.cap.scope.net`).
     #[must_use]
     pub fn covers_host(&self, key: &str, host: &str, port: Option<u16>) -> bool {
-        match self.limit(key) {
-            None => true,
-            Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => list.iter().any(|e| {
-                let (entry_host, entry_port) = split_host(e);
-                host_matches(entry_host, host) && entry_port.covers(port)
-            }),
-        }
-    }
-
-    /// Whether a `Net` grant covers a DNS lookup of `host`
-    /// (`cli.cap.scope.net.lookup`): an entry's host matches it, whatever
-    /// port the entry gives, unless that port is malformed
-    /// (`cli.cap.scope.host.port`).
-    #[must_use]
-    pub fn covers_host_name(&self, key: &str, host: &str) -> bool {
-        match self.limit(key) {
-            None => true,
-            Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => list.iter().any(|e| {
-                let (entry_host, entry_port) = split_host(e);
-                host_matches(entry_host, host) && !matches!(entry_port, EntryPort::Invalid(_))
-            }),
-        }
+        self.covers(key, |entries| {
+            let mut job = job(HOST);
+            texts(&mut job, entries);
+            job.str(host);
+            job.u8(u8::from(port.is_some()));
+            if let Some(port) = port {
+                job.u32(port.into());
+            }
+            answer(&job.bytes, &mut nothing) == [1]
+        })
     }
 
     /// Whether an `Env`, `Process` or `Sys` grant covers `name`
-    /// (`cli.cap.scope.env`, `.process`, `.sys`): an entry names it, or
-    /// for `Env` an entry ending in `*` covers each name starting with the
-    /// text before it.
+    /// (`cli.cap.scope.env`, `.process`, `.sys`).
     #[must_use]
     pub fn covers_name(&self, key: &str, name: &str) -> bool {
-        match self.limit(key) {
-            None => true,
-            Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => {
-                // Match Environment's Windows key rule for get, names and vars.
-                // Cost: O(name bytes + visited grant bytes), no environment scan.
-                let folded = (cfg!(windows) && key == "Env").then(|| name.to_uppercase());
-                let name = folded.as_deref().unwrap_or(name);
-                list.iter().any(|entry| {
-                    let folded = (cfg!(windows) && key == "Env").then(|| entry.to_uppercase());
-                    let entry = folded.as_deref().unwrap_or(entry);
-                    match entry.strip_suffix('*') {
-                        Some(prefix) if key == "Env" => name.starts_with(prefix),
-                        _ => entry == name,
-                    }
-                })
+        self.covers(key, |entries| {
+            if key == "Process" {
+                return covered(key, entries, &[name]) == [1];
             }
+            self.known(key, entries, &[name])[0]
+        })
+    }
+
+    /// Whether the `Env` grant covers each of `names`, variables that are set.
+    ///
+    /// cost: one job at most.
+    #[must_use]
+    pub fn covers_variables(&self, names: &[&str]) -> Vec<bool> {
+        match self.limit("Env") {
+            None => vec![true; names.len()],
+            Some(Limit::Deny) => vec![false; names.len()],
+            Some(Limit::Entries(entries)) => self.known("Env", entries, names),
         }
     }
+
+    /// [`covered`], which each name of `key` is asked once.
+    fn known(&self, key: &str, entries: &[String], names: &[&str]) -> Vec<bool> {
+        let place = |name: &str| format!("{key}.{name}");
+        let mut known = (self.covered.lock()).unwrap_or_else(PoisonError::into_inner);
+        let new: Vec<&str> = (names.iter().copied())
+            .filter(|name| !known.contains_key(&place(name)))
+            .collect();
+        if !new.is_empty() {
+            let found = covered(key, entries, &new);
+            known.extend((new.iter().zip(found)).map(|(name, c)| (place(name), c == 1)));
+        }
+        names.iter().map(|name| known[&place(name)]).collect()
+    }
+
+    /// The address a server provider listens on, from the `HttpServer`
+    /// grant and `port`, the text of `HD_SERVER_PORT` when it is set
+    /// (`cli.cap.scope.server.*`). The Node host's twin is `listenAddress` in
+    /// `host/core.ts`.
+    ///
+    /// cost: one job.
+    ///
+    /// # Errors
+    /// There is no such address, or no entry covers it.
+    pub fn listen_address(&self, port: Option<&str>) -> Result<SocketAddr, ListenRefusal> {
+        let mut job = job(LISTEN);
+        let limit = self.limit("HttpServer");
+        job.u8(u8::from(limit.is_some()));
+        match limit {
+            None => {}
+            // A total deny never reaches a provider call; it covers nothing.
+            Some(Limit::Deny) => texts(&mut job, &[""; 0]),
+            Some(Limit::Entries(entries)) => texts(&mut job, entries),
+        }
+        job.u8(u8::from(port.is_some()));
+        if let Some(port) = port {
+            job.str(port);
+        }
+        let mut ip = None;
+        let answer = answer(&job.bytes, &mut |question| {
+            ip = Reader::new(&question[1..]).str().parse::<IpAddr>().ok();
+            vec![u8::from(ip.is_some())]
+        });
+        let r = &mut Reader::new(&answer);
+        let (kind, address) = (r.u8(), r.str().to_owned());
+        match (kind, ip) {
+            (0, Some(ip)) => {
+                let port = u16::try_from(r.u32()).expect("a port number");
+                Ok(SocketAddr::new(ip, port))
+            }
+            (1, _) => Err(ListenRefusal::Listen {
+                address,
+                message: r.str().to_owned(),
+            }),
+            _ => Err(ListenRefusal::NotGranted(address)),
+        }
+    }
+}
+
+/// Whether one of `entries` covers each of `names`, a byte for each.
+fn covered(key: &str, entries: &[String], names: &[&str]) -> Vec<u8> {
+    let env = key == "Env";
+    let mut job = job(NAMES);
+    job.u8(u8::from(env));
+    job.u8(u8::from(env && cfg!(windows)));
+    texts(&mut job, entries);
+    texts(&mut job, names);
+    let found = answer(&job.bytes, &mut nothing);
+    assert_eq!(found.len(), names.len(), "an answer for each name");
+    found
 }
 
 /// Why a server provider has no address to listen on
@@ -379,162 +402,8 @@ impl Grants {
 /// that `start!` returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListenRefusal {
-    /// `ServerError.Listen(address, message)`: `HD_SERVER_PORT` is no port
-    /// number, or the address is no IP address.
-    Listen {
-        address: String,
-        message: &'static str,
-    },
-    /// `ServerError.NotGranted(address)`: no `HttpServer` entry covers it.
+    Listen { address: String, message: String },
     NotGranted(String),
-}
-
-/// The host a server listens on under an `HttpServer` grant with no limit
-/// (`cli.cap.scope.server.default`).
-pub const SERVER_HOST: &str = "127.0.0.1";
-/// The port a server listens on when neither `HD_SERVER_PORT` nor the
-/// chosen `HttpServer` entry names one (`cli.cap.scope.server.default`).
-pub const SERVER_PORT: u16 = 8080;
-
-impl Grants {
-    /// The address a server provider listens on, from the `HttpServer`
-    /// grant and `port`, the text of `HD_SERVER_PORT` when it is set
-    /// (`cli.cap.scope.server.*`). With no limit it is `127.0.0.1` at
-    /// `port` or 8080. Under a list, `port` picks the first entry that
-    /// covers it; with no `port` the first entry is the address, at its
-    /// port or 8080. Every host asks this one function, or its Node twin
-    /// `listenAddress` in `host/core.ts`, so both pick the same address.
-    ///
-    /// Cost: one pass over the entries, no allocation unless refused.
-    ///
-    /// # Errors
-    ///
-    /// `Listen` when `port` is no port number or the chosen host is no IP
-    /// address; `NotGranted` when no entry covers the port.
-    pub fn listen_address(&self, port: Option<&str>) -> Result<SocketAddr, ListenRefusal> {
-        let entries: Option<&[String]> = match self.limit("HttpServer") {
-            None => None,
-            // A total deny never reaches a provider call; it covers nothing.
-            Some(Limit::Deny) => Some(&[]),
-            Some(Limit::Entries(list)) => Some(list),
-        };
-        let first = entries.and_then(<[String]>::first).map(|e| split_host(e));
-        let fallback = first.map_or(SERVER_HOST, |(host, _)| host);
-        let wanted = match port {
-            None => None,
-            Some(text) => Some(port_number(text).ok_or_else(|| ListenRefusal::Listen {
-                address: join_address(fallback, text),
-                message: "HD_SERVER_PORT is no port number",
-            })?),
-        };
-        if let (None, Some((host, EntryPort::Invalid(text)))) = (wanted, first) {
-            return Err(ListenRefusal::Listen {
-                address: join_address(host, text),
-                message: "the HttpServer entry's port is no port number",
-            });
-        }
-        let (host, port) = match entries {
-            None => (SERVER_HOST, wanted.unwrap_or(SERVER_PORT)),
-            Some(list) => {
-                let chosen = match wanted {
-                    Some(port) => list
-                        .iter()
-                        .map(|e| split_host(e))
-                        .find(|(_, at)| at.covers(Some(port)))
-                        .map(|(host, _)| (host, port)),
-                    None => first.map(|(host, at)| match at {
-                        EntryPort::At(at) => (host, at),
-                        EntryPort::Any | EntryPort::Invalid(_) => (host, SERVER_PORT),
-                    }),
-                };
-                chosen.ok_or_else(|| {
-                    ListenRefusal::NotGranted(join_address(fallback, wanted.unwrap_or(SERVER_PORT)))
-                })?
-            }
-        };
-        match host.parse::<IpAddr>() {
-            Ok(ip) => Ok(SocketAddr::new(ip, port)),
-            Err(_) => Err(ListenRefusal::Listen {
-                address: join_address(host, port),
-                message: "a server listens only on an IP address",
-            }),
-        }
-    }
-}
-
-/// A decimal port number from 0 to 65535, digits only.
-fn port_number(text: &str) -> Option<u16> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// `host:port`, with an IPv6 host in brackets, as `SocketAddr` prints it.
-fn join_address(host: &str, port: impl std::fmt::Display) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
-}
-
-/// Whether an entry's host matches `host` (`cli.cap.scope.host.forms`,
-/// `.host.case`): equal ignoring ASCII case, or for `*.example.com` a name
-/// ending in it.
-fn host_matches(entry: &str, host: &str) -> bool {
-    match entry.strip_prefix("*.") {
-        Some(suffix) => host.len().checked_sub(suffix.len()).is_some_and(|at| {
-            let (head, tail) = host.as_bytes().split_at(at);
-            tail.eq_ignore_ascii_case(suffix.as_bytes()) && head.ends_with(b".") && head.len() > 1
-        }),
-        None => entry.eq_ignore_ascii_case(host),
-    }
-}
-
-/// The port of an `Http`, `Net` or `HttpServer` entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EntryPort<'a> {
-    /// The entry gives no port, so it covers every port.
-    Any,
-    At(u16),
-    /// The text after the host's colon is no port number, as `99999`,
-    /// `+80` or nothing. The entry covers nothing
-    /// (`cli.cap.scope.host.port`), so a typo never widens a grant.
-    Invalid(&'a str),
-}
-
-impl EntryPort<'_> {
-    /// Whether an entry with this port covers a connection at `port`,
-    /// `None` when the connection's port is unknown.
-    fn covers(self, port: Option<u16>) -> bool {
-        match self {
-            Self::Any => true,
-            Self::At(at) => Some(at) == port,
-            Self::Invalid(_) => false,
-        }
-    }
-}
-
-/// An entry's host and port: `host`, `host:port`, `[v6]` or `[v6]:port`.
-/// A port is read by `port_number`, the rule `HD_SERVER_PORT` follows too.
-fn split_host<'a>(entry: &'a str) -> (&'a str, EntryPort<'a>) {
-    let port = |text: &'a str| port_number(text).map_or(EntryPort::Invalid(text), EntryPort::At);
-    if let Some(rest) = entry.strip_prefix('[') {
-        return match rest.split_once(']') {
-            None | Some((_, "")) => (rest.strip_suffix(']').unwrap_or(rest), EntryPort::Any),
-            Some((host, after)) => (
-                host,
-                after
-                    .strip_prefix(':')
-                    .map_or(EntryPort::Invalid(after), port),
-            ),
-        };
-    }
-    match entry.rsplit_once(':') {
-        Some((host, text)) if !host.contains(':') => (host, port(text)),
-        _ => (entry, EntryPort::Any),
-    }
 }
 
 /// The notice of a set variable that an `Env` grant does not cover
@@ -543,375 +412,4 @@ fn split_host<'a>(entry: &'a str) -> (&'a str, EntryPort<'a>) {
 #[must_use]
 pub fn env_notice(name: &str) -> String {
     hd_host_abi::messages::env_notice(name)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use hd_host_abi::schema::{Identity, Interface};
-
-    use super::{Consent, Grants, Limit, ListenRefusal, PackageRefusal, env_notice};
-    use crate::resolve_path;
-
-    /// A grant that limits each trait to these entries.
-    fn only(limits: &[(&str, &[&str])]) -> Grants {
-        Grants::with_limits(limits.iter().map(|(key, entries)| {
-            let entries = entries.iter().map(|e| (*e).to_owned()).collect();
-            ((*key).to_owned(), Limit::Entries(entries))
-        }))
-    }
-
-    /// One that limits `key` to the real path of `path`.
-    fn below(key: &str, path: &Path) -> Grants {
-        only(&[(key, &[&resolve_path(path).to_string_lossy()])])
-    }
-
-    fn consent(entries: &[(&str, bool)]) -> Consent {
-        entries
-            .iter()
-            .map(|(key, consents)| ((*key).to_owned(), *consents))
-            .collect()
-    }
-
-    fn root(selectors: &[&str]) -> Interface {
-        Interface {
-            identity: Identity {
-                package: "example.org/sdk".into(),
-                version: "1.2.3".into(),
-                trait_path: "server.Server".into(),
-            },
-            module: "hd:pkg:server".into(),
-            selectors: selectors.iter().map(|s| (*s).to_owned()).collect(),
-            handle: false,
-            methods: vec![],
-        }
-    }
-
-    #[test]
-    fn package_consent_needs_a_true_and_no_deny() {
-        let (a, b) = ("dep.sdk.server.Server", "pkg.server.Server");
-        let one = root(&[a]);
-        assert_eq!(consent(&[(a, true)]).package(&one), Ok(a));
-        // The refusal names the first path.
-        assert_eq!(
-            consent(&[]).package(&one),
-            Err(PackageRefusal::Absent(Some(a)))
-        );
-        // A deny wins over a `true` wherever either is written.
-        for entries in [
-            &[(a, false)][..],
-            &[(a, true), (a, false)],
-            &[(a, false), (a, true)],
-        ] {
-            let index = consent(entries);
-            assert_eq!(index.package(&one), Err(PackageRefusal::Denied(a)));
-        }
-        // Two source paths of one trait: either consents, any deny refuses,
-        // whichever comes first.
-        let two = root(&[a, b]);
-        assert_eq!(consent(&[(b, true)]).package(&two), Ok(b));
-        for denied in [a, b] {
-            let index = consent(&[(a, true), (b, true), (denied, false)]);
-            assert_eq!(index.package(&two), Err(PackageRefusal::Denied(denied)));
-        }
-        // A trait with no source path has nothing to consent through.
-        let index = consent(&[(a, true)]);
-        assert_eq!(index.package(&root(&[])), Err(PackageRefusal::Absent(None)));
-    }
-
-    /// Contract shared with `resolvePath` in `host/node-files.ts`: the nearest
-    /// existing ancestor is resolved by the OS and the rest appended, so
-    /// a grant entry and an accessed path that do not exist yet agree.
-    #[test]
-    fn resolve_path_resolves_the_existing_ancestor_and_appends_the_rest() {
-        let dir = std::env::temp_dir();
-        let real = hd_base::path::canonicalize(&dir).expect("temp dir");
-        assert_eq!(super::resolve_path(&dir), real);
-        assert_eq!(
-            super::resolve_path(&dir.join("hd-no-such").join("x").join("..").join("y.txt")),
-            real.join("hd-no-such").join("y.txt")
-        );
-        // `..` cannot leave a granted directory through the new tail.
-        let g = below("FsWrite", &dir.join("out/"));
-        assert!(g.covers_path("FsWrite", Path::new("out/new/a.txt"), &dir));
-        assert!(!g.covers_path("FsWrite", Path::new("out/../top.txt"), &dir));
-        assert!(!g.covers_path("FsWrite", Path::new("out-other/a.txt"), &dir));
-    }
-
-    /// A path whose last components do not exist finds its longest
-    /// existing prefix in O(log n) OS calls, not one per missing component
-    /// (as `resolvePath` in `host/node-files.ts`): 6 calls at 9 missing
-    /// names and 9 at 81, where one call per name took 11 and 83.
-    #[test]
-    fn resolve_path_of_a_missing_tail_asks_the_os_a_logarithmic_number_of_times() {
-        let dir = hd_base::path::canonicalize(std::env::temp_dir()).expect("temp dir");
-        let counts: Vec<usize> = [8, 80]
-            .iter()
-            .map(|&missing| {
-                let path =
-                    (0..missing).fold(dir.join("hd-no-such"), |p, i| p.join(format!("m{i}")));
-                super::REAL_CALLS.with(|calls| calls.set(0));
-                assert_eq!(super::resolve_path(&path), path);
-                super::REAL_CALLS.with(std::cell::Cell::get)
-            })
-            .collect();
-        assert!(
-            counts[1] - counts[0] <= 4,
-            "OS calls at 9 and 81 missing names: {counts:?}"
-        );
-    }
-
-    #[test]
-    fn plain_refusals_keep_the_written_path() {
-        let cwd = std::env::temp_dir();
-        for path in ["plain.txt", "new/../plain.txt", "new/./plain.txt"] {
-            for follow in [true, false] {
-                assert_eq!(super::refused_path(Path::new(path), &cwd, follow), path);
-            }
-        }
-        let absolute = super::resolve_path(&cwd).join("plain.txt");
-        assert_eq!(
-            super::refused_path(&absolute, &cwd, true),
-            absolute.to_string_lossy()
-        );
-    }
-
-    /// A `..` after a symbolic link goes up from where the link leads, as
-    /// the OS resolves it, and a link whose target does not exist yet is
-    /// followed too, as a write through it would be (#399).
-    #[cfg(unix)]
-    #[test]
-    fn resolve_path_follows_each_link_before_the_dot_dot_after_it() {
-        use std::os::unix::fs::symlink;
-        let dir = std::env::temp_dir().join(format!("hd-grant-links-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("granted/sub/deep")).unwrap();
-        std::fs::create_dir_all(dir.join("outside/deep")).unwrap();
-        let real = hd_base::path::canonicalize(&dir).unwrap();
-        symlink("../outside/deep", dir.join("granted/link")).unwrap();
-        symlink("sub/deep", dir.join("granted/inlink")).unwrap();
-        symlink("../outside/made", dir.join("granted/broken")).unwrap();
-        for (path, resolved) in [
-            ("granted/link/../x", "outside/x"),
-            ("granted/link/new/../../y", "outside/y"),
-            ("granted/inlink/../y", "granted/sub/y"),
-            ("granted/sub/../y", "granted/y"),
-            ("granted/broken", "outside/made"),
-            ("granted/broken/z", "outside/made/z"),
-            ("granted/missing/../link/made", "outside/deep/made"),
-            ("granted/missing/a/../../y", "granted/y"),
-        ] {
-            assert_eq!(
-                super::resolve_path(&dir.join(path)),
-                real.join(resolved),
-                "{path}"
-            );
-        }
-        let g = below("FsRead", &dir.join("granted"));
-        assert!(!g.covers_path("FsRead", Path::new("granted/link/../x"), &dir));
-        assert!(g.covers_path("FsRead", Path::new("granted/inlink/../y"), &dir));
-        for (written, shown) in [
-            ("granted/link/../x", "outside/x"),
-            ("granted/link/x", "outside/deep/x"),
-            ("granted/broken/z", "outside/made/z"),
-            ("granted/sub/../y", "granted/sub/../y"),
-        ] {
-            assert_eq!(super::refused_path(Path::new(written), &dir, true), shown);
-        }
-        assert_eq!(
-            super::refused_path(Path::new("link/../x"), &dir.join("granted"), true),
-            real.join("outside/x").to_string_lossy()
-        );
-        assert_eq!(
-            super::refused_path(Path::new("granted/link"), &dir, false),
-            "granted/link"
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn hosts_names_and_the_env_notice() {
-        let g = only(&[
-            ("Http", &["*.example.com", "localhost:8080", "[::1]:9"]),
-            ("Env", &["HOME", "APP_*"]),
-            ("Sys", &["os"]),
-        ]);
-        assert!(g.covers_host("Http", "api.example.com", None));
-        assert!(!g.covers_host("Http", "example.com", None));
-        assert!(g.covers_host("Http", "localhost", Some(8080)));
-        assert!(!g.covers_host("Http", "localhost", Some(80)));
-        assert!(g.covers_host("Http", "::1", Some(9)));
-        assert!(g.covers_name("Env", "APP_MODE") && !g.covers_name("Env", "PATH"));
-        assert!(g.covers_name("Sys", "os") && !g.covers_name("Sys", "arch"));
-        assert_eq!(
-            env_notice("PATH"),
-            "hd: env PATH is set but not granted; run with --cap Env=PATH"
-        );
-    }
-
-    /// `cli.cap.scope.host.port`: an entry whose port is no port number
-    /// covers no address at all, never every port of its host.
-    #[test]
-    fn an_entry_with_a_malformed_port_covers_nothing() {
-        for entry in [
-            "db:99999",
-            "db:+80",
-            "db:",
-            "db:80x",
-            "[::1]:99999",
-            "[::1]x",
-        ] {
-            let host = if entry.starts_with('[') { "::1" } else { "db" };
-            let g = Grants::with_limits(vec![(
-                "Net".to_owned(),
-                Limit::Entries(vec![entry.to_owned()]),
-            )]);
-            for port in [None, Some(80), Some(99), Some(34463)] {
-                assert!(!g.covers_host("Net", host, port), "{entry} covers {port:?}");
-            }
-            assert!(!g.covers_host_name("Net", host), "{entry} covers a lookup");
-        }
-        let g = Grants::with_limits(vec![(
-            "Net".to_owned(),
-            Limit::Entries(vec!["db:+80".to_owned(), "db:0080".to_owned()]),
-        )]);
-        assert!(g.covers_host("Net", "db", Some(80)) && !g.covers_host("Net", "db", Some(81)));
-        assert!(g.covers_host_name("Net", "db") && !g.covers_host_name("Net", "db2"));
-    }
-
-    /// `cli.cap.scope.host.case`: only ASCII letters match without case, so
-    /// the Kelvin sign (U+212A) in an entry never matches `k`.
-    #[test]
-    fn a_host_matches_ignoring_ascii_case_only() {
-        let g = Grants::with_limits(vec![(
-            "Net".to_owned(),
-            Limit::Entries(vec![
-                "\u{212A}iwi.example".to_owned(),
-                "Fig.Example".to_owned(),
-            ]),
-        )]);
-        assert!(!g.covers_host("Net", "kiwi.example", Some(80)));
-        assert!(!g.covers_host_name("Net", "kiwi.example"));
-        assert!(g.covers_host("Net", "\u{212A}iwi.example", Some(80)));
-        assert!(
-            g.covers_host("Net", "fig.example", Some(80))
-                && g.covers_host_name("Net", "FIG.EXAMPLE")
-        );
-        // A wildcard's ending compares the same way.
-        let g = Grants::with_limits(vec![(
-            "Net".to_owned(),
-            Limit::Entries(vec!["*.Example.com".to_owned(), "*.\u{212A}iwi".to_owned()]),
-        )]);
-        assert!(g.covers_host("Net", "one.EXAMPLE.com", Some(80)));
-        assert!(g.covers_host_name("Net", "a.b.example.COM"));
-        assert!(
-            !g.covers_host_name("Net", "EXAMPLE.com") && !g.covers_host_name("Net", "one.kiwi")
-        );
-    }
-
-    #[test]
-    fn server_listen_address_follows_the_grant_and_the_port_variable() {
-        let at = |limit: Option<&[&str]>, port: Option<&str>| {
-            let limits = limit.map(|list| {
-                (
-                    "HttpServer".to_owned(),
-                    Limit::Entries(list.iter().map(|e| (*e).to_owned()).collect()),
-                )
-            });
-            Grants::with_limits(limits)
-                .listen_address(port)
-                .map(|a| a.to_string())
-        };
-        let refused = |address: &str| Err(ListenRefusal::NotGranted(address.to_owned()));
-        // No limit: loopback, at the variable's port or 8080.
-        assert_eq!(at(None, None), Ok("127.0.0.1:8080".to_owned()));
-        assert_eq!(at(None, Some("0")), Ok("127.0.0.1:0".to_owned()));
-        // One entry is the address; the variable overrides only a port the entry covers.
-        let one: &[&str] = &["0.0.0.0:9000"];
-        assert_eq!(at(Some(one), None), Ok("0.0.0.0:9000".to_owned()));
-        assert_eq!(at(Some(one), Some("9000")), Ok("0.0.0.0:9000".to_owned()));
-        assert_eq!(at(Some(one), Some("9001")), refused("0.0.0.0:9001"));
-        // An entry without a port covers every port and defaults to 8080.
-        let any: &[&str] = &["[::1]"];
-        assert_eq!(at(Some(any), None), Ok("[::1]:8080".to_owned()));
-        assert_eq!(at(Some(any), Some("3000")), Ok("[::1]:3000".to_owned()));
-        // The variable picks the first entry that covers its port.
-        let two: &[&str] = &["127.0.0.1:8080", "0.0.0.0:9000", "10.0.0.1"];
-        assert_eq!(at(Some(two), None), Ok("127.0.0.1:8080".to_owned()));
-        assert_eq!(at(Some(two), Some("9000")), Ok("0.0.0.0:9000".to_owned()));
-        assert_eq!(at(Some(two), Some("7")), Ok("10.0.0.1:7".to_owned()));
-        // An empty list covers nothing.
-        assert_eq!(at(Some(&[]), None), refused("127.0.0.1:8080"));
-        assert_eq!(at(Some(&[]), Some("80")), refused("127.0.0.1:80"));
-        // The variable is digits only; a chosen host must be an IP address.
-        for text in ["", "+80", "65536", "8080 ", "http"] {
-            assert_eq!(
-                at(None, Some(text)),
-                Err(ListenRefusal::Listen {
-                    address: format!("127.0.0.1:{text}"),
-                    message: "HD_SERVER_PORT is no port number",
-                })
-            );
-        }
-        // An entry with a malformed port covers no port and is no address.
-        let bad: &[&str] = &["0.0.0.0:99999", "127.0.0.1"];
-        assert_eq!(at(Some(bad), Some("3000")), Ok("127.0.0.1:3000".to_owned()));
-        assert_eq!(
-            at(Some(&["0.0.0.0:+80"]), Some("80")),
-            refused("0.0.0.0:80")
-        );
-        assert_eq!(
-            at(Some(bad), None),
-            Err(ListenRefusal::Listen {
-                address: "0.0.0.0:99999".to_owned(),
-                message: "the HttpServer entry's port is no port number",
-            })
-        );
-        assert_eq!(
-            at(Some(&["localhost:8080"]), None),
-            Err(ListenRefusal::Listen {
-                address: "localhost:8080".to_owned(),
-                message: "a server listens only on an IP address",
-            })
-        );
-    }
-
-    #[test]
-    fn environment_grants_follow_host_case_rules_for_names_and_prefixes() {
-        let grants = Grants::with_limits(vec![
-            (
-                "Env".into(),
-                Limit::Entries(vec!["Path".into(), "App_*".into()]),
-            ),
-            ("Process".into(), Limit::Entries(vec!["Tool".into()])),
-            ("Sys".into(), Limit::Entries(vec!["Os".into()])),
-        ]);
-        assert!(grants.covers_name("Env", "Path"));
-        assert_eq!(grants.covers_name("Env", "PATH"), cfg!(windows));
-        assert_eq!(grants.covers_name("Env", "path"), cfg!(windows));
-        assert!(grants.covers_name("Env", "App_MODE"));
-        assert_eq!(grants.covers_name("Env", "APP_MODE"), cfg!(windows));
-        assert!(!grants.covers_name("Env", "APP"));
-        assert!(!grants.covers_name("Env", "PATH_EXTRA"));
-        assert!(!grants.covers_name("Process", "TOOL"));
-        assert!(!grants.covers_name("Sys", "OS"));
-    }
-
-    #[test]
-    fn a_built_grant_is_keyed_once_and_keeps_a_keys_last_limit() {
-        let g = Grants::with_limits([
-            ("Net".into(), Limit::Deny),
-            ("Env".into(), Limit::Entries(vec!["HOME".into()])),
-            ("Net".into(), Limit::Entries(vec!["a.example".into()])),
-        ]);
-        let keys: Vec<&str> = g.limits().map(|(k, _)| k).collect();
-        assert_eq!(keys, ["Env", "Net"]);
-        assert!(g.allows("Net") && g.covers_host("Net", "a.example", None));
-        assert_eq!(g.limit("Console"), None);
-        let consent = consent(&[("pkg.Server", true)]);
-        let consented = Grants::with_consent(consent.clone());
-        assert_eq!(consented.consent, consent);
-        assert_eq!(consented.limits().count(), 0);
-    }
 }

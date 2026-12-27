@@ -1,6 +1,6 @@
 //! The path sandbox (`cli.cap.scope.path`, `cli.cap.scope.path.resolved`).
 //!
-//! `Grants::covers_path` decides whether a path is granted, on the path
+//! `Grants::reach` decides whether a path is granted, on the path
 //! resolved at that moment. The operation must then touch that same file,
 //! even when the tree changes between the check and the open. So a trait
 //! with scope entries opens each granted directory once, from the file
@@ -27,7 +27,7 @@ use std::time::SystemTime;
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use hd_run::{Grants, Limit};
+use hd_run::Reach;
 
 use crate::abi::EntryKind;
 
@@ -275,49 +275,24 @@ fn again(error: &io::Error) -> io::Error {
 }
 
 impl Sandbox {
-    /// Where an operation under `key` acts on `path`, the guest's path
-    /// against the case's directory, or `None` when no entry covers it.
-    /// `follow` says whether the operation follows a final symbolic link;
-    /// `create` makes a missing granted directory and its parents, as
-    /// `create_dir_all` does. A trait with no limit acts by name; a total
-    /// deny never gets here, since the grant check refused it.
-    pub fn place(
-        &self,
-        grants: &Grants,
-        key: &str,
-        path: &Path,
-        follow: bool,
-        create: bool,
-    ) -> Option<Place> {
+    /// Where an operation on `path`, the guest's path against the case's
+    /// directory, acts, whose grant reaches `reach`; `None` when no entry covers
+    /// it. `create` makes a missing granted directory and its parents, as
+    /// `create_dir_all` does.
+    pub fn place(&self, reach: Reach, path: &Path, create: bool) -> Option<Place> {
         // `..` after a missing name is NotFound on every OS: Windows path
         // APIs resolve `..` as text, so the check comes before any access.
         if !create && let Some(error) = before_dot_dot(path) {
             return Some(Place::Unreachable(error));
         }
-        let Some(Limit::Entries(entries)) = grants.limit(key) else {
-            return Some(Place::Ambient(path.to_owned()));
-        };
-        if path.as_os_str().is_empty() {
+        let (entry, target) = match reach {
+            Reach::Any => return Some(Place::Ambient(path.to_owned())),
             // Fails as not found, as `std::fs` and Node do, touching nothing.
-            return Some(Place::Ambient(PathBuf::new()));
-        }
-        // The path as the OS resolves it (`cli.cap.scope.path.access`): a
-        // `..` after a symbolic link goes up from where the link leads,
-        // except on Windows, which resolves every `..` by its text first.
-        let path = if cfg!(windows) {
-            hd_run::lexical_path(path)
-        } else {
-            path.to_owned()
+            _ if path.as_os_str().is_empty() => return Some(Place::Ambient(PathBuf::new())),
+            Reach::Refused { .. } => return None,
+            Reach::Under { entry, target } => (entry, target),
         };
-        let target = match (follow, path.parent(), path.file_name()) {
-            (false, Some(parent), Some(name)) => hd_run::resolve_path(parent).join(name),
-            _ => hd_run::resolve_path(&path),
-        };
-        let entry = entries
-            .iter()
-            .map(Path::new)
-            .filter(|e| target.starts_with(e))
-            .max_by_key(|e| e.components().count())?;
+        let entry = entry.as_path();
         let rel = target.strip_prefix(entry).ok()?.to_owned();
         let place = |dir: io::Result<Arc<Dir>>, rel: PathBuf, entry: bool| match dir {
             Ok(dir) => Place::Under {

@@ -16,6 +16,7 @@ use hd_testkit::Scratch;
 
 /// `FsRead` and `FsWrite` both limited to `entries`.
 fn grants(entries: &[PathBuf]) -> Grants {
+    hd_testkit::install_rules();
     let list: Vec<String> = entries
         .iter()
         .map(|e| hd_run::resolve_path(e).to_string_lossy().into_owned())
@@ -73,10 +74,10 @@ fn after_swap(
     use hd_run_wasmtime::internals::fs::api::failure;
     use hd_run_wasmtime::internals::fs::ops::{Env, run};
     let sandbox = Sandbox::default();
-    assert!(grants.covers_path(key(method), Path::new(path), cwd));
     let follow = !matches!(method, "stat" | "remove" | "rename");
+    let reach = grants.reach(key(method), Path::new(path), cwd, follow);
     let place = sandbox
-        .place(grants, key(method), &cwd.join(path), follow, false)
+        .place(reach, &cwd.join(path), false)
         .expect("granted");
     swap();
     let env = Env {

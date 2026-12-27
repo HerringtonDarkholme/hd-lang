@@ -1,0 +1,18 @@
+# The stage that the host of a running program asks (#3384): what the program's
+# grants cover (`pkg.run`). `crates/hd_run` makes its jobs, and does what the
+# answers say with the system.
+#
+# It asks for its next job, whose answer is column 1, and an empty one ends it.
+#
+# Cost: that of `pkg.run.jobs`.
+use pkg.host.Compiler
+use pkg.run.jobs.answer
+
+pub fn main!() -> void $ Compiler:
+    let host: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(host.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        host.answer(&mut job)
+        host.bytes(1, &answer!(job, host))

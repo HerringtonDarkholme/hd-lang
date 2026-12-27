@@ -218,6 +218,7 @@ fn consent(root: &Path) -> Consent {
 }
 
 fn wasmtime(built: &Built, providers: Vec<Provider>) -> Run {
+    hd_testkit::install_rules();
     let engine = WasmtimeEngine::new(EngineConfig::default()).expect("engine");
     let module = engine
         .load(&built.wasm, &hd_cache::MemoryStore::default())

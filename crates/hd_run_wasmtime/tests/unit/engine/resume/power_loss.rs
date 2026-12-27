@@ -222,6 +222,7 @@ fn a_crash_at_any_row_leaves_the_files_of_an_uninterrupted_run() {
 /// The temporary directories under the system's temporary root whose
 /// names start with `prefix`.
 fn temps(prefix: &str) -> Vec<String> {
+    hd_testkit::install_rules();
     let root = hd_run::resolve_path(&std::env::temp_dir());
     let mut found: Vec<String> = std::fs::read_dir(root)
         .unwrap()

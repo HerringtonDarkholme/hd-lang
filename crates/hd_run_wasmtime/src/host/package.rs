@@ -235,9 +235,7 @@ pub(crate) fn preflight(
         // The second key, in the same visit: the app's own decision, which
         // no registration and no `--cap` flag replaces
         // (`manifest-consent`, `consent-preflight`).
-        consent
-            .package(interface)
-            .map_err(|why| refused(why.message(interface)))?;
+        consent.package(interface).map_err(refused)?;
         // The companion's interface of the registered module: the same
         // methods in the same order, so a method index means one method.
         if generated.get(registration.module).map(|(_, i)| i) != Some(interface) {
@@ -342,9 +340,7 @@ pub(crate) fn c_preflight(
             continue;
         };
         let name = interface.identity.to_string();
-        consent
-            .package(interface)
-            .map_err(|why| refused(why.message(interface)))?;
+        consent.package(interface).map_err(refused)?;
         let library = *by_module.get(interface.module.as_str()).ok_or_else(|| {
             refused(format!(
                 "no C provider library was selected for package host trait {name:?}"

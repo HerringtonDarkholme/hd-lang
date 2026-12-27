@@ -234,6 +234,7 @@ fn built(name: &str, source: &str, module: &str, tables: &[Table]) -> Library {
 /// Runs `init` with the library bound: its outcome and standard error.
 #[allow(unsafe_code)]
 fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
+    hd_testkit::install_rules();
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -421,6 +422,7 @@ fn guarded(contract: &Contract, tables: &[Table]) -> Vec<u8> {
 /// and what the guest wrote to standard output.
 #[allow(unsafe_code)]
 fn refused(wasm: &[u8], libraries: &[Library]) -> (String, Vec<u8>) {
+    hd_testkit::install_rules();
     let out = Shared::default();
     let io = HostIo {
         out: Box::new(out.clone()),

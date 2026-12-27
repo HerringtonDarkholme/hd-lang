@@ -12,6 +12,7 @@ fn random_returns_the_requested_number_of_bytes() {
 
 #[test]
 fn sys_grant_is_checked_before_reading_and_failure_is_unsupported() {
+    hd_testkit::install_rules();
     let grants = Grants::with_limits(vec![("Sys".into(), Limit::Entries(vec!["os".into()]))]);
     let denied = sys_read::<String>("hostname", &grants, || panic!("denied read ran"));
     let mut expected = Enc::default();

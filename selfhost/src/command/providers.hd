@@ -18,7 +18,7 @@ use pkg.host.Launcher
 use pkg.host_abi.c.Table
 use pkg.host_abi.schema.{Contract, Interface}
 use pkg.project.manifest.{Grant, HostProvider}
-use pkg.types.wire.Writer
+use pkg.run.consent.Consent
 use std.collections.Set
 use std.fs.{FsRead, canonicalize}
 use std.path.Path
@@ -45,59 +45,18 @@ pub fn homes(program: &Program, files: &List[Files]) -> List[Home]:
         out.push(Home { package: package.clone(), directory: of.directory, name: of.name })
     out
 
-## What the root's `[capabilities]` table and the flags say of loading a
-## provider (`cli.host.package.manifest-consent`). A deny always wins
-## (`cli.cap.order.deny`), and a flag's `true` consents to nothing
-## (`cli.host.package.no-flag-consent`).
-@derive(Clone)
-pub struct Consent:
-    says: Map[string, bool] = {}
-
-impl Consent:
-    pub fn new(table: &List[(string, Grant)], flags: &List[Cap]) -> Consent:
-        let mut says: Map[string, bool] = {}
-        for (key, grant) in table:
-            match grant:
-                .Scopes(_) => ()
-                _ => says[key] = grant == .All && says.get(&key) != .Some(&false)
-        for flag in flags:
-            if flag.grant == .Deny:
-                says[flag.key] = false
-        Consent { says }
-
-    ## For the engine that loads what consents.
-    pub fn write(&self, w: &mut Writer) -> void:
-        w.len(self.says.len())
-        for (name, consents) in &self.says:
-            w.str(*name)
-            w.u8(if *consents: 1 else: 0)
-
-    ## The first name of a trait that consents, when none is denied; or the
-    ## denied one.
-    pub fn given(&self, names: &List[string]) -> Result[string, string?]:
-        let found: string? = .None
-        for name in names:
-            match self.says.get(name):
-                .Some(true) => found = found.or(.Some(*name))
-                .Some(false) => return .Err(.Some(*name))
-                .None => ()
-        found.ok_or(.None)
-
-    fn of(&self, trait_: &Interface) -> Result[string, Report]:
-        name := trait_.identity.text()
-        first := trait_.selectors.first()
-        self.given(&trait_.selectors)
-            .map_err(fn(denied):
-                error(
-                    match (denied, first):
-                        (.Some(by), _) =>
-                            "package capability denied: $name, by a `false` grant of `$by`"
-                        (_, .Some(path)) =>
-                            "package capability $name is not granted; add `\"$path\" = true` to the app's `[capabilities]` table"
-                        _ =>
-                            "package capability $name has no source path the app's `[capabilities]` table can grant"
-                )
-            )
+## What the root's table of grants and the flags say of loading a provider. A
+## flag's `true` consents to nothing (`cli.host.package.no-flag-consent`).
+pub fn consent_of(table: &List[(string, Grant)], flags: &List[Cap]) -> Consent:
+    let mut consent = Consent::new()
+    for (key, grant) in table:
+        match grant:
+            .Scopes(_) => ()
+            _ => consent.say(key, grant == .All)
+    for flag in flags:
+        if flag.grant == .Deny:
+            consent.say(flag.key, false)
+    consent
 
 ## The providers of the traits of `contract`, of which those with a table in
 ## `tables` have a C provider, on `engine`; or the refusal of the first trait
@@ -150,7 +109,7 @@ fn of_packages!(
         if trait_.handle || engine == .Wasmtime && !bound.contains(&trait_.module):
             continue
         name := trait_.identity.text()
-        grant := consent.of(trait_)?
+        grant := consent.given(name, &trait_.selectors).map_err(error)?
         let .Some(k) = places.get(&(trait_.identity.package, trait_.identity.version)) else:
             return .Err(
                 error(
@@ -287,7 +246,7 @@ tests:
             create_dir_all!(Path("/lamp/src")).unwrap()
             for file in ["/lamp/js.mjs", "/out.mjs"]:
                 write_text!(Path(file), "").unwrap()
-            match select!(engine, &contract, &tables, hosts, &Consent::new(grants, flags)):
+            match select!(engine, &contract, &tables, hosts, &consent_of(grants, flags)):
                 .Ok(found) =>
                     modules := [for p in &found.modules => "${p.module} ${p.grant} ${p.path}"]
                     libraries := [for l in &found.libraries => "${l.module} ${l.name} ${l.package} ${l.path}"]

@@ -9,7 +9,7 @@ use pkg.command.compile.{Builds, owned, programs, single}
 use pkg.command.contents.{content_hash, contents}
 use pkg.command.keep.{Kept, compiler, keep}
 use pkg.command.places.{cache_root, here}
-use pkg.command.providers.{Consent, Home, homes}
+use pkg.command.providers.{Home, consent_of, homes}
 use pkg.deps.assets.{Assets, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
@@ -159,7 +159,7 @@ pub fn libraries!(
 # its `[capabilities]` table grants (`cli.host.c.asset.*`). A denial of one of a
 # trait's names wins (`cli.cap.order.deny`).
 fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Wanted]:
-    consent := Consent::new(&program.capabilities, &[])
+    consent := consent_of(&program.capabilities, &[])
     let mut out: List[Wanted] = []
     for (k, host) in program.host_packages.iter().enumerate():
         let .Some(entries) = host.declarations.as_ref().and_then(fn(d): d.providers.as_ref()) else:
@@ -168,7 +168,7 @@ fn granted(program: &Program, files: &List[Files], owners: &Owners) -> List[Want
         for (i, entry) in entries.iter().enumerate():
             let .Some(library) = entry.c else:
                 continue
-            if consent.given(&owners.packages[k].listed[i].selectors).is_err():
+            if consent.given(entry.trait_path, &owners.packages[k].listed[i].selectors).is_err():
                 continue
             of := &files[if k == 0: program.files else: program.dependencies[k - 1].files]
             out.push(
