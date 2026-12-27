@@ -71,13 +71,11 @@ impl Run<'_> {
             }
         };
         if let Some((sections, entry)) = cached {
-            self.report_lock().ok(Stage::ModulePrep);
             return (0, self.read_check(mi, &sections, entry));
         }
         if self.stop_source_error() {
             return (0, None);
         }
-        self.report_lock().ok(Stage::ModulePrep);
         // Preserve stage attribution although these stages no longer
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
@@ -94,7 +92,6 @@ impl Run<'_> {
         let len = if let Some(given) = given {
             self.module_finish(mi, at, strict, given)
         } else {
-            self.blocked(Stage::ModuleFinish);
             let _ = self.check[mi].set(None);
             None
         };
@@ -299,7 +296,6 @@ impl Run<'_> {
         lock(&self.counters)
             .modules_checked
             .push(self.table.modules[m].path.clone());
-        self.report_lock().ok(Stage::ModuleFinish);
         let input = if parses {
             CheckInput::Fresh
         } else {
@@ -380,7 +376,6 @@ impl Run<'_> {
 
     #[inline(never)]
     pub(crate) fn package_result(&self, sp: &dyn Spawn) {
-        self.report_lock().ok(Stage::PackageResult);
         if self.metadata_only {
             return;
         }
@@ -400,15 +395,7 @@ impl Run<'_> {
                     sp.add(TaskKind::Ext(ExtTask::Collect), &[]);
                 }
             }
-            Goal::Analyze | Goal::CheckTests => {
-                self.report_lock().not_implemented(
-                    Stage::Collect,
-                    "no program root: a library package needs a test plan (§13.1)",
-                );
-                for s in [Stage::Emit, Stage::Link, Stage::Precompile, Stage::Run] {
-                    self.blocked(s);
-                }
-            }
+            Goal::Analyze | Goal::CheckTests => {}
         }
     }
 }

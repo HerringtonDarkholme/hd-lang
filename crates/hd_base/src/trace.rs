@@ -76,13 +76,11 @@ impl Drop for Span {
 pub enum Wait {
     /// The disk cache's snapshot, taken by every entry read.
     CacheGet,
-    /// The build's stage report, taken by every task.
-    Report,
 }
 
-const WAITS: [&str; 2] = ["cache get", "report"];
+const WAITS: [&str; 1] = ["cache get"];
 /// Per [`Wait`]: the locks taken and the ns spent taking them.
-static WAITED: [(AtomicU64, AtomicU64); 2] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 2];
+static WAITED: [(AtomicU64, AtomicU64); 1] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 1];
 
 /// Takes a lock with `acquire`, adding its wait to `lock`'s total while
 /// the trace is on. Off, it costs one relaxed load.

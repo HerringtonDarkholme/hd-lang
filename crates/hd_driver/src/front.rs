@@ -44,18 +44,14 @@ impl Run<'_> {
                     // The stage's bug: reported once, here, at the file; the
                     // file reads as holding nothing.
                     let stop = stop.at(Span { file, lo: 0, hi: 0 });
-                    self.report_lock().not_implemented(Stage::Parse, &stop.what);
                     self.stop(Stage::Parse, &stop);
                     return false;
                 }
             };
             *(lock(&self.counters).tasks.entry("Parse")).or_default() += 1;
-            let Some(first) = found.diagnostics.first() else {
-                self.report_lock().ok(Stage::Parse);
+            if found.diagnostics.is_empty() {
                 return true;
-            };
-            let what = format!("full parser reports {}", first.code.as_str());
-            self.report_lock().not_implemented(Stage::Parse, &what);
+            }
             let here = |at: Span| Span { file, ..at };
             let mut d = lock(&self.diags);
             for x in &found.diagnostics {

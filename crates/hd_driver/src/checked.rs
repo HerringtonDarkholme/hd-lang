@@ -20,12 +20,10 @@ impl Run<'_> {
         let given = match self.given(m).and_then(|given| self.settled(m, given)) {
             Err(e) if !e.bug && !e.out_of_fuel && e.limit.is_none() => {
                 lock(&self.unsupported).insert(m, e);
-                self.blocked(Stage::Body);
                 return None;
             }
             given => self.stage(Stage::Body, given)?,
         };
-        self.report_lock().body_ok += given.bodies as usize;
         add(Counter::StageBodies, u64::from(given.bodies));
         if let Some(told) = &given.told {
             let _ = self.told[m].set(told.clone());

@@ -83,7 +83,7 @@ fn one_process_serves_every_text() {
     // Longer than a pipe holds.
     let long = "abc + ".repeat(50_000);
     for text in ["", "a + b", "x := 'é", &long] {
-        assert!(reported(&stages, text).as_deref() == Ok(text));
+        assert_eq!(reported(&stages, text).as_deref(), Ok(text));
     }
     // A text on another thread has a process, which outlives the thread that
     // started it.

@@ -296,7 +296,6 @@ impl Run<'_> {
         (own, key): (Hash128, Hash128),
     ) {
         self.found(Found::Unit, fi, uses, true);
-        self.report_lock().ok(Stage::HeaderCheck);
         // The bytes alone, without the record they are in.
         if let Some(left) = &self.reusing
             && let Some(left) = lock(left).get_mut(&own)
@@ -351,7 +350,6 @@ impl Run<'_> {
         lock(&self.counters)
             .deep_hashes
             .insert(self.table.units[fi].path.clone(), iface.deep);
-        self.report_lock().ok(Stage::UnitIface);
         if iface.loose {
             lock(&self.loose).push(u32_of(fi));
         }
@@ -360,10 +358,8 @@ impl Run<'_> {
             made: Arc::default(),
             ..iface.clone()
         }));
-        self.report_lock().ok(Stage::HeaderCheck);
         self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
-        self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, CheckInput::Full);
         true
     }

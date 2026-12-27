@@ -177,9 +177,6 @@ The driver examples use in-memory sources and caches, so they do not populate
 the CLI disk cache.
 
 ```sh
-# Report every pipeline stage reached by a package.
-cargo run -p hd_driver --example stages -- examples/package/src app
-
 # Time a generated package: N functions per folder, then thread count.
 cargo run --release -p hd_driver --example bench -- 20 1
 

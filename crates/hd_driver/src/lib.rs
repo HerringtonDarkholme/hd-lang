@@ -13,7 +13,6 @@
 //!
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
-//! `analyze_package` runs the same code and only reports the counts.
 
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
@@ -28,7 +27,7 @@ pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
+use hd_cache::{CacheStore, EntryKind, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
@@ -154,7 +153,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 
 pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
-pub use report::{Counters, InlineWork, PipelineReport, Tally};
+pub use report::{Counters, InlineWork};
 pub use session::Session;
 use session::{InputEntries, ReplInputs, SessionView};
 
@@ -294,8 +293,8 @@ pub struct Host<'a> {
 
 impl<'a> Host<'a> {
     /// A host that renders no bodies, reads no clock and runs the graph
-    /// serially in priority order: what tests, the web compiler and
-    /// [`analyze_package`] build on, varying a field with `..`.
+    /// serially in priority order: what tests and the web compiler
+    /// build on, varying a field with `..`.
     #[must_use]
     pub fn serial(
         std: &'a StandardLibrary,
@@ -675,7 +674,6 @@ pub struct Output {
     /// package's identifier or share its name (`ModuleTable::shown_roots`).
     pub shown_roots: Vec<hd_project::ShownRoot>,
     pub counters: Counters,
-    pub report: PipelineReport,
     /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, CacheSection)>,
     /// Public modules of the package and dependencies, as seen by
@@ -1362,7 +1360,6 @@ struct Run<'a> {
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
-    report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
     /// which every thread of the run reads (`own::test_hooks`).
@@ -2128,7 +2125,7 @@ fn build_packages_inner(
             Some(why) => diags.internal_error(modules::NOWHERE, &why),
             None => std_source_error(host.std, &mut diags),
         }
-        let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
+        let output = failed_output(&table, &lazy, diags, packages, toolchain);
         return (output, Vec::new());
     }
     let made = run_setup(
@@ -2146,7 +2143,7 @@ fn build_packages_inner(
             let (table, why) = *failed;
             let mut diags = DiagBuf::default();
             diags.internal_error(modules::NOWHERE, &why);
-            let output = failed_output(&table, &lazy, diags, package, packages, toolchain);
+            let output = failed_output(&table, &lazy, diags, packages, toolchain);
             return (output, Vec::new());
         }
     };
@@ -2434,17 +2431,12 @@ fn run_setup<'r>(
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
-        report: Mutex::new(PipelineReport {
-            package: package.to_owned(),
-            ..PipelineReport::default()
-        }),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
         armed: own::test_hooks::armed(),
         table,
         module_nodes,
     });
-    lock(&run.report).ok(Stage::Discover);
     // Without the feature a checked request would silently build an
     // unchecked program.
     #[cfg(not(feature = "checked-builds"))]
@@ -2530,7 +2522,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.iface_other_records -= other;
     counters.sort();
     let editor = run.editor();
-    let report = std::mem::take(&mut *lock(&run.report));
     let diags = std::mem::take(&mut *lock(&run.diags));
     // Compare allocations before any checked-report rewriting.
     #[cfg(feature = "testing")]
@@ -2641,7 +2632,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         test_bodies,
         shown_roots: run.table.shown_roots.clone(),
         counters,
-        report,
         ifaces,
         doc_pages: if packages.doc_scopes {
             (run.table.modules.iter())
@@ -2708,7 +2698,6 @@ fn failed_output(
     table: &ModuleTable,
     texts: &Texts<'_>,
     diags: DiagBuf,
-    package: &str,
     packages: &Packages<'_>,
     toolchain: Hash128,
 ) -> Output {
@@ -2736,10 +2725,6 @@ fn failed_output(
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),
         counters: Counters::default(),
-        report: PipelineReport {
-            package: package.to_owned(),
-            ..PipelineReport::default()
-        },
         ifaces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
@@ -2988,28 +2973,11 @@ fn read_text(sources: &dyn SourceSet, path: &str) -> Arc<str> {
     )
 }
 
-/// Runs every stage of the design over one package and counts how far
-/// each gets (the same driver as `build`, in analysis mode).
-pub fn analyze_package(
-    package: &str,
-    sources: &dyn SourceSet,
-    std: &StandardLibrary,
-) -> PipelineReport {
-    let store = MemoryStore::default();
-    let host = Host::serial(std, sources, &store);
-    build(&host, package, &Goal::Analyze).report
-}
-
 impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
     fn checked(&self) -> bool {
         self.gates.checked()
-    }
-
-    /// The stage report, its wait timed under `HD_TRACE`.
-    fn report_lock(&self) -> std::sync::MutexGuard<'_, PipelineReport> {
-        hd_base::trace::wait(hd_base::trace::Wait::Report, || lock(&self.report))
     }
 
     /// Whether this checked build links the checked report's hooks.
@@ -3202,25 +3170,19 @@ impl Run<'_> {
         }
     }
 
-    /// Records a stage's answer. A "not implemented" answer is counted and
+    /// Records a stage's answer. A "not implemented" answer is
     /// reported as an internal `unsupported` diagnostic, in analysis too: a
     /// package whose checking stops at a construct is not a checked package.
-    /// A failed internal check is counted the same way and reported as an
-    /// internal error.
+    /// A failed internal check is reported as an internal error.
     fn stage<T>(&self, s: Stage, r: StageResult<T>) -> Option<T> {
         // A load failure is the input diagnostic, not an unsupported feature
         // or an internal failure caused by the missing input's metadata.
         if self.host.std.has_read_errors() {
-            self.blocked(s);
             return None;
         }
         match r {
-            Ok(v) => {
-                self.report_lock().ok(s);
-                Some(v)
-            }
+            Ok(v) => Some(v),
             Err(e) => {
-                self.report_lock().not_implemented(s, &e.what);
                 self.stop(s, &e);
                 None
             }
@@ -3286,10 +3248,6 @@ impl Run<'_> {
     fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
         let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
         lock(&self.diags).error(Code::InstantiationTooDeep, span, message);
-    }
-
-    fn blocked(&self, s: Stage) {
-        self.report_lock().blocked(s);
     }
 
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
@@ -3796,7 +3754,6 @@ impl Run<'_> {
                     modules.push((module.path.as_str(), hash));
                 }
                 _ if module.package == 0 && self.builds_module(m) => {
-                    self.blocked(Stage::Collect);
                     return;
                 }
                 _ => {}
@@ -3847,7 +3804,6 @@ impl Run<'_> {
             && let Some(sections) = self.lookup(EntryKind::Link, pkey)
             && self.linked(&sections)
         {
-            self.report_lock().ok(Stage::Collect);
             return;
         }
         let Some(p) = self.program() else {

@@ -144,7 +144,6 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
                 from(w, &of)
                 w.hash(own)
                 w.hash(key)
-            .NoHeader(u) => head(w, 7, u)
             .Paths(u, rank) =>
                 head(w, 8, u)
                 w.len(rank)

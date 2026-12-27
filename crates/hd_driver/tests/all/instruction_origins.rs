@@ -44,7 +44,7 @@ fn compile_goal(
     };
     let output = build_packages(&host, "app", &packages, goal);
     assert!(!output.diags.has_errors(), "{}", output.render());
-    assert!(output.wasm.is_some(), "{}", output.report.render());
+    assert!(output.wasm.is_some(), "{}", output.render());
     output
 }
 

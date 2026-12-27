@@ -108,13 +108,6 @@ impl Run<'_> {
     /// loop.
     #[inline(never)]
     pub(crate) fn unit_graph(&self, sp: &dyn Spawn) {
-        {
-            // module_graph already skimmed all modules in parallel. Count
-            // those successes once, without a task per file.
-            let mut report = self.report_lock();
-            report.stages.entry(Stage::Skim).or_default().ok += self.skim.len();
-            report.ok(Stage::UnitGraph);
-        }
         self.kept.get_or_init(|| {
             (0..self.table.units.len())
                 .map(|fi| self.read_kept(fi))
@@ -242,9 +235,7 @@ impl Run<'_> {
                 }
                 4 => {
                     let named = r.str();
-                    if named.is_empty() {
-                        self.blocked(Stage::UnitIface);
-                    } else {
+                    if !named.is_empty() {
                         // ruled out: every name of an interface comes through a
                         // `use`, an edge of the graph, or from a language unit.
                         // Only one of those that names a later unit gets here.
@@ -266,7 +257,6 @@ impl Run<'_> {
                     r.ok().then_some(())?;
                     self.take_header(at, &from, keys);
                 }
-                7 => self.blocked(Stage::HeaderCheck),
                 8 => {
                     // cost: one task for each request of hd's loop.
                     spawn(sp, TaskKind::HeaderCheck(u32_of(at)), r.u32(), None);
@@ -279,9 +269,6 @@ impl Run<'_> {
                     self.spawn_near(sp, TaskKind::ModulePrep(u32_of(at)), r.u32(), unit);
                 }
                 10 => {
-                    for s in [Stage::ModulePrep, Stage::Body, Stage::ModuleFinish] {
-                        self.blocked(s);
-                    }
                     let _ = self.check[at].set(None);
                 }
                 11 => {
@@ -392,7 +379,6 @@ impl Run<'_> {
             }
             c.deep_hashes.insert(unit.path.clone(), deep);
         }
-        self.report_lock().ok(Stage::UnitIface);
         if held.loose {
             lock(&self.loose).push(u32_of(u));
         }

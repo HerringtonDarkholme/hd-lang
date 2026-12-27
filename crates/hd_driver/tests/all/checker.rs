@@ -6,7 +6,6 @@
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};
 
-use hd_base::Stage;
 use hd_cache::MemoryStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
@@ -53,17 +52,7 @@ fn analyze_std() -> Output {
 fn every_std_body_checks_with_no_diagnostic() {
     let modules = hd_project::SourceSet::list(&std_sources()).len() + 1;
     let out = analyze_std();
-    let body = out.report.tally(Stage::Body);
-    assert_eq!(
-        (body.ok, body.not_implemented, body.blocked),
-        (modules, 0, 0),
-        "{}\n{:?}",
-        out.report.render(),
-        out.report.body_failures
-    );
-    assert_eq!(out.report.tally(Stage::ModuleFinish).ok, modules);
-    assert_eq!(out.report.body_failed, 0, "{:?}", out.report.body_failures);
-    assert!(out.report.body_ok > 1000, "{}", out.report.body_ok);
+    assert_eq!(out.counters.modules_checked.len(), modules);
     assert_eq!(out.diags.len(), 0, "{}", out.render());
 }
 

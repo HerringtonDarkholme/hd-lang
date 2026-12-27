@@ -79,7 +79,6 @@ mod session_store;
 mod shared_heap;
 mod std_drop_invariant;
 mod std_interfaces;
-mod std_stages;
 mod struct_chain_size;
 mod structure_run;
 mod structure_specialize;

@@ -85,7 +85,6 @@ pub enum Do:
     Uses(u: usize, own: Hash128, key: Hash128, rank: usize)
     ## Report what the uses of unit `u` were found to.
     Report(u: usize, from: From, own: Hash128, key: Hash128)
-    NoHeader(u: usize)
     ## Find which paths of unit `u`, which nothing builds, name no module: a
     ## job.
     Paths(u: usize, rank: usize)
@@ -708,7 +707,6 @@ impl Run:
     fn header(&mut self, u: usize) -> void:
         g := self.given
         let .Some(key) = self.keys.header(u) else:
-            self.out.push(.NoHeader(u))
             self.unit_done(u)
             return
         own := self.keys.own(u)

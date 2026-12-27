@@ -266,11 +266,11 @@ impl Judge:
         if expectation == "accept":
             match errors.first():
                 .Some(e) => return fail(e.code)
-                .None => return complete(&built, checking=true)
+                .None => return complete(&built)
         let .Some((line, code)) = marker(f.text, "diagnostic") else:
             return fail("missing-diagnostic-marker")
         let .Some(first) = errors.first() else:
-            complete(&built, checking=true)?
+            complete(&built)?
             return fail("no-diagnostic")
         # A tree's marker may be in another of its files.
         placed := f.tree || located(f, &first) == .Some(line)
@@ -283,7 +283,7 @@ impl Judge:
         built := self.checked!(f)?
         match built.errors().first():
             .Some(e) => return fail(e.code)
-            .None => complete(&built, checking=true)?
+            .None => complete(&built)?
         said := &f.headers
         # `pending-first-poll` without test cases runs the ordinary entry below,
         # twice.
@@ -669,16 +669,13 @@ fn parsed(source: string, expectation: string) -> Result[void, string]:
 pub fn located(f: &Fixture, d: &Diagnostic) -> usize?:
     if d.file == .Some(f.primary): .Some(line_of(f.text, d.lo)) else: .None
 
-# Whether the compiler carries everything in a build. `hd check` never collects,
-# so `checking` leaves the back half to the build of the program.
-fn complete(built: &Built, checking: bool) -> Result[void, string]:
-    match built.gaps.find(fn(g): !checking || g.stage != "Collect"):
-        .None => .Ok(())
-        # The linear backend's reason names what it does not lower yet.
-        .Some(gap) =>
-            match gap.why.strip_suffix(" in the linear backend"):
-                .Some(what) => unsupported("${gap.stage}: $what")
-                .None => unsupported(gap.stage)
+# Whether the compiler carries everything in a build. A stage that does not says
+# `stage NAME: WHAT is not supported`.
+fn complete(built: &Built) -> Result[void, string]:
+    let .Some(gap) = built.diagnostics.find(fn(d): d.error && d.code == "unsupported") else:
+        return .Ok(())
+    said := gap.message.strip_prefix("stage ").and_then(fn(rest): rest.split_once(": "))
+    unsupported(said.map_or("Build", fn(at): at._0))
 
 # Whether a build has no error. An internal error is a compiler bug and never
 # unsupported, so a crash cannot pass as that.
@@ -687,18 +684,14 @@ fn sound(built: &Built) -> Result[void, string]:
         return .Ok(())
     if first.internal:
         return fail("internal-error")
-    if first.code != "unsupported":
-        return fail(first.code)
-    complete(built, checking=false)?
-    unsupported("Build")
+    if first.code == "unsupported": complete(built) else: fail(first.code)
 
 # What a build says about a case that does not pass.
 fn described(built: &Built) -> string:
     match built.diagnostics.find(fn(d): d.internal):
         .Some(d) => return d.message
         .None => pass
-    first := built.rendered.lines().next().unwrap_or("")
-    if built.why.is_empty(): first else: "$first | ${built.why}"
+    built.rendered.lines().next().unwrap_or("")
 
 fn outcomes(lines: string) -> Result[List[Outcome], string]:
     let mut found: List[Outcome] = []

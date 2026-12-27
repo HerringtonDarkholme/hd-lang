@@ -1,7 +1,6 @@
 //! The structured "not implemented" result of a skeleton stage. A stage
 //! that the architecture names but the code does not carry yet returns
-//! `Err(NotImplemented)`, never panics, so the driver can count how far a
-//! package gets (architecture skeleton, 2026-10-07).
+//! `Err(NotImplemented)`, never panics, and the driver reports it.
 
 use core::fmt;
 
@@ -11,8 +10,6 @@ use crate::Span;
 /// `crates/hd_mono/DESIGN.md` §11.2, `crates/hd_sched/DESIGN.md` §6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Stage {
-    Discover,
-    Skim,
     Parse,
     UnitGraph,
     UnitIface,
@@ -26,36 +23,12 @@ pub enum Stage {
     Collect,
     Emit,
     Link,
-    Precompile,
-    Run,
 }
 
 impl Stage {
-    pub const ALL: [Stage; 17] = [
-        Stage::Discover,
-        Stage::Skim,
-        Stage::Parse,
-        Stage::UnitGraph,
-        Stage::UnitIface,
-        Stage::HeaderCheck,
-        Stage::ModulePrep,
-        Stage::Body,
-        Stage::ModuleFinish,
-        Stage::Coherence,
-        Stage::InitOrder,
-        Stage::PackageResult,
-        Stage::Collect,
-        Stage::Emit,
-        Stage::Link,
-        Stage::Precompile,
-        Stage::Run,
-    ];
-
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Stage::Discover => "Discover",
-            Stage::Skim => "Skim",
             Stage::Parse => "Parse",
             Stage::UnitGraph => "UnitGraph",
             Stage::UnitIface => "UnitIface",
@@ -69,8 +42,6 @@ impl Stage {
             Stage::Collect => "Collect",
             Stage::Emit => "Emit",
             Stage::Link => "Link",
-            Stage::Precompile => "Precompile",
-            Stage::Run => "Run",
         }
     }
 }

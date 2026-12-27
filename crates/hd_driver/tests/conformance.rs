@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use hd_base::{Hash128, Stage};
+use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore, SingleFlight};
 use hd_diag::Severity;
 use hd_driver::{
@@ -266,15 +266,6 @@ fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
             })
         })
         .collect();
-    let report = &out.report;
-    let body = (report.body_failed > 0).then(|| json!({ "stage": "Body" }));
-    let stages = Stage::ALL.into_iter().filter_map(|stage| {
-        let tally = report.tally(stage);
-        (tally.not_implemented > 0).then(
-            || json!({ "stage": stage.name(), "why": tally.first_reason.unwrap_or_default() }),
-        )
-    });
-    let mut reasons = report.reasons.keys().filter(|r| !r.starts_with("Collect"));
     let cases: Vec<TestCase> = out
         .tests
         .iter()
@@ -289,8 +280,6 @@ fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
     json!({
         "diagnostics": diagnostics,
         "rendered": if diags.is_empty() { String::new() } else { out.render() },
-        "gaps": body.into_iter().chain(stages).collect::<Vec<_>>(),
-        "why": report.body_failures.first().or_else(|| reasons.next()).cloned().unwrap_or_default(),
         "module": module.zip(out.wasm.as_deref()).map(|(number, wasm)| {
             json!({ "number": number, "digest": hex(hd_base::hash128(wasm)) })
         }),

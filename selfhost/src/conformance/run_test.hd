@@ -3,19 +3,7 @@ use pkg.conformance.case.{Case, Phase, fixture}
 use pkg.conformance.judge.{Ran, run_case}
 use pkg.conformance.run.{Item, Part, Plan, Report, finish, plan, run}
 use pkg.conformance.settings.{Given, Settings}
-use pkg.conformance.suite.{
-    Build,
-    Built,
-    Diagnostic,
-    Done,
-    Gap,
-    Goal,
-    Module,
-    Run,
-    Suite,
-    TestCase,
-    Work,
-}
+use pkg.conformance.suite.{Build, Built, Diagnostic, Done, Goal, Module, Run, Suite, TestCase, Work}
 use std.testing.it_each
 
 struct Fake:
@@ -180,7 +168,7 @@ it_each("a type case has its one error on the marked line", [
     ("reject", [Diagnostic { ...error("a-b", 2), file: .Some("other.hd") }], "fail:a-b"),
     # A warning is no reason, and a stage's gap is not the program's fault.
     ("reject", [Diagnostic { ...error("lint"), error: false }, error("a-b", 2)], "pass"),
-    ("reject", [error("unsupported")], "fail:no-diagnostic"),
+    ("reject", [error("unsupported")], "unsupported:Build"),
     ("reject", [], "fail:no-diagnostic"),
     ("accept", [], "pass"),
     ("accept", [error("a-c")], "fail:a-c"),
@@ -199,19 +187,18 @@ it_each("a type case has its one error on the marked line", [
     assert_equal(verdict(&did), row._2)
 )
 
-it("a stage's gap makes a case unsupported, and the back half's only in a build"):
-    gap := fn(stage: string, why: string) -> fn(Build) -> Result[Built, string]:
+it("what a stage does not carry makes a case unsupported"):
+    gap := fn(goal_is_check: bool) -> fn(Build) -> Result[Built, string]:
         fn(build: Build) -> Result[Built, string]:
-            diagnostics := if build.goal == .Check: [] else: [error("unsupported")]
-            .Ok(Built { diagnostics, gaps: [Gap { stage, why }] })
-    assert_equal(verdict(&ran!(box(Fake { built: gap("Body", "") }), "")), "unsupported:Body")
-    linear := gap("Collect", "a thing in the linear backend")
-    assert_equal(verdict(&ran!(box(Fake { built: linear }), "")), "unsupported:Collect: a thing")
-    # The package check leaves a gap behind for the back half to report.
-    assert_equal(
-        verdict(&ran!(box(Fake { built: gap("Collect", "") }), "", "accept", .Type)),
-        "pass",
-    )
+            message := "stage Collect: a thing is not supported"
+            found := Diagnostic { ...error("unsupported"), message }
+            diagnostics := if (build.goal == .Check) == goal_is_check: [found] else: []
+            .Ok(Built { diagnostics })
+    assert_equal(verdict(&ran!(box(Fake { built: gap(true) }), "")), "unsupported:Collect")
+    assert_equal(verdict(&ran!(box(Fake { built: gap(false) }), "")), "unsupported:Collect")
+    # A check of a type case builds no program.
+    typed := ran!(box(Fake { built: gap(false) }), "", "accept", .Type)
+    assert_equal(verdict(&typed), "pass")
 
 it_each("the lines of the test cases decide", [
     # The second case expects the panic `overflow`.
