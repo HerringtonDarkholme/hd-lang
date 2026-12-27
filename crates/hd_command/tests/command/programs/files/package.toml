@@ -1,0 +1,8 @@
+[package]
+name = "files"
+
+[capabilities]
+Clock = true
+Console = true
+FsRead = ["granted/", "read/"]
+FsWrite = ["granted/", "write/"]

@@ -298,8 +298,9 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
 
 # A run's origin (`std-testing.prop.origin`): the first frame the classes
 # do not hide, and its caller when that frame is std's or the case's. A
-# resource exhaustion's site is the outermost frame inside the property
-# case, since its innermost frame moves with the input.
+# resource exhaustion's site is the outermost such frame inside the property
+# case, since its innermost frame moves with the input. The frame next to the
+# case's is a helper that polls the body, at one offset for every call in it.
 fn origin(p: *mut Prop, record: &CaseRecord) -> Origin:
     class := fn(frame: i64) -> u8:
         f := usize(frame >> 32)
@@ -307,11 +308,14 @@ fn origin(p: *mut Prop, record: &CaseRecord) -> Origin:
     frames := &record.frames
     if fatal(record.category):
         let mut site: i64 = -1
-        for at in 0..frames.len():
-            if class(frames[at]) == 112:
-                if at > 0:
-                    site = frames[at - 1]
-                break
+        let last: i64 = -1
+        for frame in frames:
+            match class(*frame):
+                112 =>
+                    site = last
+                    break
+                104 => pass
+                _ => last = *frame
         return Origin { category: record.category, site: site, caller: -1 }
     let mut shown: List[i64] = []
     for f in frames:
@@ -2301,8 +2305,10 @@ tests:
         r.frames = [(2 << 32) | 3, (1 << 32) | 2]
         assert_equal(origin(p, &r).caller, -1)
         r.category = .Some("stack-exhausted")
-        r.frames = [(2 << 32) | 9, (2 << 32) | 4, (3 << 32) | 1]
+        r.frames = [(2 << 32) | 9, (2 << 32) | 4, 7, (3 << 32) | 1]
         assert_equal(origin(p, &r).site, (2 << 32) | 4)
+        r.frames = [(2 << 32) | 9, 7]
+        assert_equal(origin(p, &r).site, -1)
 
     # r-std-testing.prop.generate-and-shrink, r-std-testing.prop.validate,
     # r-std-testing.prop.regression-format, r-std-testing.prop.counters.

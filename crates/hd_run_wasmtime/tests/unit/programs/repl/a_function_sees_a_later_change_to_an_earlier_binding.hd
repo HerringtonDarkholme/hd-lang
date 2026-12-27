@@ -1,2 +1,0 @@
-fn price(item: string) -> u32:
-    prices.get(&item).copied().unwrap_or(+0)

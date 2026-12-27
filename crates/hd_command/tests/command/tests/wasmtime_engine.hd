@@ -712,3 +712,26 @@ it("compiles a built module at the level that it records", timeout=10minutes):
     legacy[places[0] + 1] = 0x78
     write_bytes!(at.root.join("legacy.wasm"), legacy).unwrap()
     check!("legacy.wasm", "None")
+
+# The stage case that looks a program up, given one to find: `which!`, `run!`,
+# `status!` and `spawn!` search the command's own `PATH`, in order, and never
+# the working directory, with no grant of the environment.
+it("looks up a command in the PATH that it is given", timeout=3minutes):
+    unix()
+    wasmtime()
+    case := "crates/hd_driver/tests/cases/stdlib/executable-lookup-and-command-search.hd"
+    at := place!(
+        "lookup",
+        [
+            ("hd.toml", prints("lookup") + "Args = true\nProcess = true\nSys = true\n"),
+            ("src/main.hd", read_text!(checkout!().join(case)).expect(case)),
+            ("bin/hd-which-fixture", "#!/bin/sh\n"),
+        ],
+    )
+    bin := at.root.join("bin")
+    found := string(bin.join("hd-which-fixture"))
+    exits(&start("chmod", ["+x", found]).run!().unwrap(), 0)
+    # cost: a run on each engine for each profile.
+    for profile in [[], ["--release"]]:
+        ran := both!(&at, ["run", profile..., "--", string(bin), "hd-which-fixture", found])
+        assert_equal((ran.status, ran.stdout), (0, "lookup and command search\n"), ran.stderr)

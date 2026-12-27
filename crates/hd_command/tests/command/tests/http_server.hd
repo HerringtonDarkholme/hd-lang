@@ -68,3 +68,35 @@ it("serves on the granted port and refuses another on Node", timeout=2minutes):
 it("serves on the granted port and refuses another on Wasmtime", timeout=2minutes):
     wasmtime()
     serves!("wasmtime")
+
+# What a client on a raw socket sees of a server with small limits: how answers
+# are framed, what is refused before a handler, and what frees its place.
+fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
+    unix()
+    at := place!(
+        "wire",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"wire\"\n\n[capabilities]\nArgs = true\nClock = true\nConsole = true\nHttpServer = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\nProcess = true\n",
+            ),
+            ("src/main.hd", program!("http_server/wire.hd")),
+        ],
+    )
+    port := "${free_port!()}"
+    # The program stops itself as a user would, through `hd`.
+    ran := at.shell!(
+        "echo \$\$ > pid; exec \"\$0\" \"\$@\"",
+        ["run", "--engine", engine, "--", port],
+    )
+        .env("HD_SERVER_PORT", port)
+        .run!()
+        .unwrap()
+    assert_equal((ran.stdout, ran.status), (program!("http_server/wire.txt"), 0), ran.stderr)
+
+it("frames, bounds and stops requests on Node", timeout=2minutes):
+    wire!("node")
+
+it("frames, bounds and stops requests on Wasmtime", timeout=2minutes):
+    wasmtime()
+    wire!("wasmtime")

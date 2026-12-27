@@ -1,0 +1,222 @@
+## What a program may do with the files under its grants, and what the host
+## says about each: `granted` may be read and written, `read` only read, `write`
+## only written, and `outside` neither.
+use std.fs.{
+    Entry,
+    File,
+    FsError,
+    FsRead,
+    FsWrite,
+    OpenOptions,
+    append_text,
+    copy,
+    create_dir_all,
+    hard_link,
+    list_dir,
+    lstat,
+    read_bytes,
+    read_link,
+    read_text,
+    remove,
+    rename,
+    set_permissions,
+    stat,
+    symlink,
+    write_bytes,
+    write_text,
+}
+use std.path.Path
+use std.time.{Clock, ms, sleep}
+
+fn done(what: string, result: Result[void, FsError]) -> void $ Console:
+    said := match result:
+        .Ok(_) => "done"
+        .Err(error) => "$error"
+    println("$what: $said")
+
+fn text(what: string, result: Result[string, FsError]) -> void $ Console:
+    said := match result:
+        .Ok(text) => debug(text)
+        .Err(error) => "$error"
+    println("$what: $said")
+
+fn at(path: string) -> Path:
+    Path("granted/$path")
+
+fn put!(path: string, text: string) -> void $ FsWrite:
+    write_text!(at(path), text).unwrap()
+
+# Text, as it is and as it is not.
+fn texts!() -> void $ Console + FsRead + FsWrite:
+    put!("bom", "\u{feff}\u{feff}hé")
+    println("marks ${read_text!(at("bom")).unwrap().to_utf8().len()}")
+    let raw: List[List[u8]] = [[192, 175], [237, 160, 128], [226, 130]]
+    for bytes in raw:
+        write_bytes!(at("raw"), bytes.clone()).unwrap()
+        text("not text", read_text!(at("raw")))
+        println("its bytes ${read_bytes!(at("raw")).unwrap() == bytes}")
+
+# A name used as what it is not.
+fn kinds!() -> void $ Console + FsRead + FsWrite:
+    create_dir_all!(at("dir/a/b")).unwrap()
+    done("made twice", create_dir_all!(at("dir/a/b")))
+    put!("file", "hello")
+    for (path, what) in [
+        ("dir", "a directory"),
+        ("file/child", "below a file"),
+        ("absent", "absent"),
+    ]:
+        text("read $what", read_text!(at(path)))
+        println("bytes of $what: ${read_bytes!(at(path)).map(fn(b): b.len()).unwrap_err()}")
+        println("list $what: ${debug(list_dir!(at(path)).map(fn(l): l.len()))}")
+        println("stat $what: ${debug(stat!(at(path)).map(fn(e): e.map(fn(e): e.kind)))}")
+    for path in ["dir", "file/child"]:
+        done("write $path", write_text!(at(path), "no"))
+        done("append $path", append_text!(at(path), "no"))
+    done("make a file a directory", create_dir_all!(at("file")))
+    done("make nothing", create_dir_all!(Path("")))
+    for (from, to) in [("a\0b", "to"), ("from", "a\0b")]:
+        # The host's own words say what is wrong with the name.
+        other := match rename!(at(from), at(to)):
+            .Err(.Other(_)) => true
+            _ => false
+        println("a NUL: $other")
+
+fn listed(entry: Entry) -> string:
+    known := entry.modified.is_some() && entry.accessed.is_some() && entry.file_id.is_some()
+    "${entry.path} ${entry.name} ${debug(entry.kind)} ${entry.size} $known"
+
+fn lists!() -> void $ Console + FsRead + FsWrite:
+    create_dir_all!(at("list/a")).unwrap()
+    put!("list/é", "hello")
+    put!("list/z", "z")
+    put!("list/a\\b", "ab")
+    symlink!(Path("é"), at("list/link")).unwrap()
+    for entry in list_dir!(at("list")).unwrap():
+        println(listed(entry))
+    println(listed(lstat!(at("list/link")).unwrap().unwrap()))
+    println(listed(stat!(at("list/link")).unwrap().unwrap()))
+    symlink!(Path("missing"), at("list/dangling")).unwrap()
+    done("make where a link leads nowhere", create_dir_all!(at("list/dangling")))
+    done("remove a link", remove!(at("list/link")))
+    text("its file stays", read_text!(at("list/é")))
+    println("dot ${list_dir!(Path("granted/list/.")).unwrap()[0].path}")
+
+# Names of one file, and its times.
+fn identities!() -> void $ Clock + Console + FsRead + FsWrite:
+    put!("first", "same")
+    put!("other", "same")
+    hard_link!(at("first"), at("alias")).unwrap()
+    symlink!(Path("first"), at("symbol")).unwrap()
+    first := stat!(at("first")).unwrap().unwrap()
+    for path in ["first", "alias", "other", "symbol"]:
+        same := stat!(at(path)).unwrap().unwrap().file_id == first.file_id
+        link := lstat!(at(path)).unwrap().unwrap().file_id == first.file_id
+        println("$path is the first $same, itself $link")
+    done("link over a file", hard_link!(at("first"), at("other")))
+    sleep!(ms(20))
+    put!("alias", "changed")
+    text("written through its other name", read_text!(at("first")))
+    after := stat!(at("first")).unwrap().unwrap()
+    println("newer ${after.modified > first.modified && after.changed > first.changed}")
+
+fn copies!() -> void $ Console + FsRead + FsWrite:
+    for len in [0, 1, 4096, 3145745]:
+        let bytes: List[u8] = List::filled(len, 9)
+        write_bytes!(at("source"), bytes.clone()).unwrap()
+        set_permissions!(at("source"), 0o640).unwrap()
+        write_bytes!(at("target"), List::filled(len + 4096, 7)).unwrap()
+        copy!(at("source"), at("target")).unwrap()
+        mode := stat!(at("target")).unwrap().unwrap().mode.unwrap_or(0)
+        println("copied $len ${read_bytes!(at("target")).unwrap() == bytes} $mode")
+    done("copy onto itself", copy!(at("first"), at("alias")))
+    text("which stays", read_text!(at("first")))
+    huge := OpenOptions::new().write(true).create(true).open!(at("huge")).unwrap()
+    huge.set_len!(2147483648).unwrap()
+    huge.dispose!()
+    text("too large", read_text!(at("huge")))
+
+fn opens!() -> void $ Console + FsRead + FsWrite:
+    for path in ["granted/open", "read/open", "write/open", "outside/open"]:
+        for (read, write) in [(true, false), (false, true), (true, true)]:
+            options := OpenOptions::new().read(read).write(write).truncate(write).create(write)
+            said := match options.open!(Path(path)):
+                .Ok(file) =>
+                    file.dispose!()
+                    "done"
+                .Err(error) => "$error"
+            println("open $path $read $write: $said")
+
+# Each operation on what a grant does not cover, by name, by `..` and by a link
+# planted inside the grant.
+fn grants!() -> void $ Console + FsRead + FsWrite:
+    for path in [
+        "outside/a",
+        "granted/../outside/a",
+        "granted/dir/../../outside/a",
+        "granted/absent/../file",
+        "granted/file/../file",
+        "granted/dir/../file",
+    ]:
+        text("read $path", read_text!(Path(path)))
+    done("write out", write_text!(Path("granted/../outside/a"), "x"))
+    done("remove out", remove!(Path("granted/dir/../../outside/a")))
+    println("a NUL outside ${debug(write_text!(Path("outside/a\0b"), "x"))}")
+    symlink!(Path("../outside/a"), at("to-file")).unwrap()
+    symlink!(Path("../outside"), at("to-dir")).unwrap()
+    done("link out", symlink!(Path("a"), Path("outside/link")))
+    done("link again", symlink!(Path("x"), at("to-dir")))
+    for link in ["to-file", "list/dangling"]:
+        println("$link leads to ${debug(read_link!(at(link)))}")
+    text("read through", read_text!(at("to-file")))
+    done("write through", write_text!(at("to-file"), "x"))
+    done("append through", append_text!(at("to-file"), "x"))
+    text("read below", read_text!(at("to-dir/a")))
+    done("write below", write_text!(at("to-dir/new"), "x"))
+    println("list below: ${debug(list_dir!(at("to-dir")).map(fn(l): l.len()))}")
+    done("make below", create_dir_all!(at("to-dir/new")))
+    done("remove below", remove!(at("to-dir/a")))
+    text("up from where a link leads", read_text!(at("to-dir/../outside/a")))
+    done("remove a link outside", remove!(Path("outside/in")))
+    for (from, to) in [
+        ("outside/in", "granted/moved"),
+        ("granted/file", "outside/moved"),
+        ("read/a", "write/moved"),
+    ]:
+        done("rename $from $to", rename!(Path(from), Path(to)))
+    for (from, to) in [("outside/a", "granted/hard"), ("granted/file", "outside/hard")]:
+        done("hard link $from $to", hard_link!(Path(from), Path(to)))
+    for (from, to) in [
+        ("read/a", "write/copy"),
+        ("write/copy", "granted/copy"),
+        ("granted/file", "read/copy"),
+    ]:
+        done("copy $from $to", copy!(Path(from), Path(to)))
+    done("remove a link inside", remove!(at("to-file")))
+
+# A granted directory that goes and comes back, and a temporary one that its
+# program made unreadable.
+fn made_again!() -> void $ Console + FsRead + FsWrite:
+    create_dir_all!(Path("write/a/b")).unwrap()
+    for path in ["write/a/b", "write/a", "write/copy", "write/open", "write"]:
+        done("remove $path", remove!(Path(path)))
+    done("make it again", create_dir_all!(Path("write")))
+    done("write in it", write_text!(Path("write/d"), "two"))
+    create_dir_all!(at("owned/nested")).unwrap()
+    put!("owned/nested/file", "owned")
+    symlink!(Path("../../../outside"), at("owned/nested/link")).unwrap()
+    set_permissions!(at("owned/nested"), 0).unwrap()
+    set_permissions!(at("owned"), 0o500).unwrap()
+    done("remove a temporary directory", $.use(FsWrite).remove_temp_dir!(at("owned")))
+    println("it is gone ${stat!(at("owned")).unwrap().is_none()}")
+
+pub fn main!() -> void $ Clock + Console + FsRead + FsWrite:
+    create_dir_all!(Path("granted")).unwrap()
+    texts!()
+    kinds!()
+    lists!()
+    identities!()
+    copies!()
+    opens!()
+    grants!()
+    made_again!()

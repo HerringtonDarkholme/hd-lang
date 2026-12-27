@@ -18,12 +18,8 @@ pub(crate) mod limits;
 pub(crate) mod native;
 pub(crate) mod net;
 pub(crate) mod process;
-#[path = "../support/process_wire.rs"]
-pub(crate) mod process_wire;
 pub(crate) mod release_asset;
 pub(crate) mod runtime;
-pub(crate) mod sampling;
-pub(crate) mod server;
 pub(crate) mod session_tests;
 pub(crate) mod sys;
 pub(crate) mod test_engine;
@@ -36,7 +32,6 @@ pub(crate) mod workers;
 mod path_dialect;
 
 mod process_environment;
-mod process_lookup;
 
 #[cfg(target_os = "macos")]
 mod pipe_race;

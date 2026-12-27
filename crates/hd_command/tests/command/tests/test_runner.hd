@@ -1,0 +1,123 @@
+## How `hd test` runs the bodies of a case on each engine: which share an
+## instance, what a replay in a fresh one finds, and what ends one early.
+use pkg.{Place, exits, place, prints, program, start, unix}
+use pkg.session.engines
+use std.collections.Map
+use std.encoding.json.parse
+use std.fs.{FsRead, FsWrite, remove_dir_all, remove_file}
+use std.host.Env
+use std.process.{Process, ProcessOutput}
+use std.testing.{TestRunner, assert, assert_equal}
+use std.time.minutes
+
+# Each case that `ran` reports, with its outcome and its message.
+fn reported(ran: &ProcessOutput) -> Map[string, (string, string)]:
+    let mut out: Map[string, (string, string)] = {}
+    for line in ran.stdout.lines():
+        object := parse(line).expect(ran.stderr)
+        text := fn(key: string):
+            object.get(key).and_then(fn(v): v.as_text()).unwrap_or("").to_string()
+        if text("kind") == "test":
+            out[text("name")] = (text("outcome"), text("message"))
+    out
+
+fn tested!(
+    at: &Place,
+    engine: string,
+    more: List[string] = [],
+) -> Map[string, (string, string)] $ Env + FsRead + FsWrite + Process:
+    args := ["test", "--engine", engine, "--seed", "10", "--format", "json", more...]
+    ran := at.hd!(args)
+    assert(ran.stdout != "", ran.stderr)
+    reported(&ran)
+
+it("runs the bodies of a case in one instance, and a replay in a fresh one", timeout=5minutes):
+    at := place!(
+        "runner",
+        [("hd.toml", prints("runner")), ("src/lib.hd", program!("test_runner/lib.hd"))],
+    )
+    # cost: one run for each engine.
+    for engine in engines():
+        cases := tested!(&at, engine, ["--time-limit", "2s"])
+        for (name, outcome, message) in [
+            ("starts in an instance of its own", "passed", ""),
+            ("starts each row in one[2]", "passed", ""),
+            ("fails by what ran before it", "failed", "seed 12"),
+            ("fails by what ran before it", "failed", "state left by earlier cases"),
+            ("skips its replay", "ignored", "no second look"),
+            ("hangs in its replay", "failed", ""),
+            ("drops before it panics", "failed", "the property discarded 21 cases"),
+            ("spins", "failed", "the test case ran longer than its timeout of 20ms"),
+        ]:
+            let .Some((was, said)) = cases.get(&name) else:
+                panic("$engine has no $name: ${debug(&cases)}")
+            assert_equal(was.clone(), outcome, "$engine: $name: $said")
+            assert(said.contains(message), "$engine: $name: $said")
+        assert_equal(at.has!("__regressions__/pkg/skips-its-replay"), false)
+        assert_equal(at.has!("__regressions__/pkg/fails-by-what-ran-before-it"), false)
+        remove_dir_all!(at.root.join("__regressions__")).unwrap()
+
+it("shrinks an exhaustion through the call that first ran out", timeout=5minutes):
+    at := place!(
+        "runner",
+        [("hd.toml", prints("runner")), ("src/lib.hd", program!("test_runner/lib.hd"))],
+    )
+    # cost: one run for each engine.
+    for engine in engines():
+        cases := tested!(&at, engine, ["--time-limit", "1min", "--filter", "runs out of stack"])
+        said := cases[&"runs out of stack"]._1.clone()
+        assert(said.contains("stack-exhausted"), "$engine: $said")
+        # An input of 3 runs out through the body's other call.
+        assert_equal(
+            at.read!("__regressions__/pkg/runs-out-of-stack"),
+            "hd-choices 2 stack-exhausted\ni 5\n",
+        )
+        remove_dir_all!(at.root.join("__regressions__")).unwrap()
+
+# A child that a test starts by a task's name runs beside the test's own waits
+# and beside another child, and a test that stops waiting for one ends.
+it("runs its children beside each other", timeout=5minutes):
+    dev := "\n[dev-capabilities]\nArgs = true\nClock = true\nFsRead = true\nFsWrite = true\nProcess = true\n"
+    at := place!(
+        "children",
+        [
+            ("hd.toml", prints("children") + dev),
+            ("src/lib.hd", "pub fn rows() -> i32:\n    2\n"),
+            ("tasks/meet.hd", program!("test_runner/meet.hd")),
+            ("tasks/spin.hd", program!("test_runner/spin.hd")),
+            ("tests/run.hd", program!("test_runner/children.hd")),
+        ],
+    )
+    # cost: one run for each engine.
+    for engine in engines():
+        ran := at.hd!(["test", "--engine", engine, "--time-limit", "1min"])
+        assert_equal(
+            ran.stdout,
+            "test result: ok. 2 passed; 0 failed; 0 ignored\n",
+            "$engine: ${ran.stderr}",
+        )
+        for made in ["a", "b", "spinning"]:
+            remove_file!(at.root.join(made)).unwrap()
+
+# A test file that is a named pipe has no writer, so opening it would wait
+# forever: the case's time limit ends it.
+it("ends a wait for a test file at the time limit", timeout=5minutes):
+    unix()
+    at := place!(
+        "piped",
+        [
+            ("hd.toml", prints("piped")),
+            ("src/lib.hd", program!("test_runner/piped.hd")),
+            ("__snapshots__/pkg/keep", ""),
+        ],
+    )
+    exits(
+        &start("mkfifo", ["__snapshots__/pkg/reads-a-pipe"]).current_dir(at.root).run!().unwrap(),
+        0,
+    )
+    # cost: one run for each engine.
+    for engine in engines():
+        cases := tested!(&at, engine, ["--time-limit", "1s"])
+        let (was, said) = cases[&"reads a pipe"].clone()
+        assert_equal(was, "failed", "$engine: $said")
+        assert_equal(cases[&"runs after it"]._0, "passed", "$engine")

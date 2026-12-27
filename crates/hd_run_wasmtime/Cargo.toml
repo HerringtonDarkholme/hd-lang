@@ -97,7 +97,7 @@ harness = false
 
 [dev-dependencies]
 hd_run_wasmtime = { path = ".", features = ["testing"] }
-# Reads a stream's keep-alive idle time back in tests (`tcp_keepalive_time`).
+# Makes a bound socket that does not listen, for the connector's tests.
 socket2 = { version = "0.6", features = ["all"] }
 # Errno constants in tests.
 wasm-encoder = "=0.258.3"

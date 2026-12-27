@@ -252,11 +252,6 @@ pub(crate) fn ended(rows: &[Row]) -> bool {
     of(rows, Kind::End).next().is_some()
 }
 
-/// Whether `row` is of the import `module` `name`.
-pub(crate) fn is(row: &Row, module: &str, name: &str) -> bool {
-    (row.module.as_str(), row.name.as_str()) == (module, name)
-}
-
 /// Whether `engine` replays.
 pub(crate) fn replaying(engine: &Wrapped) -> bool {
     (engine.lock().unwrap_or_else(PoisonError::into_inner)).replaying()

@@ -162,7 +162,7 @@ export interface Grant {
   allows(key: string): boolean;
   listenAddress(port?: string | null): ListenAddress;
   limited(key: string): boolean;
-  coversPath(key: string, path: string, cwd?: string): boolean;
+  coversPath(key: string, path: string, cwd?: string, follow?: boolean): boolean;
   coversHost(key: string, host: string, port?: number | null): boolean;
   coversHostName(key: string, host: string): boolean;
   coversName(key: string, name: string): boolean;
@@ -472,7 +472,7 @@ function listenAddress(scope: boolean | string[] | null, port: string | null): L
 // separator of the paths it returns and of the entries: "\\" on Windows.
 export function createGrant(
   limits: Record<string, boolean | string[]> = {},
-  resolveTarget: (path: string, cwd?: string) => string = (path) => path,
+  resolveTarget: (path: string, cwd?: string, follow?: boolean) => string = (path) => path,
   sep = "/",
   temporaryRoot?: () => string,
 ): Grant {
@@ -503,16 +503,24 @@ export function createGrant(
     // An entry covers the file it names or every path under the directory
     // it names (cli.cap.scope.path); a relative path is from `cwd`. Only a
     // scoped grant resolves the path: an unrestricted grant or a total deny
-    // answers without touching the file system (#1901).
-    coversPath: (key: string, path: string, cwd?: string) => {
+    // answers without touching the file system (#1901). An operation that
+    // does not `follow` a link at the last name acts on the link itself, so
+    // both the link and where it leads must be covered (std-fs.link.itself);
+    // `Grants::reach` on the Rust side.
+    coversPath: (key: string, path: string, cwd?: string, follow = true) => {
       const scope = limit(key);
       if (!Array.isArray(scope)) {
         return scope !== false;
       }
-      // cost: one resolution per call, then one comparison per entry.
-      const target = resolveTarget(path, cwd);
-      return scope.some(
-        (entry) => target === entry || target.startsWith(entry.endsWith(sep) ? entry : entry + sep),
+      const covers = (target: string) =>
+        scope.some(
+          (entry) =>
+            target === entry || target.startsWith(entry.endsWith(sep) ? entry : entry + sep),
+        );
+      // cost: one resolution, or two for an operation on a link, and one
+      // comparison per entry for each.
+      return (
+        covers(resolveTarget(path, cwd)) && (follow || covers(resolveTarget(path, cwd, false)))
       );
     },
     // cli.cap.scope.host, .host.forms, cli.cap.scope.net.

@@ -1,0 +1,267 @@
+use std.http.{Http, HttpError, Request, get}
+use std.io.{BufReader, IoError, Read}
+use std.net.{Net, NetError, TcpListener, TcpStream, bind_udp, connect, listen}
+use std.task.{apply, join, timeout}
+use std.url.Url
+use std.time.{Clock, ms, s, sleep}
+
+let HOST: string = "127.0.0.1"
+
+# Two ends of one connection: the client's and the server's.
+fn pair!() -> (*mut dyn TcpStream, *mut dyn TcpStream) $ Net:
+    let mut listener = listen!(HOST, 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    let (client, server) = join!(connect(HOST, port), listener.accept())
+    _ := listener.close()
+    (client.unwrap(), server.unwrap())
+
+fn text(read: Result[List[u8], NetError]) -> string:
+    match read:
+        .Ok(bytes) => debug(string::from_utf8_lossy(bytes))
+        .Err(error) => debug(error)
+
+# A read that its caller gives up on after 20 ms.
+fn given_up!(stream: *mut dyn TcpStream) -> Result[List[u8], NetError] $ Clock:
+    apply!(timeout(ms(20)), fn!() -> Result[List[u8], NetError]: stream.read!(8))
+
+fn streams!() -> void $ Clock + Console + Net:
+    let (client, server) = pair!()
+    server.write!("abcdef".to_utf8()).unwrap()
+    println("partial ${text(client.read!(2))} ${text(client.read!(0))} ${text(client.read!(9))}")
+    # A read that is given up on takes nothing.
+    println("given up ${text(given_up!(client))}")
+    server.write!("xyz".to_utf8()).unwrap()
+    println("the next ${text(client.read!(2))} ${text(client.read!(8))}")
+    client.set_timeout(.Some(ms(20))).unwrap()
+    println("expired ${text(client.read!(8))}")
+    server.write!("again".to_utf8()).unwrap()
+    client.set_timeout(.Some(s(5))).unwrap()
+    println("after it ${text(client.read!(8))}")
+    # The end of input is no error, and leaves the other half open.
+    client.write!("last".to_utf8()).unwrap()
+    println("last ${text(server.read!(8))}")
+    server.close().unwrap()
+    println("end ${text(client.read!(8))} ${text(client.read!(8))}")
+    client.close().unwrap()
+    println("closed ${text(client.read!(8))} ${debug(client.close())}")
+
+fn close_soon!(close: fn() -> Result[void, NetError]) -> void $ Clock:
+    sleep!(ms(20))
+    close().unwrap()
+
+fn closes!() -> void $ Clock + Console + Net:
+    let (client, server) = pair!()
+    read := join!(client.read(8), close_soon(fn(): client.close()))._0
+    println("a read whose stream closes ${text(read)}, its peer ${text(server.read!(8))}")
+    listener := listen!(HOST, 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    accepted := join!(listener.accept(), close_soon(fn(): listener.close()))._0
+    println("an accept ${debug(accepted.map(fn(_stream): "a stream"))}")
+    println("refused ${connect!(HOST, port).is_err()}")
+    listen!(HOST, port).unwrap().close().unwrap()
+    socket := bind_udp!(HOST, 0).unwrap()
+    bound := socket.local_address().unwrap()._1
+    received := join!(socket.receive(8), close_soon(fn(): socket.close()))._0
+    println("a receive ${debug(received.map(fn(datagram): datagram.bytes.len()))}")
+    bind_udp!(HOST, bound).unwrap().close().unwrap()
+    for host in [HOST, "192.0.2.1", "bad/host"]:
+        println("closed first ${debug(socket.send_to!(host, 9, [1]))}")
+
+fn datagrams!() -> void $ Clock + Console + Net:
+    let (one, two) = (bind_udp!(HOST, 0).unwrap(), bind_udp!(HOST, 0).unwrap())
+    port := two.local_address().unwrap()._1
+    for sent in ["hello", "", "gone", "wide"]:
+        one.send_to!(HOST, port, sent.to_utf8()).unwrap()
+    let mut all: List[string] = []
+    for max in [2, 8, 0, 8]:
+        all.push(debug(string::from_utf8_lossy(two.receive!(usize(max)).unwrap().bytes)))
+    println("datagrams ${all.join(" ")}")
+    given := apply!(timeout(ms(20)), fn!() -> Result[usize, NetError]:
+        two.receive!(8).map(fn(got): got.bytes.len())
+    )
+    two.set_timeout(.Some(ms(20))).unwrap()
+    println("given up ${debug(given)}, expired ${two.receive!(8).is_err()}")
+    one.send_to!(HOST, port, "kept".to_utf8()).unwrap()
+    two.set_timeout(.Some(s(5))).unwrap()
+    println("the next ${string::from_utf8_lossy(two.receive!(8).unwrap().bytes)}")
+
+fn listens!() -> void $ Clock + Console + Net:
+    listener := listen!(HOST, 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    given := apply!(timeout(ms(20)), fn!() -> Result[string, NetError]:
+        listener.accept!().map(fn(_stream): "a stream")
+    )
+    listener.set_timeout(.Some(ms(20))).unwrap()
+    println("accept given up ${debug(given)}, expired ${listener.accept!().is_err()}")
+    listener.set_timeout(.Some(s(5))).unwrap()
+    client := connect!(HOST, port).unwrap()
+    server := listener.accept!().unwrap()
+    client.write!("ok".to_utf8()).unwrap()
+    println("accepted ${text(server.read!(8))}")
+    println("in use ${listen!(HOST, port).is_err()}")
+    # A write that its peer never reads waits, until its caller gives up.
+    let payload: List[u8] = List::filled(16777216, 120)
+    wrote := apply!(
+        timeout(ms(50)),
+        fn!() -> Result[void, NetError]: client.write!(payload.clone())
+    )
+    println("a write no one reads ${debug(wrote)}")
+
+struct Socket:
+    stream: *mut dyn TcpStream
+
+impl Read for Socket:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.stream.read!(max).map_err(fn(error): IoError.Other("$error"))
+
+let OK: string = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"
+
+# Accepts a request and reads its head.
+fn asked!(listener: *mut dyn TcpListener) -> (*mut dyn TcpStream, string):
+    stream := listener.accept!().unwrap()
+    let mut reader = BufReader::new(Socket { stream })
+    first := reader.read_line!().unwrap().unwrap_or("")
+    while reader.read_line!().unwrap().unwrap_or("").trim_end() != "":
+        pass
+    (stream, first.trim_end().to_string())
+
+# A server that answers only once `count` requests wait.
+fn gather!(listener: *mut dyn TcpListener, count: usize) -> void:
+    let mut streams = []
+    for _ in 0..count:
+        streams.push(asked!(listener)._0)
+    for stream in streams:
+        stream.write!((OK + "ok").to_utf8()).unwrap()
+        _ := stream.close()
+
+# A server that never ends its answer `begun`, or never begins it: how much
+# its client sent before it left, or that it left.
+fn silent!(listener: *mut dyn TcpListener, secure: bool, begun: string) -> bool:
+    let stream = if secure: listener.accept!().unwrap() else: asked!(listener)._0
+    stream.write!(begun.to_utf8()).unwrap()
+    while true:
+        match stream.read!(4096):
+            .Ok(bytes) =>
+                if bytes.is_empty():
+                    return true
+            .Err(.Timeout) => return false
+            .Err(_) => return true
+    false
+
+fn asks!(url: string) -> Result[string, HttpError] $ Http:
+    response := get!(url)?
+    .Ok("${response.status.code()} ${response.text()?}")
+
+fn said(answer: Result[string, HttpError]) -> string:
+    match answer:
+        .Ok(text) => text
+        .Err(.Connect(_)) => "a broken answer"
+        .Err(error) => debug(error)
+
+fn requests!() -> void $ Clock + Console + Http + Net:
+    listener := listen!(HOST, 0).unwrap()
+    listener.set_timeout(.Some(s(5))).unwrap()
+    at := "$HOST:${listener.local_address().unwrap()._1}"
+    url := "http://$at/"
+    let (one, two, _) = join!(asks(url), asks(url), gather(listener, 2))
+    println("two at once ${said(one)}, ${said(two)}")
+
+    http := $.use(Http)
+    for (phase, secure, begun, limited) in [
+        ("headers", false, "", http.response_header_timeout(ms(50))),
+        ("body", false, OK + "x", http.body_read_timeout(ms(50))),
+        ("handshake", true, "", http.tls_handshake_timeout(ms(50))),
+    ]:
+        to := if secure: "https://$at/" else: url
+        let (answer, left) = join!(limits(limited, to), silent(listener, secure, begun))
+        println("$phase: ${said(answer)}, the client left $left")
+        # As does a request that its caller gives up on.
+        let (answer, left) = join!(gives_up(to), silent(listener, secure, begun))
+        println("$phase given up: ${said(answer)}, the client left $left")
+
+    let (answer, _) = join!(asks(url), broken(listener))
+    println(said(answer))
+
+fn limits!(http: *mut dyn Http, url: string) -> Result[string, HttpError]:
+    $.with(Http=http):
+        asks!(url)
+
+fn gives_up!(url: string) -> Result[string, HttpError] $ Clock + Http:
+    apply!(timeout(ms(50)), fn!() -> Result[string, HttpError] $ Http: asks!(url))
+
+fn broken!(listener: *mut dyn TcpListener) -> void:
+    stream := asked!(listener)._0
+    stream.write!("HTTP/1.1 200 OK\r\nbroken\r\n\r\n".to_utf8()).unwrap()
+    _ := stream.close()
+
+# Answers one request with `reply`: its first line, the headers that `names`
+# lists, in the order of their names, and what follows them.
+fn reads!(listener: *mut dyn TcpListener, reply: string, names: List[string]) -> string:
+    stream := listener.accept!().unwrap()
+    let mut reader = BufReader::new(Socket { stream })
+    first := reader.read_line!().unwrap().unwrap_or("").trim_end().to_string()
+    let mut seen: List[string] = []
+    let chunked = false
+    let length: usize = 0
+    while true:
+        line := reader.read_line!().unwrap().unwrap_or("").trim_end().to_string()
+        let .Some((name, value)) = line.split_once(": ") else:
+            break
+        lower := name.to_ascii_lowercase()
+        chunked = chunked || lower == "transfer-encoding"
+        if lower == "content-length":
+            length = value.parse::[usize]().unwrap()
+        if names.contains(&lower):
+            seen.push("$lower=$value")
+    # `body` in one chunk, and the last one.
+    body := reader.read_exact!(if chunked: 14 else: length).unwrap()
+    stream.write!(reply.to_utf8()).unwrap()
+    _ := stream.close()
+    seen.sort()
+    [first, seen..., debug(string::from_utf8_lossy(body))].join(", ")
+
+fn sends!(request: Request) -> Result[string, HttpError] $ Http:
+    .Ok("${request.send!()?.status.code()}")
+
+fn found(location: string) -> string:
+    "HTTP/1.1 302 Found\r\nLocation: $location\r\nContent-Length: 0\r\n\r\n"
+
+fn redirects!(listener: *mut dyn TcpListener, then: string) -> string:
+    _ := reads!(listener, found("../d/./e?y#frag"), [])
+    reads!(listener, then, [])
+
+fn frames!() -> void $ Clock + Console + Http + Net:
+    listener := listen!(HOST, 0).unwrap()
+    listener.set_timeout(.Some(s(5))).unwrap()
+    url := Url::parse("http://$HOST:${listener.local_address().unwrap()._1}/a/b/c?x").unwrap()
+    plain := OK + "ok"
+    # A clone of a request shares its body, which is sent once.
+    get := fn() -> Request: Request::get(url.clone())
+    post := fn() -> Request: Request::new(.Post, url.clone()).set_text("body")
+    # cost: one request each.
+    for (request, names) in [
+        (get().set_header(.AcceptEncoding, "br"), ["accept-encoding"]),
+        (get().set_header(.Range, "bytes=0-3"), ["accept-encoding", "range"]),
+        (get(), ["accept-encoding"]),
+        (post().set_header(.Host, "custom.example:88"), ["host", "content-length"]),
+        (
+            post().set_header(.Other("Transfer-Encoding"), "chunked"),
+            ["content-length", "transfer-encoding"],
+        ),
+    ]:
+        let (answer, wire) = join!(sends(request), reads(listener, plain, names))
+        println("${said(answer)}: $wire")
+
+    let (answer, wire) = join!(sends(get()), redirects(listener, plain))
+    println("${said(answer)}: $wire")
+    for location in ["http://bücher.example/", "http://localhost:1/"]:
+        let (answer, _) = join!(sends(get()), reads(listener, found(location), []))
+        println("to $location: ${said(answer)}")
+
+pub fn main!() -> void $ Clock + Console + Http + Net:
+    streams!()
+    closes!()
+    datagrams!()
+    listens!()
+    requests!()
+    frames!()

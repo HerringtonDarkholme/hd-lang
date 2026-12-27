@@ -120,10 +120,6 @@ pub(crate) fn call(
                         }
                     }
                     test_child::Start::Ready(encoded) => Done::Child(Some(encoded)),
-                    #[cfg(feature = "testing")]
-                    test_child::Start::Process(_) => {
-                        unreachable!("ruled out: start_named never performs lookup")
-                    }
                 }
             };
             pending(host.reactor.offload(work), test_child::not_run)

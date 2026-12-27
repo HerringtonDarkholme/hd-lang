@@ -1,0 +1,30 @@
+## What a program sees of its sockets and of the requests it sends, on each
+## engine: partial reads and ends, waits that a close, a time limit or their
+## caller ends, and a server that sees its client leave.
+use pkg.session.engines
+use pkg.{place, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert_equal}
+use std.time.minutes
+
+it("waits on sockets and gives up on them", timeout=2minutes):
+    at := place!(
+        "sockets",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"sockets\"\n\n[capabilities]\nClock = true\nConsole = true\nHttp = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n",
+            ),
+            ("src/main.hd", program!("sockets/main.hd")),
+        ],
+    )
+    # cost: one run for each engine.
+    for engine in engines():
+        ran := at.hd!(["run", "--engine", engine])
+        assert_equal(
+            (ran.stdout, ran.status),
+            (program!("sockets/main.txt"), 0),
+            "$engine: ${ran.stderr}",
+        )
