@@ -143,13 +143,22 @@ temporary sibling and one rename. `hd` looks there after `HD_STD` and
 `lib/std` beside itself. A checkout's hd_driver passes no tree, so
 checkout builds and release archives never write there.
 
+A published hd-lang makes the images of the compiler's own programs as well, in
+`$HD_HOME/stages/`, which a release has beside its std: its first command
+compiles none. Its build script runs Wasmtime for that. What only the
+published manifest has is in `hd-lang/published.toml`: that dependency, and a
+`release` profile like `dist`, since `cargo install` reads the profile of the
+package that it installs.
+
 `tools/tasks/publish-crates.hd` stages packages under `target/publish/`.
 It copies `lib/std` into hd_driver and the stripped Node host into
-hd_command, because registry packages cannot read sibling directories.
+hd_command, because registry packages cannot read sibling directories. It
+copies the stages' profile into hd_native from `target/profile/`, where
+`scripts/hd-profile.sh` writes it, and an upload needs it.
 It packages every crate, `cargo install`s the hd-lang package against the
 other packages with HOME and HD_HOME inside the run, runs that `hd` without
-Node from an unrelated directory, and checks its errors once the std tree
-is gone. No source checkout is rewritten.
+Node from an unrelated directory, checks that this first run compiled no
+stage, and checks its errors once the std tree is gone. No source checkout is rewritten.
 
 ```sh
 bash scripts/hd-tools.sh publish-crates             # package and verify, without upload
@@ -396,8 +405,10 @@ one source and one compiler. The profiles `dev` and `release` do not make it
 - **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
   by how often each branch ran while it checked and built `selfhost`. The cost
   of these stages is spread over thousands of small functions, which is where a
-  profile helps: a check takes a fifth less time. `cargo install` builds
-  without one.
+  profile helps: a check takes a fifth less time. A published `hd_native`
+  holds the part of it that is the stages', and its build script gives it to
+  `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
+  without it.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on Wasmtime. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.

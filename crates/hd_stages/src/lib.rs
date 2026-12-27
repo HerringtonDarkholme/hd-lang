@@ -68,6 +68,41 @@ pub enum Program {
 }
 
 impl Program {
+    /// The programs that a command may run: all but those for tests.
+    pub const RUN: [Program; 8] = [
+        Program::Code,
+        Program::Diag,
+        Program::Front,
+        Program::Hd,
+        Program::HostAbi,
+        Program::Lex,
+        Program::Lint,
+        Program::Opt,
+    ];
+
+    /// Those of [`Self::RUN`] that a shipped `hd` has as its own machine code
+    /// (`hd_native`).
+    pub const TRANSLATED: [Program; 4] = [
+        Program::Code,
+        Program::Front,
+        Program::HostAbi,
+        Program::Opt,
+    ];
+
+    /// The key of the image that the engine of key `engine` makes of `module`,
+    /// that of this program, and the image's file name in any folder that holds
+    /// it.
+    ///
+    /// cost: one hash of the module.
+    #[must_use]
+    pub fn image(self, engine: hd_base::Hash128, module: &[u8]) -> (hd_base::Hash128, String) {
+        let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
+        key.hash(engine);
+        key.hash(hd_base::hash128(module));
+        let key = key.finish();
+        (key, format!("{}-{:032x}.cwasm", self.name(), key.0))
+    }
+
     /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
     /// `src/bin/hd.hd`.
     #[must_use]

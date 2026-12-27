@@ -13,7 +13,6 @@ testing = []
 
 [dependencies]
 hd_base = { workspace = true }
-hd_diag = { workspace = true }
 hd_intern = { workspace = true }
 hd_types = { workspace = true }
 

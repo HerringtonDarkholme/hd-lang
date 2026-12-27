@@ -868,7 +868,6 @@ name = "hd_iface"
 version = "0.0.15"
 dependencies = [
  "hd_base",
- "hd_diag",
  "hd_driver",
  "hd_iface",
  "hd_intern",
