@@ -13,11 +13,15 @@ pub struct Talk:
     input: *mut dyn ChildStdin
     output: BufReader[*mut dyn ChildOutput]
 
-## Starts `hd main.hd` in `at` on `engine`.
-pub fn talk!(at: &Place, engine: string) -> Talk $ Env + FsRead + FsWrite + Process:
+## Starts `hd FLAGS main.hd` in `at` on `engine`.
+pub fn talk!(
+    at: &Place,
+    engine: string,
+    flags: List[string] = [],
+) -> Talk $ Env + FsRead + FsWrite + Process:
     command := at.command!([]).env("HD_ENGINE", engine)
     command.program = "relay"
-    command.args = [tested!(), "main.hd"]
+    command.args = [tested!(), flags..., "main.hd"]
     let mut child = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("relay")
     Talk {
         input: child.take_stdin().expect("standard input"),

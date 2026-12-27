@@ -2,29 +2,43 @@
 ## engine: partial reads and ends, waits that a close, a time limit or their
 ## caller ends, and a server that sees its client leave.
 use pkg.session.engines
-use pkg.{place, program}
+use pkg.{place, program, unix}
 use std.fs.{FsRead, FsWrite}
-use std.host.Env
+use std.host.{Env, Sys}
 use std.process.Process
 use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
-it("waits on sockets and gives up on them", timeout=2minutes):
-    at := place!(
-        "sockets",
-        [
-            (
-                "hd.toml",
-                "[package]\nname = \"sockets\"\n\n[capabilities]\nClock = true\nConsole = true\nHttp = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n",
-            ),
-            ("src/main.hd", program!("sockets/main.hd")),
-        ],
-    )
+# Runs the program `name` of `programs` on each engine, under `grants`. Its
+# output on Wasmtime has the second of `differs` for the first.
+fn runs!(
+    name: string,
+    grants: string,
+    differs: (string, string) = ("", ""),
+) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    package := "[package]\nname = \"$name\"\n\n[capabilities]\nClock = true\nConsole = true\n"
+    at := place!(name, [("hd.toml", package + grants), ("src/main.hd", program!("$name/main.hd"))])
     # cost: one run for each engine.
     for engine in engines():
         ran := at.hd!(["run", "--engine", engine])
+        said := program!("$name/main.txt")
+        same := engine == "node" || differs._0 == ""
         assert_equal(
             (ran.stdout, ran.status),
-            (program!("sockets/main.txt"), 0),
+            (if same: said else: said.replace(differs._0, differs._1), 0),
             "$engine: ${ran.stderr}",
         )
+
+it("waits on sockets and gives up on them", timeout=2minutes):
+    runs!("sockets", "Http = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n")
+
+it("holds sockets to their grants and bounds", timeout=2minutes):
+    # Windows refuses a connection that finds a full queue.
+    unix()
+    runs!("net", "Net = [\"127.0.0.1\", \"[::1]:9\"]\nProcess = [\"node\"]\n")
+
+it("reads answers and follows redirects", timeout=4minutes):
+    grants := "Http = [\"127.0.0.1\", \"127.1\", \"localhost\"]\nNet = [\"127.0.0.1\"]\n"
+    # Wasmtime's HTTP library stops at 128 headers.
+    differs := ("1001 headers: 1002", "1001 headers: 0")
+    runs!("http", grants + "Process = [\"node\"]\n", differs)

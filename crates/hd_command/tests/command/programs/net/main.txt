@@ -1,0 +1,33 @@
+lookup 127.0.0.1: Result.Ok(["127.0.0.1"])
+lookup ::1: Result.Ok(["::1"])
+lookup 127.0.0.2: Result.Err(NetError.NotGranted(address="127.0.0.2"))
+lookup bad host: Result.Err(NetError.InvalidAddress(address="bad host"))
+connect bad host: Result.Err(NetError.InvalidAddress(address="bad host:9"))
+listen bad host: Result.Err(NetError.InvalidAddress(address="bad host:9"))
+bind bad host: Result.Err(NetError.InvalidAddress(address="bad host:9"))
+connect 127.0.0.2: Result.Err(NetError.NotGranted(address="127.0.0.2:9"))
+listen 127.0.0.2: Result.Err(NetError.NotGranted(address="127.0.0.2:9"))
+bind 127.0.0.2: Result.Err(NetError.NotGranted(address="127.0.0.2:9"))
+bytes [0, 255, 195, 169]
+nothing there Result.Err(NetError.Timeout)
+there Result.Ok([97, 98]), a large bound Result.Ok([99, 100, 101, 102])
+nothing more Result.Err(NetError.Timeout)
+closed Result.Err(NetError.Closed)
+closed Result.Err(NetError.Closed)
+closed Result.Err(NetError.Closed)
+closed Result.Err(NetError.Closed)
+no one there Result.Err(NetError.Timeout)
+there Result.Ok(())
+closed Result.Err(NetError.Closed) Result.Err(NetError.Closed)
+in use true
+nothing there Result.Err(NetError.Timeout)
+there [0, 255] from itself true
+send 127.0.0.2: Result.Err(NetError.NotGranted(address="127.0.0.2:9"))
+send bad host: Result.Err(NetError.InvalidAddress(address="bad host:9"))
+send ::1: true
+closed Result.Err(NetError.Closed) Result.Err(NetError.Closed)
+a sibling ran
+wrote Result.Ok(()), the same true
+given up Result.Err(NetError.Timeout)
+given up Result.Err(NetError.Timeout)
+answered true Result.Ok([])

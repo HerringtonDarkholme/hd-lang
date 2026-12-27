@@ -22,6 +22,11 @@ write dir: is a directory: granted/dir
 append dir: is a directory: granted/dir
 write file/child: not a directory: granted/file/child
 append file/child: not a directory: granted/file/child
+remove a full directory: true
+read a long name: true
+stat a long name: true
+list a long name: true
+make a long name: true
 make a file a directory: not a directory: granted/file
 make nothing: access to  is not granted
 a NUL: true
@@ -36,6 +41,7 @@ granted/list/link link EntryKind.File 5 true
 make where a link leads nowhere: not found: granted/list/dangling
 remove a link: done
 its file stays: "hello"
+slash granted/list/a
 dot granted/list/./a
 first is the first true, itself true
 alias is the first true, itself true
@@ -72,6 +78,9 @@ read granted/dir/../file: "hello"
 write out: access to granted/../outside/a is not granted
 remove out: access to granted/dir/../../outside/a is not granted
 a NUL outside Result.Err(FsError.NotGranted(path=Path("outside/a\0b")))
+up inside: "beside a"
+write up inside: done
+what it wrote: "x"
 link out: access to outside/link is not granted
 link again: access to granted/to-dir is not granted
 to-file leads to Result.Err(FsError.NotGranted(path=Path("outside/a")))
@@ -82,6 +91,7 @@ append through: access to outside/a is not granted
 read below: access to outside/a is not granted
 write below: access to outside/new is not granted
 list below: Result.Err(FsError.NotGranted(path=Path("outside")))
+make below what is absent: access to outside/new is not granted
 make below: access to outside/new is not granted
 remove below: access to outside/a is not granted
 up from where a link leads: access to outside/a is not granted
