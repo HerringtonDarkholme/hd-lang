@@ -4,8 +4,9 @@
 // function does, leaves every function alone, or meets one it cannot read.
 //
 //     cd selfhost; node tests/wasm_opt/all.ts [FLAG OF `hd run`]..
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { text } from "node:stream/consumers";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,24 +47,51 @@ const engine = process.argv.slice(2);
 
 const temporary = mkdtempSync(join(tmpdir(), "wasm-opt-"));
 
-/** Runs `passes` on `file`; gives what is wrong. */
-function check(file: string, passes: string[], flags: string[]): string[] {
-  const out = join(temporary, "out");
+/** Runs `command`; what it wrote, except what went to the file `to`. */
+async function run(
+  command: string,
+  args: string[],
+  to?: number,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const child = spawn(command, args, { cwd: root, stdio: ["ignore", to ?? "pipe", "pipe"] });
+  const status = new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  const [stdout, stderr] = await Promise.all([
+    child.stdout ? text(child.stdout) : "",
+    child.stderr ? text(child.stderr) : "",
+  ]);
+  return { status: await status, stdout, stderr };
+}
+
+/** Runs `passes` on `file`, with `out` for the module; gives what is wrong. */
+async function check(
+  out: string,
+  file: string,
+  passes: string[],
+  flags: string[],
+): Promise<string[]> {
   const to = openSync(out, "w");
-  const made = spawnSync(
+  const made = await run(
     "hd",
     ["run", "--release", ...engine, "wasm-opt", "--", passes.join(","), join(here, file)],
-    { cwd: root, stdio: ["ignore", to, "pipe"], encoding: "utf8" },
+    to,
   );
   closeSync(to);
   if (made.status !== 0 || !/^refused 0$/m.test(made.stderr)) {
     return [`${file}: wasm-opt ${passes.join(",")}: status ${made.status}\n${made.stderr}`];
   }
-  const ran = spawnSync(
-    process.execPath,
-    [join(here, "run.ts"), out, "--inputs", "40", "--fuel", "4000", ...flags],
-    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" },
-  );
+  const ran = await run(process.execPath, [
+    join(here, "run.ts"),
+    out,
+    "--inputs",
+    "40",
+    "--fuel",
+    "4000",
+    ...flags,
+  ]);
+  process.stderr.write(ran.stderr);
   process.stdout.write(`${file}\n${ran.stdout}`);
   // A pass that left every function alone has no line of totals.
   const totals = new Set(ran.stdout.split("\n").map((line) => line.split(" ", 1)[0]));
@@ -75,9 +103,14 @@ function check(file: string, passes: string[], flags: string[]): string[] {
 }
 
 try {
-  const failed = FILES.flatMap((file) =>
-    GROUPS.flatMap(({ flags, passes }) => check(file, passes, flags)),
+  const checks = FILES.flatMap((file) => GROUPS.map((group) => ({ file, ...group })));
+  // cost: the same runs as one after another, and the time of the longest.
+  const found = await Promise.all(
+    checks.map(({ file, passes, flags }, at) =>
+      check(join(temporary, `out${at}`), file, passes, flags),
+    ),
   );
+  const failed = found.flat();
   for (const why of failed) {
     console.error(`FAILED ${why}`);
   }

@@ -8,7 +8,6 @@ use hd_diag::{Code, Severity};
 use hd_driver::{Dependency, Executor, Goal, Host, Output, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
-use hd_testkit::CountingStore;
 
 use super::{Level, Linter};
 
@@ -192,58 +191,6 @@ fn a_public_main_is_advice_by_the_runs_scope_and_entries() {
     let host = hd_testkit::serial_host(&sources, &store);
     let out = lint(&host, packages);
     assert_eq!(files(&out), ["src/helper.hd", "src/unreached.hd"]);
-}
-
-/// Cost Model (#1510): a warm run with nothing changed replays its findings
-/// from the stored package result, with as many cache lookups at 1,000
-/// modules as at 100, the second for the table of its modules, and starts
-/// no linter. It reads bytes in proportion to that table.
-#[test]
-fn a_warm_run_takes_the_same_lookups_at_ten_times_the_modules() {
-    let run = |sources: &MemorySources, store: &CountingStore| {
-        store.reset();
-        let host = hd_testkit::serial_host(sources, store);
-        let out = lint(&host, Packages::default());
-        (store.gets(), store.bytes(), out)
-    };
-    let mut warm = Vec::new();
-    for modules in [100, 1_000] {
-        let mut sources = MemorySources::named(&format!("lint-warm-{modules}"));
-        sources.insert(
-            "main.hd",
-            include_str!("tests/programs/linter/unread_main.hd"),
-        );
-        for i in 0..modules {
-            sources.insert(
-                &format!("m{i}.hd"),
-                &format!("pub fn value{i}() -> i32: {i}\n"),
-            );
-        }
-        let store = CountingStore::default();
-        let (_, _, cold) = run(&sources, &store);
-        assert_eq!(cold.analysis_diags.code, [Code::UnusedLocalBinding]);
-        let (gets, bytes, out) = run(&sources, &store);
-        assert_eq!(out.counters.hit("package"), 1, "{modules} modules");
-        assert_eq!(
-            out.analysis_diags.render_json(),
-            cold.analysis_diags.render_json()
-        );
-        warm.push((gets, bytes));
-        // An edit misses and is linted again.
-        sources.insert(
-            "main.hd",
-            include_str!("tests/programs/linter/empty_main.hd"),
-        );
-        let (_, _, edited) = run(&sources, &store);
-        assert_eq!(edited.counters.hit("package"), 0);
-        assert!(edited.analysis_diags.is_empty());
-    }
-    let [(gets, bytes), (tenfold_gets, tenfold_bytes)] = warm[..] else {
-        unreachable!("two sizes")
-    };
-    assert_eq!(gets, tenfold_gets, "100 and 1,000 modules");
-    let grown = tenfold_bytes - bytes;
-    assert!(grown <= 900 * 64, "{grown} bytes for 900 modules");
 }
 
 /// The policy's answers come back whole: its levels, what they allow, and

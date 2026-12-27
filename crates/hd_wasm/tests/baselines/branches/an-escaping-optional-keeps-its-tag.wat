@@ -215,7 +215,7 @@
             local.set $t5
             br 1
           end
-          i32.const 175 ;; &"map found a deleted entry"
+          i32.const 205 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)
@@ -460,7 +460,7 @@
             local.set $t5
             br 1
           end
-          i32.const 175 ;; &"map found a deleted entry"
+          i32.const 205 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)
@@ -699,7 +699,7 @@
             local.set $t5
             br 1
           end
-          i32.const 175 ;; &"map found a deleted entry"
+          i32.const 205 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)

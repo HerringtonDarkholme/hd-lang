@@ -20,8 +20,8 @@ use pkg.diag.record.Report
 use pkg.project.manifest.{Grant, HostDeclarations, LintTable, Manifest}
 use pkg.project.problems.valid_grants
 use std.collections.Set
-use std.encoding.{Deserialize, Serialize}
-use std.fs.{FsRead, canonicalize}
+use std.encoding.{Deserialize, Serialize, skip}
+use std.fs.{Entry, FsRead, canonicalize}
 use std.path.Path
 
 ## A package's files, which every program that reaches it shares.
@@ -35,6 +35,12 @@ pub struct Files:
     pub source_directory: string
     ## Each file, as discovery lists it, in the order of a walk by name.
     pub files: List[string]
+    ## Each file as it was found on the disk.
+    @skip()
+    pub entries: List[Entry] = []
+    ## Whether they are those of its library alone.
+    @skip()
+    pub library: bool = false
 
 ## A package that a program reaches.
 @derive(Serialize)
@@ -63,6 +69,7 @@ pub struct HostPackage:
     pub manifest: string
     ## The file of each C library that its `[host]` entries name, by that name,
     ## or why there is none; none of an `hd` that cannot load one.
+    @skip()
     pub libraries: List[(string, Result[string, Refusal])]
 
 ## A package that a command works on, the root of what it compiles.
@@ -84,6 +91,9 @@ pub struct Program:
     pub pins: Map[string, string] = {}
     ## What stops the command before it compiles anything.
     pub problems: List[Report] = []
+    ## Its `hd.toml`, or none.
+    @skip()
+    pub manifest: string = ""
     ## Whether its manifest is no TOML, so nothing else of it is known.
     pub unread: bool = false
     pub capabilities: List[(string, Grant)] = []
@@ -157,7 +167,14 @@ impl Loader:
         name := self.manifests.package_name!(directory)?
         found := list!(directory, self.manifests.source_directory!(directory), scope)?
         self.out.files.push(
-            Files { directory, name, source_directory: found.directory, files: found.files },
+            Files {
+                directory,
+                name,
+                source_directory: found.directory,
+                files: found.files,
+                entries: found.entries,
+                library: scope == .Library,
+            },
         )
         .Ok(self.out.files.len() - 1)
 
@@ -290,6 +307,7 @@ impl Loader:
             path_requirements,
             self.toolchain,
         )?
+        program.manifest = text
         program.capabilities = valid_grants(&manifest.capabilities)
         program.dev_capabilities = valid_grants(&manifest.dev_capabilities)
         program.lint = manifest.lint.clone()

@@ -1,0 +1,4 @@
+use pkg.a
+
+pub fn fourth() -> i32:
+    a.used(1)

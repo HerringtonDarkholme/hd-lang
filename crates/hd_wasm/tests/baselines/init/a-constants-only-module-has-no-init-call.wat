@@ -79,7 +79,7 @@
     local.get $total
     if
     ;; 20 |         panic("wrong")
-      i32.const 251 ;; &"wrong"
+      i32.const 281 ;; &"wrong"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

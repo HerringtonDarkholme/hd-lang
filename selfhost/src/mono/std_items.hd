@@ -5,7 +5,6 @@
 ##
 ## Cost: one path for each item, made once, and one display of a path for each
 ## question.
-use std.collections.Set
 use pkg.host_abi.table.{BRIDGES, HostTrait, TABLE}
 use pkg.mono.env.{BoundaryItems, CrossingItems, HostBoundary, HostBridge, HostItems, StepItems}
 use pkg.types.intern.{MEMBER, NONE, Paths}
@@ -130,14 +129,14 @@ fn lists(among: &List[HostTrait], path: string) -> bool:
 ## provider, use; `packages` holds the paths of the traits that the packages'
 ## `[host]` tables list. Std's own come from the rows that the tables of a
 ## program are made of (`pkg.tables.host`).
-pub fn crosses_by(path: string, handle: bool, packages: &Set[string]) -> HostBoundary:
+pub fn crosses_by(path: string, handle: bool, listed: bool) -> HostBoundary:
     std := if handle:
         lists(&TABLE.handles, path)
     else:
         lists(&TABLE.traits, path) || lists(&TABLE.runners, path)
     if std:
         return .Abi
-    if packages.contains(&path): .Package else: .Profile
+    if listed: .Package else: .Profile
 
 ## How the packages of a build print.
 pub struct Printed:
@@ -191,14 +190,12 @@ tests:
             assert(bridge(&mut pool, &mut paths, other).is_none())
 
     it("takes std's own rows first, then the packages' hosts"):
-        let mut packages: Set[string] = Set::new()
-        _ := packages.insert("app.host.Logger")
-        assert_equal(crosses_by("std.time.Clock", false, &packages), .Abi)
-        assert_equal(crosses_by("app.host.Logger", false, &packages), .Package)
-        assert_equal(crosses_by("app.host.Logger", true, &packages), .Package)
-        assert_equal(crosses_by("app.host.Other", false, &packages), .Profile)
+        assert_equal(crosses_by("std.time.Clock", false, false), .Abi)
+        assert_equal(crosses_by("app.host.Logger", false, true), .Package)
+        assert_equal(crosses_by("app.host.Logger", true, true), .Package)
+        assert_equal(crosses_by("app.host.Other", false, false), .Profile)
         for handle in &TABLE.handles:
-            assert_equal(crosses_by(handle.std_path, true, &packages), .Abi)
+            assert_equal(crosses_by(handle.std_path, true, false), .Abi)
 
     it("prints a package by its manifest's name and one file by its stem"):
         let mut paths = Paths::new()

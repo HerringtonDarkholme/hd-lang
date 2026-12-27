@@ -1,3 +1,4 @@
 ## What a command reads from the disk beside its packages, which are
-## `pkg.deps`: the installed std, and the files that documentation includes.
-pub use self.{includes, std_tree}
+## `pkg.deps`: the installed std, the files that documentation includes, and
+## whether a file is as it was.
+pub use self.{includes, stamp, std_tree}

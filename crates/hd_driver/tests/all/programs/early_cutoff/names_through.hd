@@ -1,0 +1,4 @@
+use pkg.again.renamed
+
+pub fn third() -> i32:
+    renamed(1)

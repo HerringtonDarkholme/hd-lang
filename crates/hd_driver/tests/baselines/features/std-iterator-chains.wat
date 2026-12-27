@@ -2,8 +2,7 @@
 (module
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.collections.list.ListIntoIter[string], string, loud#closure1], string, string, loud#closure2]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.collections.list.ListIntoIter[string], string, loud#closure1], string, string, loud#closure2]]" (param i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $loud (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32)
     ;; 12 |     xs.into_iter()
@@ -27,25 +26,23 @@
     i32.const 3
     return_call $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.collections.list.ListIntoIter[string], string, usize, lens#closure1]]"
   )
-  (func $loud#2 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
+  (func $loud#2 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32)
     ;; 14 |         .map(fn(s: string) -> string: s + "!")
+    local.get $s.0
     local.get $s.1
     i32.const 1
     i32.add
-    local.tee $env
-    i32.const 0
-    call $rt:new
-    local.tee $ctx
-    local.tee $t0
-    local.get $s.0
+    local.set $env
     local.get $s.1
-    call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $env
+    i32.const 0
+    call $text_after
+    local.tee $s.0
     local.get $s.1
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $ctx
+    local.get $s.0
     local.get $env
   )
   (func $lens#1 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32)

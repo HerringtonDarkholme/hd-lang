@@ -48,6 +48,8 @@ export function load(name: string): Map<string, WebAssembly.Module> {
 
 export const HEADER = 8;
 export const CYCLIC = 0x8000_0000;
+/** The buffer of a string that has room after it (`std.rt.tail`). */
+const ROOMY = 0x2_0000;
 // std's metadata: 20 classes' freed lists, a word a class, from `FREED` on.
 const TABLE = 65536 * 3;
 const FREED = 640;
@@ -86,6 +88,8 @@ export class World {
         pointer(this.wasm.Tracing.value && this.std.visit(lhs) ? 0 : this.release(Number(lhs))),
       block_of: (lhs: Pointer) => pointer(this.blockOf(Number(lhs))),
       block_bytes: (rhs: Pointer) => pointer(this.size(Number(rhs))),
+      text_after: (at: Pointer, len: Pointer, total: Pointer) =>
+        pointer(this.textAfter(Number(at), Number(len), Number(total))),
       collect: (...hooks: Pointer[]) => this.log.push(["collect", ...hooks.map(Number)]),
       adopt_deferred: () => pointer(0),
       due: () => 0,
@@ -188,6 +192,19 @@ export class World {
     }
     assert(this.live.has(block), `${address} is in lhs freed block`);
     return block;
+  }
+
+  /** A copy of the string at `address` with room for twice as many bytes,
+   * whose buffer says where its bytes and its room end (`std.rt.tail`). */
+  textAfter(address: number, count: number, total: number): number {
+    const block = this.alloc(HEADER + 2 * this.word + Math.max(total, 2 * count));
+    const at = block + HEADER + 2 * this.word;
+    this.view.setInt32(block, 1, true);
+    this.view.setUint32(block + 4, ROOMY, true);
+    this.store(block + HEADER, at + total);
+    this.store(block + HEADER + this.word, block + this.size(block));
+    this.bytes.copyWithin(at, address, address + count);
+    return at;
   }
 
   count(address: number): number {

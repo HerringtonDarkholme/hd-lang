@@ -269,8 +269,13 @@ forbids panics with the string still in its place. A chain, `p = p + a + b`,
 would make `p + a` a new string that nothing holds. `selfhost/src/own/joins.hd`
 joins nested additions into one before the read modes are chosen, as Go's
 compiler does for `runtime.concatstrings`, and a chain stored where its first
-operand was read appends `a + b`. An interpolation that names its own place
-(`p = "$p$t"`) still builds a new string.
+operand was read appends `a + b`.
+
+Every other form (`p = "$p$t"`, `f(p) + t`, a fold's `text + t`) only borrows
+or keeps its left string, whose count then stays. `std.rt.tail.text_after`
+writes the rest behind the left string's bytes when the buffer has room
+there that no string shows, with one count more, so those forms copy linear
+bytes too (`crates/hd_wasm/DESIGN.md` §23.15).
 
 ### Proving No Redundant Count Remains
 

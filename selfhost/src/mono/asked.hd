@@ -77,8 +77,6 @@ pub struct Start:
     # The root package, as paths name it, and how each package prints.
     root: string
     printed: Printed
-    # The paths of the traits that the packages' `[host]` tables list.
-    hosts: Set[string]
     # Whether a job of one body asks, which has no question of a collection's.
     alone: bool = false
 
@@ -198,7 +196,7 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
 # What the prelude names, each with its name; whether the build is checked, and
 # whether it reports; its packages, the root
 # first, each by the root of its modules' paths and its manifest's name; whether
-# the root is one file; and the traits of the packages' hosts.
+# the root is one file.
 fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
     # The first that names a declaration is its name.
     let mut prelude: Map[u32, string] = {}
@@ -220,10 +218,7 @@ fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
             printed.packages[path] = ident
     if r.u8() != 0:
         printed.single = root
-    let mut hosts: Set[string] = Set::new()
-    for _ in 0..r.count():
-        _ := hosts.insert(r.str())
-    Start { std: std_items(paths), prelude, checked, report, root, printed, hosts }
+    Start { std: std_items(paths), prelude, checked, report, root, printed }
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
@@ -254,7 +249,6 @@ pub fn std_start(paths: &mut Paths) -> Start:
         report: false,
         root: "",
         printed: Printed {},
-        hosts: Set::new(),
         alone: true,
     }
 
@@ -859,7 +853,11 @@ impl ProgramEnv for Asked:
         bridge(&mut *pool, &mut *paths, key)
 
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
-        crosses_by(dotted(self.build.paths, def), handle, &self.start.hosts)
+        path := dotted(self.build.paths, def)
+        crosses_by(path, handle, self.build.owners().listed(path).is_some())
+
+    fn host_library(&self, def: u32) -> bool:
+        self.build.owners().table(dotted(self.build.paths, def)).is_some()
 
     fn self_fixed_args(&self, _pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
         self.build.fixed_arguments(trait_, self_ty)

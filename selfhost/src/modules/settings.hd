@@ -1,0 +1,261 @@
+## What a run's settings and its packages decide before any file is checked:
+## the hashes of them that keys hold, the modules of std that every run has,
+## and how the modules' names print. The graph's job gives it with the graph
+## (`pkg.modules.job`), so a warm run computes none of it.
+##
+## Cost: linear in the modules and in the traits that the packages' `[host]`
+## tables list.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.modules.paths.package_ident
+use pkg.modules.table.Table
+use pkg.resolve.prelude.{PRELUDE, RUNTIME_MODULE}
+use pkg.syntax.columns.{text, word}
+
+## The settings, as the job has them.
+pub struct Settings:
+    ## The root package is a single-file program.
+    pub single_file: bool = false
+    ## The host traits of a runtime profile that is not the default one.
+    pub profile: List[string]? = .None
+    ## The packages whose `[host]` tables list traits.
+    pub hosts: List[Host] = []
+
+pub struct Host:
+    pub package: usize
+    pub identity: string
+    pub source: string?
+    ## Each trait by its path below the package's root, with the C library that
+    ## provides it.
+    pub traits: List[(string, string?)]
+
+## The hashes that keys hold.
+pub struct Keys:
+    ## The root package: its name, and the traits of a runtime profile, which
+    ## its entries' checks hold.
+    pub root: Hash128
+    ## That, with the traits of the packages' tables.
+    pub package: Hash128
+    ## What the root decides of its dependencies' checks: the profile. The
+    ## root's name decides nothing, so every program shares std's entries. Nor do
+    ## the traits of its own modules, which no dependency can name.
+    pub dependencies: Hash128
+    ## The traits of the packages' tables, which a link holds.
+    pub contract: Hash128?
+    ## The paths of those, which the check of an entry module reads whatever
+    ## provides them.
+    pub entry: Hash128?
+    ## Per module: the tables' rows for the traits that it declares. One of a C
+    ## library also reads which traits have one, since a returned handle's entry
+    ## may be another module's. An ordinary call, import or requirement row reads
+    ## interfaces alone.
+    pub boundaries: Map[usize, Hash128] = {}
+
+# A key as `pkg.mono.stable` hashes one: the hash of its fields after a tag that
+# separates the domains.
+struct Key:
+    bytes: List[u8] = []
+
+fn key(tag: string) -> Key:
+    let mut k = Key {}
+    k.str(tag)
+    k
+
+impl Key:
+    fn str(&mut self, s: string) -> void:
+        text(&mut self.bytes, s)
+
+    fn len(&mut self, n: usize) -> void:
+        word(&mut self.bytes, u32(n))
+
+    fn flag(&mut self, on: bool) -> void:
+        self.bytes.push(if on: 1 else: 0)
+
+    fn hash(&mut self, h: Hash128) -> void:
+        for half in [h.lo, h.hi]:
+            word(&mut self.bytes, u32(half & 0xFFFFFFFF))
+            word(&mut self.bytes, u32(half >> 32))
+
+    fn optional(&mut self, s: string?) -> void:
+        self.flag(s.is_some())
+        self.str(s.unwrap_or(""))
+
+    fn all(&mut self, of: &List[string]) -> void:
+        self.len(of.len())
+        for s in of:
+            self.str(*s)
+
+    fn finish(&self) -> Hash128:
+        xxh3_128(&self.bytes)
+
+## A package, by the name in its manifest or by its identity.
+pub fn package_key(name: string) -> Hash128:
+    let mut k = key("pkg")
+    k.str(name)
+    k.finish()
+
+pub fn keys(t: &Table, s: &Settings) -> Keys:
+    let mut root = package_key(t.packages[0].name)
+    let mut settings = key("root-settings")
+    for profile in s.profile.as_ref():
+        let mut k = key("pkg-profile")
+        k.hash(root)
+        k.all(profile)
+        root = k.finish()
+        below := "${t.roots[0]}."
+        settings.all(&[for path in profile if !path.starts_with(below) => *path])
+    let mut out = Keys {
+        root,
+        package: root,
+        dependencies: settings.finish(),
+        contract: .None,
+        entry: .None,
+    }
+    if s.hosts.is_empty():
+        return out
+    let mut all = key("package-hosts")
+    let mut entry = key("entry-host-traits")
+    let mut libraries = key("host-c-entries")
+    let mut boundaries: Map[usize, (Key, bool)] = {}
+    for host in &s.hosts:
+        all.len(host.package)
+        all.str(host.identity)
+        all.optional(host.source)
+        all.len(host.traits.len())
+        for (name, library) in &host.traits:
+            # A C provider holds the trait to the C value table
+            # (`module.host.package.c-types`), so binding one checks it again
+            # (`cli.host.declaration.map-recheck`).
+            all.str(name)
+            all.flag(library.is_some())
+            path := "${t.roots[host.package]}.$name"
+            entry.str(path)
+            # Even an unavailable module can reserve a C entry name.
+            for library in library:
+                libraries.str(path)
+                libraries.str(library)
+            for (owner, _) in path.rsplit_once("."):
+                for m in t.module(owner):
+                    read := boundaries.get_or_insert(m, (key("host-boundary"), false))
+                    read._0.str(host.identity)
+                    read._0.optional(host.source)
+                    read._0.str(name)
+                    read._0.flag(library.is_some())
+                    read._1 = read._1 || library.is_some()
+    contract := all.finish()
+    let mut package = key("package-host-profile")
+    package.hash(root)
+    package.hash(contract)
+    entries := libraries.finish()
+    out.package = package.finish()
+    out.contract = .Some(contract)
+    out.entry = .Some(entry.finish())
+    for (m, (read, c)) in boundaries:
+        let mut read = read
+        if c:
+            read.hash(entries)
+        out.boundaries[m] = read.finish()
+    out
+
+# The std modules that declare what the compiler names, in its stages
+# (`pkg.resolve.names`, `pkg.program.facts`), with the modules around them:
+# prerequisites of every program. `std.simd` (`types.simd.known`),
+# `std.durable` (`annot.step.recognized`) and `std.sync` are not among them, as
+# no language rule needs one in every program: one that uses none of them never
+# builds it, and the names in it then match nothing.
+let ITEM_MODULES: List[string] = [
+    "std.cmp",
+    "std.collections",
+    "std.collections.list",
+    "std.collections.map",
+    "std.convert",
+    "std.core",
+    "std.encoding",
+    "std.encoding.serde",
+    "std.error",
+    "std.format",
+    "std.hash",
+    "std.host",
+    "std.iter",
+    "std.meta",
+    "std.num",
+    "std.ops",
+    "std.process",
+    "std.remote",
+    "std.rt",
+    "std.rt.alloc",
+    "std.rt.checked",
+    "std.rt.cycle",
+    "std.rt.entry",
+    "std.rt.hash",
+    "std.rt.hint",
+    "std.rt.memory",
+    "std.task",
+    "std.testing",
+    "std.text",
+]
+
+# The modules with the inherent implementations of the built-in types.
+let BUILTIN_HOMES: List[string] = ["std.num", "std.core", "std.text", "std.option", "std.result"]
+
+## The modules that every check reads: those, and the prelude's. They are no
+## `use` edges, so they make no module cycle.
+pub fn language_modules(t: &Table) -> List[usize]:
+    let mut paths = [for (module, _) in &PRELUDE => module]
+    paths.extend(ITEM_MODULES.clone())
+    paths.extend(BUILTIN_HOMES.clone())
+    let mut out: List[usize] = []
+    for path in &paths:
+        for m in t.module(*path):
+            out.push(m)
+    out.sort()
+    out.dedup()
+    out
+
+let ENTRY_MODULE: string = "std.rt.entry"
+let CHECKED_MODULE: string = "std.rt.checked"
+# The hooks of the checked runtime's report, which only a build that asks for
+# the report links.
+let REPORT_MODULE: string = "std.rt.checked_report"
+
+## The modules that the compiler calls into after an entry or a test case,
+## whatever the program uses (`module.rt.modules`): that of the result functions,
+## `std.rt` and its children, whose functions emitted code calls, and the checked
+## runtime of a `checked` build, with its `report`'s.
+pub fn runtime_modules(t: &Table, checked: bool, report: bool) -> List[usize]:
+    let mut paths = [ENTRY_MODULE, "std.rt.alloc"]
+    if checked:
+        paths.push(CHECKED_MODULE)
+        if report:
+            paths.push(REPORT_MODULE)
+    paths.push(RUNTIME_MODULE)
+    let mut out: List[usize] = []
+    for path in &paths:
+        for m in t.module(*path):
+            out.push(m)
+    apart := [ENTRY_MODULE, CHECKED_MODULE, REPORT_MODULE]
+    for (m, module) in t.modules.iter().enumerate():
+        for child in module.path.strip_prefix("$RUNTIME_MODULE."):
+            if !child.contains(".") && module.role != .Test && !apart.contains(&module.path):
+                out.push(m)
+    out
+
+## The path of module `m` as its declarations print (`trait.typeid.name.*`): a
+## single-file program's module by the file's stem
+## (`trait.typeid.name.single-file`), any other package's by its manifest name
+## (`trait.typeid.name.package`), though its root may be another
+## (`module.package.identity-part`).
+pub fn printed(t: &Table, single_file: bool, m: usize) -> string:
+    module := &t.modules[m]
+    below := module.path.split_once(".").map_or("", fn(at): at._1)
+    if module.package == 0 && single_file:
+        return below
+    ident := package_ident(t.packages[module.package].name)
+    if below.is_empty(): ident else: "$ident.$below"
+
+## The path of a module that prints as `printed`, as a panic frame names its
+## functions (`cli.test.report.frame`): without the first name of the test or the
+## task root, which no source spells, so `tests/cart.hd` is `shop.cart`.
+pub fn framed(printed: string) -> string:
+    if !printed.contains("\$t"):
+        return printed
+    [for part in printed.split(".") if part != "\$tests" && part != "\$tasks" => part].join(".")

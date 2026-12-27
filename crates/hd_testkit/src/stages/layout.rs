@@ -14,12 +14,14 @@ fn niche(n: Option<hd_driver::Niche>) -> String {
 /// Exact memory layouts of the concrete declarations inside the subject.
 pub(super) fn view(p: &super::Program, at: super::Build) -> String {
     let built = super::inspection::build(p, at);
+    let spans = super::spans::Spans::of(&built, "main.hd");
     let mut out = super::Dump::new(p);
     for ty in &built.fixture_layouts {
-        if ty.file != "main.hd" || !p.inside(ty.lo as usize, ty.hi as usize) {
+        let at = spans.structure(&ty.item);
+        let Some((lo, _)) = at.filter(|(lo, hi)| p.inside(*lo, *hi)) else {
             continue;
-        }
-        out.at(ty.lo as usize);
+        };
+        out.at(lo);
         let layout = &ty.layout;
         let _ = writeln!(
             out,

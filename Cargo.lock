@@ -874,7 +874,6 @@ dependencies = [
  "hd_intern",
  "hd_project",
  "hd_sched",
- "hd_syntax",
  "hd_testkit",
  "hd_types",
 ]
@@ -1037,7 +1036,6 @@ version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
- "hd_intern",
  "hd_testkit",
  "unicode-ident",
  "unicode-normalization",
@@ -1058,6 +1056,7 @@ dependencies = [
  "hd_sched",
  "hd_stages",
  "hd_syntax",
+ "hd_tir",
  "serde",
  "serde_json",
  "toml",

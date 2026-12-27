@@ -88,7 +88,10 @@ pub struct Waiting:
 
 # How a measured piece is written.
 enum Piece:
+    # The text, and whether the literal holds it by its value, as `$s` holds a
+    # string: another literal may go on from the result.
     Text(text: u32)
+    Held(text: u32)
     # The value, its width, and the class still open or `NONE`.
     Signed(value: u32, width: u32, open: u32)
     Unsigned(value: u32, width: u32)
@@ -217,29 +220,46 @@ pub fn string_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]
     if out.list.is_empty():
         return .Ok((ck.b.const_str(out.text), u32(STRING_TY)))
     pending_text(ck, &mut out)
+    let first: u32? = match &out.list[0].piece:
+        .Held(text) => .Some(text)
+        _ => .None
     if out.list.len() == 1:
         match &out.list[0].piece:
             .Text(text) => return .Ok((text, u32(STRING_TY)))
+            .Held(text) => return .Ok((text, u32(STRING_TY)))
             _ => pass
     let size = ck.b.const_value(u32(USIZE), 0)
     let mut offsets: List[u32] = []
     for p in &out.list:
         offsets.push(size)
         size = ck.b.prim(P_ADD, &[size, p.width], u32(USIZE), ck.syn(n))
-    result := helper(ck, "value_new", &[size], u32(STRING_TY), n)?
+    result := match first:
+        .Some(text) =>
+            helper(ck, "value_after", &[size, text, out.list[0].width], u32(STRING_TY), n)?
+        .None => helper(ck, "value_new", &[size], u32(STRING_TY), n)?
     ck.b.mark_piece(result, ALLOCATE)
     at := helper(ck, "value_at", &[result], u32(USIZE), n)?
     ck.b.mark_piece(at, ADDRESS)
     for k in 0..out.list.len():
-        write_piece(ck, at, offsets[k], &out.list[k].piece, n)?
+        match &out.list[k].piece:
+            .Held(text) if k == 0 =>
+                # The result starts with it. The row says so to the passes
+                # that write the pieces elsewhere (`own::full_copy`).
+                w := helper(ck, "room_first", &[at, offsets[k], text], VOID, n)?
+                ck.b.mark_piece(w, TEXT)
+            piece => write_piece(ck, at, offsets[k], piece, n)?
     .Ok((result, u32(STRING_TY)))
+
+fn write_text(ck: &mut Ck, at: u32, offset: u32, text: u32, n: usize) -> Result[void, Declined]:
+    w := helper(ck, "room_text", &[at, offset, text], VOID, n)?
+    ck.b.mark_piece(w, TEXT)
+    .Ok(())
 
 # Writes one piece at its offset (`write_spec_piece`).
 fn write_piece(ck: &mut Ck, at: u32, offset: u32, p: &Piece, n: usize) -> Result[void, Declined]:
     match p:
-        .Text(text) =>
-            w := helper(ck, "room_text", &[at, offset, text], VOID, n)?
-            ck.b.mark_piece(w, TEXT)
+        .Text(text) => write_text(ck, at, offset, text, n)?
+        .Held(text) => write_text(ck, at, offset, text, n)?
         .Signed(value, width, open) =>
             w := helper(ck, "room_signed", &[at, offset, value, width], VOID, n)?
             ck.b.mark_piece(w, SCALAR)
@@ -411,12 +431,14 @@ fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, D
         width := helper(ck, "char_width", &[value], u32(USIZE), n)?
         out.list.push(Measured { piece: .Char(value), width })
         return .Ok(())
-    text := if ty == u32(STRING_TY): v.value else: display_text(ck, v, ty, n)?
+    held := ty == u32(STRING_TY)
+    text := if held: v.value else: display_text(ck, v, ty, n)?
     if ck.b.ty_of(text) == POISON:
         return .Ok(())
     width := helper(ck, "text_width", &[text], u32(USIZE), n)?
     ck.b.mark_piece(width, TEXT_WIDTH)
-    out.list.push(Measured { piece: .Text(text), width })
+    let piece: Piece = if held && !is_const(text): .Held(text) else: .Text(text)
+    out.list.push(Measured { piece, width })
     .Ok(())
 
 # The text that a value's `Display` gives.
@@ -869,6 +891,7 @@ fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declin
         return .Ok(ck.b.const_value(u32(USIZE), 0))
     match p:
         .Text(text) => helper(ck, "text_chars", &[text], u32(USIZE), n)
+        .Held(text) => helper(ck, "text_chars", &[text], u32(USIZE), n)
         .Char(_) => .Ok(ck.b.const_value(u32(USIZE), 1))
         _ => .Ok(ck.b.const_value(u32(USIZE), 0))
 
@@ -889,6 +912,8 @@ tests:
             "char_width(value: char) -> usize: 0",
             "text_width(value: string) -> usize: 0",
             "value_new(size: usize) -> string: \"\"",
+            "value_after(size: usize, first: string, width: usize) -> string: \"\"",
+            "room_first(room: usize, at: usize, value: string) -> void: pass",
             "value_at(value: string) -> usize: 0",
             "room_text(room: usize, at: usize, value: string) -> void: pass",
             "room_char(room: usize, at: usize, value: char) -> void: pass",
