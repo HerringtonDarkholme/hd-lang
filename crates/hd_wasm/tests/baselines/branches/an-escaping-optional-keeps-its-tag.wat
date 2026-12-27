@@ -2,11 +2,14 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $stored (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t2 i32)
+  (func $stored (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t2 i32)
     ;; 19 |     Slot { found: values.get(&key).copied() }
     local.get $values
     i32.load $heap offset=16
     local.set $t0
+    local.get $values
+    i32.load $heap
+    local.set $t1
     block
       local.get $values
       i32.load $heap offset=20
@@ -18,8 +21,7 @@
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $values
-      i32.load $heap
+      local.get $t1
       local.get $t0
       i32.const 16
       i32.mul
@@ -74,14 +76,14 @@
       i64.or
       i64.xor
       i32.wrap_i64
-      local.tee $hash
+      local.tee $values
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $hasher.accumulator
-      local.get $hash
+      local.get $values
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -108,9 +110,6 @@
         i64.const -9187201950435737472
         i64.and
         local.set $ll
-        local.get $values
-        i32.load $heap
-        local.set $t1
         block
           local.get $at
           i32.const 8
@@ -151,7 +150,7 @@
               local.set $found_hash
               local.set $found
               local.get $found_hash
-              local.get $hash
+              local.get $values
               i32.eq
               if
                 local.get $found
@@ -196,8 +195,7 @@
         local.get $t4
         i32.eqz
         br_if 0
-        local.get $values
-        i32.load $heap
+        local.get $t1
         local.get $t3
         i32.const 16
         i32.mul
@@ -247,11 +245,14 @@
     end
     i32.const 0
   )
-  (func $passed (param $values i32) (param $key i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32)
+  (func $passed (param $values i32) (param $key i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32)
     ;; 22 |     keep(values.get(&key).copied())
     local.get $values
     i32.load $heap offset=16
     local.set $t0
+    local.get $values
+    i32.load $heap
+    local.set $t1
     block
       local.get $values
       i32.load $heap offset=20
@@ -263,8 +264,7 @@
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $values
-      i32.load $heap
+      local.get $t1
       local.get $t0
       i32.const 16
       i32.mul
@@ -319,14 +319,14 @@
       i64.or
       i64.xor
       i32.wrap_i64
-      local.tee $hash
+      local.tee $values
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $hasher.accumulator
-      local.get $hash
+      local.get $values
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -353,9 +353,6 @@
         i64.const -9187201950435737472
         i64.and
         local.set $ll
-        local.get $values
-        i32.load $heap
-        local.set $t1
         block
           local.get $at
           i32.const 8
@@ -396,7 +393,7 @@
               local.set $found_hash
               local.set $found
               local.get $found_hash
-              local.get $hash
+              local.get $values
               i32.eq
               if
                 local.get $found
@@ -441,8 +438,7 @@
         local.get $t4
         i32.eqz
         br_if 0
-        local.get $values
-        i32.load $heap
+        local.get $t1
         local.get $t3
         i32.const 16
         i32.mul
@@ -486,11 +482,14 @@
     local.get $t6
     return_call $keep
   )
-  (func $returned (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t2 i32)
+  (func $returned (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $gmask i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t5 i32) (local $t2 i32)
     ;; 16 |     values.get(&key).copied()
     local.get $values
     i32.load $heap offset=16
     local.set $t0
+    local.get $values
+    i32.load $heap
+    local.set $t1
     block
       local.get $values
       i32.load $heap offset=20
@@ -502,8 +501,7 @@
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $values
-      i32.load $heap
+      local.get $t1
       local.get $t0
       i32.const 16
       i32.mul
@@ -558,14 +556,14 @@
       i64.or
       i64.xor
       i32.wrap_i64
-      local.tee $hash
+      local.tee $values
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $hasher.accumulator
-      local.get $hash
+      local.get $values
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -592,9 +590,6 @@
         i64.const -9187201950435737472
         i64.and
         local.set $ll
-        local.get $values
-        i32.load $heap
-        local.set $t1
         block
           local.get $at
           i32.const 8
@@ -635,7 +630,7 @@
               local.set $found_hash
               local.set $found
               local.get $found_hash
-              local.get $hash
+              local.get $values
               i32.eq
               if
                 local.get $found
@@ -680,8 +675,7 @@
         local.get $t4
         i32.eqz
         br_if 0
-        local.get $values
-        i32.load $heap
+        local.get $t1
         local.get $t3
         i32.const 16
         i32.mul

@@ -302,19 +302,29 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t2 i32)
     ;; 19 |     for i in 0..n:
+    local.get $tape
+    i32.load $heap offset=12
+    local.set $t0
+    local.get $tape
+    i32.load $heap offset=4
+    local.set $t1
     block
+      local.get $t1
+      i32.const 4
+      i32.add
+      local.set $t2
       loop
-        local.get $t0
+        local.get $t3
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t3
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t3
     ;; 20 |         tape.at = i
         local.get $tape
         local.get $value
@@ -323,8 +333,7 @@
         local.get $tape
         i32.load $heap
         local.tee $value
-        local.get $tape
-        i32.load $heap offset=12
+        local.get $t0
         i32.ge_u
         if
           i32.const 360 ;; &"index-out-of-bounds"
@@ -336,13 +345,12 @@
           unreachable
         end
         local.get $total
-        local.get $tape
-        i32.load $heap offset=4
+        local.get $t2
         local.get $value
         i32.const 8
         i32.mul
         i32.add
-        i32.load $heap offset=4
+        i32.load $heap
         i32.add
         local.set $total
     ;; 19 |     for i in 0..n:
@@ -555,19 +563,29 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t2 i32)
     ;; 19 |     for i in 0..n:
+    local.get $tape
+    i32.load $heap offset=12
+    local.set $t0
+    local.get $tape
+    i32.load $heap offset=4
+    local.set $t1
     block
+      local.get $t1
+      i32.const 4
+      i32.add
+      local.set $t2
       loop
-        local.get $t0
+        local.get $t3
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t3
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t3
     ;; 20 |         tape.at = i
         local.get $tape
         local.get $value
@@ -576,8 +594,7 @@
         local.get $tape
         i32.load $heap
         local.tee $value
-        local.get $tape
-        i32.load $heap offset=12
+        local.get $t0
         i32.ge_u
         if
           i32.const 360 ;; &"index-out-of-bounds"
@@ -589,13 +606,12 @@
           unreachable
         end
         local.get $total
-        local.get $tape
-        i32.load $heap offset=4
+        local.get $t2
         local.get $value
         i32.const 8
         i32.mul
         i32.add
-        i32.load $heap offset=4
+        i32.load $heap
         i32.add
         local.set $total
     ;; 19 |     for i in 0..n:

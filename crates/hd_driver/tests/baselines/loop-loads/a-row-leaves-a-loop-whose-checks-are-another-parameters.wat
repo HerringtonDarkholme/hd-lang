@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $t2 i32) (local $t3 i32) (local $value'2 i32) (local $self'3 i32)
+  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
     ;; 13 |         for r in 0..9:
     local.get $self'1
     i32.load $heap offset=8
@@ -10,18 +10,30 @@
     local.get $self'1
     i32.load $heap
     local.set $self'1
+    local.get $marks
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $marks
+    i32.load $heap
+    local.set $marks
+    local.get $counts
+    i32.load $heap offset=8
+    local.set $t2
+    local.get $counts
+    i32.load $heap
+    local.set $counts
     loop
       block
         block
-          local.get $t1
+          local.get $t3
           i32.const 9
           i32.ge_u
           br_if 0
-          local.get $t1
+          local.get $t3
           local.tee $value'1
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t3
     ;; 14 |             hit := self.rows[column][r]
           local.get $column
           local.get $t0
@@ -64,8 +76,7 @@
           local.tee $value'1
     ;; 15 |             marks[hit] += 1
           local.tee $self'2
-          local.get $marks
-          i32.load $heap offset=8
+          local.get $t1
           i32.ge_u
           if
             i32.const 189 ;; &"index-out-of-bounds"
@@ -77,7 +88,6 @@
             unreachable
           end
           local.get $marks
-          i32.load $heap
           local.get $self'2
           i32.const 4
           i32.mul
@@ -97,12 +107,6 @@
     ;; 18 |             for k in 0..4:
           i32.const 0
           local.set $self'2
-          local.get $counts
-          i32.load $heap offset=8
-          local.set $t2
-          local.get $counts
-          i32.load $heap
-          local.set $t3
           block
             local.get $self'2
             i32.const 4
@@ -167,7 +171,7 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $t3
+              local.get $counts
               local.get $value'2
               i32.const 4
               i32.mul
