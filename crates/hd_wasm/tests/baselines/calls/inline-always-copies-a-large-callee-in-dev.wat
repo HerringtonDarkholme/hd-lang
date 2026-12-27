@@ -15,8 +15,7 @@
         local.get $value
         i32.const 1
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -715827882
         i32.sub
         i32.const 1431655764
@@ -28,8 +27,7 @@
         local.get $value
         i32.const 3
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483642
         i32.gt_s
         if
@@ -39,8 +37,7 @@
         local.get $value
         i32.const 5
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -306783378
         i32.sub
         i32.const 613566756
@@ -52,8 +49,7 @@
         local.get $value
         i32.const 7
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483636
         i32.gt_s
         if
@@ -63,8 +59,7 @@
         local.get $value
         i32.const 11
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -165191049
         i32.sub
         i32.const 330382098
@@ -76,8 +71,7 @@
         local.get $value
         i32.const 13
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483630
         i32.gt_s
         if
@@ -87,8 +81,7 @@
         local.get $value
         i32.const 17
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -113025455
         i32.sub
         i32.const 226050910
@@ -100,8 +93,7 @@
         local.get $value
         i32.const 19
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483624
         i32.gt_s
         if
@@ -111,8 +103,7 @@
         local.get $value
         i32.const 23
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -74051160
         i32.sub
         i32.const 148102320
@@ -124,8 +115,7 @@
         local.get $value
         i32.const 29
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483616
         i32.gt_s
         if
@@ -135,8 +125,7 @@
         local.get $value
         i32.const 31
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -58040098
         i32.sub
         i32.const 116080196
@@ -148,8 +137,7 @@
         local.get $value
         i32.const 37
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483606
         i32.gt_s
         if
@@ -159,8 +147,7 @@
         local.get $value
         i32.const 41
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -49941480
         i32.sub
         i32.const 99882960
@@ -172,8 +159,7 @@
         local.get $value
         i32.const 43
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483600
         i32.gt_s
         if
@@ -183,8 +169,7 @@
         local.get $value
         i32.const 47
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -40518559
         i32.sub
         i32.const 81037118
@@ -196,8 +181,7 @@
         local.get $value
         i32.const 53
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483588
         i32.gt_s
         if
@@ -207,8 +191,7 @@
         local.get $value
         i32.const 59
         i32.add
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const -35204649
         i32.sub
         i32.const 70409298
@@ -220,8 +203,7 @@
         local.get $value
         i32.const 61
         i32.mul
-        local.set $value
-        local.get $value
+        local.tee $value
         i32.const 2147483580
         i32.gt_s
         if

@@ -14,27 +14,25 @@
     block
       local.get $env
       i32.load $heap
-      local.set $ctx
       local.get $env
       i32.load $heap offset=4
       local.set $env
-      local.get $ctx
+      local.tee $ctx
       call $retain
     end
     local.get $ctx
     local.get $env
   )
-  (func $shared (param $seed i32) (result i32) (local $read.1 i32) (local $value i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $shared (param $seed i32) (result i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     let value: Choice = ._0(seed)
     block
       i32.const 0
-      local.set $read.1
+      local.set $t0
       i32.const 8
       i32.const 1
       call $rt:new/class-1
-      local.set $value
-      local.get $value
-      local.get $read.1
+      local.tee $value
+      local.get $t0
       i32.store $heap
       local.get $value
       local.get $seed
@@ -43,9 +41,8 @@
       local.get $value
       call $retain_known
       i32.const 6
-      local.set $seed
       local.get $value
-      local.set $read.1
+      local.set $seed
     ;; 11 |     value = ._1("changed")
       i32.const 304 ;; &"changed"
       i32.const 7
@@ -53,17 +50,15 @@
       local.set $t1
       local.get $value
       i32.load $heap
-      local.set $t2
       local.get $value
       i32.load $heap offset=4
-      local.set $t3
+      local.set $t2
       local.get $value
       local.get $t1
       i32.store $heap
       local.get $value
       local.get $t0
       i32.store $heap offset=4
-      local.get $t2
       call $rt:release_ref
       local.get $value
       call $rt:release_known
@@ -71,26 +66,26 @@
       local.set $value
     ;; 12 |     read
       local.get $seed
-      local.get $read.1
       local.set $t0
       local.set $t1
       i32.const 0
       local.set $seed
       i32.const 0
-      local.set $read.1
+      local.set $seed
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
-      local.set $seed
-      local.get $seed
+      local.tee $seed
       local.get $t1
       i32.store $heap
       local.get $seed
       local.get $t0
       i32.store $heap offset=4
+      local.get $seed
     ;; 9 |     let value: Choice = ._0(seed)
       local.get $value
       call $rt:release_known
+      local.set $seed
     end
     local.get $seed
   )

@@ -7,61 +7,43 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[T] List[T].reserve[usize]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
+  (func $"impl[T] List[T].reserve[usize]" (param $t0 i32) (param $t1 i32)
     block
     ;; (no span)
       local.get $t0
       i32.load $heap offset=8
-      local.set $t1
       local.get $t1
-      local.get $t2
       call $collection_capacity_sum
-      local.set $t2
+      local.tee $t1
       local.get $t0
       call $"impl[T] List[T].capacity[usize]"
-      local.set $t1
-      local.get $t2
-      local.get $t1
       i32.gt_u
-      local.set $t1
-      local.get $t1
       if
         local.get $t0
-        call $"impl[T] List[T].capacity[usize]"
-        local.set $t1
-        local.get $t1
-        local.get $t2
-        call $growth_capacity
-        local.set $t2
         local.get $t0
-        local.get $t2
+        call $"impl[T] List[T].capacity[usize]"
+        local.get $t1
+        call $growth_capacity
         call $"impl[T] Buffer[T].grow[usize]"
         i32.const 0
         local.set $t0
       end
     end
   )
-  (func $"impl[T] Buffer[T].grow[usize]" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T] Buffer[T].grow[usize]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     block
     ;; (no span)
       local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
-      local.get $t2
-      local.get $t1
       i32.le_u
-      local.set $t1
-      local.get $t1
       if
         br 1
       end
       i32.const 4
-      local.set $t1
-      local.get $t1
+      local.tee $t2
       i32.const 0
       i32.eq
-      local.set $t3
-      local.get $t3
       if
         i32.const 4
         local.set $t3
@@ -69,21 +51,17 @@
         i32.const 1
         local.set $t3
       end
+      local.get $t0
       local.get $t2
-      local.get $t1
       local.get $t3
       call $room
       local.set $t3
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t4
-      local.get $t4
       i32.const 0
       i32.gt_u
-      local.set $t4
-      local.get $t4
       if
-        local.get $t1
+        local.get $t2
         i32.const 0
         i32.gt_u
         local.set $t4
@@ -93,45 +71,33 @@
       end
       local.get $t4
       if
-        local.get $t0
-        i32.load $heap
-        local.set $t4
-        local.get $t0
-        i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
-        i32.mul
-        local.set $t5
         local.get $t3
-        local.get $t4
-        local.get $t5
-        call $rt:memory_copy/0/0
-        local.get $t0
+        local.get $t1
         i32.load $heap
-        local.set $t4
-        local.get $t0
+        local.get $t1
         i32.load $heap offset=4
-        local.set $t5
-        local.get $t5
-        local.get $t1
+        local.get $t2
         i32.mul
-        local.set $t1
-        local.get $t4
+        call $rt:memory_copy/0/0
         local.get $t1
+        i32.load $heap
+        local.get $t1
+        i32.load $heap offset=4
+        local.get $t2
+        i32.mul
         call $free_room
       end
-      local.get $t0
+      local.get $t1
       i32.load $heap
-      local.set $t1
-      local.get $t0
+      local.set $t2
+      local.get $t1
       local.get $t3
       i32.store $heap
-      local.get $t0
+      local.get $t1
       i32.load $heap offset=4
-      local.set $t1
+      local.set $t2
+      local.get $t1
       local.get $t0
-      local.get $t2
       i32.store $heap offset=4
     end
   )

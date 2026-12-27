@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $depth (param $node i32) (result i32) (local $t0 i32)
+  (func $depth (param $node i32) (result i32)
     ;; 9 |     match node.next:
     block
       local.get $node
@@ -29,10 +29,9 @@
     ;; 11 |         .Some(next) => 1 + depth(next)
         local.get $node
         call $depth
-        local.set $t0
         i32.const 0
         local.set $node
-        local.get $t0
+        local.tee $node
         i32.const 2147483646
         i32.gt_s
         if
@@ -40,10 +39,10 @@
           unreachable
         end
         i32.const 1
-        local.get $t0
+        local.get $node
         i32.add
-        local.set $node
     ;; 9 |     match node.next:
+        local.set $node
         br 0
       end
     end

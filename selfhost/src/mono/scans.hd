@@ -12,15 +12,17 @@
 use std.mem.replace
 use pkg.mono.cx.new_cx
 use pkg.mono.env.{Held, Planner, ProgramEnv}
+use pkg.mono.keys.{Canons, canons}
 use pkg.mono.links.end_traces
+use pkg.mono.names.{Fresh, Met, names}
 use pkg.mono.program.Collected
 use pkg.mono.scan.scan_instance
 use pkg.mono.trace.Trace
 use pkg.mono.value.{Defaults, exclusive}
 use pkg.tir.body.Body
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, Pool}
-use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer, writer}
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, reader, writer}
 
 ## A body to scan: that of `item`'s instance at `args`.
 pub struct Scanned:
@@ -36,13 +38,16 @@ pub struct Scanned:
     ## What the item's exclusive copy relies on, where `body` is that copy's; 0
     ## for the plain one.
     pub relies: u64 = 0
+    ## Whether the link asks which types its body names.
+    pub typed: bool = false
 
 ## What the scans of a build's bodies share, which no edit of the program
 ## changes: whether each of std's functions tells a `&mut` from a `&`, and
-## types with their permissions shared.
+## types with their permissions shared and by their digests.
 pub struct Known:
     pub observed: Map[u32, bool] = {}
     pub shared: Map[u32, u32] = {}
+    pub digests: Canons = canons()
 
 ## What the scan of each sub-body of `of` asks for, by sub-body; nothing for
 ## one whose scan has no trace, or stops, which collection then finds.
@@ -91,7 +96,7 @@ pub fn scans(
     while cx.out.calls.len() < cx.out.table.len():
         cx.out.calls.push({})
     made := box(cx.out)
-    if end_traces(pool, env, made, &mut traces).is_err():
+    if end_traces(pool, env, made, of.typed, &mut traces).is_err():
         return []
     [for (id, trace) in traces => (number(&*made, id), trace)]
 
@@ -103,9 +108,14 @@ fn number(c: &Collected, id: u32) -> u32:
 
 ## `scans` as a build keeps them, first without the syntax nodes, which a body
 ## that only moved in its file has others of, and then those; `.None` where a
-## type has no wire form.
-pub fn write_scans(scans: &List[(u32, Trace)], pool: &Pool, paths: &Paths) -> List[u8]?:
-    let mut t = table_writer()
+## type has no wire form. `digests` are of the types that the scans name.
+pub fn write_scans(
+    scans: &List[(u32, Trace)],
+    pool: &Pool,
+    paths: &Paths,
+    digests: &mut Canons,
+) -> List[u8]?:
+    let mut named = names()
     let mut w = writer()
     let mut nodes = writer()
     w.len(scans.len())
@@ -116,55 +126,60 @@ pub fn write_scans(scans: &List[(u32, Trace)], pool: &Pool, paths: &Paths) -> Li
         for defs in [&trace.defs, &trace.defaults]:
             w.len(defs.len())
             for d in defs:
-                w.u32(if *d == NONE: NONE else: t.def(paths, *d))
+                w.u32(named.def(paths, *d))
         w.len(trace.types.len())
         for x in &trace.types:
-            w.u32(t.ty(pool, paths, *x)?)
+            w.u32(named.ty(pool, paths, digests, *x)?)
         w.len(trace.lists.len())
         for l in &trace.lists:
-            w.u32(t.list(pool, paths, *l)?)
+            w.u32(named.list(pool, paths, digests, *l)?)
         for column in [&trace.offers, &trace.words]:
             w.len(column.len())
             w.words(column)
         nodes.len(trace.nodes.len())
         nodes.words(&trace.nodes)
     let mut asks = writer()
-    t.write(paths, &mut asks)
+    named.write(paths, &mut asks)
     asks.append(w.bytes)
     let mut out = writer()
     out.take_blob(asks.bytes)
     out.take_blob(nodes.bytes)
     .Some(out.bytes)
 
-## The scans that `r` holds as [`write_scans`] wrote them, and the types that
-## they name; `.None` where they do not read.
+## The scans that `r` holds as [`write_scans`] wrote them, whose names `met`
+## has or else are `fresh`; `.None` where they do not read.
 pub fn read_scans(
     r: &mut Reader,
     pool: &mut Pool,
     paths: &mut Paths,
-) -> (List[(u32, Trace)], List[u32])?:
+    met: &mut Met,
+    fresh: &mut Fresh,
+) -> List[(u32, Trace)]?:
     let mut asks = reader(r.blob())
     let mut nodes = reader(r.blob())
-    t := read_tables(&mut asks, pool, paths, &[])?
+    named := met.read(&mut asks, pool, paths, fresh)?
     let mut out: List[(u32, Trace)] = []
     for _ in 0..asks.count():
         sub := asks.u32()
         let mut trace = Trace { closed: asks.u32(), derived: asks.u8() != 0 }
-        trace.defs = defs(&mut asks, &t)
-        trace.defaults = defs(&mut asks, &t)
-        trace.types = [for row in column(&mut asks) => t.ty(row).unwrap_or(NONE)]
-        trace.lists = [for row in column(&mut asks) => t.list(row).unwrap_or(EMPTY_LIST)]
-        trace.offers = column(&mut asks)
-        trace.words = column(&mut asks)
-        trace.nodes = column(&mut nodes)
+        trace.defs = column(&mut asks, &named)
+        trace.defaults = column(&mut asks, &named)
+        trace.types = column(&mut asks, &named)
+        trace.lists = column(&mut asks, &named)
+        trace.offers = words(&mut asks)
+        trace.words = words(&mut asks)
+        trace.nodes = words(&mut nodes)
         out.push((sub, trace))
     ok := asks.ok() && asks.at_end() && nodes.ok() && nodes.at_end()
-    if ok: .Some((out, t.made())) else: .None
+    if ok: .Some(out) else: .None
 
-fn defs(r: &mut Reader, t: &Tables) -> List[u32]:
-    [for row in column(r) => t.def(row).unwrap_or(NONE)]
+# A column of names, by what each names.
+fn column(r: &mut Reader, named: &List[u32]) -> List[u32]:
+    let mut out = words(r)
+    for k in 0..out.len():
+        out[k] = named.get(usize(out[k])).unwrap_or(NONE)
+    out
 
-# A column of rows or words.
-fn column(r: &mut Reader) -> List[u32]:
+fn words(r: &mut Reader) -> List[u32]:
     n := r.count()
     r.words(n)

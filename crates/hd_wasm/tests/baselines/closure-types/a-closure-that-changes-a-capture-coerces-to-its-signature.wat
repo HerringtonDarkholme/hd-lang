@@ -12,37 +12,33 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $bump.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64) (local $t3 i32)
     ;; 9 |     let mut n = 0
     block
       i32.const 4
       i32.const 0
       call $rt:new/class-1
-      local.set $n
-      local.get $n
+      local.tee $n
       i32.const 0
       i32.store $heap
     ;; 10 |     bump := fn() -> void: n += 1
       local.get $n
       call $retain_known
       i32.const 5
-      local.set $bump.0
       local.get $n
-      local.set $bump.1
+      local.set $bump.0
     ;; 11 |     run(bump)
       local.get $bump.0
-      local.get $bump.1
       local.set $t0
       local.set $t1
       i32.const 0
       local.set $bump.0
       i32.const 0
-      local.set $bump.1
+      local.set $bump.0
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
-      local.set $bump.0
-      local.get $bump.0
+      local.tee $bump.0
       local.get $t1
       i32.store $heap
       local.get $bump.0
@@ -53,38 +49,32 @@
     ;; 12 |     println("$n")
       local.get $n
       i32.load $heap
-      local.set $bump.0
       local.get $n
       call $rt:release_known
       i32.const 0
       local.set $n
-      local.get $bump.0
       i64.extend_i32_u
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $"impl StringBuilder.unsigned_width"
-      local.set $bump.0
-      i32.const 0
-      local.get $bump.0
-      i32.add
-      local.set $bump.1
-      local.get $bump.1
-      call $"impl StringBuilder.value_new"
-      local.set $bump.1
+      local.tee $bump.0
       local.set $t0
+      i32.const 0
       local.get $t0
+      i32.add
+      call $"impl StringBuilder.value_new"
+      local.set $t0
+      local.tee $t1
+      local.tee $t3
       call $retain
+      local.get $t3
       local.get $t0
-      local.get $bump.1
       call $"impl StringBuilder.value_at"
-      local.set $t1
-      local.get $t1
       i32.const 0
       local.get $t2
       local.get $bump.0
       call $"impl StringBuilder.room_unsigned"
+      local.get $t1
       local.get $t0
-      local.get $bump.1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -113,8 +103,7 @@
     block
       local.get $env
       i32.load $heap
-      local.set $ctx
-      local.get $ctx
+      local.tee $ctx
       i32.const -2
       i32.gt_u
       if

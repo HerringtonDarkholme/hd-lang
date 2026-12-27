@@ -3,22 +3,18 @@
 (module
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $third (result i32) (local $t0 i32) (local $t1 i32)
+  (func $third (result i32) (local $t0 i32)
     ;; 11 |     squares[2]
     block
       i32.const 16 ;; &squares
-      local.set $t0
-      local.get $t0
       i32.const 2
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[u32, usize]"
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       i32.load $heap
-      local.set $t0
       i32.const 0
-      local.set $t1
+      local.set $t0
+      local.set $t0
     end
     local.get $t0
   )

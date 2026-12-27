@@ -27,7 +27,7 @@ use pkg.mono.program.{
     trait_value_widens,
 }
 use pkg.mono.stable.ZERO
-use pkg.mono.trace.{Tracer, note_value, play, tracer}
+use pkg.mono.trace.{Tracer, asks_more, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, is_const}
@@ -98,7 +98,8 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             scan.trace.at(b.syn[i])
         ty := cx.subst(scan.item, scan.args, b.ty[i])
         if e.first && seen.insert(ty):
-            scan.trace.value(ty)
+            if cx.asks && asks_more(cx, ty):
+                scan.trace.value(ty)
             note_value(cx, id, ty)?
         sub := rows.sub(i)
         let found: Target? = match e.action:
@@ -190,7 +191,8 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     let mut trace = tracer(cx.asks)
     for t in cx.signature(item):
         at := cx.subst(item, args, t)
-        trace.drop(at)
+        if cx.asks && cx.env.drops(at):
+            trace.drop(at)
         cx.note_drop(at, id)?
     # The keys of its provider context, which a projection to a supertrait
     # key starts at.

@@ -50,8 +50,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $items.buffer.ptr
-      local.get $items.buffer.ptr
+      local.tee $items.buffer.ptr
       local.get $t3
       i32.store $heap
       local.get $items.buffer.ptr
@@ -61,20 +60,18 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $items.buffer.ptr
-      local.set $items.buffer.capacity
-      local.get $items.buffer.capacity
       call $"unique[List[i32]]"
       i32.const 0
       local.set $items.buffer.capacity
       local.get $items.buffer.ptr
       i32.load $heap
-      local.set $items.buffer.capacity
       local.get $items.buffer.ptr
       i32.load $heap offset=4
-      local.set $items.len
       local.get $items.buffer.ptr
       i32.load $heap offset=8
       local.set $items.buffer.ptr
+      local.set $items.buffer.capacity
+      local.set $items.len
       i32.const 1
       local.set $t1
       local.get $word.0
@@ -91,37 +88,33 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $word.0
-      local.get $word.0
+      local.tee $word.0
       local.get $t2
       i32.store $heap
       local.get $word.0
       local.get $t1
       i32.store $heap offset=4
       local.get $word.0
-      local.set $t1
-      local.get $t1
       call $"unique[string]"
       i32.const 0
       local.set $t1
       local.get $word.0
       i32.load $heap
-      local.set $word.1
       local.get $word.0
       i32.load $heap offset=4
       local.set $word.0
+      local.set $word.1
       i32.const 24
       i32.const 1
       call $rt:new/class-2
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       i32.const 1
       i32.store $heap
       local.get $t2
-      local.get $items.buffer.capacity
+      local.get $items.len
       i32.store $heap offset=4
       local.get $t2
-      local.get $items.len
+      local.get $items.buffer.capacity
       i32.store $heap offset=8
       local.get $t2
       local.get $items.buffer.ptr
@@ -135,9 +128,9 @@
       local.get $t2
       call $rt:retain_fields
       i32.const 0
-      local.set $items.buffer.capacity
-      i32.const 0
       local.set $items.len
+      i32.const 0
+      local.set $items.buffer.capacity
       i32.const 0
       local.set $items.buffer.ptr
       i32.const 0
@@ -145,35 +138,33 @@
       local.get $word.1
       call $rt:release_ref
       i32.const 0
-      local.set $word.1
+      local.tee $word.1
       i32.const 0
       local.set $word.0
       local.get $t1
       if
-        local.get $items.buffer.capacity
         local.get $items.len
+        local.get $items.buffer.capacity
         local.get $items.buffer.ptr
         call $rt:release_spilled
         i32.const 0
-        local.set $items.buffer.capacity
-        i32.const 0
         local.set $items.len
+        i32.const 0
+        local.set $items.buffer.capacity
         i32.const 0
         local.set $items.buffer.ptr
       end
       i32.const 0
-      local.set $t1
+      local.tee $t1
       local.get $t2
       call $"run[usize]"
       local.set $word.0
-      local.get $t1
       if
-        local.get $items.buffer.capacity
         local.get $items.len
+        local.get $items.buffer.capacity
         local.get $items.buffer.ptr
         call $rt:release_spilled
       end
-      local.get $word.1
       call $rt:release_ref
     end
     local.get $word.0
@@ -182,7 +173,7 @@
     i32.add
     global.set $stack
   )
-  (func $"run[usize]" (param $code i32) (result i32) (local $t0 i32)
+  (func $"run[usize]" (param $code i32) (result i32)
     ;; 10 |     code()
     block
       local.get $code
@@ -190,13 +181,13 @@
       local.get $code
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t0
       local.get $code
       call $rt:release_known
+      local.set $code
     end
-    local.get $t0
+    local.get $code
   )
-  (func $send#1 (param $env i32) (param $ctx i32) (result i32) (local $items.buffer.capacity i32) (local $items.len i32) (local $word.0 i32) (local $word.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
+  (func $send#1 (param $env i32) (param $ctx i32) (result i32) (local $items.buffer.capacity i32) (local $items.len i32) (local $word.0 i32) (local $word.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 13 |     run(fn() -> usize: items.len() + word.len())
     local.get $env
     i32.load $heap offset=4
@@ -228,12 +219,10 @@
       local.get $env
       i32.const 4
       i32.add
-      local.set $t0
-      local.get $t0
       call $"impl[T] List[T].len[i32]"
-      local.set $t1
-      i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $t1
       local.get $word.1
       if
         local.get $ctx
@@ -252,8 +241,6 @@
       local.get $env
       i32.const 16
       i32.add
-      local.set $word.1
-      local.get $word.1
       call $"impl string.len"
       local.set $env
       i32.const 0
@@ -264,17 +251,12 @@
       local.set $word.0
       i32.const 0
       local.set $word.1
-      local.get $t1
+      local.get $t0
       i64.extend_i32_u
-      local.set $t2
       local.get $env
       i64.extend_i32_u
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       i64.const 4294967295
       i64.gt_u
       if

@@ -14,16 +14,15 @@
     end
     local.get $env
   )
-  (func $shared (param $seed i32) (result i32) (local $count i32) (local $read.1 i32)
+  (func $shared (param $seed i32) (result i32) (local $count i32)
     block
       ;; ...
     ;; 8 |     read := fn() -> i32: count
       local.get $count
       call $retain_known
       i32.const 5
-      local.set $seed
       local.get $count
-      local.set $read.1
+      local.set $seed
       ;; ...
     end
     ;; ...

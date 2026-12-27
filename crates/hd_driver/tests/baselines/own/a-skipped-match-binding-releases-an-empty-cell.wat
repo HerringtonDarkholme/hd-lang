@@ -26,7 +26,6 @@
       local.set $t5
       local.set $t6
       ;; ...
-      local.get $value
       local.get $t6
       i32.store8 $heap
       local.get $value
@@ -45,20 +44,18 @@
       local.get $t1
       i64.store $heap offset=16
       local.get $value
-      local.set $t2
-      local.get $t2
       i32.const 8601 ;; &"a"
       i32.const 1
       call $"impl Json.get"
       local.set $t0
       local.set $t1
+      local.set $t2
       local.set $t3
       local.set $t4
       local.set $t5
       local.set $t6
-      local.set $t7
       i32.const 0
-      local.set $t2
+      local.set $t7
       local.get $value
       if
         local.get $value
@@ -67,50 +64,47 @@
       i32.const 0
       local.set $value
       ;; ...
-      local.get $t2
-      local.get $t7
-      i32.store8 $heap
-      local.get $t2
       local.get $t6
-      i32.store8 $heap offset=1
-      local.get $t2
+      i32.store8 $heap
+      local.get $value
       local.get $t5
-      i32.store $heap offset=4
-      local.get $t2
+      i32.store8 $heap offset=1
+      local.get $value
       local.get $t4
-      i32.store $heap offset=8
-      local.get $t2
+      i32.store $heap offset=4
+      local.get $value
       local.get $t3
-      i32.store $heap offset=12
+      i32.store $heap offset=8
+      local.get $value
       local.get $t2
+      i32.store $heap offset=12
+      local.get $value
       local.get $t1
       i64.store $heap offset=16
-      local.get $t2
-      local.set $t3
-      local.get $t3
+      local.get $value
       call $"impl[T] T?.is_none[std.encoding.json.Json]"
-      local.set $t4
+      local.set $t2
       i32.const 0
       local.set $t3
-      local.get $t2
+      local.get $value
       if
-        local.get $t2
+        local.get $value
         call $"release_value[std.encoding.json.Json?]"
       end
       i32.const 0
-      local.set $t2
-      local.get $t4
+      local.set $value
+      local.get $t2
       call $assert.reason
-      local.set $t2
       local.set $t3
+      local.set $t4
+      local.get $t2
       local.get $t4
       local.get $t3
-      local.get $t2
       call $assert
     end
     ;; ...
   )
-  (func $"impl Json.get" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i64 f64) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t5 f64) (local $t1 i32) (local $t4 i32)
+  (func $"impl Json.get" (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i64 f64) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i64) (local $t3 f64)
     block
       block
         block
@@ -118,8 +112,6 @@
     ;; (no span)
             local.get $t0
             i32.load8_u $heap
-            local.set $t1
-            local.get $t1
             i32.const 5
             i32.eq
             if
@@ -133,26 +125,24 @@
             end
             unreachable
           end
+          local.get $t0
+          local.get $t1
           local.get $t2
-          local.get $t3
+          local.set $t0
+          i32.const 0
           local.set $t1
-          local.set $t4
           i32.const 0
           local.set $t2
-          i32.const 0
-          local.set $t3
           local.get $t0
-          local.get $t4
-          local.get $t1
           call $"impl JsonObject.get"
+          local.set $t3
+          local.set $t4
           local.set $t5
           local.set $t6
-          local.set $t1
-          local.set $t4
           local.set $t7
           local.set $t8
-          local.set $t9
           i32.const 0
+          local.set $t0
           local.set $t0
           br 1
         end
@@ -163,29 +153,29 @@
         i32.const 0
         i64.const 0
         f64.const 0x0p+0
+        local.set $t3
+        local.set $t4
         local.set $t5
         local.set $t6
-        local.set $t1
-        local.set $t4
         local.set $t7
         local.set $t8
-        local.set $t9
-        local.get $t2
+        local.set $t0
+        local.get $t1
         call $rt:release_ref
         i32.const 0
-        local.set $t2
+        local.set $t1
         i32.const 0
-        local.set $t3
+        local.set $t2
         br 0
       end
     end
-    local.get $t9
+    local.get $t0
     local.get $t8
     local.get $t7
-    local.get $t4
-    local.get $t1
     local.get $t6
     local.get $t5
+    local.get $t4
+    local.get $t3
   )
 )
 == @build: release tests

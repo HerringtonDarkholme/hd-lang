@@ -10,9 +10,7 @@
     ;; 14 |     slice_fn := bytes_slice
     block
       i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
-      local.set $slice_fn
     ;; 15 |     slice_fn(text, 0, 1)
-      local.get $slice_fn
       local.set $t0
       i32.const 0
       local.set $slice_fn
@@ -26,7 +24,6 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32 i32)
       local.set $text.1
-      local.set $slice_fn
     ;; 14 |     slice_fn := bytes_slice
       local.get $t0
       call $rt:release_known
@@ -34,13 +31,15 @@
       local.set $t0
       local.get $text.0
       call $rt:release_ref
+      local.set $text.0
     end
-    local.get $slice_fn
+    local.get $text.0
     local.get $text.1
   )
   (func $slice (param $text.0 i32) (param $text.1 i32) (param $start i32) (param $end i32) (result i32 i32)
     ;; 8 |     bytes_slice(text, start, end)
     block
+      local.get $text.0
       local.get $start
       local.get $end
       i32.gt_u
@@ -52,7 +51,6 @@
         call $rt:panic
         unreachable
       end
-      local.get $text.0
       local.get $start
       i32.add
       i32.const 16
@@ -64,8 +62,7 @@
       local.get $start
       i32.sub
       local.set $text.1
-      local.set $start
-      local.get $start
+      local.tee $start
       call $retain
       local.get $text.0
       call $rt:release_ref
@@ -76,12 +73,11 @@
   (func $discard_empty (param $text.0 i32) (param $text.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     _ := bytes_slice(text, 0, 0)
     block
+      local.get $text.0
       i32.const 0
-      local.set $t0
+      local.tee $t0
       i32.const 0
-      local.set $t1
-      local.get $t0
-      local.get $t1
+      local.tee $t1
       i32.gt_u
       local.get $t1
       local.get $text.1
@@ -91,7 +87,6 @@
         call $rt:panic
         unreachable
       end
-      local.get $text.0
       local.get $t0
       i32.add
       i32.const 16

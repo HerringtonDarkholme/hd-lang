@@ -13,11 +13,10 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $Machine.tape (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $Machine.tape (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     tape: Tape = Tape {}
     block
       i32.const 0
-      local.set $t0
       global.get $forbid
       i32.const 1
       i32.add
@@ -27,16 +26,17 @@
       i32.const -1
       i32.add
       global.set $forbid
+      local.set $t0
       local.set $t1
       local.set $t2
       local.set $t3
     end
-    local.get $t0
     local.get $t3
     local.get $t2
     local.get $t1
+    local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $machine i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $machine i32) (local $t0 i32)
     ;; 19 |     let mut machine = Machine {}
     global.get $stack
     global.get $stack_limit
@@ -54,7 +54,6 @@
     global.set $stack
     block
       i32.const 0
-      local.set $t1
       global.get $forbid
       i32.const 1
       i32.add
@@ -64,6 +63,7 @@
       i32.const -1
       i32.add
       global.set $forbid
+      local.set $t1
       local.set $t2
       local.set $t3
       local.set $t4
@@ -74,26 +74,23 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $machine
-      local.get $machine
-      local.get $t1
+      local.tee $machine
+      local.get $t5
       i32.store $heap offset=16
       local.get $machine
-      local.get $t5
+      local.get $t4
       i32.store $heap
       local.get $machine
-      local.get $t4
+      local.get $t3
       i32.store $heap offset=4
       local.get $machine
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $machine
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=12
     ;; 20 |     add(&mut machine, 3)
       local.get $machine
-      local.set $t1
-      local.get $t1
       i32.const 3
       call $add
       i32.const 0
@@ -102,19 +99,13 @@
       local.get $machine
       i32.const 4
       i32.add
-      local.set $t1
-      local.get $t1
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       i32.load $heap
-      local.set $t1
       i32.const 0
-      local.set $t2
-      local.get $t1
+      local.set $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
@@ -160,8 +151,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -171,25 +161,23 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
     end
-    local.get $t1
-    local.get $t2
     local.get $t3
+    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 24
     i32.add
@@ -201,30 +189,24 @@
       local.get $machine
       i32.load $heap
       local.set $t0
+      local.get $amount
       local.get $machine
       i32.const 4
       i32.add
-      local.set $machine
-      local.get $machine
       local.get $t0
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
-      local.set $t0
+      local.tee $machine
       i32.const 0
-      local.set $machine
-      local.get $t0
+      local.set $amount
       i32.load $heap
-      local.set $machine
-      local.get $machine
       i64.extend_i32_s
       local.set $t1
-      local.get $amount
       i64.extend_i32_s
       local.set $t2
       local.get $t1
       local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
       local.get $t1
@@ -237,15 +219,15 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $machine
-      local.get $t0
-      i32.load $heap
       local.set $amount
-      local.get $t0
       local.get $machine
+      i32.load $heap
+      local.set $t0
+      local.get $machine
+      local.get $amount
       i32.store $heap
       i32.const 0
-      local.set $t0
+      local.set $machine
     end
   )
 )

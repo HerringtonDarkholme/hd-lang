@@ -17,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (local $t7 i32) (local $t8 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $alias i32) (local $stock i32) (local $t1 i64) (local $t5 i32) (local $t0 i32) (local $t6 i32)
+  (func $main (local $t7 i32) (local $t8 i32) (local $t4 i32) (local $t3 i32) (local $alias i32) (local $t2 i32) (local $stock i32) (local $t1 i64) (local $t5 i32) (local $t0 i32) (local $t6 i32)
     ;; 11 |     stock := box::[Map[string, i32]]({ "apple": 3 })
     global.get $stack
     global.get $stack_limit
@@ -38,8 +38,8 @@
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i32]"
       local.set $t1
       local.set $stock
-      local.set $alias
       local.set $t2
+      local.set $alias
       local.set $t3
       local.set $t4
       local.get $t0
@@ -48,18 +48,17 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       local.get $t4
       i32.store $heap
       local.get $t5
       local.get $t3
       i32.store $heap offset=4
       local.get $t5
-      local.get $t2
+      local.get $alias
       i32.store $heap offset=16
       local.get $t5
-      local.get $alias
+      local.get $t2
       i32.store $heap offset=20
       local.get $t5
       local.get $stock
@@ -68,8 +67,6 @@
       local.get $t1
       i64.store $heap offset=8
       local.get $t5
-      local.set $stock
-      local.get $stock
       i32.const 912 ;; &"apple"
       i32.const 5
       i32.const 3
@@ -78,40 +75,39 @@
       local.set $stock
       local.get $t5
       i32.load $heap
-      local.set $stock
       local.get $t5
       i32.load $heap offset=4
-      local.set $alias
       local.get $t5
       i32.load $heap offset=16
-      local.set $t2
       local.get $t5
       i32.load $heap offset=20
-      local.set $t3
       local.get $t5
       i32.load $heap offset=24
-      local.set $t4
       local.get $t5
       i64.load $heap offset=8
       local.set $t1
+      local.set $stock
+      local.set $t2
+      local.set $alias
+      local.set $t3
+      local.set $t4
       i32.const 64
       i32.const 1
       call $rt:new/class-5
-      local.set $t5
-      local.get $t5
-      local.get $stock
+      local.tee $t5
+      local.get $t4
       i32.store $heap
       local.get $t5
-      local.get $alias
+      local.get $t3
       i32.store $heap offset=4
       local.get $t5
-      local.get $t2
+      local.get $alias
       i32.store $heap offset=16
       local.get $t5
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=20
       local.get $t5
-      local.get $t4
+      local.get $stock
       i32.store $heap offset=24
       local.get $t5
       local.get $t1
@@ -141,24 +137,19 @@
       i32.const 1
       i32.store $heap offset=60
       local.get $t5
-      local.set $stock
       i32.const 0
       local.set $t5
+      local.tee $stock
     ;; 12 |     alias := stock
-      local.get $stock
+      local.tee $t2
       call $retain_known
-      local.get $stock
-      local.set $alias
     ;; 13 |     insert(alias, &mut stock[&"apple"])
-      local.get $alias
-      local.set $t2
       i32.const 0
       local.set $alias
       local.get $stock
       i32.const 4
       i32.sub
-      local.set $alias
-      local.get $alias
+      local.tee $alias
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -170,6 +161,7 @@
         call $rt:panic'2
         unreachable
       end
+      local.get $stock
       local.get $t7
       if
         local.get $t8
@@ -187,8 +179,7 @@
         else
           local.get $t7
           i32.load $heap
-          local.set $t8
-          local.get $t8
+          local.tee $t8
           i32.const 2031616
           i32.and
           i32.const 2031616
@@ -212,11 +203,9 @@
         local.set $t8
       end
       local.get $alias
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i32.load $heap
-      local.set $alias
-      local.get $alias
+      local.tee $alias
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -236,7 +225,6 @@
       i32.add
       local.set $t6
       i32.const 904 ;; &bytes[8]
-      local.set $alias
       local.get $t7
       if
         local.get $t7
@@ -251,8 +239,7 @@
         end
         local.get $t7
         i32.load $heap
-        local.set $t8
-        local.get $t8
+        local.tee $t8
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -270,28 +257,25 @@
         local.get $t6
         i32.const 65536
         i32.sub
-        local.set $t6
+        local.tee $t6
         local.get $t7
         local.get $t7
         i32.load $heap
         i32.const 2097152
         i32.add
         i32.store $heap
-        local.get $t6
         i32.const 2097152
         i32.add
         local.set $t6
         i32.const 1
         local.set $t8
       end
-      local.get $stock
-      local.get $alias
       call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]"
-      local.set $t3
       i32.const 0
       local.set $alias
+      local.set $alias
       local.get $t2
-      local.get $t3
+      local.get $alias
       call $insert
       local.get $t7
       if
@@ -310,8 +294,7 @@
         else
           local.get $t7
           i32.load $heap
-          local.set $t8
-          local.get $t8
+          local.tee $t8
           i32.const 2031616
           i32.and
           i32.const 2031616
@@ -338,9 +321,9 @@
       end
     ;; 11 |     stock := box::[Map[string, i32]]({ "apple": 3 })
       i32.const 0
-      local.set $t3
+      local.set $alias
       i32.const 0
-      local.set $t3
+      local.set $t7
       local.get $stock
       call $rt:release_known
       i32.const 0
@@ -357,12 +340,10 @@
       local.get $stock
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $t1
+      local.get $t0
       i32.ne
       if
         call $rt:panic'4
@@ -373,29 +354,28 @@
       i32.const 4
       i32.const 1
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, i32]"
-      local.set $t1
+      local.set $t0
       i32.const 0
-      local.set $t1
+      local.set $t0
     ;; 8 |     *apples += 1
       local.get $apples
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.tee $t0
       i32.const 2147483646
       i32.gt_s
       if
         call $rt:panic'5
         unreachable
       end
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.add
-      local.set $t1
-      local.get $apples
-      i32.load $heap
       local.set $t0
       local.get $apples
-      local.get $t1
+      i32.load $heap
+      local.set $t1
+      local.get $apples
+      local.get $t0
       i32.store $heap
     ;; 7 |     _ := stock.get_or_insert("pear", 1)
       local.get $stock

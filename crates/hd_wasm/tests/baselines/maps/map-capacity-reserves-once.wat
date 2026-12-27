@@ -31,83 +31,65 @@
     local.get $capacity
     local.get $t0
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]" (param $t0 i32) (param $t1 i32) (local $t2 i32) (local $t3 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32)
     block
     ;; (no span)
       local.get $t0
       i32.load $heap offset=20
-      local.set $t1
       local.get $t1
-      local.get $t2
       call $collection_capacity_sum
-      local.set $t1
+      local.tee $t2
+      local.get $t1
       local.get $t0
       i32.load $heap offset=16
-      local.set $t3
       local.get $t0
       i32.load $heap offset=24
-      local.set $t4
-      local.get $t3
+      local.set $t1
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
+      local.get $t1
       i64.extend_i32_u
-      local.set $t6
-      local.get $t5
-      local.get $t6
       i64.sub
-      local.set $t5
-      local.get $t5
+      local.tee $t3
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t5
-      i32.wrap_i64
-      local.set $t3
-      local.get $t2
       local.get $t3
+      i32.wrap_i64
       i32.le_u
-      local.set $t2
-      local.get $t2
       if
         br 1
       end
       local.get $t0
       i32.load $heap offset=16
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i32.gt_u
-      local.set $t2
-      local.get $t2
       if
       else
         local.get $t0
         i32.load $heap offset=16
-        local.set $t1
+        local.set $t2
       end
       local.get $t0
       i64.load $heap offset=8
-      local.set $t5
-      local.get $t1
-      local.get $t5
-      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]"
-      local.set $t5
-      local.set $t2
-      local.set $t1
       local.set $t3
-      local.set $t4
-      local.set $t7
-      local.get $t0
-      local.get $t7
-      local.get $t4
-      local.get $t3
-      local.get $t1
       local.get $t2
+      local.get $t3
+      call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]"
+      local.set $t3
+      local.set $t1
+      local.set $t2
+      local.set $t4
+      local.set $t5
+      local.set $t6
+      local.get $t0
+      local.get $t6
       local.get $t5
+      local.get $t4
+      local.get $t2
+      local.get $t1
+      local.get $t3
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]"
     end
   )
@@ -166,8 +148,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       local.get $t12
       i32.store $heap
       local.get $t1
@@ -189,34 +170,26 @@
       local.set $t2
       block
         loop
+          local.get $t2
           local.get $t13
           i32.load $heap offset=24
-          local.set $t3
-          local.get $t2
-          local.get $t3
           i32.lt_u
-          local.set $t3
-          local.get $t3
           if
             local.get $t13
-            local.set $t3
-            local.get $t3
             local.get $t2
             call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
-            local.set $t4
             i32.const 0
+            local.set $t3
             local.set $t3
             block
               block
                 block
-                  local.get $t4
-                  i32.load $heap
-                  local.set $t3
                   local.get $t3
+                  i32.load $heap
                   if
-                    local.get $t4
+                    local.get $t3
                     i32.load $heap offset=8
-                    local.set $t3
+                    local.set $t4
                     br 1
                   else
                     br 2
@@ -229,12 +202,12 @@
               end
               i32.const 0
               i32.const 0
-              local.set $t3
+              local.set $t4
               local.set $t5
               br 0
             end
             i32.const 0
-            local.set $t4
+            local.set $t3
             block
               block
                 block
@@ -248,52 +221,51 @@
                 end
                 local.get $t1
                 i32.load $heap
-                local.set $t4
+                local.set $t3
                 local.get $t1
                 i32.load $heap offset=4
-                local.set $t4
+                local.set $t3
                 local.get $t1
                 i32.load $heap offset=16
-                local.set $t4
+                local.set $t3
                 local.get $t1
                 i32.load $heap offset=20
-                local.set $t4
+                local.set $t3
                 local.get $t1
                 i32.load $heap offset=24
-                local.set $t4
                 local.get $t1
                 i64.load $heap offset=8
                 local.set $t6
+                local.tee $t3
                 local.get $t1
                 local.set $t5
+                local.set $t8
                 local.get $t5
-                local.get $t4
+                local.get $t8
                 call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
                 local.set $t8
                 i32.const 0
                 local.set $t5
                 local.get $t13
-                local.set $t5
-                local.get $t5
                 local.get $t2
                 call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
-                local.set $t9
+                local.set $t5
                 i32.const 0
-                local.set $t5
+                local.set $t9
                 i32.const 16
-                local.set $t5
+                local.set $t9
                 local.get $t8
-                local.get $t9
                 local.get $t5
+                local.get $t9
                 call $copy_bytes
-                local.get $t4
+                local.get $t3
                 i32.const -2
                 i32.gt_u
                 if
                   call $rt:panic'1
                   unreachable
                 end
-                local.get $t4
+                local.get $t3
                 i32.const 1
                 i32.add
                 local.set $t5
@@ -301,13 +273,11 @@
                 local.get $t5
                 i32.store $heap offset=24
                 local.get $t1
-                local.set $t5
-                local.get $t5
-                local.get $t3
                 local.get $t4
+                local.get $t3
                 call $"impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]"
                 i32.const 0
-                local.set $t5
+                local.set $t3
                 local.get $t1
                 i32.load $heap
                 local.set $t3
@@ -319,14 +289,13 @@
                 local.set $t3
                 local.get $t1
                 i32.load $heap offset=20
-                local.set $t3
                 local.get $t1
                 i32.load $heap offset=24
-                local.set $t4
+                local.set $t3
                 local.get $t1
                 i64.load $heap offset=8
                 local.set $t6
-                local.get $t3
+                local.tee $t3
                 i32.const -2
                 i32.gt_u
                 if
@@ -371,64 +340,52 @@
       i32.store $heap offset=24
       local.get $t1
       i32.load $heap
-      local.set $t2
       local.get $t1
       i32.load $heap offset=4
-      local.set $t3
       local.get $t1
       i32.load $heap offset=16
-      local.set $t4
       local.get $t1
       i32.load $heap offset=20
-      local.set $t5
       local.get $t1
       i32.load $heap offset=24
-      local.set $t8
       local.get $t1
       i64.load $heap offset=8
       local.set $t6
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      local.set $t4
+      local.set $t5
       local.get $t13
       i32.load $heap
-      local.set $t1
       local.get $t13
       i32.load $heap offset=4
-      local.set $t9
       local.get $t13
       i32.load $heap offset=16
-      local.set $t10
       local.get $t13
       i32.load $heap offset=20
-      local.set $t11
       local.get $t13
       i32.load $heap offset=24
-      local.set $t12
       local.get $t13
       i64.load $heap offset=8
-      local.set $t7
-      local.get $t13
-      local.get $t2
-      i32.store $heap
-      local.get $t13
-      local.get $t3
-      i32.store $heap offset=4
-      local.get $t13
-      local.get $t4
-      i32.store $heap offset=16
       local.get $t13
       local.get $t5
+      i32.store $heap
+      local.get $t13
+      local.get $t4
+      i32.store $heap offset=4
+      local.get $t13
+      local.get $t3
+      i32.store $heap offset=16
+      local.get $t13
+      local.get $t2
       i32.store $heap offset=20
       local.get $t13
-      local.get $t8
+      local.get $t1
       i32.store $heap offset=24
       local.get $t13
       local.get $t6
       i64.store $heap offset=8
-      local.get $t1
-      local.get $t9
-      local.get $t10
-      local.get $t11
-      local.get $t12
-      local.get $t7
       call $rt:release_spilled
     end
     local.get $t0

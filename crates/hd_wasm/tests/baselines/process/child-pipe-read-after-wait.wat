@@ -36,17 +36,15 @@
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load $heap
-                    local.set $provider0.vtable
+                    local.tee $provider0.vtable
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load $heap offset=4
-                    local.set $pipe.0
+                    local.tee $pipe.0
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load8_u $heap offset=8
                     local.set $provider0
-                    local.get $provider0.vtable
-                    local.get $pipe.0
                     local.get $t0
                     local.get $provider0
                     i32.store $heap offset=28
@@ -151,8 +149,7 @@
                           i32.const 1
                           call $rt:frame_ensure
                           local.set $t12
-                          local.set $frame
-                          local.get $frame
+                          local.tee $frame
                           i32.const 64
                           i32.add
                           local.set $t0
@@ -185,11 +182,10 @@
                     end
                     local.get $frame
                     call $rt:cancel_child
-                    local.set $t2
+                    local.tee $t2
                     local.get $frame
                     i32.load $heap offset=16
                     local.set $provider0.vtable
-                    local.get $t2
                     if
                       i32.const 3
                       local.set $t1
@@ -314,17 +310,15 @@
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load $heap
-                    local.set $provider0.vtable
+                    local.tee $provider0.vtable
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load $heap offset=4
-                    local.set $pipe.0
+                    local.tee $pipe.0
                     local.get $t0
                     i32.load $heap offset=8
                     i32.load8_u $heap offset=8
                     local.set $provider0
-                    local.get $provider0.vtable
-                    local.get $pipe.0
                     local.get $t0
                     local.get $provider0
                     i32.store $heap offset=28
@@ -429,8 +423,7 @@
                           i32.const 1
                           call $rt:frame_ensure
                           local.set $t12
-                          local.set $frame
-                          local.get $frame
+                          local.tee $frame
                           i32.const 64
                           i32.add
                           local.set $t0
@@ -463,11 +456,10 @@
                     end
                     local.get $frame
                     call $rt:cancel_child
-                    local.set $t2
+                    local.tee $t2
                     local.get $frame
                     i32.load $heap offset=16
                     local.set $provider0.vtable
-                    local.get $t2
                     if
                       i32.const 3
                       local.set $t1

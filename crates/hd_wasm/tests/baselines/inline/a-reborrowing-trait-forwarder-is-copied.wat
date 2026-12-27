@@ -7,7 +7,6 @@
     block
       ;; ...
     ;; 28 |     held.weigh(&mut state)
-      local.get $held
       local.set $t0
       i32.const 0
       local.set $held

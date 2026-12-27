@@ -94,18 +94,14 @@
             local.get $t1
             call $"wire_decode[(i32)]"
             local.set $t2
-            local.set $t3
-            local.get $t3
             if
               i32.const 4476 ;; &vtable[std/remote/crossing_absent#adapter]
-              local.set $t3
-              local.get $t3
+              local.tee $t3
               local.get $t2
               local.get $ctx
               i64.const -5451866295234159286
               call $rt:ctx_find
-              local.set $t2
-              local.get $t2
+              local.tee $t2
               i32.load $heap offset=24
               local.set $t4
               local.get $t2
@@ -114,8 +110,7 @@
               i32.const 1
               i32.const 0
               call $rt:ctx_new
-              local.set $t0
-              local.get $t0
+              local.tee $t0
               i64.const -5451866295234159286
               i64.store $heap offset=16
               local.get $t0
@@ -128,14 +123,12 @@
               call $retain
               local.get $t0
               call $main#1
-              local.set $t2
               local.get $t0
               call $rt:release_ref
               local.get $t3
               call $rt:release_known
               i32.const 0
               local.set $t3
-              local.get $t2
               call $std/remote/step_ran'1
               local.set $t1
               i32.const 1
@@ -165,20 +158,15 @@
           local.get $ctx
           local.get $t1
           call $"wire_decode[()]"
-          local.set $t1
-          local.get $t1
           if
             i32.const 4488 ;; &vtable[std/remote/crossing_absent#adapter]
-            local.set $t1
-            local.get $t1
+            local.tee $t1
             i32.const 0
             call $main#3
-            local.set $ctx
             local.get $t1
             call $rt:release_known
             i32.const 0
             local.set $t1
-            local.get $ctx
             call $std/remote/step_ran'2
             local.set $t1
             i32.const 1
@@ -192,7 +180,6 @@
         end
         call $WireIn.transport
         local.set $t1
-        local.set $ctx
         local.get $t0
         if
           local.get $t2
@@ -208,6 +195,7 @@
         end
         i32.const 0
         local.set $t0
+        local.set $ctx
         br 0
       end
     end

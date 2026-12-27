@@ -13,8 +13,7 @@
       local.get $t0
       i32.load $heap offset=4
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       local.get $t1
       local.get $t0
@@ -50,8 +49,7 @@
       local.get $t0
       i32.load $heap offset=4
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       local.get $t1
       local.get $t0

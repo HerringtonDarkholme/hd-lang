@@ -13,79 +13,66 @@
       i32.const 451 ;; &"s"
       i32.const 1
       local.set $t.1
-      local.set $t.0
+      local.tee $t.0
     ;; 12 |     println(last((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))
-      local.get $t.0
       local.get $t.1
       local.set $t0
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t2
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t4
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t6
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t8
-      local.set $t9
-      local.get $t9
+      local.tee $t9
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t10
-      local.set $t11
-      local.get $t11
+      local.tee $t11
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t12
-      local.set $t13
-      local.get $t13
+      local.tee $t13
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t14
-      local.set $t15
-      local.get $t15
+      local.tee $t15
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t16
-      local.set $t17
-      local.get $t17
+      local.tee $t17
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t18
-      local.set $t19
-      local.get $t19
+      local.tee $t19
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t20
-      local.set $t21
-      local.get $t21
+      local.tee $t21
       call $retain
       local.get $t.0
       local.get $t.1
       local.set $t22
-      local.set $t23
-      local.get $t23
+      local.tee $t23
       call $retain
       local.get $t.0
       local.get $t.1
@@ -123,8 +110,6 @@
       local.get $t0
       call $last
       local.set $t.1
-      local.set $t.0
-      local.get $t.0
       local.get $t.1
       local.get $provider0
       local.get $provider0.vtable
@@ -132,7 +117,7 @@
     ;; 11 |     t := "s"
     end
   )
-  (func $last (param $a1.1 i32) (param $z.1 i32) (param $z.0 i32) (param $a11.1 i32) (param $a11.0 i32) (param $a10.1 i32) (param $a10.0 i32) (param $a9.1 i32) (param $a9.0 i32) (param $a8.1 i32) (param $a8.0 i32) (param $a7.1 i32) (param $a7.0 i32) (param $a6.1 i32) (param $a6.0 i32) (param $a5.1 i32) (param $a5.0 i32) (param $a4.1 i32) (param $a4.0 i32) (param $a3.1 i32) (param $a3.0 i32) (param $a2.1 i32) (param $a2.0 i32) (param $a0.1 i32) (param $a0.0 i32) (param $t1 i32) (result i32 i32) (local $x i32) (local $t0 i32) (local $t2 i32)
+  (func $last (param $a1.0 i32) (param $z.1 i32) (param $z.0 i32) (param $a11.1 i32) (param $a11.0 i32) (param $a10.1 i32) (param $a10.0 i32) (param $a9.1 i32) (param $a9.0 i32) (param $a8.1 i32) (param $a8.0 i32) (param $a7.1 i32) (param $a7.0 i32) (param $a6.1 i32) (param $a6.0 i32) (param $a5.1 i32) (param $a5.0 i32) (param $a4.1 i32) (param $a4.0 i32) (param $a3.1 i32) (param $a3.0 i32) (param $a2.1 i32) (param $a2.0 i32) (param $a0.0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $x i32) (local $t0 i32)
     ;; 7 |     match &x:
     global.get $stack
     global.get $stack_limit
@@ -154,9 +139,8 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $x
-    local.get $x
-    local.get $a1.1
+    local.tee $x
+    local.get $a1.0
     i32.store $heap
     local.get $x
     local.get $z.1
@@ -225,67 +209,67 @@
     local.get $a2.0
     i32.store $heap offset=88
     local.get $x
-    local.get $a0.1
+    local.get $a0.0
     i32.store $heap offset=92
     local.get $x
-    local.get $a0.0
+    local.get $t1
     i32.store $heap offset=96
     local.get $x
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=100
     block
       local.get $x
-      local.set $a1.1
+      local.set $a1.0
       block
         block
     ;; 8 |         (a0, (a1, (a2, (a3, (a4, (a5, (a6, (a7, (a8, (a9, (a10, (a11, z)))))))))))) => z
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=8
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=12
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=16
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=20
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=24
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=28
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=32
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=36
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=40
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=44
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=48
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=52
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=56
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=60
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=64
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=68
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=72
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=76
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=80
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=84
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=88
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=92
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=96
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=100
           local.set $z.1
           local.set $z.0
@@ -309,20 +293,20 @@
           local.set $a3.0
           local.set $a2.1
           local.set $a2.0
-          local.set $a0.1
-          local.set $a0.1
-          local.get $a1.1
-          i32.load $heap
-          local.get $a1.1
-          i32.load $heap offset=4
-          local.set $a0.1
           local.set $a0.0
-          local.get $a1.1
+          local.set $a0.0
+          local.get $a1.0
+          i32.load $heap
+          local.get $a1.0
+          i32.load $heap offset=4
+          local.set $a0.0
+          local.set $a0.0
+          local.get $a1.0
           i32.load $heap offset=8
-          local.get $a1.1
+          local.get $a1.0
           i32.load $heap offset=12
-          local.set $a1.1
-          local.set $a0.1
+          local.set $a1.0
+          local.set $a1.0
     ;; 7 |     match &x:
           br 0
           unreachable
@@ -334,113 +318,61 @@
         br 0
       end
       i32.const 0
-      local.set $a1.1
+      local.set $a1.0
       local.get $x
       if
         local.get $x
         i32.load $heap
-        local.set $a1.1
         local.get $x
         i32.load $heap offset=4
-        local.set $a11.1
         local.get $x
         i32.load $heap offset=8
-        local.set $a11.0
         local.get $x
         i32.load $heap offset=12
-        local.set $a10.1
         local.get $x
         i32.load $heap offset=16
-        local.set $a10.0
         local.get $x
         i32.load $heap offset=20
-        local.set $a9.1
         local.get $x
         i32.load $heap offset=24
-        local.set $a9.0
         local.get $x
         i32.load $heap offset=28
-        local.set $a8.1
         local.get $x
         i32.load $heap offset=32
-        local.set $a8.0
         local.get $x
         i32.load $heap offset=36
-        local.set $a7.1
         local.get $x
         i32.load $heap offset=40
-        local.set $a7.0
         local.get $x
         i32.load $heap offset=44
-        local.set $a6.1
         local.get $x
         i32.load $heap offset=48
-        local.set $a6.0
         local.get $x
         i32.load $heap offset=52
-        local.set $a5.1
         local.get $x
         i32.load $heap offset=56
-        local.set $a5.0
         local.get $x
         i32.load $heap offset=60
-        local.set $a4.1
         local.get $x
         i32.load $heap offset=64
-        local.set $a4.0
         local.get $x
         i32.load $heap offset=68
-        local.set $a3.1
         local.get $x
         i32.load $heap offset=72
-        local.set $a3.0
         local.get $x
         i32.load $heap offset=76
-        local.set $a2.1
         local.get $x
         i32.load $heap offset=80
-        local.set $a2.0
         local.get $x
         i32.load $heap offset=84
-        local.set $a0.1
         local.get $x
         i32.load $heap offset=88
-        local.set $a0.0
         local.get $x
         i32.load $heap offset=92
-        local.set $t1
         local.get $x
         i32.load $heap offset=96
-        local.set $t2
         local.get $x
         i32.load $heap offset=100
-        local.set $x
-        local.get $a1.1
-        local.get $a11.1
-        local.get $a11.0
-        local.get $a10.1
-        local.get $a10.0
-        local.get $a9.1
-        local.get $a9.0
-        local.get $a8.1
-        local.get $a8.0
-        local.get $a7.1
-        local.get $a7.0
-        local.get $a6.1
-        local.get $a6.0
-        local.get $a5.1
-        local.get $a5.0
-        local.get $a4.1
-        local.get $a4.0
-        local.get $a3.1
-        local.get $a3.0
-        local.get $a2.1
-        local.get $a2.0
-        local.get $a0.1
-        local.get $a0.0
-        local.get $t1
-        local.get $t2
-        local.get $x
         call $"release_value[(string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))]"
       end
     end

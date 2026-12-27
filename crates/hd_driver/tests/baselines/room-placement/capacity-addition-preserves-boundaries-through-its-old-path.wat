@@ -12,8 +12,6 @@
     i32.const 0
     local.get $t0
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -21,12 +19,8 @@
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     i32.const 0
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -34,27 +28,19 @@
     i32.const 7
     i32.const 9
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $collection_capacity_sum (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
+    local.get $t0
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     local.get $t1
     i32.sub
-    local.set $t0
-    local.get $t2
-    local.get $t0
     i32.gt_u
-    local.set $t0
-    local.get $t0
     if
       i32.const 296 ;; &"heap-exhausted"
       i32.const 14
@@ -65,10 +51,8 @@
       unreachable
     end
     local.get $t1
-    local.get $t2
+    local.get $t0
     i32.add
-    local.set $t1
-    local.get $t1
   )
   (func $addition (result i32) (local $t0 i32)
     ;; 17 |     collection_capacity_sum
@@ -92,8 +76,6 @@
     i32.const 0
     local.get $t0
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -101,12 +83,8 @@
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     i32.const 0
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -114,27 +92,19 @@
     i32.const 7
     i32.const 9
     call $collection_capacity_sum
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $collection_capacity_sum (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
+    local.get $t0
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     local.get $t1
     i32.sub
-    local.set $t0
-    local.get $t2
-    local.get $t0
     i32.gt_u
-    local.set $t0
-    local.get $t0
     if
       i32.const 296 ;; &"heap-exhausted"
       i32.const 14
@@ -145,10 +115,8 @@
       unreachable
     end
     local.get $t1
-    local.get $t2
+    local.get $t0
     i32.add
-    local.set $t1
-    local.get $t1
   )
   (func $addition (result i32) (local $t0 i32)
     ;; 17 |     collection_capacity_sum

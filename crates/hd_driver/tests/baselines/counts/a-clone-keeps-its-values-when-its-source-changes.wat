@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $replace_list (param $values i32) (local $at i32) (local $value.0 i32) (local $value.1 i32) (local $previous.1 i32) (local $previous.0 i32)
+  (func $replace_list (param $values i32) (local $at i32) (local $value.0 i32) (local $value.1 i32) (local $previous.0 i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
     block
       i32.const 0
@@ -24,14 +24,10 @@
               br 0
             end
           end
+          local.get $at
           local.get $values
           call $"impl[T] List[T].len[string]"
-          local.set $previous.1
-          local.get $at
-          local.get $previous.1
           i32.ge_u
-          local.set $previous.1
-          local.get $previous.1
           if
             i32.const 313 ;; &"index-out-of-bounds"
             i32.const 19
@@ -42,45 +38,42 @@
             unreachable
           end
           local.get $values
-          local.set $previous.1
-          local.get $previous.1
           local.get $at
           call $"impl[T] Buffer[T].at[string]"
-          local.set $previous.0
           i32.const 0
-          local.set $previous.1
-          local.get $previous.0
+          local.set $previous.0
+          local.tee $previous.0
           i32.load $heap
           local.get $previous.0
           i32.load $heap offset=4
-          local.set $previous.1
+          local.set $previous.0
           local.set $previous.0
           local.get $values
           local.get $at
           call $"impl[T] Buffer[T].at[string]"
-          local.set $previous.1
-          i32.const 0
           local.set $values
+          i32.const 0
+          local.set $at
           local.get $value.0
           local.get $value.1
-          local.set $values
           local.set $at
+          local.set $t0
           i32.const 0
           local.set $value.0
           i32.const 0
           local.set $value.1
-          local.get $previous.1
-          local.get $at
-          i32.store $heap
-          local.get $previous.1
           local.get $values
+          local.get $t0
+          i32.store $heap
+          local.get $values
+          local.get $at
           i32.store $heap offset=4
           local.get $previous.0
           call $rt:release_ref
           i32.const 0
           local.set $previous.0
           i32.const 0
-          local.set $previous.1
+          local.set $previous.0
           br 0
         end
       end

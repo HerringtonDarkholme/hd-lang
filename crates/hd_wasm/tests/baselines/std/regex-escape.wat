@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $is_meta_character (param $t0 i32) (result i32) (local $t1 i32)
+  (func $is_meta_character (param $t0 i32) (result i32)
     block
       block
         block
@@ -40,144 +40,108 @@
                                             local.get $t0
                                             i32.const 92
                                             i32.eq
-                                            local.set $t1
-                                            local.get $t1
                                             if
                                               br 1
                                             else
                                               local.get $t0
                                               i32.const 46
                                               i32.eq
-                                              local.set $t1
-                                              local.get $t1
                                               if
                                                 br 3
                                               else
                                                 local.get $t0
                                                 i32.const 43
                                                 i32.eq
-                                                local.set $t1
-                                                local.get $t1
                                                 if
                                                   br 5
                                                 else
                                                   local.get $t0
                                                   i32.const 42
                                                   i32.eq
-                                                  local.set $t1
-                                                  local.get $t1
                                                   if
                                                     br 7
                                                   else
                                                     local.get $t0
                                                     i32.const 63
                                                     i32.eq
-                                                    local.set $t1
-                                                    local.get $t1
                                                     if
                                                       br 9
                                                     else
                                                       local.get $t0
                                                       i32.const 40
                                                       i32.eq
-                                                      local.set $t1
-                                                      local.get $t1
                                                       if
                                                         br 11
                                                       else
                                                         local.get $t0
                                                         i32.const 41
                                                         i32.eq
-                                                        local.set $t1
-                                                        local.get $t1
                                                         if
                                                           br 13
                                                         else
                                                           local.get $t0
                                                           i32.const 124
                                                           i32.eq
-                                                          local.set $t1
-                                                          local.get $t1
                                                           if
                                                             br 15
                                                           else
                                                             local.get $t0
                                                             i32.const 91
                                                             i32.eq
-                                                            local.set $t1
-                                                            local.get $t1
                                                             if
                                                               br 17
                                                             else
                                                               local.get $t0
                                                               i32.const 93
                                                               i32.eq
-                                                              local.set $t1
-                                                              local.get $t1
                                                               if
                                                                 br 19
                                                               else
                                                                 local.get $t0
                                                                 i32.const 123
                                                                 i32.eq
-                                                                local.set $t1
-                                                                local.get $t1
                                                                 if
                                                                   br 21
                                                                 else
                                                                   local.get $t0
                                                                   i32.const 125
                                                                   i32.eq
-                                                                  local.set $t1
-                                                                  local.get $t1
                                                                   if
                                                                     br 23
                                                                   else
                                                                     local.get $t0
                                                                     i32.const 94
                                                                     i32.eq
-                                                                    local.set $t1
-                                                                    local.get $t1
                                                                     if
                                                                       br 25
                                                                     else
                                                                       local.get $t0
                                                                       i32.const 36
                                                                       i32.eq
-                                                                      local.set $t1
-                                                                      local.get $t1
                                                                       if
                                                                         br 27
                                                                       else
                                                                         local.get $t0
                                                                         i32.const 35
                                                                         i32.eq
-                                                                        local.set $t1
-                                                                        local.get $t1
                                                                         if
                                                                           br 29
                                                                         else
                                                                           local.get $t0
                                                                           i32.const 38
                                                                           i32.eq
-                                                                          local.set $t1
-                                                                          local.get $t1
                                                                           if
                                                                             br 31
                                                                           else
                                                                             local.get $t0
                                                                             i32.const 45
                                                                             i32.eq
-                                                                            local.set $t1
-                                                                            local.get $t1
                                                                             if
                                                                               br 33
                                                                             else
                                                                               local.get $t0
                                                                               i32.const 126
                                                                               i32.eq
-                                                                              local.set $t0
-                                                                              local.get $t0
                                                                               if
                                                                                 br 35
                                                                               else
@@ -302,8 +266,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     local.get $t2
     i32.store $heap
     local.get $t1
@@ -311,35 +274,28 @@
     i32.store $heap offset=4
     block
       call $"impl StringBuilder.new"
-      local.set $t2
+      local.tee $t2
       local.get $t1
-      local.set $t3
-      local.get $t3
       call $"impl string.len"
-      local.set $t4
       i32.const 0
       local.set $t3
-      local.get $t2
-      local.get $t4
       call $"impl StringBuilder.reserve"
       local.get $t1
       i32.load $heap
-      local.set $t3
       local.get $t1
       i32.load $heap offset=4
-      local.set $t4
+      local.set $t3
       local.get $t1
-      local.get $t5
+      local.get $t4
       i32.store $heap
       local.get $t1
-      local.get $t6
+      local.get $t5
       i32.store $heap offset=4
       local.get $t3
-      local.get $t4
       call $"impl string.chars"
       local.set $t3
+      local.set $t4
       local.set $t5
-      local.set $t6
       local.set $t1
       local.get $t0
       i64.const 0
@@ -347,30 +303,29 @@
       local.get $t0
       i32.const 24
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t6
       local.get $t1
       i32.store $heap
-      local.get $t4
       local.get $t6
-      i32.store $heap offset=4
-      local.get $t4
       local.get $t5
-      i32.store $heap offset=8
+      i32.store $heap offset=4
+      local.get $t6
       local.get $t4
+      i32.store $heap offset=8
+      local.get $t6
       local.get $t3
       i32.store $heap offset=12
-      local.get $t4
+      local.get $t6
       local.set $t3
       block
         loop
           local.get $t3
           call $"impl Iterator[char] for Chars.next"
-          local.set $t5
+          local.set $t4
           block
             block
               block
-                local.get $t5
+                local.get $t4
                 i32.const 1114112
                 i32.ne
                 if
@@ -380,10 +335,8 @@
                 end
                 unreachable
               end
-              local.get $t5
+              local.get $t4
               call $is_meta_character
-              local.set $t6
-              local.get $t6
               if
                 local.get $t2
                 i32.const 573 ;; &"\\"
@@ -391,7 +344,7 @@
                 call $"impl StringBuilder.push"
               end
               local.get $t2
-              local.get $t5
+              local.get $t4
               call $"impl StringBuilder.push_char"
               br 1
             end
@@ -403,39 +356,36 @@
       end
       i32.const 0
       local.set $t3
-      local.get $t4
+      local.get $t6
       if
-        local.get $t4
+        local.get $t6
         i32.load $heap
-        local.set $t3
-        local.get $t4
+        local.get $t6
         i32.load $heap offset=4
-        local.set $t5
-        local.get $t4
+        local.set $t3
+        local.get $t6
         i32.load $heap offset=8
-        local.set $t5
-        local.get $t4
+        local.set $t3
+        local.get $t6
         i32.load $heap offset=12
-        local.set $t4
-        local.get $t3
+        local.set $t6
         call $rt:release_ref
       end
       i32.const 0
-      local.set $t4
+      local.set $t6
       local.get $t2
-      local.set $t3
+      local.tee $t3
       i32.const 0
       local.set $t2
-      local.get $t3
       call $"impl StringBuilder.build"
       local.set $t2
-      local.set $t5
       local.get $t3
       call $rt:release_known
       i32.const 0
       local.set $t3
+      local.set $t3
     end
-    local.get $t5
+    local.get $t3
     local.get $t2
     local.get $t0
     i32.const 40

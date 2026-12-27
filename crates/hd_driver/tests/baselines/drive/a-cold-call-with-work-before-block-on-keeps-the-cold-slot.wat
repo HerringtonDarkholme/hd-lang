@@ -13,121 +13,108 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $drive_put (param $s.0 i32) (param $s.1 i32) (param $text.0 i32) (param $text.1 i32) (param $log i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $drive_put (param $s.0 i32) (param $s.1 i32) (param $text.0 i32) (param $text.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 10 |     let call: Suspend[i32] = s.put(text)
     block
+      local.get $s.0
       local.get $text.0
       local.get $text.1
-      local.set $t0
-      local.set $t1
+      local.set $s.0
       i32.const 0
       local.set $text.0
       i32.const 0
       local.set $text.1
       local.get $s.0
-      local.get $t1
-      local.get $t0
       local.get $s.1
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $s.0
     ;; 11 |     log.push("started")
       i32.const 376 ;; &"started"
       i32.const 7
+      local.set $s.0
       local.set $s.1
-      local.set $text.0
       block
         block
           local.get $log
           call $"impl[T] List[T].len[string]"
-          local.set $text.1
+          local.set $text.0
           local.get $log
-          local.set $t0
-          local.get $t0
           call $"impl[T] Buffer[T].capacity[string]"
-          local.set $t1
+          local.set $text.1
           i32.const 0
           local.set $t0
-          local.get $t1
           local.get $text.1
+          local.get $text.0
           i32.le_u
-          local.set $t0
-          local.get $t0
           if
-            local.get $text.1
+            local.get $log
+            local.get $text.0
             i32.const 1
             call $collection_capacity_sum
-            local.set $t0
-            local.get $log
-            local.get $t0
             call $"impl[T] List[T].reserve_for[string]"
           end
           local.get $log
-          local.set $t0
-          local.get $t0
-          local.get $text.1
+          local.get $text.0
           call $"impl[T] Buffer[T].at[string]"
+          local.set $text.1
+          i32.const 0
+          local.set $t0
+          local.get $s.1
+          local.get $s.0
+          local.set $t0
           local.set $t1
           i32.const 0
-          local.set $t0
-          local.get $text.0
-          local.get $s.1
-          local.set $t0
-          local.set $t2
-          i32.const 0
-          local.set $text.0
-          i32.const 0
           local.set $s.1
+          i32.const 0
+          local.set $s.0
+          local.get $text.1
           local.get $t1
-          local.get $t2
           i32.store $heap
-          local.get $t1
+          local.get $text.1
           local.get $t0
           i32.store $heap offset=4
-          local.get $text.1
+          local.get $text.0
           i32.const -2
           i32.gt_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $text.1
+          local.get $text.0
           i32.const 1
           i32.add
-          local.set $s.1
+          local.set $s.0
           local.get $log
           i32.load $heap offset=8
-          local.set $text.0
+          local.set $s.1
           local.get $log
-          local.get $s.1
+          local.get $s.0
           i32.store $heap offset=8
           br 0
         end
       end
     ;; 12 |     match block_on(call):
-      local.get $s.0
+      local.tee $s.0
+      i32.const 0
+      local.set $s.1
+      call $rt:forbid_check
       local.set $s.1
       i32.const 0
-      local.set $s.0
-      call $rt:forbid_check
-      i32.const 0
-      local.set $s.0
+      local.set $text.0
       block
         loop
           local.get $s.1
           local.get $s.1
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
-          local.set $text.0
           local.set $text.1
-          local.get $text.1
+          local.tee $log
           br_if 1
           i32.const 0
           if
             local.get $s.1
             i32.load $heap offset=12
-            local.set $t3
-            local.get $t3
+            local.tee $t2
             i32.const 24
             i32.and
             i32.const 8
@@ -139,50 +126,50 @@
             i32.const 0
             global.set $rewake
             i32.const 1
-            local.set $s.0
+            local.set $text.0
             br 1
           end
           call $rt:idle_block
           call $rt:wake_mark
           i32.const 1
-          local.set $s.0
+          local.set $text.0
           br 0
         end
       end
-      local.get $s.0
+      local.get $text.0
       global.get $rewake
       i32.or
       global.set $rewake
       i32.const 0
       if
-        local.get $text.1
+        local.get $log
         if
           i32.const 0
-          local.set $s.0
+          local.set $s.1
         else
-          local.get $t3
+          local.get $t2
           i32.const 32
           i32.and
           if
             i32.const 2
             i32.const 0
-            local.set $text.0
-            local.set $s.0
+            local.set $text.1
+            local.set $s.1
           else
             i32.const 1
             i32.const 0
-            local.set $text.0
-            local.set $s.0
+            local.set $text.1
+            local.set $s.1
           end
         end
       else
         i32.const 0
-        local.set $s.0
+        local.set $s.1
       end
-      local.get $s.1
+      local.get $s.0
       call $rt:release_known
       i32.const 0
-      local.set $s.1
+      local.set $s.0
       block
         block
           block
@@ -190,10 +177,10 @@
     ;; 13 |         .Completed(n) => n
               block
                 block
-                  local.get $s.0
+                  local.get $s.1
                   i32.eqz
                   br_if 0
-                  local.get $s.0
+                  local.get $s.1
                   i32.const 1
                   i32.eq
                   br_if 3
@@ -207,15 +194,15 @@
             br 2
           end
           i32.const 0
-          local.set $text.0
+          local.set $text.1
           br 1
         end
         i32.const 0
-        local.set $text.0
+        local.set $text.1
         br 0
       end
     ;; 10 |     let call: Suspend[i32] = s.put(text)
     end
-    local.get $text.0
+    local.get $text.1
   )
 )

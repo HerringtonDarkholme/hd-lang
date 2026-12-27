@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $read (param $w i32) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $read (param $w i32) (param $k.0 i32) (param $k.1 i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 11 |     match (&w.part, k):
     block
       block
@@ -11,19 +11,18 @@
     ;; 12 |         (.Some(p), .Some(j)) if j > p.n => p.n + j
             local.get $w
             i32.load $heap
-            local.set $t0
-            local.get $t0
             if
               local.get $k.0
               if
                 local.get $w
                 i32.load $heap offset=4
-                local.set $w
+                local.tee $w
                 local.get $k.1
-                local.get $w
-                i32.gt_s
                 local.set $k.0
+                local.set $t0
                 local.get $k.0
+                local.get $t0
+                i32.gt_s
                 if
                   br 3
                 else
@@ -41,15 +40,10 @@
     ;; 12 |         (.Some(p), .Some(j)) if j > p.n => p.n + j
           local.get $w
           i64.extend_i32_s
-          local.set $t1
           local.get $k.1
           i64.extend_i32_s
-          local.set $t2
-          local.get $t1
-          local.get $t2
           i64.add
-          local.set $t1
-          local.get $t1
+          local.tee $t1
           i64.const 2147483647
           i64.gt_s
           local.get $t1
@@ -62,8 +56,8 @@
           end
           local.get $t1
           i32.wrap_i64
-          local.set $t0
     ;; 11 |     match (&w.part, k):
+          local.set $t0
           br 1
         end
         i32.const 0

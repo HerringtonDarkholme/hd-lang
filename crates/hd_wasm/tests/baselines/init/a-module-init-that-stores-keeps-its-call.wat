@@ -3,17 +3,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "COUNT" (global $COUNT (mut i32)))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $t0 i32)
+  (func $main
     ;; 18 |     bump()
     call $bump
     ;; 19 |     if COUNT != 1:
     global.get $COUNT
-    local.set $t0
-    local.get $t0
     i32.const 1
     i32.ne
-    local.set $t0
-    local.get $t0
     if
     ;; 20 |         panic("wrong")
       i32.const 281 ;; &"wrong"
@@ -32,8 +28,7 @@
   (func $bump (local $t0 i32)
     ;; 15 |     COUNT += 1
     global.get $COUNT
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     i32.const -2
     i32.gt_u
     if
@@ -43,8 +38,6 @@
     local.get $t0
     i32.const 1
     i32.add
-    local.set $t0
-    local.get $t0
     global.set $COUNT
   )
   (func $rt:entry_init

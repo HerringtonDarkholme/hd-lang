@@ -1208,16 +1208,18 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    ;; 51 |     n := N
-    local.get $t0
-    ;; 52 |     xs := [for k in 0..n => k]
     local.get $block
     i32.const 8
     i32.add
+    local.set $block
     ;; 51 |     n := N
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    ;; 52 |     xs := [for k in 0..n => k]
+    local.get $block
+    ;; 51 |     n := N
     i32.store $heap offset=8
     ;; 52 |     xs := [for k in 0..n => k]
     local.get $t0
@@ -1374,16 +1376,18 @@
     local.get $t1
     i32.const 0
     i32.store $heap offset=4
-    ;; 51 |     n := N
-    local.get $t0
-    ;; 57 |     ys := [for k in 0..10 => k]
     local.get $t1
     i32.const 8
     i32.add
+    local.set $t1
     ;; 51 |     n := N
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
+    local.get $t0
+    ;; 57 |     ys := [for k in 0..10 => k]
+    local.get $t1
+    ;; 51 |     n := N
     i32.store $heap offset=32
     ;; 57 |     ys := [for k in 0..10 => k]
     local.get $t0

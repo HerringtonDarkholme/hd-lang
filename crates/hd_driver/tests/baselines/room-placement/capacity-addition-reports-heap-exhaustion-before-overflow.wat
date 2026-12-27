@@ -7,8 +7,6 @@
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     i32.const 1
     call $collection_capacity_sum
     local.set $t0
@@ -22,8 +20,6 @@
     i32.const 0
     i32.const -1
     i32.xor
-    local.set $t0
-    local.get $t0
     i32.const 1
     call $collection_capacity_sum
     local.set $t0

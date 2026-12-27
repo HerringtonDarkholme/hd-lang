@@ -39,8 +39,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       local.get $t6
       i32.store $heap
       local.get $t7
@@ -59,24 +58,20 @@
       local.get $t1
       i64.store $heap offset=8
       local.get $t7
-      local.set $t2
       i32.const 616 ;; &bytes[8]
+      call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
+      local.set $t2
+      i32.const 0
+      local.set $t3
+      i32.const 0
       local.set $t3
       local.get $t2
-      local.get $t3
-      call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
-      local.set $t4
-      i32.const 0
+      call $read
       local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t4
-      call $read
+      i32.const 0
       local.set $t2
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t4
       local.get $t7
       if
         local.get $t7
@@ -85,7 +80,7 @@
       i32.const 0
       local.set $t7
     end
-    local.get $t2
+    local.get $t3
     local.get $t0
     i32.const 40
     i32.add

@@ -9,8 +9,6 @@
       local.get $items
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.simd.Simd[u8, 16], usize]"
-      local.set $items
-      local.get $items
       v128.load $heap
       local.set $t0
       i32.const 0

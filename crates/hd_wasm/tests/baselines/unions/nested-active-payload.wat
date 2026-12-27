@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $nested_length (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (result i32) (local $t1 i32) (local $text i32) (local $t0 i32)
+  (func $nested_length (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (result i32) (local $inner.0 i32) (local $text i32) (local $t0 i32)
     ;; 10 |     match value:
     global.get $stack
     global.get $stack_limit
@@ -31,6 +31,8 @@
             local.get $value.0
             i32.eqz
             if
+              local.get $value.2
+              local.set $inner.0
               br 1
             else
               br 2
@@ -50,14 +52,14 @@
             block
               block
     ;; 13 |                 ._0(_) => 0
-                local.get $value.2
+                local.get $inner.0
                 i32.eqz
                 if
                   br 1
                 else
     ;; 14 |                 ._1(text) => text.len()
                   local.get $text
-                  local.get $value.2
+                  local.get $inner.0
                   i32.store $heap
                   local.get $text
                   local.get $value.3
@@ -69,23 +71,23 @@
                 unreachable
               end
               i32.const 0
-              local.set $t1
+              local.set $inner.0
               br 1
             end
     ;; 14 |                 ._1(text) => text.len()
             local.get $text
             call $"impl string.len"
-            local.set $t1
     ;; 12 |             match inner:
             i32.const 0
-            local.set $text
+            local.set $inner.0
+            local.set $inner.0
             br 0
           end
     ;; 10 |     match value:
           br 1
         end
         i32.const 0
-        local.set $t1
+        local.set $inner.0
         br 0
       end
       local.get $value.0
@@ -99,7 +101,7 @@
         call $"release_value[(i32 | string) | bool]"
       end
     end
-    local.get $t1
+    local.get $inner.0
     local.get $t0
     i32.const 16
     i32.add

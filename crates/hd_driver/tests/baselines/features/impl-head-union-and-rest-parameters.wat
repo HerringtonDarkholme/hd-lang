@@ -17,19 +17,16 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T] Size for (i32, List[T] ...).size[string]" (param $t0 i32) (result i32) (local $t1 i32)
+  (func $"impl[T] Size for (i32, List[T] ...).size[string]" (param $t0 i32) (result i32)
     ;; 19 |         1 + self._1.len()
     block
       local.get $t0
       i32.const 4
       i32.add
-      local.set $t0
-      local.get $t0
       call $"impl[T] List[T].len[string]"
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
+      local.tee $t0
       i32.const -2
       i32.gt_u
       if
@@ -37,13 +34,13 @@
         unreachable
       end
       i32.const 1
-      local.get $t1
+      local.get $t0
       i32.add
       local.set $t0
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $union.0 i32) (local $union.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $rest i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $union.1 i32) (local $union.0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $rest i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64)
     ;; 22 |     let union: i32 | string = ._1("a")
     global.get $stack
     global.get $stack_limit
@@ -77,9 +74,8 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
+      local.tee $t4
     ;; 23 |     let rest: (i32, List[string]...) = (+1, "a", "b")
-      local.get $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -89,16 +85,12 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 596 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 597 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
@@ -106,12 +98,12 @@
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
       i32.const 1
       local.set $t4
@@ -122,19 +114,18 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $rest
+      local.tee $rest
     ;; 23 |     let rest: (i32, List[string]...) = (+1, "a", "b")
-      local.get $rest
       local.get $t4
       i32.store $heap
       local.get $rest
-      local.get $t1
+      local.get $t3
       i32.store $heap offset=4
       local.get $rest
       local.get $t2
       i32.store $heap offset=8
       local.get $rest
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=12
     ;; 24 |     wrapped := Wrap { value: union }
       local.get $union.0
@@ -152,9 +143,8 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $union.1
+      local.tee $union.1
     ;; 24 |     wrapped := Wrap { value: union }
-      local.get $union.1
       local.get $t2
       i32.store $heap
       local.get $union.1
@@ -162,38 +152,31 @@
       i32.store $heap offset=4
     ;; 25 |     println("${wrapped.size()} ${rest.size()}")
       local.get $union.1
-      local.set $union.0
-      local.get $union.0
       call $"impl[A, B] Size for Wrap[A | B].size[i32, string]"
-      local.set $t1
-      i32.const 0
       local.set $union.0
+      i32.const 0
+      local.set $t1
       local.get $union.1
       if
         local.get $union.1
         i32.load $heap
-        local.set $union.0
         local.get $union.1
         i32.load $heap offset=4
         local.set $union.1
-        local.get $union.0
         call $rt:release_ref
       end
       i32.const 0
       local.set $union.1
-      local.get $t1
+      local.get $union.0
       i64.extend_i32_u
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       call $"impl StringBuilder.unsigned_width"
       local.set $union.1
       local.get $rest
-      local.set $union.0
-      local.get $union.0
       call $"impl[T] Size for (i32, List[T] ...).size[string]"
-      local.set $t1
-      i32.const 0
       local.set $union.0
+      i32.const 0
+      local.set $t1
       local.get $rest
       if
         local.get $rest
@@ -201,38 +184,34 @@
       end
       i32.const 0
       local.set $rest
-      local.get $t1
+      local.get $union.0
       i64.extend_i32_u
-      local.set $t6
-      local.get $t6
+      local.tee $t6
       call $"impl StringBuilder.unsigned_width"
-      local.set $union.0
+      local.tee $union.0
       i32.const 0
       local.get $union.1
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
+      local.tee $t2
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t1
+      local.get $t2
       i32.const 1
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       i64.extend_i32_u
       local.set $t7
-      local.get $union.0
       i64.extend_i32_u
       local.set $t8
       local.get $t7
       local.get $t8
       i64.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
       i64.const 4294967295
       i64.gt_u
       if
@@ -241,18 +220,15 @@
       end
       local.get $t7
       i32.wrap_i64
-      local.set $t3
-      local.get $t3
       call $"impl StringBuilder.value_new"
       local.set $t3
-      local.set $t4
-      local.get $t4
+      local.tee $t4
+      local.tee $rest
       call $retain
-      local.get $t4
+      local.get $rest
       local.get $t3
       call $"impl StringBuilder.value_at"
-      local.set $rest
-      local.get $rest
+      local.tee $rest
       i32.const 0
       local.get $t5
       local.get $union.1

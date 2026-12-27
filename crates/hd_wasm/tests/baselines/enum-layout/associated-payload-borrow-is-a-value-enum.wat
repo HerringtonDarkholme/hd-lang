@@ -10,8 +10,6 @@
     ;; 36 |         .Full(value) => *value = replacement
             local.get $holder
             i32.load $heap
-            local.set $t0
-            local.get $t0
             if
               local.get $holder
               i32.const 4

@@ -18,7 +18,6 @@
       i32.const 0
       local.set $xs.len
       ;; ...
-      local.get $xs.buffer.ptr
       local.get $t2
       i32.store $heap
       local.get $xs.buffer.ptr

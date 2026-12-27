@@ -2,22 +2,17 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64) (local $t2 i64)
+  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64)
     block
     ;; 23 |             n + T::offset()
+      local.get $t0
       i32.const 20
       local.set $env
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
       local.get $env
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
       local.get $t1
@@ -30,26 +25,21 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $env
+      ;; ...
     end
     ;; ...
   )
-  (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64) (local $t2 i64)
+  (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64)
     block
     ;; 23 |             n + T::offset()
+      local.get $t0
       i32.const 10
       local.set $env
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
       local.get $env
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
       local.get $t1
@@ -62,7 +52,7 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $env
+      ;; ...
     end
     ;; ...
   )
@@ -70,22 +60,17 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64) (local $t2 i64)
+  (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64)
     block
     ;; 23 |             n + T::offset()
+      local.get $t0
       i32.const 20
       local.set $env
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
       local.get $env
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
       local.get $t1
@@ -98,26 +83,21 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $env
+      ;; ...
     end
     ;; ...
   )
-  (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64) (local $t2 i64)
+  (func $"apply#1[i32]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i64)
     block
     ;; 23 |             n + T::offset()
+      local.get $t0
       i32.const 10
       local.set $env
-      local.get $t0
       i64.extend_i32_s
-      local.set $t1
       local.get $env
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      local.get $t2
       i64.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
       local.get $t1
@@ -130,7 +110,7 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $env
+      ;; ...
     end
     ;; ...
   )

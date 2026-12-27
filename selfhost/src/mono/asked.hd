@@ -34,6 +34,7 @@ use pkg.mono.env.{
     unsent,
 }
 use pkg.mono.instances.SourceAt
+use pkg.mono.names.{Fresh, Met, nothing_met}
 use pkg.mono.merging.{Links, Merging, marks, runtime_of}
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
@@ -108,6 +109,8 @@ pub struct Asked:
     # instances' calls run: as it was sent until a scan asks, and then read.
     sent_copies: *mut Map[Item, (u32, Reader)]
     copy_traces: *mut Map[(u32, u32, u32), (u32, *Trace)]
+    # What those named.
+    met: *mut Met
     # The instances whose scan has what it starts with.
     begun: *mut Set[Item]
     # The body of an instance whose scans are here in place of it.
@@ -271,6 +274,7 @@ pub fn over(
         traces: box({}),
         sent_copies: box({}),
         copy_traces: box({}),
+        met: box(nothing_met()),
         begun: box(Set::new()),
         absent: box(unsent()),
         checked: box({}),
@@ -356,14 +360,13 @@ impl Asked:
     fn read_traces(&self, r: &mut Reader, called: &mut Called) -> List[(u32, *Trace)]:
         let mut pool = self.build.pool
         let mut paths = self.build.paths
-        let .Some((scans, types)) = read_scans(r, &mut *pool, &mut *paths) else:
+        let mut met = self.met
+        let mut fresh = Fresh {}
+        let .Some(scans) = read_scans(r, &mut *pool, &mut *paths, &mut *met, &mut fresh) else:
             self.failed("what a scan asked for")
             return []
-        for (_, trace) in &scans:
-            for def in &trace.defs:
-                if self.build.held(*def).is_none():
-                    called.defs.push(*def)
-        for t in types:
+        called.defs.extend(fresh.defs)
+        for t in fresh.types:
             self.named_in(t, called)
         [for (sub, trace) in scans => (sub, box(trace))]
 
@@ -678,6 +681,9 @@ impl Planner for Asked:
         self.pipeline.spec_depth()
 
 impl ProgramEnv for Asked:
+    fn drops(&self, t: u32) -> bool:
+        self.build.ty(t).drops()
+
     fn path_hash(&self, def: u32) -> Hash128:
         self.build.paths.hash(def)
 

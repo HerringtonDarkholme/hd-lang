@@ -12,7 +12,7 @@
       call $"release_value[Result[string, LoadErr]]"
     end
   )
-  (func $area (param $s i32) (result f64) (local $a i32) (local $r f64) (local $h f64) (local $b i32) (local $t0 i64) (local $t1 i64)
+  (func $area (param $s i32) (result f64) (local $a i32) (local $r f64) (local $h f64) (local $b i32) (local $t0 i64)
     ;; 18 |     match s:
     block
       block
@@ -76,34 +76,27 @@
               f64.const 0x1.8p+1
               local.get $r
               f64.mul
-              local.set $h
-              local.get $h
               local.get $r
               f64.mul
-              local.set $h
     ;; 18 |     match s:
+              local.set $h
               br 3
             end
     ;; 20 |         .Rect(w, h) => w * h
             local.get $r
             local.get $h
             f64.mul
-            local.set $h
     ;; 18 |     match s:
+            local.set $h
             br 2
           end
     ;; 21 |         .Tri(a, b, c) => f64(a + b + c)
           local.get $a
           i64.extend_i32_s
-          local.set $t0
           local.get $b
           i64.extend_i32_s
-          local.set $t1
-          local.get $t0
-          local.get $t1
           i64.add
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           i64.const 2147483647
           i64.gt_s
           local.get $t0
@@ -116,18 +109,11 @@
           end
           local.get $t0
           i32.wrap_i64
-          local.set $a
-          local.get $a
           i64.extend_i32_s
-          local.set $t0
           local.get $s
           i64.extend_i32_s
-          local.set $t1
-          local.get $t0
-          local.get $t1
           i64.add
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           i64.const 2147483647
           i64.gt_s
           local.get $t0
@@ -140,11 +126,9 @@
           end
           local.get $t0
           i32.wrap_i64
-          local.set $s
-          local.get $s
           f64.convert_i32_s
-          local.set $h
     ;; 18 |     match s:
+          local.set $h
           br 1
         end
         f64.const 0x0p+0
@@ -157,19 +141,20 @@
   (func $is_some (param $v i32) (result i32)
     ;; 45 |         .None => false
     block
-    ;; 44 |         .Some(_) => true
+    ;; 43 |     match v:
       local.get $v
+    ;; 44 |         .Some(_) => true
       if (result i32)
         i32.const 1
       else
         i32.const 0
       end
-      local.set $v
     ;; 45 |         .None => false
+      local.set $v
     end
     local.get $v
   )
-  (func $code_of (param $r i32) (result i32) (local $e.code i32) (local $e.msg.0 i32)
+  (func $code_of (param $r i32) (result i32) (local $e.msg.0 i32)
     ;; 35 |     match r:
     block
       block
@@ -178,8 +163,6 @@
     ;; 36 |         .Ok(_) => 0
             local.get $r
             i32.load $heap
-            local.set $e.msg.0
-            local.get $e.msg.0
             i32.eqz
             if
               br 1
@@ -193,7 +176,7 @@
               i32.load $heap offset=4
               local.set $r
               local.set $e.msg.0
-              local.set $e.code
+              local.set $r
     ;; 36 |         .Ok(_) => 0
               br 2
             end
@@ -201,15 +184,15 @@
             unreachable
           end
           i32.const 0
-          local.set $e.code
+          local.set $r
           br 1
         end
         br 0
       end
     end
-    local.get $e.code
+    local.get $r
   )
-  (func $width (param $s i32) (result f64) (local $w f64) (local $t0 i32)
+  (func $width (param $s i32) (result f64) (local $w f64)
     ;; 25 |     match s:
     block
       block
@@ -218,8 +201,6 @@
     ;; 26 |         .Rect(w, _) => w
             local.get $s
             i32.load $heap
-            local.set $t0
-            local.get $t0
             i32.const 1
             i32.eq
             if
@@ -242,7 +223,7 @@
     end
     local.get $w
   )
-  (func $bump (param $s i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 f64) (local $t4 i32) (local $t5 f64)
+  (func $bump (param $s i32) (local $t1 i32) (local $t0 f64)
     ;; 30 |     match s:
     block
       block
@@ -251,23 +232,21 @@
     ;; 31 |         .Tri(a, _, _) => a += 1
             local.get $s
             i32.load $heap
-            local.set $t0
             local.get $s
             i32.load $heap offset=4
-            local.set $t1
             local.get $s
             i32.load $heap offset=8
-            local.set $t2
             local.get $s
             f64.load $heap offset=8
-            local.set $t3
             local.get $s
             i32.load $heap offset=12
-            local.set $t4
             local.get $s
             f64.load $heap offset=16
-            local.set $t5
-            local.get $t0
+            local.set $t0
+            local.set $t1
+            local.set $t0
+            local.set $t1
+            local.set $t1
             i32.const 2
             i32.eq
             if

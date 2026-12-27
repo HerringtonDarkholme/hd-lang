@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64) (local $t5 i64)
+  (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64)
     ;; 9 |     let taken = moved._0
     global.get $stack
     global.get $stack_limit
@@ -30,8 +30,7 @@
     local.get $moved.1
     i32.const 8
     i32.add
-    local.set $read
-    local.get $read
+    local.tee $read
     local.get $t0
     i32.store $heap
     local.get $read
@@ -62,8 +61,7 @@
       local.get $moved.1
       i32.const 32
       i32.add
-      local.set $moved.0.buffer.ptr
-      local.get $moved.0.buffer.ptr
+      local.tee $moved.0.buffer.ptr
       local.get $t2
       i32.store $heap
       local.get $moved.0.buffer.ptr
@@ -74,12 +72,10 @@
       i32.store $heap offset=8
     ;; 10 |     taken.len() + read._0.len() + read._1
       local.get $moved.0.buffer.ptr
-      local.set $moved.0.buffer.capacity
-      local.get $moved.0.buffer.capacity
       call $"impl[T] List[T].len[i32]"
-      local.set $moved.0.len
-      i32.const 0
       local.set $moved.0.buffer.capacity
+      i32.const 0
+      local.set $moved.0.len
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
@@ -88,23 +84,16 @@
       i32.const 0
       local.set $moved.0.buffer.ptr
       local.get $read
-      local.set $moved.0.buffer.ptr
-      local.get $moved.0.buffer.ptr
       call $"impl[T] List[T].len[i32]"
-      local.set $moved.0.buffer.capacity
-      i32.const 0
       local.set $moved.0.buffer.ptr
-      local.get $moved.0.len
-      i64.extend_i32_u
-      local.set $t4
+      i32.const 0
+      local.set $moved.0.len
       local.get $moved.0.buffer.capacity
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
+      local.get $moved.0.buffer.ptr
+      i64.extend_i32_u
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -135,15 +124,10 @@
       local.set $read
       local.get $moved.0.buffer.ptr
       i64.extend_i32_u
-      local.set $t4
       local.get $moved.0.buffer.capacity
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -152,8 +136,8 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $moved.0.buffer.ptr
     ;; 9 |     let taken = moved._0
+      local.set $moved.0.buffer.ptr
     end
     local.get $moved.0.buffer.ptr
     local.get $moved.1
@@ -171,7 +155,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64) (local $t5 i64)
+  (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64)
     ;; 9 |     let taken = moved._0
     global.get $stack
     global.get $stack_limit
@@ -193,8 +177,7 @@
     local.get $moved.1
     i32.const 8
     i32.add
-    local.set $read
-    local.get $read
+    local.tee $read
     local.get $t0
     i32.store $heap
     local.get $read
@@ -225,8 +208,7 @@
       local.get $moved.1
       i32.const 32
       i32.add
-      local.set $moved.0.buffer.ptr
-      local.get $moved.0.buffer.ptr
+      local.tee $moved.0.buffer.ptr
       local.get $t2
       i32.store $heap
       local.get $moved.0.buffer.ptr
@@ -237,12 +219,10 @@
       i32.store $heap offset=8
     ;; 10 |     taken.len() + read._0.len() + read._1
       local.get $moved.0.buffer.ptr
-      local.set $moved.0.buffer.capacity
-      local.get $moved.0.buffer.capacity
       call $"impl[T] List[T].len[i32]"
-      local.set $moved.0.len
-      i32.const 0
       local.set $moved.0.buffer.capacity
+      i32.const 0
+      local.set $moved.0.len
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
@@ -251,23 +231,16 @@
       i32.const 0
       local.set $moved.0.buffer.ptr
       local.get $read
-      local.set $moved.0.buffer.ptr
-      local.get $moved.0.buffer.ptr
       call $"impl[T] List[T].len[i32]"
-      local.set $moved.0.buffer.capacity
-      i32.const 0
       local.set $moved.0.buffer.ptr
-      local.get $moved.0.len
-      i64.extend_i32_u
-      local.set $t4
+      i32.const 0
+      local.set $moved.0.len
       local.get $moved.0.buffer.capacity
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
+      local.get $moved.0.buffer.ptr
+      i64.extend_i32_u
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -298,15 +271,10 @@
       local.set $read
       local.get $moved.0.buffer.ptr
       i64.extend_i32_u
-      local.set $t4
       local.get $moved.0.buffer.capacity
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -315,8 +283,8 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $moved.0.buffer.ptr
     ;; 9 |     let taken = moved._0
+      local.set $moved.0.buffer.ptr
     end
     local.get $moved.0.buffer.ptr
     local.get $moved.1

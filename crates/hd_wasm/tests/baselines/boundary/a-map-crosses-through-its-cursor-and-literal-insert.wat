@@ -21,7 +21,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m.used i32) (local $m.size i32) (local $m.entry_capacity i32) (local $m.slots.capacity i32) (local $m.slots.ptr i32) (local $m.seed i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m.slots.ptr i32) (local $m.slots.capacity i32) (local $m.entry_capacity i32) (local $m.size i32) (local $m.used i32) (local $m.seed i64) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64)
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
     global.get $stack
     global.get $stack_limit
@@ -41,70 +41,67 @@
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i32]"
       local.set $m.seed
-      local.set $m.slots.ptr
-      local.set $m.slots.capacity
-      local.set $m.entry_capacity
-      local.set $m.size
       local.set $m.used
+      local.set $m.size
+      local.set $m.entry_capacity
+      local.set $m.slots.capacity
+      local.set $m.slots.ptr
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
-      local.get $m.used
+      local.tee $t1
+      local.get $m.slots.ptr
       i32.store $heap
       local.get $t1
-      local.get $m.size
+      local.get $m.slots.capacity
       i32.store $heap offset=4
       local.get $t1
       local.get $m.entry_capacity
       i32.store $heap offset=16
       local.get $t1
-      local.get $m.slots.capacity
+      local.get $m.size
       i32.store $heap offset=20
       local.get $t1
-      local.get $m.slots.ptr
+      local.get $m.used
       i32.store $heap offset=24
       local.get $t1
       local.get $m.seed
       i64.store $heap offset=8
       local.get $t1
-      local.set $m.slots.ptr
-      local.get $m.slots.ptr
       i32.const 644 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
       i32.const 0
-      local.set $m.slots.ptr
+      local.set $m.used
       local.get $t1
       i32.load $heap
-      local.set $m.slots.ptr
       local.get $t1
       i32.load $heap offset=4
-      local.set $m.slots.capacity
       local.get $t1
       i32.load $heap offset=16
-      local.set $m.entry_capacity
       local.get $t1
       i32.load $heap offset=20
-      local.set $m.size
       local.get $t1
       i32.load $heap offset=24
-      local.set $m.used
       local.get $t1
       i64.load $heap offset=8
       local.set $m.seed
+      local.set $m.used
+      local.set $m.size
+      local.set $m.entry_capacity
+      local.set $m.slots.capacity
+      local.set $m.slots.ptr
     ;; 18 |     _ := $.use(Vault).keep(m)
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t1
-      local.set $t2
-      i32.const 0
       local.set $provider0
+      local.set $t1
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       local.get $m.slots.ptr
@@ -113,9 +110,9 @@
       local.get $m.size
       local.get $m.used
       local.get $m.seed
-      local.set $t3
-      local.set $provider0
+      local.set $t2
       local.set $provider0.vtable
+      local.set $t3
       local.set $t4
       local.set $t5
       local.set $t6
@@ -131,36 +128,34 @@
       local.set $m.used
       i64.const 0
       local.set $m.seed
-      local.get $t2
+      local.get $t1
       local.get $t6
       local.get $t5
       local.get $t4
-      local.get $provider0.vtable
-      local.get $provider0
       local.get $t3
-      local.get $t1
+      local.get $provider0.vtable
+      local.get $t2
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i64)
       local.set $m.seed
       local.set $provider0
       local.set $provider0.vtable
-      local.set $m.slots.ptr
-      local.set $m.slots.capacity
-      local.set $m.entry_capacity
+      local.set $m.used
+      local.set $m.size
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
-      local.get $m.entry_capacity
-      local.get $m.slots.capacity
-      local.get $m.slots.ptr
+      local.get $m.size
+      local.get $m.used
       local.get $provider0.vtable
       local.get $provider0
       local.get $m.seed
       call $rt:release_spilled
       i32.const 0
-      local.set $m.entry_capacity
+      local.set $m.size
       i32.const 0
-      local.set $m.slots.capacity
+      local.set $m.size
       i32.const 0
-      local.set $m.slots.ptr
+      local.set $m.used
       i32.const 0
       local.set $provider0.vtable
       i32.const 0

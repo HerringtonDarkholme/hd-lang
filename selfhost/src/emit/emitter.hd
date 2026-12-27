@@ -636,6 +636,7 @@ impl Em:
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
         if !init && !optimized:
+            self.steps += clean.stack(self, &mut unit)?
             self.steps += share.locals(&mut unit)
             # A tool reads the instructions, and a session's next input may
             # move what they name.
@@ -1931,15 +1932,17 @@ impl Em:
                 self.store(i)
             .Global(def, _) =>
                 h := self.link.paths.hash(def)
+                match self.link.constants.get(&h).copied():
+                    .Some(bits) =>
+                        vs := self.classes_of(self.ty_of(i))?
+                        if vs.len() == 1:
+                            self.code.scalar(vs[0], bits)
+                            return self.store(i)
+                    .None => pass
                 match self.link.addressed.get(&h).map(fn(at): at.clone()):
                     .Some(slot) =>
                         let .Some(m) = self.link.cx.mem(self.ty_of(i)) else:
                             return .Err("a type with no layout")
-                        match self.link.constants.get(&h).copied():
-                            .Some(bits) if m.leaves.len() == 1 =>
-                                self.code.scalar(m.leaves[0].val, bits)
-                                return self.store(i)
-                            _ => pass
                         for l in &m.leaves:
                             self.code.address(&slot)
                             self.code.load(l, 0)
@@ -2165,7 +2168,9 @@ fn untail(code: &mut Code) -> void:
 
 tests:
     use std.testing.assert_equal
-    use pkg.types.pool.VOID
+    use pkg.tir.body.{KIND_FN, LOWERED, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.types.pool.{I32 as I32_TY, VOID}
 
     ## A body of `depth` loops, each the only statement of the last.
     fn nested(depth: u32) -> Body:
@@ -2224,6 +2229,27 @@ tests:
         b.local_flags = [0]
         b.sub_root = [nodes + 1]
         b
+
+    # The link would write the constant into each function that reads the
+    # binding, and run its first passes again on all of these.
+    it("a binding that no code writes is read as its constant, and names no global"):
+        for known in [false, true]:
+            let mut em = em_of_body(Body { item: 0, kind: KIND_FN })
+            let mut paths = em.link.paths
+            limit := paths.item("own", "main", "LIMIT")
+            if known:
+                em.link.constants[paths.hash(limit)] = 12
+            let mut b = builder(0, KIND_FN)
+            mark := b.open_block()
+            read := b.read_global(limit, READ_COPY, u32(I32_TY), NONE)
+            root := b.close_block(mark, read, u32(I32_TY), NONE)
+            let mut body = b.close(root, &[])
+            body.phase = LOWERED
+            em.lend_body(1, body)
+            made := em.instance(Inst::of_body("reads", 1, u32(I32_TY)), .None).unwrap()
+            named := [for i in &made.main.body => i.text()].join(" ")
+            assert_equal(made.globals.len(), if known: 0 else: 1, named)
+            assert_equal(named.contains("I32Const 12"), known, named)
 
     it("closes an exit chain in one pass over its nodes and ways in"):
         for n in [100u32, 100000]:

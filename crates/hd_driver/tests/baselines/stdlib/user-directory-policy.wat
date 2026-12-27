@@ -29,11 +29,10 @@
     ;; (no span)
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $env
-    local.get $ctx
     call $retain
     local.get $t0
     call $retain
@@ -65,7 +64,7 @@
     local.get $t0
     local.get $env
   )
-  (func $user_directory (param $t8 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t9 i32) (local $t13 i32) (local $t14 i32)
+  (func $user_directory (param $t8 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t0 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t9 i32) (local $t10 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -88,45 +87,45 @@
             block
               local.get $provider0
               local.get $provider0.vtable
-              local.set $t1
-              local.set $t2
-              i32.const 0
               local.set $provider0
+              local.set $t1
               i32.const 0
               local.set $provider0.vtable
-              local.get $t2
+              i32.const 0
+              local.set $provider0.vtable
               local.get $t1
+              local.get $provider0
               i32.load $heap
               call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
               local.set $provider0
               local.set $provider0.vtable
               local.set $t1
               local.set $t2
-              local.set $t3
-              local.get $t3
+              local.tee $t3
               i32.const 5
               i32.eq
               if
+                local.get $t2
+                local.set $t3
               else
+                local.get $t3
+                local.set $t4
                 br 3
               end
-              local.get $t2
+              local.get $t3
               local.get $t1
-              local.set $t4
               local.set $t5
               local.get $t5
-              local.get $t4
               i32.const 106 ;; &"windows"
               i32.const 7
               drop
               local.set $provider0
               local.set $provider0.vtable
-              local.set $t1
+              local.tee $t1
               local.get $provider0.vtable
               i32.const 7
               i32.eq
               local.set $provider0.vtable
-              local.get $t1
               local.get $provider0
               local.get $provider0.vtable
               select
@@ -142,8 +141,7 @@
               i32.const 1937207140
               i32.eq
               i32.and
-              local.set $t3
-              local.get $t3
+              local.tee $t4
               if
                 i32.const 113 ;; &"USERPROFILE"
                 i32.const 11
@@ -179,7 +177,7 @@
                     local.set $t6
                     local.get $provider0.vtable
                     local.get $provider0
-                    local.get $t3
+                    local.get $t4
                     local.get $provider1
                     local.get $provider1.vtable
                     call $user_directory_root
@@ -187,10 +185,10 @@
                     local.set $provider0.vtable
                     local.set $t1
                     local.set $t2
-                    local.set $t3
+                    local.set $t4
                     br 2
                   end
-                  local.get $t3
+                  local.get $t4
                   if
                     i32.const 128 ;; &"APPDATA"
                     i32.const 7
@@ -202,22 +200,21 @@
                     local.set $provider0.vtable
                     local.set $t1
                     local.set $t2
-                    local.set $t3
+                    local.set $t4
                     br 3
                   end
+                  local.get $t3
                   local.get $t5
-                  local.get $t4
                   i32.const 135 ;; &"macos"
                   i32.const 5
                   drop
                   local.set $provider0
                   local.set $provider0.vtable
-                  local.set $t1
+                  local.tee $t1
                   local.get $provider0.vtable
                   i32.const 5
                   i32.eq
                   local.set $provider0.vtable
-                  local.get $t1
                   local.get $provider0
                   local.get $provider0.vtable
                   select
@@ -233,11 +230,7 @@
                   i32.const 1936679777
                   i32.eq
                   i32.and
-                  local.set $provider0
-                  local.get $provider0
                   i32.eqz
-                  local.set $provider0
-                  local.get $provider0
                   if
                     i32.const 140 ;; &"XDG_CONFIG_HOME"
                     i32.const 15
@@ -249,11 +242,12 @@
                     local.set $provider0.vtable
                     local.set $t1
                     local.set $t2
-                    local.set $t3
-                    local.get $t3
+                    local.tee $t4
                     i32.const 5
                     i32.eq
                     if
+                      local.get $t2
+                      local.set $t9
                     else
                       br 4
                     end
@@ -263,74 +257,66 @@
                     local.get $t0
                     i32.const 8
                     i32.add
-                    local.set $t9
+                    local.tee $t10
                     local.get $t9
-                    local.get $t2
                     i32.store $heap
-                    local.get $t9
+                    local.get $t10
                     local.get $t1
                     i32.store $heap offset=4
-                    local.get $t9
-                    local.set $provider0
-                    local.get $provider0
+                    local.get $t10
                     call $"impl[T] T?.is_some[std.path.Path]"
-                    local.set $provider0.vtable
                     i32.const 0
                     local.set $provider0
-                    local.get $provider0.vtable
                     if
-                      local.get $t9
-                      i32.load $heap
-                      local.set $provider0
-                      local.get $t9
-                      i32.load $heap offset=4
-                      local.set $provider0.vtable
-                      local.get $t9
                       local.get $t10
-                      i32.store $heap
-                      local.get $t9
+                      i32.load $heap
+                      local.get $t10
+                      i32.load $heap offset=4
+                      local.set $provider0
+                      local.set $provider0.vtable
+                      local.get $t10
                       local.get $t11
+                      i32.store $heap
+                      local.get $t10
+                      local.get $t12
                       i32.store $heap offset=4
                       i32.const 5
-                      local.get $provider0
                       local.get $provider0.vtable
+                      local.get $provider0
                       i32.const 0
                       i32.const 0
                       local.set $provider0
                       local.set $provider0.vtable
                       local.set $t1
                       local.set $t2
-                      local.set $t3
+                      local.set $t4
                       br 4
                     end
-                    local.get $t9
+                    local.get $t10
                     if
-                      local.get $t9
+                      local.get $t10
                       i32.load $heap
-                      local.set $t12
-                      local.get $t9
+                      local.get $t10
                       i32.load $heap offset=4
-                      local.set $t9
-                      local.get $t12
+                      local.set $t10
                       call $rt:release_ref
                     end
                     i32.const 0
-                    local.set $t9
+                    local.set $t10
                   end
+                  local.get $t3
                   local.get $t5
-                  local.get $t4
                   i32.const 135 ;; &"macos"
                   i32.const 5
                   drop
-                  local.set $t12
+                  local.set $t13
                   local.set $provider0
-                  local.set $provider0.vtable
+                  local.tee $provider0.vtable
                   local.get $provider0
                   i32.const 5
                   i32.eq
                   local.set $provider0
-                  local.get $provider0.vtable
-                  local.get $t12
+                  local.get $t13
                   local.get $provider0
                   select
                   local.set $provider0.vtable
@@ -345,18 +331,16 @@
                   i32.const 1936679777
                   i32.eq
                   i32.and
-                  local.set $t12
-                  local.get $t12
                   if
                     i32.const 155 ;; &"Library/Application Support"
                     i32.const 27
                     local.set $t9
-                    local.set $t12
+                    local.set $t13
                   else
                     i32.const 182 ;; &".config"
                     i32.const 7
                     local.set $t9
-                    local.set $t12
+                    local.set $t13
                   end
                   local.get $t7
                   local.get $t6
@@ -376,27 +360,28 @@
                   local.set $provider0.vtable
                   local.set $t1
                   local.set $t2
-                  local.set $t3
-                  local.get $t3
+                  local.tee $t4
                   i32.const 5
                   i32.eq
                   if
+                    local.get $t2
+                    local.set $provider1
                   else
                     br 4
                   end
                   i32.const 7
-                  local.get $t12
+                  local.get $t13
                   local.get $t9
                   i32.const 0
-                  local.set $t12
+                  local.set $t13
                   i32.const 0
                   local.set $t9
                   local.set $provider0
                   local.set $provider0.vtable
-                  local.set $t3
-                  local.get $t2
+                  local.set $t2
+                  local.get $provider1
                   local.get $t1
-                  local.get $t3
+                  local.get $t2
                   local.get $provider0.vtable
                   local.get $provider0
                   call $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure1]"
@@ -411,10 +396,10 @@
                   local.set $provider0.vtable
                   local.set $t1
                   local.set $t2
-                  local.set $t3
+                  local.set $t4
                   br 1
                 end
-                local.get $t3
+                local.get $t4
                 if
                   i32.const 189 ;; &"LOCALAPPDATA"
                   i32.const 12
@@ -426,22 +411,21 @@
                   local.set $provider0.vtable
                   local.set $t1
                   local.set $t2
-                  local.set $t3
+                  local.set $t4
                   br 2
                 end
+                local.get $t3
                 local.get $t5
-                local.get $t4
                 i32.const 135 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $provider0
                 local.set $provider0.vtable
-                local.set $t1
+                local.tee $t1
                 local.get $provider0.vtable
                 i32.const 5
                 i32.eq
                 local.set $provider0.vtable
-                local.get $t1
                 local.get $provider0
                 local.get $provider0.vtable
                 select
@@ -457,11 +441,7 @@
                 i32.const 1936679777
                 i32.eq
                 i32.and
-                local.set $provider0
-                local.get $provider0
                 i32.eqz
-                local.set $provider0
-                local.get $provider0
                 if
                   i32.const 201 ;; &"XDG_CACHE_HOME"
                   i32.const 14
@@ -473,11 +453,12 @@
                   local.set $provider0.vtable
                   local.set $t1
                   local.set $t2
-                  local.set $t3
-                  local.get $t3
+                  local.tee $t4
                   i32.const 5
                   i32.eq
                   if
+                    local.get $t2
+                    local.set $t8
                   else
                     br 3
                   end
@@ -487,73 +468,65 @@
                   local.get $t0
                   i32.const 24
                   i32.add
-                  local.set $t8
+                  local.tee $t11
                   local.get $t8
-                  local.get $t2
                   i32.store $heap
-                  local.get $t8
+                  local.get $t11
                   local.get $t1
                   i32.store $heap offset=4
-                  local.get $t8
-                  local.set $provider0
-                  local.get $provider0
+                  local.get $t11
                   call $"impl[T] T?.is_some[std.path.Path]"
-                  local.set $provider0.vtable
                   i32.const 0
                   local.set $provider0
-                  local.get $provider0.vtable
                   if
-                    local.get $t8
+                    local.get $t11
                     i32.load $heap
-                    local.set $provider0
-                    local.get $t8
+                    local.get $t11
                     i32.load $heap offset=4
+                    local.set $provider0
                     local.set $provider0.vtable
-                    local.get $t8
+                    local.get $t11
                     local.get $t9
                     i32.store $heap
-                    local.get $t8
-                    local.get $t13
+                    local.get $t11
+                    local.get $t10
                     i32.store $heap offset=4
                     i32.const 5
-                    local.get $provider0
                     local.get $provider0.vtable
+                    local.get $provider0
                     i32.const 0
                     i32.const 0
                     local.set $provider0
                     local.set $provider0.vtable
                     local.set $t1
                     local.set $t2
-                    local.set $t3
+                    local.set $t4
                     br 3
                   end
-                  local.get $t8
+                  local.get $t11
                   if
-                    local.get $t8
+                    local.get $t11
                     i32.load $heap
-                    local.set $t14
-                    local.get $t8
+                    local.get $t11
                     i32.load $heap offset=4
-                    local.set $t8
-                    local.get $t14
+                    local.set $t11
                     call $rt:release_ref
                   end
                   i32.const 0
-                  local.set $t8
+                  local.set $t11
                 end
+                local.get $t3
                 local.get $t5
-                local.get $t4
                 i32.const 135 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $t14
                 local.set $provider0
-                local.set $provider0.vtable
+                local.tee $provider0.vtable
                 local.get $provider0
                 i32.const 5
                 i32.eq
                 local.set $provider0
-                local.get $provider0.vtable
                 local.get $t14
                 local.get $provider0
                 select
@@ -569,17 +542,15 @@
                 i32.const 1936679777
                 i32.eq
                 i32.and
-                local.set $t14
-                local.get $t14
                 if
                   i32.const 215 ;; &"Library/Caches"
                   i32.const 14
-                  local.set $t4
+                  local.set $t5
                   local.set $t14
                 else
                   i32.const 229 ;; &".cache"
                   i32.const 6
-                  local.set $t4
+                  local.set $t5
                   local.set $t14
                 end
                 local.get $t7
@@ -600,27 +571,28 @@
                 local.set $provider0.vtable
                 local.set $t1
                 local.set $t2
-                local.set $t3
-                local.get $t3
+                local.tee $t4
                 i32.const 5
                 i32.eq
                 if
+                  local.get $t2
+                  local.set $t7
                 else
                   br 3
                 end
                 i32.const 8
                 local.get $t14
-                local.get $t4
+                local.get $t5
                 i32.const 0
                 local.set $t14
                 i32.const 0
-                local.set $t4
+                local.set $t5
                 local.set $provider0
                 local.set $provider0.vtable
-                local.set $t3
-                local.get $t2
+                local.set $t2
+                local.get $t7
                 local.get $t1
-                local.get $t3
+                local.get $t2
                 local.get $provider0.vtable
                 local.get $provider0
                 call $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure2]"
@@ -635,16 +607,16 @@
                 local.set $provider0.vtable
                 local.set $t1
                 local.set $t2
-                local.set $t3
+                local.set $t4
                 br 0
               end
-              local.get $t5
+              local.get $t3
               call $rt:release_ref
               i32.const 0
-              local.set $t5
+              local.set $t3
               i32.const 0
-              local.set $t4
-              local.get $t12
+              local.set $t5
+              local.get $t13
               call $rt:release_ref
               local.get $t14
               call $rt:release_ref
@@ -653,16 +625,16 @@
             local.get $t7
             call $rt:release_ref
           end
-          local.get $t5
+          local.get $t3
           call $rt:release_ref
         end
         local.get $t14
         call $rt:release_ref
       end
-      local.get $t12
+      local.get $t13
       call $rt:release_ref
     end
-    local.get $t3
+    local.get $t4
     local.get $t2
     local.get $t1
     local.get $provider0.vtable
@@ -672,7 +644,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $message.0'1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t0 i32) (local $error'1 i32) (local $t7 i32) (local $t8 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t9 i32) (local $message.1'2 i32) (local $message.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t0 i32) (local $error'1 i32) (local $t8 i32) (local $t9 i32) (local $message.0'1 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t10 i32) (local $message.1'2 i32) (local $message.0'2 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -696,35 +668,32 @@
       local.set $t3
       local.set $t4
       local.set $t5
-      local.set $message.0'1
+      local.set $t6
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t6
+      local.tee $t7
       local.get $t6
-      local.get $message.0'1
       i32.store $heap
-      local.get $t6
+      local.get $t7
       local.get $t5
       i32.store $heap offset=4
-      local.get $t6
+      local.get $t7
       local.get $t4
       i32.store $heap offset=16
-      local.get $t6
+      local.get $t7
       local.get $t3
       i32.store $heap offset=20
-      local.get $t6
+      local.get $t7
       local.get $t2
       i32.store $heap offset=24
-      local.get $t6
+      local.get $t7
       local.get $t1
       i64.store $heap offset=8
-      local.get $t6
-      local.set $t2
-      local.get $t2
+      local.get $t7
       i32.const 124 ;; &"HOME"
       i32.const 4
       i32.const 1532 ;; &"/home/alice"
@@ -732,29 +701,27 @@
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
       local.set $t2
-      local.get $t6
+      local.get $t7
       i32.load $heap
-      local.set $t2
-      local.get $t6
+      local.get $t7
       i32.load $heap offset=4
-      local.set $t3
-      local.get $t6
+      local.get $t7
       i32.load $heap offset=16
-      local.set $t4
-      local.get $t6
+      local.get $t7
       i32.load $heap offset=20
-      local.set $t5
-      local.get $t6
+      local.get $t7
       i32.load $heap offset=24
-      local.set $message.0'1
-      local.get $t6
+      local.get $t7
       i64.load $heap offset=8
       local.set $t1
-      local.get $t2
-      local.get $t3
-      local.get $t4
+      local.set $t2
+      local.set $t3
+      local.set $t4
+      local.set $t5
       local.get $t5
-      local.get $message.0'1
+      local.get $t4
+      local.get $t3
+      local.get $t2
       local.get $t1
       call $"impl ScriptedSys.new"
       local.set $t1
@@ -762,85 +729,78 @@
       local.set $t3
       local.set $t4
       local.set $t5
-      local.set $message.0'1
+      local.set $t6
       i32.const 72
       i32.const 1
       call $rt:new
-      local.set $t6
+      local.tee $t7
       local.get $t6
-      local.get $message.0'1
       i32.store $heap
-      local.get $t6
+      local.get $t7
       local.get $t5
       i32.store $heap offset=4
-      local.get $t6
+      local.get $t7
       local.get $t4
       i32.store $heap offset=16
-      local.get $t6
+      local.get $t7
       local.get $t3
       i32.store $heap offset=20
-      local.get $t6
+      local.get $t7
       local.get $t2
       i32.store $heap offset=24
-      local.get $t6
+      local.get $t7
       local.get $t1
       i64.store $heap offset=8
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=32
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=36
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=40
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=44
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=48
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=52
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=56
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=60
-      local.get $t6
+      local.get $t7
       i32.const 1
       i32.store $heap offset=64
-      local.get $t6
-      local.set $t2
+      local.get $t7
       i32.const 0
-      local.set $t6
-      local.get $t2
-      local.set $t3
+      local.set $t7
       i32.const 0
       local.set $t2
-      local.get $t3
       i32.const 1516 ;; &vtable[rt:dyn_slot]
       local.set $t2
-      local.set $t4
       i32.const 0
       local.set $t3
-      local.get $t4
       local.get $t2
       local.set $t3
-      local.set $t5
-      i32.const 0
       local.set $t4
+      i32.const 0
+      local.set $t2
       i32.const 0
       local.set $t2
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
       local.set $t1
       local.set $t2
-      local.set $t4
-      local.set $message.0'1
+      local.set $t5
       local.set $t6
+      local.set $t7
       local.set $error'1
       local.get $t0
       i64.const 0
@@ -848,28 +808,25 @@
       local.get $t0
       i32.const 48
       i32.add
-      local.set $t7
-      local.get $t7
+      local.tee $t8
       local.get $error'1
       i32.store $heap
+      local.get $t8
       local.get $t7
-      local.get $t6
       i32.store $heap offset=4
-      local.get $t7
-      local.get $message.0'1
+      local.get $t8
+      local.get $t6
       i32.store $heap offset=16
-      local.get $t7
-      local.get $t4
+      local.get $t8
+      local.get $t5
       i32.store $heap offset=20
-      local.get $t7
+      local.get $t8
       local.get $t2
       i32.store $heap offset=24
-      local.get $t7
+      local.get $t8
       local.get $t1
       i64.store $heap offset=8
-      local.get $t7
-      local.set $t2
-      local.get $t2
+      local.get $t8
       i32.const 1030 ;; &"os"
       i32.const 2
       i32.const 1543 ;; &"linux"
@@ -877,124 +834,115 @@
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
       local.set $t2
-      local.get $t7
+      local.get $t8
       i32.load $heap
-      local.set $t2
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=4
-      local.set $t4
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=16
-      local.set $message.0'1
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=20
-      local.set $t6
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=24
-      local.set $error'1
-      local.get $t7
+      local.get $t8
       i64.load $heap offset=8
       local.set $t1
-      local.get $t2
-      local.get $t4
-      local.get $message.0'1
+      local.set $t2
+      local.set $t5
+      local.set $t6
+      local.set $t7
+      local.get $t7
       local.get $t6
-      local.get $error'1
+      local.get $t5
+      local.get $t2
       local.get $t1
       call $"impl ScriptedSys.new"
       local.set $t1
       local.set $t2
-      local.set $t4
-      local.set $message.0'1
+      local.set $t5
       local.set $t6
+      local.set $t7
       local.set $error'1
       i32.const 72
       i32.const 2
       call $rt:new
-      local.set $t7
-      local.get $t7
+      local.tee $t8
       local.get $error'1
       i32.store $heap
+      local.get $t8
       local.get $t7
-      local.get $t6
       i32.store $heap offset=4
-      local.get $t7
-      local.get $message.0'1
+      local.get $t8
+      local.get $t6
       i32.store $heap offset=16
-      local.get $t7
-      local.get $t4
+      local.get $t8
+      local.get $t5
       i32.store $heap offset=20
-      local.get $t7
+      local.get $t8
       local.get $t2
       i32.store $heap offset=24
-      local.get $t7
+      local.get $t8
       local.get $t1
       i64.store $heap offset=8
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=32
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=36
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=40
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=44
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=48
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=52
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=56
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=60
-      local.get $t7
+      local.get $t8
       i32.const 1
       i32.store $heap offset=64
-      local.get $t7
-      local.set $t2
+      local.get $t8
       i32.const 0
-      local.set $t7
-      local.get $t2
-      local.set $t4
+      local.set $t8
       i32.const 0
       local.set $t2
-      local.get $t4
       i32.const 1520 ;; &vtable[rt:dyn_slot]
       local.set $t2
-      local.set $message.0'1
       i32.const 0
-      local.set $t4
-      local.get $message.0'1
+      local.set $t5
       local.get $t2
-      local.set $t4
+      local.set $t5
       local.set $t6
       i32.const 0
-      local.set $message.0'1
+      local.set $t2
       i32.const 0
       local.set $t2
       block
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
         local.get $t6
-        local.get $t4
         local.get $t5
+        local.get $t4
         local.get $t3
         call $home_dir
         local.set $t2
-        local.set $message.0'1
-        local.set $error'1
         local.set $t7
+        local.set $error'1
         local.set $t8
+        local.set $t9
         i32.const 1548 ;; &"home"
         i32.const 4
         local.set $message.1'1
-        local.set $message.0'2
+        local.set $message.0'1
         block
           block
             local.get $t0
@@ -1003,43 +951,42 @@
             local.get $t0
             i32.const 152
             i32.add
-            local.set $error'2
-            local.get $error'2
+            local.tee $error'2
             local.get $value.1'1
             i32.store $heap
             local.get $error'2
             local.get $value.0'1
             i32.store $heap offset=4
             local.get $error'2
-            local.get $t9
+            local.get $t10
             i32.store $heap offset=8
             local.get $error'2
             local.get $message.1'2
             i32.store $heap offset=12
             local.get $error'2
-            local.get $message.0'3
+            local.get $message.0'2
             i32.store $heap offset=16
             block
               block
                 block
-                  local.get $t8
+                  local.get $t9
                   i32.const 5
                   i32.eq
                   if
-                    local.get $t7
+                    local.get $t8
                     local.get $error'1
                     local.set $value.1'1
                     local.set $value.0'1
                     i32.const 0
-                    local.set $t7
+                    local.set $t8
                     i32.const 0
                     local.set $error'1
                     br 1
                   else
+                    local.get $t9
                     local.get $t8
-                    local.get $t7
                     local.get $error'1
-                    local.get $message.0'1
+                    local.get $t7
                     local.get $t2
                     local.set $provider0
                     local.set $provider0.vtable
@@ -1047,13 +994,13 @@
                     local.set $value.0'1
                     local.set $value.1'2
                     i32.const 0
-                    local.set $t8
+                    local.set $t9
                     i32.const 0
-                    local.set $t7
+                    local.set $t8
                     i32.const 0
                     local.set $error'1
                     i32.const 0
-                    local.set $message.0'1
+                    local.set $t7
                     i32.const 0
                     local.set $t2
                     local.get $error'2
@@ -1077,7 +1024,7 @@
                 end
                 local.get $value.0'1
                 local.get $value.1'1
-                local.set $t9
+                local.set $t10
                 local.set $message.1'2
                 i32.const 0
                 local.set $value.0'1
@@ -1085,24 +1032,24 @@
                 local.set $value.1'1
                 br 1
               end
-              local.get $message.0'2
+              local.get $message.0'1
               local.get $message.1'1
               local.set $provider0
               local.set $provider0.vtable
               i32.const 0
-              local.set $message.0'2
+              local.set $message.0'1
               i32.const 0
               local.set $message.1'1
               local.get $error'2
               i32.const 1524 ;; &vtable[rt:dyn_slot]
-              local.set $t9
-              local.set $message.1'2
+              local.set $t10
               i32.const 0
-              local.set $error'2
+              local.set $message.1'2
+              local.set $message.1'2
               local.get $provider0.vtable
               local.get $provider0
               local.get $message.1'2
-              local.get $t9
+              local.get $t10
               i32.const 9
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
@@ -1112,24 +1059,14 @@
             if
               local.get $error'2
               i32.load $heap
-              local.set $message.1'1
               local.get $error'2
               i32.load $heap offset=4
-              local.set $value.1'1
               local.get $error'2
               i32.load $heap offset=8
-              local.set $value.0'1
               local.get $error'2
               i32.load $heap offset=12
-              local.set $message.0'3
               local.get $error'2
               i32.load $heap offset=16
-              local.set $error'2
-              local.get $message.1'1
-              local.get $value.1'1
-              local.get $value.0'1
-              local.get $message.0'3
-              local.get $error'2
               call $"release_value[std.host.HostError]"
             end
             i32.const 0
@@ -1137,39 +1074,37 @@
             br 0
           end
         end
-        local.get $message.0'2
+        local.get $message.0'1
         call $rt:release_ref
         i32.const 0
-        local.set $message.0'2
+        local.set $message.0'1
         i32.const 0
         local.set $message.1'1
         local.get $message.1'2
-        local.get $t9
+        local.get $t10
         i32.const 1552 ;; &"available home"
         i32.const 14
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $value.1'1
-        local.set $value.0'1
-        local.get $value.0'1
         local.get $value.1'1
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
     ;; 10 |         println(config_dir().expect("config").expect("available config"))
         local.get $t6
-        local.get $t4
         local.get $t5
+        local.get $t4
         local.get $t3
         call $config_dir
         local.set $value.1'1
         local.set $value.0'1
-        local.set $t9
+        local.set $t10
         local.set $message.1'2
-        local.set $message.0'3
+        local.set $message.0'2
         i32.const 1566 ;; &"config"
         i32.const 6
         local.set $t2
-        local.set $message.0'1
+        local.set $t7
         block
           block
             local.get $t0
@@ -1178,8 +1113,7 @@
             local.get $t0
             i32.const 120
             i32.add
-            local.set $error'1
-            local.get $error'1
+            local.tee $error'1
             local.get $value.1'2
             i32.store $heap
             local.get $error'1
@@ -1189,50 +1123,50 @@
             local.get $value.0'3
             i32.store $heap offset=8
             local.get $error'1
-            local.get $t10
+            local.get $t11
             i32.store $heap offset=12
             local.get $error'1
-            local.get $t11
+            local.get $t12
             i32.store $heap offset=16
             block
               block
                 block
-                  local.get $message.0'3
+                  local.get $message.0'2
                   i32.const 5
                   i32.eq
                   if
                     local.get $message.1'2
-                    local.get $t9
+                    local.get $t10
                     local.set $value.1'2
                     local.set $value.0'2
                     i32.const 0
                     local.set $message.1'2
                     i32.const 0
-                    local.set $t9
+                    local.set $t10
                     br 1
                   else
-                    local.get $message.0'3
+                    local.get $message.0'2
                     local.get $message.1'2
-                    local.get $t9
+                    local.get $t10
                     local.get $value.0'1
                     local.get $value.1'1
                     local.set $provider0
                     local.set $provider0.vtable
                     local.set $value.1'2
                     local.set $value.0'2
-                    local.set $t12
+                    local.set $t13
                     i32.const 0
-                    local.set $message.0'3
+                    local.set $message.0'2
                     i32.const 0
                     local.set $message.1'2
                     i32.const 0
-                    local.set $t9
+                    local.set $t10
                     i32.const 0
                     local.set $value.0'1
                     i32.const 0
                     local.set $value.1'1
                     local.get $error'1
-                    local.get $t12
+                    local.get $t13
                     i32.store $heap
                     local.get $error'1
                     local.get $value.0'2
@@ -1260,20 +1194,20 @@
                 local.set $value.1'2
                 br 1
               end
-              local.get $message.0'1
+              local.get $t7
               local.get $t2
               local.set $provider0
               local.set $provider0.vtable
               i32.const 0
-              local.set $message.0'1
+              local.set $t7
               i32.const 0
               local.set $t2
               local.get $error'1
               i32.const 1524 ;; &vtable[rt:dyn_slot]
               local.set $value.1'1
-              local.set $value.0'1
               i32.const 0
-              local.set $error'1
+              local.set $value.0'1
+              local.set $value.0'1
               local.get $provider0.vtable
               local.get $provider0
               local.get $value.0'1
@@ -1287,24 +1221,14 @@
             if
               local.get $error'1
               i32.load $heap
-              local.set $t2
               local.get $error'1
               i32.load $heap offset=4
-              local.set $t9
               local.get $error'1
               i32.load $heap offset=8
-              local.set $message.1'2
               local.get $error'1
               i32.load $heap offset=12
-              local.set $message.0'3
               local.get $error'1
               i32.load $heap offset=16
-              local.set $error'1
-              local.get $t2
-              local.get $t9
-              local.get $message.1'2
-              local.get $message.0'3
-              local.get $error'1
               call $"release_value[std.host.HostError]"
             end
             i32.const 0
@@ -1312,10 +1236,10 @@
             br 0
           end
         end
-        local.get $message.0'1
+        local.get $t7
         call $rt:release_ref
         i32.const 0
-        local.set $message.0'1
+        local.set $t7
         i32.const 0
         local.set $t2
         local.get $value.0'1
@@ -1324,27 +1248,25 @@
         i32.const 16
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $value.1'1
-        local.set $value.0'1
-        local.get $value.0'1
         local.get $value.1'1
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
     ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
         local.get $t6
-        local.get $t4
         local.get $t5
+        local.get $t4
         local.get $t3
         call $cache_dir
-        local.set $t4
+        local.set $t5
         local.set $t3
         local.set $value.1'1
         local.set $value.0'1
-        local.set $t9
+        local.set $t10
         i32.const 1588 ;; &"cache"
         i32.const 5
         local.set $message.1'2
-        local.set $message.0'3
+        local.set $message.0'2
         block
           block
             local.get $t0
@@ -1353,26 +1275,25 @@
             local.get $t0
             i32.const 88
             i32.add
-            local.set $value.1'2
-            local.get $value.1'2
-            local.get $t12
+            local.tee $value.1'2
+            local.get $t13
             i32.store $heap
             local.get $value.1'2
-            local.get $t13
+            local.get $t14
             i32.store $heap offset=4
             local.get $value.1'2
-            local.get $t14
+            local.get $t15
             i32.store $heap offset=8
             local.get $value.1'2
-            local.get $t15
+            local.get $t16
             i32.store $heap offset=12
             local.get $value.1'2
-            local.get $t16
+            local.get $t17
             i32.store $heap offset=16
             block
               block
                 block
-                  local.get $t9
+                  local.get $t10
                   i32.const 5
                   i32.eq
                   if
@@ -1386,18 +1307,18 @@
                     local.set $value.1'1
                     br 1
                   else
-                    local.get $t9
+                    local.get $t10
                     local.get $value.0'1
                     local.get $value.1'1
                     local.get $t3
-                    local.get $t4
+                    local.get $t5
                     local.set $provider0
                     local.set $provider0.vtable
                     local.set $value.0'2
                     local.set $value.0'3
                     local.set $t0
                     i32.const 0
-                    local.set $t9
+                    local.set $t10
                     i32.const 0
                     local.set $value.0'1
                     i32.const 0
@@ -1405,7 +1326,7 @@
                     i32.const 0
                     local.set $t3
                     i32.const 0
-                    local.set $t4
+                    local.set $t5
                     local.get $value.1'2
                     local.get $t0
                     i32.store $heap
@@ -1427,7 +1348,7 @@
                 end
                 local.get $value.0'3
                 local.get $value.0'2
-                local.set $t4
+                local.set $t5
                 local.set $t3
                 i32.const 0
                 local.set $value.0'3
@@ -1435,24 +1356,24 @@
                 local.set $value.0'2
                 br 1
               end
-              local.get $message.0'3
+              local.get $message.0'2
               local.get $message.1'2
               local.set $provider0
               local.set $provider0.vtable
               i32.const 0
-              local.set $message.0'3
+              local.set $message.0'2
               i32.const 0
               local.set $message.1'2
               local.get $value.1'2
               i32.const 1524 ;; &vtable[rt:dyn_slot]
-              local.set $message.0'3
-              local.set $t0
+              local.set $message.0'2
               i32.const 0
+              local.set $value.1'2
               local.set $value.1'2
               local.get $provider0.vtable
               local.get $provider0
-              local.get $t0
-              local.get $message.0'3
+              local.get $value.1'2
+              local.get $message.0'2
               i32.const 9
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
@@ -1462,24 +1383,14 @@
             if
               local.get $value.1'2
               i32.load $heap
-              local.set $message.1'2
               local.get $value.1'2
               i32.load $heap offset=4
-              local.set $value.1'1
               local.get $value.1'2
               i32.load $heap offset=8
-              local.set $value.0'1
               local.get $value.1'2
               i32.load $heap offset=12
-              local.set $t9
               local.get $value.1'2
               i32.load $heap offset=16
-              local.set $value.1'2
-              local.get $message.1'2
-              local.get $value.1'1
-              local.get $value.0'1
-              local.get $t9
-              local.get $value.1'2
               call $"release_value[std.host.HostError]"
             end
             i32.const 0
@@ -1487,21 +1398,19 @@
             br 0
           end
         end
-        local.get $message.0'3
+        local.get $message.0'2
         call $rt:release_ref
         i32.const 0
-        local.set $message.0'3
+        local.set $message.0'2
         i32.const 0
         local.set $message.1'2
         local.get $t3
-        local.get $t4
+        local.get $t5
         i32.const 1593 ;; &"available cache"
         i32.const 15
         call $"impl[T] T?.expect[std.path.Path]"
-        local.set $t4
-        local.set $t3
-        local.get $t3
-        local.get $t4
+        local.set $t5
+        local.get $t5
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
@@ -1512,11 +1421,11 @@
       i32.const 0
       local.set $t6
       i32.const 0
-      local.set $t4
-      local.get $t5
+      local.set $t5
+      local.get $t4
       call $rt:release_ref
       i32.const 0
-      local.set $t5
+      local.set $t4
       i32.const 0
       local.set $t3
     end
@@ -1529,11 +1438,10 @@
     ;; (no span)
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $env
-    local.get $ctx
     call $retain
     local.get $t0
     call $retain
@@ -1565,7 +1473,7 @@
     local.get $t0
     local.get $env
   )
-  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $user_directory_root (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1584,16 +1492,16 @@
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t1
-      local.set $t2
-      i32.const 0
       local.set $provider0
+      local.set $t1
       i32.const 0
       local.set $provider0.vtable
+      i32.const 0
+      local.set $provider0.vtable
+      local.get $t1
       local.get $t2
       local.get $t3
-      local.get $t4
-      local.get $t1
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32 i32)
       local.set $provider0
@@ -1617,16 +1525,10 @@
               local.get $provider0
               i32.store $heap offset=4
               local.get $t1
-              local.set $provider0
-              local.get $provider0
               call $"impl string.is_empty"
-              local.set $t2
               i32.const 0
               local.set $provider0
-              local.get $t2
               i32.eqz
-              local.set $provider0
-              local.get $provider0
               if
                 br 2
               else
@@ -1639,49 +1541,47 @@
           end
           local.get $t1
           i32.load $heap
-          local.set $t2
           local.get $t1
           i32.load $heap offset=4
           local.set $t1
-          local.get $t5
+          local.set $provider0
+          local.get $t4
           if
-            local.get $t2
+            local.get $provider0
             call $retain
-            local.get $t2
+            local.get $provider0
             local.get $t1
             call $std/path_windows_internal/is_absolute
-            local.set $provider0
+            local.set $t4
           else
-            local.get $t2
+            local.get $provider0
             call $retain
-            local.get $t2
+            local.get $provider0
             local.get $t1
             call $std/path_posix_internal/is_absolute
-            local.set $provider0
+            local.set $t4
           end
-          local.get $provider0
+          local.get $t4
           i32.eqz
-          local.set $provider0
-          local.get $provider0
           if
+            local.get $t2
             local.get $t3
-            local.get $t4
             local.set $provider0
             local.set $t1
             i32.const 0
-            local.set $t3
+            local.set $t2
             i32.const 0
-            local.set $t4
+            local.set $t3
             i32.const 3
             local.get $t1
             local.get $provider0
             i32.const 975 ;; &"expected an absolute directory"
             i32.const 30
+            local.set $t4
             local.set $t5
             local.set $t6
             local.set $t7
             local.set $t8
-            local.set $t9
             local.get $provider0.vtable
             call $rt:release_ref
             i32.const 0
@@ -1690,34 +1590,34 @@
             local.set $provider0
             br 3
           end
-          local.get $t2
+          local.get $provider0
           call $retain
           i32.const 5
-          local.get $t2
+          local.get $provider0
           local.get $t1
           i32.const 0
           i32.const 0
+          local.set $t4
           local.set $t5
           local.set $t6
           local.set $t7
           local.set $t8
-          local.set $t9
           br 1
         end
         i32.const 0
         i32.const 0
+        local.set $t4
         local.set $t5
-        local.set $t6
         i32.const 5
-        local.get $t6
         local.get $t5
+        local.get $t4
         i32.const 0
         i32.const 0
+        local.set $t4
         local.set $t5
         local.set $t6
         local.set $t7
         local.set $t8
-        local.set $t9
         br 0
       end
       local.get $provider0.vtable
@@ -1726,18 +1626,18 @@
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
       i32.const 0
-      local.set $t3
+      local.set $t2
       i32.const 0
-      local.set $t4
+      local.set $t3
     end
-    local.get $t9
     local.get $t8
     local.get $t7
     local.get $t6
     local.get $t5
+    local.get $t4
     local.get $t0
     i32.const 16
     i32.add

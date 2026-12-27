@@ -18,7 +18,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs.len i32) (local $xs.buffer.capacity i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 16 |     let xs: List[i64] = [1, 2]
     global.get $stack
     global.get $stack_limit
@@ -37,62 +37,57 @@
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i64]"
-      local.set $xs.buffer.ptr
-      local.set $xs.buffer.capacity
       local.set $xs.len
+      local.set $xs.buffer.capacity
+      local.set $xs.buffer.ptr
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
-      local.get $xs.len
+      local.tee $t1
+      local.get $xs.buffer.ptr
       i32.store $heap
       local.get $t1
       local.get $xs.buffer.capacity
       i32.store $heap offset=4
       local.get $t1
-      local.get $xs.buffer.ptr
+      local.get $xs.len
       i32.store $heap offset=8
       local.get $t1
-      local.set $xs.buffer.ptr
-      local.get $xs.buffer.ptr
       i64.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
       i32.const 0
-      local.set $xs.buffer.ptr
+      local.set $xs.len
       local.get $t1
-      local.set $xs.buffer.ptr
-      local.get $xs.buffer.ptr
       i64.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
       i32.const 0
-      local.set $xs.buffer.ptr
+      local.set $xs.len
       local.get $t1
       i32.load $heap
-      local.set $xs.buffer.ptr
       local.get $t1
       i32.load $heap offset=4
-      local.set $xs.buffer.capacity
       local.get $t1
       i32.load $heap offset=8
       local.set $xs.len
+      local.set $xs.buffer.capacity
+      local.set $xs.buffer.ptr
     ;; 17 |     _ := $.use(Vault).keep(xs)
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t1
-      local.set $t2
-      i32.const 0
       local.set $provider0
+      local.set $t1
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       local.get $xs.buffer.ptr
       local.get $xs.buffer.capacity
       local.get $xs.len
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t2
       local.set $t3
       i32.const 0
       local.set $xs.buffer.ptr
@@ -100,23 +95,21 @@
       local.set $xs.buffer.capacity
       i32.const 0
       local.set $xs.len
-      local.get $t2
+      local.get $t1
       local.get $t3
+      local.get $t2
       local.get $provider0.vtable
       local.get $provider0
-      local.get $t1
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32)
       local.set $provider0
       local.set $provider0.vtable
-      local.set $xs.buffer.ptr
     ;; 16 |     let xs: List[i64] = [1, 2]
-      local.get $xs.buffer.ptr
       local.get $provider0.vtable
       local.get $provider0
       call $rt:release_spilled
       i32.const 0
-      local.set $xs.buffer.ptr
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       i32.const 0

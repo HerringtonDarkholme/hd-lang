@@ -8,12 +8,10 @@
       local.get $bodies
       local.get $i
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]"
-      local.set $bodies
-      local.get $bodies
       f64.load $heap
-      local.set $t0
       i32.const 0
       local.set $bodies
+      local.set $t0
     end
     local.get $t0
   )

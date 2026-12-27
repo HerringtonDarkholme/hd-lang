@@ -10,12 +10,12 @@
       local.get $right.0
       local.get $right.1
       call $rt:str_eq
-      local.set $left.1
       local.get $left.0
       call $rt:release_ref
       local.get $right.0
       call $rt:release_ref
+      local.set $left.0
     end
-    local.get $left.1
+    local.get $left.0
   )
 )

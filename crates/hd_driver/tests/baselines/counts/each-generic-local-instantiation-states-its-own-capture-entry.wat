@@ -63,8 +63,7 @@
     ;; 16 |         count += 1
       local.get $count
       i32.load $heap
-      local.set $env
-      local.get $env
+      local.tee $env
       i32.const -2
       i32.gt_u
       if
@@ -81,14 +80,13 @@
     ;; 17 |         count
       local.get $count
       i32.load $heap
-      local.set $env
     ;; 15 |     fn!() -> usize:
       local.get $count
       call $rt:release_known
       i32.const 0
-      local.set $count
-      local.get $count
+      local.tee $count
       call $rt:release_known
+      local.set $env
     end
     local.get $env
     local.get $frame
@@ -218,8 +216,6 @@
     if
       local.get $t0
       i32.load $heap offset=32
-      local.set $t1
-      local.get $t1
       call $rt:release_known
       i32.const 0
       local.set $t1
@@ -231,8 +227,7 @@
   (func $counter#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn!() -> usize:
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0
@@ -242,8 +237,7 @@
     call $retain
     local.get $t1
     i32.load $heap offset=4
-    local.set $t1
-    local.get $t1
+    local.tee $t1
     call $retain_known
     local.get $t0
     local.get $t1
@@ -257,8 +251,7 @@
       i32.const 12
       i32.const 1
       call $rt:new/class-2
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 6
       i32.store $heap
       local.get $t0
@@ -272,8 +265,7 @@
       i32.const 12
       i32.const 1
       call $rt:new/class-2
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.const 7
       i32.store $heap
       local.get $t1
@@ -297,11 +289,10 @@
     ;; 9 |     fn pair[T](value: T) -> (string, T):
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $env
-    local.get $ctx
     call $retain
     local.get $value.0
     call $retain
@@ -330,22 +321,20 @@
     local.get $ctx
     local.get $env
   )
-  (func $counter (result i32) (local $t0 i32) (local $count i32)
+  (func $counter (result i32) (local $count i32) (local $t0 i32)
     ;; 14 |     let count: usize = 0
     block
       i32.const 4
       i32.const 0
       call $rt:new/class-1
-      local.set $count
-      local.get $count
+      local.tee $count
       i32.const 0
       i32.store $heap
     ;; 15 |     fn!() -> usize:
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 8
       i32.store $heap
       local.get $t0
@@ -353,15 +342,16 @@
       i32.store $heap offset=4
       local.get $t0
       call $rt:retain_fields'2
+      local.get $t0
     ;; 14 |     let count: usize = 0
       local.get $count
       call $rt:release_known
       i32.const 0
-      local.set $count
-      local.get $count
+      local.tee $count
       call $rt:release_known
+      local.set $count
     end
-    local.get $t0
+    local.get $count
   )
   (func $framed#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 21 |     let mut next = fn() -> usize:
@@ -372,8 +362,7 @@
     ;; 22 |         count += 1
       local.get $env
       i32.load $heap
-      local.set $ctx
-      local.get $ctx
+      local.tee $ctx
       i32.const -2
       i32.gt_u
       if
@@ -390,12 +379,12 @@
     ;; 23 |         count
       local.get $env
       i32.load $heap
-      local.set $env
     ;; 21 |     let mut next = fn() -> usize:
+      local.set $env
     end
     local.get $env
   )
-  (func $framed (result i32) (local $t2 i32) (local $count i32) (local $t0 i32) (local $next.0 i32) (local $t1 i32)
+  (func $framed (result i32) (local $t2 i32) (local $count i32) (local $t0 i32) (local $t1 i32)
     ;; 20 |     let count: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -418,34 +407,32 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $count
-      local.get $count
+      local.tee $count
       i32.const 0
       i32.store $heap
     ;; 21 |     let mut next = fn() -> usize:
       i32.const 9
-      local.set $next.0
     ;; 24 |     next()
       local.get $count
       local.set $t1
+      local.set $count
       i32.const 0
-      local.set $next.0
+      local.set $count
       i32.const 0
       local.set $count
       local.get $t0
       i32.const 24
       i32.add
-      local.set $next.0
-      local.get $next.0
+      local.tee $count
       local.get $t1
       i32.store $heap offset=4
-      local.get $next.0
+      local.get $count
       i32.const 0
       call $framed#1
       local.set $t2
     ;; 20 |     let count: usize = 0
       i32.const 0
-      local.set $next.0
+      local.set $count
       i32.const 0
       local.set $t1
       i32.const 0
@@ -461,11 +448,10 @@
     ;; 9 |     fn pair[T](value: T) -> (string, T):
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
+    local.tee $ctx
     local.get $env
     i32.load $heap offset=8
     local.set $env
-    local.get $ctx
     call $retain
     block
     ;; 10 |         (captured, value)

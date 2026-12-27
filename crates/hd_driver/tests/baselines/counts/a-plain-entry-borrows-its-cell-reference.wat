@@ -28,17 +28,15 @@
       local.set $value.1
       local.get $self
       i32.load $heap
-      local.set $value.0
       local.get $self
       i32.load $heap offset=4
-      local.set $value.1
+      local.set $value.0
       local.get $self
       local.get $t1
       i32.store $heap
       local.get $self
       local.get $t0
       i32.store $heap offset=4
-      local.get $value.0
       call $rt:release_ref
     end
   )
@@ -69,8 +67,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $sink
-      local.get $sink
+      local.tee $sink
       local.get $t2
       i32.store $heap
       local.get $sink
@@ -78,8 +75,6 @@
       i32.store $heap offset=4
     ;; 28 |     sink() = "kept"
       local.get $sink
-      local.set $t1
-      local.get $t1
       i32.const 716 ;; &"kept"
       i32.const 4
       call $"impl Update[string] for Sink.update"
@@ -91,23 +86,19 @@
       local.get $sink
       i32.load $heap offset=4
       local.set $t1
-      local.set $t2
       local.get $sink
       i32.const 0
       i32.store $heap
       local.get $sink
       i32.const 0
       i32.store $heap offset=4
-      local.get $t2
       local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 30 |     _ := helper()
       call $helper'1
-      local.set $provider0
     ;; 27 |     let mut sink = Sink { text: "" }
-      local.get $provider0
       call $rt:release_known
       i32.const 0
       local.set $provider0
@@ -185,7 +176,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $pause#1.poll (param $t0 i32) (result i32) (local $t1 i32)
+  (func $pause#1.poll (param $t0 i32) (result i32)
     ;; 34 |     step := fn!() -> void: pass
     local.get $t0
     call $rt:poll_check
@@ -203,14 +194,12 @@
     i32.const 0
     i32.const 0
     call $pause#1'1
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    local.get $t1
     i32.eqz
     if
       local.get $t0
@@ -241,8 +230,7 @@
   (func $pause#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 34 |     step := fn!() -> void: pass
     call $rt:frame'1
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0
@@ -292,8 +280,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 0
       i64.store $heap align=1
     end
@@ -333,8 +320,7 @@
             local.get $t4
             i32.const 8
             i32.add
-            local.set $t5
-            local.get $t5
+            local.tee $t5
             local.get $step
             i32.store $heap
             local.get $t5
@@ -383,8 +369,7 @@
               local.get $t4
               i32.load $heap
               call_indirect $table0 (param i32) (result i32)
-              local.set $step
-              local.get $step
+              local.tee $step
               i32.eqz
               if
                 local.get $t3
@@ -404,8 +389,7 @@
                   i32.const 1
                   call $rt:frame_ensure'1
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $t1
@@ -441,11 +425,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $t5
+            local.tee $t5
             local.get $frame
             i32.load $heap offset=16
             local.set $t4
-            local.get $t5
             if
               i32.const 1
               local.set $t5
@@ -557,8 +540,7 @@
     i32.const 1
     call $rt:frame_ensure'1
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -601,7 +583,7 @@
     i32.add
     global.set $stack
   )
-  (func $pause.poll (param $t0 i32) (result i32) (local $t1 i32)
+  (func $pause.poll (param $t0 i32) (result i32)
     ;; 34 |     step := fn!() -> void: pass
     local.get $t0
     call $rt:poll_check
@@ -617,14 +599,12 @@
     i32.store $heap offset=12
     local.get $t0
     call $pause
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    local.get $t1
     i32.eqz
     if
       local.get $t0
@@ -664,8 +644,7 @@
       local.get $sink
       i32.load $heap offset=4
       local.set $sink
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       call $retain
     end
     local.get $t0
@@ -697,8 +676,7 @@
       local.get $t1
       i32.const 0
       i32.add
-      local.set $sink
-      local.get $sink
+      local.tee $sink
       i64.extend_i32_u
       memory.size $heap
       i64.extend_i32_u
@@ -743,8 +721,7 @@
               end
               local.get $t1
               call $pause
-              local.set $t2
-              local.get $t2
+              local.tee $t2
               if
                 local.get $t2
                 i32.load $heap offset=12
@@ -757,8 +734,7 @@
                   i32.const 1
                   call $rt:frame_ensure'2
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $sink
@@ -791,11 +767,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $t1
+            local.tee $t1
             local.get $frame
             i32.load $heap offset=16
             local.set $t2
-            local.get $t1
             if
               i32.const 1
               local.set $t1
@@ -828,9 +803,8 @@
           i32.const 8
           i32.const 1
           call $rt:new/class-1
-          local.set $sink
+          local.tee $sink
     ;; 18 |     let mut sink = Sink { text: "" }
-          local.get $sink
           local.get $t1
           i32.store $heap
           local.get $sink
@@ -842,8 +816,7 @@
           local.set $t2
     ;; 19 |     sink() = "helper"
           local.get $sink
-          local.set $t2
-          local.get $t2
+          local.tee $t2
           i32.const 720 ;; &"helper"
           i32.const 6
           call $"impl Update[string] for Sink.update"
@@ -851,8 +824,7 @@
           local.set $t2
     ;; 20 |     text_of(&sink)
           local.get $sink
-          local.set $t2
-          local.get $t2
+          local.tee $t2
           call $text_of
           local.set $t4
           local.set $t5
@@ -942,8 +914,7 @@
     i32.const 1
     call $rt:frame_ensure'2
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $sink
@@ -1026,11 +997,9 @@
     i32.const 0
     return
   )
-  (func $helper'1 (result i32) (local $t0 i32)
+  (func $helper'1 (result i32)
     ;; 17 |     pause!()
     call $rt:frame'2
-    local.set $t0
-    local.get $t0
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 34 |     step := fn!() -> void: pass

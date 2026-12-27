@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t1 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t8 i32) (local $t0 i32)
     ;; 23 |     store := $.use(Store)
     global.get $stack
     global.get $stack_limit
@@ -34,15 +34,17 @@
     local.tee $t0
     global.set $stack
     block
+      local.get $provider0
     ;; 24 |     println("${store.tally({"a": +1})}")
+      local.set $t1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i32]"
-      local.set $t1
       local.set $t2
       local.set $t3
       local.set $t4
       local.set $t5
       local.set $t6
+      local.set $t7
     ;; 23 |     store := $.use(Store)
       local.get $t0
       i64.const 0
@@ -50,88 +52,79 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t7
+      local.tee $t8
     ;; 24 |     println("${store.tally({"a": +1})}")
       local.get $t7
-      local.get $t6
       i32.store $heap
-      local.get $t7
-      local.get $t5
+      local.get $t8
+      local.get $t6
       i32.store $heap offset=4
-      local.get $t7
-      local.get $t4
+      local.get $t8
+      local.get $t5
       i32.store $heap offset=16
-      local.get $t7
-      local.get $t3
+      local.get $t8
+      local.get $t4
       i32.store $heap offset=20
-      local.get $t7
-      local.get $t2
+      local.get $t8
+      local.get $t3
       i32.store $heap offset=24
-      local.get $t7
-      local.get $t1
-      i64.store $heap offset=8
-      local.get $t7
-      local.set $t2
+      local.get $t8
       local.get $t2
+      i64.store $heap offset=8
+      local.get $t8
       i32.const 776 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
       i32.const 0
-      local.set $t2
-      local.get $t7
-      i32.load $heap
-      local.set $t2
-      local.get $t7
-      i32.load $heap offset=4
       local.set $t3
-      local.get $t7
+      local.get $t8
+      i32.load $heap
+      local.get $t8
+      i32.load $heap offset=4
+      local.get $t8
       i32.load $heap offset=16
-      local.set $t4
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=20
-      local.set $t5
-      local.get $t7
+      local.get $t8
       i32.load $heap offset=24
-      local.set $t6
-      local.get $t7
+      local.get $t8
       i64.load $heap offset=8
-      local.set $t1
-      local.get $provider0
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      local.get $t5
-      local.get $t6
+      local.set $t2
+      local.set $t3
+      local.set $t4
+      local.set $t5
+      local.set $t6
+      local.set $t7
       local.get $t1
+      local.get $t7
+      local.get $t6
+      local.get $t5
+      local.get $t4
+      local.get $t3
+      local.get $t2
       local.get $provider0.vtable
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i64) (result i32)
-      local.set $t2
-      local.get $t2
       i64.extend_i32_s
-      local.set $t1
-      local.get $t1
+      local.tee $t2
       call $"impl StringBuilder.signed_width"
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
+      local.tee $t1
       local.set $t3
+      i32.const 0
       local.get $t3
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t3
-      local.set $t4
-      local.get $t4
+      local.tee $t4
+      local.tee $t5
       call $retain
-      local.get $t4
+      local.get $t5
       local.get $t3
       call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
       i32.const 0
-      local.get $t1
       local.get $t2
+      local.get $t1
       call $"impl StringBuilder.room_signed"
       local.get $t4
       local.get $t3
@@ -141,7 +134,7 @@
     ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Tree]"
-      local.set $t2
+      local.set $t1
       local.set $t3
       local.set $t4
     ;; 23 |     store := $.use(Store)
@@ -151,125 +144,112 @@
       local.get $t0
       i32.const 48
       i32.add
-      local.set $t5
+      local.tee $t5
     ;; 25 |     _ := store.grow(Tree.Node([Tree.Leaf(+1)]))
-      local.get $t5
       local.get $t4
       i32.store $heap
       local.get $t5
       local.get $t3
       i32.store $heap offset=4
       local.get $t5
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=8
       i32.const 0
       i32.const 1
       i32.const 0
       i32.const 0
-      local.set $t2
+      local.set $t1
       local.set $t3
       local.set $t4
       local.set $t6
       local.get $t5
-      local.set $t7
-      local.get $t7
       local.get $t6
       local.get $t4
       local.get $t3
-      local.get $t2
+      local.get $t1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[Tree]"
       i32.const 0
-      local.set $t7
+      local.set $t1
       local.get $t5
       i32.load $heap
-      local.set $t2
       local.get $t5
       i32.load $heap offset=4
-      local.set $t3
       local.get $t5
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t3
       local.set $t4
       i32.const 1
       local.set $t5
       local.get $provider0
       local.get $t5
-      local.get $t2
-      local.get $t3
       local.get $t4
+      local.get $t3
+      local.get $t1
       local.get $provider0.vtable
       i32.load $heap offset=4
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
-      local.set $t2
+      local.set $t1
       local.set $t3
       local.set $t4
-      local.set $t5
-      local.get $t5
       local.get $t4
       local.get $t3
-      local.get $t2
+      local.get $t1
       call $rt:release_spilled
       i32.const 0
-      local.set $t5
+      local.set $t4
       i32.const 0
       local.set $t4
       i32.const 0
       local.set $t3
       i32.const 0
-      local.set $t2
+      local.set $t1
     ;; 26 |     println("${store.pair(Tree.Leaf(+1), Tree.Leaf(+2))}")
+      local.get $provider0
       i32.const 0
       i32.const 1
       i32.const 0
       i32.const 0
-      local.set $t2
+      local.set $t1
       local.set $t3
       local.set $t4
-      local.set $t5
       i32.const 0
       i32.const 2
       i32.const 0
       i32.const 0
+      local.set $t5
       local.set $t6
       local.set $t7
       local.set $t8
-      local.set $t9
-      local.get $provider0
-      local.get $t5
       local.get $t4
       local.get $t3
-      local.get $t2
-      local.get $t9
+      local.get $t1
       local.get $t8
       local.get $t7
       local.get $t6
+      local.get $t5
       local.get $provider0.vtable
       i32.load $heap offset=8
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $t2
-      local.get $t2
       i64.extend_i32_s
-      local.set $t1
-      local.get $t1
+      local.tee $t2
       call $"impl StringBuilder.signed_width"
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.add
+      local.tee $t1
       local.set $t3
+      i32.const 0
       local.get $t3
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t3
-      local.set $t4
-      local.get $t4
+      local.tee $t4
+      local.tee $t5
       call $retain
-      local.get $t4
+      local.get $t5
       local.get $t3
       call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
       i32.const 0
-      local.get $t1
       local.get $t2
+      local.get $t1
       call $"impl StringBuilder.room_signed"
       local.get $t4
       local.get $t3
@@ -281,61 +261,56 @@
       local.get $provider0.vtable
       i32.load $heap offset=12
       call_indirect $table0 (param i32) (result i32 i32)
-      local.set $t2
+      local.set $t1
       local.set $t3
       i32.const 0
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
       local.get $t3
-      local.get $t2
+      local.get $t1
       local.set $provider0
-      local.set $provider0.vtable
-      local.get $provider0.vtable
+      local.tee $provider0.vtable
       call $retain
       local.get $t3
       call $rt:release_ref
       i32.const 0
       local.set $t3
       i32.const 0
-      local.set $t2
+      local.set $t1
       local.get $provider0.vtable
       local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $t2
+      local.set $t1
       local.get $provider0.vtable
       call $rt:release_ref
       i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $t2
-      i64.extend_i32_s
-      local.set $t1
       local.get $t1
+      i64.extend_i32_s
+      local.tee $t2
       call $"impl StringBuilder.signed_width"
-      local.set $provider0
-      i32.const 0
-      local.get $provider0
-      i32.add
+      local.tee $provider0
       local.set $provider0.vtable
+      i32.const 0
       local.get $provider0.vtable
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $provider0.vtable
-      local.set $t2
-      local.get $t2
+      local.tee $t1
+      local.tee $t3
       call $retain
-      local.get $t2
+      local.get $t3
       local.get $provider0.vtable
       call $"impl StringBuilder.value_at"
-      local.set $t3
-      local.get $t3
       i32.const 0
-      local.get $t1
+      local.get $t2
       local.get $provider0
       call $"impl StringBuilder.room_signed"
-      local.get $t2
+      local.get $t1
       local.get $provider0.vtable
       local.get $provider1
       local.get $provider1.vtable

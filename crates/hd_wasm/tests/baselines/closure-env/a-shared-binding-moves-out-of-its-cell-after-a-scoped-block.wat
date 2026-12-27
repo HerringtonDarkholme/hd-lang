@@ -57,8 +57,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $photo
-    local.get $photo
+    local.tee $photo
     local.get $t1
     i64.store $heap offset=8
     local.get $photo
@@ -75,8 +74,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       i32.const 2
       i32.store $heap
       local.get $t2
@@ -90,12 +88,11 @@
     ;; 27 |     show(photo)
       local.get $photo
       i64.load $heap offset=8
-      local.set $t1
       local.get $photo
       i32.load $heap
-      local.set $t2
       local.get $photo
       i32.load $heap offset=4
+      local.set $t2
       local.set $t3
       local.get $photo
       local.get $t4
@@ -110,24 +107,20 @@
       if
         local.get $photo
         i64.load $heap offset=8
-        local.set $t4
+        local.set $t1
         local.get $photo
         i32.load $heap
-        local.set $t5
         local.get $photo
         i32.load $heap offset=4
         local.set $photo
-        local.get $t5
         call $rt:release_ref
       end
       i32.const 0
       local.set $photo
-      local.get $t1
-      local.get $t2
       local.get $t3
+      local.get $t2
       call $show
       local.set $t2
-      local.set $t3
     ;; 25 |     require("positive"):
       local.get $photo
       if
@@ -136,13 +129,12 @@
         local.set $t1
         local.get $photo
         i32.load $heap
-        local.set $t5
         local.get $photo
         i32.load $heap offset=4
-        local.set $t6
-        local.get $t5
+        local.set $t3
         call $rt:release_ref
       end
+      local.set $t3
     end
     local.get $t3
     local.get $t2
@@ -151,7 +143,7 @@
     i32.add
     global.set $stack
   )
-  (func $"require[fn() -> bool]" (param $message.0 i32) (param $message.1 i32) (param $condition i32) (local $t0 i32)
+  (func $"require[fn() -> bool]" (param $message.0 i32) (param $message.1 i32) (param $condition i32)
     ;; 17 |     if !condition():
     block
       local.get $condition
@@ -159,11 +151,7 @@
       local.get $condition
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t0
-      local.get $t0
       i32.eqz
-      local.set $t0
-      local.get $t0
       if
     ;; 18 |         panic(message)
         local.get $message.0
@@ -179,7 +167,7 @@
       call $rt:release_known
     end
   )
-  (func $scoped#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
+  (func $scoped#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 26 |         photo.n > 0
     local.get $env
     i32.load $heap offset=4
@@ -187,14 +175,12 @@
     block
       local.get $env
       i64.load $heap offset=8
-      local.set $t0
       local.get $env
       i32.load $heap
       local.set $ctx
       local.get $env
       i32.load $heap offset=4
       local.set $env
-      local.get $t0
       i64.const 0
       i64.gt_s
       local.set $env

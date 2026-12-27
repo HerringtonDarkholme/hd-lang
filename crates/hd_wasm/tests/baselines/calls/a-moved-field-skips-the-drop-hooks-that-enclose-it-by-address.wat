@@ -7,7 +7,7 @@
   (import "fixture" "release_value[std.rt_tests.stage_case.Part]" (func $"release_value[std.rt_tests.stage_case.Part]" (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $moved (param $t3 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t6 i64) (local $t7 i64)
+  (func $moved (param $t3 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64)
     ;; 68 |     keep(o.big.part) + o.v
     block
       i32.const 1
@@ -21,10 +21,8 @@
       local.get $t3
       i32.load $heap offset=12
       local.set $t4
-      local.set $t5
       i32.const 0
       local.set $t1
-      local.get $t5
       local.get $t4
       call $keep
       local.set $t4
@@ -36,8 +34,6 @@
         local.get $t0
         local.get $t1
         i32.and
-        local.set $t2
-        local.get $t2
         if
           local.get $t3
           call $rt:drop
@@ -99,11 +95,9 @@
               local.set $t2
               local.get $t3
               i32.load $heap
-              local.set $t2
               local.get $t3
               i32.load $heap offset=4
-              local.set $t0
-              local.get $t2
+              local.set $t2
               call $rt:release_ref
               local.get $t1
               if
@@ -131,15 +125,10 @@
       local.set $t1
       local.get $t4
       i64.extend_i32_s
-      local.set $t6
       local.get $t5
       i64.extend_i32_s
-      local.set $t7
-      local.get $t6
-      local.get $t7
       i64.add
-      local.set $t6
-      local.get $t6
+      local.tee $t6
       i64.const 2147483647
       i64.gt_s
       local.get $t6

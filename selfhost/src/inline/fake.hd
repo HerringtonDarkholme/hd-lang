@@ -2,13 +2,27 @@
 ## a function no table names is an ordinary one with no body. Its passes
 ## change nothing.
 use pkg.hash.xxh3.Hash128
-use pkg.inline.program.{Candidate, ClosureCode, Hashed, Hint, Passes, Program, Signature}
+use pkg.inline.program.{Candidate, ClosureCode, Hashed, Hint, Made, Passes, Program, Signature}
 use pkg.own.writes.{Writes, writes_at}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
+use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
 pub let NO_HASH: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+## What the workers of a build told each other: each copy with its number's
+## place in `told`, and the cycle that it was given with.
+pub struct Shares:
+    pub made: Map[(u32, u32), (Candidate, u32)] = {}
+    pub told: List[((u32, u32), Candidate)] = []
+    ## The copies of each telling, in order.
+    pub given: List[List[(u32, u32)]] = []
+    ## A worker that asks its `late`th question is given what the first `until`
+    ## tellings gave, and all from then on.
+    pub asked: usize = 0
+    pub late: usize = 0
+    pub until: usize = 0
 
 ## How often the target was asked for a price.
 pub struct Asked:
@@ -46,7 +60,7 @@ pub struct Fake:
     pub read_through: u64 = 0
     pub asked: *mut Asked = box(Asked {})
     ## What the workers of a build told each other.
-    pub copies: *mut Map[(u32, u32), Candidate] = box({})
+    pub copies: *mut Shares = box(Shares {})
 
 impl Program for Fake:
     fn release(&self) -> bool:
@@ -169,14 +183,40 @@ impl Program for Fake:
     fn closure_shares(&self, _closure: u32) -> bool:
         false
 
-    fn shared(&self, def: u32, args: u32) -> Candidate?:
-        match self.copies.get(&(def, args)):
-            .Some(found) => .Some(found.clone())
-            .None => .None
-
-    fn share(&self, def: u32, args: u32, found: &Candidate, _reads: u32) -> void:
+    fn shared(&self, def: u32, args: u32) -> Made?:
         let mut copies = self.copies
-        copies[(def, args)] = found.clone()
+        copies.asked += 1
+        let (found, cycle) = copies.made.get(&(def, args))?
+        if copies.asked <= copies.late:
+            known := copies.given.iter().take(copies.until)
+            if !known.any(fn(all): all.contains(&(def, args))):
+                return .None
+        .Some(Made { found: found.clone(), cycle })
+
+    fn on_cycle(&self, cycle: u32, instances: &List[(u32, u32)]) -> usize?:
+        for (k, at) in instances.iter().enumerate():
+            match self.copies.made.get(at):
+                .Some((_, on)) if on == cycle => return .Some(k)
+                _ => pass
+        .None
+
+    fn share(&self, def: u32, args: u32, found: &Candidate, _reads: u32, whole: List[u32]?) -> u32:
+        let mut copies = self.copies
+        number := u32(copies.told.len())
+        copies.told.push(((def, args), found.clone()))
+        let .Some(others) = whole else:
+            return number
+        cycle := if others.is_empty(): NONE else: number
+        let mut all: List[(u32, u32)] = []
+        let mut others = others
+        others.push(number)
+        for k in others:
+            let (key, found) = &copies.told[k]
+            all.push(key)
+            if !copies.made.contains_key(&key):
+                copies.made[key] = (found.clone(), cycle)
+        copies.given.push(all)
+        number
 
 impl Passes for Fake:
     fn instantiate(&self, _pool: *mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:

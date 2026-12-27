@@ -14,43 +14,39 @@
     end
     local.get $value.0
   )
-  (func $via_right (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+  (func $via_right (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 27 |     right(value)
     block
       local.get $value.0
       local.get $value.1
       i32.load $heap offset=4
       local.set $value.0
-      local.set $value.1
-      local.get $value.1
       local.get $value.0
       call $right
-      local.set $t0
-      i32.const 0
       local.set $value.1
       i32.const 0
       local.set $value.0
+      i32.const 0
+      local.set $value.0
     end
-    local.get $t0
+    local.get $value.1
   )
-  (func $via_left (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+  (func $via_left (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 24 |     left(value)
     block
       local.get $value.0
       local.get $value.1
       i32.load $heap
       local.set $value.0
-      local.set $value.1
-      local.get $value.1
       local.get $value.0
       call $left
-      local.set $t0
-      i32.const 0
       local.set $value.1
       i32.const 0
       local.set $value.0
+      i32.const 0
+      local.set $value.0
     end
-    local.get $t0
+    local.get $value.1
   )
   (func $right (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 21 |     value.base()

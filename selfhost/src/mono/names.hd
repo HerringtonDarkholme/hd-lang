@@ -1,0 +1,183 @@
+## The declarations, types and type lists that a kept blob names directly,
+## each by a stable hash of what it is before its rows in the blob's tables. A
+## program names few of them, and each of its bodies names many, so a reader
+## that has met all of a blob's names takes them by hash and leaves the tables
+## unread.
+##
+## Precedent: rustc's `DefPathHash` names a definition of an earlier session
+## by one hash, and the query result cache maps it to this session's number.
+##
+## Cost: a name is one lookup to who has met it; else a blob's tables are read
+## once, and all of its names are met.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.Canons
+use pkg.types.ids.Ids
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, TableWriter, Writer, read_tables, reader, table_writer, writer}
+
+# What a name is of.
+let DEF: u8 = 0
+let TYPE: u8 = 1
+let LIST: u8 = 2
+
+## The names of a blob being written, each once.
+pub struct Names:
+    tables: TableWriter
+    defs: Ids = Ids::new()
+    types: Ids = Ids::new()
+    lists: Ids = Ids::new()
+    hashes: List[Hash128] = []
+    # Of each, what it is and its row in the tables.
+    rows: List[(u8, u32)] = []
+
+pub fn names() -> Names:
+    Names { tables: table_writer() }
+
+impl Names:
+    fn add(&mut self, kind: u8, row: u32, hash: Hash128) -> u32:
+        at := u32(self.rows.len())
+        self.rows.push((kind, row))
+        self.hashes.push(hash)
+        at
+
+    ## The number of `d`, a declaration or `NONE`.
+    pub fn def(&mut self, paths: &Paths, d: u32) -> u32:
+        if d == NONE:
+            return NONE
+        match self.defs.get(d):
+            .Some(at) => return at
+            .None => pass
+        row := self.tables.def(paths, d)
+        at := self.add(DEF, row, paths.hash(d))
+        self.defs.set(d, at)
+        at
+
+    ## The number of type `t`; `.None` where it has no wire form.
+    pub fn ty(&mut self, pool: &Pool, paths: &Paths, digests: &mut Canons, t: u32) -> u32?:
+        match self.types.get(t):
+            .Some(at) => return .Some(at)
+            .None => pass
+        row := self.tables.ty(pool, paths, t)?
+        at := self.add(TYPE, row, digests.of(pool, paths, t))
+        self.types.set(t, at)
+        .Some(at)
+
+    ## The number of list `l`.
+    pub fn list(&mut self, pool: &Pool, paths: &Paths, digests: &mut Canons, l: u32) -> u32?:
+        match self.lists.get(l):
+            .Some(at) => return .Some(at)
+            .None => pass
+        row := self.tables.list(pool, paths, l)?
+        at := self.add(LIST, row, digests.of_list(pool, paths, l))
+        self.lists.set(l, at)
+        .Some(at)
+
+    pub fn write(&self, paths: &Paths, out: &mut Writer) -> void:
+        out.len(self.hashes.len())
+        for h in &self.hashes:
+            out.hash(*h)
+        let mut rows = writer()
+        self.tables.write(paths, &mut rows)
+        for (kind, row) in &self.rows:
+            rows.u8(kind)
+            rows.u32(row)
+        out.take_blob(rows.bytes)
+
+## The names that a reader of many blobs has met.
+pub struct Met:
+    at: Map[Hash128, u32] = {}
+
+pub fn nothing_met() -> Met:
+    Met {}
+
+## The names that a blob is the first to give.
+pub struct Fresh:
+    pub defs: List[u32] = []
+    ## All types its tables hold, those inside others too.
+    pub types: List[u32] = []
+
+impl Met:
+    ## What [`Names.write`] wrote, by number, adding to `fresh` what only its
+    ## tables told; `.None` where it does not read.
+    pub fn read(
+        &mut self,
+        r: &mut Reader,
+        pool: &mut Pool,
+        paths: &mut Paths,
+        fresh: &mut Fresh,
+    ) -> List[u32]?:
+        n := r.count()
+        hashes := [for _ in 0..n => r.hash()]
+        let mut out: List[u32] = List::with_capacity(n)
+        for h in &hashes:
+            match self.at.get(h):
+                .Some(id) => out.push(*id)
+                .None => break
+        if out.len() == n:
+            r.skip_blob()
+            return if r.ok(): .Some(out) else: .None
+        let mut rows = reader(r.blob())
+        t := read_tables(&mut rows, pool, paths, &[])?
+        out.clear()
+        for h in &hashes:
+            kind := rows.u8()
+            row := rows.u32()
+            let id = if kind == DEF: t.def(row)? else if kind == TYPE: t.ty(row)? else: t.list(row)?
+            match self.at.get(h):
+                .Some(known) => id = *known
+                .None =>
+                    self.at[*h] = id
+                    if kind == DEF:
+                        fresh.defs.push(id)
+            out.push(id)
+        fresh.types.extend(t.made())
+        if r.ok() && rows.ok() && rows.at_end(): .Some(out) else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.keys.canons
+    use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
+
+    it("names what an earlier blob named by hash alone"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        let mut digests = canons()
+        f := paths.item("app", "main", "F")
+        g := paths.item("app", "main", "G")
+        of_i32 := pool.list(&[u32(I32)])
+        t := pool.intern_ty(&.Adt(.Declared(f), of_i32))
+        nested := pool.list(&[t])
+        let mut write = fn(all: &List[u32], defs: &List[u32]) -> List[u8]:
+            let mut n = names()
+            for d in defs:
+                _ := n.def(&paths, *d)
+            for t in all:
+                _ := n.ty(&pool, &paths, &mut digests, *t).unwrap()
+            _ := n.list(&pool, &paths, &mut digests, nested).unwrap()
+            _ := n.list(&pool, &paths, &mut digests, EMPTY_LIST).unwrap()
+            let mut out = writer()
+            n.write(&paths, &mut out)
+            out.bytes
+        first := write(&[t, u32(I32), t], &[f, f])
+        again := write(&[t], &[f])
+        more := write(&[t], &[g])
+        # Another run's pool numbers them in its own order.
+        let mut other = new_pool()
+        let mut theirs = Paths::new()
+        g2 := theirs.item("app", "main", "G")
+        let mut met = Met {}
+        for (bytes, defs, types) in [(first, 1, 2), (again, 0, 0), (more, 1, 2)]:
+            let mut fresh = Fresh {}
+            let mut r = reader(bytes)
+            ids := met.read(&mut r, &mut other, &mut theirs, &mut fresh).unwrap()
+            assert(r.at_end())
+            assert_equal((fresh.defs.len(), fresh.types.len()), (defs, types))
+            assert_equal(ids.last(), .Some(EMPTY_LIST))
+            f2 := theirs.item("app", "main", "F")
+            list := other.list_at(ids[ids.len() - 2], 0)
+            assert_equal(other.adt(list).unwrap()._0, f2)
+            assert(ids[0] == f2 || ids[0] == g2)
+        let mut cut = write(&[t], &[f])
+        cut.truncate(cut.len() - 1)
+        assert(Met {}.read(&mut reader(cut), &mut other, &mut theirs, &mut Fresh {}).is_none())

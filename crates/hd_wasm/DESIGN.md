@@ -2843,8 +2843,8 @@ object files.
   Cost: O(1) in the unit, and one table per representation in the link.
 - Key (`selfhost/src/link/keys.hd`): the run's fingerprint (toolchain, pipeline, profile,
   settings; not the program's declarations), the link's
-  program-wide facts (flags, runtime, driven methods, addressed bindings,
-  loan types, coinductive flags), the instance's key and its content: its
+  program-wide facts (flags, runtime, driven methods, loan types,
+  coinductive flags), the instance's key and its content: its
   body without node indices (`hd_tir::body::tir_hash`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
@@ -2854,6 +2854,12 @@ object files.
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
+- Bindings: a unit's key holds the place in static data and the constant of
+  each top-level binding that its body names, by the paths of the body's
+  wire form, and an init's holds all of them. So another value of a constant
+  emits its readers and the inits, and another list the inits alone. The
+  callers of a reader are not emitted again: what they read of it does not
+  say the value. Cost: one hash per binding and one step per name.
 - Declarations (`selfhost/src/program/declared.hd`): the
   content holds the declarations its emission can read, not one hash of
   every declaration, as rustc keys a query on its inputs' fingerprints.
@@ -3114,6 +3120,11 @@ stored emits nothing and starts no other instance.
 - **Count shims** (`shim.hd`) are units as well: the stage builds a shim's
   body from its type (`layout/shims.hd`), and answers with the shims that
   the asked ones ask for in turn, so a chain of types costs one question.
+- **Values left on the stack.** Emission gives every value locals of its own,
+  and most are read once, right after. In a dev unit one walk
+  (`wasm_opt/stacked.hd`) takes out the writes and reads of the values that
+  can wait on the stack for their read, as LLVM's `WebAssemblyRegStackify`
+  does. An optimized unit has the local rules for that.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.

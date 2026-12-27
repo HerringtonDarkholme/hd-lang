@@ -13,26 +13,21 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 131))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t8 i32) (local $t4 i32) (local $g.0 i32) (local $t9 i32) (local $t3 i64) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $g.0 i32) (local $t3 i32) (local $g.1 i32) (local $t7 i32) (local $t8 i32) (local $t2 i64) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t9 i32)
     ;; ...
     block
       ;; ...
     ;; 263 |     if sum > 0:
       local.get $t0
       i32.load $heap
-      local.set $t1
-      local.get $t1
       i32.const 0
       i32.gt_s
-      local.set $t1
-      local.get $t1
       if
     ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
         i32.const 8
         i32.const -2147450878
         call $rt:new/class-1
-        local.set $t1
-        local.get $t1
+        local.tee $t1
         i32.const 32773
         i32.store $heap
         local.get $t1
@@ -47,50 +42,38 @@
         i32.const 4
         i32.const 0
         call $rt:new/class-1
-        local.set $t2
-        local.get $t2
+        local.tee $g.1
         local.get $t1
         i32.store $heap
-        local.get $t2
-        local.set $t1
+        local.get $g.1
         i32.const 0
-        local.set $t2
+        local.set $g.1
+        local.tee $t1
     ;; 265 |         println("$sum ${target.value}")
         local.get $t0
-        local.set $t2
-        local.get $t2
         i32.load $heap
-        local.set $g.0
         i32.const 0
-        local.set $t2
-        local.get $g.0
+        local.set $g.1
         i64.extend_i32_s
-        local.set $t3
-        local.get $t3
+        local.tee $t2
         call $"impl StringBuilder.signed_width"
-        local.set $t2
-        local.get $t1
-        local.set $g.0
-        local.get $g.0
+        local.set $g.1
         i32.load $heap
-        local.set $t4
         i32.const 0
-        local.set $g.0
-        local.get $t4
+        local.set $t3
         i64.extend_i32_s
-        local.set $t5
+        local.tee $t4
         local.get $t1
         call $rt:release_known
         i32.const 0
         local.set $t1
-        local.get $t5
         call $"impl StringBuilder.signed_width"
-        local.set $t1
+        local.tee $t1
         i32.const 0
-        local.get $t2
+        local.get $g.1
         i32.add
-        local.set $g.0
-        local.get $g.0
+        local.tee $t3
+        local.tee $g.0
         i32.const -2
         i32.gt_u
         if
@@ -100,54 +83,48 @@
         local.get $g.0
         i32.const 1
         i32.add
-        local.set $t4
-        local.get $t4
+        local.tee $g.0
+        i64.extend_i32_u
+        local.set $t5
         i64.extend_i32_u
         local.set $t6
-        local.get $t1
-        i64.extend_i32_u
-        local.set $t7
+        local.get $t5
         local.get $t6
-        local.get $t7
         i64.add
-        local.set $t6
-        local.get $t6
+        local.tee $t5
         i64.const 4294967295
         i64.gt_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $t6
+        local.get $t5
         i32.wrap_i64
-        local.set $t8
-        local.get $t8
         call $"impl StringBuilder.value_new"
-        local.set $t8
-        local.set $t9
-        local.get $t9
+        local.set $t7
+        local.tee $t8
+        local.tee $t9
         call $retain
         local.get $t9
-        local.get $t8
+        local.get $t7
         call $"impl StringBuilder.value_at"
-        local.set $t10
-        local.get $t10
+        local.tee $t9
         i32.const 0
-        local.get $t3
         local.get $t2
+        local.get $g.1
         call $"impl StringBuilder.room_signed"
-        local.get $t10
-        local.get $g.0
+        local.get $t9
+        local.get $t3
         i32.const 131612 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
-        local.get $t10
+        local.get $t9
+        local.get $g.0
         local.get $t4
-        local.get $t5
         local.get $t1
         call $"impl StringBuilder.room_signed"
-        local.get $t9
         local.get $t8
+        local.get $t7
         local.get $provider0
         local.get $provider0.vtable
         call $"println[string]"
@@ -157,26 +134,21 @@
     end
     ;; ...
   )
-  (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
+  (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
     local.get $env
     i32.load $heap offset=4
     local.set $env
     block
+      local.get $x
       local.get $env
       i32.load $heap
       local.set $env
-      local.get $x
       i64.extend_i32_s
-      local.set $t0
       local.get $env
       i64.extend_i32_s
-      local.set $t1
-      local.get $t0
-      local.get $t1
       i64.add
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i64.const 2147483647
       i64.gt_s
       local.get $t0

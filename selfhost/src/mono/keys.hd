@@ -64,6 +64,15 @@ impl Canons:
             self.done[u] = h
         self.done[&t]
 
+    ## The digest of list `l`, from its items'.
+    pub fn of_list(&mut self, pool: &Pool, paths: &Paths, l: u32) -> Hash128:
+        let mut h = stable("canons")
+        n := pool.list_len(l)
+        h.len(n)
+        for k in 0..n:
+            h.hash(self.of(pool, paths, pool.list_at(l, k)))
+        h.finish()
+
     # `t`'s digest, from its parts'.
     fn node(&self, pool: &Pool, paths: &Paths, t: u32) -> Hash128:
         let mut h = stable("canon")
