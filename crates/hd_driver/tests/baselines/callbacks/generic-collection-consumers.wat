@@ -185,18 +185,22 @@
     local.get $env
     i32.eq
   )
-  (func $any (param $values i32) (param $target i32) (result i32) (local $index i32)
+  (func $any (param $values i32) (param $target i32) (result i32) (local $index i32) (local $t0 i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
+    local.get $values
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $values
+    i32.load $heap
+    local.set $values
     block
       loop
         local.get $index
-        local.get $values
-        i32.load $heap offset=8
+        local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
         local.get $values
-        i32.load $heap
         local.get $index
         i32.const 4
         i32.mul

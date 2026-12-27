@@ -54,21 +54,24 @@
     ;; 32 |     s
     local.get $s
   )
-  (func $shrink (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32)
+  (func $shrink (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 36 |     for i in 0..n:
+    local.get $xs
+    i32.load $heap
+    local.set $t0
     block
       loop
         block
           block
-            local.get $t0
+            local.get $t1
             local.get $n
             i32.ge_u
             br_if 0
-            local.get $t0
+            local.get $t1
             local.tee $value
             i32.const 1
             i32.add
-            local.set $t0
+            local.set $t1
     ;; 37 |         s += xs[i]
             local.get $value
             local.get $xs
@@ -84,8 +87,7 @@
               unreachable
             end
             local.get $s
-            local.get $xs
-            i32.load $heap
+            local.get $t0
             local.get $value
             i32.const 8
             i32.mul

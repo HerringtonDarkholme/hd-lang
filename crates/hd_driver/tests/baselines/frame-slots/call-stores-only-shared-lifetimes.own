@@ -11,20 +11,23 @@ fn push_len['a](out: &mut List[&'a string], xs: &List[string]) -> usize:
 > app/main/push_len
 >   local $0 out: &mut List[&string] [param read]
 >   local $1 xs: &List[string] [param read]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read borrow [$0] : &mut List[&string]
 >   %1 = Block - : ()
 >   %2 = Read copy [*$1 .len] : usize
->   %3 = Break L1 %2 : never
->   %4 = Block - : usize
->   %5 = Scope %4 [] : usize
->   %6 = Call std/collections.list/impl[T] List[T].reserve[&string] (%0, %5) : ()
->   %12 = Block %11 : usize
+>   %3 = Store [$4] %2 : ()
+>   %4 = Read copy [$4] : usize
+>   %5 = Break L1 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Call std/collections.list/impl[T] List[T].reserve[&string] (%0, %7) : ()
+>   %14 = Block %13 : usize
     xs.len()
->   %7 = Block - : ()
->   %8 = Read copy [*$1 .len] : usize
->   %9 = Break L0 %8 : never
->   %10 = Block - : usize
->   %11 = Scope %10 [] : usize
+>   %9 = Block - : ()
+>   %10 = Read copy [$4] : usize
+>   %11 = Break L0 %10 : never
+>   %12 = Block - : usize
+>   %13 = Scope %12 [] : usize
 >   summary kept [] writes
 
 fn non_storing(xs: List[string]) -> usize:

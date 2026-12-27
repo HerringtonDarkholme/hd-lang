@@ -3,7 +3,7 @@
 //! through the module's `hd.lines` rows to the file, line and printed function
 //! name that its section `hd.positions` gives each row. The compiler writes
 //! that section (`selfhost/src/diag/frames.hd`): `hd build` into the module,
-//! which so stands alone (`crates/hd_mono/DESIGN.md` "Positions"), and
+//! which so stands alone (`docs/compiler/back-half.md` "Positions"), and
 //! `hd test` once a panic asks for its frames.
 //!
 //! Trap reporting reads the table on demand. Explicitly requested profiling also

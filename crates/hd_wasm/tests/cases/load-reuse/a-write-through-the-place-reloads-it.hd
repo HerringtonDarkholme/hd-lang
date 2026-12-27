@@ -4,8 +4,8 @@
 # `*_alias` lends the field, `*_ptr` may reach the same object, and
 # `*_mut` passes the referent to a writer. Direct, method, inlined and
 # loop forms preserve the barrier instead of reusing the earlier value.
-# Under `&T`, `through` reloads `c.inner` and its field after `bump_ptr`:
-# the formal guarantee does not exclude global or raw-pointer writes.
+# Under `&T`, `through` reads `c.inner` once, but reloads its field after
+# `bump_ptr`: the pointer is frozen, not the object it points at.
 # Counted pointer values are outside the borrowed-parameter guarantee.
 use std.meta.inline
 

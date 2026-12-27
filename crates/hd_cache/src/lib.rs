@@ -50,7 +50,7 @@ pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
 }
 
 /// `prog_key = H("prog", toolchain, pipeline, profile, entry, [(module,
-/// content hash)])` (`crates/hd_mono/DESIGN.md` §11.3).
+/// content hash)])` (`docs/compiler/back-half.md` §11.3).
 #[must_use]
 pub fn prog_key(
     toolchain: Hash128,

@@ -110,6 +110,9 @@
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
       loop
         local.get $t1
@@ -122,22 +125,8 @@
         i32.add
         local.set $t1
     ;; 34 |         s += xs[i]
-        local.get $value
-        local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 341 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 360 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
         local.get $s
         local.get $xs
-        i32.load $heap
         local.get $value
         i32.const 8
         i32.mul
@@ -255,30 +244,35 @@
       call $rt:release_known
     end
   )
-  (func $"impl Table.mark_mut" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $self'2 i32)
+  (func $"impl Table.mark_mut" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self'2 i32)
     ;; 24 |         for c in 0..4:
-    local.get $marks
+    local.get $self'1
     i32.load $heap offset=8
     local.set $t0
+    local.get $self'1
+    i32.load $heap
+    local.set $self'1
+    local.get $marks
+    i32.load $heap offset=8
+    local.set $t1
     local.get $marks
     i32.load $heap
     local.set $marks
     loop
       block
         block
-          local.get $t1
+          local.get $t2
           i32.const 4
           i32.ge_u
           br_if 0
-          local.get $t1
+          local.get $t2
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t2
     ;; 25 |             marks[self.rows[row][c]] += 1
           local.get $row
-          local.get $self'1
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             i32.const 341 ;; &"index-out-of-bounds"
@@ -290,7 +284,6 @@
             unreachable
           end
           local.get $self'1
-          i32.load $heap
           local.get $row
           i32.const 12
           i32.mul
@@ -317,7 +310,7 @@
           i32.add
           i32.load $heap
           local.tee $value
-          local.get $t0
+          local.get $t1
           i32.ge_u
           if
             i32.const 341 ;; &"index-out-of-bounds"

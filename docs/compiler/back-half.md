@@ -1,6 +1,6 @@
 # Back Half, Codegen
 
-Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
+Part of the [compiler design](ARCHITECTURE.md).
 
 ## Part D2: The Back Half
 
@@ -109,11 +109,12 @@ every module is checked, and so are the headers of every unit.
 
 ### 11.4 Crates
 
-TIR lives in `hd_tir`; there is no MIR crate.
+TIR lives in `hd_tir`; there is no MIR crate. Collection, substitution,
+instance keys, the depth limit, row parameters, the plan types and the loans
+are `selfhost/src/mono`'s, and layouts `selfhost/src/emit/layout.hd`'s.
 
 | Crate | Holds |
 | --- | --- |
-| `hd_mono` | collection, substitution, instance keys (`layout`), the depth limit, row parameters (`rows`), the plan types (`plan`), and what a value of a type holds (`held`): references and `Drop` hooks. The layouts are `selfhost/src/emit/layout.hd`'s |
 | `hd_opt` | the pipelines and the body passes (crates/hd_opt/DESIGN.md) |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_wasm` | linear-memory emission with `wasm-encoder`, runtime helpers, the linker |
@@ -143,7 +144,7 @@ gated to bodies that suspend (`hd_opt::passes`).
 ### 12.2 Lowering Rules
 
 The lowering of each TIR form to linear-memory Wasm is
-[docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md),
+[docs/compiler/lowering-catalog.md](lowering-catalog.md),
 with the layouts and the runtime in crates/hd_wasm/DESIGN.md §23.
 
 **Cleanup scopes** are lowered in TIR before the backend sees them, by
@@ -325,7 +326,7 @@ divides back. The `check-cost` metric
 
 ### 12.6 Tiers And Optimizations
 
-There are two pipelines ([docs/compiler/tiering.md](../../docs/compiler/tiering.md)), and the pipeline is
+There are two pipelines ([docs/compiler/tiering.md](tiering.md)), and the pipeline is
 separate from the profile:
 
 - The **profile** is observable: checked (debug, test) or wrapping
@@ -353,7 +354,7 @@ separate from the profile:
   walk and merging at link.
 
 Each optimization in this table is a named pass with its inputs, outputs
-and cost in [docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#optimization-passes);
+and cost in [docs/compiler/lowering-catalog.md](lowering-catalog.md#optimization-passes);
 the baseline emission without any pass is defined there too.
 
 | Rule | Dev pipeline | Optimized pipeline |
@@ -372,7 +373,7 @@ Inlining copies instance TIR before the ownership passes.
 `closure_spec` specializes a higher-order callee on known closure
 arguments, making calls of those parameters direct. Its defaults are
 `max_insts=64` and `max_depth=2`
-([optimizer budgets](../hd_opt/DESIGN.md#8-inline-budget)).
+([optimizer budgets](../../crates/hd_opt/DESIGN.md#8-inline-budget)).
 These bound callee instructions and specialized-instance nesting.
 
 ### 12.7 Emission-Time Checks
@@ -411,7 +412,7 @@ pipeline runs the passes (§12.6).
 5. **The optimized pipeline runs every pass; the dev pipeline runs the
    baseline emission** plus suspension liveness, folding during the walk
    and trivial inlining
-   ([docs/compiler/tiering.md](../../docs/compiler/tiering.md)). The budgets below apply in the optimized
+   ([docs/compiler/tiering.md](tiering.md)). The budgets below apply in the optimized
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
@@ -421,7 +422,7 @@ lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to W
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted
 threshold. `closure_spec` uses the
-[optimizer defaults](../hd_opt/DESIGN.md#8-inline-budget).
+[optimizer defaults](../../crates/hd_opt/DESIGN.md#8-inline-budget).
 
 ## 13. Monomorphization And Merging
 
@@ -454,12 +455,12 @@ Collection runs in the optimizer's stage (`pkg.mono.collect`, in
 `selfhost/src/mono/collect.hd`), which asks the driver for bodies and
 selections (`pkg.mono.asked`), many at a time. It gives the collected
 program twice (`pkg.mono.told`): as one file, which each later job reads its
-own rows of (`pkg.mono.file`), and as what the driver itself reads
-(`hd_mono::told`): the instance table (`layout::InstanceTable`: per instance
-its key, item, sub-body and type arguments, with `content_order` sorting by
-key), the distinct call targets, the instances' digests for their unit keys
-(`pkg.mono.unit_facts`), which target and table each names, and the
-compiler-supplied bodies.
+own rows of (`pkg.mono.file`), and as what the driver itself keeps
+(`crates/hd_driver/src/collected.rs`): of each instance its item, type
+arguments, first request and which body it runs, and those bodies
+(`pkg.mono.order`). The file holds the instances' keys and their order in the
+module, the distinct call targets, the instances' digests for their unit keys
+(`pkg.mono.unit_facts`), and which target and table each names.
 
 A worklist walk, as rustc's collector does:
 
@@ -513,7 +514,7 @@ has no lowering for.
 
 **Derived newtype methods reuse the base implementation.** A derived
 newtype impl has a head and no method bodies. Generate nothing: a newtype is erased to its base at runtime
-([Newtypes](../../docs/compiler/lowering-catalog.md#newtypes) — no wrapper, no allocation,
+([Newtypes](lowering-catalog.md#newtypes) — no wrapper, no allocation,
 construction and unwrapping emit nothing, and instances over the
 newtype and the base fold). When collection selects a method of a
 derived newtype impl, it pushes the corresponding method of the base
@@ -621,7 +622,7 @@ MIR. Cost: linear in what the scans asked for.
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
 impl's bounds and tuple-template member steps
-([docs/compiler/type-checking.md §3.9](../../docs/compiler/type-checking.md#39-compiler-supplied-impls)).
+([docs/compiler/type-checking.md §3.9](type-checking.md#39-compiler-supplied-impls)).
 The result names the impl and its concrete type arguments. Collection asks
 the solver inside its own stage (`pkg.program.build`).
 
@@ -690,7 +691,7 @@ growing type) has no finite instance set.
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row
   that grows by polymorphic recursion
-  ([docs/compiler/type-checking.md (type checking) §5.5](../../docs/compiler/type-checking.md#55-private-rows)),
+  ([docs/compiler/type-checking.md (type checking) §5.5](type-checking.md#55-private-rows)),
   and a generic call cycle of one module whose type arguments grow
   (`types.generic.polymorphic-recursion`, `selfhost/src/check/grow.hd`). So the
   limit catches growing normalized instances reached through a bound or
@@ -897,14 +898,14 @@ Cost: one walk of every body and one map entry per function.
 ### 13.8 Positions
 
 **Recursive descriptors.** A type naming a recursion group
-([crates/hd_wasm/DESIGN.md §15.3](../hd_wasm/DESIGN.md#153-recursive-types)) is
+([crates/hd_wasm/DESIGN.md §15.3](../../crates/hd_wasm/DESIGN.md#153-recursive-types)) is
 the group and a member index.
 
 **Stable numbering.** An emitted body holds no
 program-wide dense number that changes when something is added
 elsewhere, apart from function indices in `call`, which wasmtime's
 per-function cache abstracts, and the exceptions of
-[docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#numbering) (type immediates,
+[docs/compiler/lowering-catalog.md](lowering-catalog.md#numbering) (type immediates,
 direct constant globals, `ref.func`). Context key ids are content hashes written as
 constants. An index space that leaves fewer than 95 percent of functions
 hitting wasmtime's cache after one addition moves behind a getter.

@@ -1,5 +1,5 @@
-## Queries over the graph of instantiated supertraits: a port of
-## `hd_mono::dyn_graph` (#1987). Like rustc's `prepare_vtable_segments`, an
+## Queries over the graph of instantiated supertraits
+## (#1987). Like rustc's `prepare_vtable_segments`, an
 ## explicit stack and a visited set of instantiated traits, not a walk of
 ## inheritance paths. Unlike rustc's segmented vtable, hd keeps a pointer
 ## to each direct parent's table.

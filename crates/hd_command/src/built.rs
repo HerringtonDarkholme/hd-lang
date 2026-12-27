@@ -1,5 +1,5 @@
 //! A program's module, which stands alone: it carries the positions that a
-//! panic's report names (`crates/hd_mono/DESIGN.md` "Positions"), so it runs
+//! panic's report names (`docs/compiler/back-half.md` "Positions"), so it runs
 //! the same from `hd run`, from `build/` and from an installation. A build of
 //! the same inputs takes the stored one (#1510).
 

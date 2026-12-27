@@ -1,5 +1,5 @@
 //! Where a linked module's code stands in the sources of its build
-//! (`crates/hd_mono/DESIGN.md` §13.8 "Positions"): `selfhost/src/diag/frames.hd`
+//! (`docs/compiler/back-half.md` §13.8 "Positions"): `selfhost/src/diag/frames.hd`
 //! finds that, and here is what it asks of the build.
 
 use std::sync::Arc;

@@ -1,6 +1,5 @@
-## The per-program instance table and its growth limits: a port of
-## `InstanceTable` of `hd_mono::layout` (`docs/compiler/data-structures.md`
-## §3.22, `crates/hd_mono/DESIGN.md` §13.4), one column per field.
+## The per-program instance table and its growth limits (`docs/compiler/data-structures.md`
+## §3.22, `docs/compiler/back-half.md` §13.4), one column per field.
 ##
 ## The growth rule is the Swift specializer's: a specialization loops only
 ## when its substitutions nest deeper than the caller's.

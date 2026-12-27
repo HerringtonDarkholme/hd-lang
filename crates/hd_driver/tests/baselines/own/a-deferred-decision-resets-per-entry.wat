@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $value'2 i32)
+  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $value'2 i32)
     ;; 8 |     for round in 0..rounds:
     block
       loop
@@ -31,8 +31,12 @@
         i32.const 0
         local.set $t2
         local.get $xs
-        i32.load $heap
+        i32.load $heap offset=8
         local.set $t3
+        local.get $xs
+        i32.load $heap
+        local.tee $t4
+        local.set $t5
         block
           loop
             local.get $t2
@@ -50,7 +54,7 @@
             i32.eq
             br_if 1
     ;; 13 |             xs[i] = i32(round)
-            local.get $t3
+            local.get $t5
             local.get $value'2
             i32.const 4
             i32.mul
@@ -63,8 +67,7 @@
         end
     ;; 14 |         total += xs[0]
         i32.const 0
-        local.get $xs
-        i32.load $heap offset=8
+        local.get $t3
         i32.ge_u
         if
           i32.const 189 ;; &"index-out-of-bounds"
@@ -76,8 +79,7 @@
           unreachable
         end
         local.get $total
-        local.get $xs
-        i32.load $heap
+        local.get $t4
         i32.load $heap
         i32.add
         local.set $total

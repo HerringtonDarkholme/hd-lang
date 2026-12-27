@@ -18,6 +18,7 @@
 //! body, and a default body's result type is its checked body's root.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
@@ -25,12 +26,14 @@ use hd_opt::steps::Step;
 use hd_tir::Body;
 use hd_types::{Ty, TyData, TyList};
 
+use self::kept::{KeptBody, Named};
 use self::reads::{Kind, Reads};
 use self::recorded::{Fact, Summaries};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod entries;
+pub(super) mod kept;
 pub(super) mod names;
 pub(crate) mod reads;
 pub(crate) mod recorded;
@@ -105,7 +108,7 @@ impl Env<'_> {
     /// Instance `(def, args)` as collection keys it ([`Node`]): a
     /// row-polymorphic body is compiled once, whatever keys its row argument
     /// lists, and takes those keys' providers in a context
-    /// (`req.poly.one-body`, `crates/hd_mono/DESIGN.md` §12.4).
+    /// (`req.poly.one-body`, `docs/compiler/back-half.md` §12.4).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
         let pool = &self.run.pool;
         let owner = self.generics_owner(def);
@@ -128,9 +131,6 @@ impl Env<'_> {
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
     fn render_lifted(&self, (def, args): Node, owned: &Body) {
-        if self.run.host.render_tir.is_empty() {
-            return;
-        }
         let lifted = lock(&self.run.lifted).get(&(def, args)).cloned();
         for k in lifted.unwrap_or_default() {
             let k = u16::try_from(k).unwrap_or(u16::MAX);
@@ -170,7 +170,7 @@ impl Env<'_> {
     /// Generic instance `node`'s body after the passes
     /// (`Env::instance_body`), as a bottom-up walk ([`Run::owned_bottom_up`])
     /// owned it, or took it from the store; `None` when it has no body.
-    pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<std::sync::Arc<Body>>> {
+    pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<Arc<KeptBody>>> {
         let known = || lock(&self.run.instances).get(&node).cloned();
         let owned = known().or_else(|| {
             // No walk owned it, as one ends at the depth limit: its callees are
@@ -181,7 +181,9 @@ impl Env<'_> {
             known()
         });
         let owned = owned.transpose()?.flatten();
-        if let Some(owned) = &owned {
+        if !self.run.host.render_tir.is_empty()
+            && let Some(owned) = owned.as_ref().and_then(|b| self.run.kept_body(self.p, b))
+        {
             self.render_lifted(node, owned);
         }
         Ok(owned)
@@ -283,9 +285,7 @@ type Inlined = HashMap<Node, (walk::Form, Hash128)>;
 struct Owned {
     node: Node,
     /// Its owned form and that one's hash, or why the passes refused it.
-    made: StageResult<(Body, Hash128)>,
-    /// Of its stored bytes, where a dev link reads them ([`Wire`]).
-    named: Option<Named>,
+    made: StageResult<KeptBody>,
 }
 
 impl Run<'_> {
@@ -416,21 +416,15 @@ impl Run<'_> {
     }
 
     /// Keeps what the passes made of a node, or why they refused it: an
-    /// instance's for collection, an item's own in its lazy body, with what
-    /// its stored bytes say.
+    /// instance's for collection, an item's own in its lazy body.
     fn keep_owned(&self, p: &ProgramTables, owned: Owned) {
-        let Owned { node, made, named } = owned;
+        let Owned { node, made } = owned;
         if node.1 != TyList::EMPTY {
-            let made = made.map(|(body, _)| std::sync::Arc::new(body));
-            if let (Ok(body), Some(named)) = (&made, named) {
-                keep_wire(p, body, Some(body), named);
-            }
-            lock(&self.instances).insert(node, made.map(Some));
-        } else if let Some(lazy) = self.lazy_body(p, node.0)
-            && lazy.owned.set(made).is_ok()
-            && let (Some(Ok((body, _))), Some(named)) = (lazy.owned.get(), named)
-        {
-            keep_wire(p, body, None, named);
+            let made = made.map(|body| Some(Arc::new(body)));
+            lock(&self.instances).insert(node, made);
+        } else if let Some(lazy) = self.lazy_body(p, node.0) {
+            // Two walks may own one body, and make the same of it.
+            let _ = lazy.owned.set(made);
         }
     }
 
@@ -443,11 +437,21 @@ impl Run<'_> {
 
     /// Verifies `body`, taken from the store, in a build that verifies one:
     /// `Collect` fails with what the verifier finds first.
-    fn verify_taken(&self, p: &ProgramTables, body: &Body) {
+    fn verify_taken(&self, p: &ProgramTables, kept: &KeptBody) {
         #[cfg(feature = "testing")]
-        let armed = test_hooks::verify_stored(self, p, body);
+        let armed = test_hooks::verifies_stored(self);
         #[cfg(not(feature = "testing"))]
         let armed = false;
+        if !armed && !self.verifies_cache_hits() && !self.verifies_own() {
+            return;
+        }
+        let Some(body) = self.kept_body(p, kept) else {
+            return;
+        };
+        #[cfg(feature = "testing")]
+        if armed {
+            test_hooks::check_stored(self, p, body);
+        }
         // A verifying build holds a stored body to the verifier its cold
         // build passed, so a store or wire fault fails it as a cold one
         // would (#2861).
@@ -476,45 +480,6 @@ impl ProgramTables {
             lock(&self.scans).insert(n, scans.into());
         }
     }
-}
-
-/// An owned form's wire content hash (`hd_tir::body::tir_hash`) and
-/// the declarations its tables name, from the bytes the store holds or
-/// was just given: a dev link's unit key reads them ([`Wire`]) instead of
-/// encoding the body again.
-/// The final field records which types the key supplies for the debug
-/// re-encoding check. Reach and unit keys include the instance identity.
-pub(super) type Named = (Hash128, Box<[DefId]>, TyList);
-
-/// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
-fn named(wire: &[u8], paths: &[hd_base::PathId], args: TyList) -> Named {
-    let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-    (hd_tir::body::tir_hash(wire), defs, args)
-}
-
-/// The [`Named`] of a body the run keeps, by its address
-/// (`ProgramTables::wires`). An instance's entry holds its body, so no
-/// later body takes the address; an item's lives in its lazy body, as
-/// long as the tables.
-pub(super) struct Wire {
-    pub(super) named: Named,
-    _keep: Option<std::sync::Arc<Body>>,
-}
-
-/// Keeps `named` for `body`, now placed where the run keeps it; `keep` is
-/// an instance's shared body.
-pub(super) fn keep_wire(
-    p: &ProgramTables,
-    body: &Body,
-    keep: Option<&std::sync::Arc<Body>>,
-    named: Named,
-) {
-    let wire = Wire {
-        named,
-        _keep: keep.cloned(),
-    };
-    let at = std::ptr::from_ref(body).addr();
-    p.wires.write(at as u64).insert(at, wire);
 }
 
 #[cfg(feature = "testing")]
