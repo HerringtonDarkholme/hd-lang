@@ -520,8 +520,8 @@ without inlining it, owning it or walking its callees.
   layout facts are at hand (whether a type has counted leaves), and the passes run only on the bodies a program reaches, a small share
   of the checked ones. In `ModuleFinish` they would run
   on every body of every checked module.
-- **Fixtures.** The `tir` view shows checker output, and the `own` view
-  (`hd_testkit`'s stage views) shows a body after the passes, so every
+- **Fixtures.** The `tir` view of a stage case shows checker output, and
+  the `own` view shows a body after the passes, so every
   pass's decisions are reviewable as baseline diffs.
 
 ### What the passes read

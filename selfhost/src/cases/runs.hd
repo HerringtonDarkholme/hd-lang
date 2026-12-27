@@ -1,0 +1,156 @@
+## The `stdout`, `functions` and `tests` views: a program built from `main` or
+## from its `tests:` blocks, and what it does on the default host.
+##
+## Cost: a pass over the functions or the test cases, and one over the output.
+use pkg.cases.build.{Built, Ran}
+use pkg.cases.reports.diagnostics
+use pkg.cases.text.quoted
+use std.text.StringBuilder
+
+## Why `built` is no program to run, or none.
+pub fn refused(built: &Built) -> string?:
+    if built.module && built.reports.is_empty():
+        return .None
+    .Some("build failed\n${diagnostics(built)}")
+
+## What a run did: its exit status, then each stream that is not empty; or why
+## the host failed.
+##
+## A program that hangs or is too slow for a stage case is an error, which is no
+## baseline, so a hang cannot be blessed (#3152).
+##
+## The stderr of a checked build ends with the lines `cycles freed: ...` only
+## when the driver has a feature that another crate may turn on, so they are left
+## out. Leaks and double frees still fail the run.
+pub fn stdout(ran: Ran) -> Result[string, string]:
+    let (exit, stdout, stderr) = match ran:
+        .Ended(exit, stdout, stderr) => (exit, stdout, stderr)
+        .Overran => return .Err("the program did not end within the host's limit")
+        .Failed(why) => return .Ok("host failed: $why\n")
+    out := StringBuilder::new()
+    out.push("exit: $exit\n")
+    shown := without_cycles(string::from_utf8_lossy(stderr), "\n")
+    for (name, text) in [("stdout", string::from_utf8_lossy(stdout)), ("stderr", shown)]:
+        if !text.is_empty():
+            out.push("-- $name\n$text")
+            if !text.ends_with("\n"):
+                out.push("\n<no newline at end>\n")
+    .Ok(out.build())
+
+# `text`, whose lines end with `end`, without the checked report's.
+fn without_cycles(text: string, end: string) -> string:
+    out := StringBuilder::new()
+    for line in text.split_inclusive(end):
+        if !line.starts_with("cycles freed: "):
+            out.push(line)
+    out.build()
+
+## Every function of a program, in the order of its module: its debug name, then
+## the type arguments of an instance.
+pub fn functions(built: &Built) -> string:
+    linked := built.functions.iter().map(fn(f): (f.index, f.name, f.type_args.join(", ")))
+    let mut linked: List[(u32, string, string)] = linked.collect()
+    linked.sort_by_key(fn(f): f._0)
+    out := StringBuilder::new()
+    for (_, name, type_args) in linked:
+        out.push(if type_args.is_empty(): "$name\n" else: "$name [$type_args]\n")
+    out.build()
+
+## What the build of the `tests:` blocks says: its diagnostics, then each test
+## case as `kind "name" file:line`, with why it is ignored and the panic that it
+## expects.
+pub fn plan(built: &Built) -> string:
+    out := StringBuilder::new()
+    out.push("${diagnostics(built)}-- plan\n")
+    for case in &built.`tests`:
+        out.push("${case.kind} ${quoted(case.name)} ${case.file}:${case.line}")
+        for why in case.ignore:
+            out.push("; ignore: $why")
+        for text in case.expect_panic:
+            out.push("; expect panic: $text")
+        out.push("\n")
+    out.build()
+
+## The test cases to run, as the host takes them: `test:init:kind`, with commas
+## between them. Empty for none.
+pub fn chosen(built: &Built) -> string:
+    let mut chosen: List[string] = []
+    for case in &built.`tests`:
+        for (test, init) in case.run:
+            if case.ignore.is_none():
+                chosen.push("$test:$init:${case.kind}")
+    chosen.join(",")
+
+## The record of each test case that ran, after the case's name.
+pub fn results(built: &Built, ran: Ran) -> Result[string, string]:
+    records := match ran:
+        .Ended(0, records, _) => string::from_utf8_lossy(records)
+        _ => return stdout(ran)
+    let mut names: Map[u32, string] = {}
+    for case in &built.`tests`:
+        for (test, _) in case.run:
+            if case.ignore.is_none():
+                _ := names.get_or_insert(test, case.name)
+    out := StringBuilder::new()
+    for line in records.lines():
+        out.push("${named(line, &names).unwrap_or(line)}\n")
+    .Ok(out.build())
+
+# A record, `{"test":N,...}`, with the name of case `N` in place of the number.
+fn named(line: string, names: &Map[u32, string]) -> string?:
+    let (test, rest) = line.strip_prefix("{\"test\":")?.split_once(",")?
+    name := names.get(&test.parse::[u32]().ok()?).copied()?
+    .Some("$name: {${without_cycles_in_json(rest)}")
+
+# The fields of a record without the checked report's lines in its `"stderr"`,
+# for the reason that [`stdout`] gives.
+fn without_cycles_in_json(fields: string) -> string:
+    let .Some((before, rest)) = fields.split_once("\"stderr\":\"") else:
+        return fields
+    # Up to the quote that no backslash escapes.
+    let end: usize = 0
+    let escaped = false
+    for b in rest.bytes():
+        if b == 0x22 && !escaped:
+            break
+        escaped = b == 0x5C && !escaped
+        end += 1
+    "$before\"stderr\":\"${without_cycles(rest.slice(0, end), "\\n")}${rest.slice(end, rest.len())}"
+
+tests:
+    fn shown(exit: u8, out: string, err: string) -> string:
+        stdout(.Ended(exit, out.to_utf8(), err.to_utf8())).expect("it ended")
+
+    it("a run shows its status and the streams that hold something"):
+        assert_equal(shown(0, "hi\n", ""), "exit: 0\n-- stdout\nhi\n")
+        assert_equal(
+            shown(3, "a", "b\n"),
+            "exit: 3\n-- stdout\na\n<no newline at end>\n-- stderr\nb\n",
+        )
+        assert_equal(stdout(.Failed("it crashed")), .Ok("host failed: it crashed\n"))
+        assert_equal(
+            stdout(.Overran).err(),
+            .Some("the program did not end within the host's limit"),
+        )
+
+    it("a run shows the same text with and without the checked report"):
+        report := "cycles freed: 0 closure envs, 0 local cells, 0 objects\n"
+        # Only the report on stderr: no stderr section at all.
+        assert_equal(shown(0, "hi\n", report), shown(0, "hi\n", ""))
+        # A panic's own stderr stays, around the report.
+        assert_equal(shown(101, "", "panic: boom\n$report"), "exit: 101\n-- stderr\npanic: boom\n")
+        # A line that only mentions the words is program output.
+        assert_equal(
+            shown(0, "", "no cycles freed: here\n"),
+            "exit: 0\n-- stderr\nno cycles freed: here\n",
+        )
+
+    it("a record shows the same text with and without the checked report"):
+        bare := "\"status\":0,\"stdout\":\"\",\"stderr\":\"\"}"
+        report := "\"status\":0,\"stdout\":\"\",\"stderr\":\"cycles freed: 0 objects\\n\"}"
+        assert_equal(without_cycles_in_json(report), bare)
+        # An escaped quote inside a panic's stderr does not end the text.
+        with := "\"stderr\":\"panic: \\\"boom\\\"\\ncycles freed: 0 objects\\n\",\"x\":1}"
+        assert_equal(without_cycles_in_json(with), "\"stderr\":\"panic: \\\"boom\\\"\\n\",\"x\":1}")
+        for text in ["\"stderr\":\"no cycles freed: here\\n\"}", "\"status\":0}"]:
+            assert_equal(without_cycles_in_json(text), text)

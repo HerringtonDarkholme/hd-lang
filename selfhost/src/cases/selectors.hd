@@ -2,7 +2,8 @@
 ##
 ## A selector is a runtime name without `rt:` and `#k`, or an item's exact path.
 ## It never expands a call graph.
-use pkg.cases.wat.{Function, short_name}
+use pkg.cases.build.Function
+use pkg.cases.wat.short_name
 use std.cmp.min
 use std.text.StringBuilder
 

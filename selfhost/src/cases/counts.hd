@@ -1,0 +1,104 @@
+## The `counts` view: the count operations left in the emitted code, each with
+## its reason, whose origin lies inside the subject.
+##
+## A function that has an instruction of the subject also shows those of its
+## operations that have no source position (exit releases, a temporary's free),
+## marked `(no span)` at its last line. The backend says what each counts and
+## where it comes from: the view searches no WAT and guesses nothing from a
+## numbered local.
+use pkg.cases.build.{Built, Code, Count, declared}
+use pkg.cases.case.{Build, Program}
+use pkg.cases.dump.Dump
+
+## The view of `program`, whose functions of the case, in the order of
+## [`declared`], have the code `codes`.
+##
+## Cost: a pass over their instructions and their operations.
+pub fn counts(program: &Program, build: &Build, built: &Built, codes: &List[Code]) -> string:
+    out := box(Dump::new(program))
+    for (place, code) in declared(build, built).into_iter().zip(codes):
+        function(out, program, built.functions[place].item.unwrap_or(""), code)
+    built.finish(out, program, .Some("no count operations"))
+
+fn function(out: *mut Dump, program: &Program, item: string, code: &Code) -> void:
+    let last: usize? = .None
+    for (_, span) in &code.instructions:
+        for (lo, hi) in span:
+            if program.inside(lo, hi) && last.is_none_or(fn(at): at < lo):
+                last = .Some(lo)
+    let .Some(last) = last else:
+        return
+    let mut inside: List[(usize, string)] = []
+    let mut without: List[string] = []
+    for c in &code.counts:
+        row := "${c.action} ${c.subject} (${c.reason})"
+        match c.span:
+            .Some((lo, hi)) =>
+                if program.inside(lo, hi):
+                    inside.push((lo, "  $row"))
+            .None => without.push("  (no span) $row")
+    if inside.is_empty() && without.is_empty():
+        return
+    out.at(inside.iter().map(fn(one): one._0).min().unwrap_or(last))
+    out.row(item)
+    for (lo, row) in inside:
+        out.at(lo)
+        out.row(row)
+    out.at(last)
+    for row in without:
+        out.row(row)
+
+tests:
+    use pkg.cases.build.Function
+
+    fn code(
+        instructions: List[(usize, usize)?],
+        operations: List[(string, (usize, usize)?)],
+    ) -> Code:
+        Code {
+            own_locals: "",
+            instructions: [for at in instructions => ("nop", at)],
+            locals: [],
+            statics: [],
+            globals: [],
+            counts: [for (subject, span) in operations => Count {
+                action: "retain",
+                subject,
+                reason: "stored",
+                span,
+            }],
+            own: "",
+        }
+
+    # The view of `text`, whose functions `app/main/f0`, ... have `codes`.
+    fn view(text: string, codes: List[Code]) -> string:
+        program := Program::new(text).expect("a program")
+        let mut functions = [Function { index: 9, name: "rt:enc#1" }]
+        for k in 0..codes.len():
+            item := "app/main/f$k"
+            functions.push(Function { index: u32(k), name: "$item#0", item: .Some(item) })
+        built := Built { module: true, functions }
+        counts(&program, &Build {}, &built, &codes)
+
+    it("an operation goes below its line, and one without a place below the last"):
+        text := "aa\nbb\ncc\n"
+        shown := view(
+            text,
+            [
+                code(
+                    [.Some((0, 1)), .Some((3, 4)), .None],
+                    [("A", .Some((3, 4))), ("B", .None), ("C", .Some((0, 1)))],
+                ),
+            ],
+        )
+        assert_equal(
+            shown,
+            "aa\n> app/main/f0\n>   retain C (stored)\nbb\n>   retain A (stored)\n>   (no span) retain B (stored)\ncc\n",
+        )
+
+    it("a function outside the subject shows nothing"):
+        text := "aa\n# subject\nbb\n"
+        outside := code([.Some((0, 1)), .None], [("A", .Some((0, 1))), ("B", .None)])
+        assert_equal(view(text, [outside.clone()]), "no count operations\n")
+        inside := code([.Some((13, 14))], [("A", .Some((0, 1))), ("B", .None)])
+        assert_equal(view(text, [outside, inside]), "app/main/f1\n  (no span) retain B (stored)\n")
