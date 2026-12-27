@@ -1,0 +1,21 @@
+# @dump: stdout
+# Each round pairs the value with itself, so the instance at depth `d` has
+# `2 ** d` leaves and `d + 1` distinct types. The limit stops it 33 levels past
+# the first argument, and the message cuts the type.
+trait Grow:
+    fn grow(self, depth: i32) -> i32
+
+struct Pair[A, B]:
+    a: A
+    b: B
+
+impl[A < Copy, B < Copy] Grow for Pair[A, B]:
+    fn grow(self, depth: i32) -> i32:
+        if depth == 0: return depth
+        deeper(Pair { a: self, b: self }, depth - 1)
+
+fn deeper[G < Grow](value: G, depth: i32) -> i32:
+    value.grow(depth)
+
+pub fn main() -> void:
+    _ := deeper(Pair { a: +1, b: +2 }, +3)

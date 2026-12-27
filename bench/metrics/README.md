@@ -491,10 +491,33 @@ doubling more for allocated bytes, whose buffers round up. For `hd fmt`,
 files together, since the formatter copies both. Counters
 under 1,000 units at 4n (1 MB for allocated bytes) are not judged. A
 failing line names the counter and its two counts. The `known` rows in
-`tools/src/metrics_scale.hd` list the lines already filed as issues; such a line
-passes until it turns linear, then fails until its row is removed. The
+`tools/src/metrics_scale.hd` list the counters already filed as issues; such a line
+passes until it turns linear, then fails until its row is removed, and any
+other counter of it still fails. The
 counters do not see work that neither allocates nor hashes, such as a
 linear scan per lookup.
+
+Beside the shapes, the check runs programs that hd code writes: a row of
+[`metrics_scale_checks.hd`](../../tools/src/metrics_scale_checks.hd) (run
+by `hd check`, or `hd lint`) or
+[`metrics_scale_builds.hd`](../../tools/src/metrics_scale_builds.hd)
+(`hd build`, `hd build --release`, `hd test`) names a function from a size
+to a program. They hold the shapes that a stage once met with a cost that
+grew faster than the program, many of them wrong programs. A row adds to
+the judgement above:
+
+- `says`: the diagnostics that the program must have at each size, such as
+  one code once, or once for each unit of the size.
+- `power`: the power of the size that the cost may grow with, 1 unless the
+  row says otherwise. 0 is a cost that stays, compared whole.
+- `prints`: what the built program prints at the large size.
+- `module_bytes`: the bytes of the module that a build writes, judged as
+  one more counter.
+- `hashes` first loses 28,672, which a run pays once when the tables that
+  std filled grow.
+
+A row whose two sizes are equal is a program at a limit of the language or
+of an engine: it runs once, and only what it says and prints is checked.
 
 The coverage table closes the run. Of the parser's closed `SyntaxKind`
 set, as `parse_check --tree` dumps each shape, every kind must appear in
@@ -502,7 +525,7 @@ a repeated shape, so a new kind with no shape fails; the kinds a nested
 shape holds are reported with the misses listed. `Error` (only source
 that does not parse) is exempt.
 
-`HD_SCALE_SHAPES=A,B` measures only those shapes. To print one package:
+`HD_SCALE_SHAPES=A,B` measures only those shapes and programs. To print one package:
 `bash scripts/hd-tools.sh metrics-source scale SHAPE K`. The
 self-test builds `hd` with `--features plant-quadratic`, which hashes
 every pair of source lines while `HD_WORK` is set; a repeated shape then

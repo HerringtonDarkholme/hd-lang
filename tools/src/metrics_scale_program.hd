@@ -1,0 +1,88 @@
+## A program of a chosen size, for the scale check (`metrics_scale`): the
+## rows of `metrics_scale_checks` and `metrics_scale_builds` are functions
+## from a size to a program, where a shape of `metrics_shapes` is a template.
+
+## What `hd` reports for a program, whatever its size.
+pub enum Says:
+    Nothing
+    ## Warnings at most.
+    NoError
+    ## This code once, whatever the size.
+    Once(code: string)
+    ## This code, once for each unit of the size.
+    Each(code: string)
+    ## This code this many times.
+    Times(code: string, count: usize)
+    ## This code at least once, and no other.
+    Any(code: string)
+    ## This code, for each unit of the size at least once, among others.
+    Many(code: string)
+
+## The command that is measured.
+pub enum How:
+    Check
+    ## A check with the linter, whose findings are not held to anything.
+    Lint
+    Build
+    Release
+    Test
+
+## The files of a package, by path.
+pub type Files = Map[string, string]
+
+pub struct Program:
+    pub name: string
+    pub files: fn(usize) -> Files
+    ## The two sizes that are compared.
+    pub small: usize
+    pub large: usize
+    pub says: Says
+    pub how: How = .Check
+    ## The power of the size that the cost may grow with; 0 is a cost that
+    ## stays, compared whole.
+    pub power: usize = 1
+    ## What the built program prints at a size; `.None` does not run it.
+    pub prints: *(fn(usize) -> string)? = .None
+    ## The engine that runs it.
+    pub engine: string = "node"
+
+## A program of one file.
+pub fn main_file(
+    name: string,
+    small: usize,
+    large: usize,
+    says: Says,
+    how: How,
+    source: fn(usize) -> string,
+) -> Program:
+    Program { name, files: fn(n) -> Files: { "src/main.hd": source(n) }, small, large, says, how }
+
+## A program of one file that is checked.
+pub fn shape(
+    name: string,
+    small: usize,
+    large: usize,
+    says: Says,
+    source: fn(usize) -> string,
+) -> Program:
+    main_file(name, small, large, says, .Check, source)
+
+## `line(0)` to `line(n - 1)`, one after another.
+pub fn each(n: usize, line: fn(usize) -> string) -> string:
+    [for i in 0..n => line(i)].join("")
+
+## [`each`], from the last to the first.
+pub fn back(n: usize, line: fn(usize) -> string) -> string:
+    [for i in 0..n => line(n - i - 1)].join("")
+
+## `part(0)` to `part(n - 1)`, with `between` between two.
+pub fn joined(n: usize, between: string, part: fn(usize) -> string) -> string:
+    [for i in 0..n => part(i)].join(between)
+
+## The indentation of a block `depth` deep.
+pub fn pad(depth: usize) -> string:
+    "    ".repeat(depth)
+
+## `inner` inside `depth` pairs of `open` and `close`.
+pub fn wrapped(depth: usize, open: string, inner: string, close: string) -> string:
+    open.repeat(depth) + inner + close.repeat(depth)
