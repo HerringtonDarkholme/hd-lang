@@ -77,11 +77,9 @@ impl Env<'_> {
                             continue;
                         };
                         rows.words.u8(1 + u8::from(body.function));
-                        rows.count(body.params.len());
-                        body.params.iter().try_for_each(|&t| rows.ty(t))?;
+                        rows.types(&body.params);
                     }
-                    Some(())
-                })?;
+                });
             }
             _ => return None,
         }

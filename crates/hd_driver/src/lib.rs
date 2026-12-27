@@ -37,7 +37,7 @@ use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_types::impls::{MemberStep, OwnerMap};
 use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::{InternPool, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyList};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -166,7 +166,7 @@ use session::{InputEntries, ReplInputs};
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 
 /// What every toolchain key of this compiler with its own std holds, for
-/// `hd_cache::disk::DiskStore::with_compiler`.
+/// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
     hd_base::hash128(format!("{COMPILER} std={:032x}", NATIVE_STD_HASH.0).as_bytes())
@@ -664,6 +664,7 @@ impl Output {
         for (i, report) in self.reports.iter().enumerate() {
             let code = report
                 .code
+                .as_ref()
                 .map_or(String::new(), |c| format!("{}: ", c.as_str()));
             let (severity, place) = (report.severity_word(), at(d.primary[i]));
             let _ = writeln!(out, "{severity}: {place}: {code}{}", report.message);
@@ -1845,7 +1846,7 @@ fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
         "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
     });
     diags.error(
-        Code::InvalidManifest,
+        Code::INVALID_MANIFEST,
         Span {
             file: FileId::NONE,
             lo: 0,
@@ -2277,10 +2278,10 @@ fn run_setup<'r>(
         );
     }
     for (span, message) in &loops {
-        lock(&run.diags).error(Code::ModuleCycle, *span, message);
+        lock(&run.diags).error(Code::MODULE_CYCLE, *span, message);
     }
     for message in &run.table.package_cycles {
-        lock(&run.diags).error(Code::PackageCycle, modules::NOWHERE, message);
+        lock(&run.diags).error(Code::PACKAGE_CYCLE, modules::NOWHERE, message);
     }
     for (file, code, message) in &run.table.problems {
         let span = Span {
@@ -2288,7 +2289,7 @@ fn run_setup<'r>(
             lo: 0,
             hi: 0,
         };
-        lock(&run.diags).error(*code, span, message);
+        lock(&run.diags).error(code.clone(), span, message);
     }
     drop(setup);
     Ok(run)
@@ -2838,7 +2839,7 @@ impl Run<'_> {
     /// derive instance's is its template's ([`Env::source_span`]).
     fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
         let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
-        lock(&self.diags).error(Code::InstantiationTooDeep, span, message);
+        lock(&self.diags).error(Code::INSTANTIATION_TOO_DEEP, span, message);
     }
 
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
@@ -3121,7 +3122,7 @@ impl Run<'_> {
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
         let bytes = body.write(self.tables());
-        tir_view::text(&self.names(), &bytes.unwrap_or_default(), &kept, &|def| {
+        tir_view::text(&self.names(), &bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
         })
     }
@@ -3266,7 +3267,7 @@ impl Run<'_> {
                 hi,
             };
             lock(&self.diags).error(
-                Code::MissingEntryPoint,
+                Code::MISSING_ENTRY_POINT,
                 span,
                 &format!(
                     "`{entry_key}` has a private `main`; make it `pub` to use it as the entry point"
@@ -3419,7 +3420,7 @@ impl Run<'_> {
             Err(Stop::NoEntry) => {
                 let entry = &starts.entry;
                 lock(&self.diags).error(
-                    Code::MissingEntryPoint,
+                    Code::MISSING_ENTRY_POINT,
                     NOWHERE,
                     &format!("`{entry}` has no `fn main` or top-level statements"),
                 );
@@ -3491,10 +3492,7 @@ impl Run<'_> {
             });
             let structs: Vec<DefId> = structs.collect();
             let types: Vec<Ty> = (structs.iter())
-                .map(|def| {
-                    let adt = hd_types::AdtId::Declared(*def);
-                    self.pool.intern_ty(&TyData::Adt(adt, TyList::EMPTY))
-                })
+                .map(|def| self.pool.declared(*def))
                 .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return false;
@@ -3731,12 +3729,7 @@ impl Env<'_> {
     /// Cost: one pass over the body.
     pub(crate) fn closure_tuple(&self, t: Ty) -> Option<Ty> {
         let pool = &self.run.pool;
-        let TyData::Closure {
-            item, sub, args, ..
-        } = pool.get(t)
-        else {
-            return None;
-        };
+        let (item, sub, args) = pool.closure(t)?;
         if args != TyList::EMPTY {
             return None;
         }
@@ -3748,13 +3741,10 @@ impl Env<'_> {
                 Capture::Value => ty,
                 // A frame cell (#1449) is a slot of the creator's frame,
                 // which outlives the value: its address counts nothing.
-                Capture::Cell | Capture::Frame => pool.reference(ty, true, how == Capture::Cell),
+                Capture::Cell | Capture::Frame => pool.exclusive(ty, how == Capture::Cell),
             });
         }
-        Some(pool.intern_ty(&TyData::Adt(
-            hd_types::AdtId::Product { rest: false },
-            pool.list(&fields),
-        )))
+        Some(pool.tuple(&fields))
     }
 
     /// The body whose types and calls collection's analyses read (exact

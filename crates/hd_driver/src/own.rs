@@ -288,19 +288,17 @@ impl Run<'_> {
     }
 
     /// What `t` is across builds ([`hd_types::content`]).
-    pub(super) fn type_content(&self, t: Ty) -> Option<Hash128> {
+    pub(super) fn type_content(&self, t: Ty) -> Hash128 {
         lock(&self.type_contents).hash((&self.pool, &self.paths, &self.syms), t)
     }
 
     /// The stable hashes of the paths inlined body `form` names: its
-    /// stored bytes' tables, or those its encoding writes. `None` when it
-    /// has no wire form.
+    /// stored bytes' tables, or those its encoding writes. `None` when the
+    /// bytes do not read.
     fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
         match form {
             walk::Form::Stored(wire) => crate::tir::body::path_hashes(wire),
-            walk::Form::Body(body) => {
-                (body.paths(self.tables()).ok()).map(|paths| self.path_hashes(&paths))
-            }
+            walk::Form::Body(body) => Some(self.path_hashes(&body.paths(self.tables()))),
         }
     }
 

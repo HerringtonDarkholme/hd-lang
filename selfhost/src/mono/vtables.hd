@@ -11,7 +11,7 @@ use pkg.mono.dyn_graph.direct_supers
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.program.{CallTarget, SlotRecv, VTable}
 use pkg.mono.rows.slot_methods
-use pkg.mono.stable.{ZERO, hash_set, stable}
+use pkg.hash.stable.{ZERO, hash_set, stable}
 use pkg.mono.subst.strip_newtype
 use pkg.mono.value.exclusive
 use pkg.tir.body.word

@@ -50,7 +50,7 @@ let LARGEST: u64 = 10_485_760
 # has it: together they are above `LARGEST`. The other stages are the page's
 # and those that only tests run.
 let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "lex", "diag", "host_abi", "std"]),
+    ("hd_stages", ["front", "hd", "lex", "diag", "durable", "host_abi", "cache", "std"]),
     ("hd_stages_code", ["opt", "code"]),
 ]
 
@@ -585,9 +585,9 @@ tests:
     it("each stage that hd holds goes to one crate, and one that is not listed is an error"):
         lines := [for (_, names) in &STAGED for name in names => "$name: src"].join("\n")
         got := staged("# front: no\npage: src\n$lines of lib\n").expect("staged")
-        assert_equal(got.len(), 8)
+        assert_equal(got.len(), lines.lines().count())
         assert_equal(got[0], ("front: src", "hd_stages", "front.wasm"))
-        assert_equal(got[7], ("code: src of lib", "hd_stages_code", "code.files"))
+        assert_equal(got.last(), .Some(("code: src of lib", "hd_stages_code", "code.files")))
         assert(staged("front: src\n").is_err())
 
     it("a package that crates.io refuses is an error before any upload"):

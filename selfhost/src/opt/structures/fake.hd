@@ -1,7 +1,7 @@
 ## Generator questions with no generated item, for the tests: a table names
 ## the inert handles.
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.opt.structures.env.{Structures, Supplied, Traversal}
 use pkg.tir.body.{Body, Callee}
 

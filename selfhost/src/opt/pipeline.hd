@@ -4,7 +4,7 @@ use std.testing.{assert, assert_equal}
 
 use pkg.hash.xxh3.Hash128
 use pkg.mono.plan.{BodyPlan, Source}
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.opt.sroa.ColdSpill
 use pkg.opt.value_flow.{ValueFlow, closures, value_flow}
 use pkg.tir.body.{Body, KIND_FN, L_ASSIGNED, L_PARAM, L_READ, READ_COPY}

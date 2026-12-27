@@ -278,7 +278,7 @@ Requirement rows never become type arguments
   open row as the argument of each of its own and inherited row
   parameters (`pkg.program.build.Build.node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
-  placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
+  placeholder (`CANON_MARKERS` of `selfhost/src/types/canon.hd`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned
   body and emitted unit are stored as any other instance's are. Trait-owner arguments, including `Self`, stay
   in instance keys because they select the implementation.

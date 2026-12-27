@@ -32,20 +32,6 @@ use crate::{HD_FAILURE, disk, fail};
 #[cfg(feature = "wasmtime")]
 mod native;
 
-/// Runs the program with the words `args` and its standard streams on `io`, in
-/// a unit test of its REPL, which is at `desk`.
-#[cfg(all(test, feature = "wasmtime"))]
-pub(crate) fn command_at(
-    args: &[&str],
-    io: hd_run_wasmtime::HostIo,
-    desk: &Arc<Desk>,
-) -> Result<RunEnd, String> {
-    let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
-    let args = args.iter().map(|a| (*a).to_owned()).collect();
-    let image = crate::selfhost::program_image()?;
-    native::command(&image, &contract, &setup(&contract, args), io, desk)
-}
-
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
     // An argument that is no Unicode names no file that a text can.

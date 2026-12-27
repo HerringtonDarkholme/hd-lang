@@ -60,46 +60,38 @@ impl Env<'_> {
         w.u32(row);
     }
 
-    /// Tables, then `ty`'s row; `None` for a type with no wire form.
-    pub(super) fn write_ty(&self, ty: Ty, w: &mut Message<'_>) -> Option<()> {
+    /// Tables, then `ty`'s row.
+    pub(super) fn write_ty(&self, ty: Ty, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
-        let row = tables.ty(ty).ok()?;
+        let row = tables.ty(ty);
         w.tell(tables.finish());
         w.u32(row);
-        Some(())
     }
 
     /// Tables, then `args`' row.
-    pub(super) fn write_list(&self, args: TyList, w: &mut Message<'_>) -> Option<()> {
+    pub(super) fn write_list(&self, args: TyList, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
-        let row = tables.list(args).ok()?;
+        let row = tables.list(args);
         w.tell(tables.finish());
         w.u32(row);
-        Some(())
     }
 
     /// Tables, then an instance's item and arguments.
-    pub(super) fn write_node(
-        &self,
-        (def, args): (DefId, TyList),
-        w: &mut Message<'_>,
-    ) -> Option<()> {
+    pub(super) fn write_node(&self, (def, args): (DefId, TyList), w: &mut Message<'_>) {
         let mut tables = self.blank(w);
         let row = tables.def(def);
-        let list = tables.list(args).ok()?;
+        let list = tables.list(args);
         w.tell(tables.finish());
         w.u32(row);
         w.u32(list);
-        Some(())
     }
 
     /// Whether there is a body, then its hash and wire form.
-    fn write_code(&self, code: Option<(&Body, Hash128)>, w: &mut Message<'_>) -> Option<()> {
+    fn write_code(&self, code: Option<(&Body, Hash128)>, w: &mut Message<'_>) {
         if let Some((body, hash)) = opt(code, w) {
             w.hash(hash);
-            self.tell_body(body, w).ok()?;
+            self.tell_body(body, w);
         }
-        Some(())
     }
 
     /// The answer to a question of the stage; `None` for one that does not
@@ -129,10 +121,7 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "start" => self.rows(w, |rows| {
-                self.start(rows);
-                Some(())
-            })?,
+            "start" => self.rows(w, |rows| self.start(rows)),
             // The stored declarations of a module or a unit, by number.
             "section" => w.blob(self.p.items.section(r.u32())?),
             "docs" => self.item_docs(t.def(r.u32())?, w),
@@ -226,11 +215,11 @@ impl Env<'_> {
         let Some(body) = typed else {
             return Some(());
         };
-        w.u32(body.ret().map_or(Some(NONE), |t| tables.ty(t).ok())?);
+        w.u32(body.ret().map_or(NONE, |t| tables.ty(t)));
         let params: Vec<_> = body.params().collect();
         w.len_of(&params);
         for (_, ty) in params {
-            w.u32(tables.ty(ty).ok()?);
+            w.u32(tables.ty(ty));
         }
         Some(())
     }
@@ -319,8 +308,11 @@ impl Env<'_> {
             plans.push(self.run.tuple_plan(t.def(r.u32())?));
         }
         self.rows(w, |rows| {
-            plans.iter().try_for_each(|plan| rows.plan(plan.as_deref()))
-        })
+            for plan in &plans {
+                rows.plan(plan.as_deref());
+            }
+        });
+        Some(())
     }
 
     /// The answers an item's checked body gives, from which the stage makes
@@ -340,7 +332,8 @@ impl Env<'_> {
         }
         if kind == "body" {
             let code = self.checked_body(def, &mut w.reads);
-            return self.write_code(code.map(|(b, h)| (b, *h)), w);
+            self.write_code(code.map(|(b, h)| (b, *h)), w);
+            return Some(());
         }
         let init = self.constant_init(def, &mut w.reads);
         self.write_def(init.unwrap_or(DefId::NONE), w);

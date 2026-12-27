@@ -102,47 +102,6 @@ impl EngineKind {
     }
 }
 
-pub(crate) fn parse(name: &str) -> Result<EngineKind, String> {
-    match name {
-        "node" => Ok(EngineKind::Node),
-        "wasmtime" => match wasmtime::UNAVAILABLE {
-            None => Ok(EngineKind::Wasmtime),
-            Some(why) => Err(why.to_owned()),
-        },
-        _ => Err(format!(
-            "`{name}` is no engine; the engines are `node` and `wasmtime`"
-        )),
-    }
-}
-
-/// The engine a command's words chose, and whether an `--engine` flag
-/// named it. Only a named engine is kept for a module that needs a
-/// package host trait (`cli.host.package.native-cli-choice`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Choice {
-    pub(crate) kind: EngineKind,
-    pub(crate) named: bool,
-}
-
-impl Choice {
-    /// Execution and code generation use the same engine choice for
-    /// each kind of package host contract. A named engine never changes.
-    pub(crate) fn targets(self) -> hd_driver::HostTargets<EngineKind> {
-        if self.named {
-            return hd_driver::HostTargets::fixed(self.kind);
-        }
-        hd_driver::HostTargets {
-            default: self.kind,
-            native: if cfg!(feature = "wasmtime") {
-                EngineKind::Wasmtime
-            } else {
-                EngineKind::Node
-            },
-            external: EngineKind::Node,
-        }
-    }
-}
-
 /// Runs a built program to its end on `kind`, with the process's standard
 /// streams, with the Wasm frames of the trap it ended in, innermost first
 /// (empty when it ended any other way). `level` selects wasmtime's engine
@@ -211,14 +170,6 @@ impl SessionStopper {
     pub(crate) fn stop(&self) {
         if let Self::Wasmtime(stopper) = self {
             stopper.stop();
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> bool {
-        match self {
-            Self::Node => false,
-            Self::Wasmtime(stopper) => stopper.waiting(),
         }
     }
 }
@@ -338,14 +289,6 @@ impl ReplSession {
         }
     }
 
-    pub(crate) fn set_journal_cap(&mut self, cap: usize) {
-        match self {
-            Self::Node(session) => session.cap = cap,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.set_journal_cap(cap),
-        }
-    }
-
     /// Whether the journal still records, so the session can run another
     /// input.
     pub(crate) fn recording(&self) -> bool {
@@ -353,17 +296,6 @@ impl ReplSession {
             Self::Node(session) => session.has_journal,
             #[cfg(feature = "wasmtime")]
             Self::Wasmtime(session) => session.journal().is_some(),
-        }
-    }
-
-    /// The journal's size in bytes so far; 0 on Node, whose journal
-    /// stays in its process.
-    #[cfg(all(test, feature = "wasmtime"))]
-    pub(crate) fn journal_len(&self) -> usize {
-        match self {
-            Self::Node(_) => 0,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.journal().map_or(0, <[u8]>::len),
         }
     }
 
@@ -879,16 +811,6 @@ mod tests {
     #[test]
     fn developer_and_test_builds_default_to_node() {
         assert_eq!(EngineKind::default(), EngineKind::Node);
-    }
-
-    #[cfg(not(feature = "wasmtime"))]
-    #[test]
-    fn wasmtime_is_refused_without_the_feature() {
-        use super::parse;
-        let error = parse("wasmtime").unwrap_err();
-        assert!(error.contains("no wasmtime engine"), "{error}");
-        assert!(error.contains("--features wasmtime"), "{error}");
-        assert_eq!(parse("node"), Ok(EngineKind::Node));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::{Executor, Goal, Host, TestCase};
+use hd_driver::{Goal, Host, TestCase};
 use hd_project::SourceSet as _;
 
 use crate::asked::put_text;
@@ -30,6 +30,8 @@ struct Options {
     jobs: usize,
     engine: EngineKind,
     release: bool,
+    /// Whether the unit tests' program is split into chunks (§19.1).
+    chunks: bool,
 }
 
 /// One package that `hd test` tests.
@@ -90,7 +92,8 @@ fn small(n: usize) -> u32 {
 /// test programs are built. It answers with the path of this program.
 pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let filter = text(r);
-    let (engine, release) = (r.str().to_owned(), flag(r));
+    let engine = crate::asked::build::engine(r)?;
+    let (release, chunks) = (flag(r), flag(r));
     let units: Vec<_> = (0..r.count())
         .map(|_| {
             let number = crate::asked::number(r);
@@ -106,8 +109,9 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let options = Options {
         filter,
         jobs: crate::default_jobs(),
-        engine: crate::engine::parse(&engine)?,
+        engine,
         release,
+        chunks,
     };
     // `hd` hashes its own program, which is the runner too.
     let hd = std::env::current_exe().map_or(String::new(), |hd| hd.to_string_lossy().into_owned());
@@ -391,17 +395,6 @@ fn read_built(bytes: &[u8]) -> Option<Vec<Built>> {
     (r.ok() && r.at_end()).then_some(built)
 }
 
-/// What a chunk of a test program is worth on `engine` (§19.1). Only V8 does
-/// work per defined function in each case's instance, which a chunk saves.
-/// Wasmtime's instances cost the same in a program of any size, so there a
-/// chunk would only collect, link and compile the shared code again.
-fn chunk_price(engine: crate::engine::EngineKind) -> Option<hd_driver::ChunkPrice> {
-    match engine {
-        crate::engine::EngineKind::Node => Some(hd_driver::ChunkPrice::MEASURED),
-        crate::engine::EngineKind::Wasmtime => None,
-    }
-}
-
 /// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1): the
 /// unit-test program, an integration test file (`module.test.integration`)
 /// or a doc test (`module.test.doc.program`), each built on its own.
@@ -483,11 +476,7 @@ fn make(
     };
     let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
     let clock = Wall(Instant::now());
-    let executor = if o.jobs == 1 {
-        Executor::Serial(hd_driver::sched::SerialOrder::Priority)
-    } else {
-        Executor::Pool(o.jobs)
-    };
+    let executor = crate::executor_of(o.jobs);
     let pipeline = crate::Pipeline::of(o.engine, o.release);
     // On Node, each case runs in its chunk's program (§19.1).
     let local = hd_driver::Reuse::default();
@@ -496,7 +485,7 @@ fn make(
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-        test_chunks: chunk_price(o.engine),
+        test_chunks: o.chunks.then_some(hd_driver::ChunkPrice::MEASURED),
         ..program.packages()
     };
     packages.host_declaration_sources[0] = &every;
@@ -691,7 +680,7 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// The job that builds the tests of `hd test FILE` for `engine` in the package
 /// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
-pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) {
+pub(crate) fn build_tests(root: &Path, file: &str, engine: EngineKind, release: bool) {
     let program = disk::load_package(root).expect("package");
     let unit = Unit {
         number: crate::asked::keep(program),
@@ -701,8 +690,9 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
     let options = Options {
         filter: None,
         jobs: crate::default_jobs(),
-        engine: crate::engine::parse(engine).expect("an engine"),
+        engine,
         release,
+        chunks: engine == EngineKind::Node,
     };
     *COMMAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(Command {
         shared: Arc::new(Shared {
@@ -753,6 +743,7 @@ mod stored_build_tests {
                 jobs: crate::default_jobs(),
                 engine: EngineKind::Node,
                 release: false,
+                chunks: true,
             },
             reuse: None,
         }

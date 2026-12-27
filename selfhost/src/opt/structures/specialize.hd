@@ -11,7 +11,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.{Site, inline_sites, known_call, plain_call, unshared}
 use pkg.inline.policy.{COPY_METADATA_BUDGET, bounded_metadata, lends_by_kind}
 use pkg.inline.unused.drop_unused
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.opt.structures.env.{Cx, Traversal}
 use pkg.opt.structures.ordered.{cursor, sequence, starts_at_zero}
 use pkg.tir.body.{Body, Callee, KIND_FN, L_PARAM}

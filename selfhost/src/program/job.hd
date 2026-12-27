@@ -22,7 +22,7 @@ use pkg.mono.instances.source_of
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.program.Collected
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.mono.starts.{Plan, read_plan}
 use pkg.mono.told.tell
 use pkg.mono.whole.whole

@@ -12,7 +12,7 @@
 ## map; only a writer, which changes the rows, does.
 use pkg.cache.key.{Key, key_order, kind_of}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.{hash_order, stable}
+use pkg.hash.stable.{hash_order, stable}
 use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 use std.cmp.{max, min}
@@ -675,21 +675,27 @@ pub fn log_decode(bytes: &List[u8]) -> Log:
 pub fn born(id: Hash128) -> u64:
     (id.hi >> 16) & BORN
 
+# The low 16 bits of the ID of a pack of one large entry.
+let ALONE_MARK: u64 = 0xA10E
+
 ## Whether pack `id` was made for one large entry, by the low 16 bits of the
-## ID (`pack_id` in `crates/hd_cache/src/disk.rs`). No merge copies it: a
+## ID (`pack_id`). No merge copies it: a
 ## run that replaces its entry removes the whole pack.
 pub fn is_alone(id: Hash128) -> bool:
-    id.lo & 0xFFFF == 0xA10E
+    id.lo & 0xFFFF == ALONE_MARK
 
 ## A new pack's ID: its home shard in the top four bits, the time it is made
 ## at in the next 44, as a UUIDv7 leads with its time, then 80 bits of
 ## `unique`. So a table lists a shard's packs oldest first, and the packs
-## that runs made together are known by their IDs alone.
-pub fn pack_id(home: usize, unix_ms: u64, unique: Hash128) -> Hash128:
-    Hash128 {
-        lo: unique.lo,
-        hi: u64(home) << 60 | max(1, unix_ms & BORN) << 16 | unique.hi & 0xFFFF,
-    }
+## that runs made together are known by their IDs alone, as are those of one
+## large entry ([`is_alone`]).
+pub fn pack_id(home: usize, unix_ms: u64, unique: Hash128, alone: bool = false) -> Hash128:
+    let lo = unique.lo
+    if alone:
+        lo = lo >> 16 << 16 | ALONE_MARK
+    else if lo & 0xFFFF == ALONE_MARK:
+        lo ^= 1
+    Hash128 { lo, hi: u64(home) << 60 | max(1, unix_ms & BORN) << 16 | unique.hi & 0xFFFF }
 
 ## The record of a cache's last collection, in the file `gc`: when it
 ## started, in Unix seconds, and the cap it held the cache under.

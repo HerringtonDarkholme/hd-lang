@@ -43,12 +43,8 @@ pub(crate) fn armed() -> Arc<Armed> {
 /// actual type arguments for each instance from its key.
 pub(super) fn verify_wire(run: &Run<'_>, body: &Body, args: hd_types::TyList, wire: &[u8]) {
     if run.armed.verify_stored.load(Ordering::Relaxed) {
-        let again = body.stored(run.tables(), run.pool.list_items(args));
-        assert!(
-            again.is_ok_and(|(again, _)| wire == again.as_slice()),
-            "{}",
-            run.names().path(body.item)
-        );
+        let (again, _) = body.stored(run.tables(), run.pool.list_items(args));
+        assert!(wire == again.as_slice(), "{}", run.names().path(body.item));
     }
 }
 

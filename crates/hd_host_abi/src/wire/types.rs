@@ -598,21 +598,3 @@ wire_struct! {
 
 /// `Write`, a host handle: its handle number.
 pub type Write = Handle;
-
-/// The std types whose value holds a host handle, itself or in a field:
-/// a call that returns one returns a live resource.
-pub const HOLDS_HANDLE: &[&str] = &[
-    "ChildOutput",
-    "ChildProcess",
-    "ChildStdin",
-    "Clock",
-    "Console",
-    "File",
-    "FileWriter",
-    "Http",
-    "StdinHandle",
-    "TcpListener",
-    "TcpStream",
-    "UdpSocket",
-    "Write",
-];

@@ -9,16 +9,21 @@
 //! These tests check that a warm store and a changed entry list keep those
 //! checks right.
 
-use hd_base::diag::Code;
 use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 /// The `(code, line, column)` of each error, in source order.
-fn errors(out: &Output) -> Vec<(Code, usize, usize)> {
+fn errors(out: &Output) -> Vec<(&str, usize, usize)> {
     (out.reports.iter())
         .filter(|d| d.is_error())
-        .map(|d| (d.code.unwrap(), d.line.unwrap(), d.column.unwrap()))
+        .map(|d| {
+            (
+                d.code.as_ref().unwrap().as_str(),
+                d.line.unwrap(),
+                d.column.unwrap(),
+            )
+        })
         .collect()
 }
 
@@ -34,9 +39,9 @@ fn a_warm_cache_reports_the_same_errors() {
         let host = hd_testkit::serial_host(&src, store);
         build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
     };
-    let cold = errors(&run(&store));
-    let warm = errors(&run(&store));
-    assert_eq!(cold, [(Code::UnsatisfiedTraitBound, 1, 18)]);
+    let (cold, warm) = (run(&store), run(&store));
+    let (cold, warm) = (errors(&cold), errors(&warm));
+    assert_eq!(cold, [("unsatisfied-trait-bound", 1, 18)]);
     assert_eq!(warm, cold);
 }
 

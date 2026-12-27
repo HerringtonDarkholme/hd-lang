@@ -118,7 +118,7 @@ impl DiagBuf {
     /// stages still sees it; its report has no code.
     pub fn internal_error(&mut self, primary: Span, message: &str) {
         let text = format!("{INTERNAL_ERROR}{message}");
-        self.push(Code::Unsupported, Severity::Error, primary, &text);
+        self.push(Code::UNSUPPORTED, Severity::Error, primary, &text);
     }
 
     /// Appends another buffer's diagnostics, fix-its included.
@@ -131,7 +131,7 @@ impl DiagBuf {
     /// Appends row `i` of `other` and its fix-its.
     pub fn append_row(&mut self, other: &DiagBuf, i: usize) {
         self.push(
-            other.code[i],
+            other.code[i].clone(),
             other.severity[i],
             other.primary[i],
             other.get_text(other.message[i]),

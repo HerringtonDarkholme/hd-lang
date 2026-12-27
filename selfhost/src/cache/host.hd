@@ -1,18 +1,24 @@
 ## The locks of the compile cache from the program that runs `hd`.
-use pkg.cache.locks.{Lock, Locks}
+use pkg.cache.locks.{How, Lock, Locks}
 use pkg.host.{Launcher, LockFile}
+use std.fs.{File, FsError, FsWrite}
 use std.ops.AsyncDisposable
+use std.path.Path
 
 pub struct HostLocks:
     launcher: *mut dyn Launcher
+    files: *mut dyn FsWrite
 
-pub fn host_locks() -> *mut HostLocks $ Launcher:
-    box(HostLocks { launcher: $.use(Launcher) })
+pub fn host_locks() -> *mut HostLocks $ FsWrite + Launcher:
+    box(HostLocks { launcher: $.use(Launcher), files: $.use(FsWrite) })
 
 struct HostLock:
     file: *mut dyn LockFile
 
 impl Locks for HostLocks:
+    fn file!(*mut self, path: string, how: How) -> Result[*mut dyn File, FsError]:
+        self.files.open_options!(Path(path), how.options())
+
     fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]:
         .Ok(box(HostLock { file: self.launcher.lock_file!(path)? }))
 

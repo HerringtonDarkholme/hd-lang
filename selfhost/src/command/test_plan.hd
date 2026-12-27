@@ -19,7 +19,7 @@ use pkg.doc.examples.DocTest
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.modules.paths.{is_integration, module_below}
-use pkg.mono.stable.{Stable, stable}
+use pkg.hash.stable.{Stable, stable}
 use pkg.types.wire.writer
 use std.collections.Set
 use std.fs.{FsRead, read_text, stat}

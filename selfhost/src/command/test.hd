@@ -677,7 +677,7 @@ tests:
                 "tests" =>
                     # The filter.
                     _ := text(&mut r)
-                    _ := (r.str(), r.u8())
+                    _ := (r.u8(), r.u8(), r.u8())
                     for _ in 0..r.count():
                         let (number, _root) = (r.u64(), r.str())
                         units.push("$number ${text(&mut r).unwrap_or("-")}")
@@ -853,8 +853,8 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
-        # Its options: no release, checked, on Wasmtime, by its host traits.
-        built := ["0 -", "0 tasks/seed.hd 0 1 1 2", "seed is module 7"]
+        # Its options: checked, not optimized, on Wasmtime, by its host traits.
+        built := ["0 -", "0 tasks/seed.hd 1 0 1 2", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
         assert_equal(ran!("--filter rows", disk).units, ["0 -"])

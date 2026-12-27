@@ -1,4 +1,4 @@
-//! Tier 1's resume (`hd_run::durable` replay): a run that crashes at any
+//! A durable run's resume (`selfhost/src/durable/replay.hd`): a run that crashes at any
 //! journal append resumes from its journal, replaying every row with its
 //! output muted, and goes on live. Together the two runs print what an
 //! uninterrupted run prints, and no completed call runs again.
@@ -7,45 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
-use hd_run::durable::{self, Engine as _, Event, Journal, Sink, Tier1, Writer};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::internals::Shared;
-use hd_run_wasmtime::{EngineConfig, HostIo, RunOptions, Wrapped};
+use hd_run_wasmtime::{EngineConfig, HostIo, RunOptions};
+use hd_stages::durable::{Kind, Row};
 
-mod time;
-
-const RUN: u128 = 11;
+use super::journaled::{Journal, Run, ended, is, of, replaying};
 
 mod power_loss;
-
-/// A journal file that a crash cuts off: appends past `left` fail, and
-/// with `torn` the failing one leaves half its frame behind.
-#[derive(Debug)]
-struct Disk {
-    bytes: Vec<u8>,
-    left: usize,
-    torn: bool,
-}
-
-impl Sink for Disk {
-    fn append(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        if self.left == 0 {
-            if std::mem::take(&mut self.torn) {
-                self.bytes.extend_from_slice(&bytes[..bytes.len() / 2]);
-            }
-            return Err(std::io::Error::other("crashed"));
-        }
-        self.left -= 1;
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
-    }
-
-    fn sync(&mut self) -> std::io::Result<()> {
-        // What a power-loss test sees of the storage order.
-        hd_run_wasmtime::internals::fs::mark(self.bytes.len());
-        Ok(())
-    }
-}
+mod time;
 
 pub(crate) fn build(source: &str) -> Vec<u8> {
     let mut sources = hd_project::MemorySources::default();
@@ -105,28 +75,27 @@ fn run_plain(wasm: &[u8]) -> String {
     String::from_utf8(out.take()).unwrap()
 }
 
-fn run(wasm: &[u8], engine: Tier1<Disk>) -> (Ran, Vec<u8>) {
-    run_with(wasm, engine, None)
+fn run(wasm: &[u8], run: Run) -> (Ran, Journal) {
+    run_with(wasm, run, None)
 }
 
 /// [`run`], under the embedder's cancel, asked as `cancel` says ([`run_in`]).
-fn run_with(wasm: &[u8], engine: Tier1<Disk>, cancel: Option<usize>) -> (Ran, Vec<u8>) {
-    let (ran, bytes, _) = run_in(wasm, engine, cancel, None);
-    (ran, bytes)
+fn run_with(wasm: &[u8], run: Run, cancel: Option<usize>) -> (Ran, Journal) {
+    let (ran, journal, _) = run_in(wasm, run, cancel, None);
+    (ran, journal)
 }
 
 /// [`run_with`], with the time limit `wall_ms`, and whether the engine
 /// still replays at the end. With `cancel` the embedder can cancel, and does
-/// once the live run has made that many calls: how long the program takes to
+/// once so many calls of the live run waited: how long the program takes to
 /// compile and start does not decide where.
 fn run_in(
     wasm: &[u8],
-    engine: Tier1<Disk>,
+    run: Run,
     cancel: Option<usize>,
     wall_ms: Option<u64>,
-) -> (Ran, Vec<u8>, bool) {
-    let engine = Arc::new(Mutex::new(engine));
-    let wrapped: Wrapped = engine.clone();
+) -> (Ran, Journal, bool) {
+    let engine = Arc::clone(&run.engine);
     let (out, err) = (Shared::default(), Shared::default());
     let io = HostIo {
         out: Box::new(out.clone()),
@@ -144,7 +113,7 @@ fn run_in(
     };
     let interrupt = hd_run_wasmtime::HostInterrupt::new();
     let options = RunOptions {
-        engine: Some(&wrapped),
+        engine: Some(&engine),
         cancel: cancel.map(|_| (&interrupt, std::time::Duration::from_secs(10))),
         ..RunOptions::default()
     };
@@ -152,9 +121,10 @@ fn run_in(
     let end = std::thread::scope(|s| {
         if let Some(calls) = cancel.filter(|&calls| calls < usize::MAX) {
             let (engine, interrupt, ended) = (&engine, &interrupt, &ended);
+            let made = run.waits();
             s.spawn(move || {
                 while !ended.load(Ordering::Relaxed) {
-                    if made(&engine.lock().unwrap()) >= calls {
+                    if !replaying(engine) && made() >= calls {
                         return interrupt.request();
                     }
                     std::thread::sleep(std::time::Duration::from_millis(2));
@@ -165,84 +135,45 @@ fn run_in(
         ended.store(true, Ordering::Relaxed);
         end
     });
-    let (bytes, replaying, diverged) = {
-        let engine = engine.lock().unwrap();
-        (
-            engine.journal().sink().bytes.clone(),
-            engine.replaying(),
-            engine.diverged().map(str::to_owned),
-        )
-    };
     let ran = Ran {
         end,
         out: String::from_utf8(out.take()).unwrap(),
         err: String::from_utf8(err.take()).unwrap(),
-        diverged,
+        diverged: engine.lock().unwrap().diverged().map(str::to_owned),
     };
-    (ran, bytes, replaying)
-}
-
-/// The calls that the live run `engine` has made; none while it replays.
-fn made(engine: &Tier1<Disk>) -> usize {
-    if engine.replaying() {
-        return 0;
-    }
-    let bytes = &engine.journal().sink().bytes;
-    let journal = durable::read(bytes, RUN).expect("a journal");
-    (journal.events().iter())
-        .filter(|e| matches!(e, Event::Intent { .. }))
-        .count()
+    let replaying = replaying(&engine);
+    drop(engine);
+    (ran, run.over(), replaying)
 }
 
 /// A fresh run whose journal crashes at append `left` (the header is
 /// append 0), tearing that append with `torn`.
-fn fresh(left: usize, torn: bool) -> Tier1<Disk> {
-    let disk = Disk {
-        bytes: Vec::new(),
-        left,
-        torn,
-    };
-    Tier1::new(Writer::create(disk, RUN).unwrap())
+fn fresh(left: usize, torn: bool) -> Run {
+    Run::fresh(left, torn)
 }
 
-/// Resumes the journal `bytes`: what the resume read, and its run.
-fn resume(wasm: &[u8], bytes: &[u8]) -> (Journal, Ran, Vec<u8>) {
-    resume_with(wasm, bytes, None)
+/// Resumes `journal`: what the resume read, its run, and what that wrote.
+fn resume(wasm: &[u8], journal: &Journal) -> (Vec<Row>, Ran, Journal) {
+    resume_with(wasm, journal, None)
 }
 
 /// [`resume`], under the embedder's cancel, asked as `cancel` says
 /// ([`run_in`]).
-fn resume_with(wasm: &[u8], bytes: &[u8], cancel: Option<usize>) -> (Journal, Ran, Vec<u8>) {
-    let journal = durable::read(bytes, RUN).expect("a journal");
-    let disk = Disk {
-        bytes: bytes[..journal.valid_len()].to_vec(),
-        left: usize::MAX,
-        torn: false,
-    };
-    let writer = Writer::resume(disk, RUN, &journal).expect("a writer");
-    // No downtime: the run started now.
-    let engine = Tier1::resume(&journal, writer, std::time::SystemTime::now()).expect("an engine");
-    let (ran, bytes) = run_with(wasm, engine, cancel);
-    (journal, ran, bytes)
+fn resume_with(wasm: &[u8], journal: &Journal, cancel: Option<usize>) -> (Vec<Row>, Ran, Journal) {
+    // No downtime: the run goes on at once.
+    let run = journal.resume(std::time::Duration::ZERO);
+    let (ran, after) = run_with(wasm, run, cancel);
+    (journal.rows(), ran, after)
 }
 
-/// The import of each op a result completed, in `journal`'s order.
-fn completed(journal: &Journal) -> Vec<String> {
-    let name = |op| match journal.event(op) {
-        Some(Event::Intent { import, .. }) => {
-            let (m, n) = journal.import(*import).unwrap();
-            format!("{m} {n}")
-        }
-        other => panic!("op {op:?} is {other:?}"),
-    };
-    journal
-        .events()
-        .iter()
-        .filter_map(|e| match e {
-            Event::Result { op, .. } => Some(name(*op)),
-            _ => None,
-        })
-        .collect()
+/// The import of `row`'s operation.
+fn import(row: &Row) -> String {
+    format!("{} {}", row.module, row.name)
+}
+
+/// The import of each op a result completed, in the order of `rows`.
+fn completed(rows: &[Row]) -> Vec<String> {
+    of(rows, Kind::Result).map(import).collect()
 }
 
 /// The design's order, with a fake charge: each line stands for a
@@ -252,21 +183,14 @@ const ORDER: &str = include_str!("resume/order.hd");
 #[test]
 fn a_crash_at_any_append_resumes_to_the_uninterrupted_output() {
     let wasm = build(ORDER);
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(whole.out, "charge\nremind\norder 42 done\n");
-    let uninterrupted = durable::read(&bytes, RUN).unwrap();
-    let rows = uninterrupted.events().len();
+    let uninterrupted = journal.rows();
+    let rows = uninterrupted.len();
     let lines: Vec<&str> = whole.out.lines().collect();
     let after_row: Vec<usize> = std::iter::once(0)
-        .chain(
-            uninterrupted
-                .events()
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| matches!(e, Event::Result { .. }))
-                .map(|(row, _)| row),
-        )
+        .chain((0..rows).filter(|&row| uninterrupted[row].kind == Some(Kind::Result)))
         .collect();
     assert_eq!(after_row.len(), lines.len());
     for k in 1..rows {
@@ -277,9 +201,10 @@ fn a_crash_at_any_append_resumes_to_the_uninterrupted_output() {
                 "append {k}: {}",
                 first.err
             );
-            let (journal, second, after) = resume(&wasm, &cut);
-            assert_eq!(journal.events().len(), k, "append {k}");
-            assert_eq!(journal.torn() > 0, torn, "append {k}");
+            let (kept, second, after) = resume(&wasm, &cut);
+            assert_eq!(kept.len(), k, "append {k}");
+            let whole_rows = usize::try_from(kept[k - 1].end).unwrap();
+            assert_eq!(cut.bytes.len() > whole_rows, torn, "append {k}");
             assert_eq!(
                 second.end,
                 Ok(Outcome::Exit(0)),
@@ -301,48 +226,32 @@ fn a_crash_at_any_append_resumes_to_the_uninterrupted_output() {
             // The resume keeps every row it read, and ends the run with
             // one result per op, as the uninterrupted run: a call sent
             // again keeps its op.
-            let resumed = durable::read(&after, RUN).unwrap();
-            assert!(resumed.ended(), "append {k}");
-            assert_eq!(resumed.events()[..k], journal.events()[..], "append {k}");
+            let resumed = after.rows();
+            assert!(ended(&resumed), "append {k}");
+            assert_eq!(resumed[..k], kept[..], "append {k}");
             assert_eq!(completed(&resumed), completed(&uninterrupted), "append {k}");
         }
     }
 }
 
 /// The journal of a run of `wasm` cut after its first sleep's result.
-fn after_the_first_sleep(wasm: &[u8]) -> Vec<u8> {
-    let (whole, bytes) = run(wasm, fresh(usize::MAX, false));
+fn after_the_first_sleep(wasm: &[u8]) -> Journal {
+    let (whole, journal) = run(wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
-    let rows = durable::read(&bytes, RUN).unwrap();
-    let sleep = |op| match rows.event(op) {
-        Some(Event::Intent { import, .. }) => {
-            rows.import(*import) == Some(("hd:Clock", "sleep.start"))
-        }
-        _ => false,
-    };
-    let k = rows
-        .events()
-        .iter()
-        .position(|e| matches!(e, Event::Result { op, .. } if sleep(*op)))
-        .unwrap()
-        + 1;
-    let (_, cut) = run(wasm, fresh(k, false));
-    cut
+    let rows = journal.rows();
+    let slept = of(&rows, Kind::Result).find(|row| is(row, "hd:Clock", "sleep.start"));
+    journal.cut(usize::try_from(slept.unwrap().end).unwrap())
 }
 
 #[test]
 fn a_resume_whose_program_asks_otherwise_stops_at_that_row() {
     let cut = after_the_first_sleep(&build(ORDER));
     let edited = build(&ORDER.replace("ms(30)", "ms(31)"));
-    let (journal, ran, after) = resume(&edited, &cut);
+    let (kept, ran, after) = resume(&edited, &cut);
     assert_eq!(ran.end, Ok(Outcome::Diverged), "{}", ran.err);
-    let ((m, n), request) = match &journal.events()[1] {
-        Event::Intent {
-            import, request, ..
-        } => (journal.import(*import).unwrap(), request),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!((m, n), ("hd:Clock", "sleep.start"));
+    assert_eq!(kept[1].kind, Some(Kind::Intent));
+    assert!(is(&kept[1], "hd:Clock", "sleep.start"));
+    let request = &kept[1].bytes;
     let hex = |bytes: &[u8]| {
         bytes.iter().fold(String::new(), |mut out, b| {
             use std::fmt::Write as _;
@@ -371,7 +280,7 @@ fn a_resume_whose_program_asks_otherwise_stops_at_that_row() {
     // The replay muted the line before the call, and the journal keeps
     // its rows: no row follows a divergence, so it resumes again.
     assert_eq!(ran.out, "");
-    assert_eq!(after, cut);
+    assert_eq!(after.bytes, cut.bytes);
 }
 
 #[test]
@@ -388,7 +297,7 @@ fn a_resume_whose_program_ends_before_its_journal_stops_there() {
         )
     );
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("", ""));
-    assert_eq!(after, cut);
+    assert_eq!(after.bytes, cut.bytes);
 }
 
 /// `ORDER` with its charge and reminder appended to a ledger file at
@@ -402,13 +311,13 @@ fn a_crash_at_any_append_charges_the_ledger_once() {
     let ledger = dir.path().join("ledger");
     let path = ledger.to_str().unwrap().replace('\\', "/");
     let wasm = build(&LEDGER.replace("PATH", &path));
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(
         std::fs::read_to_string(&ledger).unwrap(),
         "charge\nremind\n"
     );
-    let rows = durable::read(&bytes, RUN).unwrap().events().len();
+    let rows = journal.rows().len();
     for k in 1..rows {
         for torn in [false, true] {
             std::fs::remove_file(&ledger).unwrap();
@@ -498,51 +407,36 @@ fn a_child_running_across_the_crash_is_lost_after_the_resume() {
     );
 }
 
-/// How each op of `journal` ended, by its import: "result" or "abort",
+/// How each op of `rows` ended, by its import: "result" or "abort",
 /// sorted, since two runs may complete concurrent calls in either order.
-fn settled(journal: &Journal) -> Vec<String> {
-    let name = |op| match journal.event(op) {
-        Some(Event::Intent { import, .. }) => {
-            let (m, n) = journal.import(*import).unwrap();
-            format!("{m} {n}")
-        }
-        other => panic!("op {op:?} is {other:?}"),
-    };
-    let mut ends: Vec<String> = journal
-        .events()
-        .iter()
-        .filter_map(|e| match e {
-            Event::Result { op, .. } => Some(format!("{} result", name(*op))),
-            Event::Abort { op } => Some(format!("{} abort", name(*op))),
-            _ => None,
-        })
-        .collect();
+fn settled(rows: &[Row]) -> Vec<String> {
+    let results = of(rows, Kind::Result).map(|row| format!("{} result", import(row)));
+    let aborts = of(rows, Kind::Abort).map(|row| format!("{} abort", import(row)));
+    let mut ends: Vec<String> = results.chain(aborts).collect();
     hd_base::SliceSort::sort_stable(&mut ends[..]);
     ends
 }
 
-/// Where each row of the journal `bytes` ends: a cut at `ends[k - 1]`
-/// keeps rows `..k`, as a crash at that append would. Cutting one run's
-/// journal, rather than crashing a run of its own at each append, keeps
-/// the cuts on that journal's rows however a rerun orders or batches
-/// concurrent completions, and every cut before the `End` row.
-fn row_ends(bytes: &[u8]) -> Vec<usize> {
-    (1..=bytes.len())
-        .filter_map(|n| durable::read(&bytes[..n], RUN).ok())
-        .filter(|j| !j.events().is_empty())
-        .map(|j| j.valid_len())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect()
+/// `journal` as a crash at its row `k` leaves it: with the rows before that
+/// one, and half of it when `torn`. Cutting one run's journal, rather than
+/// crashing a run of its own at each append, keeps the cuts on that journal's
+/// rows however a rerun orders or batches concurrent completions.
+fn crashed(journal: &Journal, rows: &[Row], k: usize, torn: bool) -> Journal {
+    let end = |k: usize| usize::try_from(rows[k].end).unwrap();
+    journal.cut(if torn {
+        usize::midpoint(end(k - 1), end(k))
+    } else {
+        end(k - 1)
+    })
 }
 
 #[test]
 fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
     let wasm = build(include_str!("resume/overlap.hd"));
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(whole.out, "a b fast\n");
-    let uninterrupted = durable::read(&bytes, RUN).unwrap();
+    let uninterrupted = journal.rows();
     // Four sleeps, two pending at once; the slow one aborted.
     assert_eq!(
         settled(&uninterrupted)
@@ -554,19 +448,12 @@ fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
     // Whether `a` and `b` complete in two wakes or one, in this run or
     // in a resume, every check below holds: the cuts are this journal's
     // own rows, and the checks compare no order of completions.
-    let ends = row_ends(&bytes);
-    assert_eq!(ends.len(), uninterrupted.events().len());
-    for k in 1..ends.len() {
+    for k in 1..uninterrupted.len() {
         for torn in [false, true] {
-            // The crash cuts the journal after row `k - 1`, tearing row
-            // `k` with `torn`; the last row, `End`, is never kept.
-            let end = if torn {
-                usize::midpoint(ends[k - 1], ends[k])
-            } else {
-                ends[k - 1]
-            };
-            let (journal, second, after) = resume(&wasm, &bytes[..end]);
-            assert_eq!(journal.events().len(), k, "append {k}");
+            // The last row, `End`, is never kept.
+            let cut = crashed(&journal, &uninterrupted, k, torn);
+            let (kept, second, after) = resume(&wasm, &cut);
+            assert_eq!(kept.len(), k, "append {k}");
             assert_eq!(
                 second.end,
                 Ok(Outcome::Exit(0)),
@@ -575,24 +462,20 @@ fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
             );
             // The line comes after every row, so the resume prints it.
             assert_eq!(second.out, "a b fast\n", "append {k}");
-            let resumed = durable::read(&after, RUN).unwrap();
-            assert!(resumed.ended(), "append {k}");
-            assert_eq!(resumed.events()[..k], journal.events()[..], "append {k}");
+            let resumed = after.rows();
+            assert!(ended(&resumed), "append {k}");
+            assert_eq!(resumed[..k], kept[..], "append {k}");
             // Each op ends once, by its result or its abort: nothing that
             // completed or was aborted runs again.
             assert_eq!(settled(&resumed), settled(&uninterrupted), "append {k}");
             // A wake names only handles the journal had pending.
-            let mut pending = hd_base::HashSet::default();
-            for e in resumed.events() {
-                match e {
-                    Event::Pending { handle, .. } => {
-                        pending.insert(*handle);
-                    }
-                    Event::Wake { handles, .. } => {
-                        assert!(
-                            handles.iter().all(|h| pending.contains(h)),
-                            "append {k}: {e:?}"
-                        );
+            let mut pending: hd_base::HashSet<u32> = hd_base::HashSet::default();
+            for row in &resumed {
+                match row.kind {
+                    Some(Kind::Pending) => pending.extend(&row.handles),
+                    Some(Kind::Wake) => {
+                        let named = row.handles.iter().all(|h| pending.contains(h));
+                        assert!(named, "append {k}: {row:?}");
                     }
                     _ => {}
                 }
@@ -647,25 +530,17 @@ fn taken(charges: &Mutex<Vec<usize>>) -> Vec<usize> {
     std::mem::replace(&mut *charges.lock().unwrap(), vec![0; 3])
 }
 
-/// The charges whose POST has its result in `journal`: an `hd:Http`
+/// The charges whose POST has its result in `rows`: an `hd:Http`
 /// `send.start` intent whose request names `/charge/N`, then its result.
-fn charged(journal: &Journal) -> Vec<usize> {
-    journal
-        .events()
-        .iter()
-        .filter_map(|e| match e {
-            Event::Result { op, .. } => match journal.event(*op) {
-                Some(Event::Intent {
-                    import, request, ..
-                }) if journal.import(*import) == Some(("hd:Http", "send.start")) => {
-                    (0..3).find(|n| {
-                        let path = format!("/charge/{n}");
-                        request.windows(path.len()).any(|w| w == path.as_bytes())
-                    })
-                }
-                _ => None,
-            },
-            _ => None,
+fn charged(rows: &[Row]) -> Vec<usize> {
+    of(rows, Kind::Result)
+        .filter(|row| is(row, "hd:Http", "send.start"))
+        .filter_map(|row| {
+            let request = &rows[usize::try_from(row.op).unwrap()].bytes;
+            (0..3).find(|n| {
+                let path = format!("/charge/{n}");
+                request.windows(path.len()).any(|w| w == path.as_bytes())
+            })
         })
         .collect()
 }
@@ -678,40 +553,34 @@ fn charged(journal: &Journal) -> Vec<usize> {
 fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
     let (port, charges) = charge_server();
     let wasm = build(&include_str!("resume/charges.hd").replace("PORT", &port.to_string()));
-    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    let (whole, journal) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(whole.out, "charged 0\ncharged 1\ncharged 2\ndone\n");
     assert_eq!(taken(&charges), [1, 1, 1]);
-    let uninterrupted = durable::read(&bytes, RUN).unwrap();
+    let uninterrupted = journal.rows();
     assert_eq!(charged(&uninterrupted), [0, 1, 2]);
-    let ends = row_ends(&bytes);
-    assert_eq!(ends.len(), uninterrupted.events().len());
-    for k in 1..ends.len() {
+    for k in 1..uninterrupted.len() {
         for torn in [false, true] {
-            let end = if torn {
-                usize::midpoint(ends[k - 1], ends[k])
-            } else {
-                ends[k - 1]
-            };
-            let (journal, second, after) = resume(&wasm, &bytes[..end]);
+            let cut = crashed(&journal, &uninterrupted, k, torn);
+            let (kept, second, after) = resume(&wasm, &cut);
             assert_eq!(second.end, Ok(Outcome::Exit(0)), "row {k}: {}", second.err);
             assert!(second.out.ends_with("done\n"), "row {k}: {}", second.out);
-            let kept = charged(&journal);
+            let kept = charged(&kept);
             let sent: Vec<usize> = (0..3).map(|n| usize::from(!kept.contains(&n))).collect();
             assert_eq!(taken(&charges), sent, "row {k}");
-            let resumed = durable::read(&after, RUN).unwrap();
-            assert!(resumed.ended(), "row {k}");
+            let resumed = after.rows();
+            assert!(ended(&resumed), "row {k}");
             assert_eq!(charged(&resumed), [0, 1, 2], "row {k}");
         }
     }
 }
 
-/// The calls `cancelled.hd` has made once it waits in its long sleep.
+/// The calls of `cancelled.hd` that waited once it is in its long sleep.
 const IN_LONG_SLEEP: usize = 2;
 
-/// `run`, whose cancel comes once the long sleep's row is written, again
-/// while the cancel arrived in the few instructions between that row and the
-/// wait: a request that finds Wasm running stops the run and cancels nothing
+/// `run`, whose cancel comes once the long sleep's `Pending` row is written,
+/// again while the cancel arrived in the few instructions between that row and
+/// the wait: a request that finds Wasm running stops the run and cancels nothing
 /// (`hd_run_wasmtime`'s `cancel.rs`).
 fn cancelled_in_the_wait<T>(run: impl Fn() -> T, ran: impl Fn(&T) -> &Ran) -> T {
     let mut result = run();
@@ -727,50 +596,31 @@ fn cancelled_in_the_wait<T>(run: impl Fn() -> T, ran: impl Fn(&T) -> &Ran) -> T 
 #[test]
 fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
     let wasm = build(include_str!("resume/cancelled.hd"));
-    let (whole, bytes) = cancelled_in_the_wait(
+    let (whole, journal) = cancelled_in_the_wait(
         || run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP)),
         |(ran, _)| ran,
     );
     assert_eq!(whole.end, Ok(Outcome::Cancelled), "{}", whole.err);
     assert_eq!(whole.out, "");
-    let uninterrupted = durable::read(&bytes, RUN).unwrap();
-    assert!(
-        uninterrupted
-            .events()
-            .iter()
-            .any(|e| matches!(e, Event::Cancel { .. })),
-        "{:?}",
-        uninterrupted.events()
-    );
-    let ends = row_ends(&bytes);
-    assert_eq!(ends.len(), uninterrupted.events().len());
-    let cancel_row = uninterrupted
-        .events()
-        .iter()
-        .position(|e| matches!(e, Event::Cancel { .. }))
-        .unwrap();
-    for k in 1..ends.len() {
+    let uninterrupted = journal.rows();
+    let cancel = Some(Kind::Cancel);
+    let cancel_row = uninterrupted.iter().position(|row| row.kind == cancel);
+    let cancel_row = cancel_row.expect("the cancel's row");
+    for k in 1..uninterrupted.len() {
         for torn in [false, true] {
-            // The crash cuts the journal after row `k - 1`, tearing row
-            // `k` with `torn`. A journal with the `Cancel` row replays
+            // A journal with the `Cancel` row replays
             // the cancel, and the resume hears no other. One without it
             // never cancelled: the embedder asks again, while the run
             // waits in its long sleep.
-            let end = if torn {
-                usize::midpoint(ends[k - 1], ends[k])
-            } else {
-                ends[k - 1]
-            };
             let again = if k <= cancel_row {
                 IN_LONG_SLEEP
             } else {
                 usize::MAX
             };
-            let (journal, second, after) = cancelled_in_the_wait(
-                || resume_with(&wasm, &bytes[..end], Some(again)),
-                |(_, ran, _)| ran,
-            );
-            assert_eq!(journal.events().len(), k, "row {k}");
+            let cut = crashed(&journal, &uninterrupted, k, torn);
+            let (kept, second, after) =
+                cancelled_in_the_wait(|| resume_with(&wasm, &cut, Some(again)), |(_, ran, _)| ran);
+            assert_eq!(kept.len(), k, "row {k}");
             assert_eq!(
                 second.end,
                 Ok(Outcome::Cancelled),
@@ -778,28 +628,19 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
                 second.err
             );
             assert_eq!(second.out, "", "row {k}");
-            let resumed = durable::read(&after, RUN).unwrap();
-            assert!(resumed.ended(), "row {k}");
-            assert_eq!(
-                resumed.events()[..k],
-                uninterrupted.events()[..k],
-                "row {k}"
-            );
+            let resumed = after.rows();
+            assert!(ended(&resumed), "row {k}");
+            assert_eq!(resumed[..k], uninterrupted[..k], "row {k}");
             // One cancel, and each op ends once, by its result or abort.
-            let events = resumed.events();
-            let count = |f: &dyn Fn(&Event) -> bool| events.iter().filter(|e| f(e)).count();
-            assert_eq!(count(&|e| matches!(e, Event::Cancel { .. })), 1, "row {k}");
-            let mut ended = hd_base::HashSet::default();
-            for e in events {
-                if let Event::Result { op, .. } | Event::Abort { op } = e {
-                    assert!(ended.insert(*op), "row {k}: {op:?} ends twice");
-                }
-            }
-            assert_eq!(
-                ended.len(),
-                count(&|e| matches!(e, Event::Intent { .. })),
-                "row {k}"
-            );
+            let cancels = of(&resumed, Kind::Cancel).count();
+            assert_eq!(cancels, 1, "row {k}, torn {torn}: {resumed:?}");
+            let ops: Vec<u64> = of(&resumed, Kind::Result)
+                .chain(of(&resumed, Kind::Abort))
+                .map(|row| row.op)
+                .collect();
+            let ended: hd_base::HashSet<u64> = ops.iter().copied().collect();
+            assert_eq!(ended.len(), ops.len(), "row {k}: an op ends twice");
+            assert_eq!(ops.len(), of(&resumed, Kind::Intent).count(), "row {k}");
             // With the `Cancel` row, the same cleanup: the long sleep
             // aborted, the guard's sleep finished.
             if k > cancel_row {

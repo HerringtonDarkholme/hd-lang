@@ -11,7 +11,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.plain_call
 use pkg.mono.folds.known_scalars
 use pkg.mono.keys.Canons
-use pkg.mono.stable.{ZERO, stable}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.tir.body.{
     Body,
     Callee,

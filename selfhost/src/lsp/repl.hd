@@ -206,7 +206,7 @@ impl Repl:
             return
         host.keep(n, text)
         let (made, found) = host.build!(n, &self.failed(.None), false)
-        host.report(shown(&found))
+        host.report(shown(&of_input(n, found)))
         if !made:
             host.drop(&[n])
             return
@@ -300,7 +300,7 @@ impl Repl:
                         first = n
                         break
                 file := file_of(first)
-                report = shown(&[for f in found if f.file == file => f])
+                report = shown(&[for f in of_input(last, found) if f.file == file => f])
                 cut = .Some(first)
         let mut ran = Ran {}
         done := if made: host.run!(.None, cut) else: host.clear!().map(fn(nothing): Ran {})
@@ -387,6 +387,13 @@ impl Repl:
 # The file of the input `n`, as reports name it.
 fn file_of(n: usize) -> string:
     "repl#$n"
+
+# What the build of the input `number` shows of `found`: every error, since any
+# stops the input, but of the warnings only its own. An earlier input's, and the
+# package's, were shown when that code was built.
+fn of_input(number: usize, found: List[Found]) -> List[Found]:
+    file := file_of(number)
+    [for f in found if f.error || f.file == file => f]
 
 fn shown(found: &List[Found]) -> string:
     found.iter().map(fn(f): f.shown).collect::[List[string]]().join("")
@@ -606,6 +613,17 @@ tests:
         repl.run!()
         assert_equal(host.calls[0].clone(), "keep 1 fn f():\n    1")
         assert_equal(repl.line(":q"), .Quit)
+
+    it("shows every error of a build, and only the input's own warnings"):
+        found := [for (file, error) in [
+            ("repl#1", false),
+            ("repl#2", false),
+            ("src/a.hd", false),
+            ("src/a.hd", true),
+        ] => Found { file, error, shown: "$file $error\n" }]
+        let (mut repl, host) = started(Fake { builds: [(true, []), (false, found)] })
+        typed!(&mut repl, ["1", "2"])
+        assert_equal(host.out.clone(), "repl#2 false\nsrc/a.hd true\n")
 
     it("keeps an input that ran, and hides what a failed one declared"):
         let (mut repl, host) = started(

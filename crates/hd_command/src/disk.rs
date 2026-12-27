@@ -525,23 +525,11 @@ mod loads {
         let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
         load_alone(target, &bytes, "alone")
     }
-
-    /// The scope of a REPL session that starts in `cwd`.
-    #[cfg(feature = "wasmtime")]
-    pub(crate) fn load_session(cwd: &Path) -> Result<Program, String> {
-        hd_testkit::install_packages();
-        match hd_project::deps::targets(cwd, &[])?.package {
-            Some(root) => load_package(&root),
-            None => super::no_package(cwd),
-        }
-    }
 }
 #[cfg(all(test, unix))]
 pub(crate) use loads::load_file;
 #[cfg(test)]
 pub(crate) use loads::load_package;
-#[cfg(all(test, feature = "wasmtime"))]
-pub(crate) use loads::load_session;
 
 #[cfg(test)]
 mod host_declaration_tests {

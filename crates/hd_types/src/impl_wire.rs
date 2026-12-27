@@ -8,11 +8,7 @@ use crate::impls::{MemberOn, MemberStep};
 use crate::wire::TableWriter;
 
 /// Writes the member steps of a tuple template, or that it has no plan.
-pub fn write_plan(
-    steps: Option<&[MemberStep]>,
-    tables: &mut TableWriter<'_>,
-    w: &mut Writer,
-) -> Option<()> {
+pub fn write_plan(steps: Option<&[MemberStep]>, tables: &mut TableWriter<'_>, w: &mut Writer) {
     w.u8(u8::from(steps.is_some()));
     let steps = steps.unwrap_or(&[]);
     w.len_of(steps);
@@ -23,7 +19,6 @@ pub fn write_plan(
             MemberOn::RestList => 2,
         });
         w.u32(tables.def(step.trait_));
-        w.u32(tables.list(step.args).ok()?);
+        w.u32(tables.list(step.args));
     }
-    Some(())
 }

@@ -155,7 +155,6 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-mod cache_gc;
 mod in_hd;
 #[cfg(feature = "wasmtime")]
 mod native_companion;

@@ -1,4 +1,4 @@
-//! Opt-in work counters of the driver's own steps, as `hd_types::work`.
+//! Opt-in work counters of the driver's own steps.
 //! Normal runs keep no count. A serial driver run stays on the calling
 //! thread, so each test measures independently.
 

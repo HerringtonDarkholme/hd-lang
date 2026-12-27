@@ -12,7 +12,7 @@ use pkg.mono.instances.{Instances, instances}
 use pkg.mono.keys.{Canons, canons, is_trait_value}
 use pkg.mono.links.Link
 use pkg.mono.rows.slot_methods
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.mono.subst.subst
 use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, Callee, KIND_FN, L_PARAM, READ_MOVE, is_const}
 use pkg.tir.builder.builder

@@ -18,32 +18,17 @@ use rustyline::history::DefaultHistory;
 use rustyline::validate::Validator;
 
 /// What reading one line at a prompt gave.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Line {
+enum Line {
     Text(String),
     /// Ctrl-C at the prompt: the input so far is dropped.
     Interrupted,
-    /// Ctrl-D at an empty prompt, or the end of a script.
+    /// Ctrl-D at an empty prompt.
     Eof,
 }
 
-/// Where the REPL reads its lines: the terminal's line editor, or in tests
-/// a script.
-pub(crate) trait Lines {
-    /// Reads one line after `prompt`, with `initial` already typed: the
-    /// indentation a continuation line starts with.
-    fn read(&mut self, prompt: &str, initial: &str) -> Line;
-    /// Remembers a line for the session's history (no history file).
-    fn remember(&mut self, line: &str);
-}
-
-/// Makes the lines of a session, which ask `Keys` at a key press; `true` when
-/// they are colored.
-pub(crate) type Open = Box<dyn FnOnce(Keys, bool) -> Result<Box<dyn Lines>, String> + Send>;
-
 /// The way of the editor's thread to the program `hd`.
 #[derive(Clone)]
-pub(crate) struct Keys(Arc<Mutex<Ends>>);
+struct Keys(Arc<Mutex<Ends>>);
 
 /// What this side says, or why it cannot, and what the program says.
 type Ends = (Sender<Result<Vec<u8>, String>>, Receiver<Vec<u8>>);
@@ -61,7 +46,7 @@ impl Keys {
     }
 
     /// `line` in color.
-    pub(crate) fn painted(&self, line: &str) -> Option<String> {
+    fn painted(&self, line: &str) -> Option<String> {
         let mut say = Writer::default();
         say.u8(4);
         say.str(line);
@@ -73,7 +58,7 @@ impl Keys {
 
     /// Where the word before byte `at` of `line` starts, and what completes
     /// it.
-    pub(crate) fn complete(&self, line: &str, at: usize) -> Option<(usize, Vec<String>)> {
+    fn complete(&self, line: &str, at: usize) -> Option<(usize, Vec<String>)> {
         let mut say = Writer::default();
         say.u8(3);
         say.str(line);
@@ -97,23 +82,18 @@ pub(crate) struct Prompt(Mutex<Option<ToEditor>>);
 type ToEditor = (Sender<Vec<u8>>, Receiver<Result<Vec<u8>, String>>);
 
 impl Prompt {
-    /// Has the editor, which `open` makes, go on with `said`, and gives what
-    /// happens at its keys next.
-    pub(crate) fn answer(
-        &self,
-        said: Vec<u8>,
-        open: impl FnOnce() -> Open,
-    ) -> Result<Vec<u8>, String> {
+    /// Has the editor go on with `said`, and gives what happens at its keys next.
+    pub(crate) fn answer(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
         let gone = || "the line editor ended".to_owned();
         let mut ends = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if ends.is_none() {
             let (says, heard) = channel();
             let (tells, told) = channel();
-            let (keys, open) = (Keys(Arc::new(Mutex::new((says, told)))), open());
+            let keys = Keys(Arc::new(Mutex::new((says, told))));
             std::thread::Builder::new()
                 .name("hd-repl-lines".into())
                 // cost: one thread for each session at a terminal.
-                .spawn(move || edit(&keys, open))
+                .spawn(move || edit(&keys))
                 .map_err(|e| format!("the terminal: {e}"))?;
             *ends = Some((tells, heard));
         }
@@ -124,25 +104,24 @@ impl Prompt {
 }
 
 /// The editor's thread: reads a line whenever the program asks for one.
-fn edit(keys: &Keys, open: Open) {
-    let mut open = Some(open);
-    let mut lines: Option<Box<dyn Lines>> = None;
+fn edit(keys: &Keys) {
+    let mut opened = None;
     while let Some(said) = keys.next() {
         let mut r = Reader::new(&said);
         if r.u8() != 0 {
             continue;
         }
         let (prompt, typed, color) = (r.str(), r.str(), r.u8() == 1);
-        if let Some(open) = open.take() {
-            match open(keys.clone(), color) {
-                Ok(opened) => lines = Some(opened),
+        let lines = match &mut opened {
+            Some(lines) => lines,
+            none => match Editor::open(keys.clone(), color) {
+                Ok(editor) => none.insert(editor),
                 Err(why) => {
                     let _ = keys.say(Err(why));
                     return;
                 }
-            }
-        }
-        let Some(lines) = &mut lines else { return };
+            },
+        };
         let mut say = Writer::default();
         match lines.read(prompt, typed) {
             Line::Text(line) => {
@@ -171,33 +150,36 @@ struct Editor {
     printer: Option<Sender<String>>,
 }
 
-/// The terminal's lines.
-pub(crate) fn editor(keys: Keys, color: bool) -> Result<Box<dyn Lines>, String> {
-    let config = rustyline::Config::builder().auto_add_history(false).build();
-    let mut editor = rustyline::Editor::with_config(config)
-        .map_err(|e: ReadlineError| format!("the terminal: {e}"))?;
-    editor.set_helper(Some(Helper { color, keys }));
-    let printer = editor.create_external_printer().ok().and_then(|mut out| {
-        use rustyline::ExternalPrinter as _;
-        // The printer's own thread: a print waits until the editor next
-        // polls its input, which a Tab completion still running holds
-        // up, so the completion never waits on it.
-        let (to, lines) = channel::<String>();
-        std::thread::Builder::new()
-            .name("hd-repl-warnings".into())
-            // cost: one thread per REPL session, idle but for warnings.
-            .spawn(move || {
-                for line in lines {
-                    let _ = out.print(format!("{line}\n"));
-                }
-            })
-            .ok()?;
-        Some(to)
-    });
-    Ok(Box::new(Editor { editor, printer }))
-}
+impl Editor {
+    /// The terminal's lines, which ask `keys` at a key press, and are colored if
+    /// `color`.
+    fn open(keys: Keys, color: bool) -> Result<Editor, String> {
+        let config = rustyline::Config::builder().auto_add_history(false).build();
+        let mut editor = rustyline::Editor::with_config(config)
+            .map_err(|e: ReadlineError| format!("the terminal: {e}"))?;
+        editor.set_helper(Some(Helper { color, keys }));
+        let printer = editor.create_external_printer().ok().and_then(|mut out| {
+            use rustyline::ExternalPrinter as _;
+            // The printer's own thread: a print waits until the editor next
+            // polls its input, which a Tab completion still running holds
+            // up, so the completion never waits on it.
+            let (to, lines) = channel::<String>();
+            std::thread::Builder::new()
+                .name("hd-repl-warnings".into())
+                // cost: one thread per REPL session, idle but for warnings.
+                .spawn(move || {
+                    for line in lines {
+                        let _ = out.print(format!("{line}\n"));
+                    }
+                })
+                .ok()?;
+            Some(to)
+        });
+        Ok(Editor { editor, printer })
+    }
 
-impl Lines for Editor {
+    /// Reads one line after `prompt`, with `initial` already typed: the
+    /// indentation a continuation line starts with.
     fn read(&mut self, prompt: &str, initial: &str) -> Line {
         // Without a printer, a warning waits for the read: printed now it
         // would land inside the line.
@@ -216,6 +198,7 @@ impl Lines for Editor {
         line
     }
 
+    /// Remembers a line for the session's history (no history file).
     fn remember(&mut self, line: &str) {
         let _ = self.editor.add_history_entry(line);
     }

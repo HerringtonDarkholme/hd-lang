@@ -200,12 +200,11 @@ impl Env<'_> {
     ) -> StageResult<Option<(T, Hash128, walk::Facts, Reads)>> {
         let job = |w: &mut Message<'_>| {
             w.u8(INSTANCE);
-            (self.write_node(node, w)).ok_or("its arguments have no wire form")?;
+            self.write_node(node, w);
             w.u8(u8::from(alone));
             if alone {
                 w.u8(u8::from(self.entry_root(node.0)));
             }
-            Ok(())
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, reads| {
             if r.at_end() {
@@ -252,7 +251,7 @@ impl Env<'_> {
     pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
         let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            self.tell_body(body, w)
+            self.tell_body(body, w);
         };
         self.plain_job("the calls of a body", write, |r| {
             Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
@@ -298,10 +297,6 @@ impl Env<'_> {
         write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> StageResult<T> {
-        let write = |w: &mut Message<'_>| {
-            write(w);
-            Ok(())
-        };
         plain(
             what,
             self.talk(write, &mut |_, _| Vec::new(), |r, _, _| read(r)),
@@ -313,7 +308,7 @@ impl Env<'_> {
     pub(super) fn nested_job<T>(
         &self,
         what: &str,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> StageResult<T> {
         let made = self.talk(
@@ -328,7 +323,7 @@ impl Env<'_> {
     pub(super) fn plain_job<T>(
         &self,
         what: &str,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> StageResult<T> {
         self.told_job(what, write, |r, _| read(r))
@@ -338,16 +333,15 @@ impl Env<'_> {
     fn told_job<T>(
         &self,
         what: &str,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<T> {
         plain(what, self.run_job(write, |r, told, _| read(r, told)))
     }
 
     /// Writes `body` into a message.
-    pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) -> Result<(), String> {
-        body.tell(self.tables(), w.told, &mut w.words)
-            .map_err(|why| format!("its body has no wire form: {why}"))
+    pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) {
+        body.tell(self.tables(), w.told, &mut w.words);
     }
 
     /// Reads the tables of a message from the stage.
@@ -399,7 +393,7 @@ impl Env<'_> {
     pub(super) fn staged<T>(
         &self,
         body: &Body,
-        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&Body, &mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> StageResult<Made<T>> {
         self.run_job(|w| write(body, w), read)
@@ -408,7 +402,7 @@ impl Env<'_> {
 
     fn run_job<T>(
         &self,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
         if RUNNING.get() {
@@ -432,7 +426,7 @@ impl Env<'_> {
     /// stopped before it read all it was told.
     pub(super) fn talk<T>(
         &self,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
@@ -443,7 +437,7 @@ impl Env<'_> {
     pub(super) fn talk_among<T>(
         &self,
         among: &Mutex<Vec<Instance>>,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>),
         answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
@@ -460,7 +454,7 @@ impl Env<'_> {
         };
         let Instance { stage, told } = &mut instance;
         let mut job = Message::new(told);
-        write(&mut job)?;
+        write(&mut job);
         let words = job.finish();
         let given = stage.run(words, &mut |request| {
             Question::read(request).map_or_default(|asked| answer(asked, told))

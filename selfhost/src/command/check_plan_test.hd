@@ -9,7 +9,7 @@ use pkg.deps.program.{Files, Program}
 use pkg.diag.record.{Edit, Fix, Place, Report, error}
 use pkg.host.Launcher
 use pkg.lint.rules.Level
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.project.manifest.{LintNames, LintTable}
 use pkg.syntax.std_manifest.{MANIFEST, archive, identity}
 use pkg.types.wire.{reader, writer}

@@ -29,17 +29,15 @@ enum Lines:
 
 ## `hd` on a terminal (`cli.repl.open.terminal`): a session in the package
 ## around the working directory, or outside any package, until Ctrl-D or
-## `:quit`. Only Wasmtime can stop an input that runs. A test names the directory
-## in `args`.
+## `:quit`. Only Wasmtime can stop an input that runs.
 pub fn terminal!(
-    args: List[string],
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     if $.use(Launcher).target().is_none():
         return fail(
             "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
         )
     color := is_terminal(ConsoleStream.Stdout) && $.use(Env).get("NO_COLOR").is_none()
-    session!(.Wasmtime, .Terminal(color), args.first())
+    session!(.Wasmtime, .Terminal(color))
 
 ## `hd --repl [--engine NAME] FILE` (`cli.repl.script`). Each line is written
 ## after its prompt, as a terminal shows what a user types, so standard output
@@ -72,24 +70,20 @@ pub fn run!(
         .Ok(text) =>
             let mut rest: List[string] = text.lines().collect()
             rest.reverse()
-            session!(engine, .Script(rest), .None)
+            session!(engine, .Script(rest))
         .Err(why) => fail("$file: $why")
 
 # Reads inputs and has each run, until the end of the lines or `:quit`.
 fn session!(
     engine: Engine,
     lines: Lines,
-    directory: string?,
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     terminal := match &lines:
         .Terminal(_) => true
         .Script(_) => false
-    from := match directory:
-        .Some(directory) => directory
-        .None =>
-            match here():
-                .Ok(directory) => "$directory"
-                .Err(why) => return fail(why)
+    from := match here():
+        .Ok(directory) => "$directory"
+        .Err(why) => return fail(why)
     let (reports, opened) = match open_session!(engine, terminal, from):
         .Ok(opened) => opened
         .Err(why) => return fail(why)
@@ -261,7 +255,7 @@ tests:
             [key(4, "1", 0), key(3, "  :he", 5), key(0, "  :help", 0), [1], [2]],
         )
         let (status, jobs, out) = session_of!(
-            fn!(): terminal!([]),
+            fn!(): terminal!(),
             fn(job):
                 let mut r = reader(job)
                 match r.u8():

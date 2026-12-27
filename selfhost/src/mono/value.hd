@@ -2,7 +2,7 @@
 ## constants, and the marks of its exclusive and promoted copies,
 ## with the hashes that enter an instance's key.
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.hash.stable.{Stable, ZERO, stable}
 
 ## A value that can be copied without allocating or repeating an effect.
 @derive(Eq, Hash, Debug)

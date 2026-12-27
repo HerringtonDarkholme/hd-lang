@@ -1,7 +1,7 @@
 ## Tests of commands that share the compile cache while they run.
 use pkg.cache.files.{Disk, Window}
 use pkg.cache.key.Key
-use pkg.cache.run.{DEADLINE, Run, start}
+use pkg.cache.run.{DEADLINE, Owner, Run, start}
 use pkg.cache.store.open_store
 use pkg.cache.testing.{
     Counts,
@@ -34,7 +34,9 @@ fn work() -> *mut Work:
 
 # Gets the entry `n`, or computes it for `time` milliseconds and puts it.
 fn need!(run: *mut Run, work: *mut Work, n: usize, time: i64 = 5) -> void $ Disk:
-    match run.get!(numbered(n)):
+    # Each task needs ten entries.
+    owner := Owner { thread: u64(n / 10) }
+    match run.get!(numbered(n), true, owner):
         .Some(bytes) => assert_equal(bytes.clone(), content(n))
         .None =>
             work.computed.push(n)

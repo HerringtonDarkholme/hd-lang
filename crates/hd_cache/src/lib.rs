@@ -1,21 +1,22 @@
 #![forbid(unsafe_code)]
-//! `hd_cache`: the `CacheStore` interface with its memory and disk stores,
+//! `hd_cache`: the `CacheStore` interface with the memory stores,
+//! the files of native code,
 //! entry framing (`crates/hd_cache/DESIGN.md` §5) and the key rules of §5.3. Entries are
 //! bytes by `(kind, key)`; every key is `H(tag, fields...)` over content,
 //! never a run ID.
 
 use hd_base::{BuildProfile, Hash128, StableHasher};
 
-#[cfg(feature = "disk")]
-pub mod disk;
 pub mod flight;
-pub mod store;
 #[cfg(feature = "disk")]
-pub use disk::{DiskStore, IndexedEntry, LockFile};
+mod loose;
+pub mod store;
 pub use flight::{FlightRun, SingleFlight};
+#[cfg(feature = "disk")]
+pub use loose::{LockFile, LooseStore};
 pub use store::{
-    CacheStore, DeferredStore, EntryKind, MAX_ENTRY, MemoryStore, OverlayStore, Recent, RecentRun,
-    decode_entry, encode_entry,
+    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, OverlayStore, Recent, RecentRun, decode_entry,
+    encode_entry, entry_toolchain,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every

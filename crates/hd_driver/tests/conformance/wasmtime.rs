@@ -166,7 +166,7 @@ fn test_results(
 /// same cache takes this run's machine code.
 pub fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
     let dir = PathBuf::from(std::env::var_os("HD_CACHE")?);
-    hd_run_wasmtime::install_code_cache(hd_cache::DiskStore::new(dir.join("obj")))
+    hd_run_wasmtime::install_code_cache(hd_cache::LooseStore::new(dir.join("obj")))
 }
 
 /// What the code cache did, for the runtime report.

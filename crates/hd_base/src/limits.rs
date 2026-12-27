@@ -5,7 +5,7 @@
 //! checker has already rejected.
 
 /// Type constructors on the longest path from a type down to a leaf
-/// (`hd_types::Types::depth`, kept in each type's meta word). A body
+/// (`Pool.depth` of `selfhost/src/types/pool.hd`). A body
 /// value or a written type that nests deeper is `type-too-large`
 /// (`types.limit.type-size.error`). A walk over a type's structure stops
 /// at this depth, which bounds its work, not its native stack: the limit

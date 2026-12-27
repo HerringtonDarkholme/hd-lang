@@ -17,7 +17,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place, put_maybe, put_place}
-use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_text, read_said}
+use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_engine, put_text, read_said}
 use pkg.command.denied.Needs
 use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
 use pkg.command.engine.Engine
@@ -265,8 +265,13 @@ pub fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
 pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[string, string] $ Launcher:
     let mut w = job("tests")
     put_text(&mut w, selection.filter)
-    w.str(if selection.engine == .Node: "node" else: "wasmtime")
+    put_engine(&mut w, selection.engine)
     put_flag(&mut w, selection.release)
+    # Only V8 does work per defined function in each case's instance, which a
+    # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
+    # Wasmtime's instances cost the same in a program of any size, so there a
+    # chunk would only collect, link and compile the shared code again.
+    put_flag(&mut w, selection.engine == .Node)
     w.len(units.len())
     for unit in units:
         w.u64(unit.number)

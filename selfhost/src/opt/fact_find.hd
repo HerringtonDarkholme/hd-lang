@@ -7,7 +7,7 @@ use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.fake.Fake
 use pkg.inline.program.Hashed
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.opt.structures.env.Cx
 use pkg.opt.structures.fake.Nothing
 use pkg.tir.body.{

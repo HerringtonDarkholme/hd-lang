@@ -1,5 +1,5 @@
-## The type pool: a port of `hd_types::pool`, the `InternPool` and the
-## body-local `LocalPool` (`docs/compiler/data-structures.md` §3.4, §3.9.2).
+## The type pool: the types of a run and those of one body
+## (`docs/compiler/data-structures.md` §3.4, §3.9.2).
 ##
 ## Every type, type list, row and dependency map is one hash-consed item,
 ## so type equality is one integer compare. An item is a row of fixed
@@ -8,16 +8,16 @@
 ## parts in the flat `extra` column and a list's items in `tys`. An item
 ## that holds an inference variable lives in the local tier instead, which
 ## one checked body owns: its ids have bit 31 set and the local tier's
-## generation in bits 27 to 30, as the Rust `LocalPool`'s do.
+## generation in bits 27 to 30.
 ##
 ## rustc interns `TyKind` the same way (`CtxtInterners` in
 ## `rustc_middle::ty::context`): a hash set over arena-allocated kinds,
 ## each with its `TypeFlags` and outer binder computed once at intern time
 ## (`WithCachedTypeInfo`). Here the cached facts are `meta` (the flags and
-## the depth) and `slots`, and the arena is the columns. The Rust pool
-## shards its dedup index for threads; this compiler runs one, so each
-## tier has one open-addressing index (`IdTable`), and ids come in
-## interning order, which is the order the Rust pool gives on one thread.
+## the depth) and `slots`, and the arena is the columns. A stage runs on one
+## thread, so each tier has one open-addressing index (`IdTable`), and ids
+## come in interning order. The driver's store (`crates/hd_types`) holds what
+## stages on many threads tell each other.
 ##
 ## Ids are `u32`: a type (`Ty`), a list (`TyList`), a row (`RowId`) and a
 ## dependency map (`FnDeps`) are each an item id, and a definition (`DefId`)
@@ -28,7 +28,7 @@ use std.num.Integer
 use pkg.types.few.Few
 use pkg.types.intern.NONE
 
-## The primitives, numbered as `hd_types::Prim`; each is pre-seeded, so
+## The primitives, by number; each is pre-seeded, so
 ## its type id is its number.
 pub let I8: u8 = 0
 pub let I16: u8 = 1

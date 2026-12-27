@@ -8,6 +8,7 @@
 use hd_driver::{EngineTarget, OptLevel};
 use hd_testkit::Scratch;
 
+use crate::engine::EngineKind;
 use crate::{Pipeline, take_built};
 
 const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
@@ -35,10 +36,10 @@ fn package(name: &str, files: &[(&str, &str)]) -> Scratch {
 
 /// The engines a test names, each with the target of its builds: Node,
 /// and wasmtime in a build with the feature.
-fn engines() -> Vec<(&'static str, EngineTarget)> {
-    let mut engines = vec![("node", EngineTarget::V8)];
+fn engines() -> Vec<(EngineKind, EngineTarget)> {
+    let mut engines = vec![(EngineKind::Node, EngineTarget::V8)];
     if cfg!(feature = "wasmtime") {
-        engines.push(("wasmtime", EngineTarget::Wasmtime));
+        engines.push((EngineKind::Wasmtime, EngineTarget::Wasmtime));
     }
     engines
 }
@@ -60,7 +61,7 @@ fn a_test_run_builds_for_its_engine() {
             assert_eq!(
                 take_built(),
                 [pipeline(target, level)],
-                "{engine} {level:?}"
+                "{engine:?} {level:?}"
             );
         }
     }

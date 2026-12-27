@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "The cache store interface, its memory and disk stores, entry framing and the cache key rules (hd compiler internals, no stable API; install `hd-lang`)"
+description = "The cache store interface, its memory stores and the files of native code, entry framing and the cache key rules (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
 disk = []

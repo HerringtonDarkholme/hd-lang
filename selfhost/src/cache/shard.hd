@@ -9,10 +9,10 @@ use pkg.cache.files.{
     CacheError,
     Disk,
     Done,
-    create_new,
     exists,
     file_len,
     make_directory,
+    open_to_write,
     read_range,
     read_small,
     remove,
@@ -53,7 +53,7 @@ use pkg.cache.view.{Overlay, Places, Reader, SHARDS, View, overlay_of, read_page
 use pkg.hash.xxh3.Hash128
 use std.cmp.{max, min}
 use std.collections.Set
-use std.fs.{EntryKind, File, FsRead, OpenOptions, lstat}
+use std.fs.{EntryKind, File, FsRead, lstat}
 use std.mem
 use std.num.Integer
 use std.ops.AsyncDisposable
@@ -449,7 +449,7 @@ fn open_log!(
     places := reader.places
     path := places.log(id)
     regular!(path)?
-    file := OpenOptions::new().read(true).write(true).create(true).open!(Path(path))?
+    file := open_to_write!(path, .Any)?
     match load_log!(reader, id, lock, file):
         .Ok(shard) => .Ok(shard)
         .Err(e) =>
@@ -672,7 +672,7 @@ impl Shard:
             # Counted before they are there.
             self.total = base.map(fn(t): plus(t, delta))
             write_at!(self.file, 0, self.header().encode())?
-            file := create_new!("${self.directory}/${segment_name(segment.id)}")?
+            file := open_to_write!("${self.directory}/${segment_name(segment.id)}", .New)?
             let written: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
             file.dispose!()
             written?

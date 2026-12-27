@@ -1,7 +1,6 @@
 //! What a run that lints (`Packages::lints`) finds, keeps and reads again.
 //! The findings of each rule are hd's own tests (`selfhost/src/lint`).
 
-use hd_base::diag::Code;
 use hd_base::{Hash128, SliceSort as _};
 use hd_cache::{CacheStore, EntryKind, LAYOUT_VERSION, MemoryStore, encode_entry};
 use hd_driver::sched::SerialOrder;
@@ -65,7 +64,7 @@ fn a_fetched_dbg_is_found_without_a_check_of_its_package() {
         let out = lint_in(&host, packages());
         assert!(out.diags.is_empty(), "{}", out.render());
         let found = &out.analysis_diags;
-        let at = (found.code.iter()).position(|code| *code == Code::DbgInDependency);
+        let at = (found.code.iter()).position(|code| *code == "dbg-in-dependency");
         let at = at.expect("the finding");
         let span = found.primary[at];
         let text = &out.texts[span.file.idx()][span.lo as usize..span.hi as usize];
@@ -95,7 +94,7 @@ fn a_check_and_a_lint_leave_the_references_index_cold() {
     let store = MemoryStore::default();
     let out = lint(&store, &files);
     assert!(!out.diags.has_errors(), "{}", out.render());
-    assert_eq!(out.analysis_diags.code, [Code::Deprecated]);
+    assert_eq!(out.analysis_diags.code, ["deprecated"]);
     assert_eq!(out.counters.hit("uses") + out.counters.miss("uses"), 0);
     assert!((store.drain_new().iter()).all(|(kind, _)| *kind != EntryKind::Uses));
 }
@@ -109,7 +108,7 @@ fn an_alias_of_a_registered_binding_owns_nothing_unbound() {
         let out = lint(&MemoryStore::default(), &[("main.hd", &source)]);
         assert!(!out.diags.has_errors(), "{}", out.render());
         let codes = out.analysis_diags.code.iter();
-        let unbound = codes.filter(|code| **code == Code::UnboundDisposable);
+        let unbound = codes.filter(|code| **code == "unbound-disposable");
         assert_eq!(unbound.count(), n - 1);
     }
 }
@@ -119,7 +118,7 @@ fn an_alias_of_a_registered_binding_owns_nothing_unbound() {
 fn stored_findings_follow_the_lines_that_a_comment_moves() {
     let store = MemoryStore::default();
     let cold = lint(&store, &[("main.hd", NEVER_MUTATED)]);
-    assert_eq!(cold.analysis_diags.code, [Code::RedundantLetMut]);
+    assert_eq!(cold.analysis_diags.code, ["redundant-let-mut"]);
     assert_eq!(cold.counters.miss("lint"), 1);
     let prefix = "# inserted comment\n\n";
     let shifted = format!("{prefix}{NEVER_MUTATED}");
@@ -154,7 +153,7 @@ fn findings_of_another_toolchain_are_a_miss() {
     );
     store.put(EntryKind::Lint, &key, &foreign);
     let out = lint(&store, &files);
-    assert_eq!(out.analysis_diags.code, [Code::RedundantLetMut]);
+    assert_eq!(out.analysis_diags.code, ["redundant-let-mut"]);
     assert_eq!(out.counters.miss("lint"), 1);
     assert_eq!(out.counters.modules_checked, ["app.main"]);
 }
@@ -254,11 +253,11 @@ fn a_body_is_linted_once_inferred_parallel_or_warm() {
         let mut found = Vec::new();
         for _ in 0..2 {
             let mut out = clean(&host, Packages::default());
-            let count = |code| (out.analysis_diags.code.iter().filter(|&&c| c == code)).count();
-            assert_eq!(count(Code::UnusedLocalBinding), 65, "{executor:?}");
-            assert_eq!(count(Code::RedundantLetMut), 64, "{executor:?}");
-            assert_eq!(count(Code::UnsignedComparisonAlways), 65, "{executor:?}");
-            assert_eq!(count(Code::VariantBindingNameMismatch), 128, "{executor:?}");
+            let count = |code| (out.analysis_diags.code.iter().filter(|&c| *c == code)).count();
+            assert_eq!(count("unused-local-binding"), 65, "{executor:?}");
+            assert_eq!(count("redundant-let-mut"), 64, "{executor:?}");
+            assert_eq!(count("unsigned-comparison-always"), 65, "{executor:?}");
+            assert_eq!(count("variant-binding-name-mismatch"), 128, "{executor:?}");
             out.show_findings();
             found.push(hd_driver::diagnostics::encode(&out.reports));
         }
@@ -328,7 +327,7 @@ fn a_derivation_block_is_held_against_a_sibling_modules_derives() {
     for _ in 0..2 {
         let out = clean(&host, packages());
         let found = &out.analysis_diags;
-        assert_eq!(found.code, [Code::DerivationLineDrift]);
+        assert_eq!(found.code, ["derivation-line-drift"]);
         assert_eq!(
             found.get_text(found.message[0]),
             "`Probe` configures member lines for `Session` that its `@derive(Echo)` does not"
@@ -347,7 +346,7 @@ fn a_quoted_clone_is_the_deprecated_derive() {
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
     let out = clean(&host, Packages::default());
-    assert_eq!(out.analysis_diags.code, [Code::DeprecatedDeriveClone]);
+    assert_eq!(out.analysis_diags.code, ["deprecated-derive-clone"]);
 }
 
 /// A public `main` is advice in the root package's modules that no

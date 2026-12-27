@@ -31,6 +31,7 @@ plant-quadratic = []
 
 [dependencies]
 hd_base = { workspace = true }
+getrandom = "0.4"
 hd_cache = { workspace = true, features = ["disk"] }
 hd_driver = { workspace = true, features = ["threads", "checked-report"] }
 hd_host_abi = { workspace = true }

@@ -223,7 +223,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     if kept() {
         return Ok(path);
     }
-    let packs = crate::code_cache::owned(hd_cache::DiskStore::new(dir.join("functions")));
+    let packs = crate::code_cache::owned(hd_cache::LooseStore::new(dir.join("functions")));
     let image = if let Some(packs) = packs {
         let (packs, engine, name) = (&*packs, &engine.engine, name.as_bytes());
         crate::code_cache::precompile_with(packs, engine, salt, name, wasm, jobs)

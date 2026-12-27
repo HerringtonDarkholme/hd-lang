@@ -9,7 +9,7 @@ use pkg.mono.instances.{FRESH}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{Collected, CallTarget, Target, VTable}
 use pkg.mono.rows.slot_methods
-use pkg.mono.stable.{stable}
+use pkg.hash.stable.{stable}
 use pkg.tir.body.{Body, word, Callee, KIND_FN, CHOICE_BOUND}
 use pkg.tir.builder.{builder}
 use pkg.tir.tag.{AWAIT, CALL_VALUE, AWAIT_VALUE}

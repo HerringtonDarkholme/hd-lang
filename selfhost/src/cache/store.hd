@@ -9,6 +9,7 @@ use pkg.cache.files.{
     CacheError,
     Disk,
     Done,
+    Shared,
     Window,
     file_len,
     is_directory,
@@ -22,7 +23,9 @@ use pkg.cache.files.{
 }
 use pkg.cache.format.{
     Entries,
+    FOOT_ROW,
     Frame,
+    HEADER,
     LOG_HEADER,
     Location,
     MAX_ENTRY,
@@ -36,14 +39,16 @@ use pkg.cache.format.{
     record_encode,
 }
 use pkg.cache.key.{Key, key_order, shard_of}
-use pkg.cache.pack.{Lease, Sink, Source, copy_entries, lease, leased, read_footer}
+use pkg.cache.locks.Locks
+use pkg.cache.pack.{Content, Lease, Sink, Source, copy_entries, lease, leased, read_footer}
 use pkg.cache.shard.{Shard, open_pages, open_shard, track_in}
-use pkg.cache.view.{Places, Reader, SHARDS, read_entry, reader}
+use pkg.cache.view.{Places, Reader, SHARDS, holds, read_entry, reader}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.hash_order
+use pkg.hash.stable.hash_order
 use std.cmp.max
 use std.collections.Set
-use std.fs.{Entry, FsRead, FsWrite, lstat, open}
+use std.fs.{Entry, FsRead, lstat, open}
+use std.mem
 use std.num.Integer
 use std.ops.AsyncDisposable
 use std.path.Path
@@ -54,17 +59,26 @@ use std.time.{Clock, Timestamp, now}
 # once for each size that it climbs.
 let FANOUT: usize = 4
 
-# A pack this large merges no more.
-let FULL: u64 = 8_388_608
+## A pack this large merges no more.
+pub let FULL: u64 = 8_388_608
 
 ## An entry that is used again within this many seconds keeps the time of its
 ## last use, so a warm run writes nothing.
 pub let USE_MARK_AGE: u64 = 3600
 
+# An entry this large gets a pack of its own. No merge copies it, and a run
+# that replaces it removes the whole pack.
+let ALONE: u64 = 1_048_576
+
 ## An entry to keep.
 pub struct Put:
     pub key: Key
-    pub bytes: *List[u8]
+    pub content: *dyn Content
+
+## Where an entry lies, in a pack that the store's window has open.
+pub struct Found:
+    pub place: Location
+    pub pack: *mut Shared
 
 ## Where each entry lies that the last run of the same command in the same
 ## place used, as rustc's query cache and ninja's deps log keep it in one
@@ -79,6 +93,8 @@ struct Record:
     loaded: bool = false
     # What this run used or wrote.
     seen: Entries = {}
+    # Whether this run linked a program.
+    linked: bool = false
 
 pub struct Store:
     pub places: Places
@@ -98,6 +114,8 @@ pub struct Store:
     record: (*mut Record)? = .None
     # The pack that [`Store.append`] writes.
     growing: (*mut Growing)? = .None
+    # The old places of large entries that this store replaced.
+    replaced: List[Location] = []
 
 # A pack that this store writes, with the entries that it has so far.
 struct Growing:
@@ -110,12 +128,12 @@ impl Growing:
     fn write!(&mut self, entries: List[Put]) -> Result[List[(Key, Location)], CacheError] $ Clock:
         used := unix_seconds()
         let mut rows: List[(Key, Location)] = []
-        for Put { key, bytes } in entries:
+        for Put { key, content } in entries:
             offset := self.sink.len
-            len := u64(bytes.len())
+            self.sink.put_entry!(content)?
+            len := self.sink.len - offset
             self.frames.push(Frame { key, offset, len })
             rows.push((key, Location { pack: self.pack.id, offset, len, used }))
-            self.sink.put!(&*bytes)?
         .Ok(rows)
 
     # Writes the footer.
@@ -173,42 +191,62 @@ impl Store:
     ## The bytes of the entry `key`; `.None` for a miss. Cost: two or three
     ## reads of the index for the first key of a shard, one for each page
     ## after that, then one read of the entry.
-    pub fn get!(*mut self, key: Key) -> List[u8]? $ FsRead + FsWrite + Clock:
-        self.used = true
-        match self.recorded!(key):
-            .Some(bytes) => return .Some(bytes)
-            .None => pass
-        let (place, pack, opened) = self.reader.open!(key)?
-        self.mark_pack!(place.pack, opened)
-        bytes := read_entry!(pack, place)
-        self.window.done!(pack)
-        if bytes.is_some():
-            self.touch(key, place)
-            self.note(key, place)
+    pub fn get!(*mut self, key: Key) -> List[u8]? $ FsRead + Locks + Clock:
+        self.read!(self.find!(key)?)
+
+    ## The bytes of `found`, whose use ends.
+    pub fn read!(*mut self, found: Found) -> List[u8]?:
+        bytes := read_entry!(found.pack, found.place)
+        self.window.done!(found.pack)
         bytes
 
-    # As [`Store.get`], at the place that the last run's record has.
-    fn recorded!(*mut self, key: Key) -> List[u8]? $ FsRead + FsWrite + Clock:
+    ## Where the entry `key` lies, for a caller that reads it there, and that
+    ## gives its pack back to the window. Cost: as [`Store.get`], less the read
+    ## of the entry.
+    pub fn find!(*mut self, key: Key) -> Found? $ FsRead + Locks + Clock:
+        self.used = true
+        match self.recorded!(key):
+            .Some(found) => return .Some(found)
+            .None => pass
+        let (place, pack, opened) = self.reader.open!(key)?
+        self.found!(key, place, pack, opened)
+
+    # The entry of `key` at `place` of `pack`, marked used; `.None` when the
+    # pack is too short.
+    fn found!(
+        *mut self,
+        key: Key,
+        place: Location,
+        pack: *mut Shared,
+        opened: Entry?,
+    ) -> Found? $ Locks + Clock:
+        self.mark_pack!(place.pack, opened)
+        if !holds!(pack, place):
+            self.window.done!(pack)
+            return .None
+        self.touch(key, place)
+        self.note(key, place)
+        .Some(Found { place, pack })
+
+    # As [`Store.find`], at the place that the last run's record has.
+    fn recorded!(*mut self, key: Key) -> Found? $ FsRead + Locks + Clock:
         record := self.record?
         if !key.kind.recorded():
             return .None
+        self.load!(record)
+        place := record.before.as_ref()?.find(&key)?
+        let (pack, opened) = self.window.get!(self.places.pack(place.pack)).ok()?
+        self.found!(key, place, pack, opened)
+
+    fn load!(*mut self, record: *mut Record) -> void $ FsRead + Locks + Clock:
         if !record.loaded:
             record.loaded = true
             record.before = self.load_record!(record.name)
-        place := record.before.as_ref()?.find(&key)?
-        let (pack, opened) = self.window.get!(self.places.pack(place.pack)).ok()?
-        self.mark_pack!(place.pack, opened)
-        bytes := read_entry!(pack, place)
-        self.window.done!(pack)
-        if bytes.is_some():
-            self.touch(key, place)
-            self.note(key, place)
-        bytes
 
     fn record_path(&self, name: Hash128) -> string:
         "${self.places.root}/runs/${name.hex()}"
 
-    fn load_record!(*mut self, name: Hash128) -> Rows? $ FsRead + FsWrite + Clock:
+    fn load_record!(*mut self, name: Hash128) -> Rows? $ FsRead + Locks + Clock:
         path := self.record_path(name)
         entry := lstat!(Path(path)).ok()??
         # A collection removes a record that no run used for a week.
@@ -237,7 +275,7 @@ impl Store:
     # Marks a pack used that a read just opened: the time of its file is what
     # [`Store.evict_packs`] orders packs by. A pack that was used since this
     # store started is as recent as that can tell.
-    fn mark_pack!(*mut self, pack: Hash128, opened: Entry?) -> void $ FsWrite + Clock:
+    fn mark_pack!(*mut self, pack: Hash128, opened: Entry?) -> void $ Locks + Clock:
         let .Some(modified) = opened.and_then(fn(e): e.modified) else:
             return
         old := unix_seconds().saturating_sub(seconds_of(modified)) > USE_MARK_AGE
@@ -263,10 +301,43 @@ impl Store:
     fn commit_rows!(*mut self, id: usize, rows: List[(Key, Location)]) -> Done $ Disk:
         using! shard = self.shard!(id)?
         self.mark_rows!(shard)?
-        for (key, place) in rows:
-            shard.set(key, place)
+        self.set_rows!(shard, rows)?
         shard.commit!()?
         shard.publish!()
+        .Ok(())
+
+    # Sets `rows`, and notes the packs of the large entries that they replace.
+    # Only the keys of `depfiles` and `linked` entries name other bytes over
+    # time, and two runs beside each other may write a large entry twice. A
+    # large `linked` entry is rare: when a small one replaces it, its pack is
+    # left to the collection. Cost: for a `depfiles` or a large entry the page
+    # of its key, else nothing.
+    fn set_rows!(*mut self, shard: *mut Shard, rows: List[(Key, Location)]) -> Done $ FsRead:
+        for (key, place) in rows:
+            if key.kind == .Depfiles || is_alone(place.pack):
+                match shard.get!(key)?:
+                    .Some(old) if old.pack != place.pack => self.note_replaced(old)
+                    _ => pass
+            shard.set(key, place)
+        .Ok(())
+
+    fn note_replaced(*mut self, old: Location) -> void:
+        if is_alone(old.pack):
+            self.replaced.push(old)
+
+    ## Removes the packs whose one entry this store replaced: rows never move
+    ## into a pack, so nothing names them again. A run that ends before it does
+    ## leaves them to the collection. Cost: for each pack one `stat`, one
+    ## change of its home shard and its removal.
+    pub fn drop_replaced!(*mut self) -> Done $ Disk:
+        let mut packs: List[Hash128] = []
+        for old in mem.take(&mut self.replaced):
+            # An earlier `hd` made the low bits of an ID at random, so one of
+            # its packs in 65,536 looks like one of these.
+            if file_len!(self.places.pack(old.pack)) == old.len + u64(FOOT_ROW + HEADER):
+                packs.push(old.pack)
+        if !packs.is_empty():
+            _ := self.drop_packs!(packs)?
         .Ok(())
 
     # Commits to its home shard that a pack has `added` bytes more, with the
@@ -281,8 +352,7 @@ impl Store:
     ) -> Done $ Disk:
         using! shard = self.shard!(shard_of(pack.id))?
         self.mark_rows!(shard)?
-        for (key, place) in rows:
-            shard.set(key, place)
+        self.set_rows!(shard, rows)?
         match len:
             .Some(len) => shard.track(pack.id, len)
             .None => pass
@@ -308,6 +378,9 @@ impl Store:
             self.commit_rows!(id, rows)?
         for (key, place) in rows:
             self.note(key, place)
+            match self.record:
+                .Some(record) if key.kind == .Link => record.linked = true
+                _ => pass
         .Ok(())
 
     # The entries that a pack may keep. One that is too long is left out: a
@@ -317,23 +390,37 @@ impl Store:
             return .Err(.Invalid("a private cache entry in a shared pack"))
         self.used = true
         self.root!()?
-        .Ok(entries.into_iter().filter(fn(e): u64(e.bytes.len()) <= MAX_ENTRY).collect())
+        .Ok(entries.into_iter().filter(fn(e): e.content.len() <= MAX_ENTRY).collect())
 
-    ## Keeps `entries` in one new pack. Its home shard, where its first key
-    ## lies, commits first. Cost: the bytes, and one append to the log of each
-    ## of at most 16 shards.
+    ## Keeps `entries` in one new pack, but each large one in a pack of its own.
+    ## Cost: the bytes, and for each pack one append to the log of each of at
+    ## most 16 shards.
     pub fn put!(*mut self, entries: List[Put]) -> Done $ Disk:
-        kept := self.kept!(entries)?
-        if kept.is_empty():
-            return .Ok(())
-        home := kept[0].key.shard()
-        using! pack = lease!(self.places, home)?
+        rest := self.put_large!(self.kept!(entries)?)?
+        if rest.is_empty(): .Ok(()) else: self.put_pack!(rest, false)
+
+    # Keeps the large ones of `entries`, and gives the others.
+    fn put_large!(*mut self, entries: List[Put]) -> Result[List[Put], CacheError] $ Disk:
+        let mut rest: List[Put] = []
+        for entry in entries:
+            if entry.content.len() >= ALONE:
+                self.put_pack!([entry], true)?
+            else:
+                rest.push(entry)
+        .Ok(rest)
+
+    # Keeps `entries` in one new pack. Its home shard, where its first key
+    # lies, commits first.
+    fn put_pack!(*mut self, entries: List[Put], alone: bool) -> Done $ Disk:
+        home := entries[0].key.shard()
+        using! pack = lease!(self.places, home, alone)?
         let mut growing = Growing { pack, sink: Sink::to(pack.file) }
-        rows := growing.write!(kept)?
+        rows := growing.write!(entries)?
         growing.end!()?
         len := growing.sink.len
         self.commit_places!(pack, len, .Some(len), rows)?
-        self.published |= 1u32 << home
+        if !alone:
+            self.published |= 1u32 << home
         .Ok(())
 
     ## Keeps `entries` in the pack that this store goes on writing until
@@ -344,7 +431,7 @@ impl Store:
     ## pack. One task at a time. Cost: as [`Store.put`], with no new file after
     ## the first.
     pub fn append!(*mut self, entries: List[Put]) -> Done $ Disk:
-        kept := self.kept!(entries)?
+        kept := self.put_large!(self.kept!(entries)?)?
         if kept.is_empty():
             return .Ok(())
         growing := match self.growing:
@@ -622,8 +709,7 @@ impl Store:
         .Some(total)
 
     ## Removes whole packs, the least recently used first, until the cache is
-    ## 90% of `cap`. The rows that name a pack go before its file, so that a
-    ## reader finds a miss. It keeps no row of a pack that goes and finds no
+    ## 90% of `cap`. It keeps no row of a pack that goes and finds no
     ## pack that no table names; a collection does. Cost: the tables, one
     ## `stat` for each pack, and the footers and pages of those that go. The
     ## bytes that are left.
@@ -657,6 +743,16 @@ impl Store:
                 keys.push((pack, frame.key))
             victims.push(pack)
             freed += len
+        .Ok(total.saturating_sub(self.evict!(victims, keys)?))
+
+    ## Removes the rows of `keys` that still name the pack beside each, then
+    ## `victims`. The rows go before the files, so that a reader finds a miss.
+    ## Cost: the pages of the keys, and one commit for each shard that has some.
+    pub fn evict!(
+        *mut self,
+        victims: List[Hash128],
+        keys: List[(Hash128, Key)],
+    ) -> Result[u64, CacheError] $ Disk:
         for (id, keys) in by_shard(keys, fn(k): k._1.shard()):
             using! shard = self.shard!(id)?
             self.mark_rows!(shard)?
@@ -665,7 +761,7 @@ impl Store:
                     shard.remove!(key)?
             shard.commit!()?
             shard.publish!()
-        .Ok(total.saturating_sub(self.drop_packs!(victims)?))
+        self.drop_packs!(victims)
 
     ## Ends a command's writes: commits its marks, and merges small packs when
     ## it wrote one. Cost: the marks and one merge of four packs.
@@ -694,10 +790,10 @@ impl Store:
     pub fn write_record!(*mut self) -> void $ Disk:
         let .Some(record) = self.record else:
             return
-        if (
-            record.seen.is_empty()
-            || record.before.as_ref().is_some_and(fn(b): same(b, &record.seen))
-        ):
+        if record.seen.is_empty():
+            return
+        _ := self.retire_programs!(record)
+        if record.before.as_ref().is_some_and(fn(b): same(b, &record.seen)):
             return
         let .Some(bytes) = record_encode(&record.seen) else:
             return
@@ -712,6 +808,38 @@ impl Store:
         # The cap counts the record. Two runs that write it at once may count
         # it twice, until the next collection.
         _ := self.count_record!(shard_of(record.name), old, new)
+
+    # Removes the linked programs that this command replaced. The key of one
+    # holds the program's content, so an edit leaves the last program behind
+    # whole, where cargo overwrites one file. The record names the programs of
+    # this command's last runs in this directory. Once this run links another,
+    # those that it did not use are one link old: the record keeps them with a
+    # last use of 0, so that undoing an edit still hits, and those that have it
+    # already go. A run that linked nothing, as one with an error, only keeps
+    # them recorded. A program that went is linked again from its units. Cost:
+    # the rows of the record, and one commit for each program that goes.
+    fn retire_programs!(*mut self, record: *mut Record) -> Done $ Disk:
+        self.load!(record)
+        before := match &record.before:
+            .Some(rows) => rows.entries().unwrap_or({})
+            .None => return .Ok(())
+        for (key, place) in before:
+            if key.kind != .Link || record.seen.contains_key(&key):
+                continue
+            if !record.linked:
+                record.seen[key] = place
+            else if place.used != 0:
+                record.seen[key] = Location { ...place, used: 0 }
+            else:
+                using! shard = self.shard!(key.shard())?
+                match shard.get!(key)?:
+                    .Some(old) =>
+                        shard.remove!(key)?
+                        self.note_replaced(old)
+                    .None => pass
+                shard.commit!()?
+                shard.publish!()
+        .Ok(())
 
     fn count_record!(*mut self, id: usize, old: u64, new: u64) -> Done $ Disk:
         using! shard = self.shard!(id)?

@@ -26,7 +26,7 @@ pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<hd_run_wasmtime::nat
 /// kept in the compiled cache, under its cap, while the value lives. An
 /// engine made after it reuses the functions an earlier run compiled.
 pub(crate) fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
-    hd_run_wasmtime::install_code_cache(crate::open_disk_store())
+    hd_run_wasmtime::install_code_cache(crate::native_code())
 }
 
 /// Runs a built program to its end with the process's standard streams.

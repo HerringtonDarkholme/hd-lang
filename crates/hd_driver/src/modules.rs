@@ -544,7 +544,7 @@ impl<'p> Opening<'_, 'p> {
         }
         for _ in 0..r.count() {
             let file = FileId::from_raw(r.u32());
-            let code = Code::from_name(r.str())?;
+            let code = Code::named(r.str());
             table.problems.push((file, code, r.str().to_owned()));
         }
         for _ in 0..r.count() {

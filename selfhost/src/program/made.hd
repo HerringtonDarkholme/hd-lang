@@ -14,7 +14,7 @@ use pkg.inline.program.{ClosureCode, Hashed}
 use pkg.mono.instance.instantiate_asking
 use pkg.mono.origins.{Item, forwarded_call}
 use pkg.mono.program.{Slots, lifted_at}
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.mono.templates.function_template
 use pkg.opt.static_data.source.stored_globals
 use pkg.program.build.{Build, Kept, gives_handle}

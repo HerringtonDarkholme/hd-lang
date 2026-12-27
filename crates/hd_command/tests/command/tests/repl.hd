@@ -1,0 +1,620 @@
+## The REPL from outside (`cli.repl`). A rule that a transcript of standard
+## output judges has a session case under `spec/conformance/cli/repl-*`. These
+## look at what a transcript cannot: the text of diagnostics and of panics, the
+## standard error stream, a session that starts below the package root, its
+## standard input, and a terminal's keys.
+use pkg.{Place, exits, has_wasmtime, manifest, place, program, unix, wasmtime}
+use pkg.terminal.terminal
+use std.fs.{FsRead, FsWrite, write_bytes}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal, it_each}
+use std.time.{Clock, ms, sleep}
+
+# The engines of the command under test.
+fn engines() -> List[string] $ Env:
+    if has_wasmtime(): ["node", "wasmtime"] else: ["node"]
+
+# A directory `name` outside any package.
+fn outside!(name: string) -> Place $ FsWrite + TestRunner:
+    place!(name, [("none", "")])
+
+# The package `shop` with `files`.
+fn shop!(files: List[(string, string)]) -> Place $ FsWrite + TestRunner:
+    place!("shop", [("hd.toml", manifest("shop")), files...])
+
+# What a session of `lines` in `at` writes: its output and its errors in one
+# stream, as a terminal shows them, without the lines after its prompts.
+fn session!(
+    at: &Place,
+    lines: List[string],
+    engine: string = "",
+    input: List[u8] = [],
+) -> List[string] $ Env + FsRead + FsWrite + Process:
+    at.write!([("session.in", lines.join("\n") + "\n")])
+    on := if engine == "": engines().last().expect("an engine") else: engine
+    # The program that starts `hd` for a test passes only text on.
+    write_bytes!(at.root.join("typed"), input).expect("typed")
+    args := ["--repl", "--engine", on, "session.in"]
+    ran := at.shell!("\"$0\" \"$@\" <typed 2>&1", args).run!().expect("hd")
+    exits(&ran, 0)
+    [for line in ran.stdout.lines() if !line.starts_with("hd>") && !line.starts_with(
+        "...",
+    ) => line.to_string()]
+
+# Asserts that each of `lines` starts as `wanted` says, one for each.
+fn begin(lines: &List[string], wanted: List[string]) -> void:
+    assert_equal(lines.len(), wanted.len(), lines.join("\n"))
+    for i in 0..lines.len():
+        assert(lines[i].starts_with(wanted[i]), lines.join("\n"))
+
+# The inputs that write `text` to `src/lib.hd` and then reload the session.
+fn edited(text: string) -> List[string]:
+    ["_ := write_text!(Path(\"src/lib.hd\"), \"$text\")", ":reload"]
+
+# The inputs that `edited` needs, which are the first two.
+fn editing() -> List[string]:
+    ["use std.fs.write_text", "use std.path.Path"]
+
+# `cli.dbg.repl`, `cli.repl.value.stream`: an input's output, its `dbg` line
+# and its value come in that order, and only `dbg` is on standard error.
+it("shows a dbg line on standard error, before the value"):
+    at := outside!("dbg")
+    lines := [
+        "fn show(x: i32) -> i32:",
+        "    println(\"out\")",
+        "    dbg(x)",
+        "    x + +1",
+        "",
+        "show(+5)",
+    ]
+    assert_equal(session!(&at, lines), ["out", "repl#1:3:5: x = 5", "6 : i32"])
+    ran := at.hd!(["--repl", "--engine", engines()[0], "session.in"])
+    assert_equal(ran.stderr, "repl#1:3:5: x = 5\n")
+
+# `cli.repl.redeclare.binding`, `.type`, `cli.repl.uses.other`: a diagnostic
+# names the input, its line and its column. A binding is assigned instead.
+it("reports a name declared again, where the input says it"):
+    found := session!(
+        &outside!("names"),
+        [
+            "rate := +3",
+            "fn price(n: i32) -> i32: n * rate",
+            "fn price(n: i32) -> i32: n * rate + 1",
+            "struct Point:",
+            "    x: i32",
+            "",
+            "struct Point:",
+            "    y: i32",
+            "",
+            "fn f() -> i32:",
+            "    missing",
+            "",
+            "use std.path as p",
+            "p.Path(\"a\").join(\"b\").parent().is_some()",
+            "p := 1",
+            "let count = +1",
+            "count = count + 1",
+            "count",
+        ],
+    )
+    begin(
+        &found,
+        [
+            "error: repl#3:1:4: duplicate-binding: ",
+            "error: repl#5:1:8: duplicate-type: ",
+            "error: repl#6:2:5: unknown-name: ",
+            "true : bool",
+            "error: repl#9:1:1: duplicate-binding: ",
+            "2 : i32",
+        ],
+    )
+
+# `cli.lint.ordinary-errors`: nor when a later input builds it again.
+it("gives no advice about an unused binding"):
+    lines := ["fn f() -> i32:", "    let unused = 1", "    +2", "", "f()", "f() + 1"]
+    assert_equal(session!(&outside!("advice"), lines), ["2 : i32", "3 : i32"])
+
+it("refuses a second implementation, and names the first"):
+    lib := "trait Named:\n    fn name(self) -> string\n\nstruct Tag:\n    pub x: i32\n\nimpl Named for Tag:\n    fn name(self) -> string: \"lib\"\n"
+    found := session!(
+        &shop!([("src/lib.hd", lib)]),
+        [
+            "impl Named for Tag:",
+            "    fn name(self) -> string: \"repl\"",
+            "",
+            "Tag { x: +1 }.name()",
+            "struct Own:",
+            "    pub x: i32",
+            "impl Named for Own:",
+            "    fn name(self) -> string: \"first\"",
+            "",
+            "impl Named for Own:",
+            "    fn name(self) -> string: \"second\"",
+            "",
+            "Own { x: +1 }.name()",
+        ],
+    )
+    again := "overlapping-impl: conflicting `Named` implementations for "
+    begin(
+        &found,
+        [
+            "error: repl#1:1:1: " + again,
+            "    note: src/lib.hd:7:1: conflicting implementation",
+            "\"lib\" : string",
+            "error: repl#4:1:1: " + again,
+            "    note: repl#3:3:1: conflicting implementation",
+            "\"first\" : string",
+        ],
+    )
+
+# `annot.block.module`: a session is one module for derivation too.
+it("derives for a type of an earlier input"):
+    lines := [
+        "struct Point:",
+        "    pub x: i32",
+        "    pub y: i32",
+        "",
+        "use std.meta.Structure",
+        "impl Debug for Point by Structure",
+        "debug(Point { x: +1, y: +2 })",
+    ]
+    assert_equal(session!(&outside!("derive"), lines), ["\"Point { x: 1, y: 2 }\" : string"])
+
+# `annot.block.lines`, `annot.no-trait.then-blocks`, `cli.repl.rebuild`: a
+# block with no trait and a block's member lines edit an earlier input's
+# type, also after `:reload` builds every input again from its text.
+it("edits an earlier type's facts, also after a rebuild"):
+    found := session!(
+        &shop!([("src/lib.hd", program!("repl/columns.hd"))]),
+        [
+            "struct Row:",
+            "    @column(\"row_id\")",
+            "    id: i32",
+            "    @\"cents\"",
+            "    total: i32",
+            "    cache: i32 = +0",
+            "",
+            "use std.meta.Structure",
+            "impl Row by Structure:",
+            "    total += [column(\"sum_total\")]",
+            "",
+            "impl Columns for Row by Structure:",
+            "    id = [column(\"key\")]",
+            "    total += [true]",
+            "    cache = pass",
+            "",
+            "Row { id: +1, total: +2 }.columns()",
+            ":reload",
+            "Row { id: +1, total: +2 }.columns()",
+            "struct Pair:",
+            "    a: i32",
+            "    b: i32",
+            "",
+            "impl Pair by Structure:",
+            "    b += [column(\"second\")]",
+            "",
+            ":reload",
+            "impl Columns for Pair by Structure",
+            "Pair { a: +1, b: +2 }.columns()",
+        ],
+    )
+    assert_equal(
+        found,
+        [
+            "\"key/1;sum_total/3;\" : string",
+            "reloaded: 5 inputs replayed",
+            "\"key/1;sum_total/3;\" : string",
+            "reloaded: 8 inputs replayed",
+            "\"a/0;second/1;\" : string",
+        ],
+    )
+
+# `annot.no-trait.then-blocks`: a late block changes the derivations after
+# it, and one already built keeps the facts it saw.
+it("keeps what an earlier derivation saw"):
+    columns := program!("repl/columns.hd")
+    # The same template for a second trait.
+    let (_, template) = columns.split_once("\nimpl[T] Columns for T").expect("a template")
+    again := template.replace("fn columns(", "fn columns2(")
+    second := "\ntrait Columns2:\n    fn columns2(self) -> string\n\nimpl[T] Columns2 for T$again"
+    for engine in engines():
+        found := session!(
+            &shop!([("src/lib.hd", columns + second)]),
+            [
+                "use std.meta.Structure",
+                "struct Row:",
+                "    id: i32",
+                "    total: i32",
+                "",
+                "impl Columns for Row by Structure",
+                "Row { id: +1, total: +2 }.columns()",
+                "impl Row by Structure:",
+                "    total += [column(\"sum_total\")]",
+                "",
+                "impl Columns2 for Row by Structure",
+                "Row { id: +1, total: +2 }.columns2()",
+                "Row { id: +1, total: +2 }.columns()",
+            ],
+            engine=engine,
+        )
+        assert_equal(
+            found,
+            [
+                "\"id/0;total/0;\" : string",
+                "\"id/0;sum_total/1;\" : string",
+                "\"id/0;total/0;\" : string",
+            ],
+            engine,
+        )
+
+it("finds an input's implementation from a function of the library"):
+    lines := [
+        "struct Cat:",
+        "    pub age: i32",
+        "",
+        "impl Named for Cat:",
+        "    fn name(self) -> string: \"cat \${self.age}\"",
+        "",
+        "greet(Cat { age: +3 })",
+    ]
+    at := shop!([("src/lib.hd", program!("repl/named.hd"))])
+    assert_equal(session!(&at, lines), ["\"hi cat 3\" : string"])
+
+# `cli.repl.panic`, `.binding`, `.mutations`, `.declarations`.
+it("reports a panic, keeps its changes and binds nothing"):
+    found := session!(
+        &outside!("panic"),
+        [
+            "let mut log: List[string] = []",
+            "fn record_then_read(entries: &mut List[string]) -> string:",
+            "    entries.push(\"started\")",
+            "    entries[5]",
+            "",
+            "line := record_then_read(&mut log)",
+            "log",
+            "line",
+            "fn lost() -> i32:",
+            "    +2",
+            "_ := [+1][3]",
+            "fn lost() -> i32: +3",
+            "lost()",
+        ],
+    )
+    panicked := "panic: index-out-of-bounds: list index out of bounds"
+    begin(
+        &found,
+        [
+            panicked,
+            "[\"started\"] : List[string]",
+            "error: repl#5:1:1: unknown-name: ",
+            panicked,
+            "3 : i32",
+        ],
+    )
+
+# `cli.repl.uses.other`, `cli.repl.rebuild`.
+it("keeps the use of a module after a rebuild"):
+    found := session!(
+        &outside!("uses"),
+        [
+            "use std.path",
+            "use std.cmp as c",
+            "path.Path(\"a\").join(\"b\").parent().is_some()",
+            ":reload",
+            "path.Path(\"a\").join(\"b\").parent().is_some()",
+            "c.max(+1, +2)",
+            "fn path() -> i32: +1",
+        ],
+    )
+    begin(
+        &found,
+        [
+            "true : bool",
+            "reloaded: 3 inputs replayed",
+            "true : bool",
+            "2 : i32",
+            "error: repl#6:1:4: duplicate-binding: ",
+        ],
+    )
+
+# `lex.interp`: `$name` in a string is a use of the name.
+it("reads names in backticks and in strings"):
+    at := shop!([("src/lib.hd", "let rate: i32 = 3\n")])
+    found := session!(&at, ["`type` := +1", "\"\$rate\"", "`type` + 1", "\"\$rate\""])
+    assert_equal(found, ["\"3\" : string", "2 : i32", "\"3\" : string"])
+
+# `cli.repl.outside`, `cli.workspace.repl`.
+it("uses only std outside a package and at a workspace root"):
+    found := session!(&outside!("outside"), ["use self.util", "+1"])
+    begin(&found, ["error: repl#1:1:", "1 : i32"])
+    at := place!(
+        "workspace",
+        [
+            ("hd.toml", "[workspace]\nmembers = [\"shop\"]\n"),
+            ("shop/hd.toml", manifest("shop")),
+            ("shop/src/lib.hd", "fn bonus() -> i32: +7\n"),
+        ],
+    )
+    begin(&session!(&at, ["bonus()", "+1"]), ["error: repl#1:1:1: unknown-name", "1 : i32"])
+
+# `cli.repl.package.lib`, `cli.repl.uses.other`: it sees the private names of
+# `src/lib.hd` wherever it starts, and others only through a `use`. A file
+# that nothing reaches stops no input, whatever is wrong with it.
+it("acts as src/lib.hd, and builds only what it reaches"):
+    at := shop!(
+        [
+            ("src/lib.hd", "use self.util.{double}\n\nfn bonus() -> i32: double(+7)\n"),
+            ("src/util.hd", "pub fn double(x: i32) -> i32: x * +2\n"),
+            ("src/other.hd", "pub fn half(x: i32) -> i32: x / +2\n"),
+            ("src/billing/invoice.hd", "pub fn fee() -> i32: +1\n"),
+            ("src/main.hd", "pub fn main() -> void $ Console:\n    let n: i32 = \"no\"\n"),
+            ("src/junk.hd", "pub fn junk() -> i32: \"no\"\n"),
+            ("src/broken/mod.hd", "fn (\n"),
+        ],
+    )
+    lines := ["half(+4)", "use self.other.{half}", "half(bonus())"]
+    begin(&session!(&at.at("src/billing"), lines), ["error: repl#1:1:1: unknown-name", "7 : i32"])
+
+# `cli.repl.package.no-lib`, `.no-lib.main`.
+it("uses the modules of a package without a library, but not its main"):
+    at := shop!(
+        [
+            ("src/main.hd", "pub fn main() -> void $ Console:\n    println(42)\n"),
+            ("src/util.hd", "pub fn double(x: i32) -> i32: x * +2\n"),
+        ],
+    )
+    lines := ["use self.util.{double}", "double(+4)", "use self.main"]
+    begin(&session!(&at, lines), ["8 : i32", "error: repl#3:1:"])
+
+it("loads a library when an input names it, so a broken one stops only that input"):
+    at := shop!([("src/lib.hd", "fn bonus() -> i32: \"seven\"\n")])
+    mended := edited("fn bonus() -> i32: +7\\n")
+    found := session!(
+        &at,
+        [editing()..., "1 + 2", "x := +5", "x + bonus()", mended..., "x + bonus()"],
+    )
+    begin(&found, ["3 : usize", "error: src/lib.hd:1:", "reloaded: 5 inputs replayed", "12 : i32"])
+
+# `cli.repl.rebuild`, `cli.repl.host.once`: `:reload` has the clock, the file
+# and the printed line of the first run.
+it("repeats no host call as it reloads"):
+    for engine in engines():
+        found := session!(
+            &outside!("once"),
+            [
+                "use std.time.{now}",
+                "use std.fs.{read_text}",
+                "use std.path.{Path}",
+                "t := now().unix_milliseconds()",
+                "t",
+                "size := read_text!(Path(\"session.in\")).unwrap_or(\"\").len()",
+                "println(\"once\")",
+                ":reload",
+                "t",
+                "size > 0",
+            ],
+            engine=engine,
+        )
+        time := found[0]
+        assert(time.ends_with(" : i64"), time)
+        assert_equal(
+            found,
+            [time, "once", "reloaded: 7 inputs replayed", time, "true : bool"],
+            engine,
+        )
+
+# `cli.repl.rebuild.prefix`: the inputs before the first that no longer
+# checks, or that runs otherwise, are kept.
+it("drops what follows the first input that a rebuild cannot keep"):
+    lib := "fn price(n: i32) -> i32: n * +2\n"
+    inputs := [editing()..., "rate := +10", "price(+3)", "rate + +1"]
+    found := session!(
+        &shop!([("src/lib.hd", lib)]),
+        [inputs.clone()..., edited("fn cost(n: i32) -> i32: n * +2\\n")..., "rate"],
+    )
+    # Below its report, the compiler may offer a name that is close.
+    reported := [for line in found if !line.starts_with("    ") => line]
+    begin(
+        &reported,
+        [
+            "6 : i32",
+            "11 : i32",
+            "error: repl#4:1:1: unknown-name: ",
+            "note: the rebuild dropped repl#4 and the 2 inputs after it",
+            "reloaded: 3 inputs replayed",
+            "10 : i32",
+        ],
+    )
+    other := session!(
+        &shop!([("src/lib.hd", lib)]),
+        [inputs..., edited("fn price(n: i32) -> i32: n * +3\\n")..., "rate", "price(+3)"],
+    )
+    assert_equal(
+        other,
+        [
+            "6 : i32",
+            "11 : i32",
+            "error: repl#4 does not replay: input 4 called hd:rt stdout with other arguments than before",
+            "note: the rebuild dropped repl#4 and the 2 inputs after it",
+            "reloaded: 3 inputs replayed",
+            "10 : i32",
+            "9 : i32",
+        ],
+    )
+
+# `std-console.stdin.exact`: reads of bytes, lines and the rest share the
+# bytes of the session's own standard input, and a rebuild reads none again.
+it("gives an input the exact bytes of standard input"):
+    let mut text = "a\r\n?0\r\nline?\r\nb?\r\nc\r".to_utf8()
+    # Bytes that are no UTF-8, and a zero.
+    for at in 0..text.len():
+        if text[at] == 63:
+            text[at] = 255
+        if text[at] == 48:
+            text[at] = 0
+    lines := [for line in program!("repl/stdin_bytes.in").lines() => line.to_string()]
+    for engine in engines():
+        found := session!(&outside!("bytes"), lines.clone(), engine=engine, input=text.clone())
+        assert_equal(
+            found,
+            [List::filled(7, "true")..., "reloaded: 4 inputs replayed", "7 : i32"],
+            engine,
+        )
+
+# A line that looks like what the engine's process is told stays the guest's.
+it("keeps the input's lines apart from the engine's own"):
+    read := "read_line!().expect(\"read\").unwrap_or(\"eof\")"
+    for engine in engines():
+        found := session!(
+            &outside!("frames"),
+            [
+                "use std.console.read_line",
+                "first := $read",
+                "first",
+                "second := $read",
+                "second",
+                "third := $read",
+                "third",
+            ],
+            engine=engine,
+            input="out\t\"not a frame\"\n{\"op\":\"close\"}\n".to_utf8(),
+        )
+        assert_equal(
+            found,
+            [
+                "\"out\\t\\\"not a frame\\\"\" : string",
+                "\"{\\\"op\\\":\\\"close\\\"}\" : string",
+                "\"eof\" : string",
+            ],
+            engine,
+        )
+
+# A trait value keeps the methods of the input that made it, however a later
+# input waits.
+it("calls a saved provider in later inputs, waiting or not"):
+    for engine in engines():
+        found := session!(
+            &outside!("provider"),
+            [
+                "use std.task.block_on",
+                "use std.time.{Clock, ms}",
+                "let clock: *mut dyn Clock = if true:",
+                "    let provider: *mut dyn Clock = $.use(Clock)",
+                "    _ := block_on(provider.sleep(ms(1)))",
+                "    println(\"first\")",
+                "    provider",
+                "else:",
+                "    $.use(Clock)",
+                "",
+                "clock.sleep!(ms(1))",
+                "println(\"second\")",
+                "let pending: Suspend[void] = clock.sleep(ms(1))",
+                "_ := block_on(pending)",
+                "println(\"third\")",
+            ],
+            engine=engine,
+        )
+        assert_equal(found, ["first", "second", "third"], engine)
+
+# `cli.repl.stop`, `cli.repl.cancel`, `cli.repl.rebuild.stopped`: Ctrl-C ends
+# the input that computes or waits, whose `defer` runs when it waited, and at
+# the prompt drops the lines typed so far.
+it("stops an input on Ctrl-C and goes on"):
+    unix()
+    wasmtime()
+    let mut hd = terminal!(&outside!("stop"))
+    _ := hd.enter!("use std.time.{sleep, minutes}")
+    _ := hd.enter!("use std.ops.defer")
+    _ := hd.enter!("let mut log: List[string] = []")
+    _ := hd.enter!("fn spin() -> void:")
+    _ := hd.enter!("println(\"on\")", prompt="...     ")
+    _ := hd.enter!("while true: log = [\"spun\"]", prompt="...     ")
+    _ := hd.enter!("", prompt="...     ")
+    _ := hd.enter!("spin()")
+    _ := hd.until!("on\n")
+    hd.press!("\u{3}")
+    skipped := "so the next rebuild skips it; its changes are not restored\n"
+    shown := hd.enter!("fn nap!() -> void:")
+    assert(shown.ends_with("stopped\nnote: repl#5 was stopped, $skipped"), shown)
+    _ := hd.enter!("defer(fn() -> void: log.push(\"cleanup\"))", prompt="...     ")
+    _ := hd.enter!("println(\"on\")", prompt="...     ")
+    _ := hd.enter!("sleep!(1minutes)", prompt="...     ")
+    _ := hd.enter!("", prompt="...     ")
+    _ := hd.enter!("nap!()")
+    _ := hd.until!("on\n")
+    # The input is past its line and waits: one that still computed would be
+    # stopped.
+    sleep!(500ms)
+    hd.press!("\u{3}")
+    ended := hd.enter!("log")
+    assert(ended.ends_with("cancelled\nnote: repl#7 was cancelled, $skipped"), ended)
+    assert_equal(hd.enter!(":reload"), "[] : List[string]\n")
+    assert_equal(hd.enter!("fn add(a: i32) -> i32:"), "reloaded: 6 inputs replayed\n")
+    _ := hd.until!("...     ")
+    hd.press!("\u{3}")
+    _ := hd.enter!("+5")
+    assert_equal(hd.finish!(), "5 : i32\n")
+
+# Tab offers the names that an input at the prompt may say, and after a dot the
+# receiver's, also where brackets are still open (`grammar.recovery.unclosed`).
+it("completes the names of the session at Tab"):
+    unix()
+    wasmtime()
+    at := shop!(
+        [
+            ("src/lib.hd", "pub fn libname() -> i32: 1\n"),
+            ("src/shapes.hd", "pub fn area(side: i64) -> i64: side * side\n"),
+        ],
+    )
+    let mut hd = terminal!(&at)
+    # Each input's lines: an empty one ends a block.
+    for (first, rest) in [
+        ("fn price(n: i32) -> i32: n", []),
+        ("fn price(n: i32) -> i32: n + 1", []),
+        ("let dropped = panic(\"no\")", []),
+        ("rate := +3", []),
+        ("enum Color:", ["Red", ""]),
+        ("use std.collections.{Deque, Set as Bag}", []),
+        ("use pkg.shapes", []),
+        ("struct Point:", ["x: f64", ""]),
+        ("impl Point:", ["fn norm(self) -> f64: self.x", ""]),
+        ("p := Point { x: 1.0 }", []),
+    ]:
+        _ := hd.enter!(first)
+        for line in rest:
+            _ := hd.enter!(line, prompt="...     ")
+    # A name declared twice is offered once, and one of an input that panicked
+    # is not. `dro` is of no other name.
+    hd.offers!("pri", ["price", "println"])
+    hd.offers!("dro", [])
+    hd.offers!("1 + ra", ["rate"])
+    hd.offers!("Co", ["Color", "Console", "ConsoleError", "Copy"])
+    hd.offers!("Ba", ["Bag"])
+    hd.offers!("Deq", ["Deque"])
+    hd.offers!("sha", ["shapes"])
+    hd.offers!("lib", ["libname"])
+    # A member is no name in scope.
+    hd.offers!("nor", [])
+    hd.offers!("x := if tr", ["trait", "true"])
+    hd.offers!("shapes.", ["area"])
+    # Every such struct has `clone` (`ref.clone.auto`).
+    for open in ["p.", "println(p.x + p.", "[p.", "Point { x: p.", "println(shapes.area(p."]:
+        hd.offers!(open, ["clone", "norm", "x"])
+    _ := hd.finish!()
+
+it("colors a line and recalls the one before it"):
+    unix()
+    wasmtime()
+    let mut hd = terminal!(&outside!("colors"), color=true)
+    _ := hd.until!("hd> ")
+    hd.press!("1")
+    _ := hd.until!("\u{1b}[33m1\u{1b}[0m")
+    hd.press!("\r")
+    _ := hd.until!("1 : usize")
+    _ := hd.until!("hd> ")
+    hd.press!("\u{1b}[A")
+    _ := hd.until!("hd> \u{1b}[33m1\u{1b}[0m")
+    hd.press!("\r")
+    _ := hd.until!("1 : usize")
+    assert_equal(hd.finish!(), "\n")

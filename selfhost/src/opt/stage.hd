@@ -10,7 +10,7 @@ use std.testing.{assert, assert_equal}
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.mono.origins.Sources
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.opt.cleanup.{Cleaner, Cleanup}
 use pkg.opt.clone_copy
 use pkg.opt.fact_specialize

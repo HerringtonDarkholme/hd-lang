@@ -9,8 +9,7 @@
 //! own types (`Result`, `T?`, lists, tuples, integers, strings, handles);
 //! `wire/types.rs`, generated from the ABI model, holds every std type a
 //! host method crosses with its codec. The Wasmtime host decodes its
-//! calls with them, and a durable engine (`hd_run::durable`) reads
-//! requests and replies with them, so both read one encoding one way.
+//! calls with them.
 //! Only the feature `wire` builds it: the web compiler leaves it off.
 
 use std::fmt;

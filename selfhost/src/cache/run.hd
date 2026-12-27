@@ -10,17 +10,18 @@
 ## A wait never lasts. The holder may itself wait for the one that waits, as
 ## `hd test` does for the `hd` that its test starts. After a second with no
 ## progress the waiter computes the entry itself, and waits for nobody again.
-use pkg.cache.files.{CacheError, Disk, Done, create_new, file_len, read_small, unix_seconds}
+use pkg.cache.files.{CacheError, Disk, Done, file_len, open_to_write, read_small, unix_seconds}
 use pkg.cache.key.Key
 use pkg.cache.locks.{Lock, Locks, open_lock}
-use pkg.cache.store.{Put, Store}
+use pkg.cache.pack.{Content, in_memory}
+use pkg.cache.retire.{Maker, retire}
+use pkg.cache.store.{Found, Put, Store}
 use pkg.cache.view.{Places, SHARDS}
 use pkg.types.wire.{reader, writer}
 use std.cmp.min
-use std.fs.{File, FsWrite, OpenOptions, remove_dir, remove_file}
+use std.fs.{File, FsWrite, remove_dir, remove_file}
 use std.mem
 use std.path.Path
-use std.sync.AsyncMutex
 use std.time.{Clock, ms, now, sleep}
 
 # The pauses between two looks at a claim, in milliseconds: those of
@@ -78,13 +79,13 @@ impl Member:
     # Whether no other command uses the cache. A command that is alone takes
     # `solo` before it opens the gate again, so one that joins later finds it
     # held.
-    fn is_alone!(*mut self) -> Result[bool, string] $ Clock + FsWrite:
+    fn is_alone!(*mut self) -> Result[bool, string] $ Clock + Locks:
         self.gate.lock!(false)?
         alone := self.look!()
         self.gate.unlock!()?
         alone
 
-    fn look!(*mut self) -> Result[bool, string] $ Clock + FsWrite:
+    fn look!(*mut self) -> Result[bool, string] $ Clock + Locks:
         self.run.unlock!()?
         let alone = self.run.try_lock!(false)?
         if alone:
@@ -100,8 +101,8 @@ impl Member:
     # The time when the commands that run together now met, in the file
     # `group`, until the last of them leaves: no pack that one of them made
     # beside another is older.
-    fn begin_group!(*mut self) -> void $ Clock + FsWrite:
-        match create_new!("${self.places.root}/group"):
+    fn begin_group!(*mut self) -> void $ Clock + Locks:
+        match open_to_write!("${self.places.root}/group", .New):
             .Ok(file) =>
                 let mut out = writer()
                 out.u64(u64(now().unix_milliseconds()))
@@ -126,11 +127,19 @@ impl Member:
         self.close!()
         start
 
-# A claim that this command holds: its locked file, and whether the entry is
-# computed and only waits for its publication.
+## Who computes an entry: a thread of the command, and how many of its tasks
+## wait below this one on its stack.
+@derive(Eq, Debug)
+pub struct Owner:
+    pub thread: u64 = 0
+    pub depth: u32 = 0
+
+# A claim that this command holds: its locked file, who computes the entry,
+# and whether it is computed and only waits for its publication.
 struct Claim:
     path: string
     file: *mut dyn Lock
+    owner: Owner
     done: bool = false
 
 impl Claim:
@@ -143,9 +152,36 @@ impl Claim:
         _ := self.file.write!([120])
         self.file.dispose!()
 
+# An entry that this command computes alone, with no claim, and whether it is
+# computed.
+struct Lone:
+    owner: Owner
+    done: bool = false
+
+## An entry that [`Run.find`] found.
+pub enum Held:
+    ## One that this command put, which waits for its publication.
+    Kept(content: *dyn Content)
+    ## One of the disk. Whoever reads it gives its pack back to the window.
+    Placed(found: Found)
+
+# What one task at a time may hold. Another looks again after a moment: only
+# a wait for another command makes it wait at all.
+struct Turn:
+    taken: bool = false
+
+impl Turn:
+    fn take!(*mut self) -> void $ Clock:
+        while self.taken:
+            sleep!(ms(1))
+        self.taken = true
+
+    fn end(*mut self) -> void:
+        self.taken = false
+
 # An entry that was put.
 struct Kept:
-    bytes: *List[u8]
+    content: *dyn Content
     # Whether it waits for its publication.
     waits: bool
 
@@ -171,37 +207,32 @@ pub struct Run:
     process: u32
     ## How long a wait lasts with no progress, in milliseconds.
     pub deadline: i64 = DEADLINE
+    # What was put and is not on the disk yet.
     kept: Map[Key, *mut Kept] = {}
     # The entries that wait, in the order of their first put.
     order: List[Key] = []
     # One task publishes at a time, so that what was put first is there first.
-    publishing: *AsyncMutex[u32]
+    publishing: *mut Turn
     # One task looks at the other commands at a time.
-    looking: *AsyncMutex[u32]
+    looking: *mut Turn
     member: (*mut Member)? = .None
     # Whether another command was seen: from then on every miss is claimed.
     crowded: bool = false
     # Whether a wait ended at the deadline.
     stalled: bool = false
     claims: Map[Key, *mut Claim] = {}
-    # The misses that this command computes alone, with no claim, and whether
-    # each is computed. When it meets another command it claims them.
-    lone: Map[Key, bool] = {}
+    # The misses that this command computes alone. When it meets another
+    # command it claims them.
+    lone: Map[Key, *mut Lone] = {}
     waits: (*mut Waits)? = .None
     ## The first failure to write. Nothing is written after it, and the command
     ## goes on without the cache.
     pub failed: CacheError? = .None
+    # Whether what this command computes is worth no publication.
+    discards: bool = false
 
 pub fn start(store: *mut Store, claiming: bool, process: u32 = 0) -> *mut Run:
-    box(
-        Run {
-            store,
-            claiming,
-            process,
-            publishing: box(AsyncMutex::new(0)),
-            looking: box(AsyncMutex::new(0)),
-        },
-    )
+    box(Run { store, claiming, process, publishing: box(Turn {}), looking: box(Turn {}) })
 
 impl Run:
     ## The entry of `key`; `.None` when the caller must compute it. Then the
@@ -211,9 +242,23 @@ impl Run:
     ##
     ## Cost: a read of the store; beside other commands also one claim file for
     ## each miss.
-    pub fn get!(*mut self, key: Key, claimed: bool = key.kind.claimed()) -> (*List[u8])? $ Disk:
+    pub fn get!(
+        *mut self,
+        key: Key,
+        claimed: bool = key.kind.claimed(),
+        owner: Owner = Owner {},
+    ) -> (*List[u8])? $ Disk:
+        match self.find!(key, claimed, owner)?:
+            # ruled out: who reads entries here puts them in memory.
+            .Kept(content) => content.bytes()
+            .Placed(found) =>
+                self.store.read!(found).map(fn(bytes): box(bytes))
+
+    ## As [`Run.get`], for a caller that reads the entry where it lies. `owner`
+    ## is who would compute it.
+    pub fn find!(*mut self, key: Key, claimed: bool, owner: Owner = Owner {}) -> Held? $ Disk:
         match self.kept.get(&key).copied():
-            .Some(kept) => return .Some(kept.bytes)
+            .Some(kept) => return .Some(.Kept(kept.content))
             .None => pass
         # At the first read, long before the first miss, so that commands that
         # start together see each other at once.
@@ -223,7 +268,7 @@ impl Run:
         if found.is_some() || !self.claiming || !claimed:
             return found
         met := !self.crowded
-        if !self.is_crowded!(.Some(key)):
+        if !self.is_crowded!(.Some((key, owner))):
             return .None
         if met:
             # The other command may wait for what this one has.
@@ -231,13 +276,33 @@ impl Run:
         # This command computes it already.
         if self.claims.contains_key(&key):
             return .None
-        self.claim!(key)
+        self.claim!(key, owner)
 
-    fn read!(*mut self, key: Key) -> (*List[u8])? $ Disk:
-        self.store.get!(key).map(fn(bytes): box(bytes))
+    fn read!(*mut self, key: Key) -> Held? $ Disk:
+        self.store.find!(key).map(fn(found): Held.Placed(found))
 
-    # Reads `key` under a claim on it, and keeps the claim after a miss.
-    fn claim!(*mut self, key: Key) -> (*List[u8])? $ Disk:
+    # Whether `owner` may wait for a claim. The only unfinished claims that its
+    # task may hold are those of `graph` entries, which are claimed in the order
+    # of their keys. A claim of a task that waits below this one on its thread
+    # is no ancestor's, yet that task goes on only after this one: this one
+    # must not wait, and computes the entry. Any other was left by a task that
+    # ended, and goes, so that no wait closes a circle. Cost: the claims that
+    # this command holds, for each miss that another command computes.
+    fn may_wait!(*mut self, owner: Owner) -> bool $ Disk:
+        let free = true
+        let mut left: List[Key] = []
+        for (key, claim) in &self.claims:
+            if claim.done || claim.owner.thread != owner.thread || key.kind == .Graph:
+                continue
+            if claim.owner.depth < owner.depth:
+                free = false
+            else:
+                left.push(*key)
+        self.release!(&left)
+        free
+
+    # Finds `key` under a claim on it, and keeps the claim after a miss.
+    fn claim!(*mut self, key: Key, owner: Owner) -> Held? $ Disk:
         for _ in 0..TRIES:
             path := self.claim_path(key)
             let .Ok(file) = open_lock!("${self.store.places.root}/claims", claim_name(key)) else:
@@ -253,12 +318,12 @@ impl Run:
                 # Another command may have published it since the last read.
                 self.store.reader.forget!(key.shard())
             else:
-                if self.stalled || !self.wait_for_claim!(key, file):
+                if self.stalled || !self.may_wait!(owner) || !self.wait_for_claim!(key, file):
                     file.dispose!()
                     return .None
                 for shard in 0..SHARDS:
                     self.store.reader.forget!(shard)
-            claim := box(Claim { path, file })
+            claim := box(Claim { path, file, owner })
             # A byte in the file: its holder removed it, and the path names
             # another file or none.
             live := file.read!().is_ok_and(fn(b): b.is_empty())
@@ -288,9 +353,8 @@ impl Run:
 
     # Tells the other commands that this one waits. Through a file of its own:
     # another task may look at the length of the one in `waits` now.
-    fn announce!(*mut self) -> void $ FsWrite:
-        options := OpenOptions::new().append(true).create(true)
-        match options.open!(Path("${self.store.places.root}/waits")):
+    fn announce!(*mut self) -> void $ Locks:
+        match open_to_write!("${self.store.places.root}/waits", .End):
             .Ok(file) =>
                 _ := file.write!([119])
                 file.dispose!()
@@ -315,8 +379,7 @@ impl Run:
     fn log_stall!(*mut self, what: string, waited: i64) -> void $ Disk:
         path := "${self.store.places.root}/stalls"
         full := file_len!(path) > STALLS
-        options := OpenOptions::new().create(true).append(!full).write(full).truncate(full)
-        match options.open!(Path(path)):
+        match open_to_write!(path, if full: .Empty else: .End):
             .Ok(file) =>
                 line := "${unix_seconds()} pid ${self.process} waited $waited ms for $what with no progress and went on without it\n"
                 _ := file.write!(line.to_utf8())
@@ -324,42 +387,46 @@ impl Run:
             .Err(_) => pass
 
     fn join!(*mut self) -> void $ Disk:
-        turn := self.looking
-        turn.lock!(fn!(_turn: &mut u32) -> void:
-            if self.member.is_none():
-                self.member = join!(self.store.places).ok()
-        )
+        if self.member.is_some():
+            return
+        self.looking.take!()
+        if self.member.is_none():
+            self.member = join!(self.store.places).ok()
+        self.looking.end()
 
     # Whether another command uses the cache, or did since this one started.
     # Alone, a miss is only noted in memory: no file for it. Cost: until it
     # meets another one, a few lock calls for each miss.
-    fn is_crowded!(*mut self, miss: Key?) -> bool $ Disk:
+    fn is_crowded!(*mut self, miss: (Key, Owner)?) -> bool $ Disk:
         if self.crowded:
             return true
-        turn := self.looking
-        turn.lock!(fn!(_turn: &mut u32) -> bool:
-            if self.crowded:
-                return true
-            let .Some(member) = self.member else:
-                return false
-            if member.is_alone!().unwrap_or(false):
-                match miss:
-                    .Some(key) => self.lone[key] = false
-                    .None => pass
-                return false
-            if member.solo_held:
-                self.claim_lone!()
-                _ := member.solo.unlock!()
-                member.solo_held = false
-            else if !member.solo.try_lock!(true).unwrap_or(false):
-                # Another command computes entries that it did not claim. It
-                # claims them once it sees this one. This one holds no claim,
-                # so nobody waits for it.
-                _ := self.wait_for!("a lone run's unclaimed entries", member.solo, true)
+        self.looking.take!()
+        crowded := self.look!(miss)
+        self.looking.end()
+        crowded
+
+    fn look!(*mut self, miss: (Key, Owner)?) -> bool $ Disk:
+        if self.crowded:
+            return true
+        let .Some(member) = self.member else:
+            return false
+        if member.is_alone!().unwrap_or(false):
+            match miss:
+                .Some((key, owner)) => self.lone[key] = box(Lone { owner })
+                .None => pass
+            return false
+        if member.solo_held:
+            self.claim_lone!()
             _ := member.solo.unlock!()
-            self.crowded = true
-            true
-        )
+            member.solo_held = false
+        else if !member.solo.try_lock!(true).unwrap_or(false):
+            # Another command computes entries that it did not claim. It
+            # claims them once it sees this one. This one holds no claim,
+            # so nobody waits for it.
+            _ := self.wait_for!("a lone run's unclaimed entries", member.solo, true)
+        _ := member.solo.unlock!()
+        self.crowded = true
+        true
 
     # Claims the entries that this command computed alone and did not publish
     # yet, or computes now. While it alone looks, so none is noted
@@ -372,10 +439,10 @@ impl Run:
         lone := self.lone.keys().copied().collect::[List[Key]]()
         for key in lone:
             claim := self.free_claim!(key)
-            done := self.lone.remove(&key)
-            match (claim, done):
-                (.Some(claim), .Some(done)) =>
-                    claim.done = done
+            match (claim, self.lone.remove(&key)):
+                (.Some(claim), .Some(lone)) =>
+                    claim.owner = lone.owner
+                    claim.done = lone.done
                     self.claims[key] = claim
                 # It was published or abandoned meanwhile.
                 (.Some(claim), .None) => claim.end!()
@@ -387,7 +454,7 @@ impl Run:
             file := open_lock!("${self.store.places.root}/claims", claim_name(key)).ok()?
             free := file.try_lock!(false).unwrap_or(false)
             if free && file.read!().is_ok_and(fn(b): b.is_empty()):
-                return .Some(box(Claim { path: self.claim_path(key), file }))
+                return .Some(box(Claim { path: self.claim_path(key), file, owner: Owner {} }))
             file.dispose!()
             if !free:
                 return .None
@@ -396,8 +463,7 @@ impl Run:
     fn open_waits!(*mut self) -> void $ Disk:
         if self.waits.is_some():
             return
-        options := OpenOptions::new().append(true).create(true)
-        let .Ok(file) = options.open!(Path("${self.store.places.root}/waits")) else:
+        let .Ok(file) = open_to_write!("${self.store.places.root}/waits", .End) else:
             return
         before := file.metadata!().map(fn(e): e.size).unwrap_or(0)
         # The first length counts, also when another task was here meanwhile.
@@ -411,15 +477,23 @@ impl Run:
     ## all that was put before it. Cost: the bytes; beside other commands one
     ## look at a file's length.
     pub fn put!(*mut self, key: Key, bytes: *List[u8]) -> void $ Disk:
+        self.keep!(key, in_memory(bytes))
+
+    ## As [`Run.put`], for bytes that may lie outside of this program.
+    pub fn keep!(*mut self, key: Key, content: *dyn Content) -> void $ Disk:
+        if self.discards:
+            return self.release!(&[key])
         if !self.kept.get(&key).copied().is_some_and(fn(k): k.waits):
             self.order.push(key)
-        self.kept[key] = box(Kept { bytes, waits: true })
+        self.kept[key] = box(Kept { content, waits: true })
         let met = false
-        if self.lone.contains_key(&key):
-            self.lone[key] = true
-            # Another command may have joined while this one computed. So it
-            # waits for one entry at most.
-            met = self.is_crowded!(.None)
+        match self.lone.get(&key).copied():
+            .Some(lone) =>
+                lone.done = true
+                # Another command may have joined while this one computed. So it
+                # waits for one entry at most.
+                met = self.is_crowded!(.None)
+            .None => pass
         match self.claims.get(&key).copied():
             .Some(claim) => claim.done = true
             .None => pass
@@ -433,21 +507,40 @@ impl Run:
 
     ## Writes what waits, then lets the claims on it go.
     pub fn publish!(*mut self) -> void $ Disk:
-        turn := self.publishing
-        turn.lock!(fn!(_turn: &mut u32): self.publish_now!())
+        self.publishing.take!()
+        self.publish_now!()
+        self.publishing.end()
+
+    ## Lets everything go that waits, and publishes nothing from now on: what
+    ## the command read was wrong.
+    pub fn discard!(*mut self) -> void $ Disk:
+        self.discards = true
+        self.order = []
+        self.kept = {}
+        lone := self.lone.keys().copied().collect::[List[Key]]()
+        claimed := self.claims.keys().copied().collect::[List[Key]]()
+        self.release!(&[lone..., claimed...])
 
     fn publish_now!(*mut self) -> void $ Disk:
         keys := mem.take(&mut self.order)
         if keys.is_empty():
             return
         let mut entries: List[Put] = []
+        let mut published: List[(Key, *mut Kept)] = []
         for key in &keys:
             kept := self.kept[key]
             kept.waits = false
-            entries.push(Put { key: *key, bytes: kept.bytes })
+            published.push((*key, kept))
+            entries.push(Put { key: *key, content: kept.content })
         if self.failed.is_none():
             done := if self.crowded: self.store.append!(entries) else: self.store.put!(entries)
             self.failed = done.err()
+        # A read finds them on the disk from now on. One that failed to get
+        # there stays, as does one that was put again meanwhile.
+        if self.failed.is_none():
+            for (key, kept) in published:
+                if self.kept.get(&key).copied().is_some_and(fn(now): now is kept):
+                    _ := self.kept.remove(&key)
         self.release!(&keys)
 
     # Lets the claims on `keys` go, and `solo` with the last lone miss.
@@ -464,15 +557,14 @@ impl Run:
     # A command that is alone and computes nothing lets `solo` go: one that it
     # starts now waits for nothing.
     fn free_solo!(*mut self) -> void $ Disk:
-        turn := self.looking
-        turn.lock!(fn!(_turn: &mut u32) -> void:
-            match self.member:
-                .Some(member) =>
-                    if member.solo_held && self.lone.is_empty():
-                        _ := member.solo.unlock!()
-                        member.solo_held = false
-                .None => pass
-        )
+        self.looking.take!()
+        match self.member:
+            .Some(member) =>
+                if member.solo_held && self.lone.is_empty():
+                    _ := member.solo.unlock!()
+                    member.solo_held = false
+            .None => pass
+        self.looking.end()
 
     ## Ends the caller's work on `key` with no entry. Another command that
     ## waits for it goes on.
@@ -482,6 +574,10 @@ impl Run:
             return
         self.release!(&[key])
 
+    ## Whether this command holds the claim on `key`.
+    pub fn claims_on(&self, key: Key) -> bool:
+        self.claims.contains_key(&key)
+
     ## Marks the entry of `key` used, without a read of it.
     pub fn use_entry!(*mut self, key: Key) -> void $ Disk:
         if !self.kept.contains_key(&key):
@@ -490,9 +586,10 @@ impl Run:
     ## Ends the command's use of the cache: publishes, merges small packs, and
     ## holds the cache under `cap`. The last of several commands that ran
     ## together merges what they wrote into one pack, as git's `repack -d`
-    ## does, since each wrote a part of what the next one reads. Tells whether
-    ## a collection is wanted.
-    pub fn finish!(*mut self, cap: u64) -> bool $ Disk:
+    ## does, since each wrote a part of what the next one reads. `maker` is the
+    ## compiler that made the entries, and lets go of those that it replaced.
+    ## Tells whether a collection is wanted.
+    pub fn finish!(*mut self, cap: u64, maker: Maker? = .None) -> bool $ Disk:
         self.publish!()
         # Those that wait for the rest compute it themselves.
         rest := self.claims.keys().copied().collect::[List[Key]]()
@@ -511,6 +608,8 @@ impl Run:
         match met:
             .Some(met) if done.is_ok() => done = self.store.consolidate!(met)
             _ => pass
+        if done.is_ok() && self.store.used:
+            done = self.replace!(maker)
         wanted := match done:
             .Ok(_) if self.store.used => self.store.hold_cap!(cap)
             .Ok(_) => .Ok(false)
@@ -521,6 +620,13 @@ impl Run:
                 if self.failed.is_none():
                     self.failed = .Some(e)
                 false
+
+    # Removes what this command replaced.
+    fn replace!(*mut self, maker: Maker?) -> Done $ Disk:
+        self.store.drop_replaced!()?
+        match maker:
+            .Some(maker) => retire!(self.store, &maker)
+            .None => .Ok(())
 
 fn claim_name(key: Key) -> string:
     "${key.kind.number():04x}${key.hash.hex()}"

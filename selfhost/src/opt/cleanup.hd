@@ -15,7 +15,7 @@ use pkg.inline.dead.{Effects, remove_dead}
 use pkg.inline.fake.Fake
 use pkg.mono.folds.{fold, fold_or_known, known_values, specialize}
 use pkg.mono.lanes.Shape
-use pkg.mono.stable.{ZERO, stable}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.mono.value.Value
 use pkg.opt.control.forward as control
 use pkg.opt.known_ctor.mapping

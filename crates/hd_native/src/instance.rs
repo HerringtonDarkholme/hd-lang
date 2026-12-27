@@ -3,6 +3,7 @@
 
 use hd_stages::Program;
 // `codegen/main.rs` compiled these, and no manifest names them.
+extern crate hd_cache_root as cache;
 extern crate hd_code_root as code;
 extern crate hd_front_root as front;
 extern crate hd_host_abi_root as host_abi;
@@ -120,6 +121,7 @@ fn stage(made: Made) -> &'static Stage {
         Made::Opt => &opt::STAGE,
         Made::Code => &code::STAGE,
         Made::HostAbi => &host_abi::STAGE,
+        Made::Cache => &cache::STAGE,
     }
 }
 
