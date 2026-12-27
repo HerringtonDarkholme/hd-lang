@@ -19,7 +19,8 @@
 ## what a unit reads through another.
 ##
 ## Cost: each hash is made once, over the units that its unit uses, the
-## modules it holds, the names of its digest and those that its uses spell. `steps` counts them.
+## modules it holds, the names of its digest and those that its uses spell,
+## which are looked up once for all that asks. `steps` counts them.
 use std.collections.Set
 use pkg.graph.given.{
     DERIVES,
@@ -78,6 +79,10 @@ pub struct Keys:
     of_language: List[bool]
     # The hash of what every module reads of them, once made.
     providers: Hash128? = .None
+    # Per module and use of `Module.spelled`, what it reads by the names of the
+    # use ([`Keys.spelt`]), and what it reads by all of them, once made.
+    spelt: List[List[Hash128?]]
+    spells: List[Hash128?]
     none: *List[(string, string)]
     steps: usize = 0
 
@@ -98,6 +103,8 @@ pub fn new_keys(given: *Given, language: List[usize]) -> Keys:
         reads: [for _ in 0..units => .None],
         language,
         of_language,
+        spelt: [for module in &given.modules => [for _ in &module.spelled => .None]],
+        spells: [for _ in &given.modules => .None],
         none: box([]),
     }
 
@@ -199,9 +206,9 @@ impl Keys:
                 .None => k.u8(0)
         g := self.given
         for m in &g.units[u].modules:
-            for s in &g.modules[*m].spelled:
+            for (at, s) in g.modules[*m].spelled.iter().enumerate():
                 if opened_units.contains(&g.modules[s.module].unit):
-                    self.spell(&mut k, s)?
+                    k.hash(self.spelt(*m, at)?)
         if r.ok() && r.at_end(): .Some(finish(&k)) else: .None
 
     # Whether a use of unit `u` leads to `v`.
@@ -312,6 +319,26 @@ impl Keys:
                 k.hash(self.closed[at]?.deep)
             self.named[u] = .Some(finish(&k))
         self.named[u]
+
+    # What module `m` reads by the names of its use `at` ([`Keys.spell`]).
+    fn spelt(&mut self, m: usize, at: usize) -> Hash128?:
+        if self.spelt[m][at].is_none():
+            let mut k = tagged("spelt")
+            g := self.given
+            self.spell(&mut k, &g.modules[m].spelled[at])?
+            self.spelt[m][at] = .Some(finish(&k))
+        self.spelt[m][at]
+
+    # What module `m` reads by all the names that its uses spell. The interface
+    # of its unit, the header and the check ask, and the check of each module
+    # that may write out a template of it.
+    fn spells(&mut self, m: usize) -> Hash128?:
+        if self.spells[m].is_none():
+            let mut k = tagged("spells")
+            for at in 0..self.spelt[m].len():
+                k.hash(self.spelt(m, at)?)
+            self.spells[m] = .Some(finish(&k))
+        self.spells[m]
 
     # What a check reads of the module of `s` by the names that `s` has: each
     # with the hash of its declaration, or that it is no free one. A type or a
@@ -425,8 +452,7 @@ impl Keys:
         k.hash(c.digest.heads)
         k.hash(self.open(u)?)
         for m in &g.units[u].modules:
-            for s in &g.modules[*m].spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(*m)?)
         k.hash(self.providers()?)
         .Some(finish(&k))
 
@@ -497,8 +523,7 @@ impl Keys:
                 if *u != module.unit:
                     k.hash(self.closed[*u]?.visible)
                     self.beside(&mut k, *u)?
-            for s in &module.spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(m)?)
             if g.has(TESTS) && module.package == 0:
                 for s in &module.test_spelled:
                     self.spell(&mut k, s)?
@@ -507,8 +532,7 @@ impl Keys:
             k.str(g.modules[t].path)
             k.hash(g.modules[t].templates)
             # What it writes out names what its own module's uses spell.
-            for s in &g.modules[t].spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(t)?)
         # A REPL input sees the private declarations of `src/lib.hd`, and
         # the bindings of the inputs before it, whose types come from their
         # statements. No interface holds either (`cli.repl.package.lib`,
