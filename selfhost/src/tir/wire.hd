@@ -17,7 +17,7 @@ use std.cmp.{max, min}
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.tir.body_ids.{BodyIds, constants, outline}
+use pkg.tir.body_ids.{BodyIds, Outline, constants, outline}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -859,6 +859,22 @@ pub fn read_body(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Body?:
     ids := BodyIds::read(&mut r, &t)?
     end := r.pos() + r.left()
     read_block(&mut r, end, &ids)
+
+## What `bytes`, a body up to its columns (`hd_driver::tir::Body::outline`), says
+## to a reader that does not run it; `.None` when they are malformed.
+pub fn read_outline(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Outline?:
+    let mut r = reader(bytes)
+    r.skip(HEADER)
+    t := read_tables(&mut r, pool, paths, &[])?
+    ids := BodyIds::read(&mut r, &t)?
+    r.skip(1)
+    kind := r.u8()
+    # The phase, whether it is an instance's, its item, and where its locations
+    # start.
+    r.skip(10)
+    n := r.count()
+    seen := r.words(n)
+    if r.ok() && r.at_end(): .Some(Outline::new(kind, seen, ids)) else: .None
 
 # A body's block, which ends at byte `end`.
 fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:

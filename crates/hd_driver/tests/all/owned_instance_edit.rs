@@ -381,10 +381,10 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             let count = if optimized { sections.len() - 2 } else { 1 };
             for (_, wire) in sections.iter().skip(2).take(count) {
                 let tables = (&pool, &paths, &syms);
-                let Some(body) = hd_driver::tir::Body::read(wire, tables) else {
+                let Some(item) = hd_driver::tir::body::item(wire, tables) else {
                     continue;
                 };
-                let path = hd_base::PathId::from_raw(body.item.raw());
+                let path = hd_base::PathId::from_raw(item.raw());
                 reserve |= paths.segment(path) == "reserve_for";
             }
         }

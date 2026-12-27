@@ -392,10 +392,8 @@ impl Env<'_> {
                 w.u32(given.hold(Arc::new(body)));
                 Some(())
             }
-            "c_closure" => {
-                if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
-                    self.write_ty(repr, w);
-                }
+            "c_owned" => {
+                w.blob(self.owned_outline(t.def(r.u32())?).unwrap_or_default());
                 Some(())
             }
             _ => None,

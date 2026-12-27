@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::iface::{Items, Names, Row};
 use crate::sched::SerialOrder;
-use crate::tir::{Body, Capture, SourceAt, u32_of};
+use crate::tir::{Body, SourceAt, u32_of};
 pub use crate::wasm::views::{CountAction, CountOperation};
 pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 use collect_stage::Stop;
@@ -3069,7 +3069,7 @@ impl Run<'_> {
                 None
             }
             None => {
-                if self.decode(b).is_none() {
+                if self.decode(def, b).is_none() {
                     p.bodies
                         .bad
                         .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -3133,13 +3133,10 @@ impl Run<'_> {
     }
 
     /// A body, decoding its wire bytes on first use.
-    fn decode<'p>(&self, b: &'p LazyBody) -> Option<&'p Body> {
+    fn decode<'p>(&self, def: DefId, b: &'p LazyBody) -> Option<&'p Body> {
         b.body
             .get_or_init(|| {
-                let mut body = Body::read(b.code()?.1, self.tables())?;
-                if let Some(step) = &b.step {
-                    body.item = step.item;
-                }
+                let body = Body::of(def, b.code()?.1)?;
                 self.count_read(b);
                 Some(body)
             })
@@ -3567,7 +3564,7 @@ impl Run<'_> {
                 }
                 // A generic local function nothing instantiates has no
                 // instance (`pkg.tir.lift`): its checker's body names it.
-                if let Some(body) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
+                if let Some(body) = self.lazy_body(p, d).and_then(|b| self.decode(d, b)) {
                     for sub in body.unmade() {
                         notes.push(format!(
                             "skipped {}#{sub}: no concrete instantiation named by the case",
@@ -3726,43 +3723,11 @@ impl Env<'_> {
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
-    /// The closure's `Closure` instruction in its item's body after the
-    /// ownership passes, which add captures (a pointer's loan counter):
-    /// each capture's type there, a shared one's cell
-    /// as `*mut T` and a frame cell's slot as `&mut T`, after an `i32` for
-    /// the code's table slot. The ownership passes read the signature's
-    /// function value, which counts as the tuple does: the
-    /// creator's own passes run before its tuple exists, and an answer
-    /// that changed once the creator was owned would change a walk's
-    /// output with what another thread owned first (#2485).
-    ///
-    /// A generic item's closure (`args` not empty) keeps the function
-    /// value. Only a fixture build owns the generic body; a program owns
-    /// its instances. An answer read from the generic body would change
-    /// with what the goal owned first, but an owned instance's cache key
-    /// holds only its arguments (#2479). A pure query answers the same in
-    /// every goal, as rustc's queries depend on their key and recorded
-    /// reads alone. Giving a generic creator the tuple needs the answer
-    /// from its instance's own body.
-    /// Cost: one pass over the body.
-    pub(crate) fn closure_tuple(&self, t: Ty) -> Option<Ty> {
-        let pool = &self.run.pool;
-        let (item, sub, args) = pool.closure(t)?;
-        if args != TyList::EMPTY {
-            return None;
-        }
+    /// The outline of `item`'s body after the ownership passes, which says what
+    /// each of its closures captures; `None` before they ran on it.
+    pub(crate) fn owned_outline(&self, item: DefId) -> Option<&[u8]> {
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        let b = self.run.kept_body(self.p, owned.as_ref().ok()?)?;
-        let mut fields = vec![Ty::I32];
-        for (ty, how) in b.captures(self.run.tables(), sub)? {
-            fields.push(match how {
-                Capture::Value => ty,
-                // A frame cell (#1449) is a slot of the creator's frame,
-                // which outlives the value: its address counts nothing.
-                Capture::Cell | Capture::Frame => pool.exclusive(ty, how == Capture::Cell),
-            });
-        }
-        Some(pool.tuple(&fields))
+        Some(self.run.kept_body(self.p, owned.as_ref().ok()?)?.outline())
     }
 
     /// `def`'s body at `args`, with its types substituted, its impls

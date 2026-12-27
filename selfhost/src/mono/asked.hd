@@ -56,14 +56,15 @@ use pkg.program.facts.ItemFacts
 use pkg.program.memory.{read_mask, read_takes}
 use pkg.program.written.{Says, dispatcher, family, written}
 use pkg.structure.remote.Served
-use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
+use pkg.tir.body.{Body, CAP_FRAME, CAP_SHARED, CHOICE_IMPL, is_call}
+use pkg.tir.body_ids.Outline
 use pkg.tir.root.root_places
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
-use pkg.tir.wire.tell_body
+use pkg.tir.wire.{read_outline, tell_body}
 use pkg.types.answer.Builtin
 use pkg.types.crossing.crossing_code
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
+use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, I32, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, reader, writer}
@@ -120,6 +121,8 @@ pub struct Asked:
     # The types whose declarations a body brought ([`Asked.types_of`]).
     named: *mut Set[u32]
     reprs: *mut Map[u32, u32]
+    # What the owned bodies of items say of their closures.
+    owned: *mut Map[u32, *Outline]
     copies: *mut Map[Item, Copies]
     exclusives: *mut Map[Item, Held?]
     # Per item, type arguments, whether of the exclusive copy, and the
@@ -279,6 +282,7 @@ pub fn over(
         shapes: box({}),
         named: box(Set::new()),
         reprs: box({}),
+        owned: box({}),
         copies: box({}),
         exclusives: box({}),
         promoted: box({}),
@@ -291,6 +295,35 @@ impl Asked:
 
     fn failed(&self, what: string) -> void:
         self.build.decline("$what the driver does not know")
+
+    # The tuple that a closure of type `t` is: an `i32` for its code's table slot,
+    # then what its literal captures in its item's body after the ownership
+    # passes, which add captures (a pointer's loan counter). A shared one's cell
+    # is a `*mut T`, and a frame cell's slot a `&mut T`, whose address counts
+    # nothing: the creator's frame outlives the value. `.None` before those
+    # passes ran on the body.
+    #
+    # cost: one question for each item, and a pass over the captures.
+    fn closure_tuple(&self, pool: *mut Pool, t: u32) -> u32?:
+        let .Closure(item, sub, _, _, _, _) = pool.get(t) else:
+            return .None
+        if !self.owned.contains_key(&item):
+            let mut q = self.question()
+            q.def(item)
+            bytes := q.ask("c_owned").blob()
+            if bytes.is_empty():
+                return .None
+            let (mut into, mut paths) = (self.build.pool, self.build.paths)
+            let .Some(outline) = read_outline(bytes, &mut *into, &mut *paths) else:
+                self.failed("a closure")
+                return .None
+            let mut owned = self.owned
+            owned[item] = box(outline)
+        let mut fields = [u32(I32)]
+        for (ty, how) in self.owned[&item].captures(usize(sub))?:
+            cell := how == CAP_SHARED || how == CAP_FRAME
+            fields.push(if cell: pool.intern_ty(&.Ref(ty, true, how == CAP_SHARED)) else: ty)
+        .Some(pool.intern_ty(&.Adt(.Product(false), pool.list(&fields))))
 
     # Takes the declarations of what bodies name: those a call's own words
     # do, then the methods it chose.
@@ -643,13 +676,7 @@ impl Declarations for Asked:
         match self.reprs.get(&t):
             .Some(known) => return .Some(*known)
             .None => pass
-        let mut q = self.question()
-        q.ty(t)
-        let mut r = q.ask("c_closure")
-        given := if r.u8() != 0: self.build.named(&mut r) else: NONE
-        if !r.ok():
-            self.failed("a closure")
-        if given == NONE:
+        let .Some(given) = self.closure_tuple(pool, t) else:
             return .None
         found := self.build.closed(given, false)
         if found == NONE:

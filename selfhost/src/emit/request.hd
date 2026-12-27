@@ -34,8 +34,8 @@ use pkg.mono.subst.subst
 use pkg.program.build.Build
 use pkg.tables.cx.{Cx as Host, new_cx}
 use pkg.tables.host.step_leaf
-use pkg.tir.body.{Body, word}
-use pkg.tir.wire.read_body
+use pkg.tir.body.{Body, KIND_FN, word}
+use pkg.tir.wire.{read_body, read_outline}
 use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
 use pkg.types.intern.{NONE, Paths}
@@ -415,11 +415,6 @@ fn part(i: &mut In) -> Part?:
 fn nothing() -> Part:
     Part { row: NONE, body: .None, function: false }
 
-# What the driver says of a callee's body: it has none, one of some other
-# kind, or one of a function.
-let NO_BODY: u8 = 0
-let FUNCTION: u8 = 2
-
 # What an instance's calls and a type's hooks reach, on the way to a link:
 # each target once at its type arguments, since a row-polymorphic function is
 # one instance for every row (`req.poly.one-body`) and what a call passes it
@@ -458,10 +453,9 @@ impl Reached:
                 asked.push(*row)
             held.push(.Some(of))
         let mut r = reader([])
-        let mut tables = Tables { paths: [], syms: [], rows: [], tags: [] }
+        let (mut pool, mut paths) = (self.build.pool, self.build.paths)
         if !asked.is_empty():
             r = self.build.ask("e_callees", &self.build.tables(), &asked)._0
-            tables = self.build.read(&mut r)?
         let mut out: List[Callee] = List::with_capacity(held.len())
         for k in 0..held.len():
             c := &self.targets[k]
@@ -485,11 +479,12 @@ impl Reached:
                     let gives = false
                     if of.sub == .Body(0):
                         one.whole = true
-                        kind := r.u8()
-                        gives = kind == FUNCTION
-                        if kind != NO_BODY:
+                        bytes := r.blob()
+                        if !bytes.is_empty():
+                            body := read_outline(bytes, &mut *pool, &mut *paths)?
+                            gives = body.kind == KIND_FN
                             one.bodied = true
-                            one.params = [for _ in 0..r.count() => tables.ty(r.u32())?]
+                            one.params = body.params()?
                     one.promoted = of.promoted
                     one.flags = self.flags(of, self.rows[k], c.item, gives)
                 .None => pass

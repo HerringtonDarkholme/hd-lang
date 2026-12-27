@@ -1,26 +1,23 @@
 //! A body as the driver has it: the bytes a stage wrote, which it stores and
 //! passes on and never decodes (`selfhost/src/tir/wire.hd` has the form).
 //!
-//! The bytes name each ID by its place in the body's own lists of IDs. The
-//! driver keeps those lists as run IDs, so passing a body on writes the
-//! lists as rows of the message's or the entry's tables and copies the rest.
-//! Before the columns the bytes hold what the driver asks of a body: its
+//! The bytes start with the tables of what they name, which the driver never
+//! reads. Before the columns they hold what the driver asks of a body: its
 //! outline (`pkg.tir.body_ids.outline`).
 //!
-//! Precedent: a linker reads an object file's symbol table and relocations
-//! and copies its sections; rustc moves a crate's encoded MIR as bytes and
-//! decodes a body where a pass reads it.
+//! Precedent: a linker copies a section without reading it; rustc moves a
+//! crate's encoded MIR as bytes and decodes a body where a pass reads it.
 //!
-//! Cost: a body read or written costs its lists and one copy of its bytes, or
-//! one pass over them for the store.
+//! Cost: a body read or written costs one copy of its bytes, or one pass over
+//! them for the store.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, NodeIdx, hash128};
+use hd_types::InternPool;
 use hd_types::intern::{PathTable, ShardedInterner};
 use hd_types::wire::Tables;
-use hd_types::{InternPool, Ty};
 
 use crate::tir::pack::{pack, start, unpack};
 use crate::tir::{NONE, u32_of};
@@ -97,15 +94,6 @@ pub struct Body {
     wire: Arc<[u8]>,
     /// Where the block starts.
     block: usize,
-    /// Its lists, read when something first asks for a type of it.
-    ids: OnceLock<Arc<Ids>>,
-}
-
-/// The declarations and the types that a body names, each once.
-#[derive(Debug, Default)]
-struct Ids {
-    defs: Vec<DefId>,
-    types: Vec<Ty>,
 }
 
 /// Where the block has what the driver reads: the form's byte, the kind's, the
@@ -125,9 +113,7 @@ mod at {
 mod seen {
     pub(super) const LEN: usize = 0;
     pub(super) const POISONED: usize = 3;
-    pub(super) const PARAMS: usize = 4;
     pub(super) const UNMADE: usize = 6;
-    pub(super) const CLOSURES: usize = 9;
     /// The hash of which instructions share a syntax node, two words that only
     /// the hash of the body reads.
     pub(super) const HEAD: usize = 12;
@@ -159,20 +145,15 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.try_into().ok()?))
 }
 
-/// Reads the rows of one list of IDs.
-fn rows<T>(r: &mut Reader<'_>, id: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> {
-    let n = r.count();
-    (0..n).map(|_| id(r.u32())).collect()
-}
-
-impl Ids {
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        let defs = rows(r, |row| t.def(row))?;
-        // The names, which the driver asks nothing of.
-        rows(r, Some)?;
-        let types = rows(r, |row| t.ty(row))?;
-        Some(Self { defs, types })
-    }
+/// The item of the body that `bytes` hold, which its tables name.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn item(bytes: &[u8], (pool, paths, syms): Names<'_>) -> Option<DefId> {
+    let mut r = Reader::new(bytes.get(HEADER..)?);
+    let t = Tables::read(&mut r, pool, paths, syms)?;
+    let defs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+    let block = HEADER + word(bytes, 4)? as usize;
+    t.def(*defs.get(word(bytes, block + 4)? as usize)?)
 }
 
 impl Body {
@@ -198,37 +179,12 @@ impl Body {
         let words = at(at::OUTLINE)? as usize;
         let columns = words.checked_mul(4)?.checked_add(at::OUTLINE + 4)?;
         let nodes = at(at::NODES)? as usize;
-        (words >= seen::HEAD && columns <= nodes && nodes <= wire.len() - block).then(|| Self {
+        (words >= seen::HEAD && columns <= nodes && nodes <= wire.len() - block).then_some(Self {
             item,
             kind,
             wire,
             block,
-            ids: OnceLock::new(),
         })
-    }
-
-    /// The body that `bytes` hold, with its item and its IDs, which its tables
-    /// say.
-    #[must_use]
-    pub fn read(bytes: &[u8], names: Names<'_>) -> Option<Self> {
-        let mut body = Self::of(DefId::from_raw(0), bytes)?;
-        let ids = body.read_ids(names)?;
-        body.item = *ids.defs.get(word(body.block(), 4)? as usize)?;
-        body.ids = OnceLock::from(Arc::new(ids));
-        Some(body)
-    }
-
-    fn read_ids(&self, (pool, paths, syms): Names<'_>) -> Option<Ids> {
-        let mut r = Reader::new(self.wire.get(HEADER..self.block)?);
-        let t = Tables::read(&mut r, pool, paths, syms)?;
-        let ids = Ids::read(&mut r, &t)?;
-        r.ok().then_some(ids)
-    }
-
-    /// Its IDs; none where its tables do not read, which a stage that read it
-    /// has said.
-    fn ids(&self, names: Names<'_>) -> &Ids {
-        (self.ids).get_or_init(|| Arc::new(self.read_ids(names).unwrap_or_default()))
     }
 
     fn block(&self) -> &[u8] {
@@ -260,6 +216,14 @@ impl Body {
         w.bytes
     }
 
+    /// The body up to its columns: what a stage reads of one that it only names
+    /// (`pkg.tir.wire.read_outline`).
+    #[must_use]
+    pub fn outline(&self) -> &[u8] {
+        let words = word(self.block(), at::OUTLINE).unwrap_or_default() as usize;
+        &self.wire[..self.block + at::OUTLINE + 4 + 4 * words]
+    }
+
     /// Word `k` of the outline, whose head [`Self::of`] found.
     fn seen(&self, k: usize) -> u32 {
         word(self.block(), at::OUTLINE + 4 + 4 * k).unwrap_or(NONE)
@@ -286,43 +250,11 @@ impl Body {
         (at + 1, self.seen(at) as usize)
     }
 
-    /// The locals of its own parameters, the receiver first, each with its
-    /// type; a closure's are its sub-body's.
-    pub fn params(&self, names: Names<'_>) -> impl Iterator<Item = (u32, Ty)> + '_ {
-        let (at, n) = self.part(seen::PARAMS);
-        let types = &self.ids(names).types;
-        let ty = |place: u32| types.get(place as usize).copied();
-        let row = move |k| Some((self.seen(k), ty(self.seen(k + 1))?));
-        (0..n).map_while(move |k| row(at + 2 * k))
-    }
-
     /// The sub-bodies of its generic local functions that no code of it
     /// takes at type arguments.
     pub fn unmade(&self) -> impl Iterator<Item = u32> + '_ {
         let (at, n) = self.part(seen::UNMADE);
         (at..at + n).map(|k| self.seen(k))
-    }
-
-    /// What the closure literal of sub-body `sub` captures, each a type and
-    /// whether it is a cell that the closure shares and, of those, one of its
-    /// maker's frame.
-    #[must_use]
-    pub fn captures(&self, names: Names<'_>, sub: u32) -> Option<Vec<(Ty, Capture)>> {
-        let types = &self.ids(names).types;
-        let (at, subs) = self.part(seen::CLOSURES);
-        let sub = usize::try_from(sub).ok().filter(|&sub| sub < subs)?;
-        // The head is at word 0, so no literal is.
-        let at = Some(self.seen(at + sub) as usize).filter(|&at| at != 0)?;
-        let one = |c| {
-            let mode = match self.seen(at + 2 + 2 * c) {
-                2 => Capture::Cell,
-                3 => Capture::Frame,
-                _ => Capture::Value,
-            };
-            let ty = types.get(self.seen(at + 1 + 2 * c) as usize)?;
-            Some((*ty, mode))
-        };
-        (0..self.seen(at) as usize).map(one).collect()
     }
 
     /// Whether the ownership passes finished it.

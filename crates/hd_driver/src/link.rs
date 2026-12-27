@@ -24,7 +24,7 @@ use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::own::kept::{KeptBody, Named};
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
-use super::table_stage::{CalleeBody, OfLink};
+use super::table_stage::OfLink;
 use super::unit_decls::Decls;
 use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
 
@@ -414,16 +414,12 @@ impl<'r, 'a> Link<'r, 'a> {
         Some(Cow::Borrowed(named))
     }
 
-    /// What the body of instance `row` says to its callers; `None` for one
-    /// with no body of its own, whose signature says it.
-    fn callee(&self, row: u32) -> Option<CalleeBody> {
+    /// The outline of the body of instance `row`; `None` for one with no body of
+    /// its own, whose signature says what its callers read.
+    fn callee(&self, row: u32) -> Option<&[u8]> {
         let of = self.c.collected.instances.get(row as usize)?;
         let body = self.bodies.get(of.body as usize)?;
-        let body = self.run.kept_body(self.p, body)?;
-        Some(CalleeBody {
-            function: body.kind == BodyKind::Fn,
-            params: body.params(self.run.tables()).map(|(_, ty)| ty).collect(),
-        })
+        Some(self.run.kept_body(self.p, body)?.outline())
     }
 
     /// The request to the emitter whose bodies are `bodies`, by number, and
@@ -644,7 +640,7 @@ struct Talk<'l> {
 }
 
 /// What a callee's body says, by its row ([`Link::callee`]).
-type Callee<'l> = &'l dyn Fn(u32) -> Option<CalleeBody>;
+type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l [u8]>;
 
 impl<'l> Talk<'l> {
     fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {

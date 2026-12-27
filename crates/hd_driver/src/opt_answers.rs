@@ -15,8 +15,8 @@ use super::own::reads::Reads;
 use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, SliceSort as _};
+use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
-use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
@@ -56,14 +56,6 @@ impl Env<'_> {
     pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
         let row = tables.def(def);
-        w.tell(tables.finish());
-        w.u32(row);
-    }
-
-    /// Tables, then `ty`'s row.
-    pub(super) fn write_ty(&self, ty: Ty, w: &mut Message<'_>) {
-        let mut tables = self.blank(w);
-        let row = tables.ty(ty);
         w.tell(tables.finish());
         w.u32(row);
     }
