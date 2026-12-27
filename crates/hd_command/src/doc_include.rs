@@ -19,7 +19,7 @@ impl Trace {
     pub(crate) fn holds(&self, program: &crate::disk::Program) -> bool {
         let root = program.sources.directory();
         self.0.iter().all(|(path, file, hash)| {
-            hd_run::canonicalize(&root.join(path)).is_ok_and(|now| now == Path::new(file))
+            hd_run::canonicalize(root.join(path)).is_ok_and(|now| now == Path::new(file))
                 && crate::disk::read_regular(Path::new(file))
                     .is_some_and(|text| hd_project::content_stamp(&text) == *hash)
         })

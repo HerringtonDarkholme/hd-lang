@@ -182,7 +182,8 @@ fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
     let renamed = r.count();
     skip(&mut r, 5 * renamed);
     r.hash();
-    (r.u8(), r.u8());
+    r.u8();
+    r.u8();
     for _ in 0..3 {
         let units = r.count();
         skip(&mut r, units);

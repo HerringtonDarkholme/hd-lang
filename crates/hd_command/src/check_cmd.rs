@@ -169,16 +169,17 @@ fn role(r: &mut Reader<'_>) -> Role {
     let docs = (0..r.count()).map(|_| (r.str().to_owned(), r.str().to_owned()));
     let docs = docs.collect();
     let roots = (r.u8() == 1).then(|| strings(r));
-    let [tests, lints, texts, links] = std::array::from_fn(|_| r.u8() == 1);
+    let mut flag = || r.u8() == 1;
     Role {
         target,
         scope,
         docs,
         roots,
-        tests,
-        lints,
-        texts,
-        links,
+        // In the order of `Role`'s own fields.
+        tests: flag(),
+        lints: flag(),
+        texts: flag(),
+        links: flag(),
     }
 }
 
@@ -567,7 +568,7 @@ mod tests {
         write(&dir, "g.md", "one");
         let target = target(disk::load_package(&dir).expect("package"));
         let store = CountingStore::default();
-        let guide = hd_run::canonicalize(&dir.join("g.md")).expect("a file");
+        let guide = hd_run::canonicalize(dir.join("g.md")).expect("a file");
         let mut row = Writer::default();
         row.len_of(&[()]);
         row.str("g.md");
