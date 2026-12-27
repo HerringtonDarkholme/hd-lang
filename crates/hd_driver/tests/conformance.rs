@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use hd_base::{Hash128, Stage};
+use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore, SingleFlight};
 use hd_diag::Severity;
 use hd_driver::{
@@ -254,29 +254,18 @@ fn hex(hash: Hash128) -> String {
 /// `selfhost/src/conformance/suite.hd`).
 fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
     let diags = &out.diags;
-    let diagnostics: Vec<Value> = diags
-        .content_order()
-        .into_iter()
+    let diagnostics: Vec<Value> = (0..diags.len())
         .map(|i| {
             json!({
                 "code": diags.code[i].as_str(),
                 "message": diags.get_text(diags.message[i]),
                 "error": diags.severity[i] == Severity::Error,
-                "internal": diags.is_internal(i),
+                "internal": out.reports[i].code.is_none(),
                 "file": diags.primary[i].file.get().and_then(|file| out.files.get(file.idx())),
                 "lo": diags.primary[i].lo,
             })
         })
         .collect();
-    let report = &out.report;
-    let body = (report.body_failed > 0).then(|| json!({ "stage": "Body" }));
-    let stages = Stage::ALL.into_iter().filter_map(|stage| {
-        let tally = report.tally(stage);
-        (tally.not_implemented > 0).then(
-            || json!({ "stage": stage.name(), "why": tally.first_reason.unwrap_or_default() }),
-        )
-    });
-    let mut reasons = report.reasons.keys().filter(|r| !r.starts_with("Collect"));
     let cases: Vec<TestCase> = out
         .tests
         .iter()
@@ -291,8 +280,6 @@ fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
     json!({
         "diagnostics": diagnostics,
         "rendered": if diags.is_empty() { String::new() } else { out.render() },
-        "gaps": body.into_iter().chain(stages).collect::<Vec<_>>(),
-        "why": report.body_failures.first().or_else(|| reasons.next()).cloned().unwrap_or_default(),
         "module": module.zip(out.wasm.as_deref()).map(|(number, wasm)| {
             json!({ "number": number, "digest": hex(hd_base::hash128(wasm)) })
         }),

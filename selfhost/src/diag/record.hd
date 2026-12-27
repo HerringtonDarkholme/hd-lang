@@ -1,6 +1,6 @@
 ## A diagnostic as `hd` reports it (`hd_driver::diagnostics::Diag`): whatever
 ## found it, a manifest rule, the command line or the compiler, it names its
-## place by file, line and column. [`pkg.diag.buf.reports`] makes one of a
+## place by file, line and column. [`pkg.diag.settled`] makes one of a
 ## diagnostic whose place is bytes of a module.
 ##
 ## The compiler sends them in the bytes of `hd_driver::diagnostics::encode`,
@@ -29,7 +29,7 @@ pub struct Fix:
 ## Where a diagnostic points. One that no source text causes has no file
 ## (`cli.json.diagnostic.no-position`). Lines and columns start at 1; a
 ## column counts characters.
-@derive(Serialize, Eq, Debug)
+@derive(Serialize, Eq, Hash, Debug)
 pub struct Place:
     pub file: string? = .None
     pub line: u64? = .None

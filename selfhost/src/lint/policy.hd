@@ -4,23 +4,9 @@
 use pkg.lint.finding.{Finding, Severity}
 use pkg.lint.rules.{Level, index_of, rules}
 use pkg.lint.source.SourcePolicy
+use pkg.project.manifest.LintTable
 use pkg.resolve.src.Src
 use pkg.syntax.codes.CODES
-
-## One policy level as written in `[lint]`: `names` is `.None` when the
-## value was not a list holding only strings.
-pub struct LintNames:
-    pub names: List[string]?
-    pub line: u32
-
-## The syntactic contents of a `[lint]` table. `table` is `false` for a
-## value that is not a table, kept for a located error.
-pub struct LintTable:
-    pub table: bool
-    pub line: u32
-    pub allow: LintNames? = .None
-    pub warn: LintNames? = .None
-    pub deny: LintNames? = .None
 
 ## An invalid `[lint]` policy value and the manifest line it is on.
 pub struct ManifestPolicyError:
@@ -167,6 +153,7 @@ pub fn broken_doc_link(policy: &Policy, name: string, private: bool) -> Finding?
 
 tests:
     use pkg.lint.finding.Out
+    use pkg.project.manifest.LintNames
     use pkg.lint.source.SourcePolicy
     use std.testing.it_each
 

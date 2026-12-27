@@ -1,4 +1,4 @@
-## What a job for bodies gives of one checked module ([`write_module`]): its
+## What a job for bodies gives of one checked module ([`module_given`]): its
 ## `check` entry, as the driver's store keeps it, and what the driver does with
 ## it. The driver puts the entry in the store and reads it back as it reads a
 ## stored one, so a module checked now and one found there are the same.
@@ -178,10 +178,10 @@ pub fn write_slot(names: &Names, def: u32, slot: u32, w: &mut Writer) -> void:
 
 # A question that the checker leaves open, which is a bug of it: where, what it
 # is of, and which one.
-struct Open:
-    at: Span
-    of: string
-    why: string
+pub struct Open:
+    pub at: Span
+    pub of: string
+    pub why: string
 
 # A body of the entry.
 struct Whole:
@@ -268,22 +268,47 @@ impl Entry:
             Whole { key, bytes, framed: Framed { def, profile: flag, nodes, fallback } },
         )
 
-## Writes what the check gave of the module `m`, the `k`th of the build
-## `built`, whose bodies are `checked`:
-##
-## - a count and the sections of its entry, each a blob;
-## - whether it has an error;
-## - a count and the questions that the checker leaves open, each where it is,
-##   what it is of and which it is. One in a module without an error is a bug;
-## - which invariant a body breaks, a bug too, or an empty string;
-## - the path of a body that stands for an error, in a module that has none, or
-##   an empty string: another module has it, or it is a bug;
-## - how many bodies the check finished;
-## - with [`ModIn.whole`] for a module with an error, a 1 and the sections 3 and
-##   7 as they are with its bodies, one that has an error empty; else a 0.
-##
-## Gives whether the module has an error.
-pub fn write_module(
+## What the check gave of a module ([`module_given`]).
+pub struct Given:
+    ## The sections of its entry.
+    pub sections: List[List[u8]]
+    pub errors: bool
+    ## The questions that the checker leaves open. One in a module without an
+    ## error is a bug.
+    pub open: List[Open]
+    ## Which invariant a body breaks, a bug too.
+    pub broken: string?
+    ## The path of a body that stands for an error, in a module that has none:
+    ## another module has it, or it is a bug.
+    pub poisoned: string?
+    ## How many bodies the check finished.
+    pub bodies: usize
+    ## With [`ModIn.whole`] for a module with an error, the sections 3 and 7 as
+    ## they are with its bodies, one that has an error empty.
+    pub whole: (List[u8], List[u8])?
+    ## What the linter found, for [`ModIn.lints`].
+    pub findings: List[u8]? = .None
+    ## The answer for a module that an editor asks about.
+    pub told: List[u8]? = .None
+
+impl Given:
+    ## What the compiler keeps of it: a count and the sections, each a blob, how
+    ## many bodies it has, and a 1 and [`Given.whole`], or a 0.
+    pub fn written(&self) -> List[u8]:
+        let mut w = writer()
+        w.len(self.sections.len())
+        for bytes in &self.sections:
+            w.blob(bytes)
+        w.u32(u32(self.bodies))
+        w.u8(if self.whole.is_some(): 1 else: 0)
+        for whole in self.whole.as_ref():
+            w.blob(&whole._0)
+            w.blob(&whole._1)
+        w.bytes
+
+## What the check gave of the module `m`, the `k`th of the build `built`, whose
+## bodies are `checked`.
+pub fn module_given(
     asked: &ModIn,
     built: &UnitOut,
     k: usize,
@@ -291,8 +316,7 @@ pub fn write_module(
     m: *Module,
     checked: &mut List[Checked],
     found: &Found,
-    out: &mut Writer,
-) -> bool:
+) -> Given:
     let mut names = m.u.names
     src := asked.src
     lines := box(CodeLines::of(src))
@@ -362,25 +386,17 @@ pub fn write_module(
         found,
     )
     sections[0] = rows_bytes(rows)
-    out.len(sections.len())
-    for bytes in sections:
-        out.take_blob(bytes)
-    out.u8(if errors: 1 else: 0)
-    out.len(e.open.len())
-    for o in &e.open:
-        out.u32(o.at.lo)
-        out.u32(o.at.hi)
-        out.str(o.of)
-        out.str(o.why)
-    out.str(e.broken.unwrap_or(""))
     unexplained := !errors && !parts.use_errors(src.file)
-    out.str(if unexplained: e.poison.unwrap_or("") else: "")
-    out.u32(u32(done))
-    out.u8(if errors && writes: 1 else: 0)
-    if errors && writes:
-        out.take_blob(body_section(&mut e.bodies))
-        out.take_blob(frame_section(&e, &items))
-    errors
+    whole := errors && writes
+    Given {
+        sections,
+        errors,
+        poisoned: if unexplained: e.poison else: .None,
+        bodies: done,
+        whole: if whole: .Some((body_section(&mut e.bodies), frame_section(&e, &items))) else: .None,
+        open: e.open,
+        broken: e.broken,
+    }
 
 ## What the linter found in the module of `src`, as section 0 of an entry has
 ## the diagnostics.

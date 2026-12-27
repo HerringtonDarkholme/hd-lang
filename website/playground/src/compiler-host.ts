@@ -6,7 +6,7 @@ import type { CompilerExports } from "./compiler-wire.ts";
 type Ask = NonNullable<StageCaller["ask"]>;
 
 /** What a stage gave while `work` ran: a status byte, 0, and each column as
- * its tag, its element width and its length in bytes, `u32`s, and its bytes;
+ * its tag and its length in bytes, `u32`s, and its bytes;
  * or 1 and why the stage failed. `hd_web`'s `stage.rs` reads it. */
 class Answers {
   readonly #parts: Uint8Array[] = [];
@@ -15,11 +15,10 @@ class Answers {
   caller(ask: Ask): StageCaller {
     return {
       ask,
-      column: (tag, width, bytes) => {
-        const head = new DataView(new ArrayBuffer(12));
+      column: (tag, bytes) => {
+        const head = new DataView(new ArrayBuffer(8));
         head.setUint32(0, tag, true);
-        head.setUint32(4, width, true);
-        head.setUint32(8, bytes.length, true);
+        head.setUint32(4, bytes.length, true);
         // The view is the stage's memory, valid during this call only.
         this.#parts.push(new Uint8Array(head.buffer), bytes.slice());
       },

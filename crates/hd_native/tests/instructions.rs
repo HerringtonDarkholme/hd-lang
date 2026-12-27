@@ -755,13 +755,13 @@ fs.writeFileSync(1, out.join("\n") + "\n");
 /// The same in the program that the translated module is linked to.
 const IN_RUST: &str = r#"
 use hd_cases_root::STAGE;
-use hd_native_rt::{Base, Column, Host, Stopped, V, i8x16_bitmask, i8x16_bitmask_of_any_target};
+use hd_native_rt::{Base, Host, Stopped, V, i8x16_bitmask, i8x16_bitmask_of_any_target};
 use std::fmt::Write as _;
 struct None_;
 impl Host for None_ {
     fn ask(&mut self, _: &[u8]) -> Result<usize, String> { Err(String::new()) }
     fn answer(&mut self, _: &mut [u8]) -> Result<(), String> { Err(String::new()) }
-    fn give(&mut self, _: u32, _: Column<'_>) -> Result<(), String> { Err(String::new()) }
+    fn give(&mut self, _: u32, _: &[u8]) -> Result<(), String> { Err(String::new()) }
     fn hash_seed(&mut self) -> u64 { 0 }
 }
 fn main() {

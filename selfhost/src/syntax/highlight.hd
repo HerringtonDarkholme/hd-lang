@@ -20,7 +20,7 @@ use pkg.syntax.token.{
     is_keyword,
 }
 
-## What a highlighted token is (`hd_syntax::highlight::Class`, in its order).
+## What a highlighted token is.
 @derive(Eq, Debug)
 pub enum Class:
     Keyword

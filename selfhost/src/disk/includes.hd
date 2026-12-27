@@ -5,7 +5,7 @@ use pkg.deps.sources.has
 use pkg.disk.std_tree.StdTree
 use pkg.doc.examples.{Documentation, IncludeError, documentation}
 use std.fs.{FsRead, canonicalize, read_text}
-use std.path.Path
+use std.path.{Path, main_separator}
 
 ## Where the paths of include lines start.
 pub enum Root:
@@ -19,6 +19,8 @@ pub struct Includes:
     real: Result[Path, string]? = .None
     # The files read so far, by their path below the root.
     texts: *mut Map[string, Result[string, string]] = box({})
+    # Where each file of a package is, by the same path.
+    places: Map[string, (Path, string)] = {}
 
 impl Includes:
     pub fn new(root: Root) -> Includes:
@@ -43,14 +45,20 @@ impl Includes:
     pub fn held(&self, path: string) -> string?:
         self.texts.get(&path)?.clone().ok()
 
+    ## A file of a package that was read before: its path without links, and
+    ## that below the package's directory.
+    pub fn place(&self, path: string) -> (Path, string)?:
+        self.places.get(&path).copied()
+
     # A file of the package in `directory`, which no link leads out of it.
     fn below!(&mut self, directory: string, path: string) -> Result[string, string] $ FsRead:
         if self.real.is_none():
             self.real = .Some(canonicalize!(Path(directory)).map_err(fn(e): "$e"))
         root := self.real.clone().expect("it was just looked up")?
         file := canonicalize!(root.join(path)).map_err(fn(e): "$e")?
-        if !file.starts_with(root):
+        let .Some(below) = file.strip_prefix(root) else:
             return .Err("the include path leaves the package root through a symbolic link")
+        self.places[path] = (file, "$below".replace("${main_separator()}", "/"))
         if !has!(file, .File):
             return .Err("cannot read a regular file")
         read_text!(file).map_err(fn(e): "$e")

@@ -1,14 +1,12 @@
 //! A REPL session between the builds of its inputs: what each input left, and
-//! which of them the next one's build lists. Which inputs a text reaches, and
+//! which of them the next one's build reads. Which inputs a text reaches, and
 //! what an input leaves for later ones, hd says (`selfhost/src/modules/session.hd`,
 //! `selfhost/src/check/leaves.hd`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
+use hd_base::HashSet;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashSet};
-use hd_project::{SourceEntry, SourceSet};
 use hd_tir::u32_of;
 
 use crate::front::HeldIface;
@@ -78,7 +76,7 @@ pub struct Session {
     /// Each name an input brings into the session scope, with the numbers
     /// of the inputs that bring it in, ascending: the session's name
     /// table, which a later input's build resolves its identifiers in
-    /// ([`Session::reach`]) instead of nesting every earlier input's scope.
+    /// (`selfhost/src/modules/session.hd`) instead of nesting every earlier input's scope.
     pub(crate) names: BTreeMap<String, Vec<u32>>,
     /// The inputs that declare an implementation, which a later input
     /// reaches without naming it (method calls, operators, coherence).
@@ -136,47 +134,6 @@ impl Session {
         self.impls.extend(added.impls);
         if added.linked.is_some() {
             self.linked = added.linked;
-        }
-    }
-
-    /// The earlier inputs the build of input `number`, of text `text`, reads
-    /// (`selfhost/src/modules/session.hd`), none of them `failed`.
-    /// Cost: one lexing of `text`, a lookup per name it reads, and the inputs
-    /// reached with what they need.
-    ///
-    /// # Errors
-    /// The stage that says so failed.
-    pub fn reach(&self, number: u32, text: &str, failed: &[u32]) -> Result<Vec<u32>, String> {
-        let mut job = Writer::default();
-        job.u8(b's');
-        job.u32(number);
-        numbers(&mut job, failed.iter().copied());
-        job.str(text);
-        let answer = hd_syntax::modules(&job.bytes, &mut |asked| {
-            let mut w = Writer::default();
-            if let Some(names) = asked.strip_prefix(b"binds") {
-                let mut names = Reader::new(names);
-                for _ in 0..names.count() {
-                    self.binds(&mut w, names.str());
-                }
-            } else if let Some(inputs) = asked.strip_prefix(b"needs") {
-                let mut inputs = Reader::new(inputs);
-                for _ in 0..inputs.count() {
-                    let entries = self.inputs.get(&inputs.u32());
-                    let needs = entries.map_or(&[][..], |entries| &entries.deps);
-                    numbers(&mut w, needs.iter().copied());
-                }
-            } else {
-                numbers(&mut w, self.impls.iter().copied());
-            }
-            w.bytes
-        })?;
-        let mut r = Reader::new(&answer);
-        let found = (0..r.count()).map(|_| r.u32()).collect();
-        if r.ok() && r.at_end() {
-            Ok(found)
-        } else {
-            Err("the `lex` stage's answer about a session does not read".to_owned())
         }
     }
 
@@ -246,42 +203,5 @@ impl Run<'_> {
             return self.stage::<Session>(Stage::PackageResult, Err(bug));
         }
         Some(out)
-    }
-}
-
-/// A REPL session's source set as one input's build lists it: every file
-/// but the inputs other than `input` and those it reaches.
-pub(crate) struct SessionView<'a> {
-    pub(crate) inner: &'a dyn SourceSet,
-    pub(crate) input: u32,
-    pub(crate) reach: Vec<u32>,
-}
-
-impl SourceSet for SessionView<'_> {
-    fn list(&self) -> Vec<SourceEntry> {
-        let mut files = self.inner.list();
-        files.retain(|e| {
-            hd_project::repl_input(&e.path)
-                .is_none_or(|n| n == self.input || self.reach.contains(&n))
-        });
-        files
-    }
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        self.inner.read(path)
-    }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
-        self.inner.precomputed_skim(path)
-    }
-    fn text(&self, path: &str) -> Option<Arc<str>> {
-        self.inner.text(path)
-    }
-    fn identity(&self) -> Option<Hash128> {
-        self.inner.identity()
-    }
-    fn partial(&self) -> bool {
-        true
-    }
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        self.inner.detach()
     }
 }

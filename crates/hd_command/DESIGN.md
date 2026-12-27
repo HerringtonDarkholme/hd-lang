@@ -37,8 +37,8 @@ bodies are never parsed: interfaces come from syntax alone.
 A warm run reads only the source files that changed (§5.5 of
 crates/hd_cache/DESIGN.md). A warm run with no change replays its kept
 report instead: the key is `disk::Program::key`, all that the program is
-made of, with the scope, the FILE and the linter with its flags; one lookup, no doc-test skim, source-allow parse, rendered docs
-or build. A report holding an internal or command-line error is not
+made of, with the scope, the FILE, the flags of `hd lint` and the program `hd`;
+one lookup, no doc-test skim, source-allow parse, rendered docs or build. A report holding an internal or command-line error is not
 stored.
 
 ### 7.2 `hd check FILE`
@@ -46,8 +46,9 @@ stored.
 The driver checks FILE's module, its doc tests and the modules they use,
 deeply (`Packages::check_roots`, `Run::check_scope`). It builds the
 interfaces of their closures' units, including all modules of each unit.
-The overlaps of units that do not name each other are found over those interfaces. `check_cmd.rs` filters output to
-the reached modules and emits no per-unit notes.
+The overlaps of units that do not name each other are found over those
+interfaces. `selfhost/src/command/check_plan.hd` keeps the reports of the
+reached modules.
 
 A FILE under no root is a single-file program
 ([`cli.package.no-root`](../../spec/cli/command-line.md#r-cli.package.no-root)):
@@ -142,10 +143,9 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**`hd lint`** (`selfhost/src/command/check.hd`, `check_cmd.rs`, `linter.rs`). The linter is
-an hd program (`selfhost/src/lint`), one instance per command, and its
-jobs are in `selfhost/src/lint/jobs.hd`. The package is checked first; a
-package with an error is not linted. Then:
+**`hd lint`** (`selfhost/src/command/check_plan.hd`, `check_cmd.rs`) is `hd
+check` with levels. The package is checked first; what has an error is not
+linted. Then:
 
 1. The program gives the package's levels: its `[lint]` table, under the
    command's flags.
@@ -155,8 +155,8 @@ package with an error is not linted. Then:
    (`selfhost/src/check/linted.hd`). Nothing is checked twice and no facts
    leave the instance. The findings, before any level, are cached under the
    module's Check key (`hd_driver`'s `src/lints.rs`).
-3. The program judges all findings at once: the levels, then the
-   `# lint-allow:` comments of the selected files.
+3. The program judges all findings at once (`selfhost/src/lint/policy.hd`): the
+   levels, then the `# lint-allow:` comments of the selected files.
 
 A module costs its text and its own items, and one lookup per name it asks
 about; the unit's derives are indexed once per unit. The modules are linted
@@ -247,14 +247,31 @@ ended, so after the report (`publish_last`). A check with nothing to do takes
 5 ms longer than when the command was in Rust, the start of the program: 26 ms
 in place of 21 for a package of one file, in a development build.
 
+**What `hd check` asks** (`check_cmd.rs`,
+`selfhost/src/command/check_jobs.hd`). The program decides which files a check
+covers and in which roles, and one job looks for a kept report of each package.
+The next runs the roles that have none, those of three packages or more beside
+each other, and gives what the compiler found, with the texts, the findings of
+the linter and what the links of the documentation need, when the role asks for
+them. The program narrows that to FILE, applies the levels and the comments,
+moves the reports of doc tests to their sources, joins those of two roles, and
+has the last job keep the report.
+
 **What `hd test` asks** (`test_cmd.rs`,
 `selfhost/src/command/test_jobs.hd`). The program loads the packages
 (`command/loaded.hd`), and one job names them by number. One for each package
 compiles its test programs, links them and gives what a report
 and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust. The next job starts the chosen cases on an engine, with `cli.jobs`
-workers, and returns at once. After it, each `tested` job waits for a result
+in Rust.
+
+**The run of the test cases** (`test_run.rs`, `test_run/wasmtime.rs`,
+`selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
+case what it may do, where its temporary directory and its snapshots are, and
+which programs it may start. For Wasmtime a job holds that, and the cases run
+on `cli.jobs` threads. For Node the program writes it as JSON in a directory of
+the run, a job adds the modules there and starts one process, whose lines come
+back as they are. Either job returns at once. After it, each `tested` job waits for a result
 and gives every result that is there, so a slow case holds back no line of
 those before it, and a thousand short ones take a few jobs and not a thousand.
 The program judges the results, prints them in order, keeps the records of
@@ -266,7 +283,12 @@ its launcher.
 **Running and installing** (`selfhost/src/command/{build,run,resume,install}.hd`).
 These read the command line, choose the package, the program, the engine, the
 grants and the time limit, and refuse what cannot run. They word every message
-and pick the status. What Rust keeps is a job each: a module's compile, its
+and pick the status. They resolve what the program may do
+(`command/limits.hd`): the package's table, the flags, and the real path of
+each path entry, which one job looks up for all. For Node they also write the
+directory of the run (`command/node.hd`): the module, the glue of its host
+traits and its configuration. The launcher then starts the engine, hands its
+signals on, and removes that directory. What Rust keeps is a job each: a module's compile, its
 image, its write, a run on an engine, the C libraries that a module needs, the
 hash of a file, and a durable run's record. A module stays in Rust under a
 number from its compile to its run, so no program byte crosses twice. `hd install`

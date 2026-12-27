@@ -24,7 +24,7 @@
 ## the number of calls ([`Keys`], [`Reaches`]).
 use std.cmp.max
 use std.mem.replace
-use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, NONE, SUPPLIED_STD}
+use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, MORE, NONE, SUPPLIED_STD}
 use pkg.graph.keys.{Keys, new_keys}
 use pkg.graph.reach.{Scope, scope, units_read}
 use pkg.graph.rows.{
@@ -82,16 +82,15 @@ pub enum Do:
     ## unit that it does not use, `named`, a bug of the compiler or of std.
     NoInterface(u: usize, named: string)
     ## Find what the uses of unit `u` report: a job.
-    Uses(u: usize, own: Hash128, key: Hash128, rank: usize)
+    Uses(u: usize, rank: usize)
     ## Report what the uses of unit `u` were found to.
     Report(u: usize, from: From, own: Hash128, key: Hash128)
-    NoHeader(u: usize)
     ## Find which paths of unit `u`, which nothing builds, name no module: a
     ## job.
     Paths(u: usize, rank: usize)
-    ## Check module `m`: a job. `row` is where its row under the key is. What it
-    ## finds is known by `key` when it reports nothing, and else by `strict`
-    ## ([`Keys.strict`]).
+    ## Check module `m`: a job (`pkg.check.job`). `row` is where its row under
+    ## the key is, when the check gives more than that. What it finds is known by
+    ## `key` when it reports nothing, and else by `strict` ([`Keys.strict`]).
     Check(m: usize, key: Hash128, strict: Hash128, row: (usize, usize)?, rank: usize)
     NoCheck(m: usize)
     ## Judge several modules together (`pkg.graph.together`): a job, by its
@@ -102,8 +101,8 @@ pub enum Do:
     Runs(u: usize, runs: List[u8])
     ## Write the record of a set.
     Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
-    ## End the claim on the units of a package, which are written.
-    Release(package: usize)
+    ## End the claim of this key on the units of a package, which are written.
+    Release(key: Hash128)
     ## No job of unit `u` is left, nor one of its modules: what was held for
     ## them can go.
     Settled(u: usize)
@@ -117,10 +116,8 @@ pub enum Ended:
     ## Unit `u`'s interface is built. `found` is the list of what its build read
     ## and its digest. Its row has `len` bytes, and what its uses report `uses`.
     Built(u: usize, found: List[u8], len: usize, uses: usize)
-    ## The build stopped, and unit `u` has no interface.
-    Stopped(u: usize)
-    ## What the uses of unit `u` report has `len` bytes, or the job stopped.
-    Used(u: usize, len: usize?)
+    ## The compiler holds what the uses of unit `u` report, of `len` bytes.
+    Used(u: usize, len: usize)
     Pathed(u: usize)
     ## Module `m` is checked, and `found` is what of it others are judged with
     ## (`pkg.graph.together`). With `len`, the compiler holds a new row for it.
@@ -134,11 +131,14 @@ pub trait Store:
     ## Claims the units of `package` under `key`: another process that has the
     ## claim is waited for. Whether this run has it, and owes a
     ## [`Do.Release`].
-    fn claim(&mut self, package: usize, key: Hash128) -> bool
-    ## The index of the record of a set, empty when there is none.
-    fn record(&mut self, set: usize) -> List[u8]
+    fn claim(&mut self, key: Hash128) -> bool
+    ## The index of the record of a set, under its key; empty when there is none.
+    fn record(&mut self, set: usize, key: Hash128) -> List[u8]
     ## The text of module `m`.
     fn text(&mut self, m: usize) -> string
+    ## Takes the row of the check of module `m`, found under `key`, whose bytes
+    ## are at `at`: what the check found, or none when the row does not read.
+    fn check(&mut self, m: usize, at: usize, len: usize, key: Hash128) -> u8?
     ## The bytes of the flow of module `m`, which is checked.
     fn flow(&mut self, m: usize) -> List[u8]
 
@@ -149,7 +149,7 @@ enum Ready:
     Check(m: usize)
 
 pub struct Run:
-    given: *Given
+    pub given: *Given
     scope: Scope
     keys: Keys
     store: *mut dyn Store
@@ -162,10 +162,10 @@ pub struct Run:
     # A set per package for its modules, and one for its units.
     records: List[(*Record)?]
     made: List[List[New]]
-    # Per package: the unit jobs left, whether the run has the claim, and
+    # Per package: the unit jobs left, the key of the claim that the run has, and
     # whether its units' record is written.
     units_left: List[usize]
-    claimed: List[bool]
+    claimed: List[Hash128?]
     written: List[bool]
     # Per module, whether its file parses, once known.
     clean: List[bool?]
@@ -245,7 +245,7 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         records: [for _ in 0..2 * packages => .None],
         made: [for _ in 0..2 * packages => []],
         units_left: [for _ in 0..packages => 0],
-        claimed: [for _ in 0..packages => false],
+        claimed: [for _ in 0..packages => .None],
         written: [for _ in 0..packages => false],
         clean: [for _ in 0..modules => .None],
         found: [for _ in 0..units => .None],
@@ -284,6 +284,10 @@ fn work(bytes: usize) -> usize:
     bytes / 16 + 1
 
 impl Run:
+    ## Whether module `m`'s file is known to parse.
+    pub fn is_clean(&self, m: usize) -> bool:
+        self.clean[m] == .Some(true)
+
     ## What the compiler does first.
     pub fn start(&mut self) -> List[Do]:
         g := self.given
@@ -319,12 +323,9 @@ impl Run:
                     u := self.given.modules[m].unit
                     if self.builds(u): self.came_one(u) else: self.did(u)
                 .Built(u, found, len, uses) => self.took_built(u, found, len, uses)
-                .Stopped(u) => self.miss(u)
                 .Used(u, len) =>
-                    match (len, self.keys.header(u)):
-                        (.Some(n), .Some(key)) => self.keep_header(u, key, n)
-                        _ => pass
-                    self.unit_done(u)
+                    for key in self.keys.header(u):
+                        self.reports(u, key, len)
                 .Pathed(u) => self.did(u)
                 .Checked(m, found, len) => self.check_done(m, found, len)
                 .Judged(k, result) => self.judged(k, result)
@@ -472,7 +473,9 @@ impl Run:
         match self.records[set]:
             .Some(r) => return r
             .None => pass
-        r := box(read_record(self.store.record(set)))
+        package := &self.given.packages[set / 2]
+        key := if set % 2 == 0: package.checks else: package.record
+        r := box(read_record(self.store.record(set, key)))
         self.records[set] = .Some(r)
         r
 
@@ -524,10 +527,11 @@ impl Run:
         p := self.given.units[u].package
         self.units_left[p] -= 1
         # Another run that waits for the claim reads the record after it.
-        if self.units_left[p] == 0 && self.claimed[p]:
-            self.write(p * 2 + 1)
-            self.written[p] = true
-            self.out.push(.Release(p))
+        if self.units_left[p] == 0:
+            for key in self.claimed[p]:
+                self.write(p * 2 + 1)
+                self.written[p] = true
+                self.out.push(.Release(key))
         self.one_less(u)
 
     # A header, check, path or parse of unit `u` that is a job of its own.
@@ -708,16 +712,13 @@ impl Run:
     fn header(&mut self, u: usize) -> void:
         g := self.given
         let .Some(key) = self.keys.header(u) else:
-            self.out.push(.NoHeader(u))
             self.unit_done(u)
             return
         own := self.keys.own(u)
         # The build of the interface found it.
         match self.built[u]:
             .Some(len) =>
-                self.keep_header(u, key, len)
-                self.out.push(.Report(u, .Built, own, key))
-                self.unit_done(u)
+                self.reports(u, key, len)
                 return
             .None => pass
         match self.reused[u]:
@@ -733,7 +734,13 @@ impl Run:
                 row := &self.record(unit.package * 2 + 1).rows[k]
                 self.out.push(.Report(u, .Stored(row.at, row.len), own, key))
                 self.unit_done(u)
-            _ => self.out.push(.Uses(u, own, key, work(self.unit_len(u))))
+            _ => self.out.push(.Uses(u, work(self.unit_len(u))))
+
+    # The uses of unit `u` report what the compiler holds of a job, `len` bytes.
+    fn reports(&mut self, u: usize, key: Hash128, len: usize) -> void:
+        self.keep_header(u, key, len)
+        self.out.push(.Report(u, .Built, self.keys.own(u), key))
+        self.unit_done(u)
 
     # Whether what the row `k` of the uses of unit `u` holds is what they report
     # now: nothing, or it was found under the strict key that they have.
@@ -766,6 +773,11 @@ impl Run:
                     stored := &self.record(module.package * 2).rows[k]
                     # The note of a row that reports something is its strict key.
                     if stored.note.is_empty() || reader(stored.note.clone()).hash() == strict:
+                        if !module.has(MORE):
+                            for found in self.store.check(m, stored.at, stored.len, key):
+                                self.clean[m] = .Some(true)
+                                self.check_done(m, found, .None)
+                                return
                         row = .Some((stored.at, stored.len))
                 _ => pass
         self.out.push(.Check(m, key, strict, row, work(10 * module.len)))
@@ -922,4 +934,5 @@ impl Run:
                 keys.push((hi, whole[p].lo, p))
         keys.sort()
         for (hi, lo, p) in keys:
-            self.claimed[p] = self.store.claim(p, Hash128 { lo, hi })
+            key := Hash128 { lo, hi }
+            self.claimed[p] = if self.store.claim(key): .Some(key) else: .None

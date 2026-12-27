@@ -1,4 +1,4 @@
-## The green tree, as `crates/hd_syntax/src/green.rs`: the nodes in
+## The green tree: the nodes in
 ## preorder, one column per field, so a node is an index and a subtree
 ## is the run of indices after it ([`GreenTree.subtree_len`]). The parser
 ## writes [`Events`]; [`build`] turns them into the tree in one pass with
@@ -112,7 +112,7 @@ impl GreenTree:
         out
 
     ## A walk of the tokens `node` holds itself, outside its children's
-    ## spans, as `NodeRef::direct_tokens`: [`GreenTree.next_direct`] steps
+    ## spans: [`GreenTree.next_direct`] steps
     ## it.
     pub fn direct(&self, node: usize) -> Direct:
         lo := self.first_token[node]

@@ -120,15 +120,6 @@ pub fn analyze(
     }
 }
 
-/// What a check gives an editor beside its bodies.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Told {
-    /// What may be written at the query's offset.
-    Completion,
-    /// The map of the names the module writes (`selfhost/src/ide/names.hd`).
-    Names,
-}
-
 impl Run<'_> {
     /// Whether module `m` is one the query is about.
     pub(crate) fn queried(&self, m: usize) -> bool {
@@ -140,21 +131,6 @@ impl Run<'_> {
             } else {
                 file == Some(&q.file)
             }
-        })
-    }
-
-    /// What the check of module `m` gives an editor beside its bodies, until
-    /// the run has it: for a queried module and, for a search of references,
-    /// for each of the root package (`asked` of `selfhost/src/resolve/job.hd`).
-    pub(crate) fn asked_of(&self, m: usize) -> Option<Told> {
-        let q = self.query.as_ref()?;
-        let every = q.ask == Ask::Uses && self.table.modules[m].package == 0;
-        if self.told[m].get().is_some() || !(every || self.queried(m)) {
-            return None;
-        }
-        Some(match q.ask {
-            Ask::Complete => Told::Completion,
-            Ask::Refers | Ask::Annotate | Ask::Uses => Told::Names,
         })
     }
 
@@ -181,10 +157,7 @@ impl Run<'_> {
             job.push_str(path(m));
             job.push('\n');
         }
-        let unit = self.table.modules[first].unit.idx();
-        let given = self.serving(unit, |instance, serve| {
-            instance.editor(job.into_bytes(), serve)
-        });
+        let given = self.serving(|instance, serve| instance.editor(job.into_bytes(), serve));
         self.stage(Stage::Body, given)
     }
 

@@ -14,7 +14,6 @@
 //! reach, so a load needs no bounds check.
 
 use hd_stages::Program;
-use hd_syntax::columns::Column;
 #[cfg(not(native))]
 use wasmtime_internal_fiber as _;
 
@@ -46,7 +45,7 @@ pub trait Host: Send {
     ///
     /// # Errors
     /// Why the column cannot be taken, which stops the instance.
-    fn give(&mut self, tag: u32, column: Column<'_>) -> Result<(), String>;
+    fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String>;
 }
 
 /// Whether this build holds the stages: only one that optimizes this crate does
@@ -78,9 +77,7 @@ impl Made {
             Program::Code => Some(Made::Code),
             Program::HostAbi => Some(Made::HostAbi),
             // Each runs for a command or a test of its own.
-            Program::Syntax
-            | Program::Lex
-            | Program::Lint
+            Program::Lex
             | Program::Diag
             | Program::Edit
             | Program::Packages

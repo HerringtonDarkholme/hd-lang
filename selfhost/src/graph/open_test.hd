@@ -1,0 +1,220 @@
+## A run that opens, over files in memory and a compiler that parses them and
+## keeps what the run writes.
+use std.collections.Set
+use pkg.graph.open.{Opened, opening}
+use pkg.hash.xxh3.xxh3_128
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.types.wire.{Writer, reader, writer}
+
+## A package: its name, its files with their texts, and the places of those that
+## it requires.
+pub struct Files:
+    pub name: string
+    pub texts: List[(string, string)]
+    pub requires: List[usize] = []
+
+fn put_texts(w: &mut Writer, of: &List[string]) -> void:
+    w.len(of.len())
+    for text in of:
+        w.str(*text)
+
+## The settings of a run.
+pub struct Settings:
+    pub profile: List[string]? = .None
+    ## The bytes of what a package says as the owner of host traits, by its
+    ## place.
+    pub owners: Map[usize, List[u8]] = {}
+    ## The input of a REPL session that the build is of, with the names that
+    ## each earlier input brings in.
+    pub input: u32? = .None
+    pub binds: Map[string, List[u32]] = {}
+
+pub struct World:
+    pub packages: List[Files]
+    pub settings: Settings = Settings {}
+    ## The files whose parse stops.
+    pub broken: Set[string] = Set::new()
+    ## Per package, its record.
+    pub records: *mut Map[usize, List[u8]] = box({})
+    ## The files that the last run had parsed, in its order, a step after
+    ## another.
+    pub parsed: *mut List[List[string]] = box([])
+
+pub fn world(packages: List[Files]) -> World:
+    World { packages }
+
+impl World:
+    fn bytes(&self) -> List[u8]:
+        let mut w = writer()
+        w.len(self.packages.len())
+        for (p, package) in self.packages.iter().enumerate():
+            w.str(package.name)
+            w.str("id of ${package.name}")
+            w.u8(if p > 0 && package.name != "std": 1 else: 0)
+            w.len(package.requires.len())
+            for required in &package.requires:
+                w.str(self.packages[*required].name)
+                w.len(*required)
+            w.len(0)
+            w.len(0)
+            put_texts(&mut w, &[for (file, _) in &package.texts => file])
+            for (_, text) in &package.texts:
+                w.hash(xxh3_128(&text.to_utf8()))
+            w.u8(1)
+            w.u8(0)
+        for p in 0..self.packages.len():
+            match self.settings.owners.get(&p):
+                .Some(owner) => w.raw(owner)
+                .None => w.u8(0)
+        w.raw(&[0, 0, 0])
+        w.u8(if self.settings.profile.is_some(): 1 else: 0)
+        for profile in self.settings.profile.as_ref():
+            put_texts(&mut w, profile)
+        w.u8(if self.settings.input.is_some(): 1 else: 0)
+        for number in self.settings.input:
+            w.u32(number)
+            w.u32(number)
+            w.u8(0)
+            w.len(0)
+            w.u8(1)
+            w.str(self.text(0, "repl#$number"))
+        w.bytes
+
+    fn text(&self, package: usize, file: string) -> string:
+        self.packages[package].texts.find(fn(f): f._0 == file).expect(file)._1
+
+    ## Opens the run, and keeps the records that it writes.
+    pub fn open(&self) -> Opened:
+        self.parsed.clear()
+        records := self.records
+        binds := self.settings.binds.clone()
+        ask := fn(asked: string) -> List[u8]:
+            let mut w = writer()
+            words := [for word in asked.split(" ") => word]
+            match words[0]:
+                "skims" =>
+                    package := words[1].parse::[usize]().expect("a package")
+                    return records.get(&package).map_or([], fn(bytes): bytes.clone())
+                "binds" =>
+                    inputs := binds.get(&words[1]).map_or([], fn(inputs): inputs.clone())
+                    w.len(inputs.len())
+                    for input in &inputs:
+                        w.u32(*input)
+                "held" => w.raw(&[for _ in 1..words.len() => 0])
+                "needs" => w.raw(&[for _ in 0..4 * (words.len() - 1) => 0])
+                "text" => pass
+                _ => w.len(0)
+            w.bytes
+        let mut run = opening(self.bytes(), 0, ask).expect("the packages read")
+        let mut places = writer()
+        run.places(&mut places)
+        let mut places = reader(places.bytes)
+        modules := [for _ in 0..places.count() => (usize(places.u32()), usize(places.u32()))]
+        let mut given: List[List[u8]?] = []
+        while run.go_on(given):
+            files := [for m in &run.wanted => modules[*m]]
+            given = [for (p, k) in &files => self.parse(p, k)]
+            self.parsed.push([for (p, k) in &files => self.packages[p].texts[k]._0])
+        let opened = run.opened()
+        for (package, bytes) in opened.skims.written(&opened.table):
+            self.records[package] = bytes
+        opened
+
+    fn parse(&self, package: usize, at: usize) -> List[u8]?:
+        let (file, text) = self.packages[package].texts[at]
+        if self.broken.contains(&file):
+            return .None
+        .Some(file_skim(&lex(text.to_utf8()), text))
+
+fn app() -> List[Files]:
+    [
+        Files {
+            name: "app",
+            texts: [
+                ("src/main.hd", "use pkg.shop.till\npub fn main() -> void: till()\n"),
+                ("src/shop.hd", "use dep.kit.count\npub fn till() -> void: pass\n"),
+            ],
+            requires: [1],
+        },
+        Files { name: "kit", texts: [("src/lib.hd", "pub fn count() -> i32: 1\n")] },
+        Files { name: "std", texts: [("core.hd", "")] },
+    ]
+
+it("a run parses the files that no record has, and writes only what changed"):
+    let mut files = world(app())
+    let mut opened = files.open()
+    assert_equal(&*files.parsed, &[["src/main.hd", "src/shop.hd", "src/lib.hd", "core.hd"]])
+    assert_equal(opened.skims.found(&opened.table, 0), .Some(false))
+    shop := opened.table.module("app.shop").expect("the module")
+    main := opened.table.module("app.main").expect("the module")
+    assert(opened.linked[main].library.contains(&shop))
+    # Nothing changed.
+    opened = files.open()
+    assert_equal(&*files.parsed, &[])
+    assert_equal(opened.skims.found(&opened.table, 0), .Some(true))
+    assert_equal(opened.skims.written(&opened.table).len(), 0)
+    # One file did, and its package's record alone is written.
+    files.packages[0].texts[1]._1 = "pub fn till() -> void: pass\n"
+    opened = files.open()
+    assert_equal(&*files.parsed, &[["src/shop.hd"]])
+    assert_equal([for (p, _) in opened.skims.written(&opened.table) => p], [0])
+    # A file that is gone leaves the record.
+    before := files.records[&0].len()
+    _ := files.packages[0].texts.pop()
+    _ := files.open()
+    assert_equal(&*files.parsed, &[])
+    assert(files.records[&0].len() < before)
+
+it("a file whose parse stopped has no row, so that a later run asks again"):
+    let mut files = world(app())
+    files.broken.insert("src/shop.hd")
+    let mut opened = files.open()
+    main := opened.table.module("app.main").expect("the module")
+    kit := opened.table.module("kit").expect("the dependency")
+    shop := opened.table.module("app.shop").expect("the module")
+    assert(opened.linked[main].library.contains(&shop))
+    assert(!opened.linked[shop].library.contains(&kit))
+    files.broken.clear()
+    opened = files.open()
+    assert_equal(&*files.parsed, &[["src/shop.hd"]])
+    assert(opened.linked[shop].library.contains(&kit))
+
+it("a record that does not read is one that is not there"):
+    files := world(app())
+    _ := files.open()
+    files.records[1] = [9, 0, 0, 0, 1]
+    _ := files.open()
+    assert_equal(&*files.parsed, &[["src/lib.hd"]])
+    _ := files.open()
+    assert_equal(&*files.parsed, &[])
+
+it("an input of a session lists and parses only what it reaches"):
+    let mut packages = app()
+    packages[0].texts.extend(
+        [
+            ("repl#1", "let a = 1\n"),
+            ("repl#2", "use pkg.shop.till\nlet b = 2\n"),
+            ("repl#3", "b\n"),
+        ],
+    )
+    let mut files = world(packages)
+    files.settings = Settings { input: .Some(3), binds: { "a": [1], "b": [2] } }
+    opened := files.open()
+    paths := [for m in &opened.table.modules if m.file.contains("repl") => m.file]
+    assert_equal(paths, ["repl#2", "repl#3"])
+    # The nearest first, each once.
+    let mut parsed: List[string] = []
+    for step in files.parsed.iter():
+        parsed.extend(step.clone())
+    assert_equal(parsed[0], "repl#3")
+    assert(!parsed.contains(&"src/main.hd"))
+    assert(parsed.contains(&"src/shop.hd"))
+    # The rows of the inputs that it does not list stay in the record.
+    all := files.records[&0].len()
+    files.settings = Settings { input: .Some(1) }
+    _ := files.open()
+    assert(files.records[&0].len() > all)
+    files.settings = Settings { input: .Some(3), binds: { "b": [2] } }
+    _ := files.open()
+    assert_equal(&*files.parsed, &[])

@@ -1,0 +1,167 @@
+## Which worker does which job of a run ([`Turns`]).
+##
+## The first job is the one of the highest rank, and of two alike the one that
+## was asked for first. A job can be near another that ended: what that one made
+## is with the worker that did it, so the job is at home there. A worker whose
+## first job is at home elsewhere takes the first one at home with it instead.
+## The other worker then finds that job still first when it is done with its own,
+## so the critical path waits for one job at most. A worker that has none at
+## home takes another's, so none is idle while a job is ready.
+##
+## Precedent: a heap of ranks as Bazel and Buck2 have, with the soft affinity
+## of rustc's codegen units to their worker.
+##
+## Cost: each job is put on two heaps and taken from each at most twice.
+use std.cmp.Reverse
+use std.collections.Heap
+
+## In which order jobs of one rank and another start.
+@derive(Eq, Clone, Debug)
+pub enum Order:
+    ## As they were asked for.
+    Asked
+    Rank
+    ## As the seed has it: finds what depends on the order without threads.
+    Seeded(u64)
+
+## No job, or no worker.
+pub let NONE: usize = 0xFFFF_FFFF
+
+type Ranked = (u64, Reverse[usize])
+
+struct Job:
+    rank: u64
+    near: usize
+    # The worker that has it, or had it.
+    on: usize = NONE
+
+pub struct Turns:
+    order: Order
+    jobs: List[Job] = []
+    ready: Heap[Ranked] = Heap::new()
+    # Per worker, the jobs that are at home with it.
+    homes: List[Heap[Ranked]]
+    # How many entries were put on the heaps and taken from them.
+    work: usize = 0
+
+pub fn new_turns(workers: usize, order: Order) -> Turns:
+    Turns { order, homes: [for _ in 0..workers => Heap::new()] }
+
+impl Turns:
+    ## Adds the next job, which waits for nothing, and gives its number. `near`
+    ## is a job that a worker took, or [`NONE`].
+    pub fn add(&mut self, rank: usize, near: usize) -> usize:
+        k := self.jobs.len()
+        rank := match self.order:
+            .Asked => u64(0)
+            .Rank => u64(rank)
+            .Seeded(seed) => (seed ^ u64(k)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32
+        self.jobs.push(Job { rank, near })
+        self.ready.push((rank, Reverse { value: k }))
+        self.work += 1
+        home := self.home(k)
+        if home != NONE:
+            self.homes[home].push((rank, Reverse { value: k }))
+            self.work += 1
+        k
+
+    fn home(&self, k: usize) -> usize:
+        near := self.jobs[k].near
+        if near == NONE: NONE else: self.jobs[near].on
+
+    # The first job of the heap that none has yet.
+    fn first(&mut self, home: usize) -> usize:
+        while true:
+            top := if home == NONE: self.ready.pop() else: self.homes[home].pop()
+            let .Some((_, k)) = top else:
+                break
+            self.work += 1
+            if self.jobs[k.value].on == NONE:
+                return k.value
+        NONE
+
+    ## The job that `worker`, which does none, does next, or [`NONE`].
+    pub fn take(&mut self, worker: usize) -> usize:
+        let k = self.first(NONE)
+        if k == NONE:
+            return k
+        home := self.home(k)
+        if home != NONE && home != worker:
+            own := self.first(worker)
+            if own != NONE:
+                self.ready.push((self.jobs[k].rank, Reverse { value: k }))
+                self.work += 1
+                k = own
+        self.jobs[k].on = worker
+        k
+
+    ## The worker that has or had job `k`.
+    pub fn worker(&self, k: usize) -> usize:
+        self.jobs[k].on
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # All that `worker` takes, one after another.
+    fn all(turns: &mut Turns, worker: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        while true:
+            k := turns.take(worker)
+            if k == NONE:
+                return out
+            out.push(k)
+        out
+
+    fn ranked(order: Order) -> List[usize]:
+        let mut turns = new_turns(1, order)
+        for rank in [3usize, 9, 9, 1]:
+            _ := turns.add(rank, NONE)
+        all(&mut turns, 0)
+
+    it("the highest rank is first, and of two alike the earlier"):
+        assert_equal(ranked(.Rank), [1, 2, 0, 3])
+        assert_equal(ranked(.Asked), [0, 1, 2, 3])
+
+    it("a seed gives its own order of the same jobs"):
+        orders := [for seed in 0u64..8 => ranked(.Seeded(seed))]
+        assert(orders.any(fn(o): *o != orders[0]))
+        for o in &orders:
+            let mut sorted = o.clone()
+            sorted.sort()
+            assert_equal(sorted, [0, 1, 2, 3])
+        assert_equal(ranked(.Seeded(5)), ranked(.Seeded(5)))
+
+    it("a worker takes what is at home with it before another's"):
+        let mut turns = new_turns(2, .Rank)
+        a := turns.add(5, NONE)
+        b := turns.add(4, NONE)
+        assert_equal(turns.take(0), a)
+        assert_equal(turns.take(1), b)
+        of_a := turns.add(9, a)
+        of_b := turns.add(1, b)
+        # The first is at home with worker 0, which finds it still first.
+        assert_equal(turns.take(1), of_b)
+        assert_equal(turns.take(0), of_a)
+        assert_equal(turns.worker(of_a), 0)
+
+    it("a worker without one at home takes another's"):
+        let mut turns = new_turns(2, .Rank)
+        a := turns.add(5, NONE)
+        assert_equal(turns.take(0), a)
+        of_a := turns.add(9, a)
+        assert_equal(turns.take(1), of_a)
+        assert_equal(turns.take(0), NONE)
+
+    it("the work is linear in the jobs"):
+        cost := fn(n: usize) -> usize:
+            let mut turns = new_turns(4, .Rank)
+            for k in 0..n:
+                near := if k < 8: NONE else: k - 8
+                _ := turns.add(k % 7, near)
+                if k % 2 == 1:
+                    _ := turns.take(k / 2 % 4)
+                    _ := turns.take((k / 2 + 1) % 4)
+            _ := all(&mut turns, 0)
+            turns.work
+        assert(2 * cost(4000) <= 9 * cost(1000))
+        assert(cost(4000) <= 6 * 4000)

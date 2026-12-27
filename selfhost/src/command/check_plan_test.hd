@@ -1,0 +1,235 @@
+use pkg.command.basis.Basis
+use pkg.command.check_jobs.{Finding, Ran}
+use pkg.command.check_plan.{Check, Target, checked}
+use pkg.command.loaded.Package
+use pkg.command.machine.FakeLauncher
+use pkg.command.test_jobs.Unit
+use pkg.command.testing.{Compiler, write_material}
+use pkg.deps.program.{Files, Program}
+use pkg.diag.record.{Edit, Fix, Place, Report, error}
+use pkg.host.Launcher
+use pkg.lint.rules.Level
+use pkg.mono.stable.ZERO
+use pkg.project.manifest.{LintNames, LintTable}
+use pkg.syntax.std_manifest.{MANIFEST, archive, identity}
+use pkg.types.wire.{reader, writer}
+use std.fs.{FsRead, FsWrite, MemoryFs, create_dir_all, write_bytes, write_text}
+use std.path.Path
+use std.testing.it_each
+
+## The package `/w`, whose sources are in `lib`: a doc test in `src/a.hd`, and
+## one in a file that `src/b.hd` includes.
+fn target(
+    file: string? = .None,
+    member: string? = .None,
+    lint: LintTable? = .None,
+    files: List[string] = ["src/a.hd", "src/b.hd", "tasks/seed.hd", "tests/t.hd"],
+) -> Target:
+    files := Files { directory: "/w", name: "w", source_directory: "lib", files }
+    package := Package { number: 7, files, program: Program { files: 0 } }
+    basis := Basis {
+        toolchain: ZERO,
+        hd: ZERO,
+        inputs: ZERO,
+        files: [for listed in &package.files.files => (*listed, ZERO)],
+    }
+    unit := Unit {
+        number: 7,
+        basis: .Some(basis),
+        root: "/w",
+        file,
+        member,
+        package: .Some(package),
+    }
+    Target { unit, lint }
+
+fn disk!() -> *mut MemoryFs:
+    disk := MemoryFs::new()
+    std := archive(MANIFEST, "native-std-manifest", &[])
+    $.with(FsWrite=disk):
+        for directory in ["/w/lib", "/w/src", "/std"]:
+            create_dir_all!(Path(directory)).unwrap()
+        write_bytes!(Path("/std/m"), std).unwrap()
+        for (path, text) in [
+            ("/w/lib/a.hd", "## Of [`gone`].\n## ```hd\n## v()\n## ```\npub fn v() -> i32: 1\n"),
+            ("/w/lib/b.hd", "## @include(\"g.md\")\npub fn u(): pass\n"),
+            ("/w/g.md", "A guide.\n```hd\nu()\n```\n"),
+        ]:
+            write_text!(Path(path), text).unwrap()
+            # What a check gives of the links names each file as it lists it.
+            write_text!(Path(path.replace("/lib/", "/src/")), text).unwrap()
+    disk
+
+fn at(file: string, line: u64, code: string = "unknown-name") -> Report:
+    let mut report = error("wrong")
+    report.code = .Some(code)
+    report.place = Place { file: .Some(file), line: .Some(line), column: .Some(3) }
+    report
+
+## A compiler of the package, whose `src/b.hd` uses `src/a.hd`.
+fn compiler() -> *mut Compiler:
+    found := Ran {
+        modules: ["w.a", "w.b"],
+        files: ["src/a.hd", "src/b.hd", "<std>/text.hd"],
+        uses: [[2], [0], []],
+    }
+    box(Compiler { found, flags: [("src/a.hd", 2), ("src/b.hd", 4), ("tests/t.hd", 0)] })
+
+fn answer(compiler: *mut Compiler, job: List[u8]) -> Result[List[u8], string]:
+    std := identity(&archive(MANIFEST, "native-std-manifest", &[])).unwrap()._0
+    let mut w = writer()
+    if reader(job.clone()).str() == "std":
+        for text in ["/std", "/std/m", "reinstall"]:
+            w.str(text)
+        w.hash(std)
+        return .Ok(w.bytes)
+    compiler.answer(job)
+
+## What the check of `target` says, a line for each report, and the jobs.
+fn said!(
+    compiler: *mut Compiler,
+    check: Check,
+    on: (*mut MemoryFs)? = .None,
+) -> (List[string], List[string]):
+    files := match on:
+        .Some(files) => files
+        .None => disk!()
+    $.with(FsRead=files, Launcher=box(FakeLauncher { compiled: fn(job): answer(compiler, job) })):
+        let (_, reports) = checked!(&check).unwrap()
+        lines := [for report in &reports => "${report.place.file.unwrap_or("-")}:${report.place.line.unwrap_or(0)} ${report.code.unwrap_or(report.message)}"]
+        (lines, compiler.lines())
+
+let LEVELS: List[(List[(string, Level)], List[string]?, List[string])] = [
+    ([], .None, ["lib/a.hd:3 deprecated warning"]),
+    ([("deprecated", Level.Deny)], .None, ["lib/a.hd:3 deprecated error"]),
+    ([], .Some(["deprecated"]), ["lib/a.hd:3 deprecated error"]),
+    ([("deprecated", Level.Allow)], .Some(["deprecated"]), []),
+    ([], .Some(["none"]), ["hd.toml:4 - error"]),
+]
+
+it_each("a check covers what the command says, and what it includes is kept", [
+    ("", "", [" 7(tasks/seed.hd,tests/t.hd)", " 0.0", " 7"]),
+    (
+        "tests",
+        "",
+        [
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
+            " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7 7",
+        ],
+    ),
+    (
+        "all",
+        "",
+        [
+            " 7(tasks/seed.hd,tests/t.hd | ) documented",
+            " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7 7",
+        ],
+    ),
+    ("", "tasks/seed.hd", [" 7(tests/t.hd)", " 0.0 roots=tasks/seed.hd", " 7"]),
+    (
+        "tests",
+        "src/a.hd",
+        [
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
+            " 0.0 roots=src/a.hd 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
+            " 7 7",
+        ],
+    ),
+], body=fn!(row: (string, string, List[string])):
+    compiler := compiler()
+    compiler.reports = [at("src/b.hd", 2)]
+    let file: string? = if row._1 == "": .None else: .Some(row._1)
+    check := Check { targets: [target(file)], test_code: row._0 == "tests", all: row._0 == "all" }
+    let (_, jobs) = said!(compiler, check)
+    assert_equal(jobs, ["check${row._2[0]}", "check roles${row._2[1]}", "keep${row._2[2]}"])
+)
+
+it("both roles' reports are one, and name what the user wrote"):
+    compiler := compiler()
+    compiler.reports = [at("src/b.hd", 2), at("tests/\$doc0.hd", 1), error("a bug")]
+    check := Check { targets: [target(member=.Some("m"))], test_code: true }
+    let (lines, jobs) = said!(compiler, check)
+    assert_equal(lines, ["m/lib/b.hd:2 unknown-name", "m/lib/a.hd:3 unknown-name", "-:0 a bug"])
+    # A failure of the compiler is not kept.
+    assert_equal(jobs.len(), 2)
+
+it("a check with the inputs of an earlier one asks the compiler nothing"):
+    compiler := compiler()
+    compiler.reports = [at("src/b.hd", 2)]
+    disk := disk!()
+    check := fn(test_code: bool) -> Check: Check { targets: [target()], test_code }
+    let (first, jobs) = said!(compiler, check(true), .Some(disk))
+    assert_equal(jobs.len(), 3)
+    compiler.reports = []
+    assert_equal(said!(compiler, check(true), .Some(disk)), (first.clone(), []))
+    # What the library's role found is the check without the tests.
+    assert_equal(said!(compiler, check(false), .Some(disk)), (first.clone(), []))
+    # Beside it only the role of the tests runs, when they are others.
+    assert_equal(
+        said!(compiler, Check { targets: [target()], all: true }, .Some(disk))._1[1],
+        "check roles 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+    )
+    # A file that the documentation includes is one of the inputs.
+    $.with(FsWrite=disk):
+        write_text!(Path("/w/g.md"), "Another guide.\n").unwrap()
+    assert_equal(said!(compiler, check(true), .Some(disk))._1.len(), 3)
+    assert_equal(said!(compiler, check(false), .Some(disk))._1, [])
+
+it("FILE's reports are those of what it uses"):
+    for (file, lines) in [
+        ("src/b.hd", ["lib/a.hd:1 unknown-name", "lib/b.hd:2 unknown-name"]),
+        ("src/a.hd", ["lib/a.hd:1 unknown-name"]),
+    ]:
+        compiler := compiler()
+        compiler.reports = [at("src/a.hd", 1), at("src/b.hd", 2)]
+        assert_equal(said!(compiler, Check { targets: [target(.Some(file))] })._0, lines)
+
+it("the places of the files left out are looked at"):
+    files := ["src/a.hd", "tasks/t.hd", "tasks/T.hd"]
+    let (lines, _) = said!(compiler(), Check { targets: [target(files=files)] })
+    assert(lines.len() == 1 && lines[0].starts_with("tasks/"), debug(&lines))
+
+it_each("a finding has the level of the command, the manifest or its comment", LEVELS.clone(
+), body=fn!(row: (List[(string, Level)], List[string]?, List[string])):
+    compiler := compiler()
+    text := "fn f() -> void:\n    # lint-allow: deprecated\n    old()\n    old()\n"
+    compiler.found.texts = [(0, text.to_utf8())]
+    compiler.found.findings = [for lo in [49, 59] => (
+        Finding { file: 0, lo, hi: lo + 3 },
+        at("src/a.hd", if lo == 49: 2 else: 3, "deprecated")
+    )]
+    table := row._1.map(
+        fn(names):
+            LintTable {
+                table: true,
+                line: 3,
+                deny: .Some(LintNames { names: .Some(names), line: 4 }),
+            }
+    )
+    check := Check { targets: [target(lint=table)], levels: .Some(row._0) }
+    $.with(FsRead=disk!(), Launcher=box(FakeLauncher { compiled: fn(job): answer(compiler, job) })):
+        let (_, reports) = checked!(&check).unwrap()
+        assert_equal(
+            [for report in &reports => "${report.place.file.unwrap()}:${report.place.line.unwrap()} ${report.code.unwrap_or("-")} ${(if report.is_error(): "error" else: "warning")}"],
+            row._2,
+        )
+)
+
+it("hd lint reports each link of the documentation that leads to nothing"):
+    let cases: List[(string?, List[string])] = [
+        (.None, ["lib/a.hd:0 broken-doc-link"]),
+        (.Some("src/b.hd"), ["lib/a.hd:0 broken-doc-link"]),
+        (.Some("src/a.hd"), ["lib/a.hd:0 broken-doc-link"]),
+        (.Some("tests/t.hd"), []),
+    ]
+    for (file, lines) in cases:
+        compiler := compiler()
+        let mut w = writer()
+        write_material(&mut w, "w", "/w", &["src/a.hd", "src/b.hd"], &["w.a"], "money", "/m")
+        compiler.material = .Some(w.bytes)
+        assert_equal(
+            said!(compiler, Check { targets: [target(file)], levels: .Some([]) })._0,
+            lines,
+        )

@@ -1,3 +1,0 @@
-pub fn value() -> i32:
-    unread := +1
-    1

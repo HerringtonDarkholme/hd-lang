@@ -1,0 +1,43 @@
+# The text of std in the browser's build.
+use pkg.syntax.browser.browser_text
+use pkg.syntax.kind.TESTS_BLOCK
+use pkg.syntax.lexer.lex
+use pkg.syntax.parser.parse
+use std.fs.{glob, read_text}
+
+# The tokens of `text` outside its test blocks, each with its kind, its line
+# and its column.
+fn normal_tokens(text: string) -> List[(u8, string, usize, u32)]:
+    of := parse(text.to_utf8())
+    assert(of.diagnostics.is_empty())
+    tokens := &of.tokens
+    let mut out: List[(u8, string, usize, u32)] = []
+    for item in of.tree.children(0):
+        if of.tree.kind[item] == TESTS_BLOCK:
+            continue
+        for t in usize(of.tree.first_token[item])..usize(of.tree.last_token[item]) + 1:
+            start := tokens.start[t]
+            line := tokens.line_of(start)
+            written := text.slice(usize(start), usize(tokens.end[t]))
+            out.push((tokens.kind[t], written, line, start - tokens.line_start[line]))
+    out
+
+it("holds each token of std outside its test blocks and its native lines"):
+    let removed: usize = 0
+    let native: usize = 0
+    for path in glob!("../lib/std/**/*.hd").expect("std"):
+        source := read_text!(path).expect("a file")
+        # Found here by the text of each line, not by its tokens.
+        kept := source.split("\n")
+            .filter(fn(line): !line.trim_end().ends_with(" # not in the browser build"))
+            .collect::[List[string]]()
+            .join("\n")
+        native += source.len() - kept.len()
+        text := browser_text(&lex(source.to_utf8()), source)
+        removed += source.len() - text.len()
+        assert_equal(normal_tokens(text), normal_tokens(kept), reason="$path")
+        tokens := lex(text.to_utf8()).tokens
+        assert_equal(tokens.line_start.len(), lex(kept.to_utf8()).tokens.line_start.len())
+        assert(tokens.com_kind.is_empty(), reason="$path")
+        assert(!text.lines().any(fn(line): line == "tests:"), reason="$path")
+    assert(removed > native && native > 0)

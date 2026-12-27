@@ -5,8 +5,8 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 How the website playground compiles and runs hd with the Rust compiler
 in the browser. The general design is in
 [docs/compiler/design-overview.md §2.1-§2.2](../../docs/compiler/design-overview.md),
-[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (the serial
-executor) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
+[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (a run on one
+thread) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
 (browser store).
 
 ## 1. Building For wasm32
@@ -213,7 +213,7 @@ Before it instantiates a program, the runner reads
 `WebAssembly.Module.imports` (`unboundTraits`). A `hd:<Trait>` module the
 playground does not bind is refused: "main needs FsRead, which the
 playground does not provide". This mirrors the CLI's startup refusal
-(`hd_command::caps::refusal`).
+(`selfhost/src/command/denied.hd`).
 
 The output uses scalar Wasm, linear memories and a function table. The
 browser must support the emitted multi-memory and multi-value features.

@@ -1,50 +1,28 @@
-//! A build keeps a file's syntax as the bytes that a stage gave, and a tool
-//! reads them; columns that make none are refused (`hd_syntax::columns`).
+//! A build keeps a file's syntax as the bytes that a stage gave; bytes that
+//! make none are refused (`hd_syntax::columns`).
 
-use hd_syntax::columns::{Column, Columns, Tag};
-use hd_testkit::{lex, parse};
-
-/// The syntax stage lexes too: its tokens are those of the lexing stage.
-#[test]
-fn the_parsers_tokens_are_the_lexers() {
-    for text in [
-        "",
-        "## Module doc.\n\n# plain\nstruct P:\n    x: i32 # tail\n\n\tfn broken(:\n",
-        "fn f(\nfn g() -> i32: 1\n'unterminated \"string\n",
-        include_str!("../../../../lib/std/iter.hd"),
-    ] {
-        let lexed = lex(text.as_bytes());
-        let parsed = parse(text.as_bytes());
-        assert_eq!(parsed.tokens.kind, lexed.tokens.kind);
-        assert_eq!(parsed.tokens.start, lexed.tokens.start);
-        assert_eq!(parsed.tokens.end, lexed.tokens.end);
-    }
-}
+use hd_base::NodeIdx;
+use hd_syntax::columns::File;
 
 #[test]
-fn bad_columns_are_refused_with_their_reason() {
-    let mut columns = Columns::new(b"abc");
-    let mut refuse = |tag: Tag, values: Column<'_>, why: &str| {
-        let error = columns.put(tag, values).unwrap_err();
+fn bytes_that_are_no_files_columns_are_refused_with_their_reason() {
+    let refused = |columns: Vec<u8>, why: &str| {
+        let error = File::of(3, columns).unwrap_err();
         assert!(error.0.contains(why), "{error} lacks {why}");
     };
-    refuse(Tag::TokStart, Column::Bytes(&[0]), "of 1-byte elements");
-    refuse(Tag::TokStart, Column::Words(&[0]), "TokStart as column 1");
-    let mut columns = Columns::new(b"abc");
-    columns.put(Tag::TokKind, Column::Bytes(&[250])).unwrap();
-    let error = columns.file().unwrap_err();
-    assert!(error.0.contains("not 21"), "{error}");
+    refused(Vec::new(), "not 20");
+    refused(vec![0; 4 * 21], "not 20");
+    refused(vec![0; 4 * 20], "no text's");
 }
 
 #[test]
-fn no_column_declines() {
-    assert!(Columns::new(b"abc").file().unwrap().is_none());
-}
-
-#[test]
-fn tags_are_numbered_from_one() {
-    assert_eq!(Tag::of(1), Some(Tag::TokKind));
-    assert_eq!(Tag::of(21), Some(Tag::Skim));
-    assert_eq!(Tag::of(0), None);
-    assert_eq!(Tag::of(22), None);
+fn a_node_is_where_its_tokens_are() {
+    let text = "x := 1\nfn f(): 2\n";
+    let file = hd_testkit::file(text);
+    assert!(file.diagnostics.is_empty());
+    let at = |node| file.node(NodeIdx::from_raw(node));
+    // The root is all of the text but its last line's end.
+    assert_eq!(at(0), Some((0, 16)));
+    assert_eq!(at(1), Some((0, 6)));
+    assert_eq!(at(1000), None);
 }

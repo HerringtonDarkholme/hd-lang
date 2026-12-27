@@ -77,6 +77,9 @@ pub let TASK: u32 = 8192
 pub let PRINTED: u32 = 16384
 ## Its text may hold `@host`.
 pub let MARKED: u32 = 32768
+## Its check gives more than its row has ([`Project.asks_of`]), so the run needs
+## a job for it.
+pub let MORE: u32 = 65536
 
 ## What an editor asks about its modules ([`Project.asks`]).
 pub let ASKS_NOTHING: u8 = 0
@@ -421,7 +424,34 @@ pub fn new_project(packages: List[Package], modules: List[Module], units: List[U
         offset: 0,
     }
 
+## What a check of a module gives beside its entry.
+pub struct Asked:
+    ## What may be written at a place, or the map of the names it writes, which
+    ## an editor asks for (`pkg.ide`).
+    pub complete: bool
+    pub names: bool
+    ## What the linter finds.
+    pub lints: bool
+    ## Its bodies, also with an error, for a view of them.
+    pub printed: bool
+
+impl Asked:
+    pub fn any(&self) -> bool:
+        self.complete || self.names || self.lints || self.printed
+
 impl Project:
+    pub fn asks_of(&self, m: usize) -> Asked:
+        module := &self.modules[m]
+        root := module.package == 0
+        queried := module.has(QUERIED)
+        Asked {
+            complete: self.asks == ASKS_COMPLETION && queried,
+            names: self.asks == ASKS_NAMES && queried
+            || self.asks == ASKS_USES && (queried || root),
+            lints: self.has(LINTS) && root,
+            printed: module.has(PRINTED),
+        }
+
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
 

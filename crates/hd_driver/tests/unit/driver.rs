@@ -820,8 +820,8 @@ mod main_capability_tests {
             assert!(checked_entry(&full, m).is_some());
             assert!(checked_entry(&diagnostics, m).is_none());
         }
-        let positions = full.positions(&mut PositionPool::default());
-        assert_eq!(positions.line("app/value", 0), Some(("src/lib.hd", 1)));
+        let lines = hd_testkit::stages::spans::lines(&full, &[("app/value", 0)]);
+        assert_eq!(lines, [Some(("src/lib.hd".to_owned(), 1))]);
         Ok(())
     }
 

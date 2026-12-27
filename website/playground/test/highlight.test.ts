@@ -147,15 +147,18 @@ test("editor token classes match classify on the examples and runtime fixtures",
 });
 
 test("the highlighter's keywords are the compiler's reserved words", async () => {
-  // `fn keyword(text: &str) -> Option<TokenKind>` maps each reserved word
-  // to its token, one `"word" => TokenKind::Kw...` arm per word.
-  const lexer = await readFile(resolve(root, "crates/hd_syntax/src/tokens.rs"), "utf8");
-  const body = /\n(?:pub )?fn keyword\(text: &str\) -> Option<TokenKind> \{\n([^]*?)\n\}\n/.exec(
-    lexer,
-  );
-  assert.ok(body, "crates/hd_syntax/src/tokens.rs defines fn keyword");
-  const words = [...body[1]!.matchAll(/"([^"]+)" => TokenKind::Kw\w+/g)].map((match) => match[1]!);
-  assert.ok(words.length > 20, `fn keyword lists the reserved words (found ${words.length})`);
+  // `KW_TEXT` holds the words' bytes run together, and `KW_START` where each
+  // starts, with the end of the last.
+  const tokens = await readFile(resolve(root, "selfhost/src/syntax/token.hd"), "utf8");
+  const numbers = (name: string) => {
+    const list = new RegExp(`\\npub let ${name}: [^=]+= \\[([^\\]]+)\\]`).exec(tokens);
+    assert.ok(list, `token.hd defines ${name}`);
+    return list[1]!.match(/\d+/g)!.map(Number);
+  };
+  const text = String.fromCharCode(...numbers("KW_TEXT"));
+  const starts = numbers("KW_START");
+  const words = starts.slice(0, -1).map((start, k) => text.slice(start, starts[k + 1]));
+  assert.ok(words.length > 20, `token.hd lists the reserved words (found ${words.length})`);
   assert.deepEqual([...KEYWORDS].sort(), words.sort());
 });
 

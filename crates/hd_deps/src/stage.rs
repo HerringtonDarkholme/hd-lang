@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hd_base::{Hash128, HashMap, hash128};
-use hd_stages::{Front, Given};
+use hd_stages::Front;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -51,18 +51,12 @@ fn run<T: DeserializeOwned>(job: &Job<'_>) -> Result<T, String> {
         let start = INSTALLED.get().ok_or("no test says how to run it")?;
         let mut front = shared.take().map_or_else(start, Ok)?;
         // One that fails is gone; the next job starts another.
-        let given = front.run(job, Given::Unit(Box::default()), &mut serve)?;
+        let given = front.run(job, &mut serve)?;
         *shared = Some(front);
         Ok::<_, String>(given)
     });
-    let answer = match given.map_err(|why| failed(&why))? {
-        Given::Unit(columns) => {
-            let [answer, ..] = *columns;
-            answer.ok_or_else(|| failed("it gave no answer"))?
-        }
-        // ruled out: a job's columns stay the kind it was given.
-        Given::Syntax(_) => return Err(failed("its answer is a file's")),
-    };
+    let [answer, ..] = given.map_err(|why| failed(&why))?;
+    let answer = answer.ok_or_else(|| failed("it gave no answer"))?;
     serde_json::from_slice(&answer).map_err(|e| failed(&format!("its answer does not read: {e}")))
 }
 

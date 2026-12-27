@@ -9,7 +9,6 @@ thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
-    static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static TYPE_DEF_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -54,14 +53,4 @@ pub fn count_stage_asks<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn stage_ask() {
     tally(&STAGE_ASKS, 1);
-}
-
-/// Counts the module paths [`crate::Positions`] compares on this thread
-/// to find the module of an item: one probe of its index per path tried.
-pub fn count_position_module_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&POSITION_MODULE_PROBES, run)
-}
-
-pub(crate) fn position_module_probe() {
-    tally(&POSITION_MODULE_PROBES, 1);
 }

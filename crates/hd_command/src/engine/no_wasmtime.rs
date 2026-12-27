@@ -5,8 +5,6 @@
 
 use hd_run::{HostSetup, RunEnd};
 
-use super::{CaseRun, HostCase, ProgramLimits, TestEnv, TestPrograms};
-
 const MISSING: &str = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`";
 
 /// Why this build lacks the engine.
@@ -14,56 +12,6 @@ pub(crate) const UNAVAILABLE: Option<&str> = Some(MISSING);
 
 fn missing<T>() -> Result<T, String> {
     Err(MISSING.to_owned())
-}
-
-/// No test module is ever prepared, so none can be held.
-pub(crate) enum Prepared {}
-
-/// No child programs are ever held.
-pub(crate) enum Programs {}
-
-impl Programs {
-    pub(crate) fn new(
-        _list: Vec<super::TestProgram>,
-        _cwd: &std::path::Path,
-    ) -> Result<Self, String> {
-        missing()
-    }
-}
-
-/// No session is ever started.
-pub(crate) enum Session {}
-
-impl Session {
-    pub(crate) fn new(
-        _level: hd_driver::OptLevel,
-        _jobs: usize,
-        _programs: Option<&TestPrograms>,
-        _property: Option<&[u8]>,
-    ) -> Result<Self, String> {
-        missing()
-    }
-
-    pub(crate) fn prepare(
-        &self,
-        _wasm: &[u8],
-        _integration: bool,
-        _program: hd_base::Hash128,
-    ) -> Result<Prepared, String> {
-        match *self {}
-    }
-
-    pub(crate) fn run(
-        &self,
-        _prepared: &Prepared,
-        _env: &TestEnv<'_>,
-        _cases: &[HostCase],
-        _next: &dyn Fn() -> Option<usize>,
-        _limits: ProgramLimits,
-        _done: &mut dyn FnMut(CaseRun),
-    ) -> Result<(), String> {
-        match *self {}
-    }
 }
 
 pub(crate) fn run(

@@ -18,12 +18,13 @@
 //! replays repeat its changes (`cli.repl.panic.mutations`); one that did
 //! not run or was stopped is dropped.
 
-use hd_base::SliceSort as _;
+use hd_base::{FileId, SliceSort as _, Span};
 use hd_cache::MemoryStore;
+use hd_diag::DiagBuf;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
-    BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, build_packages,
-    test_programs,
+    BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, Tested,
+    build_packages, test_programs,
 };
 use hd_project::{MemorySources, Root, in_program, module_below, repl_file, repl_input};
 
@@ -79,29 +80,33 @@ pub enum Goal {
     Test,
 }
 
-/// What the parser reports in `text`, the file `path`, in source order. It
+/// What the parser reports in `text`, the file `path`, in content order. It
 /// needs no session: no std is read and nothing is checked or stored.
 #[must_use]
 pub fn parse(path: &str, text: &str) -> Vec<Diag> {
-    let parse = hd_syntax::parse(text.as_bytes());
-    // cost: one parse, then one line index for all its diagnostics.
-    let at = |offset: u32| parse.line_column(text, (offset as usize).min(text.len()));
-    parse
-        .diagnostics
-        .iter()
-        .map(|d| {
-            let (line, column) = at(d.primary.lo);
-            let (end_line, end_column) = at(d.primary.hi);
-            Diag {
-                file: Some(path.to_owned()),
-                line: Some(line),
-                column: Some(column),
-                end_line: Some(end_line),
-                end_column: Some(end_column),
-                ..Diag::new(Some(d.code), d.severity, &d.message)
+    let mut found = DiagBuf::default();
+    match hd_driver::selfhost::file(text) {
+        Ok(file) => {
+            for d in &file.diagnostics {
+                found.push(d.code, d.severity, d.primary, &d.message);
             }
-        })
-        .collect()
+        }
+        Err(why) => {
+            let start = Span {
+                file: FileId::from_raw(0),
+                lo: 0,
+                hi: 0,
+            };
+            found.internal_error(start, &why);
+        }
+    }
+    let files = hd_driver::diagnostics::Files {
+        names: &[path.to_owned()],
+        modules: &[],
+        roots: &[],
+        text: &|_| text.into(),
+    };
+    files.settle(&mut found)
 }
 
 /// What one compile produced.
@@ -297,7 +302,7 @@ impl Session {
                 },
             )],
             Goal::Check => vec![(None, self.sources.clone(), hd_driver::Goal::Analyze)],
-            Goal::Test => test_programs(PACKAGE, &self.sources, None, &|_| false, &self.store)
+            Goal::Test => test_programs(PACKAGE, &self.sources, &Tested::default(), &self.store)
                 .into_iter()
                 .map(|t| {
                     let mut sources = self.sources.clone();

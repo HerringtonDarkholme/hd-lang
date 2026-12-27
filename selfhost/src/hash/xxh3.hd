@@ -21,6 +21,18 @@ impl Hash128:
     pub fn hex(&self) -> string:
         hex64(self.hi) + hex64(self.lo)
 
+    ## The hash that [`Hash128.hex`] wrote so.
+    pub fn from_hex(text: string) -> Hash128?:
+        if text.len() != 32:
+            return .None
+        let mut halves: List[u64] = [0, 0]
+        let at: usize = 0
+        for c in text.chars():
+            k := at / 16
+            halves[k] = (halves[k] << 4) | u64(c.to_digit(16)?)
+            at += 1
+        .Some(Hash128 { lo: halves[1], hi: halves[0] })
+
 fn hex64(value: u64) -> string:
     digits := "0123456789abcdef".to_utf8()
     let mut out: List[u8] = List::with_capacity(16)

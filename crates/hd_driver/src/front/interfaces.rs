@@ -1,61 +1,30 @@
-//! `UnitIface(F)`: a unit's job, what the front stage asks while it runs,
-//! the entry it gives, and what a REPL session keeps of its inputs.
+//! What a job of the front stage asks while it runs, the interfaces that the run
+//! holds, and what a REPL session keeps of its inputs.
 
 use super::{
     Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
     ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitIface, UnitJob,
-    Writer, graph, lock, rows, selfhost, skims, u32_of, unit_stage,
+    Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
 impl Run<'_> {
-    /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10): the build of the
-    /// interface of unit `fi`, which no row had. Holds its row and that of
-    /// what its uses report; the loop says when they are taken.
-    pub(crate) fn unit_iface(&self, fi: usize) -> graph::Ended {
-        let unit = &self.table.units[fi];
-        hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
-        let entry = self.front(fi, &unit.path, self.unit_job(fi, UnitGoal::Entry));
-        let entry = entry.and_then(|columns| {
-            let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
-            selfhost::UnitEntry::of(columns).map_err(bug)
-        });
-        let failed = match entry {
-            Ok(entry) => {
-                let row = rows::row(&entry.sections);
-                let uses = rows::row(&[&entry.use_diags]);
-                let mut found = Writer::default();
-                found.blob(&entry.reads);
-                found.bytes.extend_from_slice(entry.digest());
-                let ended = graph::Ended::Built(fi, found.bytes, row.len(), uses.len());
-                self.rows.make(rows::Kind::Interface, fi, row);
-                self.rows.make(rows::Kind::Header, fi, uses);
-                *lock(&self.built[fi]) = Some(entry.broken);
-                return ended;
-            }
-            Err(e) => e,
-        };
-        self.stage::<()>(Stage::UnitIface, Err(failed));
-        let _ = self.iface[fi].set(None);
-        graph::Ended::Stopped(fi)
-    }
-
-    /// The front stage's job for all the modules of unit `fi`.
-    fn unit_job(&self, fi: usize, goal: UnitGoal) -> Vec<u8> {
-        let modules = &self.table.units[fi].modules;
-        unit_stage::job(goal, fi, modules, false)
-    }
-
     /// The answer to a request of a job in the front stage
     /// (`crates/hd_iface/DESIGN.md` §4.13). The first word is the question,
     /// and what the job tells the driver follows its first line.
-    fn unit_answer<'a>(&'a self, job: &mut UnitJob<'a>, request: &[u8]) -> Vec<u8> {
+    pub(super) fn unit_answer<'a>(&'a self, job: &mut UnitJob<'a>, request: &[u8]) -> Vec<u8> {
         let line = request.split(|b| *b == b'\n').next().unwrap_or_default();
         let told = request.get(line.len() + 1..).unwrap_or_default();
         let line = String::from_utf8_lossy(line);
         let (question, key) = line.split_once(' ').unwrap_or((&line, ""));
         let held = || (self.table.unit_at(key)).and_then(|u| Some((u, self.held(u)?)));
         if let Some(answer) = self.editor_answer(question, key) {
+            return answer;
+        }
+        if let Some(answer) = self.check_answer(job, &line, told) {
+            return answer;
+        }
+        if let Some(answer) = self.made(&line, told) {
             return answer;
         }
         if let Some(answer) = self.hosts_answer(question, key) {
@@ -85,12 +54,23 @@ impl Run<'_> {
                 }
                 return Vec::new();
             }
-            // The index `hints` or a job of its own asked it to build.
-            "index" => {
-                job.failed = self.keep_index(told).err().or(job.failed.take());
+            // Std's import index, which this asked it to build.
+            "index" if !told.is_empty() => {
+                self.keep_index(told);
                 job.index = None;
                 return Vec::new();
             }
+            // The index, or nothing for a job that is to build it.
+            "index" => loop {
+                if let Some(rows) = self.held_index() {
+                    return rows.to_vec();
+                }
+                if let Some(claim) = self.index_job.claim() {
+                    job.index = Some(claim);
+                    return Vec::new();
+                }
+                self.index_job.wait();
+            },
             "interface" => {
                 hd_base::work::add(hd_base::work::Counter::StageInterfaces, 1);
                 return held().map_or_default(|(u, iface)| {
@@ -111,16 +91,6 @@ impl Run<'_> {
             // Those that no job is left of, from the place `key` on.
             "settled" => return units_from(&self.looping.settled, key),
             "deep" => held().map_or_else(|| "-".to_owned(), |(_, i)| format!("{:032x}", i.deep.0)),
-            "hints" => loop {
-                if let Some(index) = self.held_index() {
-                    break unit_stage::hint_rows(index, key);
-                }
-                if let Some(claim) = self.index_job.claim() {
-                    job.index = Some(claim);
-                    break "?".to_owned();
-                }
-                self.index_job.wait();
-            },
             // The bindings of a module of a REPL input's session, which its
             // check gave before the input's.
             "earlier" => {
@@ -134,6 +104,20 @@ impl Run<'_> {
             _ => String::new(),
         };
         answer.into_bytes()
+    }
+
+    /// Holds what a job tells of the row that it made (`Front.made` of
+    /// `selfhost/src/front.hd`), until the loop has the run take it.
+    fn made(&self, line: &str, told: &[u8]) -> Option<Vec<u8>> {
+        let (what, unit) = line.rsplit_once(' ')?;
+        let unit = unit.parse().ok().filter(|u| *u < self.built.len())?;
+        match what {
+            "made 1" => self.rows.make(rows::Kind::Interface, unit, told.into()),
+            "made 2" => self.rows.make(rows::Kind::Header, unit, told.into()),
+            "broken" => *lock(&self.built[unit]) = Some(told.to_vec()),
+            _ => return None,
+        }
+        Some(Vec::new())
     }
 
     /// Module `m`'s file for the instance whose job is `job`: its text to
@@ -151,28 +135,16 @@ impl Run<'_> {
         }
     }
 
-    /// The columns of `job`, a job of unit `fi` in the instance the unit
-    /// belongs to. A stop names `path`.
-    pub(crate) fn front(
-        &self,
-        fi: usize,
-        path: &str,
-        job: Vec<u8>,
-    ) -> Result<selfhost::UnitColumns, NotImplemented> {
-        self.serving(fi, |instance, serve| instance.resolve(path, job, serve))
-    }
-
-    /// `run` in the instance unit `fi` belongs to, with what answers the requests of its job.
+    /// `run` in an instance of the front stage, with what answers the requests
+    /// of its job.
     pub(crate) fn serving<R>(
         &self,
-        fi: usize,
         run: impl FnOnce(
             &mut selfhost::Held<'_>,
             &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<R, NotImplemented>,
     ) -> Result<R, NotImplemented> {
-        let unit = self.table.units[fi].id;
-        let mut instance = self.files.stages.hold(Some(unit))?;
+        let mut instance = self.files.stages.hold()?;
         self.answering(&mut instance, run)
     }
 
@@ -200,82 +172,32 @@ impl Run<'_> {
         key.finish()
     }
 
-    fn read_index(rows: &[u8]) -> Result<hd_iface::iface::ImportIndex, NotImplemented> {
-        std::str::from_utf8(rows)
-            .ok()
-            .and_then(hd_iface::iface::ImportIndex::from_rows)
-            .ok_or_else(|| selfhost::resolve_bug("std", "its import index does not read"))
-    }
-
-    /// The import index a run or the store holds. The front stage asks
-    /// while its own job runs, so this starts no job. The stage builds a
-    /// missing index itself.
-    fn held_index(&self) -> Option<&hd_iface::iface::ImportIndex> {
+    /// The rows of the import index that a run or the store holds. The front
+    /// stage asks while its own job runs, so this starts no job. The stage
+    /// builds a missing index itself.
+    fn held_index(&self) -> Option<&[u8]> {
         self.host.std.held_import_index().or_else(|| {
             self.index_entry
                 .get_or_init(|| self.stored_index())
-                .as_ref()
+                .as_deref()
         })
     }
 
-    fn stored_index(&self) -> Option<hd_iface::iface::ImportIndex> {
+    fn stored_index(&self) -> Option<CacheSection> {
         let key = self.index_key();
         let Some(sections) = self.fetch(EntryKind::Graph, key) else {
             // No other build waits for this one's: each makes its own.
             self.host.store.abandon(EntryKind::Graph, &key);
             return None;
         };
-        Self::read_index(sections.first()?.as_ref()).ok()
+        sections.into_iter().next()
     }
 
     /// Keeps the index the front stage built, for this run, later ones and
     /// the store.
-    fn keep_index(&self, rows: &[u8]) -> Result<(), NotImplemented> {
-        self.host.std.keep_import_index(Self::read_index(rows)?);
+    fn keep_index(&self, rows: &[u8]) {
+        self.host.std.keep_import_index(rows.into());
         self.put(EntryKind::Graph, self.index_key(), &[rows]);
-        Ok(())
-    }
-
-    /// `HeaderCheck(F)`: what the uses of unit `fi` report when they name
-    /// nothing, of an interface that this run did not build. Or which of its
-    /// paths name no module, for a unit that the run builds no interface of
-    /// ([`UnitGoal::Paths`]).
-    pub(crate) fn header_check(&self, fi: usize) -> graph::Ended {
-        let keys = self.looping.uses[fi].get();
-        let goal = match keys {
-            Some(_) => UnitGoal::Uses,
-            None => UnitGoal::Paths,
-        };
-        let path = &self.table.units[fi].path;
-        let job = self.unit_job(fi, goal);
-        let found = self.front(fi, path, job);
-        let row = found.and_then(|[.., uses]| {
-            let uses = uses.ok_or_else(|| selfhost::resolve_bug(path, "it gave no uses"))?;
-            Ok(rows::row(&[uses]))
-        });
-        let Some(&keys) = keys else {
-            let row = self.stage(Stage::HeaderCheck, row);
-            if let Some(uses) = row.as_ref().and_then(rows::sections) {
-                self.found(Found::Unit, fi, &uses[0], true);
-            }
-            return graph::Ended::Pathed(fi);
-        };
-        self.computed(Stage::HeaderCheck);
-        let len = match row {
-            Ok(row) => {
-                self.rows.make(rows::Kind::Header, fi, Arc::clone(&row));
-                let uses = rows::sections(&row).unwrap_or_default();
-                for uses in &uses {
-                    self.report_uses(fi, uses, keys);
-                }
-                (!uses.is_empty()).then_some(row.len())
-            }
-            Err(e) => {
-                self.stage::<()>(Stage::HeaderCheck, Err(e));
-                None
-            }
-        };
-        graph::Ended::Used(fi, len)
     }
 
     /// Reports what the uses of unit `fi` were found to, `uses`, found under
@@ -288,7 +210,6 @@ impl Run<'_> {
         (own, key): (Hash128, Hash128),
     ) {
         self.found(Found::Unit, fi, uses, true);
-        self.report_lock().ok(Stage::HeaderCheck);
         // The bytes alone, without the record they are in.
         if let Some(left) = &self.reusing
             && let Some(left) = lock(left).get_mut(&own)
@@ -343,7 +264,6 @@ impl Run<'_> {
         lock(&self.counters)
             .deep_hashes
             .insert(self.table.units[fi].path.clone(), iface.deep);
-        self.report_lock().ok(Stage::UnitIface);
         if iface.loose {
             lock(&self.loose).push(u32_of(fi));
         }
@@ -352,10 +272,8 @@ impl Run<'_> {
             made: Arc::default(),
             ..iface.clone()
         }));
-        self.report_lock().ok(Stage::HeaderCheck);
         self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
-        self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, CheckInput::Full);
         true
     }
@@ -376,7 +294,7 @@ impl Run<'_> {
     /// does not stop it. A module of a unit it builds that it does not reach
     /// is empty for the run, as are its items. Every other run builds them all.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
-        (self.looping.about.get()).is_some_and(|about| about.modules[m])
+        (self.looping.modules.get()).is_some_and(|modules| modules[m])
     }
 
     /// The entries REPL input `m` left in the session, when it is an input
@@ -423,14 +341,15 @@ impl Run<'_> {
     pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<u8>)> {
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
-            if module.package != 0 || !self.parsed(m) || self.iface_of(module.unit).is_none() {
+            let parses = self.clean[m].get() != Some(&false);
+            if module.package != 0 || !parses || self.iface_of(module.unit).is_none() {
                 continue;
             }
             let fi = module.unit.idx();
             let mid = [ModuleId::from_raw(u32_of(m))];
             let tests = self.role(m) == "test";
             let job = unit_stage::job(UnitGoal::Scope, fi, &mid, tests);
-            let given = self.front(fi, &module.path, job);
+            let given = self.serving(|instance, serve| instance.resolve(&module.path, job, serve));
             if let Some([Some(scope), ..]) = self.stage(Stage::ModulePrep, given) {
                 out.push((module.path.clone(), scope));
             }

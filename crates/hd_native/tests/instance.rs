@@ -3,7 +3,6 @@
 
 use hd_native::{Host, Instance};
 use hd_stages::Program;
-use hd_syntax::columns::Column;
 
 /// Answers `next` once with `job`, and every other request with nothing.
 struct Once {
@@ -26,7 +25,7 @@ impl Host for Once {
         Ok(())
     }
 
-    fn give(&mut self, _: u32, _: Column<'_>) -> Result<(), String> {
+    fn give(&mut self, _: u32, _: &[u8]) -> Result<(), String> {
         Ok(())
     }
 }
@@ -106,7 +105,7 @@ impl Host for Harms {
         Ok(())
     }
 
-    fn give(&mut self, _: u32, _: Column<'_>) -> Result<(), String> {
+    fn give(&mut self, _: u32, _: &[u8]) -> Result<(), String> {
         Ok(())
     }
 }

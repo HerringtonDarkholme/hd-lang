@@ -993,7 +993,7 @@ fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) ->
 
 /// The rendering of `view` for a whole file, by `selfhost/src/syntax/view.hd`
 /// as the last release built it (`hd_testkit::stages::whole_view`), but for
-/// `skim`: the bytes of the skim that the embedded syntax stage gave.
+/// `skim`: the bytes of the skim that the embedded front stage gave.
 fn rust_view(view: &str, text: &str) -> Option<String> {
     if view != "skim" {
         return hd_testkit::stages::whole_view(view, text);
@@ -1445,8 +1445,8 @@ fn build(root: &Path, store: &Store, stage: &Stage, threads: usize) -> Vec<u8> {
         executor: hd_driver::Executor::Pool(threads),
         ..hd_testkit::serial_host(&sources, &store)
     };
-    // The package's `[host]` table: `host.Compiler`, the trait its
-    // `syntax-stage` reaches the compiler through (#3389).
+    // The package's `[host]` table: `host.Compiler`, the trait its stages
+    // reach the compiler through (#3389).
     let host_packages = vec![hd_driver::HostPackage {
         package: 0,
         identity: "selfhost".to_owned(),

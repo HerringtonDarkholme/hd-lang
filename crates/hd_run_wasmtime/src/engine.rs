@@ -169,8 +169,8 @@ impl WasmtimeEngine {
     /// (`native-provider-missing`, `native-mismatch`, `duplicate`). A
     /// registered trait runs only when `setup.grants.consent`, the app
     /// manifest's consent, grants it (`native-two-keys`): `hd` fills it from
-    /// `hd.toml`, and an embedder from its own manifest with
-    /// [`hd_run::Grants::resolve`] or [`hd_run::Consent::new`].
+    /// `hd.toml`, and an embedder from its own manifest as
+    /// an [`hd_run::Consent`].
     pub fn instantiate_with_bindings(
         &self,
         m: &Module,

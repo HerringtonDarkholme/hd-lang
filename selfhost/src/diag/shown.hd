@@ -1,0 +1,186 @@
+## What a user reads of a text that names the compiler's own paths: a module of
+## test or task code is its file, and a package is its name.
+use pkg.modules.packages.ShownRoot
+use std.text.StringBuilder
+
+## Writes a text for the user. Making one costs one entry for each module of
+## test or task code and each root.
+pub struct Shown:
+    # The file of each module of test or task code, by its path.
+    files: Map[string, string]
+    # How each module root shows, by the root.
+    roots: Map[string, ShownRoot]
+
+pub fn shown(modules: &List[string], files: &List[string], roots: List[ShownRoot]) -> Shown:
+    let mut by_path: Map[string, string] = {}
+    for (m, path) in modules.iter().enumerate():
+        if has_code(*path):
+            by_path[*path] = files[m]
+    Shown { files: by_path, roots: [for root in roots => (root.root, root)].into_iter().collect() }
+
+fn has_code(text: string) -> bool:
+    text.contains("\$tests") || text.contains("\$tasks")
+
+# Whether the path `path` has a segment of test or task code.
+fn names_code(path: string) -> bool:
+    for part in [".\$tests", ".\$tasks", "/\$tests", "/\$tasks"]:
+        if path.contains(part):
+            return true
+    false
+
+impl Shown:
+    ## `text` as the user reads it. Cost: one pass over it for each kind of
+    ## name that the build has.
+    pub fn text(&self, text: string) -> string:
+        named := if has_code(text): self.by_file(text) else: text
+        if self.roots.is_empty(): named else: self.by_name(named)
+
+    # `text` with each module path of test or task code named by its file
+    # (`module.test.integration.no-path`, `cli.task.no-path`). Such a path has
+    # a `$tests` or `$tasks` segment, which no source spells, after a `.`, or a
+    # `/` in an item path such as `shop/$tests/flow/main`. One that no module
+    # has is named by its directory under the root, as `tests/common`.
+    fn by_file(&self, text: string) -> string:
+        out := StringBuilder::new()
+        let start: usize = 0
+        while start < text.len():
+            end := run_end(text, start, in_path)
+            if end == start:
+                next := (
+                    start
+                    + text.slice(start, text.len()).chars().next().map_or(1, fn(c): c.len_utf8())
+                )
+                out.push(text.slice(start, next))
+                start = next
+                continue
+            word := text.slice(start, end)
+            path := word.slice(0, trimmed(word))
+            if names_code(path):
+                out.push(
+                    match self.files.get(&path):
+                        .Some(file) => *file
+                        .None =>
+                            below := path.split_once("$").map_or(path, fn(parts): parts._1)
+                            below.replace(".", "/")
+                )
+                out.push(word.slice(path.len(), word.len()))
+            else:
+                out.push(word)
+            start = end
+        out.build()
+
+    # `text` with each module root written as its package's identifier, and
+    # each type path from a package whose name another shares followed by its
+    # dependency key: `expected money.Coin (wallet), found money.Coin (bank)`.
+    # A root is a whole word, `$` and digits included, with no character of an
+    # identifier and no `$` before it. A key follows only a root that starts a
+    # path, one with no `.` before it, whose last segment names a type, which
+    # starts with an uppercase letter; so a local or a field spelled like the
+    # package is left alone.
+    fn by_name(&self, text: string) -> string:
+        out := StringBuilder::new()
+        let at: usize = 0
+        let before: char? = .None
+        while at < text.len():
+            let end = run_end(text, at, fn(c): in_name(c) || c == '$')
+            if end == at || text.slice(at, at + 1) == "$":
+                let c = text.slice(at, text.len()).chars().next().unwrap_or(' ')
+                before = .Some(c)
+                out.push(c.to_string())
+                at += c.len_utf8()
+                continue
+            word := text.slice(at, end)
+            let root: ShownRoot? = if before == .Some('$'):
+                .None
+            else:
+                self.roots.get(&word).copied()
+            match root:
+                .None => out.push(word)
+                .Some(root) =>
+                    out.push(root.ident)
+                    match root.key:
+                        .Some(key) if before != .Some('.') =>
+                            stop := path_end(text, end)
+                            out.push(text.slice(end, stop))
+                            if type_named(text.slice(end, stop)):
+                                out.push(" ($key)")
+                            end = stop
+                        _ => pass
+            before = text.slice(at, end).chars().next_back()
+            at = end
+        out.build()
+
+fn in_name(c: char) -> bool:
+    c.is_alphanumeric() || c == '_'
+
+fn in_path(c: char) -> bool:
+    in_name(c) || c == '.' || c == '/' || c == '$'
+
+# The length of `path` without the `.` and `/` at its end.
+fn trimmed(path: string) -> usize:
+    let end = path.len()
+    while path.slice(0, end).ends_with(".") || path.slice(0, end).ends_with("/"):
+        end -= 1
+    end
+
+# Where the characters from `start` on stop to be `of` a word.
+fn run_end(text: string, start: usize, of: fn(char) -> bool) -> usize:
+    let at = start
+    for c in text.slice(start, text.len()).chars():
+        if !of(c):
+            break
+        at += c.len_utf8()
+    at
+
+# The end of the path whose segments, each a `.` and a name, start at `start`.
+fn path_end(text: string, start: usize) -> usize:
+    let at = start
+    while text.slice(at, text.len()).starts_with("."):
+        end := run_end(text, at + 1, in_name)
+        if end == at + 1:
+            break
+        at = end
+    at
+
+# Whether the last segment of `path` starts as a type's name does.
+fn type_named(path: string) -> bool:
+    last := path.split(".").last().unwrap_or("")
+    last.chars().next().is_some_and(fn(c): c.is_uppercase())
+
+tests:
+    it("names test and task code by its file, or by its directory"):
+        names := shown(&["shop", "shop.\$tests.flow"], &["src/lib.hd", "tests/flow.hd"], [])
+        for (text, read) in [
+            (
+                "no module named `shop.\$tests` or shop.\$tasks.seed.x; see shop.\$tests.flow.",
+                "no module named `tests` or tasks/seed/x; see tests/flow.hd.",
+            ),
+            ("`shop.util` is fine", "`shop.util` is fine"),
+            ("(in `shop/\$tests/flow/main`), é", "(in `tests/flow/main`), é"),
+        ]:
+            assert_equal(names.text(text), read)
+
+    it("shows a root as its package, and a type of a shared name with its key"):
+        root := fn(root: string, ident: string, key: string?) -> ShownRoot:
+            ShownRoot { root, ident, key }
+        names := shown(
+            &[],
+            &[],
+            [
+                root("cash\$2", "cash", .None),
+                root("money\$2", "money", .Some("wallet")),
+                root("money\$3", "money", .Some("bank")),
+            ],
+        )
+        for (text, read) in [
+            ("`money\$2.f` and `money\$23` x\$2", "`money.f` and `money\$23` x\$2"),
+            (
+                "expected money\$2.Coin, found money\$3.rates.Rate",
+                "expected money.Coin (wallet), found money.rates.Rate (bank)",
+            ),
+            (
+                "money.Coin, x.money\$2.Coin, money\$2.make, money\$3, cash\$2.Note",
+                "money.Coin, x.money.Coin, money.make, money, cash.Note",
+            ),
+        ]:
+            assert_equal(names.text(text), read)

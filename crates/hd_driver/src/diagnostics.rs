@@ -5,8 +5,9 @@
 //! Messages name test and task code by file
 //! (`module.test.integration.no-path`, `cli.task.no-path`).
 
+use hd_base::wire::Writer;
 use hd_base::{FileId, NotImplemented, Span, Stage};
-use hd_diag::{Code, DiagBuf, Severity};
+use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 
 use crate::Output;
 
@@ -122,80 +123,130 @@ pub fn for_input(diags: Vec<Diag>, file: &str) -> Vec<Diag> {
 /// No migration edit is among their fix-its.
 #[must_use]
 pub fn from_output(out: &Output, as_written: Option<&str>) -> Vec<Diag> {
-    let d = &out.diags;
-    let input = as_written.and_then(|written| std::path::Path::new(written).file_name()?.to_str());
-    let file_of = |span: Span| {
-        let file = out.locate(span).0;
-        (!file.is_empty()).then(|| {
-            as_written
-                .filter(|_| input == Some(file.as_str()))
-                .map_or(file, str::to_owned)
-        })
+    let mut found = out.reports.clone();
+    let Some(written) = as_written else {
+        return found;
     };
-    d.content_order()
-        .into_iter()
-        .map(|i| {
-            // An internal error has no code: its message names it.
-            let code = d.shown_code(i);
-            let raw = d.get_text(d.message[i]);
-            // A message that repeats its code drops it; the record holds it.
-            let message = code
-                .and_then(|c| raw.strip_prefix(c.as_str()))
-                .and_then(|rest| rest.strip_prefix(": "))
-                .unwrap_or(raw);
-            let span = d.primary[i];
-            let file = file_of(span);
-            let at = |offset| {
-                let (_, line, column) = out.locate(Span { lo: offset, ..span });
-                file.as_ref().map(|_| (line, column))
-            };
-            let (start, end) = (at(span.lo), at(span.hi));
-            let fixes = d.fixes[i];
-            let fixes = (fixes.start as usize..(fixes.start + fixes.len) as usize)
-                .map(|f| Fix {
-                    message: out.user_text(d.get_text(d.fix_title[f])),
-                    edits: d.edits[d.fix_edits[f].range()]
-                        .iter()
-                        .map(|e| Edit {
-                            file: file_of(e.span).unwrap_or_default(),
-                            start: e.span.lo,
-                            end: e.span.hi,
-                            text: d.get_text(e.text).to_owned(),
-                        })
-                        .collect(),
-                    exact: d.fix_safety[f] == hd_diag::FixSafety::Exact,
-                })
-                .collect();
-            Diag {
-                code,
-                severity: d.severity[i],
-                message: out.user_text(message),
-                file,
-                line: start.map(|p| p.0),
-                column: start.map(|p| p.1),
-                end_line: end.map(|p| p.0),
-                end_column: end.map(|p| p.1),
-                fixes,
-                labels: d
-                    .labels(i)
-                    .iter()
-                    .map(|(span, message)| {
-                        let file = file_of(*span);
-                        let (_, line, column) = out.locate(*span);
-                        let (_, end_line, end_column) = out.locate(span.after());
-                        Label {
-                            message: out.user_text(message),
-                            line: file.as_ref().map(|_| line),
-                            column: file.as_ref().map(|_| column),
-                            end_line: file.as_ref().map(|_| end_line),
-                            end_column: file.as_ref().map(|_| end_column),
-                            file,
-                        }
-                    })
-                    .collect(),
+    let input = std::path::Path::new(written)
+        .file_name()
+        .and_then(|name| name.to_str());
+    let rename = |file: &mut String| {
+        if input == Some(file.as_str()) {
+            written.clone_into(file);
+        }
+    };
+    for d in &mut found {
+        d.file.iter_mut().for_each(rename);
+        (d.labels.iter_mut().filter_map(|l| l.file.as_mut())).for_each(rename);
+        (d.fixes.iter_mut().flat_map(|f| &mut f.edits)).for_each(|e| rename(&mut e.file));
+    }
+    found
+}
+
+/// The files that a run's diagnostics point into, and how the user reads the
+/// names in their texts.
+pub struct Files<'a> {
+    pub names: &'a [String],
+    /// Per file, its module's path.
+    pub modules: &'a [String],
+    /// `ModuleTable::shown_roots`.
+    pub roots: &'a [hd_project::ShownRoot],
+    /// The text of a file, by place, asked for once a diagnostic names it.
+    pub text: &'a dyn Fn(usize) -> std::sync::Arc<str>,
+}
+
+impl Files<'_> {
+    /// Puts `diags` in content order without exact repeats, and gives the
+    /// report of each (`selfhost/src/diag/settled.hd`). When the stage fails,
+    /// that is one more error, and no report has a place. Cost: one job, none
+    /// for no diagnostics.
+    #[must_use]
+    pub fn settle(&self, diags: &mut DiagBuf) -> Vec<Diag> {
+        if diags.is_empty() {
+            return Vec::new();
+        }
+        let answer = hd_syntax::reports(&self.job(diags), &mut |ask| {
+            let file = std::str::from_utf8(ask).ok();
+            let file = file.and_then(|ask| ask.strip_prefix("text ")?.parse().ok());
+            file.map_or_else(Vec::new, |file| (self.text)(file).as_bytes().to_vec())
+        });
+        let settled = answer.and_then(|answer| {
+            let mut r = hd_base::wire::Reader::new(&answer);
+            let order: Vec<usize> = (0..r.count()).map(|_| r.u32() as usize).collect();
+            let reports = decode(r.rest()).filter(|reports| reports.len() == order.len());
+            let reports = reports.ok_or("the reports of a run do not read")?;
+            Ok((order, reports))
+        });
+        match settled {
+            Ok((order, reports)) => {
+                let mut settled = DiagBuf::default();
+                for row in order {
+                    settled.append_row(diags, row);
+                }
+                *diags = settled;
+                reports
             }
-        })
-        .collect()
+            Err(why) => {
+                diags.internal_error(crate::modules::NOWHERE, &why);
+                (0..diags.len())
+                    .map(|row| {
+                        let message = diags.get_text(diags.message[row]);
+                        Diag::new(Some(diags.code[row]), diags.severity[row], message)
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// `diags` as the job reads them (`selfhost/src/diag/rows.hd`).
+    fn job(&self, diags: &DiagBuf) -> Vec<u8> {
+        let mut w = Writer::default();
+        for names in [self.names, self.modules] {
+            w.len_of(names);
+            for name in names {
+                w.str(name);
+            }
+        }
+        w.len_of(self.roots);
+        for root in self.roots {
+            w.str(&root.root);
+            w.str(&root.ident);
+            w.u8(u8::from(root.key.is_some()));
+            if let Some(key) = &root.key {
+                w.str(key);
+            }
+        }
+        w.u32(crate::u32_of(diags.len()));
+        let span = |w: &mut Writer, at: Span| {
+            w.u32(at.file.raw());
+            w.u32(at.lo);
+            w.u32(at.hi);
+        };
+        for row in 0..diags.len() {
+            w.str(diags.code[row].as_str());
+            w.u8(u8::from(diags.severity[row] == Severity::Warning));
+            span(&mut w, diags.primary[row]);
+            w.str(diags.get_text(diags.message[row]));
+            w.len_of(diags.labels(row));
+            for (at, message) in diags.labels(row) {
+                span(&mut w, *at);
+                w.str(message);
+            }
+            let fixes = diags.fixes[row].range();
+            w.u32(diags.fixes[row].len);
+            for fix in fixes {
+                w.str(diags.get_text(diags.fix_title[fix]));
+                w.u8(u8::from(diags.fix_safety[fix] != FixSafety::Exact));
+                let edits = &diags.edits[diags.fix_edits[fix].range()];
+                w.len_of(edits);
+                for edit in edits {
+                    span(&mut w, edit.span);
+                    w.str(diags.get_text(edit.text));
+                }
+            }
+        }
+        w.bytes
+    }
 }
 
 /// Reports a stage's stop at the construct, or at the sentinel span when
@@ -239,10 +290,9 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
 pub use hd_diag::quote;
 
 /// `diags` as bytes that [`decode`] reads back equal, for a caller that
-/// stores a report under a [`crate::ResultKey`].
+/// stores a report under a [`crate::CachePlace`].
 #[must_use]
 pub fn encode(diags: &[Diag]) -> Vec<u8> {
-    use hd_base::wire::Writer;
     let opt = |w: &mut Writer, v: Option<usize>| match v {
         None => w.u8(0),
         Some(v) => {

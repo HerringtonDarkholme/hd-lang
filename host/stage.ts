@@ -1,11 +1,11 @@
 // The JavaScript host of a compiler stage ported to hd: what a stage's
-// module imports, over a caller that supplies its input and takes its
+// module imports, over a caller that answers its requests and takes its
 // columns. `hd` without Wasmtime runs its stages through it in a Node
 // process (stage-node.ts), as `crates/hd_stages_wasmtime/src/lib.rs`
 // does in process.
 //
-// A stage calls a few functions of its own package host trait. Each number
-// type list is lent (module.host.package.native-references): its address
+// A stage calls a few functions of its own package host trait. Each list of
+// bytes is lent (module.host.package.native-references): its address
 // and length in the guest heap, `hd.heap`. Every other argument, and each
 // result, crosses in the exchange memory, `hd.x`, as unsigned LEB128.
 //
@@ -14,12 +14,10 @@
 
 /** What a stage's calls do. A view is valid only during its call. */
 export interface StageCaller {
-  /** The text a syntax stage reads. */
-  source?: Uint8Array;
-  /** Takes column `tag`, of elements of `width` bytes. */
-  column(tag: number, width: number, bytes: Uint8Array): void;
+  /** Takes column `tag`. */
+  column(tag: number, bytes: Uint8Array): void;
   /** The answer to a stage's request. */
-  ask?(request: Uint8Array): Uint8Array;
+  ask(request: Uint8Array): Uint8Array;
   /** The key of the instance's hash maps. */
   hashSeed(): bigint;
   /** Whether the paths it names are those of Windows. */
@@ -135,41 +133,27 @@ function instance(
     }
     return value;
   };
-  const column =
-    (width: number) =>
-    (at: number, length: number): number => {
-      caller.column(tag(), width, lent(at, length * width));
-      return 0;
-    };
-  const fill = (at: number, length: number, bytes: Uint8Array): number => {
-    if (length !== bytes.length) {
-      throw new Error(`the stage's list holds ${length} bytes; the input has ${bytes.length}`);
-    }
-    lent(at, length).set(bytes);
-    return 0;
-  };
   const text = (length: number): string =>
     decoder.decode(new Uint8Array(exchange.buffer, 0, length));
   const counted = (bytes: Uint8Array): number => reply(bytes, reply(unsigned(bytes.length), 0));
   const cased = (value: string): number => counted(new TextEncoder().encode(value));
-  const source = caller.source ?? new Uint8Array(0);
   const trait = {
-    source_len: () => reply(unsigned(source.length), 0),
-    source: (at: number, length: number) => fill(at, length, source),
-    bytes: column(1),
-    halves: column(2),
-    words: column(4),
+    bytes: (at: number, length: number) => {
+      caller.column(tag(), lent(at, length));
+      return 0;
+    },
     ask: (at: number, length: number) => {
-      if (!caller.ask) {
-        throw new Error("the stage makes a request, which its caller does not answer");
-      }
       held = caller.ask(lent(at, length));
       return reply(unsigned(held.length), 0);
     },
     answer: (at: number, length: number) => {
       const answer = held;
       held = new Uint8Array(0);
-      return fill(at, length, answer);
+      if (length !== answer.length) {
+        throw new Error(`the stage's list holds ${length} bytes; the answer has ${answer.length}`);
+      }
+      lent(at, length).set(answer);
+      return 0;
     },
     // A pending call is status 1 and its handle; the instance is polled
     // again once it is complete, and takes its result by `.finish`.

@@ -1,8 +1,8 @@
 //! Capability grants as the host applies them (Capability Grants, Grant
-//! Precedence, Grant Scopes, Environment Grant, and the test grant of Test
-//! Environments in `spec/cli/command-line.md`): one resolved grant per
-//! program, built from a table and flags, and the scope checks a provider
-//! asks before it touches a resource.
+//! Scopes and Environment Grant in `spec/cli/command-line.md`): one resolved
+//! grant per program, and the scope checks a provider asks before it touches
+//! a resource. The program `hd` puts a table and flags together
+//! (`selfhost/src/command/limits.hd`).
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
@@ -10,17 +10,6 @@ use std::path::{Component, Path, PathBuf};
 
 use hd_base::path::canonicalize;
 use hd_host_abi::schema::Interface;
-
-/// One trait's value in a table or a flag (`cli.cap.value.*`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GrantValue {
-    /// `true`: no limit.
-    All,
-    /// `false`: a total deny.
-    Deny,
-    /// A list of scope entries.
-    Scopes(Vec<String>),
-}
 
 /// A trait's resolved limit; a trait with none has no limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,15 +39,25 @@ pub struct Grants {
 /// (`cli.host.package.manifest-consent`, `no-flag-consent`,
 /// `cli.cap.order.deny`), indexed once by key: `false` for a key that the
 /// table or any flag denies, `true` for one whose table value is an
-/// explicit `true` and that nothing denies. A flag's `true` consents to
-/// nothing. Every host asks this one index: `hd`'s `denied-capability`
-/// preflight, the Node provider selection and Wasmtime's native preflight,
-/// so the same manifest gets the same answer on each.
+/// explicit `true` and that nothing denies. Wasmtime's native preflight asks
+/// it; the program `hd` makes it (`Consent` of
+/// `selfhost/src/command/providers.hd`), and asks the same before it selects a
+/// provider.
 ///
-/// Cost: building it is O((t + f) log k) for t table entries, f flags and
-/// k distinct keys; a probe is O(log k).
+/// Cost: building it is O(k log k) for k keys; a probe is O(log k).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Consent(BTreeMap<String, bool>);
+
+impl FromIterator<(String, bool)> for Consent {
+    /// Whether each key consents. A deny of a key that is given twice wins.
+    fn from_iter<I: IntoIterator<Item = (String, bool)>>(entries: I) -> Consent {
+        let mut keys = BTreeMap::new();
+        for (key, consents) in entries {
+            *keys.entry(key).or_insert(consents) &= consents;
+        }
+        Consent(keys)
+    }
+}
 
 /// Why the root manifest does not let a package host trait's provider load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,31 +70,8 @@ pub enum PackageRefusal<'a> {
 }
 
 impl Consent {
-    /// The index of a table and the flags (`Grant Precedence`).
-    #[must_use]
-    pub fn new(table: &[(String, GrantValue)], flags: &[(String, GrantValue)]) -> Consent {
-        let mut keys = BTreeMap::new();
-        for (key, value) in table {
-            let consents = match value {
-                GrantValue::Deny => false,
-                GrantValue::All => true,
-                GrantValue::Scopes(_) => continue,
-            };
-            // A deny always wins (`cli.cap.order.deny`).
-            *keys.entry(key.clone()).or_insert(consents) &= consents;
-        }
-        for (key, value) in flags {
-            if *value == GrantValue::Deny {
-                keys.insert(key.clone(), false);
-            }
-        }
-        Consent(keys)
-    }
-
-    /// Each key the index decides and whether it consents, in key order.
-    /// [`Consent::new`] with these as table values (`true` as
-    /// [`GrantValue::All`], `false` as [`GrantValue::Deny`]) rebuilds it,
-    /// which is how a durable run pins it.
+    /// Each key the index decides and whether it consents, in key order: what
+    /// a durable run pins.
     pub fn entries(&self) -> impl Iterator<Item = (&str, bool)> {
         self.0
             .iter()
@@ -112,16 +88,8 @@ impl Consent {
     /// provider for `interface`: none of its paths denied, and one with an
     /// explicit table `true`. O(s log k) for its s source paths.
     pub fn package<'a>(&self, interface: &'a Interface) -> Result<&'a str, PackageRefusal<'a>> {
-        self.package_selectors(&interface.selectors)
-    }
-
-    /// The same consent check for metadata-only dependency fetching.
-    pub fn package_selectors<'a>(
-        &self,
-        selectors: &'a [String],
-    ) -> Result<&'a str, PackageRefusal<'a>> {
         let mut consented = None;
-        for path in selectors {
+        for path in &interface.selectors {
             match self.0.get(path.as_str()) {
                 Some(false) => return Err(PackageRefusal::Denied(path)),
                 Some(true) if consented.is_none() => consented = Some(path.as_str()),
@@ -129,7 +97,7 @@ impl Consent {
             }
         }
         consented.ok_or(PackageRefusal::Absent(
-            selectors.first().map(String::as_str),
+            interface.selectors.first().map(String::as_str),
         ))
     }
 }
@@ -152,9 +120,6 @@ impl PackageRefusal<'_> {
         }
     }
 }
-
-/// The traits whose scope entries are paths.
-const PATH_KEYS: &[&str] = &["FsRead", "FsWrite"];
 
 /// A path with `..` and `.` resolved by its text alone: `a/b/../c` is
 /// `a/c`, whatever `a/b` is.
@@ -300,122 +265,9 @@ fn step(path: &Path, links: u32) -> Option<PathBuf> {
 }
 
 impl Grants {
-    /// Grant Precedence (`cli.cap.order.*`): a `false` in the table or any
-    /// flag denies totally; else flags that name the trait give no limit
-    /// when one says `true`, and else every entry they list; else the
-    /// table's value; else no limit. Path entries of the table are
-    /// relative to `table_base`, the package directory, and those of a
-    /// flag to `flag_base`, the working directory
-    /// (`cli.cap.scope.path.relative`).
-    #[must_use]
-    pub fn resolve(
-        table: &[(String, GrantValue)],
-        table_base: &Path,
-        flags: &[(String, GrantValue)],
-        flag_base: &Path,
-    ) -> Grants {
-        // Each key's table values and flag values, in written order, grouped
-        // in one pass: O((t + f) log k) rather than a scan of both lists
-        // per key.
-        let mut keys: BTreeMap<&str, (Vec<&GrantValue>, Vec<&GrantValue>)> = BTreeMap::new();
-        for (k, v) in table {
-            keys.entry(k.as_str()).or_default().0.push(v);
-        }
-        for (k, v) in flags {
-            keys.entry(k.as_str()).or_default().1.push(v);
-        }
-        let entries = |key: &str, list: &[String], base: &Path| -> Vec<String> {
-            list.iter()
-                .map(|e| {
-                    if PATH_KEYS.contains(&key) {
-                        let path = if e == "temp" {
-                            std::env::temp_dir()
-                        } else {
-                            base.join(e)
-                        };
-                        resolve_path(&path).to_string_lossy().into_owned()
-                    } else {
-                        e.clone()
-                    }
-                })
-                .collect()
-        };
-        let mut limits = BTreeMap::new();
-        for (key, (in_table, in_flags)) in keys {
-            let limit = if in_table
-                .iter()
-                .chain(&in_flags)
-                .any(|v| **v == GrantValue::Deny)
-            {
-                Some(Limit::Deny)
-            } else if !in_flags.is_empty() {
-                if in_flags.iter().any(|v| **v == GrantValue::All) {
-                    None
-                } else {
-                    let mut all = Vec::new();
-                    for v in &in_flags {
-                        if let GrantValue::Scopes(list) = v {
-                            all.extend(entries(key, list, flag_base));
-                        }
-                    }
-                    Some(Limit::Entries(all))
-                }
-            } else {
-                match in_table.last() {
-                    Some(GrantValue::Scopes(list)) => {
-                        Some(Limit::Entries(entries(key, list, table_base)))
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(l) = limit {
-                limits.insert(key.to_owned(), l);
-            }
-        }
-        Grants {
-            limits,
-            consent: Consent::new(table, flags),
-        }
-    }
-
-    /// The test grant (`cli.test.env.grant.*`): the combined production/development tables and
-    /// the flags of `hd test`, by Grant Precedence, where `FsRead` also
-    /// covers the package directory and the test case's temporary
-    /// directory, and `FsWrite` that temporary directory, unless the
-    /// trait is denied or has no limit.
-    #[must_use]
-    pub fn for_test(
-        table: &[(String, GrantValue)],
-        package_dir: &Path,
-        flags: &[(String, GrantValue)],
-        cwd: &Path,
-        temp_dir: &Path,
-    ) -> Grants {
-        let mut g = Grants::resolve(table, package_dir, flags, cwd);
-        let named = |key: &str| table.iter().chain(flags).any(|(k, _)| k == key);
-        for (key, dirs) in [
-            ("FsRead", vec![package_dir, temp_dir]),
-            ("FsWrite", vec![temp_dir]),
-        ] {
-            let resolved: Vec<String> = dirs
-                .iter()
-                .map(|d| resolve_path(d).to_string_lossy().into_owned())
-                .collect();
-            match g.limits.get_mut(key) {
-                Some(Limit::Entries(list)) => list.extend(resolved),
-                Some(Limit::Deny) => {}
-                None if !named(key) => {
-                    g.limits.insert(key.to_owned(), Limit::Entries(resolved));
-                }
-                None => {}
-            }
-        }
-        g
-    }
-
     /// A grant of these limits, with no package consent; a key given
-    /// twice keeps its last limit. Hosts resolve their grant with
-    /// [`Grants::resolve`]; this builds one directly.
+    /// twice keeps its last limit. Path entries are absolute and resolved
+    /// ([`resolve_path`]).
     #[must_use]
     pub fn with_limits(limits: impl IntoIterator<Item = (String, Limit)>) -> Grants {
         Grants {
@@ -705,109 +557,27 @@ mod tests {
 
     use hd_host_abi::schema::{Identity, Interface};
 
-    use super::{Consent, GrantValue, Grants, Limit, ListenRefusal, PackageRefusal, env_notice};
+    use super::{Consent, Grants, Limit, ListenRefusal, PackageRefusal, env_notice};
     use crate::resolve_path;
 
-    fn kv(key: &str, v: GrantValue) -> (String, GrantValue) {
-        (key.to_owned(), v)
+    /// A grant that limits each trait to these entries.
+    fn only(limits: &[(&str, &[&str])]) -> Grants {
+        Grants::with_limits(limits.iter().map(|(key, entries)| {
+            let entries = entries.iter().map(|e| (*e).to_owned()).collect();
+            ((*key).to_owned(), Limit::Entries(entries))
+        }))
     }
 
-    fn scopes(list: &[&str]) -> GrantValue {
-        GrantValue::Scopes(list.iter().map(|s| (*s).to_owned()).collect())
+    /// One that limits `key` to the real path of `path`.
+    fn below(key: &str, path: &Path) -> Grants {
+        only(&[(key, &[&resolve_path(path).to_string_lossy()])])
     }
 
-    #[test]
-    fn temp_scope_resolves_for_both_filesystem_traits_and_flag_bases() {
-        let base = std::env::current_dir().expect("working directory");
-        let value = GrantValue::Scopes(vec!["temp".into()]);
-        let grants = Grants::resolve(
-            &[("FsRead".into(), value.clone())],
-            &base,
-            &[("FsWrite".into(), value)],
-            &base.join("other"),
-        );
-        let root = resolve_path(&std::env::temp_dir());
-        for key in ["FsRead", "FsWrite"] {
-            assert_eq!(
-                grants.limit(key),
-                Some(&Limit::Entries(vec![root.to_string_lossy().into_owned()]))
-            );
-            assert!(grants.covers_path(key, &root.join("child"), &base));
-        }
-        let literal = Grants::resolve(
-            &[("FsWrite".into(), GrantValue::Scopes(vec!["./temp".into()]))],
-            &base,
-            &[],
-            &base,
-        );
-        assert_eq!(
-            literal.limit("FsWrite"),
-            Some(&Limit::Entries(vec![
-                resolve_path(&base.join("temp"))
-                    .to_string_lossy()
-                    .into_owned()
-            ]))
-        );
-        let program = Grants::resolve(
-            &[("Process".into(), GrantValue::Scopes(vec!["temp".into()]))],
-            &base,
-            &[],
-            &base,
-        );
-        assert_eq!(
-            program.limit("Process"),
-            Some(&Limit::Entries(vec!["temp".into()]))
-        );
-    }
-
-    #[test]
-    fn precedence_deny_then_flags_then_table_then_no_limit() {
-        let base = std::env::temp_dir();
-        let table = [
-            kv("FsRead", scopes(&["data/"])),
-            kv("Process", GrantValue::Deny),
-            kv("Http", scopes(&["api.example.com"])),
-        ];
-        let flags = [
-            kv("FsRead", scopes(&["out/"])),
-            kv("Process", GrantValue::All),
-            kv("Env", GrantValue::All),
-        ];
-        let g = Grants::resolve(&table, &base, &flags, &base);
-        assert_eq!(g.limit("Process"), Some(&Limit::Deny));
-        assert!(!g.allows("Process"));
-        assert!(g.covers_path("FsRead", Path::new("out/a.txt"), &base));
-        assert!(!g.covers_path("FsRead", Path::new("data/a.txt"), &base));
-        assert!(!g.covers_path("FsRead", Path::new("out/../data/a.txt"), &base));
-        assert!(g.covers_host("Http", "api.example.com", Some(443)));
-        assert!(g.covers_name("Env", "HOME"));
-        assert!(g.covers_name("Console", "anything"));
-        assert_eq!(g.limit("Console"), None);
-    }
-
-    #[test]
-    fn resolve_groups_each_keys_values_in_written_order() {
-        // A combined production and development table may name a key twice:
-        // the last table value is the limit, and the keys come out sorted
-        // however they were written.
-        let base = std::env::temp_dir();
-        let table = [
-            kv("Net", scopes(&["a.example"])),
-            kv("Http", scopes(&["first.example"])),
-            kv("Http", scopes(&["last.example"])),
-        ];
-        let flags = [kv("Env", scopes(&["HOME"])), kv("Env", scopes(&["PATH"]))];
-        let g = Grants::resolve(&table, &base, &flags, &base);
-        let keys: Vec<&str> = g.limits().map(|(k, _)| k).collect();
-        assert_eq!(keys, ["Env", "Http", "Net"]);
-        assert_eq!(
-            g.limit("Http"),
-            Some(&Limit::Entries(vec!["last.example".into()]))
-        );
-        assert_eq!(
-            g.limit("Env"),
-            Some(&Limit::Entries(vec!["HOME".into(), "PATH".into()]))
-        );
+    fn consent(entries: &[(&str, bool)]) -> Consent {
+        entries
+            .iter()
+            .map(|(key, consents)| ((*key).to_owned(), *consents))
+            .collect()
     }
 
     fn root(selectors: &[&str]) -> Interface {
@@ -825,66 +595,37 @@ mod tests {
     }
 
     #[test]
-    fn package_consent_needs_an_explicit_table_true_and_no_deny() {
+    fn package_consent_needs_a_true_and_no_deny() {
         let (a, b) = ("dep.sdk.server.Server", "pkg.server.Server");
-        let consent = |table: &[(String, GrantValue)], flags: &[(String, GrantValue)]| {
-            Consent::new(table, flags)
-        };
         let one = root(&[a]);
-        // The table's `true` consents; `resolve` builds the same index.
-        let table = [kv(a, GrantValue::All)];
-        assert_eq!(consent(&table, &[]).package(&one), Ok(a));
-        let base = std::env::temp_dir();
+        assert_eq!(consent(&[(a, true)]).package(&one), Ok(a));
+        // The refusal names the first path.
         assert_eq!(
-            Grants::resolve(&table, &base, &[], &base).consent,
-            consent(&table, &[])
+            consent(&[]).package(&one),
+            Err(PackageRefusal::Absent(Some(a)))
         );
-        // Nothing, a flag's `true` (`no-flag-consent`) and a scope list
-        // consent to nothing; the refusal names the first path.
-        for (table, flags) in [
-            (vec![], vec![]),
-            (vec![], vec![kv(a, GrantValue::All)]),
-            (vec![kv(a, scopes(&["x"]))], vec![]),
-        ] {
-            assert_eq!(
-                consent(&table, &flags).package(&one),
-                Err(PackageRefusal::Absent(Some(a)))
-            );
-        }
         // A deny wins over a `true` wherever either is written.
-        for (table, flags) in [
-            (vec![kv(a, GrantValue::Deny)], vec![]),
-            (
-                vec![kv(a, GrantValue::All), kv(a, GrantValue::Deny)],
-                vec![],
-            ),
-            (
-                vec![kv(a, GrantValue::Deny), kv(a, GrantValue::All)],
-                vec![],
-            ),
-            (vec![kv(a, GrantValue::All)], vec![kv(a, GrantValue::Deny)]),
+        for entries in [
+            &[(a, false)][..],
+            &[(a, true), (a, false)],
+            &[(a, false), (a, true)],
         ] {
-            let index = consent(&table, &flags);
+            let index = consent(entries);
             assert!(index.denies(a));
             assert_eq!(index.package(&one), Err(PackageRefusal::Denied(a)));
         }
         // Two source paths of one trait: either consents, any deny refuses,
         // whichever comes first.
         let two = root(&[a, b]);
-        assert_eq!(consent(&[kv(b, GrantValue::All)], &[]).package(&two), Ok(b));
-        for flags in [vec![kv(a, GrantValue::Deny)], vec![kv(b, GrantValue::Deny)]] {
-            let index = consent(&[kv(a, GrantValue::All), kv(b, GrantValue::All)], &flags);
-            assert!(matches!(
-                index.package(&two),
-                Err(PackageRefusal::Denied(_))
-            ));
+        assert_eq!(consent(&[(b, true)]).package(&two), Ok(b));
+        for denied in [a, b] {
+            let index = consent(&[(a, true), (b, true), (denied, false)]);
+            assert_eq!(index.package(&two), Err(PackageRefusal::Denied(denied)));
         }
         // A trait with no source path has nothing to consent through.
-        assert_eq!(
-            consent(&table, &[]).package(&root(&[])),
-            Err(PackageRefusal::Absent(None))
-        );
-        assert!(!consent(&table, &[]).denies("Console"));
+        let index = consent(&[(a, true)]);
+        assert_eq!(index.package(&root(&[])), Err(PackageRefusal::Absent(None)));
+        assert!(!index.denies("Console"));
     }
 
     /// Contract shared with `resolvePath` in `host/node-files.ts`: the nearest
@@ -900,7 +641,7 @@ mod tests {
             real.join("hd-no-such").join("y.txt")
         );
         // `..` cannot leave a granted directory through the new tail.
-        let g = Grants::resolve(&[kv("FsWrite", scopes(&["out/"]))], &dir, &[], &dir);
+        let g = below("FsWrite", &dir.join("out/"));
         assert!(g.covers_path("FsWrite", Path::new("out/new/a.txt"), &dir));
         assert!(!g.covers_path("FsWrite", Path::new("out/../top.txt"), &dir));
         assert!(!g.covers_path("FsWrite", Path::new("out-other/a.txt"), &dir));
@@ -975,7 +716,7 @@ mod tests {
                 "{path}"
             );
         }
-        let g = Grants::resolve(&[kv("FsRead", scopes(&["granted"]))], &dir, &[], &dir);
+        let g = below("FsRead", &dir.join("granted"));
         assert!(!g.covers_path("FsRead", Path::new("granted/link/../x"), &dir));
         assert!(g.covers_path("FsRead", Path::new("granted/inlink/../y"), &dir));
         for (written, shown) in [
@@ -999,20 +740,11 @@ mod tests {
 
     #[test]
     fn hosts_names_and_the_env_notice() {
-        let here = Path::new("/");
-        let g = Grants::resolve(
-            &[
-                kv(
-                    "Http",
-                    scopes(&["*.example.com", "localhost:8080", "[::1]:9"]),
-                ),
-                kv("Env", scopes(&["HOME", "APP_*"])),
-                kv("Sys", scopes(&["os"])),
-            ],
-            here,
-            &[],
-            here,
-        );
+        let g = only(&[
+            ("Http", &["*.example.com", "localhost:8080", "[::1]:9"]),
+            ("Env", &["HOME", "APP_*"]),
+            ("Sys", &["os"]),
+        ]);
         assert!(g.covers_host("Http", "api.example.com", None));
         assert!(!g.covers_host("Http", "example.com", None));
         assert!(g.covers_host("Http", "localhost", Some(8080)));
@@ -1175,29 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn the_test_grant_reads_the_package_and_writes_its_temp_dir() {
-        let pkg = std::env::temp_dir().join("hd-grant-pkg");
-        let tmp = std::env::temp_dir().join("hd-grant-tmp");
-        let g = Grants::for_test(&[], &pkg, &[], &pkg, &tmp);
-        assert!(g.covers_path("FsRead", Path::new("fixtures/a.csv"), &pkg));
-        assert!(g.covers_path("FsWrite", &tmp.join("out.csv"), &pkg));
-        assert!(!g.covers_path("FsWrite", Path::new("out.csv"), &pkg));
-        let open = Grants::for_test(&[kv("FsWrite", GrantValue::All)], &pkg, &[], &pkg, &tmp);
-        assert!(open.covers_path("FsWrite", Path::new("out.csv"), &pkg));
-        // A scoped trait gains the test directories; a denied one stays
-        // denied.
-        let table = [
-            kv("FsRead", scopes(&["data"])),
-            kv("FsWrite", GrantValue::Deny),
-        ];
-        let scoped = Grants::for_test(&table, &pkg, &[], &pkg, &tmp);
-        assert!(scoped.covers_path("FsRead", Path::new("data/a.csv"), &pkg));
-        assert!(scoped.covers_path("FsRead", &tmp.join("in.csv"), &pkg));
-        assert!(scoped.covers_path("FsRead", Path::new("fixtures/a.csv"), &pkg));
-        assert!(!scoped.covers_path("FsWrite", &tmp.join("out.csv"), &pkg));
-    }
-
-    #[test]
     fn a_built_grant_is_keyed_once_and_keeps_a_keys_last_limit() {
         let g = Grants::with_limits([
             ("Net".into(), Limit::Deny),
@@ -1208,7 +917,7 @@ mod tests {
         assert_eq!(keys, ["Env", "Net"]);
         assert!(g.allows("Net") && g.covers_host("Net", "a.example", None));
         assert_eq!(g.limit("Console"), None);
-        let consent = Consent::new(&[kv("pkg.Server", GrantValue::All)], &[]);
+        let consent = consent(&[("pkg.Server", true)]);
         let consented = Grants::with_consent(consent.clone());
         assert_eq!(consented.consent, consent);
         assert_eq!(consented.limits().count(), 0);

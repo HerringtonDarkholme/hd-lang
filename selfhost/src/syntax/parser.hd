@@ -337,11 +337,10 @@ let MAX_NESTING: u32 = 160
 
 ## Binary operators, prefix operators and postfix operations on one path
 ## from an expression down to an operand, brackets included
-## (`grammar.limit.chain`), as `hd_syntax`'s native limit.
+## (`grammar.limit.chain`).
 pub let MAX_CHAIN_LINKS: u32 = 10000
 
-## The browser build's limit, as `hd_syntax`'s there: the compiler's later
-## walks recurse on the engine's own stack, which a page cannot raise. The
+## The browser build's limit: the compiler's later walks recurse on the engine's own stack, which a page cannot raise. The
 ## first shape to fail in V8, `f()()...` under 79 nested blocks, fails past
 ## 1,200 links, so 500 leaves twice that for other engines.
 pub let PAGE_CHAIN_LINKS: u32 = 500
@@ -368,7 +367,7 @@ pub struct Done:
     pub start: usize
     pub kind: u16
 
-## What parsing one file gives, as `hd_syntax::Parse`.
+## What parsing one file gives.
 pub struct Parse:
     ## The file's bytes.
     pub source: List[u8]

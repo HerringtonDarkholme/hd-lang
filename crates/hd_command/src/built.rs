@@ -4,10 +4,9 @@
 //! the same inputs takes the stored one (#1510).
 
 use hd_cache::CacheStore;
-use hd_driver::{BuildProfile, Goal, ResultKey};
+use hd_driver::{BuildProfile, CachePlace, Goal};
 
-use crate::doc_include::Trace;
-use crate::kept::{self, Holds};
+use crate::asked::cache;
 use crate::report::Diag;
 use crate::{Pipeline, disk, wat};
 
@@ -22,18 +21,18 @@ pub(crate) struct Artifact {
     pub(crate) c_tables: Option<Vec<u8>>,
 }
 
-/// The module of `program`, kept in `store` once it is built (#1510), and
-/// what its build reports; none when that has an error.
+/// The module of `program`, kept in `store` at `place` once it is built
+/// (#1510), and what its build reports; none when that has an error.
 ///
 /// cost: with nothing changed one lookup, no per-module entry. A build that writes its text (`HD_WAT`) builds, for the
 /// functions' names.
 pub(crate) fn artifact(
     program: &disk::Program,
     settings: (BuildProfile, Pipeline),
+    place: Option<CachePlace>,
     store: &dyn CacheStore,
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
-    let key = key(program, settings, "program");
-    if let Some(wasm) = kept::read(program, key, Holds::Program, store) {
+    if let Some(wasm) = place.and_then(|place| place.read(store)) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -64,7 +63,7 @@ pub(crate) fn artifact(
     };
     let native_profile = hd_run::NativeProfiler::from_env().is_some();
     let span = hd_base::trace::span("phase", || "positions section".to_owned());
-    let section = positions_section(&positions, &wasm, &program.sources);
+    let section = positions.section(&wasm, &|file| program.sources.display(file))?;
     drop(span);
     hd_run::frames::cut_inlined(&mut wasm);
     if native_profile {
@@ -77,14 +76,7 @@ pub(crate) fn artifact(
     }
     // Only a build that reported nothing: a hit reports nothing either.
     if diags.is_empty() {
-        kept::write(
-            program,
-            key,
-            Holds::Program,
-            store,
-            Some(&Trace::default()),
-            &wasm,
-        );
+        cache::put(place, program, store, &wasm);
     }
     let artifact = Artifact {
         wasm,
@@ -92,101 +84,4 @@ pub(crate) fn artifact(
         c_tables: program.c_tables.then_some(out.c_tables),
     };
     Ok((diags, Some(artifact)))
-}
-
-/// The key of what is made of a build of `program`, `what` naming it. The
-/// module is a function of these: the positions in it come from the same
-/// sources.
-pub(crate) fn key(
-    program: &disk::Program,
-    (profile, pipeline): (BuildProfile, Pipeline),
-    what: &str,
-) -> Option<ResultKey> {
-    // The features as the build reads them: a run that spells out those of
-    // its engine, as `hd run` does, builds what `hd build` does.
-    let features = hd_driver::Packages {
-        target: pipeline.target,
-        features: pipeline.features,
-        ..program.packages()
-    }
-    .wasm_features();
-    let mut job = hd_base::StableHasher::new(what);
-    let Pipeline { target, level, .. } = pipeline;
-    job.str(&format!("{profile:?} {target:?} {level:?} {features:?}"));
-    // A module for a native profile keeps the names of its functions.
-    job.u8(u8::from(hd_run::NativeProfiler::from_env().is_some()));
-    program.key(&program.sources, job)
-}
-
-/// The key of a native image of `program`, whose tag has the native
-/// compiler's settings; none for a build whose inputs have no key.
-pub(crate) fn image_key(
-    program: &disk::Program,
-    settings: (BuildProfile, Pipeline),
-    tag: &str,
-) -> Option<hd_base::Hash128> {
-    let key = key(program, settings, tag)?.entry(hd_base::Hash128(0));
-    Some(key).filter(|key| key.0 != 0)
-}
-
-/// The `hd.positions` section of `wasm`: each row of its line table resolved
-/// to the file, line and function name that a frame prints, and whether it is
-/// an operation at a literal's default type (`flow.panic.report.fallback`). A
-/// function the run did not check, or a `@track_caller` function's
-/// (`fn.caller.frames`), is left out, and a row it cannot resolve has line 0.
-fn positions_section(
-    positions: &hd_driver::Positions,
-    wasm: &[u8],
-    src: &disk::DiskSources,
-) -> Vec<u8> {
-    let Ok(table) = hd_run::frames::LineTable::parse(wasm) else {
-        return Vec::new();
-    };
-    let (mut funcs, mut inlined, mut fallback) = (Vec::new(), Vec::new(), Vec::new());
-    for (f, item, rows) in table.functions() {
-        // The function's body, found once for all of its rows.
-        let body = positions.body(&item);
-        let hidden = body.is_some_and(|(_, body)| body.hidden());
-        // An inlined copy's frames come first, and stay in a function whose
-        // own is left out: glue or an export may hold a copy.
-        for (k, row) in rows.iter().enumerate() {
-            let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
-            // What panics is the innermost frame.
-            let local = match row.as_slice() {
-                [own] if !hidden => body.and_then(|(_, body)| body.fallback(own.inst)),
-                [callee, _, ..] => positions.fallback(&callee.item, callee.inst),
-                _ => None,
-            };
-            if let Some(local) = local {
-                fallback.push((key, local.map(str::to_owned)));
-            }
-            let Some((_, callees)) = row.split_last() else {
-                continue;
-            };
-            // A frame that prints nothing is left out: a `@track_caller`
-            // function's, and one without a line.
-            let frames = callees.iter().filter_map(|a| {
-                let (file, line) = (!positions.hidden(&a.item))
-                    .then(|| positions.line(&a.item, a.inst))
-                    .flatten()?;
-                Some((src.display(file), positions.name(&a.item), line))
-            });
-            let frames: Vec<_> = frames.collect();
-            if !frames.is_empty() {
-                inlined.push((key, frames));
-            }
-        }
-        let Some((file, body)) = body.filter(|_| !hidden) else {
-            continue;
-        };
-        // A row's own frame is its last.
-        let own = rows
-            .iter()
-            .map(|r| r.last().and_then(|a| body.line(a.inst)));
-        let lines: Vec<u32> = own.map(|line| line.unwrap_or(0)).collect();
-        if lines.iter().any(|line| *line != 0) {
-            funcs.push((f, src.display(file), positions.name(&item), lines));
-        }
-    }
-    hd_run::frames::positions_section(&funcs, &inlined, &fallback)
 }

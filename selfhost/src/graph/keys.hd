@@ -21,8 +21,9 @@
 ##
 ## Cost: each hash is made once, over the units that its unit uses, the modules
 ## it holds, the parts of its digest and what they name, and the names that its
-## uses spell. A check looks once at each word of its module, and at each unit
-## with a method of that name. `steps` counts them.
+## uses spell, which are looked up once for all that asks. A check looks once at
+## each word of its module, and at each unit with a method of that name. `steps`
+## counts them.
 use std.collections.Set
 use pkg.graph.given.{
     DERIVES,
@@ -41,7 +42,7 @@ use pkg.graph.given.{
 use pkg.graph.found.Found
 use pkg.graph.reach.units_read
 use pkg.graph.reaches.{Reaches, no_reaches}
-use pkg.graph.spelled.Spelled
+use pkg.modules.spelled.Spelled
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.Digest
 use pkg.resolve.iface.{deep_hash, finish, tagged}
@@ -91,6 +92,10 @@ pub struct Keys:
     methods: Map[u32, Found] = {}
     # The units with a part that any reader may find, with its hash.
     ambient: Found = Found::new()
+    # Per module and use of `Module.spelled`, what it reads by the names of the
+    # use ([`Keys.spelt`]), and what it reads by all of them, once made.
+    spelt: List[List[Hash128?]]
+    spells: List[Hash128?]
     none: *List[(string, string)]
     steps: usize = 0
 
@@ -111,6 +116,8 @@ pub fn new_keys(given: *Given, language: List[usize]) -> Keys:
         reads: [for _ in 0..units => .None],
         language,
         of_language,
+        spelt: [for module in &given.modules => [for _ in &module.spelled => .None]],
+        spells: [for _ in &given.modules => .None],
         none: box([]),
     }
 
@@ -217,9 +224,9 @@ impl Keys:
                 .None => k.u8(0)
         g := self.given
         for m in &g.units[u].modules:
-            for s in &g.modules[*m].spelled:
+            for (at, s) in g.modules[*m].spelled.iter().enumerate():
                 if opened_units.contains(&g.modules[s.module].unit):
-                    self.spell(&mut k, s)?
+                    k.hash(self.spelt(*m, at)?)
         if !reports:
             uses := [for v in &g.units[u].uses if *v != u => *v]
             k.hash(self.found(&uses))
@@ -357,6 +364,26 @@ impl Keys:
             self.named[u] = .Some(finish(&k))
         self.named[u]
 
+    # What module `m` reads by the names of its use `at` ([`Keys.spell`]).
+    fn spelt(&mut self, m: usize, at: usize) -> Hash128?:
+        if self.spelt[m][at].is_none():
+            let mut k = tagged("spelt")
+            g := self.given
+            self.spell(&mut k, &g.modules[m].spelled[at])?
+            self.spelt[m][at] = .Some(finish(&k))
+        self.spelt[m][at]
+
+    # What module `m` reads by all the names that its uses spell. The interface
+    # of its unit, the header and the check ask, and the check of each module
+    # that may write out a template of it.
+    fn spells(&mut self, m: usize) -> Hash128?:
+        if self.spells[m].is_none():
+            let mut k = tagged("spells")
+            for at in 0..self.spelt[m].len():
+                k.hash(self.spelt(m, at)?)
+            self.spells[m] = .Some(finish(&k))
+        self.spells[m]
+
     # What a check reads of the module of `s` by the names that `s` has: each
     # with the hash of its declaration over all that it leads to, or that it is
     # none.
@@ -471,8 +498,7 @@ impl Keys:
         k.hash(c.digest.heads)
         k.hash(self.open(u)?)
         for m in &g.units[u].modules:
-            for s in &g.modules[*m].spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(*m)?)
         k.hash(self.providers()?)
         .Some(finish(&k))
 
@@ -543,8 +569,7 @@ impl Keys:
                 if *u != module.unit:
                     k.hash(self.found(&[*u]))
                     self.beside(&mut k, *u)?
-            for s in &module.spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(m)?)
             if g.has(TESTS) && module.package == 0:
                 for s in &module.test_spelled:
                     self.spell(&mut k, s)?
@@ -558,8 +583,7 @@ impl Keys:
             k.hash(home.beyond)
             self.call(&mut k, &*g.modules[t].words, &units)
             # What it writes out names what its own module's uses spell.
-            for s in &g.modules[t].spelled:
-                self.spell(&mut k, s)?
+            k.hash(self.spells(t)?)
         # A REPL input sees the private declarations of `src/lib.hd`, and
         # the bindings of the inputs before it, whose types come from their
         # statements. No interface holds either (`cli.repl.package.lib`,

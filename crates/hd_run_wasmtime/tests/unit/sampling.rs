@@ -36,13 +36,13 @@ fn spinning_start() -> Vec<u8> {
         .section(&exports)
         .section(&StartSection { function_index: 0 })
         .section(&code);
-    let mut wasm = module.finish();
-    wasm.extend(hd_run::frames::positions_section(
-        &[(0, "main.hd".into(), "hot_named_start".into(), vec![])],
-        &[],
-        &[],
-    ));
-    wasm
+    // Two texts, then one function: its index, the file, the name, no line.
+    let positions = b"\x02\x07main.hd\x0fhot_named_start\x01\0\0\x01\0";
+    module.section(&wasm_encoder::CustomSection {
+        name: "hd.positions".into(),
+        data: positions.into(),
+    });
+    module.finish()
 }
 
 fn setup() -> HostSetup {

@@ -68,12 +68,9 @@ impl Found:
         self.push(m, w)
 
 ## The words of `job` when it is one of these.
-pub fn words(job: &List[u8]) -> List[string]?:
-    for what in ["unit ", "reach ", "order ", "apart "]:
-        if job.starts_with(&what.to_utf8()):
-            line := string::from_utf8_lossy(job.clone())
-            return .Some([for w in line.split(" ") => w])
-    .None
+pub fn words(job: string) -> List[string]?:
+    words := [for w in job.split(" ") => w]
+    if ["unit", "reach", "order", "apart"].contains(&words[0]): .Some(words) else: .None
 
 ## What the job of `words` finds.
 pub fn together(words: &List[string], live: *mut dyn Questions, store: *mut Store) -> List[u8]:
@@ -94,6 +91,25 @@ pub fn together(words: &List[string], live: *mut dyn Questions, store: *mut Stor
     w.len(out.count)
     w.append(out.rows.bytes)
     w.blob(&out.runs)
+    w.bytes
+
+## Does the job of `words` for the loop of the run (`Ended.Judged`): `tell`s the
+## compiler each error, and gives the runs, after a `1`, when there is none.
+pub fn verdict(
+    words: &List[string],
+    live: *mut dyn Questions,
+    store: *mut Store,
+    tell: fn(string, &List[u8]) -> List[u8],
+) -> List[u8]:
+    let mut found = reader(together(words, live, store))
+    errors := found.count()
+    for _ in 0..errors:
+        m := found.u32()
+        _ := tell("found together $m", &found.blob())
+    let mut w = writer()
+    w.u8(if errors == 0: 1 else: 0)
+    if errors == 0:
+        w.take_blob(found.blob())
     w.bytes
 
 fn place(word: string) -> usize:
@@ -242,7 +258,7 @@ tests:
         unit := Unit { path: "m0", package: 0, modules: [], uses: [], namespace: false }
         project := box(new_project([Package { root: "m" }], modules, [unit]))
         live := box(Flows { project, flows })
-        together(&words(&line.to_utf8()).unwrap(), live, new_store())
+        together(&words(line).unwrap(), live, new_store())
 
     it("orders the statements of each cycle by what they read"):
         flows := [binds("a", "b"), binds("b", "c"), binds("c", "d"), binds("d", "x")]
@@ -269,4 +285,4 @@ tests:
         assert(r.blob().is_empty() && r.at_end())
 
     it("a job of another kind is none of these"):
-        assert(words(&"goal entry 0 0 0".to_utf8()).is_none())
+        assert(words("goal entry 0 0 0").is_none())

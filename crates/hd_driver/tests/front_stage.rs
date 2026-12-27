@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
-use hd_driver::selfhost::{self, Front, Given, StageRunner};
+use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_stages::Program;
@@ -97,42 +97,32 @@ impl Front for BuggyFront {
     fn run(
         &mut self,
         job: Vec<u8>,
-        given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
+    ) -> Result<UnitColumns, String> {
         let bug = *locked(&BUG);
-        let text = String::from_utf8_lossy(&job);
-        let mut done = Done {
-            instance: self.1,
-            job: text.into_owned(),
-            ..Done::default()
-        };
         if self.2 {
             return Err("the instance is gone".to_owned());
         }
-        // The loop that names the jobs. On several threads it has an
-        // instance that does no job.
         if job.starts_with(b"graph ") {
-            return self.0.run(job, given, serve);
+            return self.run_loop(bug, job, serve);
         }
-        if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
-            // Counted as they start: two that end at once would step over the
-            // seventh.
-            self.2 = STARTED.fetch_add(1, Ordering::Relaxed) == 6;
-            if self.2 {
-                return Err("a trap".to_owned());
-            }
+        // What the loop starts from: the skims of files with no record.
+        let bug = if job.starts_with(b"syntax ") {
+            Bug::None
+        } else {
+            bug
+        };
+        let mut done = self.begins(&job);
+        self.2 = traps(bug, &done);
+        if self.2 {
+            return Err("a trap".to_owned());
         }
-        match (bug, given) {
-            (Bug::None | Bug::TrapsAt7 | Bug::TrapsAtHint, given) => {
+        match bug {
+            Bug::None | Bug::TrapsAt7 | Bug::TrapsAtHint => {
                 let mut trapped = false;
-                let ran = self.0.run(job, given, &mut |request| {
+                let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
-                    if request.starts_with(b"source ") {
-                        done.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
-                    }
-                    done.interfaces += usize::from(request.starts_with(b"interface "));
-                    done.project |= request == b"project";
+                    done.asked(request, &answer);
                     trapped |= request.starts_with(b"parsed ");
                     answer
                 });
@@ -143,20 +133,115 @@ impl Front for BuggyFront {
                 }
                 ran
             }
-            (Bug::GivesNothing, given) => Ok(given),
-            (Bug::Stops, _) => Err("no job for me".to_owned()),
-            (Bug::OutOfOrder, given @ Given::Unit(_)) if done.job.starts_with("goal entry") => {
-                let mut ran = self.0.run(job, given, serve)?;
-                if let Given::Unit(columns) = &mut ran
-                    && let Some(digest) = &mut columns[8]
+            Bug::GivesNothing => Ok(UnitColumns::default()),
+            Bug::Stops => Err("no job for me".to_owned()),
+            Bug::OutOfOrder => {
+                let mut ran = self.0.run(job, serve)?;
+                if done.job.starts_with("iface ")
+                    && let Some(answer) = &mut ran[0]
                 {
-                    *digest = naming(digest, "std.http");
+                    *answer = naming(answer, "std.http");
                 }
                 Ok(ran)
             }
-            (Bug::OutOfOrder, given) => self.0.run(job, given, serve),
         }
     }
+}
+
+impl Done {
+    /// Counts what the job asked for.
+    fn asked(&mut self, request: &[u8], answer: &[u8]) {
+        if request.starts_with(b"source ") {
+            self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
+        }
+        self.interfaces += usize::from(request.starts_with(b"interface "));
+        self.project |= request == b"project";
+    }
+}
+
+/// Whether the instance ends as `done` starts. Counted as they start: two that
+/// end at once would step over the seventh.
+fn traps(bug: Bug, done: &Done) -> bool {
+    matches!(bug, Bug::TrapsAt7)
+        && done.job.starts_with("iface ")
+        && STARTED.fetch_add(1, Ordering::Relaxed) == 6
+}
+
+impl BuggyFront {
+    fn begins(&self, job: &[u8]) -> Done {
+        Done {
+            instance: self.1,
+            job: String::from_utf8_lossy(job).into_owned(),
+            ..Done::default()
+        }
+    }
+
+    /// The loop that names the jobs. On several threads its instance does no
+    /// job; on one it does them all, between a `start` and its `end`.
+    fn run_loop(
+        &mut self,
+        bug: Bug,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
+        let mut alone = false;
+        let mut trapped = false;
+        let mut done = None::<Done>;
+        let mut inner = std::mem::replace(&mut self.0, Box::new(Gone));
+        let ran = inner.run(job, &mut |request| {
+            if trapped {
+                // Nothing reaches the driver from an instance that ended.
+                return Vec::new();
+            }
+            let answer = serve(request);
+            if request == b"workers" {
+                alone = answer.starts_with(&[0; 4]);
+            } else if alone && request.starts_with(b"start ") {
+                let line = request.rsplit(|b| *b == b'\n').next();
+                let begun = self.begins(line.unwrap_or_default());
+                trapped = traps(bug, &begun);
+                done = Some(begun);
+            } else if request.starts_with(b"end ") {
+                locked(&DONE).extend(done.take());
+            } else if let Some(done) = &mut done {
+                done.asked(request, &answer);
+            }
+            answer
+        });
+        self.0 = inner;
+        self.2 = trapped;
+        if trapped {
+            return Err("a trap".to_owned());
+        }
+        ran
+    }
+}
+
+/// What stands for an instance while it runs.
+struct Gone;
+
+impl Front for Gone {
+    fn run(
+        &mut self,
+        _: Vec<u8>,
+        _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
+        unreachable!("an instance does one job at a time")
+    }
+}
+
+/// The answer of an `iface` job (`selfhost/src/front.hd`), whose interface also
+/// names the unit `unit`.
+fn naming(answer: &[u8], unit: &str) -> Vec<u8> {
+    let mut r = Reader::new(answer);
+    let mut found = Reader::new(r.blob());
+    let mut said = Writer::default();
+    said.blob(found.blob());
+    said.bytes.extend(digest_naming(found.rest(), unit));
+    let mut w = Writer::default();
+    w.blob(&said.bytes);
+    w.bytes.extend_from_slice(r.rest());
+    w.bytes
 }
 
 /// Reads what `Parts.write` in `selfhost/src/resolve/parts.hd` wrote.
@@ -194,7 +279,7 @@ fn parts(r: &mut Reader<'_>) {
 
 /// The digest of an interface that also names the unit `unit`
 /// (`Digest.write` in `selfhost/src/resolve/digest.hd`).
-fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
+fn digest_naming(digest: &[u8], unit: &str) -> Vec<u8> {
     let mut r = Reader::new(digest);
     for _ in 0..4 {
         r.hash();
@@ -261,11 +346,11 @@ fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
     }
 }
 
-/// What a check of an empty package reports with a stage that has `bug`.
+/// What a check of an empty package reports with workers that have `bug`.
 fn checked_with(bug: Bug) -> String {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", "");
-    let report = check(&sources, 1, bug).report;
+    let report = check(&sources, 2, bug).report;
     assert!(report.contains("error"), "{report}");
     report
 }
@@ -313,18 +398,25 @@ fn package(groups: usize, hint: bool) -> MemorySources {
     sources
 }
 
+/// Both workers start on a file, so either's is the one named.
 #[test]
 fn a_stage_that_gives_nothing_for_a_file_names_the_file() {
     let report = checked_with(Bug::GivesNothing);
-    let why = "the front stage failed on main.hd: it gave nothing";
-    assert!(report.contains(why), "{report}");
+    assert!(
+        report.contains("the front stage failed on the job `Parse ")
+            && report.contains("`: it gave nothing"),
+        "{report}"
+    );
 }
 
 #[test]
 fn a_stage_that_stops_says_why() {
     let report = checked_with(Bug::Stops);
-    let why = "the front stage failed on main.hd: no job for me";
-    assert!(report.contains(why), "{report}");
+    assert!(
+        report.contains("the front stage failed on the job `Parse ")
+            && report.contains("`: no job for me"),
+        "{report}"
+    );
 }
 
 /// That unit may wait for this one, so the run ends here.
@@ -380,7 +472,7 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
         for job in &done {
             instances.insert(job.instance);
             assert!(!job.project || told.insert(job.instance), "{}", job.job);
-            if let Some(entry) = job.job.strip_prefix("goal entry ") {
+            if let Some(entry) = job.job.strip_prefix("iface ") {
                 *built.entry(entry).or_default() += 1;
             }
         }
@@ -418,14 +510,14 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
 fn an_instance_that_ends_ends_the_run_and_names_the_unit() {
     for threads in [1, 2, 4, 8] {
         let report = check(&package(24, false), threads, Bug::TrapsAt7).report;
-        let why = "the front stage failed on unit ";
+        let why = "the front stage failed on the job `UnitIface ";
         assert!(report.contains(why), "{threads} threads: {report}");
         let bugs = report.matches("the compiler hit a bug").count();
         assert_eq!(bugs, 1, "{threads} threads: {report}");
     }
     for threads in [2, 4, 8] {
         let report = check(&package(24, true), threads, Bug::TrapsAtHint).report;
-        let why = "the front stage failed on unit app.group";
+        let why = "the front stage failed on the job `";
         assert!(report.contains(why), "{threads} threads: {report}");
         assert!(report.contains("a trap"), "{threads} threads: {report}");
     }

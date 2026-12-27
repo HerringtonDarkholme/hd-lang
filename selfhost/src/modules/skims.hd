@@ -1,0 +1,301 @@
+## What a run knows of the text of each of its files before it checks any
+## ([`Skim`]), and the record that each source set keeps of it
+## (`crates/hd_cache/DESIGN.md` §5.5): per file, the stamp that its set listed
+## it with, and its skim. A file whose stamp the record has is not read.
+##
+## Precedent: the dep-info of Cargo and `go list`'s cache keep what a file
+## imports beside its stamp, and Ninja's deps log does for a header.
+##
+## Cost: one read of each record that a run asks for, a map lookup per module,
+## and one write of a record whose files changed.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.modules.refs.{Facts, UseLine}
+use pkg.modules.table.Table
+use pkg.types.wire.{Reader, reader, writer}
+
+## What a file's text says of it (`pkg.syntax.file_skim`), as a build reads it.
+pub struct Skim:
+    ## Its bytes, as that gives them and as a record keeps them.
+    pub bytes: List[u8]
+    pub source: Hash128
+    pub api: Hash128
+    pub templates: Hash128
+    pub tokens: Hash128
+    pub docs: Hash128
+    ## The length of the text.
+    pub len: usize
+    ## Where each `use` line outside a `tests:` block starts and ends.
+    pub lines: List[(usize, usize)]
+    pub facts: Facts
+    ## Whether it may declare a host trait, and opt in to a template.
+    pub host: bool
+    pub derives: bool
+    ## Whether it holds a fence, and whether its documentation includes a file.
+    pub fences: bool
+    pub includes: bool
+    ## The header of its `main`, and whether that is `pub`.
+    pub main: (u32, u32, bool)?
+    ## What stands for each word that it may call a method by, in order.
+    pub words: *List[u32]
+
+fn use_lines(r: &mut Reader, n: usize) -> List[UseLine]:
+    let mut out = [for _ in 0..n => UseLine { path: r.str() }]
+    for line in &mut out:
+        shape := r.u8()
+        line.public = shape & 1 != 0
+        line.grouped = shape & 2 != 0
+        # A name, and what the line binds it to.
+        line.names = [for _ in 0..r.count() => (r.str(), r.str())._0]
+    out
+
+fn span(r: &mut Reader) -> (u32, u32)?:
+    if r.u8() == 0:
+        return .None
+    .Some((r.u32(), r.u32()))
+
+## The skim that `bytes` hold, `.None` for others.
+pub fn read_skim(bytes: List[u8]) -> Skim?:
+    let mut r = reader(bytes.clone())
+    source := r.hash()
+    api := r.hash()
+    templates := r.hash()
+    tokens := r.hash()
+    docs := r.hash()
+    len := usize(r.u32())
+    # The code lines, each its start and its number.
+    code_lines := r.count()
+    r.skip(8 * code_lines)
+    lines := [for _ in 0..r.count() => (usize(r.u32()), usize(r.u32()))]
+    uses := use_lines(&mut r, lines.len())
+    in_tests := r.count()
+    test_uses := use_lines(&mut r, in_tests)
+    tests_block := r.u8() != 0
+    host := r.u8() != 0
+    derives := r.u8() != 0
+    bits := r.u8()
+    public := span(&mut r)
+    private := span(&mut r)
+    if r.u8() != 0:
+        newlines := r.count()
+        r.skip(4 * newlines)
+    n := r.count()
+    words := r.words(n)
+    if !r.ok() || !r.at_end():
+        return .None
+    let main: (u32, u32, bool)? = match public:
+        .Some((lo, hi)) => .Some((lo, hi, true))
+        .None =>
+            private.map(fn(at): (at._0, at._1, false))
+    .Some(
+        Skim {
+            bytes,
+            source,
+            api,
+            templates,
+            tokens,
+            docs,
+            len,
+            lines,
+            facts: Facts { uses, test_uses, tests_block, only_uses: bits & 4 != 0 },
+            host,
+            derives,
+            fences: bits & 1 != 0,
+            includes: bits & 2 != 0,
+            main,
+            words: box(words),
+        },
+    )
+
+## A package's files as its source set lists them.
+pub struct Listed:
+    ## The stamp of each of `Package.files`.
+    pub stamps: List[Hash128]
+    ## Whether the set keeps a record, and whether it lists only some of the
+    ## files that it does so for: the record's other rows then stay.
+    pub recorded: bool = true
+    pub partial: bool = false
+
+# A set's last record: the stamp of each file, and where its skim is.
+struct Record:
+    bytes: List[u8]
+    rows: Map[string, (Hash128, usize, usize)] = {}
+
+fn read_record(bytes: List[u8]) -> Record?:
+    if bytes.is_empty():
+        return .None
+    let mut r = reader(bytes)
+    let mut rows: Map[string, (Hash128, usize, usize)] = {}
+    for _ in 0..r.count():
+        path := r.str()
+        stamp := r.hash()
+        n := r.count()
+        rows[path] = (stamp, r.pos(), n)
+        r.skip(n)
+    if !r.ok() || !r.at_end():
+        return .None
+    .Some(Record { rows, bytes: r.give() })
+
+impl Record:
+    fn skim(&self, path: string, stamp: Hash128) -> Skim?:
+        let (kept, at, n) = *self.rows.get(&path)?
+        if kept != stamp:
+            return .None
+        read_skim(self.bytes.slice(at, at + n))
+
+# What a run has of a module's skim.
+enum Have:
+    Nothing
+    Whole(skim: *Skim)
+    # Its parse stopped, which the module's own parse reports. No record has
+    # it, so that a later run asks again.
+    Stopped
+
+## The skims of a run's modules.
+pub struct Skims:
+    listed: List[Listed]
+    # Per package, its record, once asked for.
+    records: List[(Record?)?]
+    # Per package, whether a file that its record did not have was parsed.
+    fresh: List[bool]
+    have: List[Have]
+    none: *Skim
+
+pub fn new_skims(listed: List[Listed], modules: usize) -> Skims:
+    Skims {
+        records: [for _ in &listed => .None],
+        fresh: List.filled(listed.len(), false),
+        have: [for _ in 0..modules => .Nothing],
+        listed,
+        none: box(nothing()),
+    }
+
+fn nothing() -> Skim:
+    zero := Hash128 { lo: 0, hi: 0 }
+    Skim {
+        bytes: [],
+        source: zero,
+        api: zero,
+        templates: zero,
+        tokens: zero,
+        docs: zero,
+        len: 0,
+        lines: [],
+        facts: Facts { only_uses: true },
+        host: false,
+        derives: false,
+        fences: false,
+        includes: false,
+        main: .None,
+        words: box([]),
+    }
+
+impl Skims:
+    fn stamp(&self, t: &Table, m: usize) -> Hash128:
+        self.listed[t.modules[m].package].stamps[t.modules[m].listed]
+
+    ## Takes the skims of the modules `wanted` that the records have, and gives
+    ## those that have none, which the caller has parsed ([`Skims.take`]).
+    ## `record` gives the record of a package, empty when there is none.
+    pub fn missing(
+        &mut self,
+        t: &Table,
+        wanted: &List[usize],
+        record: fn(usize) -> List[u8],
+    ) -> List[usize]:
+        let mut out: List[usize] = []
+        for m in wanted:
+            match &self.have[*m]:
+                .Nothing => pass
+                _ => continue
+            package := t.modules[*m].package
+            stamp := self.stamp(t, *m)
+            if self.listed[package].recorded:
+                if self.records[package].is_none():
+                    self.records[package] = .Some(read_record(record(package)))
+                kept := match &self.records[package]:
+                    .Some(.Some(kept)) => kept.skim(t.modules[*m].file, stamp)
+                    _ => .None
+                match kept:
+                    .Some(skim) =>
+                        self.have[*m] = .Whole(box(skim))
+                        continue
+                    .None => self.fresh[package] = true
+            out.push(*m)
+        out
+
+    ## Takes the skim that the parse of module `m`'s file gave, `.None` when the
+    ## parse stopped.
+    pub fn take(&mut self, m: usize, skim: Skim?) -> void:
+        self.have[m] = match skim:
+            .Some(skim) => .Whole(box(skim))
+            .None => .Stopped
+
+    ## The skim of module `m`: that of a file without bytes, which declares and
+    ## uses nothing, for one that the run has none of.
+    pub fn skim(&self, m: usize) -> *Skim:
+        match &self.have[m]:
+            .Whole(skim) => skim
+            _ => self.none
+
+    ## Whether the run took the skim of a module of `package`, and then whether
+    ## its record was there.
+    pub fn found(&self, t: &Table, package: usize) -> bool?:
+        let read = false
+        for m in 0..t.modules.len():
+            if t.modules[m].package == package:
+                match &self.have[m]:
+                    .Nothing => pass
+                    _ => read = true
+        if !read || !self.listed[package].recorded:
+            return .None
+        match &self.records[package]:
+            .Some(.Some(_)) => .Some(true)
+            _ => .Some(false)
+
+    ## The records to write: of each package whose record did not have a file of
+    ## this run, or has one that is gone. Cost: one step per module and per file
+    ## of a record, and the bytes of each that is written.
+    pub fn written(&self, t: &Table) -> List[(usize, List[u8])]:
+        let mut by_package: List[List[usize]] = [for _ in &self.listed => []]
+        for m in 0..t.modules.len():
+            by_package[t.modules[m].package].push(m)
+        let mut out: List[(usize, List[u8])] = []
+        for (package, listed) in self.listed.iter().enumerate():
+            if !listed.recorded:
+                continue
+            let old: (&Record)? = match &self.records[package]:
+                .Some(.Some(old)) => .Some(old)
+                # No module of it was asked for.
+                .None => continue
+                _ => .None
+            let mut rows: List[(string, Hash128, List[u8])] = []
+            let mut here: Set[string] = Set::new()
+            for m in &by_package[package]:
+                path := t.modules[*m].file
+                stamp := self.stamp(t, *m)
+                _ := here.insert(path)
+                match &self.have[*m]:
+                    .Whole(skim) => rows.push((path, stamp, skim.bytes.clone()))
+                    .Stopped => pass
+                    .Nothing =>
+                        for old in old:
+                            for (kept, at, n) in old.rows.get(&path):
+                                if kept == stamp:
+                                    rows.push((path, stamp, old.bytes.slice(at, at + n)))
+            if listed.partial:
+                for old in old:
+                    for (path, (stamp, at, n)) in &old.rows:
+                        if !here.contains(path):
+                            rows.push((*path, stamp, old.bytes.slice(at, at + n)))
+                    rows.sort_by(fn(a, b): a._0.cmp(&b._0))
+            if !self.fresh[package] && old.is_some_and(fn(old): old.rows.len() == rows.len()):
+                continue
+            let mut w = writer()
+            w.len(rows.len())
+            for (path, stamp, bytes) in &rows:
+                w.str(path)
+                w.hash(stamp)
+                w.blob(bytes)
+            out.push((package, w.bytes))
+        out

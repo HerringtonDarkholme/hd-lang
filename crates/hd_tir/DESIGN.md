@@ -12,9 +12,9 @@ file keeps the summary of body checking and the TIR definition.
 
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
 checks a module at once, on the module's own thread; the modules of a unit
-are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
-the driver stores what it gives as it is and reads it as a stored entry
-(`Run::module_finish`).
+are checked in parallel. `ModulePrep(m)` is that job, which asks the store
+first; the driver keeps what it gives as it is and reads it as a stored entry
+(`Run::keep_check`).
 
 | Phase | Work |
 | --- | --- |
@@ -74,26 +74,23 @@ own `$.with` blocks.
 
 **The Check Stage Frame.** `hd_driver::selfhost` runs the checker as a job
 of the front stage (`selfhost/src/front.hd`), the job
-`goal bodies` of the frame of
-[crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame),
-which gets no other input. Each module that reaches its body stage calls it
-for itself, on its own thread, so the modules of a unit are checked at once
-however long their cycle is. Two kinds of module of a unit share one call
-(`Run::checked_together`): files of one path, which are one module to the
-stage, and those whose text holds `Always`, because a cycle of
-`@inline(.Always)` calls may cross them. The
-program is its own, with an instance for each call that runs, and an instance
-that built the module's unit checks it from what it holds.
+`check M` of the frame of
+[crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame).
+The job first asks for the module's row or entry by its keys, and then
+checks. Each module is a job of its own, on its own thread, so the modules
+of a unit are checked at once however long their cycle is. Two files of one
+path, an error of the package, are one module to the check: the job of each
+checks both. The program is its own, with an instance for each call that runs,
+and an instance that built the module's unit checks it from what it holds.
 
-- **Output.** Column 1 of `Compiler.bytes`: for each module of the job its
-  `check` entry, whose sections `selfhost/src/check/kept.hd` lists, and what
-  the driver does with it (`hd_driver::unit_stage::CheckedModule`): whether it
-  has an error, the questions that the checker left open, which are bugs of
-  it, the invariant that a body breaks, a body that stands for an error which
-  the module does not have, and how many bodies it finished. A module whose
-  job line is `whole` gives its bodies with an error too, for a query that
-  reads them, one whose line is `lint` gives what the linter finds in it, and
-  one whose line is `facts 1` what a completion or a rename reads.
+- **Output.** What the job tells the driver (`selfhost/src/check/job.hd`): the
+  `check` entry, whose sections `selfhost/src/check/kept.hd` lists, and the key
+  to store it under; and why a check stops, which is a question that the checker
+  left open or an invariant that a body breaks, both bugs of it. A body that
+  stands for an error which the module does not have is one too, unless
+  another module has the error. A module that a view prints gives its bodies
+  with an error too, one that the run lints what the linter finds in it, and one
+  that an editor asks about the answer.
 - **Places.** An entry outlives the run that made it, and an edit of comments
   and blank lines keeps it. So a place in the module's file is a code line and
   a distance from its start (`selfhost/src/check/code_lines.hd`), and one at
@@ -1390,9 +1387,10 @@ source text; a sentinel file or zero-width synthetic placeholder is not a
 publishable diagnostic; `module-cycle` is reported at the `use` line of
 the edge it names.
 
-**Order.** Every diagnostic is sorted by package order, file stable path,
-start offset, end offset, code and rendered message. The key is total, so
-no tie falls back to an ID (tsgo #64589). Exact duplicates are dropped.
+**Order.** Diagnostics are sorted by file, start offset and code
+(`selfhost/src/diag/settled.hd`). Ties stay as reported: each unit's and
+module's rows are placed in one fixed order, so no tie falls back to who
+finished first. Exact duplicates are dropped.
 
 **Fix-its.**
 

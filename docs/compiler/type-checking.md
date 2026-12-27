@@ -1449,7 +1449,7 @@ A header goal (stage B, `header::ItemCheck::fails`) that runs out of
 its item's fuel is one `item-too-complex` on the item's header, and the
 item's later goals are not asked; never a proved goal. A function whose
 header and body both run out gets that diagnostic from both tasks, at
-one span; the driver drops the exact duplicate (`DiagBuf::dedup_exact`). A local impl's
+one span; the driver drops the exact duplicate (`selfhost/src/diag/settled.hd`). A local impl's
 supertrait check runs out as part of its body.
 
 `Module.fuel` is the budget of a body and of a header; a driver

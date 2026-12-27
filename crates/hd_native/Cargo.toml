@@ -13,7 +13,6 @@ build = "codegen/main.rs"
 [dependencies]
 # Its build script gives this one the stages' modules.
 hd_stages = { workspace = true }
-hd_syntax = { workspace = true }
 # The stack that an instance waits on, as a stage on Wasmtime has.
 wasmtime-internal-fiber = { version = "=52.0.0-rc.1", default-features = false, features = ["std"] }
 

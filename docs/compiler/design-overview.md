@@ -51,7 +51,7 @@ bodies remain the logical units for determinism, fuel and TIR.
 A warm run reads and hashes only the source files that changed
 (the stat manifest, [crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
 A warm `hd check` with no change reads the report that it kept
-(`hd_command/src/kept.rs`).
+(`selfhost/src/command/basis.hd`).
 
 ### 1.2 Stages
 

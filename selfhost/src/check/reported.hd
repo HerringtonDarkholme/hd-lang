@@ -18,6 +18,7 @@
 ## what a row names.
 use pkg.check.code_lines.{KeptLines, kept_lines}
 use pkg.check.placed.{Places, unit_places}
+use pkg.diag.rows.{read_row, write_row}
 use pkg.graph.project.Project
 use pkg.lint.run.fetched_debug
 use pkg.resolve.anchor.{Anchor, Places as Anchors, places}
@@ -46,6 +47,8 @@ let FETCHED: u8 = 5
 let DECLARED: u8 = 6
 # A node of a module's syntax, which one asks the place of too.
 let NODE: u8 = 7
+# What the parse of a file reports, as `write_row` writes it.
+let PARSED: u8 = 8
 
 let TAB: u8 = 9
 let NEWLINE: u8 = 10
@@ -82,32 +85,6 @@ pub fn reported(asked: List[u8], live: *mut dyn Questions, store: *mut Store) ->
             write_row(d, &mut w)
     w.bytes
 
-# Its code, whether it is a warning, where it is, its message; what is said of
-# other places; and its fix-its, each a title, whether it is a suggestion, and
-# its edits.
-fn write_row(d: &Diag, w: &mut Writer) -> void:
-    w.str(d.code)
-    w.u8(if d.severity == .Warning: 1 else: 0)
-    write_place(d.span, w)
-    w.str(d.message)
-    w.len(d.labels.len())
-    for l in &d.labels:
-        write_place(l.span, w)
-        w.str(l.message)
-    w.len(d.fixes.len())
-    for f in &d.fixes:
-        w.str(f.message)
-        w.u8(if f.exact: 0 else: 1)
-        w.len(f.edits.len())
-        for e in &f.edits:
-            write_place(Span { file: d.span.file, lo: e.lo, hi: e.hi }, w)
-            w.str(e.text)
-
-fn write_place(at: Span, w: &mut Writer) -> void:
-    w.u32(u32(at.file))
-    w.u32(at.lo)
-    w.u32(at.hi)
-
 impl Report:
     fn entry(&mut self, kind: u8, at: usize, bytes: List[u8]) -> List[Diag]:
         let mut r = reader(bytes)
@@ -115,6 +92,8 @@ impl Report:
             return [Diag { code: "", span: self.slot(&mut r), message: "" }]
         if kind == NODE:
             return [Diag { code: "", span: self.file(at).src.span(usize(r.u32())), message: "" }]
+        if kind == PARSED:
+            return [for _ in 0..r.count() => read_row(&mut r)]
         if kind == RELEASED:
             return self.released(at, &mut r)
         if kind == FETCHED:

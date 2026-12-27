@@ -16,17 +16,17 @@ contract. §3.11 to §3.23 describe each structure.
 | strings and symbols | §3.3 | `hd_intern::ShardedInterner` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `hd_types::pool` |
 | diagnostics and fix-its | §3.8 | `hd_diag::buf::DiagBuf` |
-| tokens and line tables | §3.11 | `hd_syntax::TokenBuf` |
+| tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
-| green tree and its wire form | §3.13 | `hd_syntax::GreenTree` |
-| file skim, item index | §3.14 | `hd_syntax::FileSkim`, `Parse::items` |
+| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_syntax::columns::File` |
+| file skim, item index | §3.14 | `hd_syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::impls::ImplTable` |
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver its bytes, `hd_tir::body::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
-| task graph | §3.21 | `hd_sched::TaskGraph` |
+| jobs of a run | §3.21 | `selfhost/src/graph/turns.hd` |
 | instance table | §3.22 | `pkg.mono.instances.Instances` |
 | Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
 
@@ -246,8 +246,10 @@ their positions as anchors and code lines (§3.7). At the end of a run one
 job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
 unit and module, built and stored alike, and places all of them in the
 files. The Rust passes report through a `DiagBuf`, which also holds the
-placed rows. `selfhost/src/diag/buf.hd` orders them all, keeps one of each,
-and gives each its file, line and column. The renderer reads them at output;
+placed rows. One more job of the run (`selfhost/src/diag/settled.hd`) orders
+them all, keeps one of each, gives each its file, line and column, and words
+its texts for the user: a package by its name, test code by its file. The
+renderer reads its reports at output;
 `hd check --fix` and `hd lint --fix` read fix-its.
 
 **Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,
@@ -384,7 +386,7 @@ side columns.
 The pool, the path table, the item index, the module scope, impl tables
 and TIR locals are columns indexed by an ID. A pass that reads one
 property reads one dense column. A record whose every access reads all
-its fields stays one struct, such as a task node (§3.21).
+its fields stays one struct.
 
 **Building blocks** in `hd_base`:
 
@@ -479,7 +481,7 @@ diagnostic.
 
 | IR | Verifier checks | Where |
 | --- | --- | --- |
-| tokens and tree | text round-trips byte for byte | `GreenTree::reconstruct`, `hd_syntax` tests |
+| tokens and tree | tokens and comments in order inside the text; every subtree inside its parent's | `selfhost/tests/syntax.hd` |
 | TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
 | cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
@@ -536,7 +538,6 @@ token columns, and parse errors go to the diagnostics.
 - **Preorder with subtree sizes.** The first child is `i + 1`, the next
   sibling `j + subtree_len[j]`. Skipping a subtree is one addition. A
   node's tokens not covered by its children are its own tokens.
-- **Parent links** are built on demand (`parent_links`) in one pass.
 - **Recovery by truncation.** The parser's event vector is append-only
   and truncated to a checkpoint after a failed attempt. The tree is built
   from the events in one pass after parsing.
@@ -551,13 +552,13 @@ keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
 shapes, the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
-**The item index** comes from the full parse (`Parse::items`): the
+**The item index** comes from the full parse (`Parse.items`): the
 header node of each top-level item except `use` and error nodes, in
 source order. It is sorted by node index, so a binary search finds the
 item that holds a node.
 
 An interface cache miss fully parses every file of the unit
-(`hd_driver::Run::unit_iface`). The syntax stage gives a file's tokens, its
+(`hd_driver::Run::unit_iface`). The parse gives a file's tokens, its
 skim and its tree from one lexing.
 
 That full parse is rarely wasted. The interface key holds
@@ -827,33 +828,28 @@ Positions in `check` entries are relative to code lines (§3.7), so
 emission never needs the syntax tree. `clpack` holds one module's Cranelift machine code
 ([engines §18.2](engines-and-test-runner.md#182-compile-caches)).
 
-### 3.21 The Scheduler's Task Graph
+### 3.21 The Jobs Of A Run
 
-The driver and finished tasks add tasks and edges; the executor pops
-ready tasks; tasks read their dependencies' result slots.
+The loop of a run's front half (`selfhost/src/graph/job.hd`) numbers the jobs
+as it asks for them, and holds each until a worker takes it:
 
-`hd_sched::TaskGraph` holds a `Vec` of task nodes and a ready queue. A
-node is `kind`, `waiting_on`, `successors`, `state` (`Waiting | Ready |
-Running | Done | Cancelled`), `priority` and the readiness number of its
-live ready entry. `TaskId` is its index, in creation order. The ready
-queue is a deque, a binary heap or a seeded bag, by the serial order;
-an edge into a ready task leaves its entry dead, and a pop skips it.
+- **The graph** (`Run` in `selfhost/src/graph/run.hd`) counts, for each unit
+  and module, what it still waits for. A job is asked for when its count is
+  zero, so a job in the queue can always start.
+- **The queue** (`Turns` in `selfhost/src/graph/turns.hd`) is one heap by
+  rank, a heap for each worker of the jobs near it, or a seeded bag. A job
+  taken from one queue is dead in the other, and a pick drops a dead entry
+  when it meets it.
+- **What jobs make** is in the driver's `OnceLock`s, by the place of
+  the file, unit or module, and in the instance that made it.
 
-- **An edge from a finished task counts as satisfied at once.**
-- **Creation guard.** `add_held` starts a task with `waiting_on = 1`; the
-  creator adds its edges, then `release` drops the guard. So a task never
-  becomes Ready while its edges are still being added.
-- **The pool executor** (feature `threads`) runs ready tasks on its own
-  graph threads, and their batched maps on a rayon pool; the graph sits
-  behind one mutex, held only to pop, add, edge, release or complete.
-- **Result slots** are per-kind `OnceLock`s in the driver, indexed by
-  the dense file, unit or module ID.
+A workspace check's jobs, one for each member, are known at the start
+(`hd_sched::pool::Jobs`): a count of waits for each, and the jobs that wait
+until it is ready or ended. Each waits only for earlier ones, so there is no
+cycle to find.
 
-One mutex guards the graph, not per-node atomics and edge-list locks: a
-run has a few hundred tasks, each far longer than the lock.
-
-**Determinism.** Task IDs and executor order never reach output. The
-serial executor picks FIFO, by priority then creation order, or by a
+**Determinism.** Job numbers and the order in which jobs end never reach
+output. One thread takes the jobs first in first out, by rank, or by a
 seeded shuffle.
 
 ### 3.22 Codegen: The Instance Table

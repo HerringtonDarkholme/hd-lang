@@ -4,8 +4,10 @@
 ##
 ## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
 ## found once to the compiler as JSON.
+use pkg.command.basis.Basis
 use pkg.command.compile.{Builds, owned, programs, single}
-use pkg.command.contents.contents
+use pkg.command.contents.{content_hash, contents}
+use pkg.command.keep.{Kept, compiler, keep}
 use pkg.command.places.{cache_root, here}
 use pkg.command.providers.{Consent, Home, homes}
 use pkg.deps.assets.{Assets, Wanted}
@@ -13,13 +15,14 @@ use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
 use pkg.deps.machine.Machine
 use pkg.deps.place.{FileIn, file_in, targets}
-use pkg.deps.program.{Choice, Files, Loaded, Loader, Program}
+use pkg.deps.program.{Choice, Files, HostPackage, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
 use pkg.deps.select.Edited
 use pkg.deps.sources.has
 use pkg.deps.workspace.{Manifests, Start, read_sum}
 use pkg.diag.record.{Report, error}
 use pkg.graph.owners.Owners
+use pkg.hash.xxh3.xxh3_128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
 use pkg.types.wire.writer
@@ -33,6 +36,8 @@ use std.time.{Clock, Timestamp, now}
 ## A package that is ready to compile.
 pub struct Package:
     pub number: u64
+    ## None when nothing is kept of it.
+    pub basis: Basis? = .None
     pub files: Files
     pub program: Program
     ## Where its packages are, for what provides their host traits.
@@ -230,17 +235,38 @@ fn taken!(
     started: Timestamp,
     builds: &Builds,
 ) -> Result[List[Package], string] $ FsRead + Launcher:
+    compiler := compiler!()?
+    contents := contents!(&compiler, &loaded, started)?
     let mut w = writer()
-    contents!(&loaded, started)?.put(&mut w)
+    contents.put(&mut w)
     numbers := programs!(builds, json(&loaded), w.bytes)?
+    keep!(&[for (place, bytes) in &contents.tables => Kept { place, bytes: bytes.clone() }])?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
-    for (program, number) in programs.into_iter().zip(numbers):
+    for (i, (program, number)) in programs.into_iter().zip(numbers).enumerate():
         program := program?
         homes := homes(&program, &files)
         own := files[program.files].clone()
-        out.push(Package { number: number?, files: own, program, homes })
+        let mut basis: Basis? = .None
+        if compiler.keeps:
+            hashes := &contents.hashes[program.files]
+            basis = .Some(
+                Basis {
+                    toolchain: compiler.toolchain(builds.target.or(program.target)),
+                    hd: compiler.hd,
+                    inputs: contents.inputs[i],
+                    files: [for (file, hash) in own.files.iter().zip(hashes) => (*file, *hash)],
+                    hosted: program.host_packages.any(hosted),
+                },
+            )
+        out.push(Package { number: number?, basis, files: own, program, homes })
     .Ok(out)
+
+# Whether `package` has providers of its host traits.
+fn hosted(package: &HostPackage) -> bool:
+    let .Some(declared) = &package.declarations else:
+        return false
+    declared.providers.as_ref().is_some_and(fn(listed): !listed.is_empty())
 
 ## What a load needs, for a value that loads later.
 pub struct Means:
@@ -308,6 +334,7 @@ pub fn worked_on!(
 ## A program of one file (`cli.file.run`).
 pub struct Alone:
     pub number: u64
+    pub basis: Basis? = .None
     ## The package around it, and its grants.
     pub directory: string?
     pub capabilities: List[(string, Grant)]
@@ -334,13 +361,29 @@ pub fn alone!(
             # An editor may have one that is not saved.
             there := has!(Path(file), .File)
             (Option.Some(file), if there: read_bytes!(Path(file)).unwrap_or([]) else: [])
-    number := single!(builds, path, &bytes, json(&found))?
+    about := json(&found)
+    number := single!(builds, path, &bytes, about)?
+    compiler := compiler!()?
+    let mut basis: Basis? = .None
+    if compiler.keeps:
+        basis = .Some(
+            Basis {
+                toolchain: compiler.toolchain(builds.target),
+                hd: compiler.hd,
+                inputs: xxh3_128(&about.to_utf8()),
+                shown: path.unwrap_or(""),
+                files: [(file, content_hash(&bytes))],
+            },
+        )
     single := found.single?
     if text.is_some():
-        return .Ok(Alone { number, directory: .None, capabilities: [], problems: single.problems })
+        return .Ok(
+            Alone { number, basis, directory: .None, capabilities: [], problems: single.problems },
+        )
     .Ok(
         Alone {
             number,
+            basis,
             directory: found.package,
             capabilities: single.capabilities,
             problems: single.problems,
@@ -348,7 +391,7 @@ pub fn alone!(
     )
 
 tests:
-    use pkg.deps.program.{Dependency, HostPackage}
+    use pkg.deps.program.Dependency
     use pkg.graph.owners.{Listed, Owning, read_owners, write_owners}
     use pkg.project.manifest.{HostDeclarations, HostProvider}
     use std.testing.assert_equal

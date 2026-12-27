@@ -405,7 +405,7 @@ JSPI or `WebAssembly.promising` wrappers.
   list, maps each `hd:<Key>` module to its trait, and refuses with status
   101 when a needed trait is totally denied, naming the setting
   ([Total Deny](../../spec/cli/command-line.md#total-deny);
-  `hd_command::caps::refusal`). Nothing runs before the check, not even init.
+  `selfhost/src/command/denied.hd`). Nothing runs before the check, not even init.
 - **Partial deny.** The provider extracts the method's resource argument,
   checks it against the grant (`hd_run::Grants`), and on a refusal
   encodes the method's `NotGranted` variant as the result. The program

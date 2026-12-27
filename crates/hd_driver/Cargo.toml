@@ -34,7 +34,7 @@ host-artifacts = []
 # allocation/count-audit runtime and the ownership verifier. Browser clients
 # never request them and leave this off.
 checked-builds = []
-checked-report = ["checked-builds", "hd_wasm/checked-report"]
+checked-report = ["checked-builds"]
 # Runs the tests that compare against the wasmtime engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional
 # dependency; the library itself never uses it. The tests' stages then run

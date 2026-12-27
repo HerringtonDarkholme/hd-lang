@@ -7,7 +7,7 @@ use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::programs::{
     alias_chain, bound_dispatch_impls, doubled_tuple, enum_match, generic_nest, literal_match,
-    nested, omitted_result_chain, ring, string_match, sum, tested_module_chain,
+    nested, omitted_result_chain, ring, string_match, tested_module_chain,
     trait_value_dispatch_impls, tuple_nest, wide, wide_struct,
 };
 
@@ -459,39 +459,12 @@ fn wide_match_dispatch_emitted_operators() -> Result<(), wasmparser::BinaryReade
     check_operators(enum_dispatch, 500, 2000, 1999)
 }
 
-/// Syntax: count each emitted interpolation part. Both sizes also type-check.
 #[test]
 fn interpolation_width_checks() {
     for width in [1250, 5000] {
-        let source = interpolation(width);
-        let out = compile(&source, &Goal::Analyze);
+        let out = compile(&interpolation(width), &Goal::Analyze);
         assert!(!out.diags.has_errors(), "size {width}: {}", out.render());
-        let parse = hd_testkit::parse(source.as_bytes());
-        assert!(parse.is_ok(), "{:?}", parse.diagnostic_codes());
-        let parts = parse
-            .tokens
-            .kind
-            .iter()
-            .filter(|kind| {
-                matches!(
-                    kind,
-                    hd_syntax::TokenKind::StrMid | hd_syntax::TokenKind::StrTail
-                )
-            })
-            .count();
-        assert_eq!(parts, width);
     }
-}
-
-/// Syntax: the full expression parses before the #1678 checker failure.
-#[test]
-fn flat_addition_parses_with_linear_token_count() {
-    let work = |n| {
-        let parsed = hd_testkit::parse(sum(n).as_bytes());
-        assert!(parsed.is_ok(), "{:?}", parsed.diagnostic_codes());
-        parsed.tokens.len()
-    };
-    assert_eq!(work(10_000) - work(2500), 2 * (10_000 - 2500));
 }
 
 // Checker: #1777 and #1834, a projection past `PROJECTION_DEPTH` bindings
@@ -512,12 +485,9 @@ fn projection_chain(rest: &str) -> String {
 /// Each error's line and message, in content order.
 fn errors_of(source: &str) -> Vec<(usize, String)> {
     let out = compile(source, &Goal::Analyze);
-    (out.diags.content_order().into_iter())
-        .filter(|&i| out.diags.severity[i] == hd_diag::Severity::Error)
-        .map(|i| {
-            let (_, line, _) = out.locate(out.diags.primary[i]);
-            (line, out.diags.get_text(out.diags.message[i]).to_owned())
-        })
+    (out.reports.into_iter())
+        .filter(hd_driver::diagnostics::Diag::is_error)
+        .map(|d| (d.line.unwrap(), d.message))
         .collect()
 }
 
@@ -567,9 +537,9 @@ fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used(
 }
 
 // Driver: #1846, a diagnostic's line and column come from one line index
-// per file, built on first use, so locating d diagnostics in a file of n
-// bytes costs n + d log n, not n · d. Review F13: one file with 16,000
-// syntax errors took 13.6 s.
+// per file, so locating d diagnostics in a file of n bytes costs
+// n + d log n, not n · d: `pkg.diag.settled` counts the texts it reads.
+// Review F13: one file with 16,000 syntax errors took 13.6 s.
 /// `n` functions whose result has the wrong type: an error each.
 fn wrong_results(n: usize) -> String {
     let mut s = String::new();
@@ -580,23 +550,14 @@ fn wrong_results(n: usize) -> String {
 }
 
 #[test]
-fn locating_many_diagnostics_indexes_their_file_once() {
+fn each_of_many_diagnostics_is_at_its_line() {
     for n in [2000, 20_000] {
         let source = wrong_results(n);
         let out = compile(&source, &Goal::Analyze);
-        let (located, indexed) = hd_driver::count_indexed_bytes(|| out.render_located());
-        assert_eq!(indexed, source.len() as u64, "{n} errors");
-        let mismatches: Vec<&str> = located
-            .lines()
-            .filter(|l| l.contains("type-mismatch"))
-            .collect();
-        assert_eq!(mismatches.len(), n);
-        let last = format!("main.hd:{n}:");
-        assert!(
-            mismatches.last().is_some_and(|l| l.contains(&last)),
-            "{:?}",
-            mismatches.last()
-        );
+        let mismatches = (out.reports.iter())
+            .filter(|d| d.code == Some(hd_diag::Code::TypeMismatch))
+            .map(|d| d.line.unwrap());
+        assert!(mismatches.eq(1..=n), "{n} errors");
     }
 }
 
@@ -2161,48 +2122,4 @@ fn a_repeated_trait_call_asks_the_driver_nothing_more() {
         assert!(small > 0);
         assert_eq!(small, large, "questions for 10 and 1,000 calls");
     });
-}
-
-/// A program's positions find an item's module with one probe of their
-/// module index, however many modules it has (#3342): at 8 and at 32
-/// modules, naming each module's function costs at most two probes
-/// (its module, then its package's root module).
-#[test]
-fn positions_find_an_items_module_in_a_probe_or_two() {
-    for n in [8, 32] {
-        let mut src = MemorySources::default();
-        let mut main = String::new();
-        for k in 0..n {
-            let mut module = String::new();
-            let _ = writeln!(module, "pub fn f{k}() -> i32:");
-            let _ = writeln!(module, "    {k}");
-            src.insert(&format!("m{k}.hd"), &module);
-            let _ = writeln!(main, "use pkg.m{k}.{{f{k}}}");
-        }
-        main += "pub fn main() -> void $ Console:\n";
-        for k in 0..n {
-            let _ = writeln!(main, "    println(f{k}())");
-        }
-        src.insert("main.hd", &main);
-        let store = hd_testkit::warm_std_store();
-        let host = hd_testkit::serial_host(&src, &store);
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let out = build_packages(&host, "own", &Packages::default(), &goal);
-        assert!(out.wasm.is_some(), "{}", out.render());
-        let mut pool = hd_driver::PositionPool::default();
-        let positions = out.positions(&mut pool);
-        let (names, probes) = hd_driver::work::count_position_module_probes(|| {
-            (0..n)
-                .map(|k| positions.name(&format!("own/m{k}/f{k}")))
-                .collect::<Vec<_>>()
-        });
-        assert_eq!(
-            names[n - 1],
-            format!("own.m{}.f{}", n - 1, n - 1),
-            "n = {n}"
-        );
-        assert!(probes <= 2 * n as u64, "n = {n}: {probes} probes");
-    }
 }

@@ -7,9 +7,9 @@ thread_local! {
     static LEXED_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-/// Counts the source bytes [`crate::lex`] or a stage reads on this thread,
-/// a stage's when its columns are taken: a text lexed once counts its
-/// length once (#2625).
+/// Counts the source bytes of the files that a stage lexes for this thread,
+/// each when its columns are taken: a text lexed once counts its length once
+/// (#2625).
 pub fn count_lexed_bytes<R>(run: impl FnOnce() -> R) -> (R, u64) {
     hd_base::work::count(&LEXED_BYTES, run)
 }

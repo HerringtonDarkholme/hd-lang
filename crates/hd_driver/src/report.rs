@@ -1,84 +1,9 @@
-//! Per-stage tallies (the architecture view of a run) and run counters.
+//! The counters of a run.
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
 
-use hd_base::{Hash128, Stage};
-
-/// One stage's tally.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Tally {
-    pub ok: usize,
-    pub not_implemented: usize,
-    pub blocked: usize,
-    pub first_reason: Option<String>,
-}
-
-/// Per-stage counts for one package.
-#[derive(Clone, Debug, Default)]
-pub struct PipelineReport {
-    pub package: String,
-    pub stages: BTreeMap<Stage, Tally>,
-    /// Not-implemented reasons by frequency (first 90 characters).
-    pub reasons: BTreeMap<String, usize>,
-    /// Function bodies checked, and bodies that stopped at a construct the
-    /// checker does not carry, with those reasons.
-    pub body_ok: usize,
-    pub body_failed: usize,
-    pub body_reasons: BTreeMap<String, usize>,
-    pub body_failures: Vec<String>,
-}
-
-impl PipelineReport {
-    pub(crate) fn ok(&mut self, s: Stage) {
-        self.stages.entry(s).or_default().ok += 1;
-    }
-    pub(crate) fn blocked(&mut self, s: Stage) {
-        self.stages.entry(s).or_default().blocked += 1;
-    }
-    pub(crate) fn not_implemented(&mut self, s: Stage, what: &str) {
-        let t = self.stages.entry(s).or_default();
-        t.not_implemented += 1;
-        if t.first_reason.is_none() {
-            t.first_reason = Some(what.to_owned());
-        }
-        let short: String = format!("{}: {what}", s.name()).chars().take(90).collect();
-        *self.reasons.entry(short).or_default() += 1;
-    }
-
-    #[must_use]
-    pub fn tally(&self, s: Stage) -> Tally {
-        self.stages.get(&s).cloned().unwrap_or_default()
-    }
-
-    /// A plain table, one row per stage in run order.
-    #[must_use]
-    pub fn render(&self) -> String {
-        use std::fmt::Write as _;
-        let mut o = format!(
-            "package {}\n{:<14} {:>5} {:>8} {:>8}  first reason\n",
-            self.package, "stage", "ok", "not-impl", "blocked"
-        );
-        for s in Stage::ALL {
-            let t = self.tally(s);
-            let reason: String = t
-                .first_reason
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect();
-            let _ = writeln!(
-                o,
-                "{:<14} {:>5} {:>8} {:>8}  {reason}",
-                s.name(),
-                t.ok,
-                t.not_implemented,
-                t.blocked
-            );
-        }
-        o
-    }
-}
+use hd_base::Hash128;
 
 /// What the inliner did, as its jobs tell it (`selfhost/src/inline/driver.hd`,
 /// `Work`).

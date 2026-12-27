@@ -7,8 +7,6 @@
 //! limits, the engine's features, what a REPL session keeps, and what tools
 //! read of a module.
 
-#[cfg(feature = "checked-report")]
-mod count_audit;
 mod origins;
 pub mod views;
 pub mod work;
@@ -17,8 +15,6 @@ use std::collections::BTreeSet;
 
 use hd_base::Hash128;
 
-#[cfg(feature = "checked-report")]
-pub use count_audit::resolve as resolve_count_audit;
 pub use origins::{FunctionOrigins, InstructionOrigin, StaticData, read_origins};
 
 /// WebAssembly extensions available to instruction selection. Raw Wasm

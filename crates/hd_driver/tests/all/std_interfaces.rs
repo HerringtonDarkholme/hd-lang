@@ -6,7 +6,6 @@
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
 
-use hd_base::Stage;
 use hd_cache::{CacheStore, MemoryStore};
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
 use hd_iface::{ItemData, Names, decode_items, encode_items};
@@ -67,15 +66,6 @@ fn std_interfaces_build_with_no_diagnostic() {
     let out = cold_hello();
     assert!(out.diags.is_empty(), "{}", out.render());
     assert!(out.wasm.is_some(), "hello world links");
-    for st in [Stage::UnitIface, Stage::HeaderCheck, Stage::Coherence] {
-        let t = out.report.tally(st);
-        assert_eq!(
-            (t.not_implemented, t.blocked),
-            (0, 0),
-            "{}",
-            out.report.render()
-        );
-    }
 }
 
 #[test]
@@ -370,16 +360,7 @@ fn std_typed_signatures_compile_through_headers() {
     );
     crate::add_facades(&mut s);
     let out = run(&s);
-    let t = out.report.tally(Stage::UnitIface);
-    assert_eq!((t.not_implemented, t.blocked), (0, 0));
-    assert_eq!(out.report.tally(Stage::HeaderCheck).ok, t.ok);
-    let apart = out.report.tally(Stage::Coherence);
-    assert_eq!((apart.not_implemented, apart.blocked), (0, 0));
-    let text = out.render();
-    assert!(
-        !text.contains("unknown-type") && !text.contains("unknown-import"),
-        "{text}"
-    );
+    assert!(out.diags.is_empty(), "{}", out.render());
 }
 
 /// A signature's written lifetimes, one per local
@@ -474,7 +455,7 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
             out.counters.parsed.len(),
             out.counters.ifaces_built.len(),
             out.counters.modules_checked.len(),
-            out.report.tally(Stage::HeaderCheck).ok,
+            out.counters.parts_computed["HeaderCheck"],
         );
         if let Some(before) = before {
             assert_eq!(work, before, "width{width}/depth{depth}");

@@ -2518,7 +2518,7 @@ impl Ck:
     pub fn syn(&self, n: usize) -> u32:
         word(n)
 
-    # The children after the decorator lines (`NodeRef::parts`).
+    # The children after the decorator lines.
     pub fn parts(&self, n: usize) -> List[usize]:
         src := self.src
         end := src.end(n)

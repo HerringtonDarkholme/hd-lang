@@ -1,52 +1,14 @@
-## A parsed file as the compiler takes it from a stage: the token and tree
-## columns, each lent for one call (`crates/hd_syntax/DESIGN.md` §4.7).
+## A parsed file as the compiler takes it from a stage and gives it to another
+## instance: the token and tree columns (`crates/hd_syntax/DESIGN.md` §4.7).
 use std.ops.Fn
-use pkg.host.Compiler
 use pkg.syntax.green.GreenTree
-use pkg.syntax.lexer.{Diagnostic, TokenBuf}
+use pkg.syntax.lexer.{Diagnostic, Edit, Fix, TokenBuf}
 use pkg.syntax.parser.{Parse, build_item_index}
 
-## Gives `parsed`, whose lexer reported `diagnostics` (what [`encode`]
-## gives), and whose text says `skim` (`pkg.syntax.file_skim`). Cost: one
-## call per column, and the encoding of the diagnostics, O(their text).
-pub fn give(
-    compiler: *mut dyn Compiler,
-    parsed: &Parse,
-    diagnostics: &List[u8],
-    skim: &List[u8],
-) -> void:
-    give_tokens(compiler, &parsed.tokens, diagnostics)
-    tree := &parsed.tree
-    compiler.halves(14, &tree.kind)
-    compiler.words(15, &tree.first_token)
-    compiler.words(16, &tree.last_token)
-    compiler.words(17, &tree.subtree_len)
-    compiler.bytes(18, &encode(&parsed.diagnostics))
-    compiler.words(19, &nodes(&parsed.broken))
-    compiler.words(20, &nodes(&parsed.whole))
-    compiler.bytes(21, skim)
-
-## Gives a text's tokens alone, whose lexer reported `diagnostics`.
-pub fn give_tokens(compiler: *mut dyn Compiler, tokens: &TokenBuf, diagnostics: &List[u8]) -> void:
-    compiler.bytes(1, &tokens.kind)
-    compiler.words(2, &tokens.start)
-    compiler.words(3, &tokens.end)
-    compiler.words(4, &tokens.line_first)
-    compiler.words(5, &tokens.line_start)
-    compiler.words(6, &tokens.line_tok)
-    compiler.halves(7, &tokens.line_indent)
-    compiler.bytes(8, &tokens.line_flags)
-    compiler.words(9, &tokens.com_start)
-    compiler.words(10, &tokens.com_end)
-    compiler.bytes(11, &tokens.com_kind)
-    compiler.words(12, &tokens.resync)
-    compiler.bytes(13, diagnostics)
-
-## Every column of a file, in one list, for the compiler to give to another
-## instance of this stage: each its length in bytes and its elements,
-## little-endian, by tag (`hd_syntax::columns::File::of`). Cost: one push
-## per byte.
-pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skim: &List[u8]) -> List[u8]:
+## Every column of a file whose text says `skim` (`pkg.syntax.file_skim`), in
+## one list: each its length in bytes and its elements, little-endian
+## (`hd_syntax::columns::File::of`). Cost: one push per byte.
+pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
     let mut out: List[u8] = []
     tokens := &parsed.tokens
     tree := &parsed.tree
@@ -65,7 +27,6 @@ pub fn file_columns(parsed: &Parse, diagnostics: &List[u8], skim: &List[u8]) -> 
     words_of(&mut out, &tokens.com_end)
     bytes_of(&mut out, &tokens.com_kind)
     words_of(&mut out, &tokens.resync)
-    bytes_of(&mut out, diagnostics)
     halves_of(&mut out, &tree.kind)
     for column in [&tree.first_token, &tree.last_token, &tree.subtree_len]:
         words_of(&mut out, column)
@@ -93,8 +54,7 @@ fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
 
 ## The parse of a file that another instance parsed, from `bytes`: its text's
 ## length and bytes, then [`file_columns`] (`hd_syntax::columns::File::write`).
-## The compiler has reported the diagnostics and has the skim, so neither is
-## read. Cost: O(bytes).
+## The compiler has the skim, which is not read. Cost: O(bytes).
 pub fn read_file(bytes: List[u8]) -> Parse:
     let mut c = Cursor::new(bytes)
     source := c.bytes_of()
@@ -112,18 +72,19 @@ pub fn read_file(bytes: List[u8]) -> Parse:
         com_kind: c.bytes_of(),
         resync: c.words_of(),
     }
-    c.skip()
     tree := GreenTree {
         kind: c.halves_of(),
         first_token: c.words_of(),
         last_token: c.words_of(),
         subtree_len: c.words_of(),
     }
-    c.skip()
+    # The length of the column.
+    _ := c.word()
+    diagnostics := c.diagnostics()
     broken := [for n in c.words_of() => usize(n)]
     whole := [for n in c.words_of() => usize(n)]
     items := build_item_index(&tree)
-    Parse { source, tokens, tree, diagnostics: [], items, broken, whole }
+    Parse { source, tokens, tree, diagnostics, items, broken, whole }
 
 ## Reads what the compiler wrote, columns or [`word`]s and [`text`]s, so only
 ## a bug makes it malformed.
@@ -145,10 +106,25 @@ impl Cursor:
         self.at += 4
         usize(word_at(&self.bytes, at))
 
-    # Goes past a column.
-    fn skip(&mut self) -> void:
-        n := self.word()
-        self.at += n
+    # What [`encode`] writes.
+    fn diagnostics(&mut self) -> List[Diagnostic]:
+        [for _ in 0..self.word() => self.diagnostic()]
+
+    fn diagnostic(&mut self) -> Diagnostic:
+        code := self.text()
+        _ := self.byte()
+        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        message := self.text()
+        Diagnostic { code, lo, hi, message, fixes: [for _ in 0..self.word() => self.fix()] }
+
+    fn fix(&mut self) -> Fix:
+        message := self.text()
+        exact := self.byte() == 0
+        Fix { message, exact, edits: [for _ in 0..self.word() => self.edit()] }
+
+    fn edit(&mut self) -> Edit:
+        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        Edit { lo, hi, text: self.text() }
 
     fn bytes_of(&mut self) -> List[u8]:
         n := self.word()
@@ -231,9 +207,11 @@ tests:
         parsed := parse(source.clone())
         let mut sent: List[u8] = []
         bytes_of(&mut sent, &source)
-        sent.extend(file_columns(&parsed, &encode(&[]), &[1, 2, 3]))
+        sent.extend(file_columns(&parsed, &[1, 2, 3]))
         read := read_file(sent)
         assert_equal(&read.source, &parsed.source)
+        assert_equal(encode(&read.diagnostics), encode(&parsed.diagnostics))
+        assert(!parsed.diagnostics.is_empty())
         assert_equal(&read.items, &parsed.items)
         assert_equal(&read.broken, &parsed.broken)
         assert_equal(&read.whole, &parsed.whole)

@@ -191,11 +191,6 @@ pub struct Answers:
     ## 0 no, 1 yes, 2 no such module.
     pub published: Map[string, u8] = {}
     pub iface: Map[string, bool] = {}
-    ## Std's public exports, for import hints: the rows of the names this
-    ## unit writes.
-    pub hints: ImportIndex = ImportIndex {}
-    ## The names whose rows the driver gave.
-    pub hinted: Map[string, bool] = {}
     ## Each question asked that the bundle does not answer.
     pub missing: List[string] = []
     ## What was read, while not `held` (`Reads`): each module asked for its
@@ -286,24 +281,14 @@ impl Answers:
         self.iface[unit] = a == "1"
         a == "1"
 
-    ## Where std offers `name`: the rows a bundle lists for it, or those
-    ## the driver's index holds. The driver answers `?` when it has none
-    ## yet, and the index is then built here, once a run.
+    ## Where std offers `name`, by the index that the driver holds. When it has
+    ## none yet, the index is built here, once a run.
     pub fn hint(&mut self, name: string) -> ImportHint:
-        match self.live:
-            .Some(live) =>
-                match live.held_index():
-                    .Some(index) => return index.hint(name)
-                    .None => pass
-                if !self.hinted.contains_key(&name):
-                    rows := live.ask("hints", name)
-                    if rows == "?":
-                        return std_index(live).hint(name)
-                    self.hinted[name] = true
-                    for row in rows.split("\n"):
-                        self.hints.add_row(words(row))
-            .None => pass
-        self.hints.hint(name)
+        let .Some(live) = self.live else:
+            return ImportHint {}
+        match live.held_index():
+            .Some(index) => index.hint(name)
+            .None => std_index(live).hint(name)
 
     # What the driver says of `module`; a bundle's reader notes `question`
     # as missing.
@@ -613,7 +598,7 @@ impl Store:
             .None => pass
         let .Some(live) = world.live else:
             return .None
-        hash_of_hex(live.ask("deep", unit))
+        Hash128::from_hex(live.ask("deep", unit))
 
     ## Keeps the interface of the unit at `path`.
     pub fn add(&mut self, path: string, i: Iface) -> void:
@@ -635,18 +620,6 @@ impl Store:
 ## The package of the unit or module at `path`: its first name.
 pub fn package_of(path: string) -> string:
     path.slice(0, path.find(".").unwrap_or(path.len()))
-
-# A hash as `Hash128.hex` writes it.
-fn hash_of_hex(text: string) -> Hash128?:
-    if text.len() != 32:
-        return .None
-    let mut halves: List[u64] = [0, 0]
-    let at: usize = 0
-    for c in text.chars():
-        k := at / 16
-        halves[k] = (halves[k] << 4) | u64(c.to_digit(16)?)
-        at += 1
-    .Some(Hash128 { lo: halves[1], hi: halves[0] })
 
 pub fn new_store() -> *mut Store:
     box(Store { names: new_names() })

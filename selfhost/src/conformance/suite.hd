@@ -73,14 +73,6 @@ pub struct Diagnostic:
     ## The first byte of it.
     pub lo: usize = 0
 
-## What a stage of the compiler does not carry yet.
-@derive(Debug, Deserialize)
-pub struct Gap:
-    ## `Body` for the check of a body.
-    pub stage: string
-    ## The first reason, for the backend's gaps.
-    pub why: string = ""
-
 @derive(Debug, Serialize, Deserialize)
 pub struct TestCase:
     pub file: string
@@ -103,10 +95,6 @@ pub struct Built:
     pub diagnostics: List[Diagnostic] = []
     ## As `hd` prints them.
     pub rendered: string = ""
-    ## In the order of the stages.
-    pub gaps: List[Gap] = []
-    ## A body that does not check, or the first reason that a stage gave.
-    pub why: string = ""
     pub module: Module? = .None
     ## The test cases of a build of tests.
     pub cases: List[TestCase] = []
@@ -115,8 +103,9 @@ pub struct Built:
     pub stages: Map[string, f64] = {}
 
 impl Built:
-    ## The errors that a case is judged by. `unsupported` is a stage's gap,
-    ## which `gaps` holds, and no diagnostic of the program.
+    ## The errors that a case is judged by. `unsupported` is what
+    ## a stage of the compiler does not carry yet, and no diagnostic of the
+    ## program.
     pub fn errors(&self) -> List[Diagnostic]:
         [for d in &self.diagnostics if d.error && d.code != "unsupported" => *d]
 

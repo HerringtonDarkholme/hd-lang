@@ -18,7 +18,7 @@ interfaces and does not reach around them:
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
-| scheduler | `hd_sched` | `TaskKind::Ext` tasks with dependencies on frontend tasks |
+| threads | `hd_sched` | `par_map`, the batched maps of a task |
 | diagnostics | `hd_diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
 
@@ -68,21 +68,12 @@ There is no MIR stage: the checker's TIR is the input of `Collect` and
 
 ### 11.3 Tasks
 
-The back half's tasks are `TaskKind::Ext` tasks (crates/hd_sched/DESIGN.md §6.1):
+The back half is two tasks in a row (`Run::goes` of `hd_driver`,
+crates/hd_sched/DESIGN.md §6.1), after the front half and `PackageResult`: so
+every module is checked, and so are the headers of every unit.
 
-```rust
-pub enum ExtTask {   // hd_sched
-    Collect,         // after the check entry of every module the program can reach
-    Link,            // created by Collect: emits and links the program
-}
-```
-
-- `Collect` starts only after the `check` entries of every module that the
-  program's roots reach in the module use graph exist, and after the
-  `HeaderCheck` task of every unit they reach (crates/hd_sched/DESIGN.md §6.1). That set comes
-  from the manifest's use lists, so it is known before any check runs.
 - `Collect` looks up the program's `link` entry by the program fast key
-  below. On a miss it collects the instance set and creates one `Link`.
+  below. On a miss it collects the instance set, which `Link` emits and links.
 - **The program fast key.** Before `Collect`, the driver computes
 
   ```text
@@ -935,13 +926,14 @@ printed:
 
 - `hd run`, `hd test` and the playground keep the anchors in the linked
   module's `hd.lines` (§13.10). On a panic or a failing
-  test, the host looks the anchor up in the module's current `check`
-  entry: it says which code line each instruction stands on, or how many
-  newlines below it, and the file's skim says which line that is. That
-  costs microseconds, only when a location is printed, as for a diagnostic's token anchor (crates/hd_cache/DESIGN.md §5.3).
+  test, a job of the `lex` stage looks the anchors up in the modules' current
+  `check` entries (`selfhost/src/diag/frames.hd`): one says which code line
+  each instruction stands on, or how many newlines below it, and the file's
+  skim says which line that is. That is one pass over the program's line
+  table, once for a program and only when a location is printed.
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
-  and printed name, without columns (`hd_run::frames::positions_section`).
+  and printed name, without columns, which the same job writes.
   A tail lists the rows whose value a debug build would have named
   (`flow.panic.report.fallback`), each with its local, so a module that runs
   far from its sources gives the same advice.

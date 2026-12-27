@@ -63,8 +63,6 @@ jobs:
           # archive does. Without it every metric that runs hd failed with
           # "std source directory target/dist/lib/std is missing".
           HD=hd bash scripts/hd-tools.sh std-assets native target-dist-build.json target/dist/lib/std
-          # The `scale` metric's node-kind coverage dumps trees with it.
-          cargo build --release -p hd_syntax --example parse_check
 
       - name: Check out the pinned workspace for resources
         if: ${{ inputs.only == '' || contains(inputs.only, 'resources') || contains(inputs.only, 'build-latency') || contains(inputs.only, 'test-latency') }}

@@ -1,0 +1,47 @@
+# Parses files alone, which `hd` has no command for: the `parse` action of
+# the conformance command contract (`scripts/hd-conformance.sh`).
+#
+#     parse_check [--tree] PATH...    each PATH a file, or a folder whose
+#                                     `.hd` files it takes
+#
+# It prints each diagnostic as `hd check` does, after the file's tree with
+# `--tree`, then how many files have none. The status is 101 when a file has
+# one, and when there is no file.
+#
+# Cost: one walk of each folder, and one read and one parse of each file.
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes, walk}
+use std.path.Path
+use std.process.ExitCode
+use pkg.cache.files.is_directory
+use pkg.parse_check.report
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    let mut files: List[Path] = []
+    let tree = false
+    for value in args():
+        if value == "--tree":
+            tree = true
+        else if is_directory!(value):
+            match walk!(Path(value)):
+                .Ok(found) =>
+                    files.extend([for e in found if string(e.path).ends_with(".hd") => e.path])
+                .Err(error) =>
+                    eprintln("error: $value: $error")
+                    return ExitCode(101)
+        else:
+            files.push(Path(value))
+    let clean: usize = 0
+    for file in files.sorted():
+        match read_bytes!(file):
+            .Ok(bytes) =>
+                let (out, found) = report("$file", string::from_utf8_lossy(bytes), tree)
+                print(out)
+                if found == 0:
+                    clean += 1
+            .Err(error) => eprintln("error: $file: $error")
+    print("$clean/${files.len()} clean\n")
+    if files.is_empty():
+        eprintln("error: no .hd file under the given paths")
+    ExitCode(if files.is_empty() || clean < files.len(): 101 else: 0)

@@ -30,42 +30,65 @@ pub enum Follow:
 
 ## The modules reached from `starts`. `read` gives the facts of the modules
 ## asked for; each is asked for once, and all those that one step finds are
-## asked for together. Each reached module's nearest module above is reached
-## too, whose `pub use` lines decide whether it is visible. Cost: one step
-## per reached module and use.
+## asked for together. Cost: one step per reached module and use.
 pub fn reach(
     t: &Table,
     starts: &List[usize],
     follow: Follow,
     read: fn(&List[usize]) -> List[Facts],
 ) -> Reached:
-    let mut out = Reached {
-        reached: List.filled(t.modules.len(), false),
-        facts: [for _ in &t.modules => Facts {}],
-        refs: [for _ in &t.modules => Refs {}],
-        next: [for _ in &t.modules => []],
+    let mut walk = new_walk(t, starts, follow)
+    while !walk.fresh.is_empty():
+        facts := read(&walk.fresh)
+        walk.go_on(t, facts)
+    walk.done
+
+## A walk that stops where it needs the facts of modules, those of `fresh`, and
+## goes on when it has them. Each reached module's nearest module above is
+## reached too, whose `pub use` lines decide whether it is visible.
+pub struct Walk:
+    pub done: Reached
+    pub fresh: List[usize]
+    follow: Follow
+    resolving: Resolving
+
+pub fn new_walk(t: &Table, starts: &List[usize], follow: Follow) -> Walk:
+    let mut walk = Walk {
+        done: Reached {
+            reached: List.filled(t.modules.len(), false),
+            facts: [for _ in &t.modules => Facts {}],
+            refs: [for _ in &t.modules => Refs {}],
+            next: [for _ in &t.modules => []],
+        },
+        fresh: [],
+        follow,
+        resolving: Resolving::new(t),
     }
-    let mut resolving = Resolving::new(t)
-    let mut found = starts.clone()
-    while true:
-        let mut fresh: List[usize] = []
-        for m in &found:
-            if !out.reached[*m]:
-                out.reached[*m] = true
-                fresh.push(*m)
-        if fresh.is_empty():
-            return out
-        found.clear()
+    walk.find(starts)
+    walk
+
+impl Walk:
+    ## Takes the facts of `fresh`, in its order.
+    pub fn go_on(&mut self, t: &Table, given: List[Facts]) -> void:
+        let mut found: List[usize] = []
         let k: usize = 0
-        for facts in read(&fresh):
-            m := fresh[k]
+        for facts in given:
+            m := self.fresh[k]
             k += 1
-            refs := resolving.refs(t, m, &facts, follow == .Build)
-            next := leads_to(t, m, &refs, follow == .File)
+            refs := self.resolving.refs(t, m, &facts, self.follow == .Build)
+            next := leads_to(t, m, &refs, self.follow == .File)
             found.extend(next.clone())
-            out.next[m] = next
-            out.refs[m] = refs
-            out.facts[m] = facts
+            self.done.next[m] = next
+            self.done.refs[m] = refs
+            self.done.facts[m] = facts
+        self.find(&found)
+
+    fn find(&mut self, found: &List[usize]) -> void:
+        self.fresh = []
+        for m in found:
+            if !self.done.reached[*m]:
+                self.done.reached[*m] = true
+                self.fresh.push(*m)
 
 # The modules that module `m` leads to.
 fn leads_to(t: &Table, m: usize, refs: &Refs, file: bool) -> List[usize]:

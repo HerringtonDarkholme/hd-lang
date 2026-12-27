@@ -18,6 +18,7 @@ use pkg.host.Launcher
 use pkg.host_abi.c.Table
 use pkg.host_abi.schema.{Contract, Interface}
 use pkg.project.manifest.{Grant, HostProvider}
+use pkg.types.wire.Writer
 use std.collections.Set
 use std.fs.{FsRead, canonicalize}
 use std.path.Path
@@ -48,6 +49,7 @@ pub fn homes(program: &Program, files: &List[Files]) -> List[Home]:
 ## provider (`cli.host.package.manifest-consent`). A deny always wins
 ## (`cli.cap.order.deny`), and a flag's `true` consents to nothing
 ## (`cli.host.package.no-flag-consent`).
+@derive(Clone)
 pub struct Consent:
     says: Map[string, bool] = {}
 
@@ -62,6 +64,13 @@ impl Consent:
             if flag.grant == .Deny:
                 says[flag.key] = false
         Consent { says }
+
+    ## For the engine that loads what consents.
+    pub fn write(&self, w: &mut Writer) -> void:
+        w.len(self.says.len())
+        for (name, consents) in &self.says:
+            w.str(*name)
+            w.u8(if *consents: 1 else: 0)
 
     ## The first name of a trait that consents, when none is denied; or the
     ## denied one.

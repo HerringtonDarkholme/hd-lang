@@ -4,7 +4,7 @@
 use pkg.syntax.kind.{BLOCK, ENUM_DECL, FN_DECL, IMPL_DECL, STRUCT_DECL, TESTS_BLOCK, TRAIT_DECL}
 use pkg.syntax.lexer.{TokenBuf, lex}
 use pkg.syntax.parser.{Parse, parse}
-use pkg.syntax.skim.{ENUM, FUNCTION, IMPL, STRUCT, TESTS, TRAIT, skim_lexed}
+use pkg.syntax.skim.{ENUM, FUNCTION, HeaderSkeleton, IMPL, STRUCT, TESTS, TRAIT, skim_lexed}
 use std.fs.{EntryKind, FsRead, list_dir, read_bytes}
 use std.path.Path
 
@@ -77,3 +77,127 @@ it("agrees with the parser on every declaration"):
         checked += expected.len()
         assert_equal(skimmed, expected, reason="$path")
     assert(checked > 1000)
+
+fn skim(text: string) -> HeaderSkeleton:
+    skim_lexed(&lex(text.to_utf8()))
+
+fn token_hash(text: string) -> string:
+    skim(text).token_hash.hex()
+
+fn api_hash(text: string) -> string:
+    skim(text).api_text_hash.hex()
+
+fn template_hash(text: string) -> string:
+    skim(text).template_text_hash.hex()
+
+# A fix holds the file's line ending and byte offsets, so the hashes that key
+# a kept diagnostic see the ending (#1862).
+it("the hashes follow the line endings"):
+    lf := "use std.a # x\n\nfn f() -> i32:\n    +1\n"
+    crlf := lf.replace("\n", "\r\n")
+    one := lf.replace("x\n", "x\r\n")
+    for hash in [token_hash, api_hash, template_hash]:
+        assert(hash(lf) != hash(crlf) && hash(lf) != hash(one) && hash(crlf) != hash(one))
+    # An edit of a plain comment keeps them.
+    edited := crlf.replace("# x", "# y")
+    assert_equal((token_hash(edited), api_hash(edited)), (token_hash(crlf), api_hash(crlf)))
+
+it("the tokens' hash ignores plain comments and blank lines only"):
+    base := "fn f() -> i32:\n    x := 1\n    return x\n"
+    commented := "# lead\n\nfn f() -> i32:  # trailing\n    # own line\n    x := 1\n\n    return x\n"
+    assert_equal(token_hash(base), token_hash(commented))
+    starts := [for line in base.lines() => u32(commented.find(line).expect("a line"))]
+    assert_equal(skim(commented).code_lines, starts)
+    for changed in [
+        base.replace("x := 1", "x := 2"),
+        base.replace("x := 1", "x :=  1"),
+        base.replace("    return", "\treturn"),
+        "## doc\n$base",
+    ]:
+        assert(token_hash(base) != token_hash(changed), reason=changed)
+
+it("the interface's hash leaves out statements and breaks inside brackets"):
+    function := "fn f(a: i32, b: i32) -> i32: a + b\n"
+    base := "use std.io\n\nlimit := 10\nif limit > 3:\n    println(\"big\")\n\n$function"
+    for same in [
+        base.replace("limit := 10", "limit := 11").replace("\"big\"", "\"bigger\""),
+        "use std.io\n\n${function}println(\"after\")\n",
+        base.replace("(a: i32, b: i32)", "(\n    a: i32,\n    b: i32\n)"),
+    ]:
+        assert(same != base)
+        assert_equal(api_hash(same), api_hash(base), reason=same)
+    for changed in [base.replace("std.io", "std.fs"), base.replace("b: i32", "b: i64")]:
+        assert(api_hash(changed) != api_hash(base), reason=changed)
+    # The layout of a `by` implementation is kept.
+    first := "impl User by Structure:\n    name = if flag:\n        \"x\"\n    other = \"y\"\n"
+    assert(api_hash(first) != api_hash(first.replace("\n    other", "\n        other")))
+
+# Each body of `base` is a number, the last of its line. The bodies in `read`
+# belong to the templates' hash.
+fn check_bodies(base: string, bodies: usize, read: List[usize]) -> void:
+    for body in 1..bodies + 1:
+        edited := base.replace("$body\n", "${body}0\n").replace("\"$body\"\n", "\"${body}0\"\n")
+        assert(edited != base)
+        same := template_hash(edited) == template_hash(base)
+        assert_equal(same, !read.contains(&body), reason="body $body")
+
+it("the templates' hash keeps the bodies that an interface reads"):
+    # A function with no result type has an inferred one.
+    signatures := """
+pub fn f() -> i32:
+    1
+fn g() -> i32:
+    2
+fn h(x: fn() -> i32) -> i32 $ Console:
+    3
+fn k():
+    4
+impl[T] Show for T by Structure:
+    fn show(self) -> string:
+        "5"
+    fn say(self) -> void $ Console:
+        6
+"""
+    check_bodies(signatures, 6, [2, 4, 5, 6])
+    # However the implementations nest and order.
+    implementations := """
+fn a() -> i32 $ Console:
+    1
+impl Show for P by Structure:
+    fn b() -> i32 $ Console:
+        2
+fn c() -> i32 $ Console:
+    3
+impl Show for Q:
+    fn d() -> i32 $ Console:
+        4
+impl Show for R by Structure:
+    fn e() -> i32 $ Console:
+        5
+    fn f() -> i32 $ Console:
+        6
+fn g() -> i32 $ Console:
+    7
+"""
+    check_bodies(implementations, 7, [2, 5, 6])
+
+# Only a `use` line is one (#1881): not a name that starts with it, a line of
+# a string, or an assignment to a name like it.
+it("the uses are the `use` lines, by the tests blocks"):
+    quotes := "\"\"\""
+    lf := "use std.a # note\npub use std.b.{c}\nuse std.g.{\n    h,\n    i,\n}\nuser := 1\nuse := 2\nuse\nfoo(1)\nfn f() -> void:\n    use self.d as e\n    s := $quotes\nuse std.in_string\n$quotes\ntests:\n    use pkg.t\n    use std.u.{v}\n    s := $quotes\nuse pkg.in_string\n$quotes\n    test \"x\":\n        assert(true)\nuse std.after\n"
+    for text in [lf, lf.replace("\n", "\r\n")]:
+        found := skim(text)
+        lines := fn(ranges: List[(u32, u32)]) -> List[string]:
+            [for (lo, hi) in ranges => text.slice(usize(lo), usize(hi)).replace("\r", "")]
+        assert_equal(
+            lines(found.uses.clone()),
+            [
+                "use std.a",
+                "use std.b.{c}",
+                "use std.g.{\n    h,\n    i,\n}",
+                "use self.d as e",
+                "use std.after",
+            ],
+        )
+        assert_equal(lines(found.test_uses.clone()), ["use pkg.t", "use std.u.{v}"])

@@ -1,0 +1,236 @@
+## What a program may do of its host, which the grants of its package and the
+## `--cap` flags of the command limit together (Grant Precedence). The host
+## checks each access against these limits.
+##
+## Cost: one step for each grant, flag and scope, and one job of the launcher
+## for all the paths.
+use pkg.command.compile.{asked, job}
+use pkg.host.Launcher
+use pkg.project.manifest.Grant
+use pkg.types.wire.Writer
+use std.collections.Set
+use std.encoding.json.{Json, JsonObject}
+use std.host.{Env, Sys, temp_dir}
+use std.path.Path
+
+## What the grants say of one host trait.
+@derive(Eq, Debug, Clone)
+pub enum Limit:
+    ## No limit, and the grants say so.
+    Any
+    ## The total deny (`cli.cap.total.*`).
+    Deny
+    ## What these scopes cover (`cli.cap.partial.*`).
+    Only(scopes: List[string])
+
+## The limit of each host trait that the grants name. Every other trait has none
+## (`cli.cap.order.default`).
+@derive(Clone)
+pub struct Limits:
+    of: Map[string, Limit] = {}
+
+## The host traits whose scopes are paths.
+let PATHS: List[string] = ["FsRead", "FsWrite"]
+
+## Those of `table`, whose paths are relative to `directory`, and of `flags`,
+## whose paths are relative to `here` (`cli.cap.scope.path.relative`).
+pub fn limits!(
+    table: &List[(string, Grant)],
+    directory: string,
+    flags: &List[(string, Grant)],
+    here: string,
+) -> Result[Limits, string] $ Env + Launcher + Sys:
+    let mut of: Map[string, Limit] = {}
+    for (key, grant) in table:
+        old := of.get(&key).map(fn(old): old.clone())
+        of[key] = match (old, grant):
+            (.Some(.Deny), _) => Limit.Deny
+            (_, grant) => limit(key, grant, directory)
+    # The flags that name a trait replace its table's value, and add up.
+    let mut flagged: Set[string] = Set::new()
+    for (key, grant) in flags:
+        first := flagged.insert(key)
+        old := of.get(&key).map(fn(old): old.clone())
+        of[key] = match (old, limit(key, grant, here)):
+            (.Some(.Deny), _) => Limit.Deny
+            (_, .Deny) => Limit.Deny
+            (.Some(.Any), _) if !first => Limit.Any
+            (.Some(.Only(old)), .Only(more)) if !first => Limit.Only([old..., more...])
+            (_, new) => new
+    let mut limits = Limits { of }
+    limits.follow!()?
+    .Ok(limits)
+
+fn limit(key: string, grant: &Grant, base: string) -> Limit $ Env + Sys:
+    match grant:
+        .All => .Any
+        .Deny => .Deny
+        .Scopes(scopes) if !PATHS.contains(&key) => .Only(scopes.clone())
+        .Scopes(scopes) =>
+            temporary := temp_dir()
+            .Only(
+                scopes.map(fn(scope):
+                    "${(if *scope == "temp": temporary else: Path(base).join(*scope))}"
+                )
+            )
+
+## The real path of each of `paths`, as far as it exists
+## (`cli.cap.scope.path.resolved`).
+pub fn real_paths!(paths: &List[string]) -> Result[List[string], string] $ Launcher:
+    if paths.is_empty():
+        return .Ok([])
+    let mut w = job("paths")
+    w.len(paths.len())
+    for path in paths:
+        w.str(*path)
+    asked!(w, fn(r): [for _ in 0..r.count() => r.str()])
+
+## The grants `table` of the package in `directory`, each path of which is the
+## real one (`cli.install.path-scopes`).
+pub fn real!(
+    table: &List[(string, Grant)],
+    directory: string,
+) -> Result[List[(string, Grant)], string] $ Env + Launcher + Sys:
+    limits := limits!(table, directory, &[], directory)?
+    .Ok([for (key, _) in table => (key, limits.of.get(&key).map(fn(l): l.grant()).unwrap_or(.All))])
+
+impl Limit:
+    fn grant(&self) -> Grant:
+        match self:
+            .Any => .All
+            .Deny => .Deny
+            .Only(scopes) => .Scopes(scopes.clone())
+
+impl Limits:
+    pub fn none() -> Limits:
+        Limits {}
+
+    # Has each path be the real one, so none leaves the directory that it names.
+    fn follow!(&mut self) -> Result[void, string] $ Launcher:
+        let mut paths: List[string] = []
+        # How many of them each trait has.
+        let mut counts: List[(string, usize)] = []
+        for key in &PATHS:
+            match self.of.get(key):
+                .Some(.Only(scopes)) =>
+                    counts.push((*key, scopes.len()))
+                    paths.extend(scopes.clone())
+                _ => ()
+        real := real_paths!(&paths)?
+        let at: usize = 0
+        for (key, n) in counts:
+            self.of[key] = Limit.Only(real.slice(at, at + n))
+            at += n
+        .Ok(())
+
+    ## What a test case may do beside: read the package's directory and its own
+    ## temporary one, and write the latter, unless the grants say otherwise
+    ## (`cli.test.env.grant.*`). Both are real paths.
+    pub fn of_case(&self, package: string, own: string) -> Limits:
+        let mut of = self.of.clone()
+        for (key, more) in [("FsRead", [package, own]), ("FsWrite", [own])]:
+            match of.get(&key):
+                .None => of[key] = Limit.Only(more)
+                .Some(.Only(scopes)) => of[key] = Limit.Only([scopes.clone()..., more...])
+                .Some(_) => ()
+        Limits { of }
+
+    ## The traits that have a limit, by their names.
+    fn sorted(&self) -> List[(string, Limit)]:
+        let mut all = [for (key, limit) in &self.of if limit != .Any => (*key, limit.clone())]
+        all.sort_by_key(fn(entry): entry._0)
+        all
+
+    pub fn write(&self, w: &mut Writer) -> void:
+        all := self.sorted()
+        w.len(all.len())
+        for (key, limit) in all:
+            w.str(key)
+            match limit:
+                .Only(scopes) =>
+                    w.u8(1)
+                    w.len(scopes.len())
+                    for scope in scopes:
+                        w.str(scope)
+                _ => w.u8(0)
+
+    ## As the JavaScript host reads them: `false`, or the scopes.
+    pub fn json(&self) -> Json:
+        let mut fields = JsonObject::new()
+        for (key, limit) in self.sorted():
+            fields.set(
+                key,
+                match limit:
+                    .Only(scopes) =>
+                        .Array(scopes.map(fn(scope): Json.Text(*scope)))
+                    _ => .Bool(false)
+            )
+        .Object(fields)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.taken
+    use pkg.types.wire.reader
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.testing.it_each
+
+    ## The grants of `text`: `KEY` for all of it, `-KEY` for none, and
+    ## `KEY=SCOPE,SCOPE`.
+    fn grants(text: string) -> List[(string, Grant)]:
+        words := text.split(" ").filter(fn(word): word != "").collect::[List[string]]()
+        words.map(fn(word):
+            match (word.strip_prefix("-"), word.split_once("=")):
+                (.Some(key), _) => (key, Grant.Deny)
+                (_, .Some((key, scopes))) => (key, Grant.Scopes(scopes.split(",").collect()))
+                _ => (*word, Grant.All)
+        )
+
+    fn answered(job: List[u8]) -> Result[List[u8], string]:
+        let mut r = reader(job)
+        kind := r.str()
+        .Ok(taken(kind, &mut r).unwrap_or([]))
+
+    ## Those of a package in `/w` and of flags in `/h`, as the host reads them.
+    fn found!(table: string, flags: string) -> Limits:
+        $.with(
+            Env=ScriptedEnv::new({}),
+            Launcher=box(FakeLauncher { compiled: answered }),
+            Sys=ScriptedSys::new({ "os": "linux" }),
+        ):
+            limits!(&grants(table), "/w", &grants(flags), "/h").unwrap()
+
+    it_each(
+        "a deny wins, then the flags, then the table",
+        [
+            (
+                "Http=a.com -Process FsRead=data",
+                "",
+                "{\"FsRead\":[\"/w/data\"],\"Http\":[\"a.com\"],\"Process\":false}",
+            ),
+            ("Http=a.com -Process", "Process Http", "{\"Process\":false}"),
+            ("Http", "-Http", "{\"Http\":false}"),
+            ("Http=a", "Http=b Http=c", "{\"Http\":[\"b\",\"c\"]}"),
+            ("Http=a", "Http=b Http", "{}"),
+            ("Http=a", "Http Http=b", "{}"),
+            ("Env", "Clock", "{}"),
+            # Only a scope that is a path has a base, and `temp` names a directory.
+            (
+                "FsRead=../a,/b,temp Process=temp",
+                "FsWrite=out,./temp",
+                "{\"FsRead\":[\"/w/../a\",\"/b\",\"/tmp\"],\"FsWrite\":[\"/h/out\",\"/h/./temp\"],\"Process\":[\"temp\"]}",
+            ),
+        ],
+        body=fn!(row: (string, string, string)):
+            assert_equal("${found!(row._0, row._1).json()}", row._2)
+    )
+
+    it_each(
+        "a case reads its package, and writes its own directory",
+        [
+            ("", "{\"FsRead\":[\"/w\",\"/t/3\"],\"FsWrite\":[\"/t/3\"]}"),
+            ("FsRead -FsWrite", "{\"FsWrite\":false}"),
+            ("FsRead=/d FsWrite", "{\"FsRead\":[\"/d\",\"/w\",\"/t/3\"]}"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal("${found!(row._0, "").of_case("/w", "/t/3").json()}", row._1)
+    )

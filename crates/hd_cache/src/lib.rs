@@ -22,7 +22,7 @@ pub use store::{
 /// toolchain key, so a layout change misses instead of misreading. It is the
 /// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
 /// (`the_layout_has_one_number`).
-pub const LAYOUT_VERSION: u16 = 60;
+pub const LAYOUT_VERSION: u16 = 61;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.
@@ -34,18 +34,6 @@ pub fn toolchain_key(compiler: &str, target: &str, options: &str) -> Hash128 {
     k.u16(LAYOUT_VERSION);
     k.str("xxh3-128");
     k.str(options);
-    k.finish()
-}
-
-/// `parse_key(f) = H("parse", toolchain, source_hash(f))`: an empty entry
-/// whose presence says that these bytes parse without a diagnostic. A
-/// `check` hit needs it, since its key ignores comments and blank lines,
-/// which can still detach a documentation comment.
-#[must_use]
-pub fn parse_key(toolchain: Hash128, source_hash: Hash128) -> Hash128 {
-    let mut k = StableHasher::new("parse");
-    k.hash(toolchain);
-    k.hash(source_hash);
     k.finish()
 }
 

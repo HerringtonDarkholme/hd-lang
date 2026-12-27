@@ -17,7 +17,7 @@ use pkg.graph.given.{
     Unit,
 }
 use pkg.graph.rows.Bytes
-use pkg.graph.spelled.Spelled
+use pkg.modules.spelled.Spelled
 use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEMENTS}
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -60,19 +60,27 @@ impl Source:
 struct Disk:
     records: Map[usize, List[u8]] = {}
     claims: List[string] = []
+    # What the check of each module found, and the modules whose rows the run
+    # took.
+    found: List[u8] = []
+    rows: List[usize] = []
     # The modules whose flows the run read.
     flows: List[usize] = []
 
 impl Store for Disk:
-    fn claim(&mut self, package: usize, key: Hash128) -> bool:
-        self.claims.push("$package ${key.hex()}")
+    fn claim(&mut self, key: Hash128) -> bool:
+        self.claims.push(key.hex())
         true
 
-    fn record(&mut self, set: usize) -> List[u8]:
+    fn record(&mut self, set: usize, _key: Hash128) -> List[u8]:
         self.records.get(&set).map_or([], fn(r): r.clone())
 
     fn text(&mut self, m: usize) -> string:
         "Shown$m"
+
+    fn check(&mut self, m: usize, _at: usize, _len: usize, _key: Hash128) -> u8?:
+        self.rows.push(m)
+        self.found.get(m)
 
     fn flow(&mut self, m: usize) -> List[u8]:
         self.flows.push(m)
@@ -97,6 +105,7 @@ fn given(sources: &List[Source]) -> Given:
             key: hash("package $p"),
             fetched: false,
             partial: false,
+            checks: hash("checks $p"),
             record: hash("record $p"),
             requires: [],
             roots: zero,
@@ -214,6 +223,7 @@ fn play_given(
     templates: bool,
 ) -> Did:
     let mut did = Did {}
+    disk.found = [for s in sources => s.found]
     unit_of := [for m in &g.modules => m.unit]
     # The jobs that did not end, by unit.
     let mut left: List[usize] = [for _ in &g.units => 0]
@@ -225,7 +235,7 @@ fn play_given(
         for next in replace(&mut todo, []):
             let job: usize? = match &next:
                 .Build(u, _) => .Some(u)
-                .Uses(u, _, _, _) => .Some(u)
+                .Uses(u, _) => .Some(u)
                 .Parse(m, _) => .Some(unit_of[m])
                 .Check(m, _, _, _, _) => .Some(unit_of[m])
                 _ => .None
@@ -240,8 +250,8 @@ fn play_given(
                     declared := if templates && u == 1: [("m1", "app/m1/Shown1")] else: []
                     asked.push(.Built(u, note(u, &sources[u], declared), 10, sources[u].uses_len()))
                     did.jobs.push("build $u")
-                .Uses(u, _, _, _) =>
-                    asked.push(.Used(u, .Some(sources[u].uses_len())))
+                .Uses(u, _) =>
+                    asked.push(.Used(u, sources[u].uses_len()))
                     did.jobs.push("uses $u")
                 .Check(m, _, _, row, _) =>
                     if row.is_none():
@@ -315,7 +325,8 @@ it("a cold run does each job once, in any order, and a warm one none"):
         warm := play(&chain(), kept, last)
         assert_equal(&warm.jobs, &[])
         assert_equal(&warm.reported, &["0", "1", "2", "3", "4"])
-        assert_equal(warm.calls, 5)
+        # The rows that still hold are taken in the first call.
+        assert_equal(warm.calls, 1)
 
 it("a unit is settled when its last job ends, and what reads it may still run"):
     assert_equal(&play(&chain(), disk(), false).settled, &[0, 1, 2, 3, 4])

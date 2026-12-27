@@ -3,7 +3,7 @@
 ## (`crates/hd_iface/DESIGN.md` §4.13).
 use std.mem.replace
 use pkg.host.Compiler
-use pkg.resolve.hints.ImportIndex
+use pkg.resolve.hints.{ImportIndex, read_index}
 use pkg.graph.project.{NONE, PUBLISHED, Project, TEST, USABLE, read_project}
 use pkg.resolve.job.Job
 use pkg.resolve.world.{Place, Questions}
@@ -135,15 +135,27 @@ impl Driver:
         request.extend(body.clone())
         _ := self.compiler.ask(&request)
 
+    ## The compiler's answer to `what`, which gives it `body`.
+    pub fn give_it(&mut self, what: string, body: &List[u8]) -> List[u8]:
+        let mut request = "$what\n".to_utf8()
+        request.extend(body.clone())
+        let mut into = List::filled(self.compiler.ask(&request), u8(0))
+        self.compiler.answer(&mut into)
+        into
+
     ## The compiler's answer to `request`.
     pub fn raw(&mut self, request: string) -> List[u8]:
         self.read(request)
 
-    ## Ends the job before, and takes the next; empty when there is none.
-    pub fn next(&mut self) -> List[u8]:
+    ## Ends the job before.
+    pub fn reset(&mut self) -> void:
         self.reach = .None
         self.starts = []
         self.unit = NONE
+
+    ## Takes the next job; empty when there is none.
+    pub fn next(&mut self) -> List[u8]:
+        self.reset()
         self.read("next")
 
     ## Takes what the run is about from its loop, which is in this instance.
@@ -179,12 +191,10 @@ impl Driver:
         project := self.project()
         project.modules[project.module(path).expect("the run has the module")].key()
 
-    ## Parses the file of a job of its own. The compiler keeps the parse, for
-    ## the unit's job, which may be another instance's: so this does not.
-    pub fn parse(&mut self) -> File:
-        let mut answer = self.read("source -")
-        _ := answer.pop()
-        File::new(answer, self.chain_limit)
+    ## Ends a job that names no unit, such as the parse of a file. Gives the
+    ## keys of the files that went, as [`Driver.begin`] does.
+    pub fn turn(&mut self) -> List[string]:
+        self.files.turn()
 
     # Whether the job may read the interface of the unit at `path`: its
     # unit's, or one it reaches. An import of a test unit from outside never
@@ -283,6 +293,10 @@ impl Questions for Driver:
         self.read("earlier $module")
 
     fn held_index(&mut self) -> (*ImportIndex)?:
+        if self.index.is_none():
+            rows := self.read("index")
+            if !rows.is_empty():
+                self.index = .Some(box(read_index(string::from_utf8_lossy(rows))))
         self.index
 
     fn keep_index(&mut self, index: *ImportIndex) -> void:
@@ -320,15 +334,7 @@ tests:
             for (k, b) in self.said.iter().enumerate():
                 into[k] = *b
 
-        fn source_len(&mut self) -> usize:
-            0
-        fn source(&mut self, _into: &mut List[u8]) -> void:
-            pass
         fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
-            pass
-        fn halves(&mut self, _tag: u32, _column: &List[u16]) -> void:
-            pass
-        fn words(&mut self, _tag: u32, _column: &List[u32]) -> void:
             pass
 
     # A driver of `n` units of one module each, `app.u0` on, each of which uses
@@ -359,6 +365,10 @@ tests:
         driver.project = .Some(box(project))
         driver
 
+    # The check of the module of unit `u`, with its `tests:` block.
+    fn checks(u: usize) -> Job:
+        Job { goal: .Bodies, unit: u, tested: true, modules: [u] }
+
     it(
         "a job opens what its unit reaches, and one that checks what its tests and every module read",
     ):
@@ -366,12 +376,12 @@ tests:
         driver := driver_of(6, taken)
         opened := fn() -> List[usize]: [for k in 0..6 if driver.ask("iface", "app.u$k") == "1" => k]
         # The unit of a test module is read by its own jobs alone.
-        _ := driver.begin(&read_line("goal entry 0 0 0"))
+        _ := driver.begin(&Job { goal: .Entry, unit: 0, tested: false, modules: [0] })
         assert_equal(opened(), [0, 1, 3])
         assert_equal(driver.ask("universe", "app.u0"), "app.u0,app.u1")
-        _ := driver.begin(&read_line("goal entry 2 0 2"))
+        _ := driver.begin(&Job { goal: .Entry, unit: 2, tested: false, modules: [2] })
         assert_equal(opened(), [2, 3])
-        _ := driver.begin(&read_line("goal bodies 0 1 0"))
+        _ := driver.begin(&checks(0))
         assert_equal(opened(), [0, 1, 3, 4, 5])
         assert_equal(driver.ask("universe", "app.u0"), "app.u0,app.u1,app.u5")
         assert_equal(driver.ask("closure", "app.u1"), "app.u1,app.u2,app.u3,app.u4")
@@ -388,12 +398,12 @@ tests:
         driver := driver_of(6, taken)
         for k in 0..6:
             driver.files.add("app.u$k", box(File::new([], MAX_CHAIN_LINKS)), true)
-        assert_equal(driver.begin(&read_line("goal bodies 0 1 0")).settled, ["app.u4", "app.u1"])
+        assert_equal(driver.begin(&checks(0)).settled, ["app.u4", "app.u1"])
         held := fn() -> List[usize]: [for k in 0..6 if driver.files.get("app.u$k").is_some() => k]
         assert_equal(held(), [0, 2, 3, 5])
         taken.settled.push(0)
-        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")).settled, ["app.u0"])
-        assert_equal(driver.begin(&read_line("goal bodies 5 1 5")).settled, [])
+        assert_equal(driver.begin(&checks(5)).settled, ["app.u0"])
+        assert_equal(driver.begin(&checks(5)).settled, [])
         assert_equal(held(), [2, 3, 5])
 
     # Files of ten bytes each, asked for as `Driver.file` does.

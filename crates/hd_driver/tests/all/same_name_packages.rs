@@ -85,12 +85,6 @@ fn same_named_dependencies_are_two_packages() {
     assert!(cold.modules.contains(&"money$2".to_owned()));
     // A file of a package whose name another shares is named by identity.
     assert!(cold.files.contains(&"</w/b>/src/lib.hd".to_owned()));
-    // User text names both packages `money`.
-    assert_eq!(
-        cold.user_text("`money$2.make` and `money.make`"),
-        "`money.make` and `money.make`"
-    );
-
     // Warm, no edit: everything hits.
     let warm = ok(run(&store, &main, &deps));
     assert!(warm.counters.modules_checked.is_empty());

@@ -1,15 +1,17 @@
 ## `hd check` and `hd lint` (`cli.check.*`, `cli.lint.*`, `cli.file.check-test`,
-## `cli.package.whole`): this loads what the command line names, the compiler
-## checks it ([`pkg.command.compile`]), and this prints what it found. With
+## `cli.package.whole`): this loads what the command line names, checks it
+## ([`pkg.command.check_plan`]), and prints what that found. With
 ## `--fix` it applies the safe fix-its first ([`pkg.diag.fix`]).
 ##
 ## Cost: the load, the compiler's check and the reports. A fix also reads each
 ## file of the package once, each of its checks sends the texts that changed,
 ## and one after a change of `hd.toml` loads the package again.
-use pkg.command.compile.{Builds, Check, Level, Target, check, named}
+use pkg.command.check_plan.{Check, Target, checked, command_policy}
+use pkg.command.compile.Builds
 use pkg.command.loaded.{Means, Package as Loaded, alone, load, no_package, one, whose}
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
+use pkg.command.test_jobs.Unit
 use pkg.command.words.{Flag, Flags, Words}
 use pkg.deps.machine.Machine
 use pkg.deps.place.targets
@@ -18,6 +20,7 @@ use pkg.diag.fix.{Names, Package, run as fix_package}
 use pkg.diag.record.{Report, error}
 use pkg.diag.render.{Summary, check_report, lines, summary_line}
 use pkg.host.Launcher
+use pkg.lint.rules.Level
 use std.console.{eprint, print}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text, write_atomic}
 use std.host.{Env, Sys}
@@ -97,10 +100,6 @@ fn options(command: string, args: List[string]) -> Result[Options, string]:
         return .Err("`hd $command` takes a FILE or `-p NAME`, not both")
     .Ok(out)
 
-## The place of a report in what `hd lint` prints.
-fn place(report: &Report) -> (string?, u64?, u64?, string?):
-    (report.place.file, report.place.line, report.place.column, report.code)
-
 ## `hd check`, or with the command `lint` `hd lint`.
 pub fn run!(
     command: string,
@@ -110,11 +109,10 @@ pub fn run!(
         .Ok(options) => options
         .Err(why) => return fail(why)
     # A wrong name is an error before any package is read.
-    for levels in options.levels.clone():
-        if !levels.is_empty():
-            match named!(levels):
-                .Ok(_) => ()
-                .Err(why) => return fail(why)
+    for levels in options.levels.as_ref():
+        match command_policy(levels):
+            .Ok(_) => ()
+            .Err(why) => return fail(why)
     if options.fix:
         return match fix!(command, options):
             .Ok(status) => status
@@ -127,13 +125,10 @@ pub fn run!(
                 all: options.all,
                 levels: options.levels.clone(),
             }
-            match check!(&wanted):
+            match checked!(&wanted):
                 .Ok(found) => found
                 .Err(why) => return fail(why)
         .Err(why) => (0, [error(why)])
-    let mut reports = reports
-    if options.levels.is_some():
-        reports.sort_by_key(place)
     let errors: u64 = 0
     for report in &reports:
         if report.is_error():
@@ -163,12 +158,13 @@ fn named_by!(
                 loaded := load!(members.map(fn(m): m.directory), &options.builds)?
                 let mut all: List[Target] = []
                 for (package, member) in loaded.into_iter().zip(members):
-                    all.push(Target { number: package.number, member: .Some(member.shown) })
+                    all.push(target(package, member.directory, member=.Some(member.shown)))
                 return .Ok(all)
             .None => ()
         why := "${no_package(command)}; or pass a FILE to check it as a single-file program"
-        loaded := load!([found.package.ok_or(why)?], &options.builds)?
-        return .Ok(loaded.map(fn(package): Target { number: package.number }))
+        root := found.package.ok_or(why)?
+        loaded := load!([root], &options.builds)?
+        return .Ok([for package in loaded => target(package, root)])
     path := Path(file)
     if path.extension() != .Some("hd"):
         return .Err("`$path` is not an .hd file; `hd $command` takes a FILE.hd")
@@ -177,9 +173,32 @@ fn named_by!(
     match found.package:
         .Some(directory) if !found.alone =>
             loaded := load!([directory], &options.builds)?
-            only := Option.Some(found.listed)
-            .Ok(loaded.map(fn(package): Target { number: package.number, only }))
-        _ => .Ok([Target { number: alone!(file, .None, &options.builds)?.number }])
+            listed := found.listed
+            .Ok([for package in loaded => target(package, directory, file=.Some(listed))])
+        _ =>
+            single := alone!(file, .None, &options.builds)?
+            unit := Unit {
+                number: single.number,
+                basis: single.basis.clone(),
+                root: "",
+                alone: true,
+            }
+            .Ok([Target { unit, problems: single.problems }])
+
+## The check of `package`, which is in the directory `root`, or of its `file`.
+fn target(package: Loaded, root: string, file: string? = .None, member: string? = .None) -> Target:
+    Target {
+        problems: package.program.problems.clone(),
+        lint: package.program.lint.clone(),
+        unit: Unit {
+            number: package.number,
+            basis: package.basis.clone(),
+            root,
+            file,
+            member,
+            package: .Some(package),
+        },
+    }
 
 ## A file that a fix may change: the name its reports have, the path that the
 ## compiler lists it by, and where it is.
@@ -208,8 +227,7 @@ fn files(package: &Loaded) -> List[Fixable]:
 
 ## The package here, whose files a fix may change.
 struct Here:
-    number: u64
-    directory: string
+    package: Loaded
     files: List[Fixable]
     # What each file held at first.
     before: List[string]
@@ -219,21 +237,21 @@ struct Here:
 
 impl Here:
     fn with_texts!(&mut self, texts: List[(string, string)]) -> Result[List[Report], string]:
-        let number = self.number
+        directory := self.package.files.directory
+        let package = self.package.clone()
         for (listed, text) in &texts:
             if listed == MANIFEST:
                 # What it grants and requires is of the manifest as fixed.
-                edited := Edited { directory: self.directory, text }
-                number = self.means.load!(self.directory, &self.builds, edited=.Some(edited))?
-                    .number
+                edited := Edited { directory, text }
+                package = self.means.load!(directory, &self.builds, edited=.Some(edited))?
         wanted := Check {
-            targets: [Target { number }],
+            targets: [target(package, directory)],
             all: true,
             levels: self.levels.clone(),
             texts,
         }
         $.with(FsRead=self.means.read, Launcher=self.means.launcher):
-            check!(&wanted).map(fn(found): found._1)
+            checked!(&wanted).map(fn(found): found._1)
 
 impl Package for Here:
     fn check!(&mut self, texts: &List[string]) -> List[Report]:
@@ -276,8 +294,7 @@ fn fix!(
             .Err(_) => ()
     names := Names::new([for file in &kept => file.shown])
     let mut here = Here {
-        number: package.number,
-        directory: package.files.directory,
+        package,
         files: kept,
         before: before.clone(),
         levels: options.levels.clone(),
@@ -289,6 +306,7 @@ fn fix!(
     .Ok(if done.failed: HD_FAILURE else: 0)
 
 tests:
+    use pkg.command.check_jobs.Finding
     use pkg.command.testing.{SHOP, World}
     use pkg.diag.record.{Edit, Fix, Place}
     use std.testing.it_each
@@ -336,15 +354,20 @@ tests:
     )
 
     it_each("a job names what the command line does", [
-        ("--tests --jobs 2 --target=wasm64", " target=wasm64 jobs=2 /work", " 0 tests"),
-        ("src/a.hd", " jobs=0 /work", " 0 only=src/a.hd"),
-        ("/tmp/x.hd --all", " jobs=0 file=/tmp/x.hd holds=pass", " 0 all"),
-    ], body=fn!(row: (string, string, string)):
+        (
+            "--tests --jobs 2 --target=wasm64",
+            " target=wasm64 jobs=2 /work",
+            " 0( | ) documented",
+            " 0.0 0.1 tests",
+        ),
+        ("src/a.hd", " jobs=0 /work", " 0()", " 0.0 roots=src/a.hd"),
+        ("/tmp/x.hd --all", " jobs=0 file=/tmp/x.hd holds=pass", " 0( | )", " 0.0 0.1 tests"),
+    ], body=fn!(row: (string, string, string, string)):
         world := shop!()
         assert_equal(world.run!(check_, row._0)._0, 0)
         jobs := world.compiler.lines()
         assert(jobs[0].ends_with(row._1), jobs[0])
-        assert_equal(jobs[1], "check${row._2}")
+        assert_equal((jobs[1], jobs[2]), ("check${row._2}", "check roles${row._3}"))
     )
 
     it("a workspace's members are checked at once"):
@@ -356,7 +379,7 @@ tests:
             ],
         )
         assert_equal(world.run!(check_, "")._0, 0)
-        assert_equal(world.compiler.lines()[1], "check 0 member=a 1 member=b")
+        assert_equal(world.compiler.lines()[1], "check 0() 1()")
         assert(world.run!(check_, "--fix")._2.contains("this is a workspace root"))
 
     it("no package is a report"):
@@ -366,23 +389,37 @@ tests:
 
     it("the levels of hd lint are names, and its reports are in order"):
         world := shop!()
-        world.compiler.reports = [
-            found("unused-import", line=2),
-            found("missing-doc", line=2),
-            found("unused-import", file="hd.toml", line=9),
+        findings := [
+            ("unused-expression", "src/b.hd", 9),
+            ("unused-expression", "src/a.hd", 2),
+            ("deprecated", "src/a.hd", 2),
         ]
-        let (status, _, err) = world.run!(lint_, "--deny=style --summary")
+        world.compiler.found.files = ["src/a.hd"]
+        world.compiler.found.findings = [for (code, file, line) in findings => (
+            Finding { file: 0, lo: 0, hi: 0 },
+            found(code, file, line),
+        )]
+        let (status, _, err) = world.run!(lint_, "--deny=deprecated --summary")
         assert_equal(status, 101)
         assert_equal(
             world.compiler.lines(),
-            ["levels levels(style=3)", "programs jobs=0 /work", "check 0 levels(style=3)"],
+            [
+                "programs jobs=0 /work",
+                "check 0() documented",
+                "check roles 0.0",
+                "check roles 0.0 lints texts links",
+                "keep 0",
+            ],
         )
         assert(!err.is_empty())
         listed := world.run!(lint_, "")._2
         at := fn(text: string): listed.find(text).expect(listed)
-        assert(at("hd.toml:9") < at("a.hd:2:1: missing-doc"))
-        assert(at("missing-doc") < at("a.hd:2:1: unused-import"))
-        assert_equal(world.run!(lint_, "--deny unknown"), (101, "", "error: no such lint\n"))
+        assert(at("a.hd:2:1: deprecated") < at("a.hd:2:1: unused-expression"))
+        assert(at("a.hd:2:1: unused-expression") < at("b.hd:9"))
+        assert_equal(
+            world.run!(lint_, "--deny unknown"),
+            (101, "", "error: unknown lint `unknown`\n"),
+        )
         assert_equal(world.run!(lint_, "--deny")._2, "error: `--deny` needs a lint name\n")
 
     it("a fix is checked before it is written"):
@@ -395,8 +432,14 @@ tests:
         assert_equal(world.text!("/work/src/a.hd"), "ab\n")
         jobs := world.compiler.lines()
         assert_equal(
-            jobs.slice(0, 3),
-            ["programs jobs=0 /work", "check 0 all", "check 0 all src/a.hd:ab"],
+            jobs.slice(0, 5),
+            [
+                "programs jobs=0 /work",
+                "check 0( | ) documented",
+                "check roles 0.0 0.1 tests",
+                "keep 0 0",
+                "check 0( | ) documented src/a.hd:ab",
+            ],
         )
         world.compiler.reports = [found("redundant-let-mut")]
         assert_equal(world.run!(lint_, "--fix")._0, 0)
@@ -421,4 +464,4 @@ tests:
         world.compiler.reports = [found("unknown-name", file="code/b.hd")]
         assert_equal(world.run!(check_, "--fix")._0, 0)
         assert_equal(world.text!("/work/code/b.hd"), "ab\n")
-        assert_equal(world.compiler.lines()[2], "check 0 all src/b.hd:ab")
+        assert_equal(world.compiler.lines()[4], "check 0( | ) documented src/b.hd:ab")

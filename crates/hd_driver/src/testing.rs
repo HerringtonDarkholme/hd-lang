@@ -12,14 +12,34 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
-pub use crate::modules::{discover, listing};
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;
 
-/// The line, frame-name and module tables behind `Positions`.
-pub mod positions {
-    pub use crate::positions::{ModuleSource, Positions, quoted};
+/// The modules of `packages` as a run finds them when it opens.
+///
+/// # Errors
+/// The stage failed.
+pub fn modules(packages: &[hd_project::PackageIn<'_>]) -> Result<hd_project::ModuleTable, String> {
+    let sets: Vec<_> = packages.iter().map(|p| p.sources).collect();
+    let opening = crate::modules::Opening {
+        packages,
+        sets: &sets,
+        settings: &crate::modules::Settings {
+            single_file: false,
+            checked: false,
+            report: false,
+            profile: None,
+            hosts: &[],
+            repl: None,
+        },
+        records: crate::modules::Records {
+            store: &hd_cache::MemoryStore::default(),
+            toolchain: hd_base::Hash128(0),
+        },
+        executor: crate::Executor::Serial(hd_sched::SerialOrder::Priority),
+    };
+    Ok(opening.open()?.0.table)
 }
 
 /// Reports the stage stop `e` into `diags`.

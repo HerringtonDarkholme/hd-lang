@@ -21,6 +21,8 @@ pub use self.{
     header,
     hosts,
     init,
+    job,
+    kept,
     leaves,
     lends,
     linted,

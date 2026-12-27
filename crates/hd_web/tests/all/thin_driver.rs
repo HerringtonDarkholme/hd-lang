@@ -1,7 +1,6 @@
 //! Run alone with `cargo test -p hd_web --test all thin_driver:: -- --ignored`.
 //! Workspace roots (and `hd_driver`'s testkit dev-dependency) unify the driver's
 //! default features, so ordinary workspace runs cannot exercise this build.
-use hd_base::Stage;
 use hd_cache::MemoryStore;
 use hd_driver::{Goal, Host, HostPackage, Packages, build_packages, host_artifacts};
 use hd_project::MemorySources;
@@ -77,11 +76,9 @@ fn an_unavailable_fixture_reports_its_missing_feature() {
         },
     );
     assert!(out.wasm.is_none());
-    let tally = &out.report.stages[&Stage::Collect];
-    assert_eq!(tally.not_implemented, 1);
-    assert!(tally.first_reason.as_ref().is_some_and(|reason| {
-        reason.contains("fixture emission requires hd_driver's fixtures feature")
-    }));
+    let report = out.render();
+    let why = "fixture emission requires hd_driver's fixtures feature";
+    assert_eq!(report.matches(why).count(), 1, "{report}");
 }
 
 #[test]
@@ -110,9 +107,8 @@ fn an_unavailable_checked_build_reports_its_missing_feature() {
             },
         );
         assert!(out.wasm.is_none());
-        let tally = &out.report.stages[&Stage::Collect];
-        assert!(tally.first_reason.as_ref().is_some_and(|reason| {
-            reason.contains("checked builds require hd_driver's checked-builds feature")
-        }));
+        let report = out.render();
+        let why = "checked builds require hd_driver's checked-builds feature";
+        assert!(report.contains(why), "{report}");
     }
 }

@@ -41,7 +41,6 @@ counters! {
     Allocs = "allocs",
     AllocBytes = "alloc_bytes",
     Hashes = "hashes",
-    IndexedBytes = "indexed_bytes",
     ScopeProbes = "scope_probes",
     LocalBodyChecks = "local_body_checks",
     ItemBodyChecks = "item_body_checks",

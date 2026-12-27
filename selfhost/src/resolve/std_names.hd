@@ -3,7 +3,7 @@
 ## rust-analyzer's `ImportMap`, it reads names and re-exports and no type or
 ## body. Std may hold modules the run builds no interface of, so the index
 ## reads every module's declarations rather than interfaces.
-use pkg.resolve.hints.{Home, ImportIndex}
+use pkg.resolve.hints.{Home, ImportIndex, read_index}
 use pkg.resolve.known.{CORE_MODULE, runtime_module}
 use pkg.resolve.resolver.public_exports
 use pkg.resolve.uses.use_decls
@@ -104,9 +104,7 @@ tests:
                 ("std.b", "pub use std.a.{one}\npub fn two() -> i32: 2\n"),
             ],
         )
-        let mut back = ImportIndex {}
-        for row in i.rows().split("\n"):
-            back.add_row([for w in row.split(" ") => w])
+        back := read_index(i.rows())
         assert_equal(back.rows(), i.rows())
         for name in ["one", "two", "a", "b"]:
             assert(i.hint(name).path.is_some())
