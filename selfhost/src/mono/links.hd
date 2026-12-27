@@ -10,7 +10,7 @@
 use std.cmp.max
 use std.collections.Set
 use pkg.mono.env.{BodyRef, Outcome, ProgramEnv}
-use pkg.mono.program.{Collected, Target}
+use pkg.mono.program.{Collected, Runs, Target}
 use pkg.mono.subst.{Scope, close, scope_of, strip_newtype, subst, substitute_in}
 use pkg.mono.trace.{LINK, Player, Trace}
 use pkg.own.pointer.found.{Facts, Found, Global}
@@ -104,20 +104,16 @@ fn shared_of(b: &Body) -> Shared:
             out.points.push(word(i))
     out
 
-# A body: by its item, by the number of one made here, or by the number of
-# one the driver holds.
-type Number = (u32, u32)
-
 struct Linker:
     pool: *mut Pool
     env: *dyn ProgramEnv
     c: *mut Collected
     # Whether the types that bodies name are asked for.
     typed: bool
-    shared: Map[Number, *Shared] = {}
-    facts: Map[Number, *Wide] = {}
+    shared: Map[Runs, *Shared] = {}
+    facts: Map[Runs, *Wide] = {}
     # By body, and by the item and arguments that its instances differ in.
-    wide: Map[(Number, u32, u32), u32] = {}
+    wide: Map[(Runs, u32, u32), u32] = {}
     wides: List[*Wide] = []
 
 ## Ends each of `traces`, those of the scans of instances of `c`, with what the
@@ -156,31 +152,26 @@ pub fn links(
     .Ok(out)
 
 impl Linker:
-    # The number of instance `i`'s body, and the body where collection has
-    # it. None for an adapter without one.
-    fn number(&self, i: usize) -> (Number, *Body?)?:
-        t := &self.c.table
-        let own: BodyRef? = match self.c.bodies.get(&word(i)):
-            .Some(made) => .Some(*made)
-            .None => self.c.supplied_body(self.pool, t.item[i], t.args[i])
-        match own:
-            .Some(b) if b.held == NONE => .Some(((1, b.id), .Some(b.body)))
-            .Some(b) =>
-                .Some(((2, b.held), if b.body.item == NONE: .None else: .Some(b.body)))
-            .None if t.sub[i] == .Adapter => .None
-            .None => .Some(((0, t.item[i]), .None))
+    # What names instance `i`'s body, and the body where collection has it.
+    # None for an adapter without one.
+    fn number(&self, i: usize) -> (Runs, *Body?)?:
+        let (runs, own) = self.c.runs(self.pool, i)?
+        .Some(
+            match own:
+                .Some(b) if b.held == NONE || b.body.item != NONE => (runs, .Some(b.body))
+                _ => (runs, .None)
+        )
 
     # That body, asked for where the driver kept it back.
-    fn body(&self, of: (Number, *Body?)) -> Outcome[*Body?]:
-        let ((kind, n), kept) = of
-        if kept.is_some():
-            .Ok(kept)
-        else if kind == 2:
-            .Ok(.Some(self.env.sent(n)?.body))
-        else:
-            .Ok(self.env.body(n))
+    fn body(&self, of: (Runs, *Body?)) -> Outcome[*Body?]:
+        let (runs, kept) = of
+        match runs:
+            _ if kept.is_some() => .Ok(kept)
+            .Held(at) => .Ok(.Some(self.env.sent(at)?.body))
+            .Item(def) => .Ok(self.env.body(def))
+            .Made(_) => .Ok(.None)
 
-    fn at(&self, i: usize, n: Number) -> (Number, u32, u32):
+    fn at(&self, i: usize, n: Runs) -> (Runs, u32, u32):
         (n, self.c.table.item[i], self.c.table.args[i])
 
     fn link(&mut self, i: usize) -> Outcome[*Link?]:
@@ -302,7 +293,7 @@ impl Linker:
                     out.dynamics.push(Dynamic { how, trait_, method })
                 _ => pass
 
-    fn add(&mut self, at: (Number, u32, u32), w: *Wide) -> u32:
+    fn add(&mut self, at: (Runs, u32, u32), w: *Wide) -> u32:
         k := word(self.wides.len())
         self.wides.push(w)
         self.wide[at] = k

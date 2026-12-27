@@ -1,7 +1,7 @@
 # Optimization Pipelines By Target And Level
 
 Optimizations run as passes in a pipeline chosen by (target, level), not
-as branches inside collection. `hd_opt` holds the passes; `hd_mono`
+as branches inside collection. `hd_opt` holds the passes; `selfhost/src/mono`
 collects instances and applies plans by generic rules. Scalar code generation
 and linear-memory layouts are shared by all engines.
 Every build knows its target engine.
@@ -12,7 +12,7 @@ Every build knows its target engine.
 
 | Crate | Owns | Never |
 | --- | --- | --- |
-| `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
+| `selfhost/src/mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
 | `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy (`inline.rs`) | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
@@ -26,17 +26,15 @@ a target only tunes speed.
 ### 1.2 Dependency direction
 
 ```text
-hd_base <- hd_tir <- hd_mono (collection + plan types)
-             ^          ^
-             |          +-- hd_wasm (emission)
-             +------------- hd_opt  (pipelines; the passes run in hd's stage)
-hd_driver -> hd_opt, hd_wasm, hd_mono
+hd_base <- hd_tir <- hd_wasm (emission)
+             ^
+             +------ hd_opt  (pipelines; the passes run in hd's stage)
+hd_driver -> hd_opt, hd_wasm
 ```
 
-`hd_opt` and `hd_mono` never depend on each other: both only configure
-passes that run in hd's stage, where collection defines the interface it
-consumes and the stage hands it a `*dyn Planner`. Nor do `hd_wasm` and
-`hd_opt`. The driver passes the profile's
+`hd_opt` only configures passes that run in hd's stage, where collection defines the interface it
+consumes and the stage hands it a `*dyn Planner`. `hd_wasm` and `hd_opt`
+never depend on each other. The driver passes the profile's
 `release` bit, the pipeline's `optimized` bit and selected link options
 through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
 
@@ -46,7 +44,7 @@ through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
 TIR bodies ──► body-unit passes (hd_opt, per generic body)
                  │ BodyPlan, memoized in collection by (def, sub-body type)
                  ▼
-collection (hd_mono): resolves each BodyPlan entry against the instance
+collection (selfhost/src/mono): resolves each BodyPlan entry against the instance
                  being scanned → Target::KnownClosure, specialized
                  instances, carried known lists
                  ▼
@@ -108,7 +106,7 @@ Collection applies a plan with rules that name no pass:
 1. **Direct calls.** At a `CallValue` with `Made(m)`: if `calls[m]` is
    `Target::Closure(k)`, record `Target::KnownClosure(k)`. With
    `Param(p)` in the instance's own sub-body: if its known list has `p`,
-   record that key (`hd_mono`'s `direct_calls`).
+   record that key (`pkg.mono`'s `direct_calls`).
 2. **Specialization.** At a `Call` whose callee's plan has `spec_params`:
    for each marked parameter, resolve the caller's `Source` (a `Made`
    through `calls`, a `Param` through the known list). A `Param` outside
@@ -243,7 +241,7 @@ refactor can prove its output byte-identical.
    targets can select different pass content. Every artifact still
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
-   (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS`,
+   (docs/compiler/back-half.md §12.8); only wasmtime's `INLINE_COUNTS`,
    `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD` and
    `cold_spill` differ.
 
@@ -251,7 +249,7 @@ refactor can prove its output byte-identical.
 
 Every target uses `max_insts` 64 and `max_depth` 2, from the shared
 `OPTIMIZED` knobs; the values pass the E8 rule
-(crates/hd_mono/DESIGN.md §12.8). A larger budget emits the same Wasm,
+(docs/compiler/back-half.md §12.8). A larger budget emits the same Wasm,
 and a smaller one loses most of A2's gain. `passes`' tests check that
 the key covers the flags and knobs but not the name
 (`the_key_covers_flags_and_knobs_not_the_name`).

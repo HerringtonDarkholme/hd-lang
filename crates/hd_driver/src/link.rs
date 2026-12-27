@@ -13,13 +13,13 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, InstId, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_mono::Sub;
-use hd_tir::{Body, BodyKind, NONE, SourceAt, u32_of};
+use hd_tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
+use super::collected::{Instance, Providers};
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::own::kept::{KeptBody, Named};
@@ -114,32 +114,25 @@ impl Run<'_> {
     fn link_program(&self, p: &ProgramTables, c: &CollectOut, chunk: usize) -> Option<Vec<u8>> {
         self.with_env(p, |env| {
             let features = match c.collected.providers {
-                hd_mono::Providers::None => self.features.default,
-                hd_mono::Providers::Libraries => self.features.native,
-                hd_mono::Providers::Other => self.features.external,
+                Providers::None => self.features.default,
+                Providers::Libraries => self.features.native,
+                Providers::Other => self.features.external,
             };
             #[cfg(feature = "testing")]
             {
-                let t = &c.collected.table;
                 let names = self.names();
-                let body = |id| self.kept_body(p, self.collected_body(p, &c.collected, id)?);
                 let bodies = || {
-                    c.order
-                        .iter()
-                        .filter_map(|&id| match t.sub[id.idx()] {
-                            Sub::Body(sub) => {
-                                let path = names.path(t.item[id.idx()]);
-                                Some((format!("{path}#{sub}"), body(id)?))
-                            }
-                            Sub::Adapter => None,
-                        })
-                        .collect()
+                    let bodies = c.collected.bodies(self, p).unwrap_or_default();
+                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?.0);
+                    let of =
+                        |of: &Instance| Some((format!("{}#0", names.path(of.item)), body(of)?));
+                    c.collected.instances.iter().filter_map(of).collect()
                 };
                 own::test_hooks::observe_prices(env, bodies);
             }
             work::emission();
             let link = Link::new(self, (p, env), (c, chunk), features);
-            let made = self.stage(Stage::Link, link.make())?;
+            let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
             // A session's build always links: a REPL input over earlier
             // modules imports them.
             if let Some(session) = self.session {
@@ -159,7 +152,7 @@ impl Run<'_> {
 }
 
 /// The version of the link's job (`pkg.link.program`).
-const JOB: u32 = 2;
+const JOB: u32 = 3;
 
 /// The bits of its flags word.
 mod flags {
@@ -221,19 +214,21 @@ struct Link<'r, 'a> {
     chunk: usize,
     flags: u32,
     /// The distinct bodies that the instances run, each with the first of
-    /// those, and which one each instance runs, by its row, or `NONE`.
-    bodies: Vec<(&'r KeptBody, InstId)>,
-    body_of: Vec<u32>,
+    /// those.
+    bodies: Vec<(&'r KeptBody, &'r Instance)>,
 }
 
 impl<'r, 'a> Link<'r, 'a> {
-    /// Cost: one look at each instance.
+    /// Cost: one look at each distinct body.
+    ///
+    /// # Errors
+    /// An item that an instance runs with no body.
     fn new(
         run: &'r Run<'a>,
         (p, env): (&'r ProgramTables, &'r Env<'r>),
         (c, chunk): (&'r CollectOut, usize),
         features: hd_wasm::WasmFeatures,
-    ) -> Self {
+    ) -> StageResult<Self> {
         let fixture = matches!(run.goal, Goal::Fixture { .. });
         let session = run.session.is_some();
         // A session, a fixture and a build of std itself, whose std is not the
@@ -254,25 +249,9 @@ impl<'r, 'a> Link<'r, 'a> {
             (stores, flags::STORES),
             (stores && run.verifies_cache_hits(), flags::COMPARES),
         ];
-        let table = &c.collected.table;
-        let mut bodies = Vec::new();
-        let mut body_of = vec![NONE; table.item.len()];
-        let mut at = HashMap::default();
-        for &id in &c.order {
-            // An adapter that forwards to its target runs no body.
-            let adapter = matches!(table.sub[id.idx()], Sub::Adapter);
-            if adapter && !c.collected.instance_bodies.contains_key(&id) {
-                continue;
-            }
-            let Some(body) = run.collected_body(p, &c.collected, id) else {
-                continue;
-            };
-            body_of[id.idx()] = *at.entry(std::ptr::from_ref(body)).or_insert_with(|| {
-                bodies.push((body, id));
-                u32_of(bodies.len() - 1)
-            });
-        }
-        Link {
+        let bodies =
+            (c.collected.bodies(run, p)).ok_or_else(|| failed("an instance's item has no body"))?;
+        Ok(Link {
             run,
             p,
             env,
@@ -282,8 +261,7 @@ impl<'r, 'a> Link<'r, 'a> {
                 .filter(|&(on, _)| on)
                 .fold(0, |all, (_, bit)| all | bit),
             bodies,
-            body_of,
-        }
+        })
     }
 
     fn on(&self, flag: u32) -> bool {
@@ -350,14 +328,6 @@ impl<'r, 'a> Link<'r, 'a> {
         w.hash(self.program());
         let session = run.session.and_then(|s| s.linked.as_ref());
         w.blob(session.map_or(&[], hd_wasm::Session::form));
-        w.len_of(&self.c.order);
-        for id in &self.c.order {
-            w.u32(id.raw());
-        }
-        w.len_of(&self.body_of);
-        for &body in &self.body_of {
-            w.u32(body);
-        }
         self.write_bodies(&mut w);
         w.blob(&c.file);
         Ok((w.finish(), told))
@@ -391,7 +361,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            hd_sched::par_map(&self.bodies, |&(body, id)| self.body_hash(body, id))
+            hd_sched::par_map(&self.bodies, |&(body, first)| self.body_hash(body, first))
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
@@ -431,17 +401,17 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// The hash of everything `body` holds but its node indices
     /// (`hd_tir::body::tir_hash`), and every declaration it names, with its
-    /// ancestors; `id` is an instance that runs it. An owned form's comes with
+    /// ancestors; `first` is an instance that runs it. An owned form's comes with
     /// the bytes the store holds or was given (`own::kept::Named`); a body the
     /// link changed or generated is encoded.
-    fn body_hash<'b>(&self, body: &'b KeptBody, id: InstId) -> Option<Cow<'b, Named>> {
+    fn body_hash<'b>(&self, body: &'b KeptBody, first: &Instance) -> Option<Cow<'b, Named>> {
         let r = self.run;
         let encoded = |body: &Body, known| {
             let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known)).ok()?;
             Named::of(&bytes, known)
         };
         let Some(named) = &body.named else {
-            let known = r.fingerprint_args(self.c.collected.table.args[id.idx()]);
+            let known = r.fingerprint_args(first.args);
             return encoded(body.ready()?, known).map(Cow::Owned);
         };
         debug_assert!(
@@ -454,10 +424,8 @@ impl<'r, 'a> Link<'r, 'a> {
     /// What the body of instance `row` says to its callers; `None` for one
     /// with no body of its own, whose signature says it.
     fn callee(&self, row: u32) -> Option<CalleeBody> {
-        let id = InstId::from_raw(row);
-        let c = &self.c.collected;
-        c.table.item.get(id.idx())?;
-        let body = self.run.collected_body(self.p, c, id)?;
+        let of = self.c.collected.instances.get(row as usize)?;
+        let (body, _) = self.bodies.get(of.body as usize)?;
         let body = self.run.kept_body(self.p, body)?;
         Some(CalleeBody {
             function: body.kind == BodyKind::Fn,
@@ -588,12 +556,8 @@ impl<'r, 'a> Link<'r, 'a> {
     /// Adds the body of instance `row` to `reads`, when it is its item's. An
     /// instance's own says in its key what it was made from.
     fn read_body(&self, row: u32, reads: &mut own::reads::Reads) {
-        let id = InstId::from_raw(row);
-        let c = &self.c.collected;
-        if matches!(c.table.sub.get(id.idx()), Some(Sub::Body(_)))
-            && !c.instance_bodies.contains_key(&id)
-        {
-            self.env.read_body(c.table.item[id.idx()], reads);
+        if let Some(item) = self.c.collected.own_body(row) {
+            self.env.read_body(item, reads);
         }
     }
 
@@ -639,10 +603,14 @@ impl<'r, 'a> Link<'r, 'a> {
             format!("link: units emitted {}, reused {reused}", emitted.len())
         }));
         let names = self.run.names();
-        let items = &self.c.collected.table.item;
+        let instances = &self.c.collected.instances;
         // A split test program's chunks each report theirs.
         let mut c = lock(&self.run.counters);
-        (c.units_emitted).extend(emitted.iter().map(|&row| names.path(items[row as usize])));
+        (c.units_emitted).extend(
+            emitted
+                .iter()
+                .map(|&row| names.path(instances[row as usize].item)),
+        );
         c.units_reused += reused;
         c.decl_rows = c.decl_rows.max(self.p.decls.get().map_or(0, |d| d.rows));
     }
@@ -659,16 +627,14 @@ impl<'r, 'a> Link<'r, 'a> {
             VECTOR => NotImplemented::new(Stage::Emit, words),
             _ => return another_form(),
         };
-        let table = &self.c.collected.table;
         // An error of the whole link has no row.
-        let at = row as usize;
-        let Some(&item) = table.item.get(at) else {
+        let Some(at) = self.c.collected.instances.get(row as usize) else {
             return error;
         };
         hd_wasm::locate_instance_layout_error(
             error,
-            || self.env.source_span(table.origin[at]),
-            || self.env.source_span(SourceAt::decl(item)),
+            || self.env.source_span(at.origin),
+            || self.env.source_span(SourceAt::decl(at.item)),
         )
     }
 }

@@ -1,5 +1,5 @@
 ## Collection's state and the resolution of one call
-## (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
+## (`docs/compiler/back-half.md` §13). An instance is pushed once
 ## by its complete normalized key; each question a program repeats, an
 ## applied signature, a resolved method, a type's digest, is answered once
 ## and kept, as rustc's `fn_sig` and `resolve_instance_raw` queries are.
