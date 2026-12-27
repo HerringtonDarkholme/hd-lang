@@ -105,21 +105,26 @@ type Text = fn(usize, usize) -> String;
 /// makes a body's exclusive copy keeps its scan too. Only the copies that take
 /// values are scanned where collection makes them, so a rebuild sends what a
 /// cold build does. A dev build of this `hd` decodes each owned form it takes, to
-/// verify it, so only this one counts those.
+/// verify it, so only this one counts those. One question of collection covers
+/// the copies of all functions a body calls, so an edit asks no more for each.
 #[test]
 fn a_release_edit_scans_what_it_changed() {
     let trust = CacheVerification::TrustValidated;
     let release = |store: &dyn CacheStore, text: &str, policy| {
         build_with(store, text, policy, BuildProfile::Release)
     };
-    // Each with how many exclusive copies a part has at least.
-    for (program, copies) in [(parts as Text, 0), (lent, 0), (relying, 1)] {
+    // Each with how many exclusive copies a part has at least, and how many
+    // questions a part it does not change adds to an edit.
+    for (program, copies, per_part) in [(parts as Text, 0, 8), (lent, 0, 1), (relying, 1, 1)] {
+        let mut asked = Vec::new();
         let sent = [6, 24].map(|n| {
             let store = hd_testkit::warm_std_store();
             let cold = release(&store, &program(n, 1), trust);
             let made = cold.counters.uncached_owned;
             assert!(made >= copies * n, "n = {n}: {made} exclusive copies");
-            let warm = release(&store, &program(n, 2), trust);
+            let (warm, asks) =
+                hd_driver::work::count_stage_asks(|| release(&store, &program(n, 2), trust));
+            asked.push(asks);
             let clean = release(&hd_testkit::warm_std_store(), &program(n, 2), trust);
             assert!(warm.wasm == clean.wasm, "n = {n}: another module");
             let sent = |out: &Output| out.counters.collected_bodies;
@@ -131,6 +136,10 @@ fn a_release_edit_scans_what_it_changed() {
             (sent(&cold), sent(&warm), decoded)
         });
         assert_eq!(sent[0], sent[1], "bodies sent, and decoded after one edit");
+        assert!(
+            asked[1] <= asked[0] + 18 * per_part,
+            "questions of an edit: {asked:?}"
+        );
     }
 }
 
@@ -158,27 +167,31 @@ fn lent(n: usize, step: usize) -> String {
     s
 }
 
-/// `n` functions that each read a list between calls that may write, so their
-/// calls run copies which rely on the list being their caller's alone.
+/// `n` types whose method reads a field of its receiver again after a call that
+/// may write it, so each call runs a copy which relies on the receiver being
+/// its caller's alone.
 fn relying(n: usize, step: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\n\
-         @inline(.Never)\nfn bump(count: &mut i32) -> void:\n    *count += 1\n\n",
-    );
+    let mut s = String::from("use std.meta.inline\n\n");
     for k in 0..n {
         let step = if k == 0 { step } else { 1 };
         let _ = write!(
             s,
-            "@inline(.Never)\nfn total{k}(items: &List[string], count: &mut i32) -> usize:\n    \
-                 let mut sum: usize = {k}\n    \
-                 for item in items:\n        \
-                     sum += item.len()\n        \
-                     bump(count)\n    \
-                 sum\n\n\
+            "struct Node{k}:\n    \
+                 n: i64\n    left: (*mut Node{k})?\n    right: (*mut Node{k})?\n\n\
+             impl Node{k}:\n    fn walk(&mut self) -> void:\n        \
+                 let .Some(left) = self.left else:\n            \
+                     self.n = {k}\n            \
+                     return\n        \
+                 let .Some(right) = self.right else: return\n        \
+                 left.walk()\n        \
+                 right.walk()\n        \
+                 self.n = left.n + right.n\n\n\
+             fn leaf{k}() -> *mut Node{k}:\n    \
+                 box(Node{k} {{ n: 0, left: .None, right: .None }})\n\n\
              @inline(.Never)\nfn make{k}(x: i32) -> i32:\n    \
-                 let mut count = x * {step}\n    \
-                 names := [\"a\", \"$x\"]\n    \
-                 i32(total{k}(&names, &mut count)) + count\n\n",
+                 t := box(Node{k} {{ n: 0, left: .Some(leaf{k}()), right: .Some(leaf{k}()) }})\n    \
+                 t.walk()\n    \
+                 i32(t.n) + x * {step}\n\n",
         );
     }
     s.push_str("pub fn main() -> void $ Console:\n    let sum = 0\n");
