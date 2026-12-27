@@ -38,7 +38,6 @@ pub use self.{
     scanning,
     scans,
     sccp,
-    stable,
     starts,
     std_items,
     subst,

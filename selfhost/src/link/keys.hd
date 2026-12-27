@@ -17,7 +17,7 @@
 use pkg.hash.xxh3.Hash128
 use pkg.mono.file.{Named, ProgramFile}
 use pkg.mono.keys.{Canons, canons}
-use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.hash.stable.{Stable, ZERO, stable}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 

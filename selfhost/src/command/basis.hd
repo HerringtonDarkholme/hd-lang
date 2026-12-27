@@ -5,7 +5,7 @@
 ## Cost: for a key one step for each file of the program.
 use pkg.cache.keys.depfiles_key
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.Stable
+use pkg.hash.stable.Stable
 use pkg.types.wire.Writer
 use std.ops.Fn
 
@@ -80,7 +80,7 @@ pub fn put_maybe(w: &mut Writer, place: &(Place?)) -> void:
         put_place(w, place)
 
 tests:
-    use pkg.mono.stable.stable
+    use pkg.hash.stable.stable
 
     fn shop(files: List[(string, Hash128)]) -> Basis:
         zero := Hash128 { lo: 0, hi: 0 }

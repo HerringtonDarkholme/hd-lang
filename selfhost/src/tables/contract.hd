@@ -19,7 +19,7 @@ use pkg.host_abi.schema.{
     Variant,
     validate,
 }
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.tables.cx.{Cx, Made}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, F32, F64, NEVER, U8}

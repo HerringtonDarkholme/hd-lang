@@ -6,7 +6,7 @@ use pkg.inline.fake.Fake
 use pkg.inline.program.Hashed
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Builder, Item, Shape, Sources}
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.opt.fact_specialize.{Facts, specialize_calls as fold_facts}
 use pkg.opt.structures.env.Cx
 use pkg.opt.structures.fake.Nothing

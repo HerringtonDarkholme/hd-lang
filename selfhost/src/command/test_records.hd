@@ -20,7 +20,7 @@ use pkg.command.words.Cap
 use pkg.deps.workspace.Manifests
 use pkg.disk.stamp.change_stamp
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.mono.stable.{Stable, stable}
+use pkg.hash.stable.{Stable, stable}
 use std.collections.Set
 use std.fs.{Entry, FsRead, FsWrite, create_dir_all, list_dir, read_bytes, read_link, read_text}
 use std.fs.{remove_file, rename, stat, write_text}

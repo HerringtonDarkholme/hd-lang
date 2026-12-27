@@ -24,7 +24,7 @@ use pkg.lint.rules.Level
 use pkg.lint.source.SourcePolicy
 use pkg.modules.paths.{Role as Of, role_of, root_of}
 use pkg.modules.table.{Package, discover}
-use pkg.mono.stable.{Stable, stable}
+use pkg.hash.stable.{Stable, stable}
 use pkg.project.manifest.LintTable
 use pkg.resolve.src.Src
 use pkg.types.wire.{reader, writer}

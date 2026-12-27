@@ -4,10 +4,11 @@
 ## something else happen between any two of its operations.
 use pkg.cache.files.{Disk, Done, Window}
 use pkg.cache.key.Key
-use pkg.cache.locks.{Lock, Locks}
+use pkg.cache.locks.{How, Lock, Locks}
+use pkg.cache.pack.in_memory
 use pkg.cache.store.{Put, Store, open_store}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.types.wire.writer
 use std.ops.Range
 use pkg.types.bytes_out.byte_slice
@@ -402,9 +403,11 @@ impl FsWrite for Drive:
         .Err(unused())
 
 impl Locks for Drive:
+    fn file!(*mut self, path: string, how: How) -> Result[*mut dyn File, FsError]:
+        self.open_options!(Path(path), how.options())
+
     fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]:
-        options := OpenOptions::new().read(true).write(true).create(true)
-        match self.open_options!(Path(path), *options):
+        match self.file!(path, .Any):
             .Ok(file) => .Ok(box(Locked { handle: self.last(), file }))
             .Err(e) => .Err("$e")
 
@@ -572,7 +575,7 @@ pub fn content(n: usize, compiler: u64 = 1) -> List[u8]:
 
 ## The entries of the numbers `numbers`, as a store keeps them.
 pub fn puts(numbers: Range[usize], compiler: u64 = 1) -> List[Put]:
-    [for n in numbers => Put { key: numbered(n), bytes: box(content(n, compiler)) }]
+    [for n in numbers => Put { key: numbered(n), content: in_memory(box(content(n, compiler))) }]
 
 ## A store of a command that starts now.
 pub fn fresh() -> *mut Store $ Clock:

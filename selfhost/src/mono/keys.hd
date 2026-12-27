@@ -10,7 +10,7 @@
 ##
 ## Cost: one hash per distinct type of a build, plus its direct parts.
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.{Stable, hash_order, stable}
+use pkg.hash.stable.{Stable, hash_order, stable}
 use pkg.types.intern.Paths
 use pkg.types.pool.{CANON_MARKERS, ConstValue, Pool, STRING, TyData, inputs_word}
 

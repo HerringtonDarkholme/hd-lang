@@ -322,7 +322,7 @@ mod tests {
         let engine = crate::engine::EngineKind::Wasmtime;
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));
-        let store = hd_cache::DeferredStore::new(crate::disk_store());
+        let store = crate::disk_store();
         let (diags, artifact) = crate::built::artifact(&program, settings, None, &store)?;
         let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;

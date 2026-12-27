@@ -26,7 +26,7 @@ use pkg.mono.program.{
     runs_at_reference,
     trait_value_widens,
 }
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.mono.trace.{Tracer, asks_more, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}

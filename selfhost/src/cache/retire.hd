@@ -1,0 +1,254 @@
+## Lets go of what the compilers wrote that a rebuilt one replaced.
+##
+## Every key holds the compiler's build, so a rebuilt `hd` reads nothing that
+## the last build wrote, and whoever develops a compiler would leave a whole
+## cache behind for each build. The directory `compilers` has a file for each
+## path that an `hd` ran from, with the toolchains of its last [`KEPT`]
+## builds: two, so that switching back once still hits. The toolchains of the
+## build before those go, and those of a path that is gone, unless another
+## path names them, as Nix keeps what a live root reaches. A pack that a merge
+## made of the packs of two builds keeps the bytes of what goes until its next
+## merge.
+use pkg.cache.entry.{HEADER_LEN, toolchain_of}
+use pkg.cache.files.{
+    CacheError,
+    Disk,
+    Done,
+    make_directory,
+    read_range,
+    read_small,
+    remove,
+    write_file,
+}
+use pkg.cache.format.{FOOT_ROW, Frame, HEADER}
+use pkg.cache.key.Key
+use pkg.cache.pack.{leased, open_pack, read_footer}
+use pkg.cache.store.{FULL, Store}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{reader, writer}
+use std.collections.Set
+use std.fs.{File, FsRead, list_dir, lstat}
+use std.ops.Range
+use std.path.Path
+
+# How many builds of one path keep their entries.
+let KEPT: usize = 2
+
+let MAGIC: u64 = 0x32444C4955424448 # HDBUILD2
+
+## The compiler that a command runs, and what it published.
+pub struct Maker:
+    ## The path of the program.
+    pub path: string
+    pub build: Hash128
+    ## The toolchains of the entries: one for each Wasm target and set of
+    ## options.
+    pub made: List[Hash128]
+
+# A file of `compilers`: the last builds of the `hd` at `path`, the newest
+# first, and the toolchains of each.
+@derive(Eq, Debug)
+struct Builds:
+    path: string
+    last: List[(Hash128, List[Hash128])] = []
+
+impl Builds:
+    # Adds what `maker` published. Gives the toolchains of the builds that
+    # leave the list, or `.None` when nothing changed.
+    fn add(&mut self, maker: &Maker) -> List[Hash128]?:
+        at := self.last.iter().position(fn(b): b._0 == maker.build)
+        known := match at:
+            .Some(at) => self.last[at]._1.clone()
+            .None => []
+        fresh := [for t in &maker.made if !known.contains(t) => *t]
+        if at == .Some(0) && fresh.is_empty():
+            return .None
+        match at:
+            .Some(at) => _ := self.last.remove(at)
+            .None => pass
+        self.last.insert(0, (maker.build, [known..., fresh...]))
+        let mut dropped: List[Hash128] = []
+        while self.last.len() > KEPT:
+            dropped.extend(self.last.pop().unwrap()._1)
+        .Some(dropped)
+
+    fn toolchains(&self) -> List[Hash128]:
+        let mut all: List[Hash128] = []
+        for (_, made) in &self.last:
+            all.extend(made.clone())
+        all
+
+    # The magic number, a checksum of the rest, and that.
+    fn encode(&self) -> List[u8]:
+        let mut body = writer()
+        body.str(self.path)
+        body.len(self.last.len())
+        for (build, made) in &self.last:
+            body.hash(build)
+            body.len(made.len())
+            for toolchain in made:
+                body.hash(*toolchain)
+        let mut out = writer()
+        out.u64(MAGIC)
+        out.hash(xxh3_128(&body.bytes))
+        out.append(body.bytes)
+        out.bytes
+
+fn decode(bytes: List[u8]) -> Builds?:
+    let mut r = reader(bytes)
+    if r.u64() != MAGIC:
+        return .None
+    sum := r.hash()
+    body := r.rest()
+    if xxh3_128(&body) != sum:
+        return .None
+    r = reader(body)
+    let mut out = Builds { path: r.str() }
+    for _ in 0..r.count():
+        build := r.hash()
+        out.last.push((build, [for _ in 0..r.count() => r.hash()]))
+    if r.at_end(): .Some(out) else: .None
+
+fn read_builds!(path: string) -> Builds? $ FsRead:
+    decode(read_small!(path).ok()??)
+
+## Removes the packs of the compilers that `maker` replaced. Cost: nothing for
+## a run that published nothing, and one small read for one whose toolchains
+## its file names. When a build is new, the files of `compilers`, for each
+## pack its footer and what [`made_by`] reads, and the rows of what goes.
+pub fn retire!(store: *mut Store, maker: &Maker) -> Done $ Disk:
+    if maker.made.is_empty():
+        return .Ok(())
+    directory := "${store.places.root}/compilers"
+    name := xxh3_128(&maker.path.to_utf8()).hex()
+    let mut builds = match read_builds!("$directory/$name"):
+        .Some(builds) if builds.path == maker.path => builds
+        _ => Builds { path: maker.path }
+    let .Some(dropped) = builds.add(maker) else:
+        return .Ok(())
+    make_directory!(directory)?
+    write_file!(directory, name, builds.encode())?
+    let mut gone = dropped
+    let mut live: Set[Hash128] = builds.toolchains().into_iter().collect()
+    for entry in list_dir!(Path(directory))?:
+        if entry.name == name:
+            continue
+        path := "$directory/${entry.name}"
+        let .Some(other) = read_builds!(path) else:
+            continue
+        match lstat!(Path(other.path)):
+            .Ok(.None) =>
+                gone.extend(other.toolchains())
+                _ := remove!(path)
+            _ => live.extend(other.toolchains())
+    let mut victims: Set[Hash128] = Set::new()
+    for toolchain in gone:
+        if !live.contains(&toolchain):
+            victims.insert(toolchain)
+    if victims.is_empty(): .Ok(()) else: remove_made!(store, &victims)
+
+fn remove_made!(store: *mut Store, toolchains: &Set[Hash128]) -> Done $ Disk:
+    let mut packs: List[Hash128] = []
+    let mut keys: List[(Hash128, Key)] = []
+    for (pack, _) in store.tables!()?:
+        if leased!(store.places, pack):
+            continue
+        # A pack that is gone or damaged is for the collection to judge.
+        let .Ok((made, all)) = made_by!(store, pack, toolchains) else:
+            continue
+        for key in made:
+            keys.push((pack, key))
+        if all:
+            packs.push(pack)
+    _ := store.evict!(packs, keys)?
+    .Ok(())
+
+# The keys of the entries in `pack` that `toolchains` made, and whether those
+# are all. A pack that merges no more is judged whole, by its first and its
+# last entry: one run wrote it, or a merge of a few smaller ones, where an
+# entry of another build may lie between and is compiled again. Cost: two
+# headers of entries for such a pack and one for each entry of a smaller one.
+fn made_by!(
+    store: *mut Store,
+    pack: Hash128,
+    toolchains: &Set[Hash128],
+) -> Result[(List[Key], bool), CacheError] $ FsRead:
+    frames := read_footer!(store.places, pack)?
+    let (file, len) = open_pack!(store.places, pack)?
+    using! file = file
+    if len >= FULL:
+        for frame in [frames.first(), frames.last()]:
+            for frame in frame:
+                if !is_made!(file, frame, toolchains)?:
+                    return .Ok(([], false))
+        return .Ok(([for f in &frames => f.key], true))
+    let mut made: List[Key] = []
+    for frame in &frames:
+        if is_made!(file, *frame, toolchains)?:
+            made.push(frame.key)
+    all := made.len() == frames.len()
+    .Ok((made, all))
+
+fn is_made!(
+    file: *mut dyn File,
+    frame: Frame,
+    toolchains: &Set[Hash128],
+) -> Result[bool, CacheError]:
+    if frame.len < u64(HEADER_LEN):
+        return .Ok(false)
+    header := read_range!(&*file, frame.offset, HEADER_LEN)?
+    .Ok(toolchain_of(&header, frame.key).is_some_and(fn(t): toolchains.contains(&t)))
+
+tests:
+    use pkg.cache.testing.{fresh, numbered, puts, world}
+
+    fn maker(path: string, build: u64) -> Maker:
+        hash := Hash128 { lo: build, hi: 0 }
+        Maker { path, build: hash, made: [hash] }
+
+    # How many of the entries `numbers` are there.
+    fn there!(numbers: Range[usize]) -> usize $ Disk:
+        store := fresh()
+        let hits = 0
+        for n in numbers:
+            if store.get!(numbered(n)).is_some():
+                hits += 1
+        hits
+
+    it("keeps the last two builds of a path"):
+        let mut builds = Builds { path: "hd" }
+        assert_equal(builds.add(&maker("hd", 1)), .Some([]))
+        assert_equal(builds.add(&maker("hd", 1)), .None)
+        assert_equal(builds.add(&maker("hd", 2)), .Some([]))
+        assert_equal(builds.add(&maker("hd", 1)), .Some([]))
+        assert_equal(builds.add(&maker("hd", 3)), .Some([Hash128 { lo: 2, hi: 0 }]))
+        assert_equal(decode(builds.encode()), .Some(builds))
+
+    it("removes what a build before the last two made"):
+        w := world()
+        w.run!(fn!():
+            for build in 1..4u64:
+                store := fresh()
+                first := usize(build) * 20
+                store.put!(puts(first..first + 20, build)).unwrap()
+                retire!(store, &maker("obj", build)).unwrap()
+                store.finish!().unwrap()
+            assert_equal(there!(20..40), 0)
+            assert_equal(there!(40..60), 20)
+            assert_equal(there!(60..80), 20)
+        )
+
+    it("keeps what another path names, and lets go of a path that is gone"):
+        w := world()
+        w.run!(fn!():
+            for (n, path) in ["obj", "obj/pack-v3", "gone"].into_iter().enumerate():
+                store := fresh()
+                store.put!(puts(n * 10..n * 10 + 10, u64(n))).unwrap()
+                retire!(store, &maker(path, u64(n))).unwrap()
+                store.finish!().unwrap()
+            store := fresh()
+            retire!(store, &maker("obj", 7)).unwrap()
+            assert_equal(there!(0..10), 10)
+            assert_equal(there!(10..20), 10)
+            assert_equal(there!(20..30), 0)
+        )

@@ -98,7 +98,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 - **Private entries.** A pack is machine code wasmtime runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic
-  link (`DiskStore::get_private`). On Windows the same rule is the
+  link (`LooseStore::get_private`). On Windows the same rule is the
   file's owner SID and DACL: owned by the running user, with no ACE
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails

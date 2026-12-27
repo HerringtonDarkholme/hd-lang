@@ -55,7 +55,7 @@ use pkg.host_abi.schema.Contract
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.lsp.server.{Ask, Query}
 use pkg.modules.paths.in_program
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.project.manifest.Grant
 use pkg.run.consent.Consent
 use pkg.types.wire.{Reader, Writer, reader, writer}

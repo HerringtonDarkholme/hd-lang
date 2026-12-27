@@ -8,7 +8,7 @@ use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
 use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.host.Launcher
 use pkg.host_abi.bytes.Writer as Bytes
 use pkg.host_abi.c.{Table, encode}

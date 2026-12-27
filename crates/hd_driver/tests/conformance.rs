@@ -442,19 +442,8 @@ impl CacheStore for Again<'_> {
             self.0.put(kind, key, bytes);
         }
     }
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
-        let mut kept = entries.to_vec();
-        kept.retain(|(kind, ..)| *kind != EntryKind::Link);
-        self.0.put_many(&kept) && kept.len() == entries.len()
-    }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.0.touch(kind, key);
-    }
-    fn wanted(&self, kind: EntryKind, key: &Hash128) -> bool {
-        self.0.wanted(kind, key)
-    }
-    fn flush_requested(&self) -> bool {
-        self.0.flush_requested()
     }
     fn abandon(&self, kind: EntryKind, key: &Hash128) {
         self.0.abandon(kind, key);

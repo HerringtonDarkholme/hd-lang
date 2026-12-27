@@ -10,7 +10,7 @@
 use std.testing.assert
 
 use pkg.hash.xxh3.Hash128
-use pkg.mono.stable.{Stable, stable}
+use pkg.hash.stable.{Stable, stable}
 use pkg.opt.phases.{Input, Order, PHASES, order}
 use pkg.opt.pipeline.{
     F_ARG_PROMOTE,

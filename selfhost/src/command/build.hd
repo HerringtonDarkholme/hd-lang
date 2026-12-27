@@ -33,7 +33,7 @@ use pkg.host_abi.c.header
 use pkg.host_abi.javascript.javascript
 use pkg.host_abi.native_rust.native_rust
 use pkg.modules.paths.in_program
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use std.fs.{
     FsError,
     FsRead,

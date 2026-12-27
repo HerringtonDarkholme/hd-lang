@@ -352,12 +352,19 @@ fn place_of(change: Change?) -> Location?:
 
 ## The entry at `place` in `pack`; `.None` when the pack is too short.
 pub fn read_entry!(pack: *mut Shared, place: Location) -> List[u8]?:
-    end := place.offset + place.len
+    if !holds!(pack, place):
+        return .None
     # Only the file is lent for the read: another task may use `pack` too.
     file := pack.file
+    read_range!(&*file, place.offset, usize(place.len)).ok()
+
+## Whether `pack` is long enough for the entry at `place`.
+pub fn holds!(pack: *mut Shared, place: Location) -> bool:
+    end := place.offset + place.len
     if end > pack.len:
         # A run beside this one may have appended to the pack since.
-        pack.len = file.metadata!().ok()?.size
-        if end > pack.len:
-            return .None
-    read_range!(&*file, place.offset, usize(place.len)).ok()
+        file := pack.file
+        match file.metadata!():
+            .Ok(entry) => pack.len = entry.size
+            .Err(_) => return false
+    end <= pack.len

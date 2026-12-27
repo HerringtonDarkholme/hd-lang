@@ -1,7 +1,9 @@
 ## Tests of the compile cache's store: several commands on one disk, which
 ## crash, write at once, and read what another one changes.
 use pkg.cache.files.{Disk, Done, Window}
-use pkg.cache.store.{Put, Store}
+use pkg.cache.key.Key
+use pkg.cache.pack.in_memory
+use pkg.cache.store.{Put, Store, open_store}
 use pkg.cache.testing.{
     Counts,
     Process,
@@ -14,6 +16,7 @@ use pkg.cache.testing.{
     puts,
     world,
 }
+use pkg.hash.xxh3.Hash128
 use std.fs.{FsRead, FsWrite, list_dir}
 use std.ops.Range
 use std.path.Path
@@ -204,7 +207,7 @@ tests:
     it("a command over the cap removes the packs used least recently"):
         w := world()
         large := fn(n: usize) -> Put:
-            Put { key: numbered(n), bytes: box(List::filled(4000, u8(n))) }
+            Put { key: numbered(n), content: in_memory(box(List::filled(4000, u8(n)))) }
         for i in 0..8usize:
             w.run!(fn!(): fresh().put!([for n in i * 30..i * 30 + 30 => large(n)])).unwrap()
             w.wait!(10)
@@ -223,4 +226,61 @@ tests:
         assert_equal(
             [for n in [0, 29, 30, 59, 210, 239, 240] => there!(n)],
             [true, true, false, false, true, true, true],
+        )
+
+    # The key of the program number `n`.
+    fn program(n: usize) -> Key:
+        Key { kind: .Link, hash: numbered(n).hash }
+
+    it("a command keeps the programs of its last two links"):
+        w := world()
+        # One command in one place, which links the program `n`, or none.
+        run := fn!(n: usize?) -> void:
+            w.run!(fn!():
+                store := open_store("obj", Window::new(), .Some(Hash128 { lo: 9, hi: 9 }))
+                store.put!(puts(100..101)).unwrap()
+                for n in n:
+                    entry := Put { key: program(n), content: in_memory(box(content(n))) }
+                    store.put!([entry]).unwrap()
+                store.write_record!()
+                store.finish!().unwrap()
+                store.drop_replaced!().unwrap()
+            )
+        there := fn!() -> List[usize]:
+            w.run!(fn!():
+                store := fresh()
+                let mut found: List[usize] = []
+                for n in 0..4usize:
+                    if store.get!(program(n)).is_some():
+                        found.push(n)
+                found
+            )
+        for n in 0..4usize:
+            run!(.Some(n))
+            assert_equal(there!(), [for m in n.saturating_sub(1)..n + 1 => m])
+        # One that linked nothing, as one with an error, lets none go.
+        run!(.None)
+        run!(.None)
+        assert_equal(there!(), [2, 3])
+
+    it("a large entry has a pack of its own, which goes when it is replaced"):
+        w := world()
+        w.run!(fn!():
+            put := fn!(byte: u8) -> void:
+                store := fresh()
+                large := in_memory(box(List::filled(2_000_000, byte)))
+                key := Key { kind: .Depfiles, hash: numbered(1).hash }
+                store.put!([puts(1..30)..., Put { key, content: large }]).unwrap()
+                store.finish!().unwrap()
+                assert_equal(packs!(), if byte == 1: 2 else: 4)
+                store.drop_replaced!().unwrap()
+            put!(1)
+            assert_equal(packs!(), 2)
+            # The pack of the small ones is a second one, and no large one is.
+            put!(2)
+            assert_equal(packs!(), 3)
+            key := Key { kind: .Depfiles, hash: numbered(1).hash }
+            store := fresh()
+            assert_equal(store.get!(key), .Some(List::filled(2_000_000, u8(2))))
+            assert_equal(found!(fresh(), 1..30), 29)
         )

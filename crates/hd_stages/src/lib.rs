@@ -57,6 +57,9 @@ pub enum Program {
     /// The rules that the host of a running program asks, an instance per
     /// thread that asks at once ([`Rules`]).
     Run,
+    /// One command's use of the compile cache, an instance per command
+    /// (`crates/hd_command/src/kept.rs`).
+    Cache,
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
@@ -76,7 +79,8 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 8] = [
+    pub const RUN: [Program; 9] = [
+        Program::Cache,
         Program::Code,
         Program::Diag,
         Program::Front,
@@ -89,7 +93,8 @@ impl Program {
 
     /// Those of [`Self::RUN`] that a shipped `hd` has as its own machine code
     /// (`hd_native`).
-    pub const TRANSLATED: [Program; 5] = [
+    pub const TRANSLATED: [Program; 6] = [
+        Program::Cache,
         Program::Code,
         Program::Front,
         Program::HostAbi,
@@ -125,6 +130,7 @@ impl Program {
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
             Program::Run => "run",
+            Program::Cache => "cache",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
             Program::Cases => "cases",
@@ -145,6 +151,7 @@ impl Program {
             Program::Diag => Some(DIAG),
             Program::HostAbi => Some(HOST_ABI),
             Program::Run => Some(RUN),
+            Program::Cache => Some(CACHE),
             Program::Hd => Some(HD),
             Program::AbiModel
             | Program::TirView

@@ -74,6 +74,11 @@ module = "bin.host_abi_stage"
 name = "run-stage"
 module = "bin.run_stage"
 
+# One command's use of the compile cache.
+[[executable]]
+name = "cache-stage"
+module = "bin.cache_stage"
+
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]
 name = "abi_model-stage"

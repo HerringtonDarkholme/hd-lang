@@ -456,8 +456,8 @@ one run of the driver per question
 3. A request loads the project from the disk, as `hd check` does, and
    runs `Goal::CheckTests` over an overlay of the open documents' text
    (`hd_project::Overlay`) with the open documents as check roots and the
-   request's position as the driver's query. Its store is the disk store
-   behind a `DeferredStore`, published on a thread after the run. The
+   request's position as the driver's query. What it
+   computed is published on a thread after the run. The
    project's `Reuse` lives across runs, so a request decodes no interface
    whose key holds.
 

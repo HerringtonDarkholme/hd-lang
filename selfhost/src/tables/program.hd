@@ -16,7 +16,7 @@ use pkg.mono.env.ProgramEnv
 use pkg.mono.file.ProgramFile
 use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
-use pkg.mono.stable.hash_order
+use pkg.hash.stable.hash_order
 use pkg.program.build.Build
 use pkg.tables.contract.sections
 use pkg.tables.cx.{Cx, Made, new_cx}

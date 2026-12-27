@@ -122,7 +122,7 @@ pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, Str
     Ok(out.bytes)
 }
 
-type Store = hd_cache::DeferredStore<crate::work::Store>;
+type Store = crate::kept::Store;
 
 fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<Output>) {
     let packages = program.packages();

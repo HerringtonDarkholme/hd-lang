@@ -28,7 +28,7 @@
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.keys.{Canons, canons}
-use pkg.mono.stable.{ZERO, stable}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.program.build.{Build, new_build}
 use pkg.program.settings.Settings as Given
 use pkg.types.intern.{NONE, Paths}

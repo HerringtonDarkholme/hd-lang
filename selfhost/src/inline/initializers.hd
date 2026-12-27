@@ -21,7 +21,7 @@ use pkg.inline.price.RowCost
 use pkg.inline.program.{Hashed, Program}
 use pkg.inline.readers.{Reader, inline_readers, reader_sites}
 use pkg.mono.folds.fold
-use pkg.mono.stable.{Stable, stable}
+use pkg.hash.stable.{Stable, stable}
 use pkg.opt.known_variant.run.projections
 use pkg.opt.static_data.env.{Constant, Environment, Operation}
 use pkg.opt.static_data.source.{evaluated, stored_globals}

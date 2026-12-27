@@ -9,7 +9,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.known_call
 use pkg.inline.policy.COPY_METADATA_BUDGET
-use pkg.mono.stable.stable
+use pkg.hash.stable.stable
 use pkg.opt.prove.facts.prim_op
 use pkg.opt.structures.env.Cx
 use pkg.opt.structures.specialize.instance

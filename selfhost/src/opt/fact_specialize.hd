@@ -20,7 +20,7 @@ use pkg.mono.origins.{
     origins_for_local_folding,
     prepare_sources,
 }
-use pkg.mono.stable.{ZERO, stable}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.opt.structures.env.Cx
 use pkg.tir.body.{
     Body,

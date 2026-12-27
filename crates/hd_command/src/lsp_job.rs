@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use hd_base::HashMap;
 use hd_base::wire::Writer;
-use hd_cache::{DeferredStore, Recent};
+use hd_cache::Recent;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Host, Packages, Reuse};
 
@@ -55,7 +55,7 @@ pub(crate) fn run(
     session(|session| {
         // Answer first, then publish (`crates/hd_cache/DESIGN.md` §5.4): the
         // entries reach the disk on a thread of their own.
-        let store = DeferredStore::new(crate::disk_store());
+        let store = crate::disk_store();
         let ran = {
             let recent = session.recent.over(&store);
             let clock = Wall(Instant::now());

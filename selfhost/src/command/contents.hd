@@ -15,7 +15,7 @@ use pkg.deps.program.{Files, Loaded, Program}
 use pkg.disk.stamp.change_stamp
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
-use pkg.mono.stable.{ZERO, stable}
+use pkg.hash.stable.{ZERO, stable}
 use pkg.types.wire.{Writer, reader, writer}
 use std.encoding.json.encode
 use std.fs.{FsRead, read_bytes}

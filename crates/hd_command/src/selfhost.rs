@@ -167,6 +167,11 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
+/// Starts the stage that keeps the compile cache (`crate::kept`).
+pub(crate) fn start_cache() -> Result<Box<dyn Front>, String> {
+    load_tool(Program::Cache, hd_stages::CACHE, |_| ())
+}
+
 /// The rules of the user's program, whose module is in the binary too. The
 /// first access that a grant's entries limit starts them.
 static RULES: hd_stages::Rules = hd_stages::Rules::new(|| start_tool(Program::Run, hd_stages::RUN));

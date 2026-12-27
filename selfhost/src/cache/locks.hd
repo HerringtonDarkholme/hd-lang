@@ -1,16 +1,44 @@
 ## The file locks that hold several `hd` commands together on one cache
 ## directory. std has none, so the program that hosts the cache provides
-## them.
+## them, and with them the ways that the cache opens a file to write: a
+## provider of std's `FsWrite` cannot tell what an `OpenOptions` holds.
 ##
 ## The processes that share a directory may be other versions of `hd`, so
 ## the locks are the system's: `flock` on a POSIX host and `LockFileEx` on
 ## Windows. A lock belongs to an open file and ends with its process.
 use pkg.cache.files.{CacheError, Done, make_directory}
-use std.fs.FsWrite
+use std.fs.{File, FsError, FsWrite, OpenOptions}
 use std.io.IoError
 use std.ops.AsyncDisposable
 
+## How a file is opened to be written.
+@derive(Eq, Debug)
+pub enum How:
+    ## One that is there.
+    There
+    ## One that is there, or a new one.
+    Any
+    ## Only a new one.
+    New
+    ## Each write goes to its end; made when it is missing.
+    End
+    ## Emptied; made when it is missing.
+    Empty
+
+impl How:
+    pub fn options(self) -> OpenOptions:
+        options := OpenOptions::new().write(true)
+        match self:
+            .There => *options
+            .Any => *options.read(true).create(true)
+            .New => *options.read(true).create_new(true)
+            .End => *options.write(false).append(true).create(true)
+            .Empty => *options.truncate(true).create(true)
+
 pub trait Locks:
+    ## Opens the file at `path` to write it. All but [`How.There`],
+    ## [`How.End`] and [`How.Empty`] may read it too.
+    fn file!(*mut self, path: string, how: How) -> Result[*mut dyn File, FsError]
     ## Opens the file at `path` to lock it, and makes it when it is missing.
     ## An error when its directory is.
     fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]

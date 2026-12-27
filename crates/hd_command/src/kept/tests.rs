@@ -1,0 +1,239 @@
+//! What this side of the cache adds to the stage: bytes in memory and in
+//! packs, jobs that wait, and threads. The rest is tested where it is, in
+//! `selfhost/src/cache/`.
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use hd_base::Hash128;
+use hd_cache::{CacheStore, EntryKind, encode_entry};
+
+use super::{Settings, Store, WAITING_BYTES, locked};
+
+fn scratch(name: &str) -> hd_testkit::Scratch {
+    let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/kept-tests");
+    hd_testkit::Scratch::new(target, name)
+}
+
+fn settings(root: &Path) -> Settings {
+    Settings {
+        root: root.join("obj"),
+        cap: 10 << 30,
+        record: Some(Hash128(1)),
+        maker: None,
+        files: 64,
+        start: crate::selfhost::start_cache,
+        valid: || true,
+        warn: |root, why| panic!("{}: {why}", root.display()),
+        collect: |_| (),
+    }
+}
+
+fn store(root: &Path) -> Store {
+    Store::new(settings(root))
+}
+
+/// The key of entry `n`, in any of the shards.
+fn key(n: usize) -> Hash128 {
+    let mut hash = hd_base::StableHasher::new("kept-test");
+    hash.u64(n as u64);
+    hash.finish()
+}
+
+fn bytes(n: usize) -> Vec<u8> {
+    let body = vec![u8::try_from(n % 251).expect("a byte"); 100 + n % 7 * 500];
+    encode_entry(EntryKind::Check, 1, key(n), Hash128(7), 0, &[(1, 1, &body)])
+}
+
+/// Entries of a command are there for it at once and for the next command on
+/// the disk, and a large one too. Threads read and write together.
+#[test]
+fn the_next_command_reads_what_one_put() {
+    let dir = scratch("the_next_command_reads_what_one_put");
+    let large = encode_entry(
+        EntryKind::Linked,
+        1,
+        key(999),
+        Hash128(7),
+        0,
+        &[(1, 1, &vec![3; 3 << 20])],
+    );
+    {
+        let store = store(&dir);
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                scope.spawn(move || {
+                    for n in (thread..400).step_by(4) {
+                        assert!(store.get(EntryKind::Check, &key(n)).is_none());
+                        store.put(EntryKind::Check, &key(n), &bytes(n));
+                        let read = store.get(EntryKind::Check, &key(n));
+                        assert_eq!(read.as_deref(), Some(&bytes(n)[..]));
+                    }
+                });
+            }
+        });
+        store.put(EntryKind::Linked, &key(999), &large);
+        assert!(!dir.join("obj").join("pack-v3/index").exists());
+    }
+    let store = store(&dir);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for n in 0..400 {
+                    let read = store.get(EntryKind::Check, &key(n));
+                    assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "{n}");
+                }
+            });
+        }
+    });
+    let read = store.get(EntryKind::Linked, &key(999));
+    assert_eq!(read.as_deref(), Some(&large[..]));
+    assert!(
+        store.get(EntryKind::Parse, &key(1)).is_none(),
+        "another kind"
+    );
+}
+
+/// A command that makes much holds no more than a batch of it in memory.
+#[test]
+fn a_full_batch_goes_to_the_disk() {
+    let dir = scratch("a_full_batch_goes_to_the_disk");
+    let store = store(&dir);
+    let body = vec![5; 1 << 20];
+    let count = 3 * WAITING_BYTES / body.len();
+    for n in 0..count {
+        store.put(EntryKind::Unit, &key(n), &body);
+        let waiting = locked(&store.waiting);
+        let held: usize = waiting.entries.values().map(|p| p.bytes.len()).sum();
+        assert!(held <= WAITING_BYTES + body.len(), "{held}");
+    }
+    for n in 0..count {
+        let read = store.get(EntryKind::Unit, &key(n));
+        assert_eq!(read.as_deref(), Some(&body[..]), "{n}");
+    }
+}
+
+/// While one thread waits for another command's entry, the others go on, and
+/// it reads the entry as soon as that command has it.
+#[test]
+fn a_wait_for_another_command_holds_up_one_thread() {
+    let dir = scratch("a_wait_for_another_command_holds_up_one_thread");
+    let (one, two) = (store(&dir), store(&dir));
+    // The first one is alone and claims nothing. The second waits until that
+    // one looks for others again, as it does at each miss.
+    assert!(one.get(EntryKind::Check, &key(1)).is_none());
+    std::thread::scope(|scope| {
+        let joins = scope.spawn(|| two.get(EntryKind::Check, &key(2)));
+        for n in 1000.. {
+            assert!(one.get(EntryKind::Check, &key(n)).is_none());
+            if joins.is_finished() {
+                break;
+            }
+        }
+    });
+    assert!(one.get(EntryKind::Check, &key(3)).is_none());
+    assert!(one.claims(EntryKind::Check, &key(3)));
+    let went_on = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| two.get(EntryKind::Check, &key(3)));
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(30));
+            for n in 100..200 {
+                assert!(two.get(EntryKind::Unit, &key(n)).is_none());
+                went_on.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        let start = Instant::now();
+        while went_on.load(Ordering::Relaxed) < 100 {
+            assert!(start.elapsed() < Duration::from_secs(20), "held up");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        one.put(EntryKind::Check, &key(3), &bytes(3));
+        let went_on = start.elapsed();
+        let read = waits.join().expect("the wait");
+        let waited = start.elapsed();
+        let whole = read.as_deref() == Some(&bytes(3)[..]);
+        assert!(whole, "went on by {went_on:?}, waited {waited:?}");
+    });
+}
+
+/// What a command made of a wrong input is no entry for the next one.
+#[test]
+fn a_command_with_a_wrong_input_leaves_nothing() {
+    static VALID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    let dir = scratch("a_command_with_a_wrong_input_leaves_nothing");
+    {
+        let valid = || VALID.load(Ordering::Relaxed);
+        let store = Store::new(Settings {
+            valid,
+            ..settings(&dir)
+        });
+        store.put(EntryKind::Check, &key(1), &bytes(1));
+        VALID.store(false, Ordering::Relaxed);
+        store.put(EntryKind::Check, &key(2), &bytes(2));
+        assert!(store.get(EntryKind::Check, &key(2)).is_some());
+    }
+    let store = store(&dir);
+    assert!(store.get(EntryKind::Check, &key(1)).is_none());
+    assert!(store.get(EntryKind::Check, &key(2)).is_none());
+}
+
+/// A cache that takes no file warns once, and the command goes on.
+#[test]
+fn a_cache_that_cannot_be_written_warns_once() {
+    static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let dir = scratch("a_cache_that_cannot_be_written_warns_once");
+    std::fs::write(dir.join("obj"), "no folder").expect("a file");
+    {
+        let store = Store::new(Settings {
+            warn: |_, why| locked(&WARNED).push(why.to_owned()),
+            ..settings(&dir)
+        });
+        store.put(EntryKind::Check, &key(1), &bytes(1));
+        store.publish();
+        store.put(EntryKind::Check, &key(2), &bytes(2));
+        store.publish();
+        for n in [1, 2] {
+            let read = store.get(EntryKind::Check, &key(n));
+            assert_eq!(read.as_deref(), Some(&bytes(n)[..]));
+        }
+    }
+    assert_eq!(locked(&WARNED).len(), 1, "{:?}", locked(&WARNED));
+}
+
+/// The stage knows every kind of entry, and `hd cache gc` with it: they share
+/// the list of kinds.
+#[test]
+fn every_kind_of_entry_is_kept() {
+    let dir = scratch("every_kind");
+    let kinds = EntryKind::ALL.into_iter();
+    let kinds: Vec<_> = kinds.filter(|&kind| kind != EntryKind::Clpack).collect();
+    let entry = |kind| encode_entry(kind, 1, key(1), Hash128(7), 0, &[(1, 1, b"it")]);
+    {
+        let store = store(&dir);
+        for &kind in &kinds {
+            store.put(kind, &key(1), &entry(kind));
+        }
+    }
+    let store = store(&dir);
+    for kind in kinds {
+        let read = store.get(kind, &key(1));
+        assert_eq!(read.as_deref(), Some(&entry(kind)[..]), "{kind:?}");
+    }
+}
+
+/// Each command that links leaves the programs of its last two links.
+#[test]
+fn a_command_keeps_the_programs_of_two_links() {
+    let dir = scratch("two_links");
+    let linked = |n| encode_entry(EntryKind::Link, 1, key(n), Hash128(7), 0, &[(1, 1, b"it")]);
+    for n in 0..4 {
+        store(&dir).put(EntryKind::Link, &key(n), &linked(n));
+    }
+    let store = store(&dir);
+    let there = |n| store.get(EntryKind::Link, &key(n)).is_some();
+    assert_eq!([0, 1, 2, 3].map(there), [false, false, true, true]);
+}

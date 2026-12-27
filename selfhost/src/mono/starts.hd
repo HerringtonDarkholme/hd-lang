@@ -17,7 +17,7 @@ use pkg.mono.collect.Roots
 use pkg.mono.env.{Outcome, ProgramEnv}
 use pkg.mono.origins.Item
 use pkg.mono.program.Collected
-use pkg.mono.stable.ZERO
+use pkg.hash.stable.ZERO
 use pkg.resolve.scc.components
 use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.types.intern.{ITEM, NONE, Paths}

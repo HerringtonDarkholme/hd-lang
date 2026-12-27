@@ -50,7 +50,7 @@ pub struct Keys:
     ## interfaces alone.
     pub boundaries: Map[usize, Hash128] = {}
 
-# A key as `pkg.mono.stable` hashes one: the hash of its fields after a tag that
+# A key as `pkg.hash.stable` hashes one: the hash of its fields after a tag that
 # separates the domains.
 struct Key:
     bytes: List[u8] = []

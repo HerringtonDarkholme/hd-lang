@@ -9,7 +9,7 @@
 ## and stores. Nothing recurses, and no scan runs inside another.
 use std.testing.{assert, assert_equal}
 
-use pkg.mono.stable.Stable
+use pkg.hash.stable.Stable
 use pkg.tir.body.{Body, KIND_FN, L_PARAM, Place, Proj, READ_COPY, REF_MUT, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.facts.{params, scope_forwarders, stored_local}

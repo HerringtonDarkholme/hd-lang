@@ -349,7 +349,7 @@ tests:
     use pkg.mono.instances.FRESH
     use pkg.mono.links.links
     use pkg.mono.program.VTable
-    use pkg.mono.stable.ZERO
+    use pkg.hash.stable.ZERO
     use pkg.mono.table_env.{Sig, Tables, table_env}
     use pkg.tir.body.{CHOICE_TRAIT_VALUE, READ_COPY, local_place}
     use pkg.tir.builder.{TirBuilder, builder}

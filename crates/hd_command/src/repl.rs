@@ -279,7 +279,7 @@ struct Shell {
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
-    store: crate::work::Store,
+    store: crate::kept::Store,
     /// Validated interfaces of the package, kept until `:reload`.
     reuse: hd_driver::Reuse,
     /// Source/check entries and initialized code ABI of completed inputs.
@@ -446,6 +446,8 @@ impl Shell {
         let goal = Goal::ReplInput { input: number };
         let out = hd_driver::build_packages(&host, &self.program.package, &packages, &goal);
         crate::note_built(&out);
+        // A session that is killed leaves what its inputs took to compile.
+        self.store.publish();
         let mut found = out.reports.clone();
         self.built = None;
         if !found.iter().any(report::Diag::is_error) {
