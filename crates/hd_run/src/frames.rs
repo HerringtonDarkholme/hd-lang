@@ -8,7 +8,7 @@
 //! reads existing metadata to symbolize the resulting samples.
 //! Names come from `name`, compact `hd.names`, or resolved `hd.positions`.
 //!
-//! A module that `hd build` wrote stands alone (`crates/hd_mono/DESIGN.md`
+//! A module that `hd build` wrote stands alone (`docs/compiler/back-half.md`
 //! "Positions"): its `hd.positions` section gives each anchor's file, line
 //! and printed function name, resolved when it was written, so `hd
 //! FILE.wasm` prints a panic's frames without the compiler's cache.

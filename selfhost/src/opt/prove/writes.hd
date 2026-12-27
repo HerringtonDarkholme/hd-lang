@@ -1,0 +1,262 @@
+## What a body's instructions may write of the values its reference
+## parameters refer to: the alias classes of the two load passes, as LLVM's
+## `noalias` and Cranelift's alias analysis give theirs.
+##
+## A place behind a `&T` parameter, with no other dereference, changes
+## through nothing in the body: the referent is frozen for the call
+## (`ref.excl.shared`, `ref.excl.alias.conflict`), and std's raw writes
+## never reach it (`module.rt.ptr.write.shared`,
+## `module.rt.memory.store.shared`). LLVM reads the same from `noalias
+## readonly` on a Rust `&T`. `pkg.own.derive_source` borrows by this rule.
+##
+## A place behind a `&mut` parameter changes through that parameter only,
+## but a reference made from it may be anywhere. The class of a write is the
+## first that proves it:
+##
+## - **Nothing**: a store to the body's own locals. The caller lent the
+##   referents before the call, so no local is part of one
+##   (`ref.excl.move`), unless a closure shares it.
+## - **A field of a `&mut` parameter's referent**: a plain store there. Two
+##   parameters' referents are apart when one is `&mut`
+##   (`ref.excl.params.disjoint`), and so are two fields of one.
+## - **A room**: a write through a `Ptr` that is offset from the room of a
+##   `Buffer` which a local or a parameter's referent holds. A room never
+##   holds the values that hold its buffer (`module.rt.ptr.offset.in-room`),
+##   and another parameter's is apart.
+## - **Anything**: any other write, a call and a release included. What a
+##   call writes through its arguments is known (`pkg.own.memory_effects`),
+##   but telling it apart saved 0.03% of the instructions of hd's own
+##   optimizer.
+##
+## Cost: one visit an instruction, and a pointer's chain of offsets is
+## walked once.
+use pkg.opt.prove.facts.Facts
+use pkg.opt.prove.places.Defs
+use pkg.tir.body.{
+    Body,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    is_const,
+}
+use pkg.tir.tag.{CALL, READ, RETAIN, STORE}
+use pkg.tir.topo.{PlaceView, view}
+use pkg.types.intern.NONE
+
+## The class of what a load through a parameter reads: the whole referent of
+## a shared reference; else the field of the referent, or `NONE` for all of
+## it.
+pub let SHARED: u32 = 0xFFFF_FFFE
+
+# Where a place is, for a write to it.
+@derive(Eq)
+enum Site:
+    # A local of the body, which no parameter refers to.
+    Own
+    # Field `field` of local `root`'s referent, or all of it for `NONE`.
+    Field(root: u32, field: u32)
+    Unknown
+
+## The writes before each instruction, and where each one goes.
+pub struct Written:
+    # All of them, and those that may reach any parameter's referent.
+    any: List[u32] = [0]
+    unknown: List[u32] = [0]
+    # The writes to a field of a referent, by root local and field, and by
+    # root local.
+    fields: Map[(u32, u32), List[u32]] = {}
+    roots: Map[u32, List[u32]] = {}
+    # Whether each pointer walked is into a room no referent is part of.
+    rooms: Map[u32, bool] = {}
+
+## How many of the sorted instructions `rows` are from `lo` to `hi`.
+pub fn between(rows: (&List[u32])?, lo: u32, hi: u32) -> u32:
+    match rows:
+        .Some(v) =>
+            u32(
+                v.partition_point(fn(s: &u32) -> bool: *s <= hi)
+                - v.partition_point(fn(s: &u32) -> bool: *s < lo)
+            )
+        .None => 0
+
+# Whether the steps from `from` to `to` are fields.
+pub fn fields_from(b: &Body, from: usize, to: usize) -> bool:
+    for k in from..to:
+        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            return false
+    true
+
+## The class of place `key`, through one dereference of its root local, or
+## `.None`.
+pub fn class_of(p: &Facts, d: &Defs, key: u32) -> u32?:
+    if d.deref_count(key) != 1 || d.first_step(key) != PROJ_DEREF:
+        return .None
+    if p.cx.shared_ref(p.b.local_ty[usize(d.root_of(key))]):
+        return .Some(SHARED)
+    match d.proj(key).get(1):
+        .Some(s) if s & PROJ_KIND == PROJ_FIELD => .Some(s & PROJ_INDEX)
+        _ => .Some(NONE)
+
+# Where the place `key` is.
+fn site(p: &Facts, d: &Defs, key: u32) -> Site:
+    root := d.root_of(key)
+    if d.deref_count(key) == 0:
+        shared := p.b.local_flags[usize(root)] & (L_CAPTURED | L_CAPTURED_ASSIGNED) != 0
+        return if shared: .Unknown else: .Own
+    match class_of(p, d, key):
+        .Some(field) if field != SHARED => .Field(root, field)
+        _ => .Unknown
+
+# Whether local `l` is a `&mut` parameter that instruction `x` finds as the
+# caller gave it.
+fn exclusive_formal(p: &Facts, l: u32, x: u32) -> bool:
+    p.cx.mutable_ref(p.b.local_ty[usize(l)]) && p.fixed(x, usize(l))
+
+# The value of the pointer that raw write `x` goes through, when it writes
+# only where that points; `NONE` for a write of another kind.
+fn raw_pointer(p: &Facts, x: u32) -> u32:
+    b := &p.b
+    i := usize(x)
+    if b.tags[i] == CALL:
+        name := p.intrinsic(x)
+        writes := name == "ptr_write" || name == "ptr_read"
+        return if writes: b.call_args(i).get(0).unwrap_or(NONE) else: NONE
+    if b.tags[i] != STORE:
+        return NONE
+    v := view(b, b.a[i])
+    match v.root:
+        # A dereference of a pointer stored in the room leaves it.
+        .Ptr(value) =>
+            if fields_from(b, v.from, v.to): value else: NONE
+        .Value(value) =>
+            if !v.first_is_deref(b) || !fields_from(b, v.from + 1, v.to):
+                return NONE
+            address := p.counters.source(value)
+            if is_const(address) || p.intrinsic(address) != "ptr_mut":
+                return NONE
+            b.call_args(usize(address)).get(0).unwrap_or(NONE)
+        _ => NONE
+
+pub fn written() -> Written:
+    Written {}
+
+impl Written:
+    ## Takes in instruction `x`, the next one; `writes` says whether it may
+    ## write memory (`writes_memory`).
+    pub fn add(&mut self, p: &Facts, d: &mut Defs, x: u32, writes: bool) -> void:
+        i := usize(x)
+        # A count's header word is no place's byte.
+        any := writes && p.b.tags[i] != RETAIN
+        let unknown = any
+        if any:
+            pointer := raw_pointer(p, x)
+            if pointer != NONE:
+                unknown = !self.in_room(p, d, pointer, x)
+            else if p.b.tags[i] == STORE:
+                unknown = !self.stored(p, d, x)
+        self.any.push(self.any[i] + (if any: 1u32 else: 0u32))
+        self.unknown.push(self.unknown[i] + (if unknown: 1u32 else: 0u32))
+
+    # Notes where store `x` goes, which is through no raw pointer, and says
+    # whether it reaches no other parameter's referent. It ends no value: a
+    # release of the one it replaces comes after it.
+    fn stored(&mut self, p: &Facts, d: &mut Defs, x: u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        v := view(b, b.a[i])
+        p.scan(v.to - v.from)
+        # A variant's payload is part of the value around it, but a
+        # reference stored there may leave it.
+        let to = v.to
+        for j in v.from..v.to:
+            if b.extra[j] & PROJ_KIND == PROJ_VARIANT:
+                to = j
+                break
+        for k in to..v.to:
+            if b.extra[k] == PROJ_DEREF:
+                return false
+        def := match d.place(p, &PlaceView { root: v.root, from: v.from, to }, x):
+            .Some(def) if def.mem_at == NONE => def
+            _ => return false
+        match site(p, d, def.key):
+            .Own => true
+            .Field(root, field) =>
+                self.fields.get_or_insert((root, field), []).push(x)
+                self.roots.get_or_insert(root, []).push(x)
+                exclusive_formal(p, root, x)
+            .Unknown => false
+
+    # Whether pointer `from`, which instruction `x` writes through, is
+    # offset from the room of a buffer that a local, or a reference
+    # parameter's referent, holds. Each step goes to an earlier
+    # instruction, and each is walked once.
+    fn in_room(&mut self, p: &Facts, d: &mut Defs, from: u32, x: u32) -> bool:
+        b := &p.b
+        let v = from
+        let before = x
+        let mut path: List[u32] = []
+        let found = false
+        while v != NONE:
+            v = p.source(v)
+            if is_const(v) || v >= before:
+                break
+            match self.rooms.get(&v):
+                .Some(known) =>
+                    found = *known
+                    break
+                .None => pass
+            p.scan(1)
+            path.push(v)
+            before = v
+            j := usize(v)
+            if b.tags[j] == READ && p.cx.room_pointer(b, b.a[j]):
+                match d.place(p, &view(b, b.a[j]), v):
+                    .Some(def) if def.mem_at == NONE => found = holds_room(p, d, def.key, v)
+                    _ => pass
+                break
+            if p.intrinsic(v) != "ptr_offset":
+                break
+            v = b.call_args(j).get(0).unwrap_or(NONE)
+        for row in &path:
+            self.rooms[*row] = found
+        found
+
+    ## Whether an instruction from `lo` to `hi` may write what a load of
+    ## `class` below parameter `root` reads.
+    pub fn kills(&self, p: &Facts, root: u32, class: u32, lo: u32, hi: u32) -> bool:
+        if class == SHARED:
+            return false
+        let (from, to) = (usize(lo), usize(hi) + 1)
+        all := between(self.roots.get(&root), lo, hi)
+        own := if class == NONE:
+            all
+        else:
+            (
+                between(self.fields.get(&(root, class)), lo, hi)
+                + between(self.fields.get(&(root, NONE)), lo, hi)
+            )
+        if own != 0:
+            return true
+        if p.cx.mutable_ref(p.b.local_ty[usize(root)]):
+            return self.unknown[to] != self.unknown[from]
+        # Another counted pointer may refer to the same object, so only a
+        # store through this one says which field it writes.
+        self.any[to] - self.any[from] != all
+
+# Whether the buffer at `key` is a local's, or a reference parameter's
+# referent's.
+fn holds_room(p: &Facts, d: &Defs, key: u32, x: u32) -> bool:
+    if site(p, d, key) == .Own:
+        return true
+    root := usize(d.root_of(key))
+    ty := p.b.local_ty[root]
+    (
+        d.deref_count(key) == 1
+        && d.first_step(key) == PROJ_DEREF
+        && (p.cx.mutable_ref(ty) || p.cx.shared_ref(ty))
+        && p.fixed(x, root)
+    )

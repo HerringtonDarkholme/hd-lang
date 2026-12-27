@@ -2,9 +2,12 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $shift (param $items i32) (param $start i32) (local $size i32)
+  (func $shift (param $items i32) (param $start i32) (local $t0 i32) (local $size i32)
     ;; ...
     ;; 9 |     while j > 0:
+    local.get $items
+    i32.load $heap
+    local.set $t0
     block
       loop
         local.get $start
@@ -40,8 +43,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $items
-        i32.load $heap
+        local.get $t0
         local.get $size
         i32.const 4
         i32.mul
@@ -61,8 +63,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $items
-        i32.load $heap
+        local.get $t0
         local.get $start
         i32.const 4
         i32.mul

@@ -1,6 +1,6 @@
 ## What the scan of one instance asks of the program, in order, so that
 ## collection asks the same without the body
-## (`crates/hd_mono/DESIGN.md` §13.2).
+## (`docs/compiler/back-half.md` §13.2).
 ##
 ## A build scans a body where it is made (`pkg.mono.scans`), and stores the
 ## trace in the body's own entry. Such a scan reads that body and

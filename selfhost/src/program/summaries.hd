@@ -108,7 +108,9 @@ fn read_member(all: &dyn Instances, node: usize) -> (*Read)?:
     .Some(box(Read { code, view, equation, reads }))
 
 impl Summaries:
-    ## Finds the summary of instance `root` and of each one below it. `share`
+    ## Finds the summaries of the instances `roots` and of each one below them.
+    ## A search from many asks the driver in as few rounds as the deepest of
+    ## them takes, where one from each would ask for each alone. `share`
     ## puts into `known` those of a list that are found already; it is given
     ## one round of the search at a time, before any of them is read. The
     ## instances summarized here, callees first.
@@ -120,15 +122,18 @@ impl Summaries:
     ## digest does not depend on who found it.
     pub fn resolve(
         &mut self,
-        root: usize,
+        roots: &List[usize],
         all: &dyn Instances,
         share: fn(&List[usize]) -> void,
     ) -> List[usize]:
         let mut members: List[*Member] = []
         let late = false
         let mut found: List[usize] = []
-        let mut round = [root]
-        let mut seen: Map[usize, bool] = { root: true }
+        let mut round: List[usize] = []
+        let mut seen: Map[usize, bool] = {}
+        for root in roots:
+            if seen.insert(*root, true).is_none():
+                round.push(*root)
         while !round.is_empty():
             before := self.known.len()
             share(&round)
@@ -475,7 +480,7 @@ fn line(n: usize) -> Graph:
 
 fn resolved(g: &Graph, root: usize) -> Summaries:
     let mut out = summaries(box({}))
-    _ := out.resolve(root, g, fn(_round): pass)
+    _ := out.resolve(&[root], g, fn(_round): pass)
     out
 
 tests:
@@ -511,13 +516,36 @@ tests:
                 assert_equal(g.reads[&k], 1)
         assert(work[1] <= 4 * work[0] + 100, reason=debug(work))
 
+    it("finds many roots in the rounds of the deepest, each read once"):
+        let mut rounds: List[usize] = []
+        for n in [100usize, 400]:
+            # Each of `n` calls one of its own, two of those one, and all of
+            # these the last.
+            wide := Graph {
+                calls: [for k in 0..4 * n => match k / n:
+                    0 => [n + k]
+                    1 => [2 * n + (k - n) / 2]
+                    2 => [3 * n]
+                    _ => []],
+                stores: List::filled(4 * n, false),
+            }
+            let mut out = summaries(box({}))
+            let count: usize = 0
+            roots := [for k in 0..2 * n => k % n]
+            _ := out.resolve(&roots, &wide, fn(_round): count += 1)
+            rounds.push(count)
+            for k in 0..n:
+                assert_equal(wide.reads[&k], 1)
+                assert_equal(out.known[&k].digest, resolved(&wide, k).known[&k].digest)
+        assert_equal(rounds[0], rounds[1])
+
     it("shares what is found before it reads a body"):
         g := line(20)
         first := resolved(&g, 10)
         reads := g.reads[&15]
         let mut out = summaries(box({}))
         let mut known = out.known
-        found := out.resolve(0, &g, fn(round):
+        found := out.resolve(&[0], &g, fn(round):
             for k in round:
                 match first.known.get(k):
                     .Some(s) => known[*k] = *s
@@ -537,7 +565,7 @@ tests:
             let mut out = summaries(box({}))
             let mut known = out.known
             let asked: usize = 0
-            _ := out.resolve(0, &ring(), fn(round):
+            _ := out.resolve(&[0], &ring(), fn(round):
                 asked += 1
                 for k in round:
                     match other.known.get(k):

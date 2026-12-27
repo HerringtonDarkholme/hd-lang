@@ -11,7 +11,7 @@ use pkg.types.vectors.{lane_count_message, lanes_allowed}
 
 ## The longest type a diagnostic prints in full, in bytes; a longer one is
 ## cut there and ends in `...`. A type that nests 33 deep can have 2^33
-## leaves (`instantiation-too-deep`, `crates/hd_mono/DESIGN.md` §13.4).
+## leaves (`instantiation-too-deep`, `docs/compiler/back-half.md` §13.4).
 pub let SHOWN_TYPE_MAX: usize = 120
 
 let NO_LIMIT: usize = 0xFFFFFFFF

@@ -1,5 +1,4 @@
-## Substitution of an instance's arguments: a port of `hd_mono::{subst,
-## substitute}`, and the bases, variants and fields of declared types.
+## Substitution of an instance's arguments, and the bases, variants and fields of declared types.
 ##
 ## Cost: [`Pool.subst`]'s, one step per distinct parameter-holding part.
 use pkg.mono.declarations.Declarations

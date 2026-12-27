@@ -285,7 +285,7 @@ let PICKED: string = [
     "",
 ].join("\n")
 
-# A module `hd build` wrote stands alone (`crates/hd_mono/DESIGN.md`
+# A module `hd build` wrote stands alone (`docs/compiler/back-half.md`
 # "Positions"): run with an empty cache, its panic prints the same frames
 # `hd run` prints.
 it("prints the frames of a built module without the cache"):

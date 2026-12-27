@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! `hd_run_wasmtime`: the wasmtime engine and the default profile's host
-//! (`crates/hd_mono/DESIGN.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_run_wasmtime/DESIGN.md`
+//! (`docs/compiler/back-half.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_run_wasmtime/DESIGN.md`
 //! §17.5).
 //!
 //! A program runs in-process: its RC module is compiled by Cranelift, instantiated with the imports of `host/`, and driven by

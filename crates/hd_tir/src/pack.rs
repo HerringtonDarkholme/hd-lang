@@ -42,15 +42,7 @@ pub(crate) fn unpack(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
     }
     out.reserve(left);
     while left > 0 {
-        let (&tag, rest) = packed.split_first()?;
-        let (kept, rest) = rest.split_at_checked(tag.count_ones() as usize)?;
-        let mut group = [0; GROUP];
-        let mut kept = kept.iter();
-        for (bit, byte) in group.iter_mut().enumerate() {
-            if tag >> bit & 1 == 1 {
-                *byte = *kept.next()?;
-            }
-        }
+        let group = next(&mut packed)?;
         let n = left.min(GROUP);
         // A bit past the end of the last group is not what `pack` writes.
         if group[n..].iter().any(|&byte| byte != 0) {
@@ -58,14 +50,39 @@ pub(crate) fn unpack(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
         }
         out.extend_from_slice(&group[..n]);
         left -= n;
-        packed = rest;
     }
     packed.is_empty().then_some(())
 }
 
+/// The first `N` groups of what [`pack`] was given; `None` where it had less.
+pub(crate) fn start<const N: usize>(r: &mut Reader<'_>) -> Option<[[u8; GROUP]; N]> {
+    let size = r.u32() as usize;
+    let mut packed = r.blob();
+    let mut out = [[0; GROUP]; N];
+    for group in &mut out {
+        *group = next(&mut packed)?;
+    }
+    (r.ok() && size >= N * GROUP).then_some(out)
+}
+
+/// Takes one group from `packed`.
+fn next(packed: &mut &[u8]) -> Option<[u8; GROUP]> {
+    let (&tag, rest) = packed.split_first()?;
+    let (kept, rest) = rest.split_at_checked(tag.count_ones() as usize)?;
+    let mut group = [0; GROUP];
+    let mut kept = kept.iter();
+    for (bit, byte) in group.iter_mut().enumerate() {
+        if tag >> bit & 1 == 1 {
+            *byte = *kept.next()?;
+        }
+    }
+    *packed = rest;
+    Some(group)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{pack, unpack};
+    use super::{GROUP, pack, start, unpack};
     use hd_base::wire::{Reader, Writer};
 
     fn packed(bytes: &[u8]) -> Vec<u8> {
@@ -87,6 +104,9 @@ mod tests {
                 unpack(&mut r, &mut out).expect("it reads back");
                 assert!(r.at_end());
                 assert_eq!((out[0], &out[1..]), (9, &bytes[..]));
+                let head = start::<2>(&mut Reader::new(&wire));
+                let head = head.map(|head| head.concat());
+                assert_eq!(head.as_deref(), bytes.get(..2 * GROUP));
             }
             // Words under 256 take three bytes of eight.
             assert!(packed(&small).len() <= 8 + 3 * n.div_ceil(8));

@@ -27,6 +27,28 @@
         i32.le_u
         if
           block
+            local.get $t0
+            local.get $n
+            i32.ge_u
+            br_if 0
+            local.get $t0
+            local.tee $header
+            i32.const 1
+            i32.add
+            local.set $t0
+    ;; 12 |         total += old[i]
+            local.get $total
+            local.get $old
+            i32.load $heap
+            local.tee $next
+            local.get $header
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.load $heap
+            i32.add
+            local.set $total
+    ;; 11 |     for i in 0..n:
             loop
               local.get $t0
               local.get $n
@@ -39,8 +61,7 @@
               local.set $t0
     ;; 12 |         total += old[i]
               local.get $total
-              local.get $old
-              i32.load $heap
+              local.get $next
               local.get $header
               i32.const 4
               i32.mul
