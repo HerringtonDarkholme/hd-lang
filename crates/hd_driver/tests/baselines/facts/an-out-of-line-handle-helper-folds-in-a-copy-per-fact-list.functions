@@ -51,6 +51,7 @@ std/rt.cycle/due#0
 app/main/derive Count for Marked.count#0
 std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+app/main/main#0
 rt:type_id
 rt:hd:Console/write_sync
 rt:release_ref

@@ -1,0 +1,19 @@
+fn pick(xs: &List[i32], i: usize) -> i32:
+    xs[i]
+
+# The first number whose square is past `n`, and how many came before it.
+fn first(xs: &List[i32], n: i32) -> (i32, usize):
+    for (at, x) in xs.iter().enumerate():
+        if *x * *x > n:
+            return (*x, at)
+    (0, xs.len())
+
+pub fn main() -> void $ Console:
+    xs := [for k in 0i32..100 => k]
+    println("${first(&xs, 5000)} ${first(&xs, 10_000)}")
+    let sum: i32 = 0
+    let i: usize = 0
+    while sum >= 0:
+        sum += pick(&xs, i)
+        i += 1
+    println("$sum")

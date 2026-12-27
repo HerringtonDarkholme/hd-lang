@@ -3183,6 +3183,8 @@ REPL input also get each function's map and the session's new tables.
    the shadow stack (`wide.hd`, §23.29), and a call that costs more than
    what it runs becomes that (`leaves.hd`, §23.30). Last, an optimized
    build copies the smallest functions into their callers (`tiny.hd`).
+   For V8, each loop of a function that is entered only a few times then
+   moves into a function of its own (`loops.hd`, below).
 5. **Write** (`object.hd`, `fold.hd`, `write.hd`). Each function is encoded
    once, with a relocation for each number that is not settled. Identical
    ones fold after their callees, as with lld's `--icf=safe`; only functions
@@ -3192,6 +3194,30 @@ REPL input also get each function's map and the session's new tables.
    callers that call them most (`place.hd`), as an engine lays out machine
    code in their order: a stage misses the first-level TLB 64% less.
 
+- **Loops that V8 can go on with in better code** (`loops.hd`,
+  `wasm_opt/reenter.hd`; the pipeline's `REENTER`). V8 has no on-stack
+  replacement for Wasm: `TurboFan`'s code of a hot function runs from its next
+  call on, and a call that runs stays in Liftoff's code. Inlining brings most
+  of a small program into `main`, so 35 of the 103 benchmark programs never
+  left Liftoff. A loop that no loop is around becomes a function that runs a
+  number of iterations, its fuel, and returns, and its old function calls it
+  again with twice as much and one more until it says which way out it took.
+  `n` iterations take `log2 n` calls, and the loop reaches the better code
+  within the time that it has run when this is ready. The fuel costs a
+  decrement and a branch an iteration of the outermost loop only. LLVM's
+  `CodeExtractor` moves a loop the same way (`-loop-extract`), but calls it
+  once.
+  - Only a function that is entered a few times has this: no call in a loop,
+    no cycle and no table leads to it (`wasm_opt/entered.hd`), as a walk of the
+    call edges says. In any other the next call takes the better code anyway,
+    and a call around a short loop would cost. The runtime's own functions and
+    the link's helpers keep their loops, which are short.
+  - The new function takes the locals that the loop reads from before it and
+    gives back those that something else reads, so a loop with more than 64 of
+    either passes them in a frame (§23.29).
+  - It has its old function's name and inlined frames, and the call of it has
+    an anchor that no body has, so a panic in the loop prints the same frames
+    as before.
 - **Same input, same bytes.** Symbols are numbered in the order of the
   request, a map is never walked where its order could reach the output, and
   data is ordered by rank, alignment and first request. A test links each

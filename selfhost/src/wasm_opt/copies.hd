@@ -26,9 +26,9 @@ use pkg.wasm_opt.ins.{
 ## The most instructions of a function whose calls become copies.
 pub let SMALL: usize = 8
 
-# The anchor of a call that has no place in the source: no body has such an
-# instruction, so a trace leaves its frame out.
-let NOWHERE: u32 = INLINED - 1
+## The anchor of a call that has no place in the source: no body has such an
+## instruction, so a trace leaves its frame out.
+pub let NOWHERE: u32 = INLINED - 1
 
 # How many classes a local can have, which bounds the locals of the copies in
 # one function.

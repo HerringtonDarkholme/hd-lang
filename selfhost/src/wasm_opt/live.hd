@@ -134,6 +134,39 @@ impl Live:
                 next_writes[l] = c != op.LOCAL_GET
         dead
 
+    ## Of each of `loops`, openers of loops that a branch goes back to and none
+    ## inside another: the locals that it names and that are live where it
+    ## starts, in the order that it names them.
+    pub fn entering(&self, f: &Func, loops: &List[usize]) -> List[List[u32]]:
+        p := &self.p
+        slots := p.slots()
+        match row_words(slots, self.shared.len(), f.body.len()):
+            .Some(words) =>
+                let mut s = rows(slots, words)
+                p.backward(&mut s, self)
+                self.live_in(f, loops, &s)
+            .None =>
+                let mut s = persistent(slots)
+                p.backward(&mut s, self)
+                self.live_in(f, loops, &s)
+
+    fn live_in[S < Slots](&self, f: &Func, loops: &List[usize], s: &S) -> List[List[u32]]:
+        let mut met: List[usize] = List::filled(self.locals, NOWHERE)
+        let mut out: List[List[u32]] = []
+        for at in loops:
+            b := self.g.block_of(*at + 1)
+            let mut found: List[u32] = []
+            for i in &f.body.slice(*at, self.g.s.end(*at)):
+                if !names_local(op_code(i)):
+                    continue
+                l := arg(i)
+                if met[l] != *at:
+                    met[l] = *at
+                    if self.place[l] != NONE && s.has(b, self.place[l]):
+                        found.push(l)
+            out.push(found)
+        out
+
     ## The ranges of positions each local is written or live just after, as
     ## `(local, first, last)`, where the entry is position 0 and instruction
     ## `at` is at `at + 1`. One backward walk over the blocks: a read opens a

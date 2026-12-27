@@ -22,6 +22,7 @@ use std.cmp.{clamp, max}
 use std.mem.replace
 
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins, LOCAL, Static, next_code}
 use pkg.hash.xxh3.Hash128
@@ -42,7 +43,7 @@ use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.ends.{Ended, Ends, read_whole}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
-use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
+use pkg.wasm_opt.ins.{ABSOLUTE, callee, code, opens, symbol}
 use pkg.wasm_opt.kept.{Edges, Kept, Made, Places, kept, places, quiet_hash}
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
@@ -80,6 +81,9 @@ pub struct Shared:
     ## Whether a worker keeps the functions that the link reads no more of than
     ## what they name, until [`Parts.ends`].
     pub stays: bool = false
+    ## Whether the link asks which functions are entered only a few times
+    ## (`pkg.wasm_opt.entered`), and reads those whole.
+    pub reenters: bool = false
     ## Whether the passes run where an earlier link's results hold too, and
     ## must give the same.
     pub compares: bool = false
@@ -267,7 +271,7 @@ impl Part:
     fn counts_of(&mut self, group: &mut Group) -> List[Edges]:
         let (.Some(unit), .Some(kept)) = (&mut group.unit, &mut group.kept) else:
             self.place_counts(group)
-            return group.named()
+            return group.named(self.shared.reenters)
         hash := quiet_hash(&unit.numbers, &group.fixed, &self.quiet)
         if !group.read && !self.shared.compares && kept.holds(hash):
             match kept.edges(&mut self.source, &mut unit.numbers):
@@ -276,7 +280,7 @@ impl Part:
                     return given
                 .None => pass
         self.up_to_counts(group)
-        edges := group.named()
+        edges := group.named(self.shared.reenters)
         group.edges = edges.clone()
         let bytes: List[u8]? = .None
         match &mut group.unit:
@@ -304,14 +308,16 @@ impl Part:
             self.check.after(&"counts in place", f, env)
 
     # The rules of each function that `reached` marks, by item, once its counts
-    # are final, and its last passes when the link lowers nothing of it.
-    fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> Done:
+    # are final, and its last passes when the link lowers nothing of it. The
+    # link reads the ones that `entered` marks whole.
+    fn rules(&mut self, reached: &List[bool], entered: &List[bool], vtables: &List[VTable]) -> Done:
         let mut done = Done {}
         let next: usize = 0
         for group in replace(&mut self.groups, []):
             let mut group = group
             to := next + group.len()
             symbols := [for k in 0..group.len() => group.at(k)]
+            from := next
             made := self.rules_of(&mut group, &reached.slice(next, to), vtables)
             next = to
             match (&group.unit, &group.kept):
@@ -322,7 +328,7 @@ impl Part:
                 _ => pass
             for (k, made) in made.into_iter().enumerate():
                 match made:
-                    .Some(made) => self.give(&mut done, symbols[k], made)
+                    .Some(made) => self.give(&mut done, symbols[k], made, entered[from + k])
                     .None => pass
         done.failed = self.check.failed
         done.worked = self.worked
@@ -392,11 +398,13 @@ impl Part:
             last.run(&mut f, env, &mut self.check)
         Made { f, final, statics: records.made }
 
-    # Gives function `at` to the link, or what it names while its code stays.
-    fn give(&mut self, done: &mut Done, at: u32, made: Made) -> void:
+    # Gives function `at` to the link, or what it names while its code stays,
+    # which that of an `entered` one does not.
+    fn give(&mut self, done: &mut Done, at: u32, made: Made, entered: bool) -> void:
         let mut made = made
         statics := replace(&mut made.statics, [])
-        if self.shared.stays && made.final && statics.is_empty() && !read_whole(&made.f, true):
+        whole := entered || !statics.is_empty() || read_whole(&made.f, true)
+        if self.shared.stays && made.final && !whole:
             done.kept.push((at, made.f.thin()))
             self.held.push(Item { at, plain: false, init: false, f: made.f })
             return
@@ -441,14 +449,24 @@ impl Part:
         (out, self.check.failed)
 
 impl Group:
-    fn named(&self) -> List[Edges]:
-        [for item in &self.items => named(&item.f)]
+    fn named(&self, reenters: bool) -> List[Edges]:
+        let mut out = [for item in &self.items => named(&item.f)]
+        if reenters:
+            for k in 0..out.len():
+                called_again(&self.items[k].f, &mut out[k])
+        out
 
 impl Shared:
     # What the passes read beside the program's facts, for a hash.
     fn settings(&self) -> List[u8]:
         let mut o = new_out()
-        for on in [self.double, self.inline, self.kept.acyclic, self.kept.known_inlined]:
+        for on in [
+            self.double,
+            self.inline,
+            self.reenters,
+            self.kept.acyclic,
+            self.kept.known_inlined,
+        ]:
             on.put(&mut o)
         for n in [self.limits.width, self.limits.locals]:
             u64(n).put(&mut o)
@@ -469,6 +487,27 @@ fn named(f: &Func) -> Edges:
     edges.vtables.sort()
     edges.vtables.dedup()
     edges
+
+# Which of the functions that `f` names it may call again and again.
+fn called_again(f: &Func, edges: &mut Edges) -> void:
+    let mut open: List[u8] = []
+    let loops: usize = 0
+    for i in &f.body:
+        c := code(i)
+        if opens(c):
+            open.push(c)
+            if c == op.LOOP:
+                loops += 1
+                edges.loops = true
+        else if c == op.END:
+            if open.pop() == .Some(op.LOOP):
+                loops -= 1
+        else if loops > 0 || callee(i).is_none():
+            match symbol(i):
+                .Some(to) => edges.again.push(to)
+                .None => pass
+    edges.again.sort()
+    edges.again.dedup()
 
 ## The fewest instructions of a part, when there are more than one: what a part
 ## costs beside its functions is about what its passes do to a few thousand, or
@@ -629,12 +668,14 @@ impl Parts:
         self.by_symbol(given)
 
     ## The rules of each function that `reached` marks, by symbol, once its
-    ## counts are final; gives back these functions, by symbol. Tables that the
+    ## counts are final; gives back these functions, by symbol, whole where
+    ## `entered` marks them. Tables that the
     ## rules make join `records`, in the order of their functions' symbols, so
     ## their numbers do not depend on the split.
     pub fn rules(
         &mut self,
         reached: &List[bool],
+        entered: &List[bool],
         vtables: &List[VTable],
         records: &mut Records,
         check: &mut Check,
@@ -642,11 +683,14 @@ impl Parts:
         let mut done: List[Done] = []
         if self.crew.is_none():
             of := [for at in &self.at[0] => reached[*at]]
-            done.push(self.here[0].rules(&of, vtables))
+            whole := [for at in &self.at[0] => entered[*at]]
+            done.push(self.here[0].rules(&of, &whole, vtables))
         else:
             let mut jobs = jobs(self.at.len())
             for list in &self.at:
-                jobs.add(RULES, &([for at in list => reached[*at]], vtables.clone()))
+                of := [for at in list => reached[*at]]
+                whole := [for at in list => entered[*at]]
+                jobs.add(RULES, &(of, whole, vtables.clone()))
             done = self.ask(jobs)
         self.given(done, records, check)
 
@@ -805,9 +849,9 @@ impl Worker:
         else if step == READ:
             part.read().put(&mut o)
         else if step == RULES:
-            let of: (List[bool], List[VTable]) = read(&mut i).expect(FORM)
-            let (reached, vtables) = of
-            part.rules(&reached, &vtables).put(&mut o)
+            let of: (List[bool], List[bool], List[VTable]) = read(&mut i).expect(FORM)
+            let (reached, entered, vtables) = of
+            part.rules(&reached, &entered, &vtables).put(&mut o)
         else:
             let ends: Ends = read(&mut i).expect(FORM)
             part.ends(&ends).put(&mut o)
@@ -884,6 +928,7 @@ impl Part:
             shared.kept.acyclic,
             shared.kept.known_inlined,
             shared.stays,
+            shared.reenters,
             shared.compares,
             self.check.on,
         ]:
@@ -917,6 +962,7 @@ fn received_part(i: &mut In) -> Part?:
     shared.kept.acyclic = read(i)?
     shared.kept.known_inlined = read(i)?
     shared.stays = read(i)?
+    shared.reenters = read(i)?
     shared.compares = read(i)?
     let mut part = Part {
         shared,
@@ -1133,7 +1179,7 @@ tests:
         let mut vtables: List[VTable] = []
         for _ in 0..at + 1:
             vtables.push(VTable { slots: [at + 2 + facts.slot] })
-        done := part.rules(&[true, true, facts.reached], &vtables)
+        done := part.rules(&[true, true, facts.reached], &[false, false, false], &vtables)
         ([for code in &done.codes => "${code._0}: ${text(&code._1)}"], done)
 
     # A release edit changes few functions, and most of its link was these

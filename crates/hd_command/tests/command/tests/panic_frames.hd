@@ -227,6 +227,24 @@ it("reports each frame of a copy that the link makes"):
     build!(&root, RELEASE.clone())
     assert_equal(root.hd!(["build/release/shop.wasm"]).stderr, frames)
 
+# On V8 a loop of a function that is entered once is a function of its own, which
+# `main` calls again and again (`selfhost/src/wasm_opt/reenter.hd`). The loop's
+# frame is `main`'s, once, and its ways out go where they did.
+it("reports each frame of a loop that runs apart"):
+    root := shop!("main", "a_loop_that_runs_apart_reports_each_frame")
+    frames := [
+        "panic: index-out-of-bounds: list index out of bounds",
+        "    <std>/collections/list.hd:LINE std.collections.list.List.index",
+        "    src/main.hd:2 shop.main.pick",
+        "    src/main.hd:17 shop.main.main",
+        "",
+    ].join("\n")
+    build!(&root, RELEASE.clone())
+    # cost: two commands.
+    for how in ["run", "build/release/shop.wasm"]:
+        ran := root.hd!([how])
+        assert_equal((ran.stdout, std_lines(ran.stderr)), ("(71, 71) (0, 100)\n", frames), how)
+
 # A derived instance's body is the template's, so its instructions map to no
 # line of the deriving module: building a program that derives writes
 # `hd.positions` without reading another source's syntax (#311).

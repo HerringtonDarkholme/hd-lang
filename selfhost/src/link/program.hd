@@ -37,7 +37,14 @@ use pkg.link.write.Linked
 use pkg.mono.bindings.held as held_of
 use pkg.mono.file.{ProgramFile, program_file}
 use pkg.opt.builds.{optimizes, verifies}
-use pkg.opt.pipeline.{F_ARG_PROMOTE, F_DOUBLE_ADD, F_EMIT_OPTIMIZED, F_INLINE_COUNTS, F_MUL_DIVIDE}
+use pkg.opt.pipeline.{
+    F_ARG_PROMOTE,
+    F_DOUBLE_ADD,
+    F_EMIT_OPTIMIZED,
+    F_INLINE_COUNTS,
+    F_MUL_DIVIDE,
+    F_REENTER,
+}
 use pkg.program.asker.Asker
 use pkg.program.build.Build
 use pkg.program.settings.{Settings, read_settings}
@@ -302,6 +309,7 @@ fn prepared(
         optimized: job.has(F_EMIT_OPTIMIZED),
         inline_counts: job.has(F_INLINE_COUNTS),
         double: job.has(F_DOUBLE_ADD),
+        reenters: job.has(F_REENTER),
         release: job.settings.release,
         threads: program.threads,
         counts_polls: !job.settings.release,

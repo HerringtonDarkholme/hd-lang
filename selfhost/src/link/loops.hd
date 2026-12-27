@@ -1,0 +1,120 @@
+## The loops of the functions that a program enters only a few times, each in a
+## function of its own (`pkg.wasm_opt.reenter`): a step of a link for an engine
+## that compiles a function again once it is hot, but moves no call that runs.
+##
+## It runs when the bodies are final, so that the passes see a loop where its
+## function has it, and before the module is written. The workers send these
+## functions back whole.
+##
+## The runtime's own functions and the link's helpers keep their loops: an
+## allocation or the text of a number is a bounded work, so what is hot of it is
+## called often, and a small program should not pay for loops that it goes round
+## a few times.
+##
+## Cost: one walk of these functions, and one of the program when a loop passes
+## more values than a signature takes.
+use pkg.link.linker.Linker
+use pkg.link.wide
+use pkg.wasm_opt.reenter
+
+pub fn run(l: &mut Linker) -> Result[void, string]:
+    let any = false
+    for id in 0..l.m.entered.len():
+        ours := match &l.m.names[id]:
+            .Inst(key) => l.p.rt_insts.contains(&key)
+            .Helper(_) => true
+            _ => false
+        if ours || !l.m.entered[id]:
+            continue
+        let .Some(f) = l.m.funcs[id].take() else:
+            continue
+        let mut f = f
+        let k: u32 = 0
+        made := reenter.run(&mut f, fn():
+            k += 1
+            l.name(&.Loop(u32(id), k - 1))
+        )
+        l.m.funcs[id] = .Some(f)
+        rank := l.ranks[id]
+        for (to, g) in made:
+            if wide.wide(&g.params, &g.results):
+                any = true
+                # Its calls change too.
+                l.m.final[id] = false
+            l.define(to, g, rank)
+    if any:
+        wide.run(l)?
+    .Ok(())
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.sym.Sym
+    use pkg.emit.tables.{RUNTIME, Root}
+    use pkg.emit.unit.{LOCAL, Site, Unit}
+    use pkg.link.input.Input
+    use pkg.link.link.link
+    use pkg.link.probe.{function_names, host, made, request, stored, unit}
+    use pkg.wasm_opt.case.crew
+
+    # A program that calls `once` once and `often` in a loop. Each of its
+    # functions has a loop.
+    fn program(reenters: bool) -> Input:
+        loop_of := fn(name: string, names: List[Sym], calls: string) -> Unit:
+            count := "i32 9; set 0; Loop; $calls get 0; i32 1; I32Sub; tee 0; BrIf 0; End"
+            let mut u = unit(name, names, [], count)
+            u.main.locals = [0]
+            u
+        let mut main = loop_of("main", [.Inst(key(1)), .Inst(key(2))], "get 0; call ${LOCAL + 1};")
+        main.main.body.insert(0, .Call(LOCAL, Site { at: .Some(5), tail: false }))
+        seen := [host("seen")]
+        once := loop_of("once", seen.clone(), "get 0; call $LOCAL;")
+        let mut often = loop_of("often", seen, "get 0; call $LOCAL;")
+        often.main.params = [0]
+        let mut input = request([main, once, often], 1, true)
+        input.made.roots = [Root { row: [], results: [] }]
+        input.entry = .Main(key(0), [], .None, .None, .None)
+        input.reenters = reenters
+        input.verify = true
+        input
+
+    # The program's own functions in the module that `input` links to.
+    fn functions(input: Input) -> List[string]:
+        names := function_names(&link(input).unwrap().wasm)
+        names.into_iter().filter(fn(n): ["main", "once", "often"].contains(n)).collect()
+
+    it("the loops of a function that is entered once move, and those of one in a loop stay"):
+        assert_equal(functions(program(false)), ["main", "once", "often"])
+        assert_equal(functions(program(true)), ["main", "once", "often", "main", "once"])
+
+    it("a function that is kept for callers that nobody knows keeps its loops"):
+        let mut input = program(true)
+        input.entry = .Fixture([key(0)])
+        assert_equal(functions(input), ["main", "once", "often"])
+
+    it("a loop of the runtime stays"):
+        let mut input = program(true)
+        input.settled.marks[1] = RUNTIME
+        assert_equal(functions(input), ["main", "once", "often", "main"])
+
+    it("a tool's link and one with a crew give the same bytes"):
+        alone := link(stored(program(true))).unwrap().wasm
+        let mut whole = program(true)
+        whole.tools = true
+        assert(link(whole).unwrap().wasm == alone)
+        let mut input = stored(program(true))
+        input.crew = .Some(crew(2, input.source.clone()))
+        input.workers = 2
+        assert(link(input).unwrap().wasm == alone)
+
+    it("a loop of more values than a signature takes passes them in a frame"):
+        n := wide.WIDTH + 1
+        reads := [for k in 1..=n => "get $k; tee $k; call 1"].join("; ")
+        let mut l = made(&[(1, n, "Loop; $reads; get 0; BrIf 0; End"), (1, 0, "")])
+        l.m.entered = [true, false]
+        l.m.final = [true, true]
+        run(&mut l).unwrap()
+        assert_equal(l.m.names.len() > 2, true)
+        for f in &l.m.funcs:
+            match f:
+                .Some(f) => assert(!wide.wide(&f.params, &f.results))
+                .None => pass

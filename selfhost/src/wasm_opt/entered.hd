@@ -1,0 +1,97 @@
+## The functions that a program enters only a few times: as often as its host
+## calls it and its call sites say, since no loop, no recursion and no call
+## through a table leads there. `main` is one, and so is what it calls outside
+## its loops.
+##
+## An engine that compiles a function again once it is hot never does that for
+## these in time ([`pkg.wasm_opt.reenter`]).
+##
+## Cost: each call edge twice.
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.kept.Edges
+
+## Which functions of a program whose functions name `edges`, by symbol, are such
+## ones and have a loop. Those that `reached` does not mark are none. `others`
+## have callers that no function shows, and so do the ones in `vtables`.
+pub fn entered(
+    edges: &List[Edges?],
+    reached: &List[bool],
+    vtables: &List[VTable],
+    others: &List[u32],
+) -> List[bool]:
+    n := edges.len()
+    # What may run again and again, and all that it calls.
+    let mut again: List[bool] = List::filled(n, false)
+    let mut work = others.clone()
+    for v in vtables:
+        work.extend(v.slots.clone())
+        work.extend(v.drives.clone())
+    for k in 0..n:
+        match &edges[k]:
+            .Some(e) if reached[k] => work.extend(e.again.clone())
+            _ => pass
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        if again[k]:
+            continue
+        again[k] = true
+        match &edges[k]:
+            .Some(e) => work.extend(e.symbols.clone())
+            .None => pass
+    # Of the rest, those that come after all of their callers: a cycle holds
+    # itself back, and what it calls (Kahn's topological order).
+    let mut callers: List[u32] = List::filled(n, 0)
+    for k in 0..n:
+        match &edges[k]:
+            .Some(e) if reached[k] && !again[k] =>
+                for to in &e.symbols:
+                    callers[*to] += 1
+            _ => pass
+    let mut out: List[bool] = List::filled(n, false)
+    for k in 0..n:
+        if reached[k] && !again[k] && callers[k] == 0:
+            work.push(u32(k))
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        let .Some(e) = &edges[k] else:
+            continue
+        out[k] = e.loops
+        for to in &e.symbols:
+            callers[*to] -= 1
+            if callers[*to] == 0 && !again[*to]:
+                work.push(*to)
+    out
+
+tests:
+    # A function that calls `once` outside its loops and `again` in them.
+    fn calls(once: List[u32], again: List[u32]) -> Edges?:
+        let mut symbols = once
+        symbols.extend(again.clone())
+        .Some(Edges { symbols, loops: true, again })
+
+    fn of(edges: List[Edges?], tables: List[VTable], others: List[u32]) -> List[usize]:
+        reached := List::filled(edges.len(), true)
+        marks := entered(&edges, &reached, &tables, &others)
+        [for k in 0..marks.len() if marks[k] => k]
+
+    it("a function outside every loop is entered a few times, and one in a loop is not"):
+        edges := [calls([1, 2], [3]), calls([2], []), calls([], []), calls([4], []), calls([], [])]
+        assert_equal(of(edges, [], []), [0, 1, 2])
+
+    it("a call from a loop anywhere is enough"):
+        edges := [calls([1, 2], []), calls([], [2]), calls([], [])]
+        assert_equal(of(edges, [], []), [0, 1])
+
+    it("a cycle and what it calls are entered as often as it likes"):
+        edges := [calls([1], []), calls([2], []), calls([1, 3], []), calls([], []), calls([4], [])]
+        assert_equal(of(edges, [], []), [0])
+
+    it("so is what a table holds, and a function with callers that nothing shows"):
+        edges := [calls([1, 2, 3], []), calls([], []), calls([], []), calls([], [])]
+        assert_equal(of(edges, [VTable { slots: [1] }], [2]), [0, 3])
+
+    it("a function without a loop is none"):
+        let edges: List[Edges?] = [.Some(Edges { symbols: [1] }), calls([], [])]
+        assert_equal(of(edges, [], []), [1])

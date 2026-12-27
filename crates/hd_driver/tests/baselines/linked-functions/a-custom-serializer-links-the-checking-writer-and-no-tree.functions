@@ -55,6 +55,7 @@ std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.cycle/release#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -86,6 +87,11 @@ std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
+std/encoding.json/push_escaped_from#0
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
+std/collections.list/impl[T] Drop for List[T].drop#0 [string]
+std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
+std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
 rt:dyn_slot
 rt:hd:Console/write_sync
 rt:release_ref

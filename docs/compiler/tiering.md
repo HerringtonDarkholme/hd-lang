@@ -92,7 +92,9 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   A dev build trades a larger, slower `.wasm` for less compile time.
 - Cranelift `OptLevel::None` with the backtracking register allocator
   (`hd_run_wasmtime::EngineConfig::pipeline`). On V8, Liftoff and tier-up
-  already give a fast first tier.
+  already give a fast first tier. V8 tiers a function up at its next call
+  only, so a release build moves a loop that would never see one into a
+  function that is called again (`crates/hd_wasm/DESIGN.md` §23.45).
 - The same layouts as release, so `is`, `TypeId` and output never depend
   on the pipeline.
 
@@ -242,7 +244,7 @@ measurements found one best value for both engines
 ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
 adds `MUL_DIVIDE`, `LOCAL_READERS`
-and `DOUBLE_ADD`. Keying by target, not by
+and `DOUBLE_ADD`, where V8's adds `REENTER`. Keying by target, not by
 level alone, gives lowering that depends on the engine (the closure code
 field) one place to live.
 
