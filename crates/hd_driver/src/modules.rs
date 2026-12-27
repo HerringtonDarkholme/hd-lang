@@ -395,10 +395,8 @@ impl<'p> Opening<'_, 'p> {
         let texts = Texts::lazy(&sources, self.sets);
         let files = FileSkims::new(stages, sources.len());
         let front = looping.as_ref().unwrap_or(&files.stages);
-        let mut skims = Writer::default();
-        skims.len_of::<u8>(&[]);
+        let mut job = parsed_job(&[]);
         let given = loop {
-            let job = [b"graph parsed\n", &skims.bytes[..]].concat();
             let step = job_in(front, job, &mut |asked| self.answer(asked, &texts))?;
             let mut r = Reader::new(&step);
             if r.u8() == 0 {
@@ -408,21 +406,15 @@ impl<'p> Opening<'_, 'p> {
             if wanted.is_empty() || wanted.iter().any(|&m| m >= sources.len()) {
                 return Err(unread("files to parse"));
             }
-            let parsed = par_files(self.executor, &wanted, |m| {
+            job = parsed_job(&par_files(self.executor, &wanted, |m| {
                 let (package, path) = &sources[m];
                 let known = self.sets[usize::from(*package)].precomputed_skim(path);
-                known.or_else(|| Some(Arc::clone(&files.file(m, &texts[m], path).ok()?.skim)))
-            });
-            skims = Writer::default();
-            skims.len_of(&parsed);
-            for skim in &parsed {
-                // The file's own parse reports a stop.
-                skims.u8(u8::from(skim.is_some()));
-                let Some(skim) = skim else { continue };
+                let skim = known
+                    .or_else(|| Some(Arc::clone(&files.file(m, &texts[m], path).ok()?.skim)))?;
                 let mut bytes = Writer::default();
                 skim.write(&mut bytes);
-                skims.blob(&bytes.bytes);
-            }
+                Some(bytes.bytes)
+            }));
         };
         let mut r = Reader::new(&given);
         r.u8();
@@ -589,6 +581,26 @@ impl<'p> Opening<'_, 'p> {
         }
         Some(found)
     }
+}
+
+/// The job that gives the loop the skims it asked for, of a file whose own
+/// parse reports a stop none. Cost: one allocation of its size, since those of
+/// std are a megabyte.
+fn parsed_job(skims: &[Option<Vec<u8>>]) -> Vec<u8> {
+    const HEAD: &[u8] = b"graph parsed\n";
+    let size: usize = skims.iter().flatten().map(|skim| 4 + skim.len()).sum();
+    let mut job = Writer {
+        bytes: Vec::with_capacity(HEAD.len() + 4 + skims.len() + size),
+    };
+    job.bytes.extend_from_slice(HEAD);
+    job.len_of(skims);
+    for skim in skims {
+        job.u8(u8::from(skim.is_some()));
+        if let Some(skim) = skim {
+            job.blob(skim);
+        }
+    }
+    job.bytes
 }
 
 /// The answer to `job` of the front stage, whose requests `ask` answers.
