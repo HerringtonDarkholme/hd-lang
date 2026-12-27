@@ -303,6 +303,10 @@ impl Link:
     pub fn on(&self, option: u32) -> bool:
         self.options & option != 0
 
+    ## Whether the build checks the code that it writes.
+    pub fn verifies(&self) -> bool:
+        self.asking.as_ref().is_some_and(fn(a): a.verify)
+
     ## The place among the callees of the function that instance `key` is.
     pub fn callee_at(&mut self, key: Hash128) -> u32?:
         callees := &self.callees

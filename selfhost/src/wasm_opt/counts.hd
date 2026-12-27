@@ -167,7 +167,13 @@ impl Coded for Summary:
 ## counts stay plain calls ([`plain`]) if `keeps` does.
 pub fn summary(keeps: bool, is_init: bool, f: &Func) -> Summary:
     let mut calls: List[u32] = []
-    let eligible = f.raw.is_none() && f.results.is_empty() && (keeps || is_init)
+    # What a packed one does is not in its body.
+    let eligible = (
+        f.raw.is_none()
+        && f.packed.is_none()
+        && f.results.is_empty()
+        && (keeps || is_init)
+    )
     if eligible:
         for i in &f.body:
             match callee(i):

@@ -101,6 +101,26 @@ pub fn run(f: &mut Func, me: u32, results: &Results, env: &Env) -> bool:
     if looped && !any_marked(f):
         return true
     x := exits(f, env)
+    rewrite(f, &x, results)
+    true
+
+## Makes every marked call of `f`, function `me`, a jump. It leaves `f` as it is
+## and gives false when one is none, or is a call of `f` itself, for what a link
+## changes in `f` may make it one.
+pub fn run_all(f: &mut Func, me: u32, results: &Results, env: &Env) -> bool:
+    if !any_marked(f):
+        return true
+    x := exits(f, env)
+    for k in 0..f.body.len():
+        i := &f.body[k]
+        if marked(i) && (calls(i, me) || !x.exit[k + 1] || !results.are(i, &f.results)):
+            return false
+    rewrite(f, &x, results)
+    true
+
+# Makes each marked call of `f` that `x` says is in tail position a jump, and
+# takes the mark off the others.
+fn rewrite(f: &mut Func, x: &Exits, results: &Results) -> void:
     n := f.body.len()
     let mut e = edit(f, 0)
     let k: usize = 0
@@ -128,7 +148,6 @@ pub fn run(f: &mut Func, me: u32, results: &Results, env: &Env) -> bool:
                 k += 1
         e.skip(k)
     e.finish(f)
-    true
 
 # Per position of a body: whether control there reaches the function's return
 # running nothing but restores of the local stack, the first such restore on
@@ -564,3 +583,21 @@ tests:
 
     it("a product on the way out keeps the call"):
         assert_equal(ran(1, 0, "get 0; call 9; get 0; I32Mul")._1, [false])
+
+    # Whether all of the marked calls of `body`, which gives one value, can be
+    # jumps, and what it is then.
+    fn all(body: string) -> (bool, string):
+        let mut f = case(1, 0, body)
+        f.results = [0]
+        results := Results { calls: List::filled(10, .Some([0])) }
+        made := run_all(&mut f, 9, &results, &Env { stack: 0 })
+        (made, text(&f).replace(" tail", ""))
+
+    it("a function is left as it was unless each marked call is a jump"):
+        assert_equal(all("get 0; call 2; jump 3; Return"), (true, "get 0; call 2; call 3"))
+        for body in [
+            # The first one is no jump, the second a call of itself.
+            "get 0; If; get 0; jump 3; Return; End; get 0; jump 3; I32Eqz",
+            "get 0; jump 9",
+        ]:
+            assert_equal(all(body), (false, body.replace("jump", "call")))

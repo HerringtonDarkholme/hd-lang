@@ -20,6 +20,7 @@ use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
 use pkg.emit.clean
+use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
@@ -75,6 +76,7 @@ use pkg.emit.request.{
     INIT,
     Inst,
     Link,
+    OPEN_WORLD,
     OPTIMIZED,
     ORIGINS,
     READY,
@@ -307,6 +309,9 @@ pub struct Em:
     pub captured: Map[u32, u32]
     pub spill: u32?
     pub pinned: bool
+    ## The signature of each closure that the code calls directly, by key, in a
+    ## build that is not optimized (`pkg.emit.pack`).
+    pub closures: Map[Hash128, (List[u8], List[u8])]
     ## By body number: how often each value is used, what a body says of
     ## its loans, whether a type of one counts, and those whose local types
     ## have Wasm classes.
@@ -548,6 +553,7 @@ pub fn new_em(link: Link) -> Em:
         captured: {},
         spill: .None,
         pinned: false,
+        closures: {},
         body_at: 0,
         uses_of: {},
         short_uses: {},
@@ -631,6 +637,10 @@ impl Em:
         let mut unit = done.finish()
         if !init && !optimized:
             self.steps += share.locals(&mut unit)
+            # A tool reads the instructions, and a session's next input may
+            # move what they name.
+            if !self.link.on(ORIGINS) && !self.link.on(OPEN_WORLD):
+                self.steps += pack.unit(self, &mut unit)?
         else if !init && optimizes():
             self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
         .Ok(unit)
@@ -2181,6 +2191,8 @@ tests:
 
     fn emitted(depth: u32) -> usize:
         let mut em = em_of_body(nested(depth))
+        # Which leaves the function its instructions.
+        em.link.options = OPEN_WORLD
         match em.instance(Inst::of_body("deep", 0, VOID), .None):
             .Ok(unit) => unit.main.body.len()
             .Err(why) => 0
@@ -2216,6 +2228,7 @@ tests:
     it("closes an exit chain in one pass over its nodes and ways in"):
         for n in [100u32, 100000]:
             let mut em = em_of_body(exits(n))
+            em.link.options = OPEN_WORLD
             made := match em.instance(Inst::of_body("exits", 0, VOID), .None):
                 .Ok(unit) => unit.main.body.len()
                 .Err(why) => panic(why)

@@ -15,9 +15,9 @@ use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.copies.{Copies, SMALL}
+use pkg.wasm_opt.copies.{Copies, SMALL, is_tail}
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, is_void, number_const}
+use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, ins, is_void, number_const}
 use pkg.wasm_opt.object.{Object, encode}
 use pkg.wasm_opt.tail
 use pkg.wasm_opt.tail.Results
@@ -69,7 +69,7 @@ pub fn closed(body: &List[Ins]) -> usize:
 
 ## Whether `pkg.link.tiny` may copy `f`, in an optimized build, or
 ## `pkg.link.leaves` take it for a leaf or a forwarder: they read the code of no
-## other function.
+## other function, so the emitter packs none that this names.
 pub fn read_whole(f: &Func, optimized: bool) -> bool:
     if optimized && closed(&f.body) <= SMALL:
         return true
@@ -127,6 +127,9 @@ impl Calls:
                 .Some(leaf) =>
                     e.upto(k)
                     e.put(&leaf.code, k, k + 1)
+                    if f.packed.is_some() && is_tail(&e.body[k]):
+                        # The jump that the call was.
+                        e.one(ins(op.RETURN), k)
                     e.skip(k + 1)
                     refs.extend(leaf.refs.clone())
                 .None => pass

@@ -8,6 +8,7 @@
 ## Cost: a fixed number of walks of the program, each linear in it.
 use std.collections.Set
 
+use pkg.emit.code.{I32, I64}
 use pkg.emit.op
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
@@ -15,6 +16,7 @@ use pkg.emit.sym.{Helper, Sym, with_parts}
 use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
+use pkg.link.wide.{lowered, wide}
 use pkg.wasm_opt.ins.{arg, code_at, i32c}
 use pkg.wasm_opt.stored.{Edits, flags}
 
@@ -179,10 +181,13 @@ fn mask_of(s: &Sym) -> u32?:
         _ => .None
 
 # Makes the changes `edits` in every function, and has a stored one's code
-# changed alike when it is read.
-fn change(l: &mut Linker, edits: Edits) -> void:
+# changed alike when it is read. `packed` are those of a packed function, where
+# they are others.
+fn change(l: &mut Linker, edits: Edits, packed: Edits? = .None) -> void:
+    lowered := packed.as_ref().unwrap_or(&edits)
     for f in &mut l.m.funcs:
         match f:
+            .Some(f) if f.packed.is_some() => lowered.apply(f)
             .Some(f) => edits.apply(f)
             .None => pass
     l.m.bodies.edits.join(edits)
@@ -211,30 +216,40 @@ fn drains(l: &mut Linker, seen: &List[bool]) -> void:
 pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
     # The signature of each cold function, by symbol, and the two helpers.
     let mut ways: Map[u32, List[Ins]] = {}
+    # A packed function's call of a wide signature passes a frame already.
+    let mut framed: Map[u32, List[Ins]] = {}
     for id in 0..l.m.names.len():
         let .Some(f) = &l.m.funcs[id] else:
             continue
         match l.m.names[id].clone():
             .Inst(key) if cold.contains(&key) =>
                 of := (f.params.clone(), f.results.clone())
-                sig := l.signature(&of)
-                ways[u32(id)] = [
-                    .TableSlot(u32(id)),
-                    .CallIndirect(sig, Site { at: .None, tail: false }),
-                ]
+                address := if f.memory64: I64 else: I32
+                ways[u32(id)] = through_table(u32(id), l.signature(&of))
+                if wide(&of._0, &of._1):
+                    frame := lowered(&of._0, &of._1, address)
+                    framed[u32(id)] = through_table(u32(id), l.signature(&frame))
             .Helper(.CanCancel) =>
                 ways[u32(id)] = [i32c(if l.p.cancellable: 1 else: 0)]
             .Helper(.CancellationRoot) => ways[u32(id)] = []
             _ => pass
     if !ways.is_empty():
-        change(l, Edits { ways })
+        let mut packed = Edits { ways: ways.clone() }
+        packed.ways.extend(framed)
+        change(l, Edits { ways }, .Some(packed))
     l.reach()
+
+# A call of function `id`, of signature `sig`, through the table.
+fn through_table(id: u32, sig: u32) -> List[Ins]:
+    [.TableSlot(id), .CallIndirect(sig, Site { at: .None, tail: false })]
 
 tests:
     use pkg.emit.layout.Leaf
     use pkg.emit.rt.probe.key
     use pkg.link.probe.{body, empty, made}
+    use pkg.link.wide.WIDTH
     use pkg.wasm_opt.case.case
+    use pkg.wasm_opt.object
     use pkg.emit.tables.TOOLCHAIN
     use std.testing.{assert, assert_equal}
 
@@ -297,3 +312,15 @@ tests:
         settle(&mut l, &Set::new())
         assert_equal(body(&l, 0), "i32 0; Drop")
         assert(l.func(can).is_none())
+
+    it("a cold function of a wide signature is called with a frame where one is made"):
+        let mut l = made(&[(0, 0, "call 2"), (0, 0, "i32 8; call 2"), (WIDTH + 1, 0, "")])
+        match &mut l.m.funcs[1]:
+            .Some(f) => object.pack(f)
+            .None => pass
+        l.retained.push(1)
+        settle(&mut l, &[key(2)].into_iter().collect())
+        given := [for id in 0u32..2 => match l.func(id).unwrap().body[1]:
+            .CallIndirect(sig, _) => l.m.signatures[sig]._0.len()
+            _ => 0]
+        assert_equal(given, [WIDTH + 1, 1])

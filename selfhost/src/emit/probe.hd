@@ -81,7 +81,12 @@ impl Sizes for Plain:
 
 # The code of the whole body.
 fn emitted(em: &mut Em) -> Result[usize, string]:
-    .Ok(em.instance(Inst::of_body("main", 0, VOID), .None)?.main.body.len())
+    main := em.instance(Inst::of_body("main", 0, VOID), .None)?.main
+    .Ok(
+        match &main.packed:
+            .Some(code) => code.bytes.len()
+            .None => main.body.len()
+    )
 
 # How many cold calls of `em`'s body a `block_on` drives.
 fn driven(em: &mut Em) -> usize:

@@ -2824,7 +2824,9 @@ object files.
   then the tables and what each function is, and last
   each function's code with its length before it. The linker reads the
   tables without the code, as ThinLTO reads a module's summary without its
-  bodies, and the driver only copies bytes. A type's form is
+  bodies, and the driver only copies bytes. In a build that is not optimized
+  the code of most functions is final Wasm with relocations (packed
+  functions, §23.45). A type's form is
   a listing of its variants and fields, exhaustive in both directions, so
   a variant the listing lacks is a compile error. Types are rows of the program's type tables
   (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
@@ -2908,10 +2910,11 @@ object files.
   stored body has them and only an edited one's are found again. The
   program's decisions over them are made at each collection.
 
-Where hd does worse than rustc and Cranelift: everything after the merge
-runs again in every link, over the whole program. Only units and
-shims are stored, not a function's optimized or encoded form, as
-Cranelift's incremental cache stores it.
+Where hd does worse than mold and Zig: every link reads the table of each
+unit again, merges it, follows each relocation and writes the whole module.
+Zig's incremental link patches the module that it wrote last. Here an edit
+moves the data and the functions after it, so the relocations of the whole
+program change with it.
 
 ### 23.42 Tail Calls
 
@@ -3175,8 +3178,8 @@ REPL input also get each function's map and the session's new tables.
    cancelled, whether the module needs the collector (§23.28), each
    descriptor's mask (§23.43), cold calls through the table, and which inits
    only store a constant.
-3. **Optimize** (`wasm_opt/module.hd`) in an optimized build. A dev build
-   only shares locals. The passes that read one function run in parts, on
+3. **Optimize** (`wasm_opt/module.hd`) in an optimized build. A dev build's
+   functions shared their locals when they were emitted. The passes that read one function run in parts, on
    several instances at once (below).
 4. **Lower**: counts become calls, bulk operations helpers or loops
    (`bulk.hd`), signatures and frames past the engines' limits go through
@@ -3192,6 +3195,24 @@ REPL input also get each function's map and the session's new tables.
    callers that call them most (`place.hd`), as an engine lays out machine
    code in their order: a stage misses the first-level TLB 64% less.
 
+- **Packed functions** (`emit/pack.hd`). In a build that is not optimized,
+  the whole program changes nothing in most functions but the numbers of what
+  they name. So the emitter does the last steps on such a function itself:
+  counts, short copies and fills, calls of wide signatures and tail calls. Then
+  it encodes it, and the unit holds the bytes and, apart from them, each
+  instruction that names something with its place (`Func.packed`), as an
+  object file holds a section and its relocations. The link's steps read only
+  those instructions, and may put another one in place of one, which `patched`
+  splices into the bytes when the function is written. A function stays
+  instructions when a link reads it or may change more of it: a leaf, a module
+  init, one whose own signature is wide, one that copies static data or a
+  length known only when it runs, one with a call whose signature the request
+  does not say, and one with a marked call that is no jump yet, since what a
+  link drops after the call may make it one. Cost: a link takes a step for
+  each name in a packed function, not for each instruction, and copies the
+  bytes as blocks. After an edit of one body of the optimizer's stage, a module
+  of 13.8 MB, the link takes 0.77 s in place of 1.10 s on one thread, and 0.76 s
+  in place of 0.93 s on four.
 - **Same input, same bytes.** Symbols are numbered in the order of the
   request, a map is never walked where its order could reach the output, and
   data is ordered by rank, alignment and first request. A test links each

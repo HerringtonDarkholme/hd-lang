@@ -179,6 +179,7 @@ pub use self.{
     tables,
     tail,
     threads,
+    verify,
     wide,
     zeros,
 }
