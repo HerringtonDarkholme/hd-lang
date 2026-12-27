@@ -62,8 +62,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 0
       i64.store $heap align=1
       local.get $t1
@@ -136,8 +135,7 @@
                   i32.const 1
                   call $rt:frame_ensure
                   drop
-                  local.set $frame
-                  local.get $frame
+                  local.tee $frame
                   i32.const 24
                   i32.add
                   local.set $t1
@@ -170,11 +168,10 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.set $t4
+            local.tee $t4
             local.get $frame
             i32.load $heap offset=16
             local.set $provider0.vtable
-            local.get $t4
             if
               i32.const 1
               local.set $t3
@@ -306,8 +303,7 @@
     i32.const 1
     call $rt:frame_ensure
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -350,7 +346,7 @@
     i32.add
     global.set $stack
   )
-  (func $main.poll (param $t0 i32) (result i32) (local $t1 i32)
+  (func $main.poll (param $t0 i32) (result i32)
     ;; 7 |     _ := which!("hd")
     local.get $t0
     call $rt:poll_check
@@ -368,14 +364,12 @@
     i32.const 0
     i32.const 0
     call $main'1
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
     i32.const -2
     i32.and
     i32.store $heap offset=12
-    local.get $t1
     i32.eqz
     if
       local.get $t0
@@ -390,7 +384,7 @@
     i32.const 0
     return
   )
-  (func $main.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 7 |     _ := which!("hd")
     call $rt:cancel_enter
     local.set $t0
@@ -413,8 +407,6 @@
       i32.const 0
       i32.const 0
       call $main'1
-      local.set $t2
-      local.get $t2
       i32.eqz
       if
         local.get $t1
@@ -461,8 +453,7 @@
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 7 |     _ := which!("hd")
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

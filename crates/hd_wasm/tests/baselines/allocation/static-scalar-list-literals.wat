@@ -36,8 +36,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -47,34 +46,28 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.8p+0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.4p+1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       f64.const 0x1.cp+1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]"
       i32.const 0
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
+      local.set $t2
       local.set $t3
       local.get $t0
       i64.const 0
@@ -82,31 +75,26 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t4
-      local.get $t4
-      local.get $t1
+      local.tee $t4
+      local.get $t3
       i32.store $heap
       local.get $t4
       local.get $t2
       i32.store $heap offset=4
       local.get $t4
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=8
     ;; 11 |     values[2]
       local.get $t4
-      local.set $t1
-      local.get $t1
       i32.const 2
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
-      local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t2
       f64.load $heap
       local.set $t5
     ;; 10 |     values := [1.5, 2.5, 3.5]
       i32.const 0
-      local.set $t2
+      local.set $t1
       local.get $t4
       if
         local.get $t4
@@ -197,23 +185,19 @@
     i32.add
     global.set $stack
   )
-  (func $top (result f64) (local $t2 f64) (local $t0 i32) (local $t1 i32)
+  (func $top (result f64) (local $t1 f64) (local $t0 i32)
     ;; 7 |     top_values[1]
     block
       i32.const 16 ;; &top_values
-      local.set $t0
-      local.get $t0
       i32.const 1
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       f64.load $heap
-      local.set $t2
       i32.const 0
+      local.set $t0
       local.set $t1
     end
-    local.get $t2
+    local.get $t1
   )
 )

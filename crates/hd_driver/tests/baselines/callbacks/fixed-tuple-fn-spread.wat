@@ -28,11 +28,11 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $arguments.0.buffer.ptr
       local.get $callback
       call $rt:release_known
+      local.set $callback
     end
-    local.get $arguments.0.buffer.ptr
+    local.get $callback
   )
 )
 == @build: checked
@@ -64,11 +64,11 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $arguments.0.buffer.ptr
       local.get $callback
       call $rt:release_known
+      local.set $callback
     end
-    local.get $arguments.0.buffer.ptr
+    local.get $callback
   )
 )
 == @build: release

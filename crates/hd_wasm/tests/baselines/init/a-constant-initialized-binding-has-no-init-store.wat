@@ -8,17 +8,11 @@
     call $bump
     ;; 19 |     if count != 2 || LIMIT != 16:
     global.get $count
-    local.set $t0
-    local.get $t0
     i32.const 2
     i32.ne
-    local.set $t0
-    local.get $t0
     i32.eqz
     if
       i32.const 16
-      local.set $t0
-      local.get $t0
       i32.const 16
       i32.ne
       local.set $t0
@@ -40,8 +34,7 @@
   (func $bump (local $t0 i32)
     ;; 15 |     count += 1
     global.get $count
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     i32.const -2
     i32.gt_u
     if
@@ -51,8 +44,6 @@
     local.get $t0
     i32.const 1
     i32.add
-    local.set $t0
-    local.get $t0
     global.set $count
   )
 )

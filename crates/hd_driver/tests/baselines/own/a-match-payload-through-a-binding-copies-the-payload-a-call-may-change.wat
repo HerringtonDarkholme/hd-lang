@@ -22,7 +22,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t17 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32)
     ;; 26 |     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
     global.get $stack
     global.get $stack_limit
@@ -50,8 +50,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -81,8 +80,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t10
-      local.get $t10
+      local.tee $t10
       local.get $t9
       i32.store $heap
       local.get $t10
@@ -92,27 +90,23 @@
       local.get $t7
       i32.store $heap offset=8
       local.get $t10
-      local.set $t7
-      local.get $t7
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t7
       local.get $t10
-      local.set $t7
-      local.get $t7
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $t7
       local.get $t10
       i32.load $heap
-      local.set $t7
       local.get $t10
       i32.load $heap offset=4
-      local.set $t8
       local.get $t10
       i32.load $heap offset=8
+      local.set $t7
+      local.set $t8
       local.set $t9
       i32.const 1
       i32.const 0
@@ -129,8 +123,6 @@
       local.set $t15
       local.set $t16
       local.get $t4
-      local.set $t17
-      local.get $t17
       local.get $t6
       local.get $t5
       local.get $t3
@@ -138,21 +130,17 @@
       local.get $t1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]"
       i32.const 0
-      local.set $t17
-      local.get $t4
       local.set $t1
-      local.get $t1
+      local.get $t4
       local.get $t11
       local.get $t10
-      local.get $t7
-      local.get $t8
       local.get $t9
+      local.get $t8
+      local.get $t7
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]"
       i32.const 0
       local.set $t1
       local.get $t4
-      local.set $t1
-      local.get $t1
       local.get $t16
       local.get $t15
       local.get $t14
@@ -163,16 +151,14 @@
       local.set $t1
       local.get $t4
       i32.load $heap
-      local.set $t1
       local.get $t4
       i32.load $heap offset=4
-      local.set $t2
       local.get $t4
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t1
+      local.set $t1
+      local.set $t2
       local.get $t2
-      local.get $t3
+      local.get $t1
       call $lower
       local.set $t1
       local.set $t2
@@ -183,8 +169,7 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       local.get $t3
       i32.store $heap
       local.get $t4
@@ -195,12 +180,10 @@
       i32.store $heap offset=8
     ;; 27 |     println(r.len())
       local.get $t4
-      local.set $t1
-      local.get $t1
       call $"impl[T] List[T].len[Inst]"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $t4
       if
         local.get $t4
@@ -208,7 +191,7 @@
       end
       i32.const 0
       local.set $t4
-      local.get $t2
+      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[usize]"
@@ -246,8 +229,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $ranges
-      local.get $ranges
+      local.tee $ranges
       local.get $negated
       i32.store $heap
       local.get $ranges
@@ -284,9 +266,8 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t1
+      local.tee $t1
     ;; 16 |     for inst in program:
-      local.get $t1
       local.get $value
       i32.store $heap
       local.get $t1
@@ -410,35 +391,27 @@
                         call $"impl[T] List[T].len[Inst]"
                         local.set $bounds.len
                         local.get $inst.3
-                        local.set $inst.4
-                        local.get $inst.4
                         call $"impl[T] Buffer[T].capacity[Inst]"
-                        local.set $program.buffer.capacity
-                        i32.const 0
                         local.set $inst.4
-                        local.get $program.buffer.capacity
+                        i32.const 0
+                        local.set $program.buffer.capacity
+                        local.get $inst.4
                         local.get $bounds.len
                         i32.le_u
-                        local.set $inst.4
-                        local.get $inst.4
                         if
+                          local.get $inst.3
                           local.get $bounds.len
                           i32.const 1
                           call $collection_capacity_sum
-                          local.set $inst.4
-                          local.get $inst.3
-                          local.get $inst.4
                           call $"impl[T] List[T].reserve_for[i32]"
                         end
                         local.get $inst.3
-                        local.set $inst.4
-                        local.get $inst.4
                         local.get $bounds.len
                         call $"impl[T] Buffer[T].at[i32]"
-                        local.set $program.buffer.capacity
-                        i32.const 0
                         local.set $inst.4
-                        local.get $program.buffer.capacity
+                        i32.const 0
+                        local.set $program.buffer.capacity
+                        local.get $inst.4
                         local.get $value
                         i32.store $heap
                         local.get $bounds.len
@@ -498,8 +471,7 @@
                   local.get $t0
                   i32.const 56
                   i32.add
-                  local.set $t2
-                  local.get $t2
+                  local.tee $t2
                   local.get $negated
                   i32.store $heap
                   local.get $t2
@@ -539,35 +511,27 @@
                               call $"impl[T] List[T].len[Inst]"
                               local.set $negated
                               local.get $value
-                              local.set $bounds.len
-                              local.get $bounds.len
                               call $"impl[T] Buffer[T].capacity[Inst]"
-                              local.set $inst.4
-                              i32.const 0
                               local.set $bounds.len
-                              local.get $inst.4
+                              i32.const 0
+                              local.set $inst.4
+                              local.get $bounds.len
                               local.get $negated
                               i32.le_u
-                              local.set $bounds.len
-                              local.get $bounds.len
                               if
+                                local.get $value
                                 local.get $negated
                                 i32.const 1
                                 call $collection_capacity_sum
-                                local.set $bounds.len
-                                local.get $value
-                                local.get $bounds.len
                                 call $"impl[T] List[T].reserve_for[i32]"
                               end
                               local.get $value
-                              local.set $bounds.len
-                              local.get $bounds.len
                               local.get $negated
                               call $"impl[T] Buffer[T].at[i32]"
-                              local.set $inst.4
-                              i32.const 0
                               local.set $bounds.len
-                              local.get $inst.4
+                              i32.const 0
+                              local.set $inst.4
+                              local.get $bounds.len
                               local.get $program.len
                               i32.store $heap
                               local.get $negated
@@ -624,35 +588,25 @@
                     call $"impl[T] List[T].len[Inst]"
                     local.set $value
                     local.get $program.buffer.capacity
-                    local.set $negated
-                    local.get $negated
                     call $"impl[T] Buffer[T].capacity[Inst]"
-                    local.set $bounds.len
-                    i32.const 0
                     local.set $negated
-                    local.get $bounds.len
+                    i32.const 0
+                    local.set $bounds.len
+                    local.get $negated
                     local.get $value
                     i32.le_u
-                    local.set $negated
-                    local.get $negated
                     if
+                      local.get $program.buffer.capacity
                       local.get $value
                       i32.const 1
                       call $collection_capacity_sum
-                      local.set $negated
-                      local.get $program.buffer.capacity
-                      local.get $negated
                       call $"impl[T] List[T].reserve_for[i32]"
                     end
                     local.get $program.buffer.capacity
-                    local.set $negated
-                    local.get $negated
                     local.get $value
                     call $"impl[T] Buffer[T].at[i32]"
-                    local.set $bounds.len
                     i32.const 0
                     local.set $negated
-                    local.get $bounds.len
                     i32.const 0
                     i32.store $heap
                     local.get $value
@@ -701,18 +655,18 @@
     ;; 23 |     ranges
       local.get $ranges
       i32.load $heap
-      local.set $program.buffer.ptr
       local.get $ranges
       i32.load $heap offset=4
-      local.set $program.buffer.capacity
       local.get $ranges
       i32.load $heap offset=8
-      local.set $program.len
+      local.set $program.buffer.ptr
+      local.set $program.buffer.capacity
     ;; 15 |     let mut ranges = List::[i32].new()
+      local.set $program.len
     end
-    local.get $program.buffer.ptr
-    local.get $program.buffer.capacity
     local.get $program.len
+    local.get $program.buffer.capacity
+    local.get $program.buffer.ptr
     local.get $t0
     i32.const 72
     i32.add

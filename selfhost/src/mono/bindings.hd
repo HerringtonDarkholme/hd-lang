@@ -95,8 +95,9 @@ pub struct Started:
     ## Whether its module is the runtime's, whose init each thread runs again
     ## and no test's teardown undoes.
     pub runtime: bool
-    ## Each binding of one value: its key, its type and its bits.
-    pub values: List[(Hash128, u32, u64)]
+    ## Each binding of one value: its key, its type and its bits, and whether
+    ## some code writes it.
+    pub values: List[(Hash128, u32, u64, bool)]
     ## Where those of several values are in the program's file.
     pub at: usize
 

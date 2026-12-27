@@ -3,7 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $clear (param $value i32) (local $t16 i32) (local $t15 i32) (local $t14 i64) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t7 i64) (local $t6 i64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t17 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i64) (local $t23 i32) (local $t24 i64) (local $t25 i64) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i64) (local $t31 i32)
+  (func $clear (param $value i32) (local $t15 i32) (local $t14 i64) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t7 i64) (local $t6 i64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t16 i32) (local $t17 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i64) (local $t23 i32) (local $t24 i64) (local $t25 i64) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i64) (local $t31 i32)
     ;; 29 |     *value = .Err("gone")
     block
       i32.const 3
@@ -45,13 +45,13 @@
       local.set $t13
       local.set $t14
       local.set $t15
-      local.set $t16
-      local.get $value
-      i32.load $heap
       local.set $t13
       local.get $value
-      i32.load $heap offset=8
+      i32.load $heap
       local.set $t15
+      local.get $value
+      i32.load $heap offset=8
+      local.set $t16
       local.get $value
       i64.load $heap offset=8
       local.set $t17
@@ -98,7 +98,7 @@
       i32.load8_u $heap offset=88
       local.set $t31
       local.get $value
-      local.get $t16
+      local.get $t13
       i32.store $heap
       local.get $value
       local.get $t14
@@ -143,15 +143,15 @@
       local.get $t0
       i32.store8 $heap offset=88
       i64.const 11
-      local.get $t13
+      local.get $t15
       i64.extend_i32_u
       i64.shr_u
       i32.wrap_i64
       i32.const 1
       i32.and
       if
-        local.get $t13
         local.get $t15
+        local.get $t16
         local.get $t17
         local.get $t18
         local.get $t19
@@ -171,65 +171,65 @@
       end
     end
   )
-  (func $copy (param $value i32) (param $t17 i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i64) (local $t16 i32)
+  (func $copy (param $value i32) (param $t16 i32) (local $t14 i64) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t7 i64) (local $t6 i64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t15 i32)
     ;; 32 |     *value
     block
       local.get $value
       i32.load $heap
-      local.set $t0
       local.get $value
       i32.load $heap offset=8
-      local.set $t1
       local.get $value
       i64.load $heap offset=8
-      local.set $t2
       local.get $value
       i32.load $heap offset=12
-      local.set $t3
       local.get $value
       i32.load $heap offset=16
-      local.set $t4
       local.get $value
       i32.load $heap offset=20
-      local.set $t5
       local.get $value
       i32.load $heap offset=24
-      local.set $t6
       local.get $value
       i64.load $heap offset=32
-      local.set $t7
       local.get $value
       i32.load $heap offset=40
-      local.set $t8
       local.get $value
       i64.load $heap offset=48
-      local.set $t9
       local.get $value
       i64.load $heap offset=56
-      local.set $t10
       local.get $value
       i32.load $heap offset=64
-      local.set $t11
       local.get $value
       i32.load $heap offset=68
-      local.set $t12
       local.get $value
       i32.load $heap offset=72
-      local.set $t13
       local.get $value
       i32.load $heap offset=76
-      local.set $t14
       local.get $value
       i64.load $heap offset=80
-      local.set $t15
       local.get $value
       i32.load8_u $heap offset=88
-      local.set $t16
+      local.set $t0
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      local.set $t4
+      local.set $t5
+      local.set $t6
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      local.set $t10
+      local.set $t11
+      local.set $t12
+      local.set $t13
+      local.set $t14
+      local.set $t13
+      local.set $t13
       local.get $value
       i32.load $heap
-      local.set $t1
+      local.set $t15
       i64.const 11
-      local.get $t1
+      local.get $t15
       i64.extend_i32_u
       i64.shr_u
       i32.wrap_i64
@@ -239,50 +239,50 @@
         local.get $value
         call $"retain_value[Result[S?, string]]"
       end
-      local.get $t17
-      local.get $t0
+      local.get $t16
+      local.get $t13
       i32.store $heap
-      local.get $t17
-      local.get $t2
+      local.get $t16
+      local.get $t14
       i64.store $heap offset=8
-      local.get $t17
-      local.get $t4
+      local.get $t16
+      local.get $t12
       i32.store $heap offset=16
-      local.get $t17
-      local.get $t5
+      local.get $t16
+      local.get $t11
       i32.store $heap offset=20
-      local.get $t17
-      local.get $t6
+      local.get $t16
+      local.get $t10
       i32.store $heap offset=24
-      local.get $t17
-      local.get $t7
+      local.get $t16
+      local.get $t9
       i64.store $heap offset=32
-      local.get $t17
+      local.get $t16
       local.get $t8
       i32.store $heap offset=40
-      local.get $t17
-      local.get $t9
-      i64.store $heap offset=48
-      local.get $t17
-      local.get $t10
-      i64.store $heap offset=56
-      local.get $t17
-      local.get $t11
-      i32.store $heap offset=64
-      local.get $t17
-      local.get $t12
-      i32.store $heap offset=68
-      local.get $t17
-      local.get $t13
-      i32.store $heap offset=72
-      local.get $t17
-      local.get $t14
-      i32.store $heap offset=76
-      local.get $t17
-      local.get $t15
-      i64.store $heap offset=80
-      local.get $t17
       local.get $t16
+      local.get $t7
+      i64.store $heap offset=48
+      local.get $t16
+      local.get $t6
+      i64.store $heap offset=56
+      local.get $t16
+      local.get $t5
+      i32.store $heap offset=64
+      local.get $t16
+      local.get $t4
+      i32.store $heap offset=68
+      local.get $t16
+      local.get $t3
+      i32.store $heap offset=72
+      local.get $t16
+      local.get $t2
+      i32.store $heap offset=76
+      local.get $t16
+      local.get $t1
+      i64.store $heap offset=80
+      local.get $t16
+      local.get $t0
       i32.store8 $heap offset=88
     end
   )
@@ -299,16 +299,12 @@
               local.get $t1
               i32.const 3
               i32.sub
-              local.set $t1
-              local.get $t1
               i32.eqz
               br_if 1
               br 0
             end
             local.get $t0
             i32.load $heap
-            local.set $t1
-            local.get $t1
             i32.const 2
             i32.lt_u
             if
@@ -351,8 +347,6 @@
           local.get $t0
           i32.load $heap offset=12
           local.set $t0
-          local.set $t0
-          local.get $t0
           call $retain
           br 1
         end
@@ -375,7 +369,7 @@
       end
     end
   )
-  (func $"release_value[Result[S?, string]]" (param $t0 i32) (param $t16 i32) (param $t2 i64) (param $t17 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i64) (param $t9 i64) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i64) (param $t15 i32) (local $t1 i32)
+  (func $"release_value[Result[S?, string]]" (param $t0 i32) (param $t15 i32) (param $t1 i64) (param $t16 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i64) (param $t6 i32) (param $t7 i64) (param $t8 i64) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32)
     block
       block
         block
@@ -385,8 +379,6 @@
               local.get $t0
               i32.const 3
               i32.sub
-              local.set $t1
-              local.get $t1
               i32.eqz
               br_if 1
               br 0
@@ -396,6 +388,7 @@
             i32.lt_u
             if
               local.get $t0
+              local.get $t1
               local.get $t2
               local.get $t3
               local.get $t4
@@ -409,12 +402,11 @@
               local.get $t12
               local.get $t13
               local.get $t14
-              local.get $t15
               call $"release_value[S?]"
             end
             br 2
           end
-          local.get $t16
+          local.get $t15
           call $rt:release_ref
           br 1
         end

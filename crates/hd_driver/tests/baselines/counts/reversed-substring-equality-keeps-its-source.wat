@@ -6,23 +6,22 @@
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $right (param $self.0 i32) (param $self.1 i32) (param $start i32) (param $end i32) (param $needle.0 i32) (param $needle.1 i32) (result i32) (local $text i32) (local $t0 i32)
+  (func $right (param $self.1 i32) (param $self.0 i32) (param $start i32) (param $end i32) (param $needle.0 i32) (param $needle.1 i32) (result i32) (local $text i32) (local $t0 i32)
     ;; ...
     block
     ;; 6 |     same := needle == text.slice(start, end)
+      local.get $needle.0
       local.get $text
       i32.load $heap
-      local.set $self.0
       local.get $text
       i32.load $heap offset=4
       local.set $self.1
+      local.set $self.0
       block
         block
           local.get $start
           local.get $end
           i32.gt_u
-          local.set $t0
-          local.get $t0
           i32.eqz
           if
             local.get $end
@@ -42,8 +41,6 @@
           local.get $start
           i32.const 0
           i32.ne
-          local.set $t0
-          local.get $t0
           if
             local.get $start
             local.get $self.1
@@ -55,6 +52,7 @@
           end
           local.get $t0
           if
+            local.get $self.0
             local.get $start
             local.get $self.1
             i32.ge_u
@@ -62,12 +60,9 @@
               call $rt:panic'1
               unreachable
             end
-            local.get $self.0
             local.get $start
             i32.add
             i32.load8_u $heap
-            local.set $t0
-            local.get $t0
             call $continuation_byte
             local.set $t0
           else
@@ -80,9 +75,8 @@
             local.get $end
             local.get $self.1
             i32.lt_u
-            local.set $t0
-            local.get $t0
             if
+              local.get $self.0
               local.get $end
               local.get $self.1
               i32.ge_u
@@ -90,12 +84,9 @@
                 call $rt:panic'1
                 unreachable
               end
-              local.get $self.0
               local.get $end
               i32.add
               i32.load8_u $heap
-              local.set $t0
-              local.get $t0
               call $continuation_byte
               local.set $t0
             else
@@ -112,6 +103,7 @@
             call_indirect $table0 
             unreachable
           end
+          local.get $self.0
           local.get $start
           local.get $end
           i32.gt_u
@@ -123,7 +115,6 @@
             call $rt:panic'2
             unreachable
           end
-          local.get $self.0
           local.get $start
           i32.add
           i32.const 16
@@ -134,21 +125,20 @@
           local.get $end
           local.get $start
           i32.sub
-          local.set $self.0
           local.set $self.1
+          local.set $self.0
           br 0
         end
       end
-      local.get $needle.0
       local.get $needle.1
-      local.get $self.1
       local.get $self.0
+      local.get $self.1
       call $rt:str_eq
       local.set $start
       i32.const 0
-      local.set $self.1
-      i32.const 0
       local.set $self.0
+      i32.const 0
+      local.set $self.1
       ;; ...
     end
     ;; ...

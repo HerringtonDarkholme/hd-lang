@@ -5,10 +5,12 @@
   (func $place (param $bodies i32) (param $i i32) (param $x f64) (local $t0 f64)
     ;; 7 |     bodies[i].x = x
     block
+      local.get $x
       local.get $bodies
       local.get $i
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Body, usize]"
       local.set $bodies
+      local.set $x
       local.get $bodies
       f64.load $heap
       local.set $t0

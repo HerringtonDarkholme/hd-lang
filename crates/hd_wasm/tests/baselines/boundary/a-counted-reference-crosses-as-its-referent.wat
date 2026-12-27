@@ -10,81 +10,76 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     _ := $.use(Vault).keep(box(Expr.Add(box(Expr.Num(+1)), box(Expr.Num(+2)))))
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
       local.set $provider0
+      local.set $t0
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       i32.const 0
       i32.const 1
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t1
       i32.const 8
       i32.const -2147483647
       call $rt:new/class-1
-      local.set $t2
-      local.get $t2
-      local.get $provider0.vtable
+      local.tee $t2
+      local.get $t1
       i32.store $heap
       local.get $t2
-      local.get $provider0
+      local.get $provider0.vtable
       i32.store $heap offset=4
       local.get $t2
-      local.set $provider0
+      local.set $provider0.vtable
       i32.const 0
       local.set $t2
       i32.const 0
       i32.const 2
-      local.set $provider0.vtable
+      local.set $t1
       local.set $t2
       i32.const 8
       i32.const -2147483647
       call $rt:new/class-1
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       local.get $t2
       i32.store $heap
       local.get $t3
-      local.get $provider0.vtable
-      i32.store $heap offset=4
-      local.get $t3
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $t3
-      i32.const 8
-      i32.const -2147483647
-      call $rt:new/class-1
-      local.set $t2
-      local.get $t2
-      local.get $provider0
-      i32.store $heap
-      local.get $t2
-      local.get $provider0.vtable
-      i32.store $heap offset=4
-      local.get $t2
-      local.set $provider0
-      i32.const 0
-      local.set $t2
       local.get $t1
-      local.get $provider0
+      i32.store $heap offset=4
+      local.get $t3
+      local.set $t1
+      i32.const 0
+      local.set $t3
+      i32.const 8
+      i32.const -2147483647
+      call $rt:new/class-1
+      local.tee $t2
+      local.get $provider0.vtable
+      i32.store $heap
+      local.get $t2
+      local.get $t1
+      i32.store $heap offset=4
+      local.get $t2
+      local.set $provider0.vtable
+      i32.const 0
+      local.set $t2
       local.get $t0
+      local.get $provider0.vtable
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32)
-      local.set $provider0.vtable
+      call $rt:release_known
+      i32.const 0
+      local.set $provider0
       local.get $provider0.vtable
       call $rt:release_known
       i32.const 0
       local.set $provider0.vtable
-      local.get $provider0
-      call $rt:release_known
-      i32.const 0
-      local.set $provider0
     end
   )
   (func $rt:hd:Vault/keep (param $t2 i32) (param $t1 i32) (result i32) (local $t0 i32)

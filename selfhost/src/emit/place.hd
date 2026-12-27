@@ -182,11 +182,14 @@ fn at_root(em: &mut Em, p: &Place) -> Result[At, string]:
                 .None => pass
             em.name_binding(h, def)
             vs := em.classes_of(t)?
+            constant := em.link.constants.get(&h).copied()
             let mut ls: List[u32] = []
             for k in 0..vs.len():
                 l := em.code.local(vs[k])
                 ls.push(l)
-                em.code.global_get(.Storage(h, u32(k), vs[k]))
+                match constant:
+                    .Some(bits) if vs.len() == 1 => em.code.scalar(vs[k], bits)
+                    _ => em.code.global_get(.Storage(h, u32(k), vs[k]))
                 em.code.set(l)
             .Ok(.Vals(box(ls)))
         .Ptr(_) => .Err("a raw pointer")

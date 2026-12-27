@@ -13,49 +13,47 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     _ := $.use(Vault).keep(Token { owner: "ada", id: +7 })
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
       local.set $provider0
+      local.set $t0
+      i32.const 0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
       i32.const 376 ;; &"ada"
       i32.const 3
       i32.const 7
-      local.set $provider0
       local.set $provider0.vtable
+      local.set $t1
       local.set $t2
-      local.get $t1
+      local.get $t0
       local.get $t2
+      local.get $t1
       local.get $provider0.vtable
       local.get $provider0
-      local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32)
-      local.set $provider0.vtable
-      local.set $provider0.vtable
-      local.set $provider0.vtable
-      local.get $provider0.vtable
+      local.set $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
-      local.set $provider0.vtable
+      local.set $t1
       i32.const 0
-      local.set $provider0.vtable
+      local.set $t1
       i32.const 0
-      local.set $provider0.vtable
+      local.set $t1
       local.get $t2
       call $rt:release_ref
       i32.const 0
       local.set $t2
       i32.const 0
-      local.set $provider0.vtable
+      local.set $t1
       i32.const 0
-      local.set $provider0
+      local.set $provider0.vtable
     end
   )
   (func $rt:hd:Vault/keep (param $t4 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)

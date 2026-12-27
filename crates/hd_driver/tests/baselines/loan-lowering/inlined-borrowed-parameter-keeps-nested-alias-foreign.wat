@@ -10,8 +10,7 @@
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const -2
       i32.gt_u
       if
@@ -32,8 +31,6 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $self
-      local.get $self
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -75,8 +72,7 @@
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const -2
       i32.gt_u
       if
@@ -97,8 +93,6 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $self
-      local.get $self
       i32.load $heap
       i32.const 2097152
       i32.and

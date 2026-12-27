@@ -16,7 +16,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $b i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $b i32) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t14 i32) (local $t13 i32) (local $t15 i32)
     ;; 68 |     let b = keep(make(1))
     global.get $stack
     global.get $stack_limit
@@ -79,7 +79,6 @@
       local.get $t1
       i32.const 8
       i32.add
-      local.set $b
     ;; 69 |     let n = Named { big: make(2), name: "n" }
       i32.const 2
       local.get $t0
@@ -102,71 +101,53 @@
       i32.const 3
       i32.store $heap offset=148
     ;; 71 |     println("${b.f16} ${moved_on(n, true)} ${loud_on(l, false)}")
-      local.get $b
       i32.const 64
       i32.add
-      local.set $b
-      local.get $b
       i32.load $heap
-      local.set $t2
       i32.const 0
       local.set $b
-      local.get $t2
       i64.extend_i32_s
-      local.set $t3
+      local.tee $t2
       i32.const 0
       local.set $b
-      local.get $t3
       call $"impl StringBuilder.signed_width"
       local.set $b
       local.get $t0
       i32.const 1
       call $moved_on
-      local.set $t2
-      local.get $t2
       i64.extend_i32_s
-      local.set $t4
-      local.get $t4
+      local.tee $t3
       call $"impl StringBuilder.signed_width"
-      local.set $t2
+      local.set $t4
       local.get $t0
       i32.const 80
       i32.add
       i32.const 0
       call $loud_on
-      local.set $t5
-      local.get $t5
       i64.extend_i32_s
-      local.set $t6
-      local.get $t6
+      local.tee $t5
       call $"impl StringBuilder.signed_width"
-      local.set $t5
+      local.tee $t6
       i32.const 0
       local.get $b
       i32.add
-      local.set $t7
-      local.get $t7
+      local.tee $t7
+      local.tee $t8
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t7
-      i32.const 1
-      i32.add
-      local.set $t8
       local.get $t8
+      i32.const 1
+      i32.add
+      local.tee $t8
       i64.extend_i32_u
-      local.set $t9
-      local.get $t2
+      local.get $t4
       i64.extend_i32_u
-      local.set $t10
-      local.get $t9
-      local.get $t10
       i64.add
-      local.set $t9
-      local.get $t9
+      local.tee $t9
       i64.const 4294967295
       i64.gt_u
       if
@@ -175,8 +156,8 @@
       end
       local.get $t9
       i32.wrap_i64
-      local.set $t11
-      local.get $t11
+      local.tee $t10
+      local.tee $t11
       i32.const -2
       i32.gt_u
       if
@@ -186,18 +167,15 @@
       local.get $t11
       i32.const 1
       i32.add
+      local.tee $t11
+      i64.extend_i32_u
+      local.set $t9
+      i64.extend_i32_u
       local.set $t12
+      local.get $t9
       local.get $t12
-      i64.extend_i32_u
-      local.set $t9
-      local.get $t5
-      i64.extend_i32_u
-      local.set $t10
-      local.get $t9
-      local.get $t10
       i64.add
-      local.set $t9
-      local.get $t9
+      local.tee $t9
       i64.const 4294967295
       i64.gt_u
       if
@@ -206,20 +184,17 @@
       end
       local.get $t9
       i32.wrap_i64
-      local.set $t13
-      local.get $t13
       call $"impl StringBuilder.value_new"
       local.set $t13
-      local.set $t14
-      local.get $t14
+      local.tee $t14
+      local.tee $t15
       call $retain
-      local.get $t14
+      local.get $t15
       local.get $t13
       call $"impl StringBuilder.value_at"
-      local.set $t15
-      local.get $t15
+      local.tee $t15
       i32.const 0
-      local.get $t3
+      local.get $t2
       local.get $b
       call $"impl StringBuilder.room_signed"
       local.get $t15
@@ -229,18 +204,18 @@
       call $"impl StringBuilder.room_text"
       local.get $t15
       local.get $t8
+      local.get $t3
       local.get $t4
-      local.get $t2
       call $"impl StringBuilder.room_signed"
       local.get $t15
-      local.get $t11
+      local.get $t10
       i32.const 329 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t15
-      local.get $t12
-      local.get $t6
+      local.get $t11
       local.get $t5
+      local.get $t6
       call $"impl StringBuilder.room_signed"
       local.get $t14
       local.get $t13
@@ -258,21 +233,19 @@
     i32.add
     global.set $stack
   )
-  (func $hold (param $t1 i32) (result i32) (local $t2 i32) (local $t0 i32)
+  (func $hold (param $t0 i32) (result i32) (local $t1 i32)
     ;; 60 | fn hold(l: Loud) -> i32: l.id
     block
       i32.const 1
-      local.set $t0
-      local.get $t1
-      i32.load $heap offset=68
-      local.set $t2
       local.get $t0
+      i32.load $heap offset=68
+      local.set $t1
       if
-        local.get $t1
+        local.get $t0
         call $rt:drop'1
       end
     end
-    local.get $t2
+    local.get $t1
   )
   (func $"impl Drop for Loud.drop" (param $self i32) (local $t0 i32) (local $t1 i32)
     ;; 44 |         self.id = 0
@@ -306,7 +279,6 @@
     ;; 65 |     l.big.f1
       local.get $t1
       i32.load $heap offset=4
-      local.set $go
     ;; 63 |     if go:
       local.get $t0
       if
@@ -315,6 +287,7 @@
       end
       i32.const 0
       local.set $t0
+      local.set $go
     end
     local.get $go
   )
@@ -340,8 +313,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $n
-    local.get $n
+    local.tee $n
     local.get $t1
     i32.store $heap offset=8
     local.get $n
@@ -400,84 +372,80 @@
     i32.store $heap offset=4
     block
       local.get $n
-      local.set $t1
-      local.get $t1
       call $"impl string.len"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $n
       if
         local.get $n
         i32.load $heap offset=8
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=12
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=16
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=20
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=24
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=28
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=32
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=36
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=40
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=44
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=48
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=52
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=56
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=60
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=64
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=68
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap offset=72
-        local.set $t1
+        local.set $t2
         local.get $n
         i32.load $heap
-        local.set $t1
         local.get $n
         i32.load $heap offset=4
         local.set $n
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $n
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 88
     i32.add
     global.set $stack
   )
-  (func $moved_on (param $t1 i32) (param $go i32) (result i32) (local $t0 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $moved_on (param $t1 i32) (param $go i32) (result i32) (local $t0 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 55 |     if go:
     block
       i32.const 1
@@ -541,10 +509,8 @@
         local.set $t15
         local.set $t16
         local.set $t17
-        local.set $t18
         i32.const 0
         local.set $t0
-        local.get $t18
         local.get $t17
         local.get $t16
         local.get $t15
@@ -571,7 +537,6 @@
     ;; 57 |     n.big.f2
       local.get $t1
       i32.load $heap offset=16
-      local.set $go
     ;; 55 |     if go:
       local.get $t0
       if
@@ -580,6 +545,7 @@
       end
       i32.const 0
       local.set $t0
+      local.set $go
     end
     local.get $go
   )

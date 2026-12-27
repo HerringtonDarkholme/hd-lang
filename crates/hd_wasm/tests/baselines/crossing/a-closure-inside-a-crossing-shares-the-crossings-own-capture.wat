@@ -30,8 +30,7 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.set $n
-    local.get $n
+    local.tee $n
     local.get $t0
     i32.store $heap
     local.get $env
@@ -57,8 +56,7 @@
       local.get $ctx
       i32.const 8
       i32.add
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $env
       i32.store $heap offset=4
       local.get $t0
@@ -92,23 +90,21 @@
     end
     local.get $env
   )
-  (func $count (result i32) (local $n i32) (local $r i32)
+  (func $count (result i32) (local $n i32) (local $t0 i32)
     block
       ;; ...
     ;; 16 |     r := run(fn() -> i32: (fn() -> i32: n)())
       i32.const 8
       i32.const 0
       call $rt:new/class-1
-      local.set $r
-      local.get $r
+      local.tee $t0
       i32.const 2
       i32.store $heap
-      local.get $r
+      local.get $t0
       local.get $n
       i32.store $heap offset=4
-      local.get $r
+      local.get $t0
       call $"run[i32]"
-      local.set $r
       ;; ...
     end
     ;; ...

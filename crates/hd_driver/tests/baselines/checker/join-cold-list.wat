@@ -19,8 +19,7 @@
       i32.const 0
       local.set $tasks.len
       i32.const 680 ;; &vtable[std/task/all_list#adapter]
-      local.set $tasks.buffer.ptr
-      local.get $tasks.buffer.ptr
+      local.tee $tasks.buffer.ptr
       local.get $t2
       local.get $t1
       local.get $t0
@@ -28,12 +27,12 @@
       local.get $tasks.buffer.ptr
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
-      local.set $tasks.buffer.capacity
       local.get $tasks.buffer.ptr
       call $rt:release_known
       i32.const 0
       local.set $tasks.buffer.ptr
+      local.set $tasks.buffer.ptr
     end
-    local.get $tasks.buffer.capacity
+    local.get $tasks.buffer.ptr
   )
 )

@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $outer (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64)
+  (func $outer (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64)
     ;; 38 | fn outer(t: Outer) -> i32: inner_sum(t.inner) + t.v
     block
       i32.const 1
@@ -91,11 +91,9 @@
             local.set $t1
             local.get $t2
             i32.load $heap
-            local.set $t1
             local.get $t2
             i32.load $heap offset=4
-            local.set $t0
-            local.get $t1
+            local.set $t1
             call $rt:release_ref
           end
           local.get $t2
@@ -103,11 +101,9 @@
           local.set $t1
           local.get $t2
           i32.load $heap offset=76
-          local.set $t1
           local.get $t2
           i32.load $heap offset=80
-          local.set $t0
-          local.get $t1
+          local.set $t1
           call $rt:release_ref
         end
       end
@@ -117,15 +113,10 @@
       local.set $t0
       local.get $t3
       i64.extend_i32_s
-      local.set $t5
       local.get $t4
       i64.extend_i32_s
-      local.set $t6
-      local.get $t5
-      local.get $t6
       i64.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       i64.const 2147483647
       i64.gt_s
       local.get $t5
@@ -315,28 +306,22 @@
       i32.const 88
       i32.add
       global.set $stack
-      local.set $t0
-      local.get $t0
       i64.extend_i32_s
-      local.set $t23
-      local.get $t23
+      local.tee $t23
       call $"impl StringBuilder.signed_width"
-      local.set $t0
-      i32.const 0
-      local.get $t0
-      i32.add
+      local.tee $t0
       local.set $t1
+      i32.const 0
       local.get $t1
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t1
-      local.set $t2
-      local.get $t2
+      local.tee $t2
+      local.tee $t3
       call $retain
-      local.get $t2
+      local.get $t3
       local.get $t1
       call $"impl StringBuilder.value_at"
-      local.set $t3
-      local.get $t3
       i32.const 0
       local.get $t23
       local.get $t0
@@ -348,31 +333,23 @@
       call $"println[string]"
     end
   )
-  (func $inner_sum (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
+  (func $inner_sum (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i64)
     ;; 36 | fn inner_sum(t: Inner) -> i32: t.a + t.q
     block
       i32.const 1
-      local.set $t0
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=8
-      local.set $t2
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=72
-      local.set $t3
-      local.get $t2
+      local.set $t1
       i64.extend_i32_s
-      local.set $t4
-      local.get $t3
+      local.get $t1
       i64.extend_i32_s
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t2
       i64.const 2147483647
       i64.gt_s
-      local.get $t4
+      local.get $t2
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -380,16 +357,15 @@
         call $rt:panic'1
         unreachable
       end
-      local.get $t4
+      local.get $t2
       i32.wrap_i64
-      local.set $t2
-      local.get $t0
+      local.set $t1
       if
-        local.get $t1
+        local.get $t0
         call $rt:drop'2
       end
     end
-    local.get $t2
+    local.get $t1
   )
   (func $mk (param $x i32) (param $t0 i32)
     ;; 40 | fn mk(x: i32) -> Inner: Inner { a: x, b: +2, c: +3, d: +4, e: +5, f: +6, g: +7, h: +8, i: +9, j: +10, k: +11, l: +12, m: +13, n: +14, o: +15, p: +16, q: +17, s: "s" }

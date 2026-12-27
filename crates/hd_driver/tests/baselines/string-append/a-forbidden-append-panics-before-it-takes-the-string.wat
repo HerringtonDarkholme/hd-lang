@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $grow (param $page i32) (param $text i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $grow (param $page i32) (param $text i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     block
       ;; ...
     ;; 12 |     page.text += "!"
@@ -12,12 +12,9 @@
       local.get $page
       i32.load $heap offset=4
       local.set $t0
-      local.set $t1
       local.get $page
       i32.const 4
       i32.sub
-      local.set $t2
-      local.get $t2
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -25,7 +22,6 @@
         call $rt:panic
         unreachable
       end
-      local.get $t1
       local.get $t0
       i32.const 516 ;; &"!"
       i32.const 1

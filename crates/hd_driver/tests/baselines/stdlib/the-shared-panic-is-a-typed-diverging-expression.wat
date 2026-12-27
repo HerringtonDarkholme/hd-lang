@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 23 funcref))
-  (func $main (local $value i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
+  (func $main (local $t1 i64) (local $t2 i32) (local $value i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -40,12 +40,9 @@
       i32.const 1
       i64.const 7
       local.set $t1
-      local.set $value
-      local.get $value
       local.get $t1
       call $scalar
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 7
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -59,13 +56,10 @@
       i32.const 1625 ;; &"kept"
       i32.const 4
       local.set $value
-      local.set $t2
-      local.get $t2
       local.get $value
       call $record
       local.set $value
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $retain
       local.get $t2
       local.get $value
@@ -90,8 +84,6 @@
       local.set $t1
       local.set $value
       local.set $t2
-      local.set $t3
-      local.get $t3
       local.get $t2
       local.get $value
       local.get $t1
@@ -99,7 +91,7 @@
       local.set $t1
       local.set $value
       local.set $t2
-      local.set $t3
+      local.tee $t3
       i32.const 0
       i32.const 1629 ;; &"variant"
       i32.const 7
@@ -109,7 +101,6 @@
       local.set $t4
       local.set $t6
       local.set $t7
-      local.get $t3
       i32.const 1
       i32.lt_u
       if
@@ -164,7 +155,7 @@
       call $pair
       local.set $value
       local.set $t2
-      local.set $t1
+      local.tee $t1
       i64.const 9
       i32.const 1636 ;; &"pair"
       i32.const 4
@@ -173,7 +164,6 @@
       local.set $t5
       local.get $t2
       call $retain
-      local.get $t1
       local.get $t2
       local.get $value
       local.get $t4
@@ -195,21 +185,17 @@
       call $"assert_equal[(i64, string)]"
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
       i32.const 380 ;; &vtable[main#1]
-      local.set $value
-      local.get $value
       call $callback
-      local.set $value
-      local.get $value
+      local.tee $value
       i32.const 0
       local.get $value
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i64)
-      local.set $t1
+      local.tee $t1
       local.get $value
       call $rt:release_known
       i32.const 0
       local.set $value
-      local.get $t1
       i64.const 11
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -226,21 +212,17 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $value
+      local.tee $value
     ;; 46 |     value := 13i64
-      local.get $value
       i64.const 13
       i64.store $heap
     ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
       local.get $value
       call $reference
-      local.set $value
-      local.get $value
       i64.load $heap
-      local.set $t1
+      local.tee $t1
       i32.const 0
       local.set $value
-      local.get $t1
       i64.const 13
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -256,8 +238,6 @@
       i32.const 0
       i64.const 0
       local.set $t1
-      local.set $value
-      local.get $value
       local.get $t1
       call $scalar
       local.set $t1
@@ -329,14 +309,12 @@
     local.get $t1
     local.get $t0
   )
-  (func $reference (param $value i32) (result i32) (local $t0 i32)
+  (func $reference (param $value i32) (result i32)
     ;; 38 |     stopped(value)
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       call $"stopped[&i64]"
       local.set $value
     end
@@ -380,14 +358,12 @@
     end
     local.get $value.1
   )
-  (func $callback (param $value i32) (result i32) (local $t0 i32)
+  (func $callback (param $value i32) (result i32)
     ;; 35 |     stopped(value)
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       call $"stopped[fn() -> i64]"
       local.set $value
     end
@@ -438,8 +414,7 @@
           end
     ;; 19 |         .Some(found) => found
           local.get $value
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           call $retain_known
     ;; 18 |     match value:
           br 1
@@ -460,7 +435,7 @@
     end
     local.get $t0
   )
-  (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
+  (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $found.0 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
     ;; 18 |     match value:
     block
       block
@@ -471,6 +446,8 @@
             i32.const 2
             i32.ne
             if
+              local.get $value.0
+              local.set $found.0
               br 1
             else
               br 2
@@ -479,19 +456,17 @@
             unreachable
           end
     ;; 19 |         .Some(found) => found
-          local.get $value.0
+          local.get $found.0
           local.get $value.1
           local.get $value.2
           local.get $value.3
           local.set $t0
           local.set $t1
           local.set $t2
-          local.set $t3
-          local.get $t3
           i32.const 1
           i32.lt_u
           if
-            local.get $t3
+            local.get $found.0
             local.get $t2
             local.get $t1
             local.get $t0
@@ -522,7 +497,7 @@
         call $"release_value[std.rt_tests.stage_case.Choice?]"
       end
     end
-    local.get $t3
+    local.get $found.0
     local.get $t2
     local.get $t1
     local.get $t0
@@ -564,8 +539,6 @@
     local.get $value.0
     local.get $value.1
     call $"stopped[i64]"
-    local.set $value.1
-    local.get $value.1
   )
   (func $record (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 26 |     stopped(value)
@@ -587,7 +560,7 @@
     local.get $value.1
     local.get $value.0
   )
-  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
+  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t1 i32) (local $t0 i32) (local $found.0 i64)
     ;; 18 |     match value:
     block
       block
@@ -596,6 +569,8 @@
     ;; 19 |         .Some(found) => found
             local.get $value.0
             if
+              local.get $value.2
+              local.set $found.0
               br 1
             else
               br 2
@@ -604,15 +579,15 @@
             unreachable
           end
     ;; 19 |         .Some(found) => found
-          local.get $value.2
+          local.get $found.0
           local.get $value.0
           local.get $value.1
           local.set $t0
           local.set $t1
-          local.set $t2
           local.get $t1
           call $retain
     ;; 18 |     match value:
+          local.set $found.0
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
@@ -631,7 +606,7 @@
       local.get $value.2
       call $"release_value[(i64, string)?]"
     end
-    local.get $t2
+    local.get $found.0
     local.get $t1
     local.get $t0
   )
@@ -691,7 +666,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 23 funcref))
-  (func $main (local $value i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
+  (func $main (local $t1 i64) (local $t2 i32) (local $value i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -711,12 +686,9 @@
       i32.const 1
       i64.const 7
       local.set $t1
-      local.set $value
-      local.get $value
       local.get $t1
       call $scalar
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 7
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -730,13 +702,10 @@
       i32.const 1801 ;; &"kept"
       i32.const 4
       local.set $value
-      local.set $t2
-      local.get $t2
       local.get $value
       call $record
       local.set $value
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $retain
       local.get $t2
       local.get $value
@@ -761,8 +730,6 @@
       local.set $t1
       local.set $value
       local.set $t2
-      local.set $t3
-      local.get $t3
       local.get $t2
       local.get $value
       local.get $t1
@@ -770,7 +737,7 @@
       local.set $t1
       local.set $value
       local.set $t2
-      local.set $t3
+      local.tee $t3
       i32.const 0
       i32.const 1805 ;; &"variant"
       i32.const 7
@@ -780,7 +747,6 @@
       local.set $t4
       local.set $t6
       local.set $t7
-      local.get $t3
       i32.const 1
       i32.lt_u
       if
@@ -835,7 +801,7 @@
       call $pair
       local.set $value
       local.set $t2
-      local.set $t1
+      local.tee $t1
       i64.const 9
       i32.const 1812 ;; &"pair"
       i32.const 4
@@ -844,7 +810,6 @@
       local.set $t5
       local.get $t2
       call $retain
-      local.get $t1
       local.get $t2
       local.get $value
       local.get $t4
@@ -866,21 +831,17 @@
       call $"assert_equal[(i64, string)]"
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
       i32.const 556 ;; &vtable[main#1]
-      local.set $value
-      local.get $value
       call $callback
-      local.set $value
-      local.get $value
+      local.tee $value
       i32.const 0
       local.get $value
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i64)
-      local.set $t1
+      local.tee $t1
       local.get $value
       call $rt:release_known
       i32.const 0
       local.set $value
-      local.get $t1
       i64.const 11
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -897,21 +858,17 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $value
+      local.tee $value
     ;; 46 |     value := 13i64
-      local.get $value
       i64.const 13
       i64.store $heap
     ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
       local.get $value
       call $reference
-      local.set $value
-      local.get $value
       i64.load $heap
-      local.set $t1
+      local.tee $t1
       i32.const 0
       local.set $value
-      local.get $t1
       i64.const 13
       call $"assert_equal.reason[i64]"
       local.set $value
@@ -927,8 +884,6 @@
       i32.const 0
       i64.const 0
       local.set $t1
-      local.set $value
-      local.get $value
       local.get $t1
       call $scalar
       local.set $t1
@@ -1000,14 +955,12 @@
     local.get $t1
     local.get $t0
   )
-  (func $reference (param $value i32) (result i32) (local $t0 i32)
+  (func $reference (param $value i32) (result i32)
     ;; 38 |     stopped(value)
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       call $"stopped[&i64]"
       local.set $value
     end
@@ -1051,14 +1004,12 @@
     end
     local.get $value.1
   )
-  (func $callback (param $value i32) (result i32) (local $t0 i32)
+  (func $callback (param $value i32) (result i32)
     ;; 35 |     stopped(value)
     block
       local.get $value
-      local.set $t0
       i32.const 0
       local.set $value
-      local.get $t0
       call $"stopped[fn() -> i64]"
       local.set $value
     end
@@ -1109,8 +1060,7 @@
           end
     ;; 19 |         .Some(found) => found
           local.get $value
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           call $rt:retain_known
     ;; 18 |     match value:
           br 1
@@ -1131,7 +1081,7 @@
     end
     local.get $t0
   )
-  (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
+  (func $"stopped[std.rt_tests.stage_case.Choice]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $found.0 i32) (local $t2 i32) (local $t1 i32) (local $t0 i64)
     ;; 18 |     match value:
     block
       block
@@ -1142,6 +1092,8 @@
             i32.const 2
             i32.ne
             if
+              local.get $value.0
+              local.set $found.0
               br 1
             else
               br 2
@@ -1150,19 +1102,17 @@
             unreachable
           end
     ;; 19 |         .Some(found) => found
-          local.get $value.0
+          local.get $found.0
           local.get $value.1
           local.get $value.2
           local.get $value.3
           local.set $t0
           local.set $t1
           local.set $t2
-          local.set $t3
-          local.get $t3
           i32.const 1
           i32.lt_u
           if
-            local.get $t3
+            local.get $found.0
             local.get $t2
             local.get $t1
             local.get $t0
@@ -1193,7 +1143,7 @@
         call $"release_value[std.rt_tests.stage_case.Choice?]"
       end
     end
-    local.get $t3
+    local.get $found.0
     local.get $t2
     local.get $t1
     local.get $t0
@@ -1235,8 +1185,6 @@
     local.get $value.0
     local.get $value.1
     call $"stopped[i64]"
-    local.set $value.1
-    local.get $value.1
   )
   (func $record (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 26 |     stopped(value)
@@ -1258,7 +1206,7 @@
     local.get $value.1
     local.get $value.0
   )
-  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
+  (func $"stopped[(i64, string)]" (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32) (local $t1 i32) (local $t0 i32) (local $found.0 i64)
     ;; 18 |     match value:
     block
       block
@@ -1267,6 +1215,8 @@
     ;; 19 |         .Some(found) => found
             local.get $value.0
             if
+              local.get $value.2
+              local.set $found.0
               br 1
             else
               br 2
@@ -1275,15 +1225,15 @@
             unreachable
           end
     ;; 19 |         .Some(found) => found
-          local.get $value.2
+          local.get $found.0
           local.get $value.0
           local.get $value.1
           local.set $t0
           local.set $t1
-          local.set $t2
           local.get $t1
           call $retain
     ;; 18 |     match value:
+          local.set $found.0
           br 1
         end
     ;; 20 |         .None => panic_with("integer-overflow", "typed range failure")
@@ -1302,7 +1252,7 @@
       local.get $value.2
       call $"release_value[(i64, string)?]"
     end
-    local.get $t2
+    local.get $found.0
     local.get $t1
     local.get $t0
   )

@@ -17,7 +17,7 @@
       local.set $provider0
       local.set $provider0.vtable
       i32.const 0
-      local.set $provider1
+      local.set $provider1.vtable
       i32.const 0
       local.set $provider1.vtable
       local.get $provider0.vtable

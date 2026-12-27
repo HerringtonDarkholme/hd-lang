@@ -10,7 +10,6 @@ std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/drain#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
@@ -56,7 +55,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.cycle/paint#0
@@ -94,7 +92,6 @@ std/rt.memory/impl[T] Run[T].remaining#0 [u8]
 std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/text/impl StringBuilder.build#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]

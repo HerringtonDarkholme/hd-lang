@@ -12,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"read[Choice]" (param $t1 i32) (result i32 i32 i32 i64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $facts i32) (local $t0 i32)
+  (func $"read[Choice]" (param $t1 i32) (result i32 i32 i32 i64) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $facts i32) (local $t0 i32) (local $t5 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -34,42 +34,37 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[Choice]"
       local.set $t2
+      local.set $t1
       local.set $t3
       local.set $t4
-      local.set $t5
       i32.const 0
-      local.set $t1
+      local.set $t5
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t5
     local.get $t4
     local.get $t3
+    local.get $t1
     local.get $t2
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"read[*std.meta.Inspectable]" (param $t1 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $facts i32) (local $t0 i32)
+  (func $"read[*std.meta.Inspectable]" (param $t1 i32) (result i32 i32) (local $t2 i32) (local $facts i32) (local $t0 i32) (local $t3 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -91,38 +86,33 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[*std.meta.Inspectable]"
+      local.set $t1
       local.set $t2
+      i32.const 0
       local.set $t3
-      i32.const 0
-      local.set $t1
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t3
     local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"read[Empty]" (param $t1 i32) (result i32) (local $t2 i32) (local $facts i32) (local $t0 i32)
+  (func $"read[Empty]" (param $t1 i32) (result i32) (local $facts i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -144,36 +134,31 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[Empty]"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"read[*mut Cell]" (param $t1 i32) (result i32) (local $t2 i32) (local $facts i32) (local $t0 i32)
+  (func $"read[*mut Cell]" (param $t1 i32) (result i32) (local $facts i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -195,36 +180,31 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[*mut Cell]"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"read[i64]" (param $t1 i32) (result i32 i64) (local $t3 i32) (local $t2 i64) (local $facts i32) (local $t0 i32)
+  (func $"read[i64]" (param $t1 i32) (result i32 i64) (local $t2 i64) (local $facts i32) (local $t0 i32) (local $t3 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -246,38 +226,33 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[i64]"
       local.set $t2
-      local.set $t3
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t3
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t3
+    local.get $t1
     local.get $t2
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"read[Payload]" (param $t1 i32) (result i32 i32 i64 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t2 i32) (local $facts i32) (local $t0 i32)
+  (func $"read[Payload]" (param $t1 i32) (result i32 i32 i64 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $facts i32) (local $t0 i32) (local $t5 i32)
     ;; 24 |     facts.find::[F]()
     global.get $stack
     global.get $stack_limit
@@ -299,36 +274,31 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $facts
-    local.get $facts
+    local.tee $facts
     local.get $t1
     i32.store $heap
     block
       local.get $facts
-      local.set $t1
-      local.get $t1
       call $"impl Facts.find[Payload]"
+      local.set $t1
       local.set $t2
       local.set $t3
       local.set $t4
-      local.set $t5
       i32.const 0
-      local.set $t1
+      local.set $t5
       local.get $facts
       if
         local.get $facts
         i32.load $heap
-        local.set $facts
-        local.get $facts
         call $rt:release_known
       end
       i32.const 0
       local.set $facts
     end
-    local.get $t5
     local.get $t4
     local.get $t3
     local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 16
     i32.add

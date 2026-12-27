@@ -24,26 +24,25 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $log i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $log i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     log := box::[List[string]]([])
     block
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
-      local.set $log
       local.set $t0
+      local.set $log
       local.set $t1
       i32.const 32
       i32.const 1
       call $rt:new/class-3
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       local.get $t1
       i32.store $heap
       local.get $t2
-      local.get $t0
+      local.get $log
       i32.store $heap offset=4
       local.get $t2
-      local.get $log
+      local.get $t0
       i32.store $heap offset=8
       local.get $t2
       i32.const 1
@@ -61,15 +60,12 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t2
-      local.set $log
       i32.const 0
       local.set $t2
     ;; 19 |     println(join(log, "first"))
-      local.get $log
-      local.set $t0
+      local.tee $t0
       i32.const 0
       local.set $log
-      local.get $t0
       call $retain_known
       local.get $t0
       i32.const 501 ;; &"first"
@@ -103,10 +99,8 @@
       local.get $log
       local.get $t2
       call $join
-      local.set $log
       local.set $t0
       local.get $t0
-      local.get $log
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -117,19 +111,17 @@
     ;; 12 |     second: string = note(log, "second"),
     block
       local.get $log
-      local.set $first.1
       i32.const 0
       local.set $log
-      local.get $first.1
       i32.const 506 ;; &"second"
       i32.const 6
       call $note
       local.set $log
-      local.set $first.1
       local.get $first.0
       call $rt:release_ref
+      local.set $first.0
     end
-    local.get $first.1
+    local.get $first.0
     local.get $log
   )
   (func $join.limit (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32)
@@ -146,7 +138,7 @@
     end
     local.get $log
   )
-  (func $note (param $log i32) (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $size i32) (local $t0 i32) (local $t1 i32)
+  (func $note (param $log i32) (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     log.push(text)
     block
       block
@@ -155,40 +147,31 @@
           call $"impl[T] List[T].len[string]"
           local.set $size
           local.get $log
-          local.set $t0
-          local.get $t0
           call $"impl[T] Buffer[T].capacity[string]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $size
           i32.le_u
-          local.set $t0
-          local.get $t0
           if
+            local.get $log
             local.get $size
             i32.const 1
             call $collection_capacity_sum
-            local.set $t0
-            local.get $log
-            local.get $t0
             call $"impl[T] List[T].reserve_for[string]"
           end
           local.get $log
-          local.set $t0
-          local.get $t0
           local.get $size
           call $"impl[T] Buffer[T].at[string]"
-          local.set $t1
           i32.const 0
           local.set $t0
           local.get $text.0
           call $retain
-          local.get $t1
+          local.tee $t0
           local.get $text.0
           i32.store $heap
-          local.get $t1
+          local.get $t0
           local.get $text.1
           i32.store $heap offset=4
           local.get $size
@@ -227,7 +210,7 @@
     local.get $t0
     local.get $size
   )
-  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t1 i32) (result i32 i32) (local $t9 i32) (local $limit i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t10 i32)
+  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t1 i32) (result i32 i32) (local $t8 i32) (local $limit i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t9 i32) (local $t10 i32)
     ;; 15 |     "$first $second $limit"
     global.get $stack
     global.get $stack_limit
@@ -249,8 +232,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $limit
-    local.get $limit
+    local.tee $limit
     local.get $t1
     i32.store $heap
     block
@@ -284,43 +266,34 @@
       local.set $second.0
       local.get $limit
       i32.load $heap
-      local.set $second.1
       i32.const 0
       local.set $limit
-      local.get $second.1
       i64.extend_i32_u
-      local.set $t4
+      local.tee $t4
       i32.const 0
       local.set $limit
-      local.get $t4
       call $"impl StringBuilder.unsigned_width"
-      local.set $second.1
+      local.tee $second.1
       i32.const 0
       local.get $first.0
       i32.add
-      local.set $first.0
-      local.get $first.0
+      local.tee $first.0
+      local.tee $limit
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $first.0
-      i32.const 1
-      i32.add
-      local.set $limit
       local.get $limit
+      i32.const 1
+      i32.add
+      local.tee $limit
       i64.extend_i32_u
-      local.set $t5
       local.get $second.0
       i64.extend_i32_u
-      local.set $t6
-      local.get $t5
-      local.get $t6
       i64.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       i64.const 4294967295
       i64.gt_u
       if
@@ -329,29 +302,26 @@
       end
       local.get $t5
       i32.wrap_i64
-      local.set $second.0
-      local.get $second.0
+      local.tee $second.0
+      local.tee $t6
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $second.0
+      local.get $t6
       i32.const 1
       i32.add
+      local.tee $t6
+      i64.extend_i32_u
+      local.set $t5
+      i64.extend_i32_u
       local.set $t7
+      local.get $t5
       local.get $t7
-      i64.extend_i32_u
-      local.set $t5
-      local.get $second.1
-      i64.extend_i32_u
-      local.set $t6
-      local.get $t5
-      local.get $t6
       i64.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       i64.const 4294967295
       i64.gt_u
       if
@@ -360,18 +330,15 @@
       end
       local.get $t5
       i32.wrap_i64
-      local.set $t8
-      local.get $t8
       call $"impl StringBuilder.value_new"
       local.set $t8
-      local.set $t9
-      local.get $t9
+      local.tee $t9
+      local.tee $t10
       call $retain
-      local.get $t9
+      local.get $t10
       local.get $t8
       call $"impl StringBuilder.value_at"
-      local.set $t10
-      local.get $t10
+      local.tee $t10
       i32.const 0
       local.get $t2
       local.get $t1
@@ -392,14 +359,16 @@
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
-      local.get $t7
+      local.get $t6
       local.get $t4
       local.get $second.1
       call $"impl StringBuilder.room_unsigned"
+      local.get $t9
       local.get $log
       call $rt:release_known
+      local.set $log
     end
-    local.get $t9
+    local.get $log
     local.get $t8
     local.get $t0
     i32.const 16

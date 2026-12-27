@@ -52,8 +52,7 @@
       local.get $t0
       i32.const 0
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.const 0
       i32.const 32
       memory.fill $heap
@@ -83,8 +82,7 @@
               local.get $t1
               i32.load $heap offset=4
               local.set $pool.0
-              local.set $pool.1
-              local.get $pool.1
+              local.tee $pool.1
               local.get $t1
               local.get $pool.0
               i32.store $heap offset=12
@@ -98,8 +96,7 @@
               local.get $t1
               i32.load $heap offset=12
               local.set $pool.0
-              local.set $pool.1
-              local.get $pool.1
+              local.tee $pool.1
               local.get $pool.0
               i32.load $heap
               call_indirect $table0 (param i32) (result i32)
@@ -131,8 +128,7 @@
                   local.get $t3
                   i32.const 1
                   i32.eq
-                  local.set $pool.1
-                  local.get $pool.1
+                  local.tee $pool.1
                   if
                     local.get $frame
                     i32.load $heap offset=16
@@ -205,8 +201,7 @@
                     i32.load $heap offset=28
                     local.get $t3
                     select
-                    local.set $t3
-                    local.get $t3
+                    local.tee $t3
                     if
                       global.get $aband
                       local.get $t3
@@ -260,8 +255,7 @@
                   end
                   local.get $t3
                   i32.eqz
-                  local.set $t3
-                  local.get $t3
+                  local.tee $t3
                   i32.eqz
                   if
                     local.get $t1
@@ -402,8 +396,7 @@
     i32.const 1
     call $rt:frame_ensure
     drop
-    local.set $frame
-    local.get $frame
+    local.tee $frame
     i32.const 24
     i32.add
     local.set $t1
@@ -531,7 +524,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $hold.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $hold.drop (param $t0 i32) (local $t1 i32)
     ;; 13 |     using! held = pool
     local.get $t0
     i32.load $heap offset=12
@@ -541,16 +534,14 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.set $t1
       local.get $t0
       i32.load $heap offset=28
-      local.set $t2
-      local.get $t1
+      local.set $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=16
@@ -563,8 +554,7 @@
   (func $hold'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 13 |     using! held = pool
     call $rt:frame
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     local.get $t1
     i32.store $heap offset=24
     local.get $t0

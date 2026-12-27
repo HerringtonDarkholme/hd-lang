@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32)
     ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
@@ -40,8 +40,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $first
-      local.get $first
+      local.tee $first
       local.get $t3
       i32.store $heap
       local.get $first
@@ -52,8 +51,6 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      local.set $t1
-      local.get $t1
       i32.const 328 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
@@ -62,14 +59,13 @@
     ;; 10 |     let mut second = first
       local.get $first
       i32.load $heap
-      local.set $t1
       local.get $first
       i32.load $heap offset=4
-      local.set $t2
       local.get $first
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t1
+      local.set $t1
+      local.set $t2
+      local.tee $t3
       call $retain
     ;; 8 |     let mut first = TextRoom.new()
       local.get $t0
@@ -78,90 +74,77 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $second
+      local.tee $second
     ;; 10 |     let mut second = first
-      local.get $second
-      local.get $t1
+      local.get $t3
       i32.store $heap
       local.get $second
       local.get $t2
       i32.store $heap offset=4
       local.get $second
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=8
     ;; 11 |     first.append_signed(-7)
       local.get $first
-      local.set $t1
-      local.get $t1
       i64.const -7
       call $"impl TextSink for TextRoom.append_signed"
       i32.const 0
       local.set $t1
     ;; 12 |     second.append_unsigned(42)
       local.get $second
-      local.set $t1
-      local.get $t1
       i64.const 42
       call $"impl TextSink for TextRoom.append_unsigned"
       i32.const 0
       local.set $t1
     ;; 13 |     println(first.take_text())
       local.get $first
-      local.set $t1
-      local.get $t1
       call $"impl TextRoom.take_text"
-      local.set $t2
-      local.set $t3
-      i32.const 0
       local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $t3
       local.get $first
       if
         local.get $first
         i32.load $heap
-        local.set $t1
         local.get $first
         i32.load $heap offset=4
-        local.set $t4
+        local.set $t3
         local.get $first
         i32.load $heap offset=8
         local.set $first
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $first
-      local.get $t3
       local.get $t2
+      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 14 |     println(second.take_text())
       local.get $second
-      local.set $t1
-      local.get $t1
       call $"impl TextRoom.take_text"
-      local.set $t2
-      local.set $t3
-      i32.const 0
       local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $t3
       local.get $second
       if
         local.get $second
         i32.load $heap
-        local.set $t1
         local.get $second
         i32.load $heap offset=4
-        local.set $first
+        local.set $t3
         local.get $second
         i32.load $heap offset=8
         local.set $second
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $second
-      local.get $t3
       local.get $t2
+      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -187,7 +170,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32)
     ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
@@ -214,8 +197,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $first
-      local.get $first
+      local.tee $first
       local.get $t3
       i32.store $heap
       local.get $first
@@ -226,8 +208,6 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      local.set $t1
-      local.get $t1
       i32.const 328 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
@@ -236,14 +216,13 @@
     ;; 10 |     let mut second = first
       local.get $first
       i32.load $heap
-      local.set $t1
       local.get $first
       i32.load $heap offset=4
-      local.set $t2
       local.get $first
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t1
+      local.set $t1
+      local.set $t2
+      local.tee $t3
       call $retain
     ;; 8 |     let mut first = TextRoom.new()
       local.get $t0
@@ -252,90 +231,77 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $second
+      local.tee $second
     ;; 10 |     let mut second = first
-      local.get $second
-      local.get $t1
+      local.get $t3
       i32.store $heap
       local.get $second
       local.get $t2
       i32.store $heap offset=4
       local.get $second
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=8
     ;; 11 |     first.append_signed(-7)
       local.get $first
-      local.set $t1
-      local.get $t1
       i64.const -7
       call $"impl TextSink for TextRoom.append_signed"
       i32.const 0
       local.set $t1
     ;; 12 |     second.append_unsigned(42)
       local.get $second
-      local.set $t1
-      local.get $t1
       i64.const 42
       call $"impl TextSink for TextRoom.append_unsigned"
       i32.const 0
       local.set $t1
     ;; 13 |     println(first.take_text())
       local.get $first
-      local.set $t1
-      local.get $t1
       call $"impl TextRoom.take_text"
-      local.set $t2
-      local.set $t3
-      i32.const 0
       local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $t3
       local.get $first
       if
         local.get $first
         i32.load $heap
-        local.set $t1
         local.get $first
         i32.load $heap offset=4
-        local.set $t4
+        local.set $t3
         local.get $first
         i32.load $heap offset=8
         local.set $first
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $first
-      local.get $t3
       local.get $t2
+      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 14 |     println(second.take_text())
       local.get $second
-      local.set $t1
-      local.get $t1
       call $"impl TextRoom.take_text"
-      local.set $t2
-      local.set $t3
-      i32.const 0
       local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $t3
       local.get $second
       if
         local.get $second
         i32.load $heap
-        local.set $t1
         local.get $second
         i32.load $heap offset=4
-        local.set $first
+        local.set $t3
         local.get $second
         i32.load $heap offset=8
         local.set $second
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $second
-      local.get $t3
       local.get $t2
+      local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"

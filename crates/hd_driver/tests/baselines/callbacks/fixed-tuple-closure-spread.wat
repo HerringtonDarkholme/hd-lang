@@ -38,8 +38,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $callback.0
-      local.get $callback.0
+      local.tee $callback.0
       local.get $callback.1
       i32.store $heap offset=4
       local.get $callback.0
@@ -97,8 +96,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $callback.0
-      local.get $callback.0
+      local.tee $callback.0
       local.get $callback.1
       i32.store $heap offset=4
       local.get $callback.0

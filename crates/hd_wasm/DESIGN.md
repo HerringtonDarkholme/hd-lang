@@ -3087,6 +3087,11 @@ stored emits nothing and starts no other instance.
 - **Count shims** (`shim.hd`) are units as well: the stage builds a shim's
   body from its type (`layout/shims.hd`), and answers with the shims that
   the asked ones ask for in turn, so a chain of types costs one question.
+- **Values left on the stack.** Emission gives every value locals of its own,
+  and most are read once, right after. In a dev unit one walk
+  (`wasm_opt/stacked.hd`) takes out the writes and reads of the values that
+  can wait on the stack for their read, as LLVM's `WebAssemblyRegStackify`
+  does. An optimized unit has the local rules for that.
 - **Shared locals.** A dev unit's functions share their locals here
   (`share.hd`), so the store keeps the shared form and a warm link does not
   pay for it again. An optimized build shares them after the link's passes.

@@ -419,6 +419,7 @@ impl Teller:
                     self.out.hash(key)
                     self.out.u32(ty)
                     self.out.words(&c.words)
+                    self.flag(f.written.contains(&c.binding))
         self.out.take_blob(rest.bytes)
 
     # What the driver reads: the instances, then the whole program's.

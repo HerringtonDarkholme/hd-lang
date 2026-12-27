@@ -23,7 +23,7 @@
     end
     local.get $x.0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $boxed.0 i32) (local $t2 i32) (local $t3 i32) (local $mutable.0 i32) (local $t4 i32) (local $t5 i32)
     ;; 42 |     println(read(&S {}))
     global.get $stack
     global.get $stack_limit
@@ -46,8 +46,7 @@
       local.get $t0
       i32.const 16
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 0
       i64.store $heap
       local.get $t0
@@ -56,61 +55,48 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
-      local.get $t2
       i32.const 436 ;; &vtable[]
-      local.set $t3
+      local.set $t2
+      i32.const 0
       local.set $boxed.0
+      local.get $t2
+      call $read
+      local.set $boxed.0
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t2
       i32.const 0
       local.set $t2
       local.get $boxed.0
-      local.get $t3
-      call $read
-      local.set $t4
-      i32.const 0
-      local.set $boxed.0
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-      local.get $t4
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
       i32.const 0
       i32.const 0
       call $rt:new/class-1
-      local.set $t2
     ;; 43 |     let boxed: *dyn Top = box(S {})
-      local.get $t2
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
-      local.set $t2
       i32.const 0
-      local.set $t3
-      local.get $t2
+      local.set $t2
       i32.const 436 ;; &vtable[]
-      local.set $t3
-      local.set $boxed.0
+      local.set $t2
       i32.const 0
-      local.set $t2
+      local.set $boxed.0
+      local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-      local.get $boxed.0
-      local.get $t3
-      local.set $t2
-      local.set $t4
-      local.get $t4
       local.get $t2
+      local.set $t3
+      local.get $t3
       call $read
       local.set $mutable.0
       i32.const 0
-      local.set $t4
+      local.set $t3
       i32.const 0
-      local.set $t2
+      local.set $t3
       local.get $mutable.0
       local.get $provider0
       local.get $provider0.vtable
@@ -119,71 +105,60 @@
       i32.const 0
       i32.const 0
       call $rt:new/class-1
-      local.set $t2
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
-      local.get $t2
-      local.set $t4
       i32.const 0
-      local.set $t2
-      local.get $t4
-      local.set $t2
+      local.set $t3
       i32.const 0
-      local.set $t4
-      local.get $t2
+      local.set $t3
       i32.const 436 ;; &vtable[]
-      local.set $t4
+      local.set $t3
+      i32.const 0
       local.set $mutable.0
-      i32.const 0
-      local.set $t2
+      local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-      local.get $mutable.0
-      local.set $t2
-      local.get $t2
-      local.get $t4
+      local.get $t3
       call $read
-      local.set $t5
-      i32.const 0
-      local.set $t2
-      i32.const 0
       local.set $t4
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t3
       local.get $mutable.0
       call $rt:release_ref
       i32.const 0
       local.set $mutable.0
       i32.const 0
-      local.set $t4
-      local.get $t5
+      local.set $t3
+      local.get $t4
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
       i32.const 456 ;; &vtable[read#adapter]
-      local.set $t2
     ;; 48 |     println(reader(boxed))
-      local.get $t2
-      local.set $t4
+      local.set $t3
       i32.const 0
-      local.set $t2
-      local.get $boxed.0
-      local.get $t3
-      local.set $t2
       local.set $mutable.0
+      local.get $boxed.0
+      local.get $t2
+      local.set $mutable.0
+      local.set $t4
+      local.get $t3
       local.get $t4
       local.get $mutable.0
-      local.get $t2
       i32.const 0
-      local.get $t4
+      local.get $t3
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32)
       local.set $t5
       i32.const 0
-      local.set $mutable.0
+      local.set $t4
       i32.const 0
-      local.set $t2
-      local.get $t4
+      local.set $mutable.0
+      local.get $t3
       call $rt:release_known
       i32.const 0
-      local.set $t4
+      local.set $t3
       local.get $t5
       local.get $provider0
       local.get $provider0.vtable
@@ -191,25 +166,25 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
       i32.const 4
       local.get $boxed.0
-      local.get $t3
+      local.get $t2
       local.get $t1
       i32.const 0
       local.set $boxed.0
       i32.const 0
-      local.set $t3
+      local.set $t2
       local.set $t1
       local.set $t2
       local.set $t3
-      local.set $t4
     ;; 50 |     println(callback())
       local.get $t3
       local.get $t2
       local.get $t1
       local.set $mutable.0
-      local.set $t5
-      local.set $t6
-      i32.const 0
       local.set $t4
+      local.set $t5
+      local.set $t1
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t3
       i32.const 0
@@ -219,28 +194,27 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t4
-      local.get $t4
-      local.get $t6
-      i32.store $heap offset=4
-      local.get $t4
+      local.tee $t1
       local.get $t5
-      i32.store $heap offset=8
+      i32.store $heap offset=4
+      local.get $t1
       local.get $t4
+      i32.store $heap offset=8
+      local.get $t1
       local.get $mutable.0
       i32.store $heap offset=12
-      local.get $t4
+      local.get $t1
       i32.const 0
       call $main#1
       local.set $t2
-      local.get $t6
+      local.get $t5
       call $rt:release_ref
       i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t6
+      local.set $t1
       i32.const 0
       local.set $t5
+      i32.const 0
+      local.set $t4
       i32.const 0
       local.set $mutable.0
       i32.const 0
@@ -266,7 +240,7 @@
     end
     local.get $self
   )
-  (func $read (param $x.0 i32) (param $x.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32)
+  (func $read (param $x.0 i32) (param $x.1 i32) (result i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
     ;; 39 |     x.d() + x.t() + left(x) + right(x)
     block
       local.get $x.0
@@ -275,27 +249,20 @@
       i32.load $heap
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap offset=8
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $t1
+      local.set $t0
+      i64.extend_i32_s
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -303,36 +270,29 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap
-      local.set $t1
-      local.set $t4
-      local.get $t4
-      local.get $t1
+      local.set $t2
+      local.get $t2
       call $left
-      local.set $t5
+      local.set $t3
       i32.const 0
-      local.set $t4
+      local.set $t2
       i32.const 0
-      local.set $t1
+      local.set $t2
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t5
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
       local.get $t3
+      i64.extend_i32_s
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -340,36 +300,29 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap offset=4
       local.set $x.0
-      local.set $x.1
-      local.get $x.1
       local.get $x.0
       call $right
-      local.set $t1
-      i32.const 0
       local.set $x.1
+      i32.const 0
+      local.set $x.0
       i32.const 0
       local.set $x.0
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
+      local.get $x.1
       i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -377,7 +330,7 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $x.0
     end
@@ -420,7 +373,7 @@
       call $read
       local.set $env
       i32.const 0
-      local.set $ctx
+      local.set $boxed.1
       i32.const 0
       local.set $boxed.1
     end
@@ -451,7 +404,7 @@
     end
     local.get $x.0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $boxed.0 i32) (local $t2 i32) (local $t3 i32) (local $mutable.0 i32) (local $t4 i32) (local $t5 i32)
     ;; 42 |     println(read(&S {}))
     global.get $stack
     global.get $stack_limit
@@ -474,8 +427,7 @@
       local.get $t0
       i32.const 16
       i32.add
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i64.const 0
       i64.store $heap
       local.get $t0
@@ -484,61 +436,48 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t2
-      local.get $t2
       i32.const 868 ;; &vtable[]
-      local.set $t3
+      local.set $t2
+      i32.const 0
       local.set $boxed.0
+      local.get $t2
+      call $read
+      local.set $boxed.0
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t2
+      i32.const 0
+      local.set $t2
       i32.const 0
       local.set $t2
       local.get $boxed.0
-      local.get $t3
-      call $read
-      local.set $t4
-      i32.const 0
-      local.set $boxed.0
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-      local.get $t4
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
       i32.const 0
       i32.const 0
       call $rt:new
-      local.set $t2
     ;; 43 |     let boxed: *dyn Top = box(S {})
-      local.get $t2
-      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t3
-      local.set $t2
       i32.const 0
-      local.set $t3
-      local.get $t2
+      local.set $t2
       i32.const 868 ;; &vtable[]
-      local.set $t3
-      local.set $boxed.0
+      local.set $t2
       i32.const 0
-      local.set $t2
+      local.set $boxed.0
+      local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-      local.get $boxed.0
-      local.get $t3
-      local.set $t2
-      local.set $t4
-      local.get $t4
       local.get $t2
+      local.set $t3
+      local.get $t3
       call $read
       local.set $mutable.0
       i32.const 0
-      local.set $t4
+      local.set $t3
       i32.const 0
-      local.set $t2
+      local.set $t3
       local.get $mutable.0
       local.get $provider0
       local.get $provider0.vtable
@@ -547,71 +486,60 @@
       i32.const 0
       i32.const 0
       call $rt:new
-      local.set $t2
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
-      local.get $t2
-      local.set $t4
       i32.const 0
-      local.set $t2
-      local.get $t4
-      local.set $t2
+      local.set $t3
       i32.const 0
-      local.set $t4
-      local.get $t2
+      local.set $t3
       i32.const 868 ;; &vtable[]
-      local.set $t4
+      local.set $t3
+      i32.const 0
       local.set $mutable.0
-      i32.const 0
-      local.set $t2
+      local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-      local.get $mutable.0
-      local.set $t2
-      local.get $t2
-      local.get $t4
+      local.get $t3
       call $read
-      local.set $t5
-      i32.const 0
-      local.set $t2
-      i32.const 0
       local.set $t4
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t3
       local.get $mutable.0
       call $rt:release_ref
       i32.const 0
       local.set $mutable.0
       i32.const 0
-      local.set $t4
-      local.get $t5
+      local.set $t3
+      local.get $t4
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
       i32.const 888 ;; &vtable[read#adapter]
-      local.set $t2
     ;; 48 |     println(reader(boxed))
-      local.get $t2
-      local.set $t4
+      local.set $t3
       i32.const 0
-      local.set $t2
-      local.get $boxed.0
-      local.get $t3
-      local.set $t2
       local.set $mutable.0
+      local.get $boxed.0
+      local.get $t2
+      local.set $mutable.0
+      local.set $t4
+      local.get $t3
       local.get $t4
       local.get $mutable.0
-      local.get $t2
       i32.const 0
-      local.get $t4
+      local.get $t3
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32)
       local.set $t5
       i32.const 0
-      local.set $mutable.0
+      local.set $t4
       i32.const 0
-      local.set $t2
-      local.get $t4
+      local.set $mutable.0
+      local.get $t3
       call $rt:release_known
       i32.const 0
-      local.set $t4
+      local.set $t3
       local.get $t5
       local.get $provider0
       local.get $provider0.vtable
@@ -619,25 +547,25 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
       i32.const 4
       local.get $boxed.0
-      local.get $t3
+      local.get $t2
       local.get $t1
       i32.const 0
       local.set $boxed.0
       i32.const 0
-      local.set $t3
+      local.set $t2
       local.set $t1
       local.set $t2
       local.set $t3
-      local.set $t4
     ;; 50 |     println(callback())
       local.get $t3
       local.get $t2
       local.get $t1
       local.set $mutable.0
-      local.set $t5
-      local.set $t6
-      i32.const 0
       local.set $t4
+      local.set $t5
+      local.set $t1
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t3
       i32.const 0
@@ -647,28 +575,27 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t4
-      local.get $t4
-      local.get $t6
-      i32.store $heap offset=4
-      local.get $t4
+      local.tee $t1
       local.get $t5
-      i32.store $heap offset=8
+      i32.store $heap offset=4
+      local.get $t1
       local.get $t4
+      i32.store $heap offset=8
+      local.get $t1
       local.get $mutable.0
       i32.store $heap offset=12
-      local.get $t4
+      local.get $t1
       i32.const 0
       call $main#1
       local.set $t2
-      local.get $t6
+      local.get $t5
       call $rt:release_ref
       i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t6
+      local.set $t1
       i32.const 0
       local.set $t5
+      i32.const 0
+      local.set $t4
       i32.const 0
       local.set $mutable.0
       i32.const 0
@@ -694,7 +621,7 @@
     end
     local.get $self
   )
-  (func $read (param $x.0 i32) (param $x.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32)
+  (func $read (param $x.0 i32) (param $x.1 i32) (result i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
     ;; 39 |     x.d() + x.t() + left(x) + right(x)
     block
       local.get $x.0
@@ -703,27 +630,20 @@
       i32.load $heap
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap offset=8
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $t1
+      local.set $t0
+      i64.extend_i32_s
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -731,36 +651,29 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap
-      local.set $t1
-      local.set $t4
-      local.get $t4
-      local.get $t1
+      local.set $t2
+      local.get $t2
       call $left
-      local.set $t5
+      local.set $t3
       i32.const 0
-      local.set $t4
+      local.set $t2
       i32.const 0
-      local.set $t1
+      local.set $t2
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t5
-      i64.extend_i32_s
-      local.set $t3
-      local.get $t2
       local.get $t3
+      i64.extend_i32_s
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -768,36 +681,29 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $t0
       local.get $x.0
       local.get $x.1
       i32.load $heap offset=4
       local.set $x.0
-      local.set $x.1
-      local.get $x.1
       local.get $x.0
       call $right
-      local.set $t1
-      i32.const 0
       local.set $x.1
+      i32.const 0
+      local.set $x.0
       i32.const 0
       local.set $x.0
       local.get $t0
       i64.extend_i32_s
-      local.set $t2
-      local.get $t1
+      local.get $x.1
       i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
       i64.add
-      local.set $t2
-      local.get $t2
+      local.tee $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -805,7 +711,7 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
       local.set $x.0
     end
@@ -848,7 +754,7 @@
       call $read
       local.set $env
       i32.const 0
-      local.set $ctx
+      local.set $boxed.1
       i32.const 0
       local.set $boxed.1
     end

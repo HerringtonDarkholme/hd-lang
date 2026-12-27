@@ -10,37 +10,33 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $previous.1 i32) (local $value.0'1 i32) (local $value.1'1 i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $previous.0 i32) (local $t0 i32)
+  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $previous.0 i32) (local $value.0'2 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
     block
       local.get $names
       local.get $j
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      local.set $previous.1
-      local.get $previous.1
+      local.tee $value.1'1
       i32.load $heap
-      local.set $value.0'1
-      local.get $previous.1
+      local.get $value.1'1
       i32.load $heap offset=4
       local.set $value.1'1
-      local.get $value.0'1
+      local.tee $value.0'1
       call $retain
       i32.const 0
-      local.set $previous.1
+      local.set $value.1'2
       local.get $names
       local.get $i
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-      local.set $previous.1
-      local.get $previous.1
+      local.tee $value.1'2
       i32.load $heap
-      local.set $value.0'2
-      local.get $previous.1
+      local.get $value.1'2
       i32.load $heap offset=4
       local.set $value.1'2
-      local.get $value.0'2
+      local.tee $value.0'2
       call $retain
       i32.const 0
-      local.set $previous.1
+      local.set $previous.0
       block
         block
           block
@@ -48,14 +44,10 @@
               br 0
             end
           end
+          local.get $i
           local.get $names
           call $"impl[T] List[T].len[string]"
-          local.set $previous.1
-          local.get $i
-          local.get $previous.1
           i32.ge_u
-          local.set $previous.1
-          local.get $previous.1
           if
             i32.const 65 ;; &"index-out-of-bounds"
             i32.const 19
@@ -66,47 +58,42 @@
             unreachable
           end
           local.get $names
-          local.set $previous.1
-          local.get $previous.1
           local.get $i
           call $"impl[T] Buffer[T].at[string]"
-          local.set $previous.0
           i32.const 0
-          local.set $previous.1
-          local.get $previous.0
+          local.set $previous.0
+          local.tee $previous.0
           i32.load $heap
           local.get $previous.0
           i32.load $heap offset=4
-          local.set $previous.1
+          local.set $previous.0
           local.set $previous.0
           local.get $names
-          local.set $previous.1
-          local.get $previous.1
           local.get $i
           call $"impl[T] Buffer[T].at[string]"
           local.set $i
           i32.const 0
-          local.set $previous.1
+          local.set $t0
           local.get $value.0'1
           local.get $value.1'1
-          local.set $previous.1
           local.set $t0
+          local.set $t1
           i32.const 0
           local.set $value.0'1
           i32.const 0
           local.set $value.1'1
           local.get $i
-          local.get $t0
+          local.get $t1
           i32.store $heap
           local.get $i
-          local.get $previous.1
+          local.get $t0
           i32.store $heap offset=4
           local.get $previous.0
           call $rt:release_ref
           i32.const 0
           local.set $previous.0
           i32.const 0
-          local.set $previous.1
+          local.set $previous.0
           br 0
         end
       end
@@ -117,14 +104,10 @@
               br 0
             end
           end
+          local.get $j
           local.get $names
           call $"impl[T] List[T].len[string]"
-          local.set $i
-          local.get $j
-          local.get $i
           i32.ge_u
-          local.set $i
-          local.get $i
           if
             i32.const 65 ;; &"index-out-of-bounds"
             i32.const 19
@@ -135,43 +118,40 @@
             unreachable
           end
           local.get $names
-          local.set $i
-          local.get $i
           local.get $j
           call $"impl[T] Buffer[T].at[string]"
-          local.set $previous.1
           i32.const 0
           local.set $i
-          local.get $previous.1
+          local.tee $i
           i32.load $heap
-          local.get $previous.1
+          local.get $i
           i32.load $heap offset=4
           local.set $i
-          local.set $previous.1
+          local.set $i
           local.get $names
           local.get $j
           call $"impl[T] Buffer[T].at[string]"
-          local.set $i
-          i32.const 0
           local.set $names
+          i32.const 0
+          local.set $j
           local.get $value.0'2
           local.get $value.1'2
-          local.set $names
           local.set $j
+          local.set $value.1'1
           i32.const 0
           local.set $value.0'2
           i32.const 0
           local.set $value.1'2
-          local.get $i
-          local.get $j
-          i32.store $heap
-          local.get $i
           local.get $names
+          local.get $value.1'1
+          i32.store $heap
+          local.get $names
+          local.get $j
           i32.store $heap offset=4
-          local.get $previous.1
+          local.get $i
           call $rt:release_ref
           i32.const 0
-          local.set $previous.1
+          local.set $i
           i32.const 0
           local.set $i
           br 0
@@ -179,7 +159,7 @@
       end
     end
   )
-  (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
+  (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
     block
       local.get $pair
@@ -193,27 +173,27 @@
       local.get $pair
       i32.load $heap offset=4
       local.set $t2
-      local.set $t3
       local.get $pair
       i32.load $heap
-      local.set $t4
+      local.set $t3
       local.get $pair
       i32.load $heap offset=4
-      local.set $t4
+      local.set $t3
       local.get $pair
       local.get $t1
       i32.store $heap
       local.get $pair
       local.get $t0
       i32.store $heap offset=4
+      local.set $t0
       local.get $pair
       i32.load $heap offset=8
-      local.set $t0
+      local.set $t1
       local.get $pair
       i32.load $heap offset=12
-      local.set $t0
+      local.set $t1
       local.get $pair
-      local.get $t3
+      local.get $t0
       i32.store $heap offset=8
       local.get $pair
       local.get $t2
@@ -252,9 +232,8 @@
       local.get $a.1
       local.get $a.0
       local.set $x.1
-      local.set $x.0
+      local.tee $x.0
     ;; 15 |     x + y
-      local.get $x.0
       local.get $x.1
       local.set $a.0
       local.set $a.1
@@ -267,8 +246,7 @@
       i32.add
       local.get $b.0
       i32.add
-      local.set $x.1
-      local.get $x.1
+      local.tee $x.1
       i32.eqz
       if (result i32)
         i32.const 16
@@ -276,18 +254,15 @@
         local.get $x.1
         call $rt:str
       end
-      local.set $x.0
-      local.get $x.0
-      local.set $t0
-      local.get $t0
+      local.tee $x.0
+      local.tee $t0
       local.get $a.1
       local.get $a.0
       call $rt:memory_copy/0/0
       local.get $t0
       local.get $a.0
       i32.add
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $b.1
       local.get $b.0
       call $rt:memory_copy/0/0

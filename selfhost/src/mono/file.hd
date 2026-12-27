@@ -504,7 +504,7 @@ impl ProgramFile:
             for _ in 0..self.s.r.count():
                 key := self.s.r.hash()
                 ty := self.ty()?
-                init.values.push((key, ty, self.s.r.u64()))
+                init.values.push((key, ty, self.s.r.u64(), self.flag()))
             out.inits.push(init)
         base := self.s.r.pos() + 4
         for init in &mut out.inits:
@@ -768,7 +768,7 @@ tests:
         assert_equal((bindings.inits.len(), init.row, init.runtime), (1, 0, true))
         assert_equal((init.key, bindings.first), (key(0), .None))
         assert_equal(file.marks(), merging.marks)
-        assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7)])
+        assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7, false)])
         several := file.several(init).unwrap()
         assert_equal(several.len(), 1)
         assert_equal((several[0].key, several[0].ty), (paths.hash(table), there))

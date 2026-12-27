@@ -147,6 +147,7 @@ impl Env<'_> {
             "plans" => self.plans_of(r, t, w)?,
             "copy" => self.copy_answer(r, t, w)?,
             "copied" => self.copied_answer(r, t, w)?,
+            "cycle" => self.cycle_answer(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
             _ => return None,
         }

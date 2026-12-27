@@ -15,15 +15,11 @@
     local.get $x
     i32.const 1
     i32.add
-    local.set $x
-    local.get $x
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 16 |     println(caller!(41))
     i32.const 41
     call $caller
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
@@ -32,8 +28,6 @@
     ;; 13 |     ready!(x)
     local.get $x
     call $ready
-    local.set $x
-    local.get $x
   )
 )
 == @build: checked program
@@ -52,15 +46,11 @@
     local.get $x
     i32.const 1
     i32.add
-    local.set $x
-    local.get $x
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 16 |     println(caller!(41))
     i32.const 41
     call $caller
-    local.set $t0
-    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
@@ -69,8 +59,6 @@
     ;; 13 |     ready!(x)
     local.get $x
     call $ready
-    local.set $x
-    local.get $x
   )
 )
 == @build: release program

@@ -9,7 +9,6 @@ std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [i32?, usize]
 std/rt.cycle/drain#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
@@ -72,7 +71,6 @@ std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
-std/num/Integer.min_value#0 [usize]
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -118,7 +116,6 @@ std/rt.cycle/clear#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
-std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [i32?]
@@ -351,13 +348,11 @@ std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/text/impl StringBuilder.unsigned_width#0
-std/num/Integer.min_value#0 [usize]
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.bytes/collection_capacity_sum#0
@@ -372,7 +367,6 @@ app/main/read_after#0.cancel
 app/main/read_after#0.drop
 std/text/impl StringBuilder.room_text#0
 std/rt.loan/loan_unshare#0
-std/rt.checked/live#0
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -412,7 +406,6 @@ std/rt.checked/freeable#0
 std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
-std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0

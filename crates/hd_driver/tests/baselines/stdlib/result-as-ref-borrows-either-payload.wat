@@ -13,7 +13,7 @@
     local.get $t0
     local.get $value
   )
-  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
         block
@@ -21,14 +21,12 @@
     ;; (no span)
             local.get $t0
             i32.load $heap
-            local.set $t1
-            local.get $t1
             i32.eqz
             if
               local.get $t0
               i32.const 4
               i32.add
-              local.set $t1
+              local.set $t0
               br 1
             else
               local.get $t0
@@ -39,25 +37,25 @@
             end
             unreachable
           end
-          local.get $t1
-          local.set $t2
-          i32.const 0
+          local.get $t0
           local.set $t1
           i32.const 0
-          local.set $t1
+          local.set $t0
+          i32.const 0
+          local.set $t0
           br 1
         end
         local.get $t0
-        local.set $t2
+        local.set $t1
         i32.const 0
         local.set $t0
         i32.const 1
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
+    local.get $t0
     local.get $t1
-    local.get $t2
   )
 )
 == @build: checked
@@ -74,7 +72,7 @@
     local.get $t0
     local.get $value
   )
-  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
         block
@@ -82,14 +80,12 @@
     ;; (no span)
             local.get $t0
             i32.load $heap
-            local.set $t1
-            local.get $t1
             i32.eqz
             if
               local.get $t0
               i32.const 4
               i32.add
-              local.set $t1
+              local.set $t0
               br 1
             else
               local.get $t0
@@ -100,25 +96,25 @@
             end
             unreachable
           end
-          local.get $t1
-          local.set $t2
-          i32.const 0
+          local.get $t0
           local.set $t1
           i32.const 0
-          local.set $t1
+          local.set $t0
+          i32.const 0
+          local.set $t0
           br 1
         end
         local.get $t0
-        local.set $t2
+        local.set $t1
         i32.const 0
         local.set $t0
         i32.const 1
-        local.set $t1
+        local.set $t0
         br 0
       end
     end
+    local.get $t0
     local.get $t1
-    local.get $t2
   )
 )
 == @build: release

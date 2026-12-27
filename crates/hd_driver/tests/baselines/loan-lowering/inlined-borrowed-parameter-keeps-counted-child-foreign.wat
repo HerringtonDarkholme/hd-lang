@@ -12,8 +12,7 @@
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const -2
       i32.gt_u
       if
@@ -33,19 +32,15 @@
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
       local.get $self
       i32.load $heap offset=4
-      local.set $self
-      local.get $self
+      local.tee $self
       call $retain_known
       local.get $self
       i32.const 716 ;; &"child"
       i32.const 5
       call $"impl[T] T?.expect[*Node]"
-      local.set $self
-      local.get $self
+      local.tee $self
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -55,14 +50,14 @@
       end
       local.get $self
       i32.load $heap
-      local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
       call $rt:release_known
       i32.const 0
       local.set $self
+      local.set $self
     end
-    local.get $t0
+    local.get $self
   )
 )
 == @build: checked
@@ -78,8 +73,7 @@
     block
       local.get $self
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const -2
       i32.gt_u
       if
@@ -99,19 +93,15 @@
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
       local.get $self
       i32.load $heap offset=4
-      local.set $self
-      local.get $self
+      local.tee $self
       call $rt:retain_known
       local.get $self
       i32.const 1148 ;; &"child"
       i32.const 5
       call $"impl[T] T?.expect[*Node]"
-      local.set $self
-      local.get $self
+      local.tee $self
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -121,14 +111,14 @@
       end
       local.get $self
       i32.load $heap
-      local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
       call $rt:release_known
       i32.const 0
       local.set $self
+      local.set $self
     end
-    local.get $t0
+    local.get $self
   )
 )
 == @build: release

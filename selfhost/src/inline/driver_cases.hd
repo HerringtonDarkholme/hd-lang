@@ -2,7 +2,7 @@
 ## held in a table. Every body the inliner gives is verified.
 use std.testing.{assert, assert_equal}
 use pkg.inline.driver.{Inliner, inliner}
-use pkg.inline.fake.{Fake, NO_HASH}
+use pkg.inline.fake.{Fake, NO_HASH, Shares}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.EachRow
 use pkg.inline.program.{Hashed, Hint, Signature}
@@ -76,7 +76,7 @@ tests:
         assert_equal(work.work.preparations, 2)
 
     it("takes what another worker made, and makes none of it again"):
-        copies := box({})
+        copies := box(Shares {})
         for (made, taken) in [(3usize, 0usize), (0, 3)]:
             let mut world = Fake { copies }
             define(&mut world, 1, chain(1, 0, &[2, 3, 4]))
@@ -156,6 +156,72 @@ tests:
             define(world, 4, chain(4, 1, &[1, 2, 3]))
         for first in 1..4u32:
             assert_equal(after(through, first, 4), after(through, 4, 4))
+
+    # What body 5 calls once a worker inlined it: another was through with
+    # `until` tellings when this one asked its first `late` questions, and with
+    # all of its work, body `first`, from then on. And whether that is all of
+    # the questions, and of the tellings.
+    fn beside(
+        define_all: fn(&mut Fake) -> void,
+        first: u32,
+        late: usize,
+        until: usize,
+    ) -> (List[u32], bool, bool):
+        copies := box(Shares {})
+        let mut there = Fake { copies }
+        define_all(&mut there)
+        _ := inlined(&mut inliner_of(there), first)
+        let mut copies = copies
+        copies.asked = 0
+        copies.late = late
+        copies.until = until
+        let mut here = Fake { copies }
+        define_all(&mut here)
+        out := called(&inlined(&mut inliner_of(here), 5))
+        (out, late >= copies.asked, until >= copies.given.len())
+
+    # A worker that was given one function of a cycle, while it was making
+    # another, found no cycle and copied that one.
+    it("copies the same calls whatever another worker was through with"):
+        pair := fn(world: &mut Fake) -> void:
+            define(world, 2, chain(2, 1, &[3]))
+            define(world, 3, chain(3, 1, &[2]))
+            define(world, 4, chain(4, 1, &[]))
+            define(world, 5, chain(5, 1, &[2, 3, 4]))
+        # 4 reaches 2 only through 3, whose cycle with 2 is found first, and 6
+        # is a cycle inside theirs that all of them call.
+        nest := fn(world: &mut Fake) -> void:
+            define(world, 2, chain(2, 1, &[3, 4, 6]))
+            define(world, 3, chain(3, 1, &[2, 6]))
+            define(world, 4, chain(4, 1, &[3]))
+            define(world, 5, chain(5, 1, &[4, 2, 3, 6]))
+            define(world, 6, chain(6, 1, &[7]))
+            define(world, 7, chain(7, 1, &[6]))
+        # 3 is copied at every call, so its copy holds a call of 2.
+        always := fn(world: &mut Fake) -> void:
+            define(world, 2, chain(2, 1, &[3]))
+            define(world, 3, chain(3, 1, &[4]))
+            define(world, 4, chain(4, 1, &[2]))
+            define(world, 5, chain(5, 1, &[3, 2, 4]))
+            world.hints[3] = .Always
+        let worlds: List[fn(&mut Fake) -> void] = [pair, nest, always]
+        for define_all in worlds:
+            alone := after(define_all, 5, 5)
+            for first in 2..6u32:
+                let late: usize = 0
+                while true:
+                    let until: usize = 0
+                    let done = false
+                    while true:
+                        let (out, asked, told) = beside(define_all, first, late, until)
+                        assert_equal((first, late, until, out), (first, late, until, alone.clone()))
+                        done = asked
+                        if told:
+                            break
+                        until += 1
+                    if done:
+                        break
+                    late += 1
 
     it("a body's own call of its one callee makes no cycle for the rest"):
         # Only 1 itself may copy 2, so no copy of 3 leads back to 3.

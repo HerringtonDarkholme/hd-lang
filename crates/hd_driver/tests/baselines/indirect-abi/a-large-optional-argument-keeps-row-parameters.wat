@@ -107,25 +107,21 @@
       i32.const 64
       i32.add
       global.set $stack
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $"impl StringBuilder.signed_width"
-      local.set $t1
-      i32.const 0
-      local.get $t1
-      i32.add
+      local.tee $t1
       local.set $t3
+      i32.const 0
       local.get $t3
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t3
-      local.set $t4
-      local.get $t4
+      local.tee $t4
+      local.tee $t5
       call $retain
-      local.get $t4
+      local.get $t5
       local.get $t3
       call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
       i32.const 0
       local.get $t2
       local.get $t1
@@ -246,25 +242,21 @@
       i32.const 64
       i32.add
       global.set $stack
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $"impl StringBuilder.signed_width"
-      local.set $t1
-      i32.const 0
-      local.get $t1
-      i32.add
+      local.tee $t1
       local.set $t3
+      i32.const 0
       local.get $t3
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $t3
-      local.set $t4
-      local.get $t4
+      local.tee $t4
+      local.tee $t5
       call $retain
-      local.get $t4
+      local.get $t5
       local.get $t3
       call $"impl StringBuilder.value_at"
-      local.set $t5
-      local.get $t5
       i32.const 0
       local.get $t2
       local.get $t1

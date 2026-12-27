@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $use_ops (param $x i32) (param $t1 i64) (result i64) (local $ops i32) (local $t0 i32) (local $t2 i32)
+  (func $use_ops (param $x i32) (param $t1 i64) (result i64) (local $ops i32) (local $t0 i32)
     ;; 19 |     run(&ops, &x)
     global.get $stack
     global.get $stack_limit
@@ -29,8 +29,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $ops
-    local.get $ops
+    local.tee $ops
     local.get $x
     i32.store $heap
     local.get $t0
@@ -39,27 +38,22 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.set $x
-    local.get $x
+    local.tee $x
     local.get $t1
     i64.store $heap
     block
       local.get $ops
-      local.set $t2
-      local.get $t2
       local.get $x
       call $run
       local.set $t1
       i32.const 0
       local.set $x
       i32.const 0
-      local.set $t2
+      local.set $x
       local.get $ops
       if
         local.get $ops
         i32.load $heap
-        local.set $ops
-        local.get $ops
         call $rt:release_known
       end
       i32.const 0

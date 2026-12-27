@@ -10,8 +10,7 @@
         block
           local.get $counter
           i32.load $heap
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           i32.const 2147483646
           i32.gt_s
           if
@@ -49,8 +48,7 @@
         block
           local.get $counter
           i32.load $heap
-          local.set $t0
-          local.get $t0
+          local.tee $t0
           i32.const 2147483646
           i32.gt_s
           if

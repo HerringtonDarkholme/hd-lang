@@ -17,21 +17,17 @@
       local.get $self
       i32.const 8
       i32.add
-      local.set $self
-      local.get $self
       local.get $i
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[std.rt_tests.stage_case.Item, usize]"
-      local.set $i
       i32.const 0
       local.set $self
-      local.get $i
-      local.set $self
       i32.const 0
-      local.set $i
+      local.set $self
+      local.set $self
     end
     local.get $self
   )
-  (func $change_then_read (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $kept i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i64) (local $t5 i64)
+  (func $change_then_read (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $kept i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i64)
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
     global.get $stack
     global.get $stack_limit
@@ -67,8 +63,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       local.get $t2
       i32.store $heap
       local.get $t3
@@ -80,20 +75,18 @@
       i32.const 1
       local.set $name.0
       local.get $t3
-      local.set $name.1
-      local.get $name.1
       local.get $name.0
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[std.rt_tests.stage_case.Item]"
       i32.const 0
-      local.set $name.1
-      local.get $t3
-      i32.load $heap
       local.set $name.0
       local.get $t3
+      i32.load $heap
+      local.get $t3
       i32.load $heap offset=4
-      local.set $name.1
       local.get $t3
       i32.load $heap offset=8
+      local.set $name.0
+      local.set $name.1
       local.set $t2
       local.get $t0
       i64.const 0
@@ -101,57 +94,54 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.set $t3
-      local.get $t3
+      local.tee $t3
       local.get $t1
       i32.store $heap
       local.get $t3
       local.get $kept
       i32.store $heap offset=4
       local.get $t3
-      local.get $name.0
+      local.get $t2
       i32.store $heap offset=8
       local.get $t3
       local.get $name.1
       i32.store $heap offset=12
       local.get $t3
-      local.get $t2
+      local.get $name.0
       i32.store $heap offset=16
     ;; 21 |     b.item_mut(0).qty = +7
       local.get $t3
-      local.set $name.0
-      local.get $name.0
       i32.const 0
       call $"impl Bag.item_mut"
-      local.set $name.1
+      local.set $name.0
       i32.const 0
-      local.set $name.0
+      local.set $name.1
       i32.const 7
-      local.set $name.0
-      local.get $name.1
+      local.set $name.1
+      local.get $name.0
       i32.load $heap
       local.set $kept
-      local.get $name.1
       local.get $name.0
+      local.get $name.1
       i32.store $heap
       i32.const 0
-      local.set $name.1
+      local.set $name.0
     ;; 22 |     kept := b.label
       local.get $t3
       i32.load $heap
-      local.set $name.0
       local.get $t3
       i32.load $heap offset=4
-      local.set $name.1
       local.get $t3
       i32.load $heap offset=8
-      local.set $kept
+      local.set $name.0
       local.get $t3
       i32.load $heap offset=12
-      local.set $kept
+      local.set $name.0
       local.get $t3
       i32.load $heap offset=16
-      local.set $kept
+      local.set $name.0
+      local.set $name.0
+      local.set $name.1
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
       local.get $t0
       i64.const 0
@@ -159,29 +149,26 @@
       local.get $t0
       i32.const 64
       i32.add
-      local.set $kept
+      local.tee $kept
     ;; 22 |     kept := b.label
-      local.get $kept
-      local.get $name.0
+      local.get $name.1
       i32.store $heap
       local.get $kept
-      local.get $name.1
+      local.get $name.0
       i32.store $heap offset=4
     ;; 23 |     kept.len() + b.items.len()
       local.get $kept
       call $"impl string.len"
       local.set $name.0
       i32.const 0
-      local.set $kept
+      local.set $name.1
       local.get $t3
       i32.const 8
       i32.add
-      local.set $name.1
-      local.get $name.1
       call $"impl[T] List[T].len[std.rt_tests.stage_case.Item]"
-      local.set $kept
-      i32.const 0
       local.set $name.1
+      i32.const 0
+      local.set $kept
       local.get $t3
       if
         local.get $t3
@@ -191,15 +178,10 @@
       local.set $t3
       local.get $name.0
       i64.extend_i32_u
-      local.set $t4
-      local.get $kept
+      local.get $name.1
       i64.extend_i32_u
-      local.set $t5
-      local.get $t4
-      local.get $t5
       i64.add
-      local.set $t4
-      local.get $t4
+      local.tee $t4
       i64.const 4294967295
       i64.gt_u
       if
@@ -208,8 +190,8 @@
       end
       local.get $t4
       i32.wrap_i64
-      local.set $name.0
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
+      local.set $name.0
     end
     local.get $name.0
     local.get $t0

@@ -13,13 +13,12 @@
     end
     local.get $p
   )
-  (func $replace (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t4 i32) (local $t1 i32) (local $d i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
+  (func $replace (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $d i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 13 |     d := name_of(h.p)
     block
       local.get $h
       i32.const 4
       i32.sub
-      local.set $d
       local.get $h
       i32.load $heap
       local.set $t0
@@ -27,8 +26,7 @@
       if
         local.get $t1
         i32.load $heap
-        local.set $t2
-        local.get $t2
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -48,12 +46,9 @@
         i32.sub
         local.set $t3
       end
-      local.get $d
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.load $heap
-      local.set $d
-      local.get $d
+      local.tee $t2
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -63,7 +58,7 @@
         call $loan_share
       else
         local.get $t1
-        local.get $d
+        local.get $t2
         i32.const 65536
         i32.add
         i32.store $heap
@@ -74,7 +69,6 @@
       local.set $t3
       local.get $t0
       call $name_mut
-      local.set $d
       i32.const 0
       local.set $t0
     ;; 14 |     alias.p = next
@@ -85,8 +79,6 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $next
-      local.get $next
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -96,54 +88,49 @@
       end
       local.get $alias
       i32.load $heap
-      local.set $next
       local.get $alias
       local.get $t0
       i32.store $heap
-      local.get $next
       call $rt:release_known
     ;; 15 |     *d
-      local.get $d
+      local.tee $next
       i32.load $heap
-      local.set $next
-      local.get $d
-      i32.load $heap offset=4
-      local.set $t0
       local.get $next
+      i32.load $heap offset=4
+      local.set $next
+      local.tee $t0
       call $retain
-      local.get $t4
+      local.get $d
       if
-        local.get $t4
-        i32.load $heap
-        local.set $d
         local.get $d
+        i32.load $heap
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t4
+          local.get $d
           call $loan_unshare
         else
-          local.get $t4
           local.get $d
+          local.get $t2
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t5
+        local.get $t4
         i32.const 65536
         i32.sub
-        local.set $t5
-        i32.const 0
         local.set $t4
+        i32.const 0
+        local.set $d
       end
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.set $d
-        local.get $d
+        local.tee $d
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -173,16 +160,15 @@
       local.get $alias
       call $rt:release_known
     end
-    local.get $next
     local.get $t0
+    local.get $next
   )
-  (func $replace_mut (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t4 i32) (local $t1 i32) (local $d i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
+  (func $replace_mut (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $d i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 24 |     d := name_mut(h.p)
     block
       local.get $h
       i32.const 4
       i32.sub
-      local.set $d
       local.get $h
       i32.load $heap
       local.set $t0
@@ -190,8 +176,7 @@
       if
         local.get $t1
         i32.load $heap
-        local.set $t2
-        local.get $t2
+        local.tee $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -211,12 +196,9 @@
         i32.sub
         local.set $t3
       end
-      local.get $d
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       i32.load $heap
-      local.set $d
-      local.get $d
+      local.tee $t2
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -226,7 +208,7 @@
         call $loan_share
       else
         local.get $t1
-        local.get $d
+        local.get $t2
         i32.const 65536
         i32.add
         i32.store $heap
@@ -237,7 +219,6 @@
       local.set $t3
       local.get $t0
       call $name_mut
-      local.set $d
       i32.const 0
       local.set $t0
     ;; 25 |     alias.p = next
@@ -248,8 +229,6 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $next
-      local.get $next
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -259,42 +238,38 @@
       end
       local.get $alias
       i32.load $heap
-      local.set $next
       local.get $alias
       local.get $t0
       i32.store $heap
-      local.get $next
       call $rt:release_known
     ;; 26 |     *d
-      local.get $d
+      local.tee $next
       i32.load $heap
-      local.set $next
-      local.get $d
-      i32.load $heap offset=4
-      local.set $t0
       local.get $next
+      i32.load $heap offset=4
+      local.set $next
+      local.tee $t0
       call $retain
-      local.get $t4
+      local.get $d
       if
-        local.get $t4
-        local.get $t4
+        local.get $d
+        local.get $d
         i32.load $heap
         i32.const 2097152
         i32.sub
         i32.store $heap
-        local.get $t5
+        local.get $t4
         i32.const 2097152
         i32.sub
-        local.set $t5
-        i32.const 0
         local.set $t4
+        i32.const 0
+        local.set $d
       end
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.set $d
-        local.get $d
+        local.tee $d
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -324,7 +299,7 @@
       local.get $alias
       call $rt:release_known
     end
-    local.get $next
     local.get $t0
+    local.get $next
   )
 )

@@ -10,24 +10,22 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 11 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
       local.set $provider0
+      local.set $t0
       i32.const 0
       local.set $provider0.vtable
-      local.get $t1
+      i32.const 0
+      local.set $provider0.vtable
       local.get $t0
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $provider0
-      local.set $provider0
-      local.get $provider0
       call $rt:release_ref
       i32.const 0
       local.set $provider0
@@ -60,27 +58,26 @@
       call $retain
       local.get $t1
       local.get $t0
+      local.set $t1
       local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t3
+      i32.const 0
+      local.set $t0
       local.get $t2
-      local.set $t0
-      local.set $t1
       local.get $t1
+      local.set $t0
+      local.tee $t3
       call $retain
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
       i32.const 0
-      local.set $t3
+      local.set $t2
       i32.const 0
-      local.set $t2
+      local.set $t1
       call $HostSettings.tls_identity
+      local.set $t1
       local.set $t2
-      local.set $t3
       local.set $t4
       local.set $t5
       global.get $forbid
@@ -115,9 +112,8 @@
       i32.const 224
       i32.const -2147483647
       call $rt:new/class-11
-      local.set $t21
-      local.get $t21
-      local.get $t1
+      local.tee $t21
+      local.get $t3
       i32.store $heap offset=112
       local.get $t21
       local.get $t0
@@ -129,10 +125,10 @@
       local.get $t4
       i32.store $heap offset=4
       local.get $t21
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $t21
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=12
       local.get $t21
       local.get $t8
@@ -258,21 +254,17 @@
       i32.const 1
       i32.store $heap offset=220
       local.get $t21
-      local.set $t0
       i32.const 0
       local.set $t21
-      local.get $t0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       i32.const 9944 ;; &vtable[]
       local.set $t0
-      local.set $t2
       i32.const 0
       local.set $t1
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
   )
 )
@@ -287,24 +279,22 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     block
       local.get $provider0
       local.get $provider0.vtable
-      local.set $t0
-      local.set $t1
-      i32.const 0
       local.set $provider0
+      local.set $t0
       i32.const 0
       local.set $provider0.vtable
-      local.get $t1
+      i32.const 0
+      local.set $provider0.vtable
       local.get $t0
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $provider0
-      local.set $provider0
-      local.get $provider0
       call $rt:release_ref
       i32.const 0
       local.set $provider0
@@ -337,27 +327,26 @@
       call $retain
       local.get $t1
       local.get $t0
+      local.set $t1
       local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t3
+      i32.const 0
+      local.set $t0
       local.get $t2
-      local.set $t0
-      local.set $t1
       local.get $t1
+      local.set $t0
+      local.tee $t3
       call $retain
-      local.get $t3
+      local.get $t2
       call $rt:release_ref
       i32.const 0
-      local.set $t3
+      local.set $t2
       i32.const 0
-      local.set $t2
+      local.set $t1
       call $HostSettings.tls_identity
+      local.set $t1
       local.set $t2
-      local.set $t3
       local.set $t4
       local.set $t5
       global.get $forbid
@@ -392,9 +381,8 @@
       i32.const 224
       i32.const -2147483647
       call $rt:new
-      local.set $t21
-      local.get $t21
-      local.get $t1
+      local.tee $t21
+      local.get $t3
       i32.store $heap offset=112
       local.get $t21
       local.get $t0
@@ -406,10 +394,10 @@
       local.get $t4
       i32.store $heap offset=4
       local.get $t21
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $t21
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=12
       local.get $t21
       local.get $t8
@@ -535,21 +523,17 @@
       i32.const 1
       i32.store $heap offset=220
       local.get $t21
-      local.set $t0
       i32.const 0
       local.set $t21
-      local.get $t0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       i32.const 10452 ;; &vtable[]
       local.set $t0
-      local.set $t2
       i32.const 0
       local.set $t1
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
   )
 )

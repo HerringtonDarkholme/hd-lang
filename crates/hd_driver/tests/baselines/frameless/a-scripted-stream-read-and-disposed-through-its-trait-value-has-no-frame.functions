@@ -24,7 +24,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.contains_key#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.cycle/drain#0
-std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/collections.list/impl[T] List[T].with_capacity#0 [List[u8]]
 std/rt.memory/free_room#0
@@ -90,7 +89,6 @@ std/rt.loan/grow#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/text/impl StringBuilder.unsigned_width#0
-std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/net/impl ScriptedStream.new#0
@@ -149,7 +147,6 @@ std/rt.cycle/collection_due#0
 std/collections.list/impl List[u8].grow_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.hash/impl FoldHasher.write_long_str#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/net/impl TcpStream for ScriptedStream.read#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, List[string]]
@@ -382,14 +379,12 @@ std/rt.loan/grow#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/text/impl StringBuilder.unsigned_width#0
-std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/net/impl ScriptedStream.new#0
 std/rt.hash/impl HashBytes for string.word8#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
-std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
@@ -404,7 +399,6 @@ std/text/impl StringBuilder.value_new#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/text/impl StringBuilder.room_text#0
 std/rt.loan/loan_unshare#0
-std/rt.checked/live#0
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -456,7 +450,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert#0 [string,
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.hash/impl FoldHasher.write_long_str#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/net/impl TcpStream for ScriptedStream.read#0

@@ -8,11 +8,9 @@
   (import "fixture" "impl[T] Buffer[T].at[i32??]" (func $"impl[T] Buffer[T].at[i32??]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $wrap (param $x i32) (result i32 i32) (local $t0 i32)
+  (func $wrap (param $x i32) (result i32 i32)
     ;; 19 |     .Some(.Some(x))
     i32.const 1
-    local.set $t0
-    local.get $t0
     local.get $x
   )
   (func $read_a_ref (param $a i32) (result i32) (local $y i32)
@@ -64,24 +62,23 @@
     end
     local.get $y
   )
-  (func $load (param $slot i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $load (param $slot i32) (result i32 i32) (local $t0 i32)
     ;; 40 |     slot[0]
     block
       local.get $slot
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32??, usize]"
-      local.set $slot
-      local.get $slot
+      local.tee $slot
       i32.load $heap
-      local.set $t0
       local.get $slot
       i32.load $heap offset=4
-      local.set $t1
-      i32.const 0
       local.set $slot
+      i32.const 0
+      local.set $t0
+      local.set $t0
     end
     local.get $t0
-    local.get $t1
+    local.get $slot
   )
   (func $read_a (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 22 |     match a:
@@ -154,7 +151,7 @@
     end
     local.get $v.1
   )
-  (func $store (param $slot i32) (param $v.0 i32) (param $v.1 i32) (local $size i32) (local $t0 i32) (local $t1 i32)
+  (func $store (param $slot i32) (param $v.0 i32) (param $v.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32)
     ;; 37 |     slot.push(v)
     block
       block
@@ -163,38 +160,30 @@
           call $"impl[T] List[T].len[i32??]"
           local.set $size
           local.get $slot
-          local.set $t0
-          local.get $t0
           call $"impl[T] Buffer[T].capacity[i32??]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $size
           i32.le_u
-          local.set $t0
-          local.get $t0
           if
+            local.get $slot
             local.get $size
             i32.const 1
             call $collection_capacity_sum
-            local.set $t0
-            local.get $slot
-            local.get $t0
             call $"impl[T] List[T].reserve_for[i32??]"
           end
           local.get $slot
-          local.set $t0
-          local.get $t0
           local.get $size
           call $"impl[T] Buffer[T].at[i32??]"
-          local.set $t1
-          i32.const 0
           local.set $t0
-          local.get $t1
+          i32.const 0
+          local.set $t1
+          local.get $t0
           local.get $v.0
           i32.store $heap
-          local.get $t1
+          local.get $t0
           local.get $v.1
           i32.store $heap offset=4
           local.get $size

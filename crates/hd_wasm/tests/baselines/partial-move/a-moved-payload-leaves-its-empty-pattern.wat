@@ -52,8 +52,8 @@
           local.get $t5
           local.get $t4
           call $eat
-          local.set $b.1
     ;; 28 |     match two():
+          local.set $b.1
           br 1
         end
         i32.const 0
@@ -98,8 +98,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $s
-    local.get $s
+    local.tee $s
     local.get $t1
     i32.store $heap
     local.get $s
@@ -107,33 +106,29 @@
     i32.store $heap offset=4
     block
       local.get $s
-      local.set $t1
-      local.get $t1
       call $"impl string.len"
-      local.set $t2
-      i32.const 0
       local.set $t1
+      i32.const 0
+      local.set $t2
       local.get $s
       if
         local.get $s
         i32.load $heap
-        local.set $t1
         local.get $s
         i32.load $heap offset=4
         local.set $s
-        local.get $t1
         call $rt:release_ref
       end
       i32.const 0
       local.set $s
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $speak (param $g.0 i32) (param $g.1 i32) (result i32 i32) (local $t0 i32)
+  (func $speak (param $g.0 i32) (param $g.1 i32) (result i32 i32)
     ;; 50 |     g.greet()
     block
       local.get $g.0
@@ -141,11 +136,11 @@
       i32.load $heap
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $g.1
-      local.set $t0
       local.get $g.0
       call $rt:release_ref
+      local.set $g.0
     end
-    local.get $t0
+    local.get $g.0
     local.get $g.1
   )
   (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32)
@@ -156,8 +151,7 @@
       local.get $self
       i32.load $heap offset=4
       local.set $self
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       call $retain
     end
     local.get $t0
@@ -223,8 +217,8 @@
           local.get $t0
           call $speak
           local.set $t0
-          local.set $t1
     ;; 53 |     match speaker():
+          local.set $t1
           br 1
         end
         i32.const 16 ;; &""
@@ -245,11 +239,9 @@
       local.set $t0
       local.set $t1
       i32.const 0
-      local.set $p.a.0
+      local.tee $p.a.0
       i32.const 0
-      local.set $p.a.1
-      local.get $p.a.0
-      local.get $p.a.1
+      local.tee $p.a.1
       local.get $p.b.0
       local.get $p.b.1
       call $"release_value[Pair]"
@@ -275,32 +267,27 @@
       i32.const 8
       i32.const 1
       call $rt:new/class-1
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       local.get $t1
       i32.store $heap
       local.get $t2
       local.get $t0
       i32.store $heap offset=4
       local.get $t2
-      local.set $t0
       i32.const 0
       local.set $t2
-      local.get $t0
-      local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
       i32.const 312 ;; &vtable[rt:dyn_slot]
       local.set $t0
-      local.set $t2
       i32.const 0
       local.set $t1
-      i32.const 1
       local.set $t1
+      i32.const 1
+      local.set $t2
     end
-    local.get $t1
     local.get $t2
+    local.get $t1
     local.get $t0
   )
   (func $first (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $a.0 i32) (local $a.1 i32) (local $t5 i32) (local $t4 i32)
@@ -346,8 +333,8 @@
           local.get $t5
           local.get $t4
           call $eat
-          local.set $a.1
     ;; 23 |     match two():
+          local.set $a.1
           br 1
         end
         i32.const 0

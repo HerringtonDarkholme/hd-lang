@@ -9,51 +9,44 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $number i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 11 |     fn make[N](value: N) -> Box[N]:
     block
     ;; 14 |     number := make(+7)
       i32.const 524 ;; &vtable[main#1]
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       i32.const 7
       i32.const 0
       local.get $t0
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $number
       local.get $t0
       call $rt:release_known
       i32.const 0
       local.set $t0
     ;; 15 |     println("${number.item}")
-      local.get $number
       i64.extend_i32_s
-      local.set $t1
-      local.get $t1
+      local.tee $t1
       call $"impl StringBuilder.signed_width"
-      local.set $t0
-      i32.const 0
-      local.get $t0
-      i32.add
-      local.set $number
-      local.get $number
-      call $"impl StringBuilder.value_new"
-      local.set $number
+      local.tee $t0
       local.set $t2
+      i32.const 0
       local.get $t2
+      i32.add
+      call $"impl StringBuilder.value_new"
+      local.set $t2
+      local.tee $t3
+      local.tee $t4
       call $retain
+      local.get $t4
       local.get $t2
-      local.get $number
       call $"impl StringBuilder.value_at"
-      local.set $t3
-      local.get $t3
       i32.const 0
       local.get $t1
       local.get $t0
       call $"impl StringBuilder.room_signed"
+      local.get $t3
       local.get $t2
-      local.get $number
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"

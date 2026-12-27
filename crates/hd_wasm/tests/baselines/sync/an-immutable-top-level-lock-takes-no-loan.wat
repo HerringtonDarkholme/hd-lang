@@ -28,7 +28,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total i32) (local $t1 i64) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i64) (local $total i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32)
     ;; 20 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
     global.get $stack
     global.get $stack_limit
@@ -46,8 +46,6 @@
     global.set $stack
     block
       i32.const 6
-      local.set $total
-      local.get $total
       call $"scope[u64, main#closure1]"
       local.set $t1
       local.get $t0
@@ -56,53 +54,45 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $total
-      local.get $total
+      local.tee $total
       local.get $t1
       i64.store $heap
     ;; 21 |     println("$total ${add(1)}")
       local.get $total
       i64.load $heap
-      local.set $t1
       i32.const 0
       local.set $total
+      local.tee $t1
       i32.const 0
       local.set $total
-      local.get $t1
       call $"impl StringBuilder.unsigned_width"
-      local.set $total
+      local.tee $total
       i64.const 1
       call $add
-      local.set $t2
-      local.get $t2
+      local.tee $t2
       call $"impl StringBuilder.unsigned_width"
       local.set $t3
-      i32.const 0
-      local.get $total
-      i32.add
       local.set $t4
+      i32.const 0
       local.get $t4
+      i32.add
+      local.tee $t4
+      local.tee $t5
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t4
+      local.get $t5
       i32.const 1
       i32.add
-      local.set $t5
-      local.get $t5
+      local.tee $t5
       i64.extend_i32_u
-      local.set $t6
       local.get $t3
       i64.extend_i32_u
-      local.set $t7
-      local.get $t6
-      local.get $t7
       i64.add
-      local.set $t6
-      local.get $t6
+      local.tee $t6
       i64.const 4294967295
       i64.gt_u
       if
@@ -111,34 +101,31 @@
       end
       local.get $t6
       i32.wrap_i64
-      local.set $t8
-      local.get $t8
       call $"impl StringBuilder.value_new"
-      local.set $t8
-      local.set $t9
-      local.get $t9
+      local.set $t7
+      local.tee $t8
+      local.tee $t9
       call $retain
       local.get $t9
-      local.get $t8
+      local.get $t7
       call $"impl StringBuilder.value_at"
-      local.set $t10
-      local.get $t10
+      local.tee $t9
       i32.const 0
       local.get $t1
       local.get $total
       call $"impl StringBuilder.room_unsigned"
-      local.get $t10
+      local.get $t9
       local.get $t4
       i32.const 756 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
-      local.get $t10
+      local.get $t9
       local.get $t5
       local.get $t2
       local.get $t3
       call $"impl StringBuilder.room_unsigned"
-      local.get $t9
       local.get $t8
+      local.get $t7
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
@@ -160,7 +147,7 @@
     local.get $t0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $self i32) (local $t0 i32) (local $body i32) (local $t1 i32) (local $at i32)
+  (func $add (param $n i64) (result i64) (local $t0 i32) (local $body i32) (local $self i32) (local $at i32)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
@@ -178,48 +165,37 @@
     global.set $stack
     block
       i32.const 16 ;; &TOTAL
-      local.set $self
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $body
-      local.get $body
+      local.tee $body
       i32.const 7
       i32.store $heap
       local.get $body
       local.get $n
       i64.store $heap offset=8
+      local.set $self
       block
         block
           local.get $self
           i32.const 8
           i32.add
-          local.set $t1
-          local.get $t1
-          local.set $at
           i32.const 0
-          local.set $t1
+          local.set $at
+          local.set $at
           i32.const 1
-          local.set $t1
-          local.get $t1
           i32.eqz
-          local.set $t1
-          local.get $t1
           if
           else
             local.get $at
             i32.const 0
             i32.const 1
             i32.atomic.rmw.cmpxchg
-            local.set $t1
-            local.get $t1
             i32.const 0
             i32.ne
-            local.set $t1
-            local.get $t1
             if
               local.get $at
               i32.const 8
@@ -230,27 +206,20 @@
             i32.add
             global.set $held_locks
           end
+          local.get $body
           local.get $self
-          local.set $t1
           i32.const 0
           local.set $self
-          local.get $body
-          local.get $t1
           i32.const 0
           local.get $body
           i32.load $heap
           call_indirect $table0 (param i32 i32 i32) (result i64)
-          local.set $n
           i32.const 0
-          local.set $t1
+          local.set $self
           block
             block
               i32.const 1
-              local.set $self
-              local.get $self
               i32.eqz
-              local.set $self
-              local.get $self
               if
               else
                 global.get $held_locks
@@ -260,12 +229,8 @@
                 local.get $at
                 i32.const 0
                 i32.atomic.rmw.xchg
-                local.set $self
-                local.get $self
                 i32.const 2
                 i32.eq
-                local.set $self
-                local.get $self
                 if
                   local.get $at
                   i32.const 1
@@ -276,6 +241,7 @@
               br 0
             end
           end
+          local.set $n
           br 0
         end
       end
@@ -301,12 +267,10 @@
     ;; 15 |         *t += n
       local.get $t
       i64.load $heap
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $n
       i64.add
-      local.set $n
-      local.get $n
+      local.tee $n
       local.get $t0
       i64.lt_u
       if
@@ -322,8 +286,8 @@
     ;; 16 |         *t
       local.get $t
       i64.load $heap
-      local.set $n
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+      local.set $n
     end
     local.get $n
   )
@@ -339,10 +303,8 @@
       local.get $env
       local.get $s
       call $"impl['s] Scope['s].spawn[u64]"
-      local.set $s
       i32.const 0
       local.set $env
-      local.get $s
       call $"impl[T < Send] Handle[T].join[u64]"
       local.set $t0
     end

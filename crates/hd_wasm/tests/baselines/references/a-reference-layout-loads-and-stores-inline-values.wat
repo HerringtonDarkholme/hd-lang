@@ -28,19 +28,14 @@
       local.set $replacement.weight
       local.get $target
       i32.load $heap
-      local.set $replacement.label.0
       local.get $target
       i32.load $heap offset=4
-      local.set $replacement.label.1
       local.get $target
       i32.load $heap offset=24
-      local.set $replacement.tags
       local.get $target
       i64.load $heap offset=8
-      local.set $replacement.id
       local.get $target
       f64.load $heap offset=16
-      local.set $replacement.weight
       local.get $target
       local.get $t4
       i32.store $heap
@@ -56,43 +51,37 @@
       local.get $target
       local.get $t0
       f64.store $heap offset=16
-      local.get $replacement.label.0
-      local.get $replacement.label.1
-      local.get $replacement.tags
-      local.get $replacement.id
-      local.get $replacement.weight
       call $"release_value[Record]"
     end
   )
-  (func $copy (param $source i32) (result i32 i32 i32 i64 f64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 f64)
+  (func $copy (param $source i32) (result i32 i32 i32 i64 f64) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64)
     ;; 10 |     *source
     block
       local.get $source
       i32.load $heap
-      local.set $t0
       local.get $source
       i32.load $heap offset=4
-      local.set $t1
       local.get $source
       i32.load $heap offset=24
-      local.set $t2
       local.get $source
       i64.load $heap offset=8
-      local.set $t3
       local.get $source
       f64.load $heap offset=16
-      local.set $t4
-      local.get $t0
-      local.get $t1
+      local.set $t0
+      local.set $t1
+      local.set $source
+      local.set $t2
+      local.tee $t3
       local.get $t2
-      local.get $t3
-      local.get $t4
+      local.get $source
+      local.get $t1
+      local.get $t0
       call $"retain_value[Record]"
     end
-    local.get $t0
-    local.get $t1
-    local.get $t2
     local.get $t3
-    local.get $t4
+    local.get $t2
+    local.get $source
+    local.get $t1
+    local.get $t0
   )
 )

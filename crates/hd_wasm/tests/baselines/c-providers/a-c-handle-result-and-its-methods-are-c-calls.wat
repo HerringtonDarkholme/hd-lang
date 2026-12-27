@@ -13,59 +13,55 @@
   (import "fixture" "hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next" (func $hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $cursor.0 i32) (local $cursor.1 i32) (local $t0 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $cursor.0 i32) (local $t0 i64) (local $t1 i32)
     ;; 17 |     store := $.use(Store)
     block
-    ;; 18 |     cursor := store.open(10)
       local.get $provider0
+    ;; 18 |     cursor := store.open(10)
       i32.const 10
       local.get $provider0.vtable
       i32.load $heap
       call_indirect $table0 (param i32 i32) (result i32 i32)
-      local.set $cursor.1
+      local.set $provider0
       local.set $cursor.0
       i32.const 0
-      local.set $provider0
+      local.set $provider0.vtable
       i32.const 0
       local.set $provider0.vtable
-    ;; 19 |     println("${cursor.next()}")
       local.get $cursor.0
-      local.get $cursor.1
+    ;; 19 |     println("${cursor.next()}")
+      local.get $provider0
       i32.load $heap
       call_indirect $table0 (param i32) (result i32)
-      local.set $provider0
+      local.set $provider0.vtable
       local.get $cursor.0
       call $rt:release_ref
       i32.const 0
       local.set $cursor.0
       i32.const 0
-      local.set $cursor.1
-      local.get $provider0
-      i64.extend_i32_s
-      local.set $t0
-      local.get $t0
-      call $"impl StringBuilder.signed_width"
       local.set $provider0
-      i32.const 0
-      local.get $provider0
-      i32.add
-      local.set $provider0.vtable
       local.get $provider0.vtable
+      i64.extend_i32_s
+      local.tee $t0
+      call $"impl StringBuilder.signed_width"
+      local.tee $provider0
+      local.set $provider0.vtable
+      i32.const 0
+      local.get $provider0.vtable
+      i32.add
       call $"impl StringBuilder.value_new"
       local.set $provider0.vtable
-      local.set $cursor.1
-      local.get $cursor.1
+      local.tee $cursor.0
+      local.tee $t1
       call $retain
-      local.get $cursor.1
+      local.get $t1
       local.get $provider0.vtable
       call $"impl StringBuilder.value_at"
-      local.set $cursor.0
-      local.get $cursor.0
       i32.const 0
       local.get $t0
       local.get $provider0
       call $"impl StringBuilder.room_signed"
-      local.get $cursor.1
+      local.get $cursor.0
       local.get $provider0.vtable
       local.get $provider1
       local.get $provider1.vtable

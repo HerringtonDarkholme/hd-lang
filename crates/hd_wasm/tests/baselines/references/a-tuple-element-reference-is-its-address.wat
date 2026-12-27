@@ -4,20 +4,18 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $second (param $t i32) (result i32) (local $t0 i32)
+  (func $second (param $t i32) (result i32)
     ;; 6 |     read(&t._1)
     block
       local.get $t
       i32.const 4
       i32.add
-      local.set $t
-      local.get $t
       call $read
-      local.set $t0
       i32.const 0
       local.set $t
+      local.set $t
     end
-    local.get $t0
+    local.get $t
   )
   (func $first_of_local (result i32) (local $t2 i32) (local $t1 i32) (local $pair i32) (local $t0 i32)
     ;; 9 |     pair := (+3, +4)
@@ -46,8 +44,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $pair
-      local.get $pair
+      local.tee $pair
       local.get $t2
       i32.store $heap
       local.get $pair

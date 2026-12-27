@@ -9,7 +9,7 @@
       i32.const 1
       call_indirect $table0 (param i32) (result i32 i32)
       local.set $size
-      local.set $at
+      ;; ...
     end
     ;; ...
   )
