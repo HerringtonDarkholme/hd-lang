@@ -16,8 +16,11 @@
 ## - its body has code under a thread guard;
 ## - it numbers a crossing literal, or calls a dispatcher;
 ## - it is a dispatcher, whose arms are the program's literals;
-## - it is a copy that a release build chose for its callers, or a fact that it
-##   makes proves the target of one of its calls.
+## - it is a copy that a release build made of what its callers know, or a fact
+##   that it makes proves the target of one of its calls.
+##
+## An exclusive copy is of its item alone, so the job that makes it scans it as
+## it does the plain body, and its closures' instances are the copy's too.
 ##
 ## Which copy of its callee a call runs in a release build is the choice of both
 ## bodies. A trace has the caller's part, what the call offers and which
@@ -32,6 +35,7 @@ use pkg.mono.bindings.Constant
 use pkg.mono.cx.{Cx, Offer, Passed, Site}
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.instances.SourceAt
+use pkg.mono.keys.Sub
 use pkg.mono.links.read
 use pkg.mono.plan.Source
 use pkg.mono.program.{CallTarget, Target}
@@ -479,7 +483,9 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             else if sub == NONE:
                 .Closure(cx.push(owner, .Adapter, args, id)?)
             else:
-                .Closure(cx.push(owner, .Body(u16(sub)), args, id)?)
+                marks := cx.out.table.defaults[k].clone()
+                let body: Sub = .Body(u16(sub))
+                .Closure(cx.push_specialized(owner, body, args, &[], &marks, id)?)
         else:
             match call(cx, &mut p, step, id)?:
                 .Call(plain) => .Call(cx.copied(&replace(&mut offer, Offer {}), plain, id)?)
@@ -564,7 +570,7 @@ tests:
 
     # The traces of `item`'s body.
     fn asked_by(p: Program, item: u32) -> List[(u32, Trace)]:
-        bytes := p.scanned(&[(item, EMPTY_LIST)])[0].clone()
+        bytes := p.scanned(&[(item, EMPTY_LIST, false)])[0].clone()
         read_scans(&mut reader(bytes), &mut new_pool(), &mut Paths::new()).unwrap()._0
 
     # `next`, whose collection made `made`, with what the scans of its bodies,
@@ -577,23 +583,26 @@ tests:
         whole: &List[u32],
     ) -> (Program, usize):
         let mut p = next
-        let mut wanted: List[(u32, u32)] = []
+        let mut wanted: List[(u32, u32, bool)] = []
         for k in 0..made.table.len():
-            at := (made.table.item[k], made.table.args[k])
+            at := (made.table.item[k], made.table.args[k], !made.table.defaults[k].is_empty())
             if made.table.sub[k] == .Body(0) && !whole.contains(&at._0):
                 wanted.push(at)
         let mut count: usize = 0
         let mut read: Set[u32] = Set::new()
         for (k, bytes) in from.scanned(&wanted).iter().enumerate():
-            let (item, args) = wanted[k]
+            let (item, args, copied) = wanted[k]
             let (scans, _) = read_scans(&mut reader(bytes.clone()), &mut p.pool, &mut p.paths)
                 .unwrap()
             assert(!scans.is_empty())
             for (sub, trace) in scans:
                 read.extend(trace.defaults.clone())
-                p.tables.traces[(item, args, sub)] = box(trace)
+                if copied:
+                    p.tables.copy_traces[(item, args, sub)] = box(trace)
+                else:
+                    p.tables.traces[(item, args, sub)] = box(trace)
                 count += 1
-        for (item, _) in wanted:
+        for (item, _, _) in wanted:
             if !read.contains(&item):
                 p.tables.bodies[item] = box(empty(item))
         (p, count)
@@ -782,6 +791,52 @@ tests:
             assert_equal(made.table.len(), if relies || by_value: 3 else: 2)
             # A copy is scanned with its own body.
             replays(&[made.table.item[1]], fn(): build(relies, by_value))
+
+    it("the scan of an exclusive copy gives the copies that its calls run"):
+        # `main` lends `first` a local of its own. `first` and `second` pass their
+        # parameter to each other, and `first` calls a closure that it makes.
+        fn build() -> (Program, u32):
+            let mut p = program()
+            main := p.def("main")
+            first := p.def("first")
+            second := p.def("second")
+            i := u32(I32)
+            r := p.pool.reference(i, true, false)
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            for (def, callee) in [(main, first), (first, second), (second, first)]:
+                let mut b = builder(def, 0)
+                root := b.open_block()
+                let lent = NONE
+                if def == main:
+                    own := b.local(i, 0, 0, 1)
+                    one := b.const_value(i, 1)
+                    b.set(own, one, 1)
+                    place := b.place(&Place { root: .Local(own), proj: [] })
+                    lent = b.emit(REF, place, 0, r, 1)
+                else:
+                    given := b.local(r, 0, L_PARAM, 1)
+                    lent = b.get(given, READ_COPY, r, 1)
+                _ := b.call(&.Item(callee, EMPTY_LIST), &[lent], &.None, VOID, 1)
+                if def == first:
+                    m := b.open_sub(&[])
+                    inner := b.open_block()
+                    one := b.const_value(i, 1)
+                    end := b.close_block(inner, one, i, 1)
+                    made := b.close_sub(&m, end, code, 1)
+                    args := b.call_args_record(&[], &.None)
+                    _ := b.emit(CALL_VALUE, made, args, i, 1)
+                end := b.close_block(root, NONE, VOID, 1)
+                params := if def == main: [] else: [r]
+                p.function(def, params, VOID, b.finish(end, &[], &[]).unwrap())
+                p.tables.relies[def] = if def == main: 0 else: 1
+            p.tables.copies = true
+            (p, main)
+        let (p, main) = build()
+        let (made, _) = p.linked(main)
+        # Each function's plain body and copy, and the closure of each `first`.
+        copies := [for of in &made.table.defaults if !of.is_empty() => of.len()]
+        assert_equal((made.table.len(), copies.len()), (7, 3))
+        replays(&[], fn(): build())
 
     it("whether a call runs a copy that knows its closure is chosen there too"):
         # `main` passes a closure of its own to `apply`, then calls it.

@@ -97,10 +97,14 @@ fn a_build_sends_the_same_bodies_at_any_size() {
     assert_eq!(sent[0], sent[1], "bodies sent, and owned after one edit");
 }
 
+/// Writes a program of some parts, of which one adds a step.
+type Text = fn(usize, usize) -> String;
+
 /// A release build too, where which copy of its callee a call runs is the
-/// choice of both bodies: a kept scan says what the call offers. Only the
-/// copies are scanned where they are made, so a rebuild sends what a cold
-/// build does. A dev build of this `hd` decodes each owned form it takes, to
+/// choice of both bodies: a kept scan says what the call offers. The job that
+/// makes a body's exclusive copy keeps its scan too. Only the copies that take
+/// values are scanned where collection makes them, so a rebuild sends what a
+/// cold build does. A dev build of this `hd` decodes each owned form it takes, to
 /// verify it, so only this one counts those.
 #[test]
 fn a_release_edit_scans_what_it_changed() {
@@ -108,10 +112,13 @@ fn a_release_edit_scans_what_it_changed() {
     let release = |store: &MemoryStore, text: &str, policy| {
         build_with(store, text, policy, BuildProfile::Release)
     };
-    for program in [parts, lent] {
+    // Each with how many exclusive copies a part has at least.
+    for (program, copies) in [(parts as Text, 0), (lent, 0), (relying, 1)] {
         let sent = [6, 24].map(|n| {
             let store = MemoryStore::default();
             let cold = release(&store, &program(n, 1), trust);
+            let made = cold.counters.uncached_owned;
+            assert!(made >= copies * n, "n = {n}: {made} exclusive copies");
             let warm = release(&store, &program(n, 2), trust);
             let clean = release(&MemoryStore::default(), &program(n, 2), trust);
             assert!(warm.wasm == clean.wasm, "n = {n}: another module");
@@ -146,6 +153,37 @@ fn lent(n: usize, step: usize) -> String {
     s.push_str("pub fn main() -> void $ Console:\n    let sum = 0\n");
     for k in 0..n {
         let _ = writeln!(s, "    sum += lend{k}({k})");
+    }
+    s.push_str("    println(\"$sum\")\n");
+    s
+}
+
+/// `n` functions that each read a list between calls that may write, so their
+/// calls run copies which rely on the list being their caller's alone.
+fn relying(n: usize, step: usize) -> String {
+    let mut s = String::from(
+        "use std.meta.inline\n\n\
+         @inline(.Never)\nfn bump(count: &mut i32) -> void:\n    *count += 1\n\n",
+    );
+    for k in 0..n {
+        let step = if k == 0 { step } else { 1 };
+        let _ = write!(
+            s,
+            "@inline(.Never)\nfn total{k}(items: &List[string], count: &mut i32) -> usize:\n    \
+                 let mut sum: usize = {k}\n    \
+                 for item in items:\n        \
+                     sum += item.len()\n        \
+                     bump(count)\n    \
+                 sum\n\n\
+             @inline(.Never)\nfn make{k}(x: i32) -> i32:\n    \
+                 let mut count = x * {step}\n    \
+                 names := [\"a\", \"$x\"]\n    \
+                 i32(total{k}(&names, &mut count)) + count\n\n",
+        );
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    let sum = 0\n");
+    for k in 0..n {
+        let _ = writeln!(s, "    sum += make{k}({k})");
     }
     s.push_str("    println(\"$sum\")\n");
     s

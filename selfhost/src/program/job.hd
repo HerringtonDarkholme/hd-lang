@@ -51,6 +51,7 @@ use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
 use pkg.mono.scanning.{Scanning, scanning}
+use pkg.mono.scans.Scanned
 use pkg.program.sound.{fault, open_type}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
@@ -578,13 +579,27 @@ impl Stage:
             out.blob(&scans[k])
         ""
 
-    # What the scans of the owned body `made` at `args`, code `code`, ask for.
+    # What the scans of the owned body `made` at `args`, code `code`, and of its
+    # exclusive copy ask for.
     fn scanned(&self, made: &Output, args: u32, code: Code) -> List[u8]:
         # An item's own body at no arguments may be generic.
         open := args == EMPTY_LIST && self.build.item(made.body.item).arguments > 0
         if open || !made.stopped.what.is_empty():
             return []
-        self.scanning.of(box(made.body.clone()), args, code.subs, code.written)
+        # No call runs the copy of a generic local function's code.
+        let copy: (u64, *Body)? = match &made.exclusive:
+            .Some((relies, body)) if code.subs.is_empty() => .Some((relies, box(body.clone())))
+            _ => .None
+        self.scanning.of(
+            Scanned {
+                item: made.body.item,
+                args,
+                body: box(made.body.clone()),
+                subs: code.subs,
+                written: code.written,
+            },
+            copy,
+        )
 
     fn passing(&self) -> Passing:
         Passing {

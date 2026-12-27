@@ -171,6 +171,7 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     # shares its parent's, which made its environment. A direct call of a
     # known closure can request another specialization without a `Closure`
     # that creates the key: it gets the item's body for it.
+    cx.take_copy(id)?
     if !cx.lowered(item) && !cx.out.bodies.contains_key(&id):
         match cx.item_body(item, args)?:
             .Some(body) => cx.out.bodies[id] = body
@@ -202,9 +203,8 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
         .None
     else:
         cx.plan(item, body)
-    # A copy is no item's own code, and a dispatcher's arms are the
-    # program's literals.
-    if cx.dispatches(item) || !cx.own_code(id):
+    # A dispatcher's arms are the program's literals.
+    if cx.dispatches(item):
         trace.stop()
     .Ok(
         Scan {
@@ -516,6 +516,10 @@ fn closure(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32) -> Requested:
     defaults := cx.out.table.defaults[usize(s.id)].clone()
     key := cx.push_specialized(s.item, .Body(u16(b.a[i])), at, &carried, &defaults, s.id)?
     s.trace.closure(u32(i), s.item, b.a[i], at)
+    # A generic local function that an exclusive copy makes runs the plain body
+    # at its own arguments, which no trace says.
+    if at != s.args && cx.relies != 0:
+        s.trace.stop()
     child := cx.ids[&key]
     let shared: BodyRef? = .None
     if at != s.args && !cx.asks:
