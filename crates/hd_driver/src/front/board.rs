@@ -307,9 +307,10 @@ impl Run<'_> {
                     return if goes_on { vec![1] } else { Vec::new() };
                 }
                 ["wait"] => return board.wait(),
-                ["claim", package, key] => return self.claim(package, key),
-                ["record", set] => {
-                    return set.parse().map_or_default(|set| self.rows.index(set));
+                ["record", set, key] => {
+                    let key = u128::from_str_radix(key, 16).map_or_default(hd_base::Hash128);
+                    return (set.parse())
+                        .map_or_default(|set| self.rows.index(set, self.toolchain, key));
                 }
                 ["text", m] => {
                     return (m.parse().ok())

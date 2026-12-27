@@ -644,7 +644,7 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     findings) are claimed by content instead: `UnitGraph` claims
     one empty `graph` key per set it builds units of, over those units'
     paths and source hashes, its dependency sets' and its record's key
-    (`Rows::claim`). The holder publishes the set's unit record at the
+    (`Run.claim` of `selfhost/src/graph/run.hd`). The holder publishes the set's unit record at the
     set's last unit task, then puts the key, in the record's shard, so a
     waiter that finds the key reads the record. Runs that build other
     content of a set do not wait for each other. A holder keeps the claim

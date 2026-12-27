@@ -123,15 +123,16 @@ impl Run<'_> {
         w.bytes
     }
 
-    /// Of each package: whether it was fetched, what its records are, and what
+    /// Of each package: whether it was fetched, what its source set is, and what
     /// its manifest says of its own host traits, by lines (1 without a table).
     fn write_packages(&self, w: &mut Writer) {
         let owners = self.host_packages.iter();
         let owners = hd_base::btree_map(owners.map(|h| (usize::from(h.package), h)));
         for p in 0..self.table.packages.len() {
             w.u8(u8::from(self.fetched[p]));
-            w.u8(u8::from(self.rows.partial(p)));
-            w.hash(self.rows.unit_record(p));
+            let (set, partial) = self.source_sets[p];
+            w.u8(u8::from(partial));
+            w.hash(set);
             let host = owners.get(&p);
             w.u8(u8::from(host.is_some()));
             let Some(host) = host else { continue };

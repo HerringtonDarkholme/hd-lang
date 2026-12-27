@@ -18,8 +18,8 @@
 ## - `end JOB`, once the loop did it: nothing when the run stops there;
 ## - `wait`: waits until a worker ended a job, and gives the number of each job
 ##   that ended, and its answer. Nothing when the run stops there;
-## - `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
-##   SET`, for the index of a set's record, `row MODULE AT LEN KEY`, to take a
+## - `entry graph KEY`, the entry that ends a claim: nothing when there is none, and
+##   the run then has the claim. `record SET KEY`, for the index of a set's record, `row MODULE AT LEN KEY`, to take a
 ##   module's row (`pkg.check.job`), `text MODULE` and `flow MODULE`.
 ##
 ## A run stops where an instance failed or an input was not read, which the
@@ -56,11 +56,11 @@ pub struct By:
     pub tell: fn(string, &List[u8]) -> List[u8]
 
 impl Store for By:
-    fn claim(&mut self, package: usize, key: Hash128) -> bool:
-        (self.ask)("claim $package ${key.hex()}") == [49]
+    fn claim(&mut self, key: Hash128) -> bool:
+        (self.ask)("entry graph ${key.hex()}").is_empty()
 
-    fn record(&mut self, set: usize) -> List[u8]:
-        (self.ask)("record $set")
+    fn record(&mut self, set: usize, key: Hash128) -> List[u8]:
+        (self.ask)("record $set ${key.hex()}")
 
     fn text(&mut self, m: usize) -> string:
         string::from_utf8_lossy((self.ask)("text $m"))
@@ -317,7 +317,9 @@ fn step(next: &Do, w: &mut Writer) -> void:
             w.len(bytes.len())
             for b in bytes:
                 piece(w, b)
-        .Release(p) => head(w, 12, p)
+        .Release(key) =>
+            w.u8(12)
+            w.hash(key)
         .Settled(u) => head(w, 16, u)
         .Finish(work) => head(w, 13, work)
         _ => panic("a job is no step")

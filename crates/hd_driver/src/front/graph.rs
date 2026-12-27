@@ -5,8 +5,8 @@
 //! rows still hold.
 
 use super::{
-    Arc, CacheSection, Found, Hash128, Mutex, OnceLock, Reader, ReusedIface, Run, Stage, UnitIface,
-    decode_runs, lock, rows, selfhost, u32_of,
+    Arc, CacheSection, EntryKind, Found, Hash128, Mutex, OnceLock, Reader, ReusedIface, Run, Stage,
+    UnitIface, decode_runs, lock, rows, selfhost, u32_of,
 };
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
@@ -29,15 +29,6 @@ pub(crate) struct Loop {
 }
 
 impl Run<'_> {
-    /// The answer to `claim PACKAGE KEY`.
-    pub(super) fn claim(&self, package: &str, key: &str) -> Vec<u8> {
-        let has = (package.parse().ok())
-            .zip(u128::from_str_radix(key, 16).ok())
-            .is_some_and(|(p, key)| self.rows.claim(p, Hash128(key)));
-        self.count_lookup(super::EntryKind::Graph, !has);
-        vec![b'0' + u8::from(has)]
-    }
-
     /// The modules that module `m` depends on, itself left out: the module
     /// graph's dependency edges, which order initialization
     /// (`module.init.use-graph`).
@@ -62,6 +53,12 @@ impl Run<'_> {
                         let _ = clean.set(true);
                     }
                 }
+                continue;
+            }
+            if what == 12 {
+                let key = r.hash();
+                r.ok().then_some(())?;
+                self.put(EntryKind::Graph, key, &[]);
                 continue;
             }
             let at = r.u32() as usize;
@@ -102,7 +99,6 @@ impl Run<'_> {
                     let changed = r.u8() != 0;
                     self.rows.write(at, index, changed, &mut r);
                 }
-                12 => self.rows.release(at),
                 13 => lock(&self.counters).key_steps = at,
                 15 => {
                     let _ = self.init_runs[at].set(decode_runs(r.blob())?);

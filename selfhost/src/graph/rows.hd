@@ -15,6 +15,7 @@
 ## Cost: one read of a set's index, one probe per module and unit, and one
 ## write of a changed set.
 use pkg.hash.xxh3.Hash128
+use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Writer, reader, writer}
 
 ## The kinds of row.
@@ -26,6 +27,34 @@ pub let HEADER: u8 = 2
 ## the note of an order is what its job gave.
 pub let ORDER: u8 = 3
 pub let APART: u8 = 4
+
+## What the records of a run are apart by, beside their set: whether it takes
+## the modules' tests, and what the keys of the root package's modules hold of it.
+pub fn role_of(tested: bool, package: Hash128) -> Hash128:
+    let mut k = tagged("rows-v5")
+    k.u8(if tested: 1 else: 0)
+    k.hash(package)
+    finish(&k)
+
+## The key of the record of the source set called `name` whose rows are of `kind`,
+## [`CHECK`] or [`INTERFACE`]. A dependency supplies only its library, so the
+## record of its units is of its set and its own identity, for every root and
+## role. Every row still has its own keys (#3214).
+pub fn record_key(
+    toolchain: Hash128,
+    name: Hash128,
+    role: Hash128,
+    dependency: string?,
+    kind: u8,
+) -> Hash128:
+    let mut k = tagged("source-set-rows")
+    k.hash(toolchain)
+    k.hash(name)
+    k.u8(kind)
+    match dependency:
+        .Some(identity) => k.str(identity)
+        .None => k.hash(role)
+    finish(&k)
 
 ## A row of a record.
 pub struct Row:
@@ -198,6 +227,15 @@ tests:
         assert_equal([for r in &read_record(gone.index).rows => (r.path, r.at)], [("b", 0)])
         part := write_record(&old, &[row("c", 3, 1)], &listed(&["c"]), true)
         assert_equal([for r in &read_record(part.index).rows => r.path], ["a", "b", "c"])
+
+    it("a set has a record for each role, and a dependency one for all"):
+        let (lib, test) = (role_of(false, hash(1)), role_of(true, hash(1)))
+        key := fn(role: Hash128, of: string?, kind: u8) -> Hash128:
+            record_key(hash(2), hash(3), role, of, kind)
+        assert(key(lib, .None, CHECK) != key(test, .None, CHECK))
+        assert(key(lib, .None, CHECK) != key(lib, .None, INTERFACE))
+        assert_equal(key(lib, .Some("a"), INTERFACE), key(test, .Some("a"), INTERFACE))
+        assert(key(lib, .Some("a"), INTERFACE) != key(lib, .Some("b"), INTERFACE))
 
     it("bytes that are no index are an empty record"):
         assert(read_record([1, 0, 0, 0, 9]).rows.is_empty())

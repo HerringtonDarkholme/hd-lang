@@ -54,6 +54,7 @@ use pkg.graph.project.{
     places,
     split,
 }
+use pkg.graph.rows.{CHECK, INTERFACE, record_key, role_of}
 use pkg.graph.spelled.{Spelled, read_spelled}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.{BRIDGES, TABLE}
@@ -356,9 +357,11 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     if !table.ok() || !graph.ok() || !graph.at_end() || !listing.at_end():
         return .None
 
-    let mut records: List[(bool, bool, Hash128)] = []
+    # Of each, whether it was fetched, whether its set lists only some of its
+    # files, and the name of the set.
+    let mut sets: List[(bool, bool, Hash128)] = []
     for p in &mut packages:
-        records.push((r.u8() != 0, r.u8() != 0, r.hash()))
+        sets.push((r.u8() != 0, r.u8() != 0, r.hash()))
         p.host = owner(&mut r)
     skims := [for _ in &placed => read_skim(&mut r)]
     kept := [for _ in 0..r.count() => Kept {
@@ -468,6 +471,7 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
         let (module, name) = split(wire_path(*path))
         if project.module(module).is_some():
             project.declared.get_or_insert(module, []).push(name)
+    role := role_of(goal == .Tests || goal == .CheckTests, known.package)
     given := Given {
         flags,
         toolchain,
@@ -479,9 +483,16 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
             # Two packages of one name never share a row
             # (`module.dep.identity`).
             key: if p == 0: known.package else: package_key(package.identity),
-            fetched: records[p]._0,
-            partial: records[p]._1,
-            record: records[p]._2,
+            fetched: sets[p]._0,
+            partial: sets[p]._1,
+            checks: record_key(toolchain, sets[p]._2, role, .None, CHECK),
+            record: record_key(
+                toolchain,
+                sets[p]._2,
+                role,
+                if p == 0: .None else: .Some(package.identity),
+                INTERFACE,
+            ),
             requires: package.requires.clone(),
             roots: package_roots(&project, p),
         }],

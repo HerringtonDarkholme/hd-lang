@@ -41,7 +41,8 @@ pub struct Package:
     pub fetched: bool
     ## Its file set lists only some of its files.
     pub partial: bool
-    ## The key of the record of its units' rows.
+    ## The keys of the records of its modules' rows and of its units'.
+    pub checks: Hash128
     pub record: Hash128
     ## The packages it requires.
     pub requires: List[usize]

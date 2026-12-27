@@ -10,14 +10,14 @@
 //! Cost: one read of a record that the loop asks for, and one write of a
 //! changed one.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::ModuleTable;
 
-use crate::{CacheSection, ResultKey, lock};
+use crate::{CacheSection, values};
 
 /// The sections of a `check` entry that a row keeps: what a check of a
 /// package reads.
@@ -31,38 +31,17 @@ pub(crate) enum Kind {
     Header,
 }
 
-struct Set {
-    at: ResultKey,
-    kind: Hash128,
-    /// The record's bytes, and where those of its rows start.
-    old: OnceLock<Option<(Arc<[u8]>, usize)>>,
-}
-
-impl Set {
-    fn old(&self, store: &dyn CacheStore) -> Option<&(Arc<[u8]>, usize)> {
-        self.old
-            .get_or_init(|| {
-                let bytes: Arc<[u8]> = self.at.read(store, self.kind)?.into();
-                let mut r = Reader::new(&bytes);
-                r.blob();
-                let at = r.pos();
-                r.ok().then_some((bytes, at))
-            })
-            .as_ref()
-    }
-}
+/// A record: its key, and the bytes that the store had there, with where
+/// those of its rows start.
+type Set = (values::Place, Option<(Arc<[u8]>, usize)>);
 
 pub(crate) struct Rows<'a> {
     store: &'a dyn CacheStore,
-    /// Per package, the set of its modules and that of its units.
-    sets: Vec<Set>,
-    /// Per package, whether its set lists only some of its files.
-    partial: Vec<bool>,
+    /// Per package, the record of its modules and that of its units, once the
+    /// loop asked for them.
+    sets: Vec<OnceLock<Set>>,
     /// By [`Kind`] and place, the rows that this run made.
     made: [Vec<OnceLock<Arc<[u8]>>>; 3],
-    /// Per package, the key of the claim on its units that the run owes a put
-    /// or an abandon.
-    owed: Vec<Mutex<Option<Hash128>>>,
 }
 
 /// The blobs that `bytes[range]` is made of.
@@ -98,68 +77,44 @@ pub(crate) fn row(sections: &[impl AsRef<[u8]>]) -> Arc<[u8]> {
 }
 
 impl<'a> Rows<'a> {
-    pub(crate) fn new(
-        store: &'a dyn CacheStore,
-        toolchain: Hash128,
-        identities: &[(Hash128, bool)],
-        kind: Hash128,
-        table: &ModuleTable,
-    ) -> Self {
-        let kind = {
-            let mut h = hd_base::StableHasher::new("rows-v5");
-            h.hash(kind);
-            h.finish()
-        };
-        let sets = identities
-            .iter()
-            .enumerate()
-            .flat_map(|(p, &(key, _))| {
-                [false, true].map(move |units| {
-                    let mut record = hd_base::StableHasher::new("source-set-rows");
-                    // A dependency supplies only its library, so its units'
-                    // record is of its source set and its own identity, for
-                    // every root and role. Every row still has its own keys
-                    // (#3214).
-                    if units && p != 0 {
-                        record.str("dependency-units");
-                        record.str(&table.identities[p]);
-                    } else {
-                        record.hash(kind);
-                    }
-                    record.u8(u8::from(units));
-                    Set {
-                        at: ResultKey { toolchain, key },
-                        kind: record.finish(),
-                        old: OnceLock::new(),
-                    }
-                })
-            })
-            .collect();
-        let slots = |n: usize| (0..n).map(|_| OnceLock::new()).collect();
+    pub(crate) fn new(store: &'a dyn CacheStore, table: &ModuleTable) -> Self {
+        fn slots<T>(n: usize) -> Vec<OnceLock<T>> {
+            (0..n).map(|_| OnceLock::new()).collect()
+        }
         let units = table.units.len();
         Self {
             store,
-            sets,
-            partial: identities.iter().map(|(_, partial)| *partial).collect(),
+            sets: slots(2 * table.packages.len()),
             made: [slots(table.modules.len()), slots(units), slots(units)],
-            owed: identities.iter().map(|_| Mutex::default()).collect(),
         }
     }
 
-    pub(crate) fn partial(&self, p: usize) -> bool {
-        self.partial[p]
+    /// The index of set `at`'s record, which is under `key`; empty when there
+    /// is none.
+    pub(crate) fn index(&self, at: usize, toolchain: Hash128, key: Hash128) -> Vec<u8> {
+        let Some(set) = self.sets.get(at) else {
+            return Vec::new();
+        };
+        let (_, old) = set.get_or_init(|| {
+            let kind = EntryKind::Depfiles;
+            let place = values::Place {
+                kind,
+                toolchain,
+                key,
+            };
+            let old = place.read(self.store).and_then(|bytes| {
+                let mut r = Reader::new(&bytes);
+                r.blob();
+                let at = r.pos();
+                r.ok().then(|| (bytes.into(), at))
+            });
+            (place, old)
+        });
+        (old.as_ref()).map_or_default(|(bytes, _)| Reader::new(bytes).blob().to_vec())
     }
 
-    /// The key of the record of package `p`'s units.
-    pub(crate) fn unit_record(&self, p: usize) -> Hash128 {
-        let set = &self.sets[p * 2 + 1];
-        set.at.entry(set.kind)
-    }
-
-    /// The index of set `at`'s record, empty when it has none.
-    pub(crate) fn index(&self, at: usize) -> Vec<u8> {
-        let old = self.sets.get(at).and_then(|set| set.old(self.store));
-        old.map_or_default(|(bytes, _)| Reader::new(bytes).blob().to_vec())
+    fn old(&self, at: usize) -> Option<&(Arc<[u8]>, usize)> {
+        self.sets.get(at)?.get()?.1.as_ref()
     }
 
     /// The blobs of the row that set `at`'s record has at `range`.
@@ -168,7 +123,7 @@ impl<'a> Rows<'a> {
         at: usize,
         range: &std::ops::Range<usize>,
     ) -> Option<Vec<CacheSection>> {
-        let (bytes, start) = self.sets[at].old(self.store)?;
+        let (bytes, start) = self.old(at)?;
         sections_in(bytes, start + range.start..start + range.end)
     }
 
@@ -181,7 +136,7 @@ impl<'a> Rows<'a> {
     ) -> Option<Vec<CacheSection>> {
         let kept = self.stored(at, range)?;
         let empty = CacheSection {
-            bytes: Arc::clone(&self.sets[at].old(self.store)?.0),
+            bytes: Arc::clone(&self.old(at)?.0),
             range: 0..0,
         };
         let mut sections = vec![empty; KEPT[KEPT.len() - 1] + 1];
@@ -214,11 +169,13 @@ impl<'a> Rows<'a> {
     /// `rows` gives the places of (`piece` of `selfhost/src/graph/job.hd`),
     /// unless they are what the old one has.
     pub(crate) fn write(&self, at: usize, index: &[u8], changed: bool, rows: &mut Reader<'_>) {
-        let set = &self.sets[at];
-        let old = set.old(self.store);
+        // ruled out: the loop reads a record before it writes one.
+        let Some((place, old)) = self.sets.get(at).and_then(OnceLock::get) else {
+            return;
+        };
         let of_old = |r: &mut Reader<'_>| {
             let (from, len) = (r.u32() as usize, r.u32() as usize);
-            let (bytes, start) = old?;
+            let (bytes, start) = old.as_ref()?;
             bytes.get(start + from..start + from + len)
         };
         let mut w = Writer::default();
@@ -241,41 +198,7 @@ impl<'a> Rows<'a> {
             w.bytes.extend_from_slice(bytes.unwrap_or_default());
         }
         if changed {
-            set.at.write(self.store, set.kind, &w.bytes);
-        }
-    }
-
-    /// Claims package `p`'s units under `key`: waits for another run that has
-    /// the claim. Whether this one has it now.
-    pub(crate) fn claim(&self, p: usize, key: Hash128) -> bool {
-        let owes = self.store.get(EntryKind::Graph, &key).is_none();
-        if owes {
-            *lock(&self.owed[p]) = Some(key);
-        }
-        owes
-    }
-
-    /// Ends the claim on package `p`'s units, whose record is written.
-    pub(crate) fn release(&self, p: usize) {
-        // Owed until put: a stop before it ends the claim at the drop.
-        let mut owed = lock(&self.owed[p]);
-        let Some(key) = *owed else {
-            return;
-        };
-        let toolchain = self.sets[p * 2 + 1].at.toolchain;
-        let entry = hd_cache::encode_entry(EntryKind::Graph, crate::LAYOUT, key, toolchain, 0, &[]);
-        self.store.put(EntryKind::Graph, &key, &entry);
-        *owed = None;
-    }
-}
-
-/// A claim whose units' jobs did not all end ends with the run.
-impl Drop for Rows<'_> {
-    fn drop(&mut self) {
-        for owed in &self.owed {
-            if let Some(key) = lock(owed).take() {
-                self.store.abandon(EntryKind::Graph, &key);
-            }
+            place.write(self.store, &w.bytes);
         }
     }
 }

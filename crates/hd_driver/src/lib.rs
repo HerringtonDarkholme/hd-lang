@@ -1288,6 +1288,9 @@ struct Run<'a> {
     files: skims::FileSkims<'a>,
     /// Module checks, unit fingerprints and headers in one source-set record.
     rows: rows::Rows<'a>,
+    /// Per package, the name of its source set, which its records are under,
+    /// and whether that lists only some of its files.
+    source_sets: Vec<(Hash128, bool)>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
     /// Whether each file parses, once known.
@@ -2167,7 +2170,7 @@ fn run_setup<'r>(
     // test's or a fixture's. Every row checks its own key (#2723). A REPL
     // input lists the session up to it, so the later inputs' rows stay.
     let session = matches!(goal, Goal::ReplInput { .. });
-    let identities: Vec<(Hash128, bool)> = sets
+    let source_sets: Vec<(Hash128, bool)> = sets
         .iter()
         .zip(&table.identities)
         .map(|(source, package)| {
@@ -2294,18 +2297,7 @@ fn run_setup<'r>(
             (node, ModuleId::from_raw(u32_of(i)))
         })
         .collect();
-    // Root and module records distinguish the test role. Dependency
-    // units use the library across roots and roles (Rows::new).
-    let kind = {
-        let mut k = hd_base::StableHasher::new("rows-kind");
-        k.u8(u8::from(matches!(
-            goal,
-            Goal::CheckTests | Goal::Tests { .. }
-        )));
-        k.hash(decided.package);
-        k.finish()
-    };
-    let rows = rows::Rows::new(host.store, toolchain, &identities, kind, &table);
+    let rows = rows::Rows::new(host.store, &table);
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
     // each built in a frame of its own that holds it two or three times
     // over: the caller's stack pays for the larger, not their sum.
@@ -2351,6 +2343,7 @@ fn run_setup<'r>(
             .collect(),
         files,
         rows,
+        source_sets,
         skim: skims,
         clean: (0..n).map(|_| OnceLock::new()).collect(),
         looping: front::graph::Loop {

@@ -19,6 +19,7 @@ fn kind_of(name: &str) -> Option<EntryKind> {
         EntryKind::Check,
         EntryKind::Lint,
         EntryKind::Uses,
+        EntryKind::Graph,
     ]
     .into_iter()
     .find(|kind| kind.as_str() == name)

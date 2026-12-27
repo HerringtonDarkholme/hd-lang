@@ -101,8 +101,8 @@ pub enum Do:
     Runs(u: usize, runs: List[u8])
     ## Write the record of a set.
     Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
-    ## End the claim on the units of a package, which are written.
-    Release(package: usize)
+    ## End the claim of this key on the units of a package, which are written.
+    Release(key: Hash128)
     ## No job of unit `u` is left, nor one of its modules: what was held for
     ## them can go.
     Settled(u: usize)
@@ -131,9 +131,9 @@ pub trait Store:
     ## Claims the units of `package` under `key`: another process that has the
     ## claim is waited for. Whether this run has it, and owes a
     ## [`Do.Release`].
-    fn claim(&mut self, package: usize, key: Hash128) -> bool
-    ## The index of the record of a set, empty when there is none.
-    fn record(&mut self, set: usize) -> List[u8]
+    fn claim(&mut self, key: Hash128) -> bool
+    ## The index of the record of a set, under its key; empty when there is none.
+    fn record(&mut self, set: usize, key: Hash128) -> List[u8]
     ## The text of module `m`.
     fn text(&mut self, m: usize) -> string
     ## Takes the row of the check of module `m`, found under `key`, whose bytes
@@ -162,10 +162,10 @@ pub struct Run:
     # A set per package for its modules, and one for its units.
     records: List[(*Record)?]
     made: List[List[New]]
-    # Per package: the unit jobs left, whether the run has the claim, and
+    # Per package: the unit jobs left, the key of the claim that the run has, and
     # whether its units' record is written.
     units_left: List[usize]
-    claimed: List[bool]
+    claimed: List[Hash128?]
     written: List[bool]
     # Per module, whether its file parses, once known.
     clean: List[bool?]
@@ -245,7 +245,7 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         records: [for _ in 0..2 * packages => .None],
         made: [for _ in 0..2 * packages => []],
         units_left: [for _ in 0..packages => 0],
-        claimed: [for _ in 0..packages => false],
+        claimed: [for _ in 0..packages => .None],
         written: [for _ in 0..packages => false],
         clean: [for _ in 0..modules => .None],
         found: [for _ in 0..units => .None],
@@ -473,7 +473,9 @@ impl Run:
         match self.records[set]:
             .Some(r) => return r
             .None => pass
-        r := box(read_record(self.store.record(set)))
+        package := &self.given.packages[set / 2]
+        key := if set % 2 == 0: package.checks else: package.record
+        r := box(read_record(self.store.record(set, key)))
         self.records[set] = .Some(r)
         r
 
@@ -525,10 +527,11 @@ impl Run:
         p := self.given.units[u].package
         self.units_left[p] -= 1
         # Another run that waits for the claim reads the record after it.
-        if self.units_left[p] == 0 && self.claimed[p]:
-            self.write(p * 2 + 1)
-            self.written[p] = true
-            self.out.push(.Release(p))
+        if self.units_left[p] == 0:
+            for key in self.claimed[p]:
+                self.write(p * 2 + 1)
+                self.written[p] = true
+                self.out.push(.Release(key))
         self.one_less(u)
 
     # A header, check, path or parse of unit `u` that is a job of its own.
@@ -931,4 +934,5 @@ impl Run:
                 keys.push((hi, whole[p].lo, p))
         keys.sort()
         for (hi, lo, p) in keys:
-            self.claimed[p] = self.store.claim(p, Hash128 { lo, hi })
+            key := Hash128 { lo, hi }
+            self.claimed[p] = if self.store.claim(key): .Some(key) else: .None

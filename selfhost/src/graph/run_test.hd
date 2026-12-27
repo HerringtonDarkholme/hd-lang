@@ -60,11 +60,11 @@ struct Disk:
     flows: List[usize] = []
 
 impl Store for Disk:
-    fn claim(&mut self, package: usize, key: Hash128) -> bool:
-        self.claims.push("$package ${key.hex()}")
+    fn claim(&mut self, key: Hash128) -> bool:
+        self.claims.push(key.hex())
         true
 
-    fn record(&mut self, set: usize) -> List[u8]:
+    fn record(&mut self, set: usize, _key: Hash128) -> List[u8]:
         self.records.get(&set).map_or([], fn(r): r.clone())
 
     fn text(&mut self, m: usize) -> string:
@@ -97,6 +97,7 @@ fn given(sources: &List[Source]) -> Given:
             key: hash("package $p"),
             fetched: false,
             partial: false,
+            checks: hash("checks $p"),
             record: hash("record $p"),
             requires: [],
             roots: zero,
