@@ -42,9 +42,6 @@ pub enum Start {
     Ready(Enc),
     /// The child runs on its own thread.
     Run(ChildRun),
-    /// A named child whose selected engine runs in a separate process.
-    #[cfg(feature = "testing")]
-    Process(Box<Request>),
 }
 
 /// A named program the test provider accepted, before it starts.
@@ -131,12 +128,6 @@ impl ChildRun {
             &self.err.take(),
             capture_bytes,
         )
-    }
-
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn stop_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.running.stop.flag)
     }
 }
 
@@ -232,23 +223,6 @@ pub(crate) fn find(
 
 /// `run.start` of a test case's child: an accepted child instance starts
 /// on its thread, its unset output captured, or inherited when `inherit`.
-#[cfg(feature = "testing")]
-pub fn start(
-    bytes: &[u8],
-    grants: &Grants,
-    environment: &TestEnvironment,
-    env_overlay: &super::environment::Environment,
-    deadline: Option<Instant>,
-    inherit: bool,
-) -> wasmtime::Result<Start> {
-    let named = match find(bytes, grants, environment, env_overlay)? {
-        Found::Ready(encoded) => return Ok(Start::Ready(encoded)),
-        Found::Process(request) => return Ok(Start::Process(request)),
-        Found::Instance(named) => named,
-    };
-    Ok(start_named(named, deadline, inherit))
-}
-
 pub(crate) fn start_named(
     mut named: Box<Named>,
     deadline: Option<Instant>,

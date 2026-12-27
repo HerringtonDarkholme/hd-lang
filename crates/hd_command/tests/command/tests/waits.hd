@@ -1,0 +1,93 @@
+## What a run does while it waits or computes: a time limit ends either one, and
+## the output so far is out.
+use pkg.{Place, exits, place, wasmtime}
+use pkg.session.engines
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.{Child, Process, Stdio}
+use std.testing.{TestRunner, assert, assert_equal}
+
+# The file `main.hd` with `text`.
+fn file!(text: string) -> Place $ FsWrite + TestRunner:
+    place!("waits", [("main.hd", text)])
+
+# Starts `main.hd` with a standard input that stays open.
+fn started!(
+    at: &Place,
+    engine: string,
+    flags: List[string],
+) -> Child $ Env + FsRead + FsWrite + Process:
+    command := at.command!(["--engine", engine, flags..., "main.hd"])
+    # It passes each piece on as it comes.
+    command.program = "relay"
+    command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("hd")
+
+# A program that reads one line, whose standard input stays open and empty, and
+# others that wait or compute, in `main` or before it.
+it("passes a time limit"):
+    wasmtime()
+    # cost: a run of 100 ms for each of five programs.
+    for (name, text) in [
+        ("computing", "pub fn main() -> void:\n    while true: pass\n"),
+        (
+            "computing first",
+            "let first: i32 = spin()\n\nfn spin() -> i32:\n    while true: pass\n    1\n\npub fn main() -> void $ Console:\n    println(first)\n",
+        ),
+        (
+            "asleep",
+            "use std.time.{Clock, s, sleep}\n\npub fn main!() -> void $ Clock:\n    sleep!(s(60))\n",
+        ),
+        (
+            "asleep in a block",
+            "use std.task.block_on\nuse std.time.{Clock, s, sleep}\n\npub fn main() -> void $ Clock:\n    _ := block_on(sleep(s(60)))\n",
+        ),
+        (
+            "reading",
+            "use std.console.{ConsoleInput, read_line}\n\npub fn main!() -> void $ ConsoleInput:\n    _ := read_line!()\n",
+        ),
+    ]:
+        at := file!(text)
+        let mut child = started!(&at, "wasmtime", ["--time-limit=100ms"])
+        input := child.take_stdin().expect("standard input")
+        errors := child.take_stderr().expect("standard error")
+        # `wait!` closes the input, so the program has to end before.
+        said := string::from_utf8(errors.read_to_end!().expect("the errors")).expect("text")
+        input.close()
+        assert_equal(
+            (child.wait!().expect("hd").status, said),
+            (3, "panic: time-limit: the program exceeded its time limit\n"),
+            name,
+        )
+
+# `std-console.host.visible-text-sync`: the program waits for the test, which
+# waits for what the program printed before.
+it("shows its output before it waits"):
+    for engine in engines():
+        at := file!(
+            "use std.console.{ConsoleInput, print, read_line}\n\npub fn main!() -> void $ Console + ConsoleInput:\n    print(\"a\")\n    print(\"b\\r\\nc\\n\")\n    print(\"\")\n    print(\"tail\")\n    _ := read_line!()\n    println(\"over\")\n",
+        )
+        let mut child = started!(&at, engine, [])
+        input := child.take_stdin().expect("standard input")
+        output := child.take_stdout().expect("standard output")
+        let text = ""
+        # cost: at most one read per byte of a short text.
+        while text.len() < 9:
+            bytes := output.read!(100).expect("the output")
+            assert(!bytes.is_empty(), text)
+            text += string::from_utf8(bytes).expect("text")
+        assert_equal(text, "ab\r\nc\ntail", engine)
+        input.write!("go\n".to_utf8()).expect("a line")
+        rest := output.read!(100).expect("the output")
+        assert_equal(string::from_utf8(rest).expect("text"), "over\n", engine)
+        exits(&child.wait!().expect("hd"), 0)
+
+# What is held is bounded: a program that computes on has shown some of it.
+it("shows some of a long output before it ends"):
+    wasmtime()
+    at := file!(
+        "pub fn main() -> void $ Console:\n    line := \"x\".repeat(1000)\n    for _ in 0..80: println(line)\n    while true: pass\n",
+    )
+    let mut child = started!(&at, "wasmtime", [])
+    output := child.take_stdout().expect("standard output")
+    assert(!output.read!(100).expect("the output").is_empty(), "nothing")
+    child.kill()

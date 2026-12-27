@@ -1,0 +1,106 @@
+marks 9
+not text: invalid UTF-8: granted/raw
+its bytes true
+not text: invalid UTF-8: granted/raw
+its bytes true
+not text: invalid UTF-8: granted/raw
+its bytes true
+made twice: done
+read a directory: is a directory: granted/dir
+bytes of a directory: is a directory: granted/dir
+list a directory: Result.Ok(1)
+stat a directory: Result.Ok(Option.Some(EntryKind.Directory))
+read below a file: not a directory: granted/file/child
+bytes of below a file: not a directory: granted/file/child
+list below a file: Result.Err(FsError.NotADirectory(path=Path("granted/file/child")))
+stat below a file: Result.Ok(Option.None)
+read absent: not found: granted/absent
+bytes of absent: not found: granted/absent
+list absent: Result.Err(FsError.NotFound(path=Path("granted/absent")))
+stat absent: Result.Ok(Option.None)
+write dir: is a directory: granted/dir
+append dir: is a directory: granted/dir
+write file/child: not a directory: granted/file/child
+append file/child: not a directory: granted/file/child
+make a file a directory: not a directory: granted/file
+make nothing: access to  is not granted
+a NUL: true
+a NUL: true
+granted/list/a a EntryKind.Directory 0 true
+granted/list/a\b a\b EntryKind.File 2 true
+granted/list/link link EntryKind.Symlink 2 true
+granted/list/z z EntryKind.File 1 true
+granted/list/é é EntryKind.File 5 true
+granted/list/link link EntryKind.Symlink 2 true
+granted/list/link link EntryKind.File 5 true
+make where a link leads nowhere: not found: granted/list/dangling
+remove a link: done
+its file stays: "hello"
+dot granted/list/./a
+first is the first true, itself true
+alias is the first true, itself true
+other is the first false, itself false
+symbol is the first true, itself false
+link over a file: already exists: granted/other
+written through its other name: "changed"
+newer true
+copied 0 true 416
+copied 1 true 416
+copied 4096 true 416
+copied 3145745 true 416
+copy onto itself: done
+which stays: "changed"
+too large: File size (2147483648) is greater than 2 GiB
+open granted/open true false: not found: granted/open
+open granted/open false true: done
+open granted/open true true: done
+open read/open true false: done
+open read/open false true: access to read/open is not granted
+open read/open true true: access to read/open is not granted
+open write/open true false: access to write/open is not granted
+open write/open false true: done
+open write/open true true: access to write/open is not granted
+open outside/open true false: access to outside/open is not granted
+open outside/open false true: access to outside/open is not granted
+open outside/open true true: access to outside/open is not granted
+read outside/a: access to outside/a is not granted
+read granted/../outside/a: access to granted/../outside/a is not granted
+read granted/dir/../../outside/a: access to granted/dir/../../outside/a is not granted
+read granted/absent/../file: not found: granted/absent/../file
+read granted/file/../file: not a directory: granted/file/../file
+read granted/dir/../file: "hello"
+write out: access to granted/../outside/a is not granted
+remove out: access to granted/dir/../../outside/a is not granted
+a NUL outside Result.Err(FsError.NotGranted(path=Path("outside/a\0b")))
+link out: access to outside/link is not granted
+link again: access to granted/to-dir is not granted
+to-file leads to Result.Err(FsError.NotGranted(path=Path("outside/a")))
+list/dangling leads to Result.Ok(Option.Some(Path("missing")))
+read through: access to outside/a is not granted
+write through: access to outside/a is not granted
+append through: access to outside/a is not granted
+read below: access to outside/a is not granted
+write below: access to outside/new is not granted
+list below: Result.Err(FsError.NotGranted(path=Path("outside")))
+make below: access to outside/new is not granted
+remove below: access to outside/a is not granted
+up from where a link leads: access to outside/a is not granted
+remove a link outside: access to outside/in is not granted
+rename outside/in granted/moved: access to outside/in is not granted
+rename granted/file outside/moved: access to outside/moved is not granted
+rename read/a write/moved: access to read/a is not granted
+hard link outside/a granted/hard: access to outside/a is not granted
+hard link granted/file outside/hard: access to outside/hard is not granted
+copy read/a write/copy: done
+copy write/copy granted/copy: access to write/copy is not granted
+copy granted/file read/copy: access to read/copy is not granted
+remove a link inside: access to outside/a is not granted
+remove write/a/b: done
+remove write/a: done
+remove write/copy: done
+remove write/open: done
+remove write: done
+make it again: done
+write in it: done
+remove a temporary directory: done
+it is gone true

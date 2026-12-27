@@ -168,6 +168,19 @@ export function resolvePath(path: string, cwd = process.cwd(), links = 0): strin
   return out;
 }
 
+// Where an operation on `path` acts: where a link at the last name leads, or
+// that link itself when the operation does not `follow` it
+// (cli.cap.scope.path.resolved). A relative path is from `cwd`.
+export function resolveTarget(path: string, cwd = process.cwd(), follow = true): string {
+  // Windows resolves every `..` by its text first, so the last name is that of
+  // the lexical path.
+  const own = follow || sep !== "\\" ? path : resolve(cwd, path);
+  const name = basename(own);
+  return follow || name === "" || name === "." || name === ".."
+    ? resolvePath(path, cwd)
+    : join(resolvePath(dirname(own), cwd), name);
+}
+
 // How many symbolic links one resolution follows before it stops, as the
 // OS does with `ELOOP`; the access then fails on its own.
 const MAX_LINKS = 40;
@@ -343,7 +356,8 @@ export const beforeDotDot = (path: string): "NotFound" | "NotADirectory" | undef
 
 // One decoder for every `read_text!` (#1901): a fatal decoder throws on
 // invalid UTF-8, and `decode` without `stream` keeps no state between calls.
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+// A byte order mark is text like any other (`ignoreBOM` keeps it).
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // `left` before `right` in the byte order of their UTF-8 encodings, without
 // encoding them (#1901). UTF-8 orders as code points; UTF-16 code units

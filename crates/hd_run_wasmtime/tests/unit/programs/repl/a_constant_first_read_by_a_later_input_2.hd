@@ -1,2 +1,0 @@
-use pkg.limits.{LIMIT, NAME, READY, SIZES, TOTAL, WIDEST, count}
-println("$LIMIT $READY $NAME ${SIZES.len()} ${SIZES[1]} $WIDEST $TOTAL ${count()}")

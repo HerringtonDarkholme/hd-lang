@@ -1,0 +1,33 @@
+## What a program sees of the commands it runs, on each engine: how they end,
+## what they are given, where their output goes (`std-process`), and that none
+## outlives a call its caller gave up on (`std-process.cancel`).
+use pkg.session.engines
+use pkg.{place, program, unix}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.{TestRunner, assert_equal}
+use std.time.minutes
+
+it("runs commands and ends them", timeout=2minutes):
+    # The commands are shell scripts.
+    unix()
+    # cost: two runs for each engine.
+    for engine in engines():
+        at := place!(
+            "children-$engine",
+            [
+                ("hd.toml", program!("children/package.toml")),
+                ("src/main.hd", program!("children/main.hd")),
+                ("work/kept", ""),
+            ],
+        )
+        ran := at.hd!(["run", "--engine", engine])
+        assert_equal(
+            (ran.stdout, ran.status),
+            (program!("children/main.txt"), 0),
+            "$engine: ${ran.stderr}",
+        )
+        # A grant comes before any look at the program or its arguments.
+        refused := at.hd!(["run", "--engine", engine, "--cap", "Process=git", "--", "refused"])
+        assert_equal(refused.stdout, "refused program not granted, program not granted\n", engine)

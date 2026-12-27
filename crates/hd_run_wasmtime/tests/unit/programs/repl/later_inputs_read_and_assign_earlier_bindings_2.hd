@@ -1,2 +1,0 @@
-fn doubled() -> i32:
-    price(+2) * +2

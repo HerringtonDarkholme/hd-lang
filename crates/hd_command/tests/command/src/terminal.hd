@@ -72,7 +72,6 @@ impl Terminal:
                 panic("the session ended before it showed $text: ${self.left}")
             # A piece ends between two writes of `hd`, never in an escape.
             self.left += self.escapes.replace_all(string::from_utf8_lossy(piece), fn(_found): "")
-        ""
 
     ## Presses each key of `text` once the last one is shown: the editor holds
     ## back the keys that arrive together until another one comes.

@@ -1,0 +1,9 @@
+use std.fs.{FsWrite, write_text}
+use std.path.Path
+
+pub fn main!() -> void $ Console + FsWrite:
+    write_text!(Path("spinning"), "yes").unwrap()
+    let mut n: u64 = 1
+    while n != 0:
+        n = n * 3 % 1000003
+    println("$n")

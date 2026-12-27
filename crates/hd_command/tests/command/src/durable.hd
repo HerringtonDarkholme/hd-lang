@@ -90,10 +90,11 @@ impl Held:
         assert_equal(self.output.read_line!().expect("standard output"), .Some("stopped\n"))
 
 ## The kinds of row that a test looks for, as a journal numbers them
-## (`crates/hd_run/src/durable.rs`): a call, its result, the end of a step's
-## attempt, and the end of the run.
+## (`crates/hd_run/src/durable.rs`): a call, its result, its
+## abort, the end of a step's attempt, and the end of the run.
 pub let CALL: u8 = 1
 pub let RESULT: u8 = 2
+pub let ABORT: u8 = 3
 pub let STEP_END: u8 = 7
 pub let END: u8 = 8
 
@@ -131,6 +132,15 @@ fn little(bytes: &List[u8], at: usize, size: usize) -> usize:
     value
 
 impl Row:
+    ## The index of the call that a result or an abort ends.
+    pub fn op(&self) -> usize:
+        usize(number(&self.payload, 0)._0)
+
+    ## Whether the row's payload holds `text`: a journal names an import only at
+    ## its first call.
+    pub fn holds(&self, text: string) -> bool:
+        string::from_utf8_lossy(self.payload.clone()).contains(text)
+
     ## The category of the panic that ended a step's attempt or the run.
     pub fn category(&self) -> string?:
         # An attempt's end names its step and its number first.

@@ -7,12 +7,14 @@
 ## its row boundaries, which is the journal that a crash right after that row
 ## reached storage leaves: the stopped run that a signal or a host failure
 ## leaves differs from it only in rows that a resume never reads.
-use pkg.durable.{CALL, END, RESULT, Row, Run, announced, listed, refused, rows}
+use pkg.durable.{ABORT, CALL, END, RESULT, Row, Run, announced, listed, refused, rows}
 use pkg.{Place, exits, place, program, unix, wasmtime}
 use std.encoding.json.{Json, Number, parse}
-use std.fs.{FsRead, FsWrite, write_bytes}
+use std.fs.{FsRead, FsWrite, rename, write_bytes}
 use std.host.{Env, Sys}
+use std.net.{Net, TcpListener, listen}
 use std.process.{Process, ProcessOutput}
+use std.task.race
 use std.testing.TestRunner
 use std.time.minutes
 
@@ -28,9 +30,17 @@ fn finished!(
     name: string,
     more: List[string],
 ) -> Finished $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    finished_beside!(name, more, [])
+
+# [`finished!`], run in a directory that also has `files`.
+fn finished_beside!(
+    name: string,
+    more: List[string],
+    files: List[(string, string)],
+) -> Finished $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
     unix()
     wasmtime()
-    at := place!(name, [("main.hd", program!("durable_runs/$name.hd"))])
+    at := place!(name, [("main.hd", program!("durable_runs/$name.hd")), files...])
     let (id, journal) = another!(&at, more)
     Finished { at, id, rows: rows(&journal), journal }
 
@@ -59,6 +69,13 @@ impl Finished:
     # them.
     fn answered(&self) -> usize:
         1 + self.rows.iter().position(fn(row): row.kind == RESULT).expect("a result")
+
+    # Cuts the journal right after its first sleep, and resumes it.
+    fn after_the_sleep!(&self) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        call := self.rows.iter().position(fn(row): row.holds("sleep.start")).expect("a sleep")
+        slept := self.rows.iter().position(fn(row): row.kind == RESULT && row.op() == call)
+        self.cut!(slept.expect("the end of the sleep") + 1)
+        self.resume!([])
 
     fn resume!(&self, more: List[string]) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
         self.at.hd!(["resume", self.id, more...])
@@ -111,6 +128,141 @@ it("resumes a run from the row that a crash cut it after", timeout=10minutes):
             ends(&run.at.hd!(["resume"]), left)
             now := run.listed!()
             assert_equal((now.status, now.exit), ("finished", .Some(5)))
+
+# `cli.resume.resend.file`: an append that was on its way at the crash is
+# settled by the file, whether it had reached it or not: nothing is charged
+# twice.
+it("charges a ledger once whatever row a crash cut the run after", timeout=10minutes):
+    run := finished!("ledger", [])
+    lines := ["charge\n", "remind\n"]
+    ledger := run.at.root.join("ledger")
+    aside := run.at.root.join("aside")
+    # The calls are an append, a sleep and an append.
+    calls := [for row in &run.rows if row.kind == CALL => row.end]
+    for count in 1..run.rows.len():
+        end := run.rows[count - 1].end
+        begun := [calls[0], calls[2]].iter().filter(fn(call): *call <= end).count()
+        ended := run.rows.slice(0, count).filter(fn(row): row.kind == RESULT).len()
+        done := if ended == 0: 0 else if ended < 3: 1 else: 2
+        for torn in [0, (run.rows[count].end - end) / 2]:
+            # What had reached the file: each append whose result is kept, and
+            # perhaps the one after it.
+            for reached in done..=begun:
+                run.cut!(count, torn=torn)
+                if reached == 0:
+                    # No append made the file yet. A rename keeps the run's own.
+                    rename!(ledger, aside).unwrap()
+                else:
+                    run.at.write!([("ledger", lines.slice(0, reached).join(""))])
+                ends(&run.resume!([]), "order 42 done\n", status=0)
+                assert_equal(
+                    run.at.read!("ledger"),
+                    "charge\nremind\n",
+                    "$count rows, $reached reached",
+                )
+                if reached == 0:
+                    rename!(aside, ledger).unwrap()
+
+# `cli.resume.resend`: calls that overlapped, and one that was aborted. Each
+# ends once, by its result or its abort, in the record that a resume leaves.
+it("resumes overlapping calls and an abort once each", timeout=10minutes):
+    run := finished!("overlap", [])
+    whole := settled(&run.rows)
+    assert_equal(whole, (4, 3, 1))
+    for count in 1..run.rows.len():
+        next := run.rows[count].end - run.rows[count - 1].end
+        for torn in [0, next / 2]:
+            run.cut!(count, torn=torn)
+            # The line comes after every call.
+            ends(&run.resume!([]), "a b fast\n", status=0)
+            assert_equal(settled(&rows(&run.at.bytes!(run.file("journal")))), whole, "$count rows")
+
+# How many calls `rows` has, how many ended by a result and how many by an
+# abort. No call ends twice.
+fn settled(rows: &List[Row]) -> (usize, usize, usize):
+    results := [for row in rows if row.kind == RESULT => row.op()]
+    aborts := [for row in rows if row.kind == ABORT => row.op()]
+    let mut ends = [results.clone()..., aborts.clone()...]
+    ends.sort()
+    ends.dedup()
+    assert_equal(ends.len(), results.len() + aborts.len(), "a call ends twice")
+    (rows.iter().filter(fn(row): row.kind == CALL).count(), results.len(), aborts.len())
+
+# `cli.resume.lost`: what a program held open at the crash is closed after the
+# resume, and what it opens then never takes the lost one's place.
+it("closes a file and loses a child held across the crash", timeout=5minutes):
+    file := finished_beside!("lost_file", [], [("first", "abcd"), ("second", "wxyz")])
+    ends(&file.after_the_sleep!(), "Result.Err(IoError.Closed)\nResult.Ok([119, 120])\n", status=0)
+    child := finished!("lost_child", [])
+    lost := "the durable run stopped while the child ran; the child is lost\n"
+    ends(&child.after_the_sleep!(), lost, status=0)
+
+# A listener's own port on the loopback address.
+fn listening!() -> (*mut dyn TcpListener, string) $ Net:
+    listener := listen!("127.0.0.1", 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    (listener, "$port")
+
+it("closes a socket held across the crash", timeout=5minutes):
+    let (listener, port) = listening!()
+    race!(greets(listener), loses_a_socket(port))
+    listener.close().unwrap()
+
+fn loses_a_socket!(port: string) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    run := finished_beside!("lost_socket", [], [("port", port)])
+    ends(&run.after_the_sleep!(), "Result.Err(NetError.Closed)\n", status=0)
+
+# Sends each connection its bytes, and keeps it open.
+fn greets!(listener: *mut dyn TcpListener) -> void:
+    # The run connects, and its resume does not.
+    using! stream = listener.accept!().unwrap()
+    stream.write!("okok".to_utf8()).unwrap()
+    _ := listener.accept!()
+
+# `cli.resume.resend`: a completed call is not sent again, and the one that had
+# no result at the crash is.
+it("sends each charge without a result once more", timeout=10minutes):
+    let (listener, port) = listening!()
+    let mut none: List[string] = []
+    charges := box(none)
+    race!(serves(listener, charges), charges_once(port, charges))
+    listener.close().unwrap()
+
+fn charges_once!(
+    port: string,
+    charges: *mut List[string],
+) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    run := finished_beside!("charges", [], [("port", port)])
+    all := ["/charge/0", "/charge/1", "/charge/2"]
+    assert_equal(&charges.clone(), &all)
+    posts := [for charge in &all => run.rows.iter()
+        .position(fn(row): row.holds(charge.clone()))
+        .expect("a charge")]
+    for count in 1..run.rows.len():
+        kept := run.rows.slice(0, count)
+        answered := fn(post: usize) -> bool:
+            kept.iter().any(fn(row): row.kind == RESULT && row.op() == post)
+        left := [for (charge, post) in all.iter().zip(&posts) if !answered(*post) => charge.clone()]
+        next := run.rows[count].end - run.rows[count - 1].end
+        for torn in [0, next / 2]:
+            run.cut!(count, torn=torn)
+            charges.clear()
+            ran := run.resume!([])
+            assert(ran.status == 0 && ran.stdout.ends_with("done\n"), "$count rows: ${debug(ran)}")
+            assert_equal(&charges.clone(), &left, "$count rows")
+
+# Answers each `POST`, and adds its path to `charges`.
+fn serves!(listener: *mut dyn TcpListener, charges: *mut List[string]) -> void:
+    while true:
+        stream := listener.accept!().unwrap()
+        let text = ""
+        # The body is one digit.
+        while text.split_once("\r\n\r\n").is_none_or(fn(parts): parts._1 == ""):
+            text += string::from_utf8_lossy(stream.read!(4096).unwrap())
+        charges.push(text.split(" ").nth(1).expect(text).to_string())
+        stream.write!("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_utf8())
+            .unwrap()
+        _ := stream.close()
 
 # `cli.resume.refused.damaged`, `cli.resume.list.detail`, `cli.resume.cancel`:
 # a damaged row with rows after it is no torn tail. The resume is refused and
@@ -204,6 +356,20 @@ it("refuses a resume that diverges from the record, and keeps it", timeout=5minu
     assert_equal(found[0].get("severity"), .Some(Json.Text("error")))
     says := found[0].get("message").and_then(fn(m): m.as_text()).expect(machine.stderr)
     assert(says.contains("diverged at row 1: "), says)
+
+# `cli.resume.diverged`: a program that ends while the record still has a call.
+it("refuses a resume whose program ends before the record", timeout=5minutes):
+    run := finished!("two_lines", [])
+    other := finished!("quick", [])
+    run.cut!(run.answered())
+    run.put!("program.wasm", &other.at.bytes!(other.file("program.wasm")))
+    _ := run.pin!(run.config!(), "program_hash", other.config!().get("program_hash").unwrap())
+    ran := run.resume!([])
+    refused(
+        &ran,
+        "diverged at row 1: the program ended with status 0, but the journal has a call of",
+    )
+    assert_equal(ran.stdout, "", "nothing replayed prints")
 
 # `cli.resume.pinned`, Refused Runs: a run kept by another hd that reads its
 # journal format and serves its ABI resumes, whatever else that hd wrote in

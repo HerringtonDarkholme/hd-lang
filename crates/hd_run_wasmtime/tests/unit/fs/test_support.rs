@@ -7,7 +7,7 @@ use hd_testkit::Scratch;
 
 use hd_run_wasmtime::internals::codec::Enc;
 
-use hd_run_wasmtime::internals::fs::api::{call, call_until};
+use hd_run_wasmtime::internals::fs::api::call_until;
 
 /// A fresh directory under the temporary directory, removed on drop.
 pub(crate) fn temp_dir() -> Scratch {
@@ -36,15 +36,6 @@ pub(crate) fn error(text: &str, variant: u64) -> Enc {
     let mut e = Enc::default();
     e.leb(1).leb(variant).str(text);
     e
-}
-
-pub(crate) fn invoke(method: &str, path: &str, payload: Option<&[u8]>) -> Enc {
-    let mut args = Enc::default();
-    args.str(path);
-    if let Some(bytes) = payload {
-        args.bytes(bytes);
-    }
-    call(key(method), method, args.done(), &Grants::default()).expect("host call")
 }
 
 pub(crate) fn limited(

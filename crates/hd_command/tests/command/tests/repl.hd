@@ -3,44 +3,17 @@
 ## look at what a transcript cannot: the text of diagnostics and of panics, the
 ## standard error stream, a session that starts below the package root, its
 ## standard input, and a terminal's keys.
-use pkg.{Place, exits, has_wasmtime, manifest, place, program, unix, wasmtime}
+use pkg.{Place, manifest, place, program, unix, wasmtime}
+use pkg.session.{engines, outside, session}
 use pkg.terminal.terminal
-use std.fs.{FsRead, FsWrite, write_bytes}
-use std.host.{Env, Sys}
-use std.process.Process
+use std.fs.FsWrite
+use std.host.Sys
 use std.testing.{TestRunner, assert, assert_equal, it_each}
 use std.time.{Clock, ms, sleep}
-
-# The engines of the command under test.
-fn engines() -> List[string] $ Env:
-    if has_wasmtime(): ["node", "wasmtime"] else: ["node"]
-
-# A directory `name` outside any package.
-fn outside!(name: string) -> Place $ FsWrite + TestRunner:
-    place!(name, [("none", "")])
 
 # The package `shop` with `files`.
 fn shop!(files: List[(string, string)]) -> Place $ FsWrite + TestRunner:
     place!("shop", [("hd.toml", manifest("shop")), files...])
-
-# What a session of `lines` in `at` writes: its output and its errors in one
-# stream, as a terminal shows them, without the lines after its prompts.
-fn session!(
-    at: &Place,
-    lines: List[string],
-    engine: string = "",
-    input: List[u8] = [],
-) -> List[string] $ Env + FsRead + FsWrite + Process:
-    at.write!([("session.in", lines.join("\n") + "\n")])
-    on := if engine == "": engines().last().expect("an engine") else: engine
-    # The program that starts `hd` for a test passes only text on.
-    write_bytes!(at.root.join("typed"), input).expect("typed")
-    args := ["--repl", "--engine", on, "session.in"]
-    ran := at.shell!("\"$0\" \"$@\" <typed 2>&1", args).run!().expect("hd")
-    exits(&ran, 0)
-    [for line in ran.stdout.lines() if !line.starts_with("hd>") && !line.starts_with(
-        "...",
-    ) => line.to_string()]
 
 # Asserts that each of `lines` starts as `wanted` says, one for each.
 fn begin(lines: &List[string], wanted: List[string]) -> void:

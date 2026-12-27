@@ -1,1 +1,0 @@
-let mut prices: Map[string, u32] = {}

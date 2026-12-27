@@ -1,0 +1,155 @@
+## What a program sees of the commands it runs: their output and how they end,
+## what they are given, where their output goes, and that none outlives the
+## call that its caller gave up on.
+use std.convert.From
+use std.fs.{FsRead, FsWrite, read_text, stat, write_text}
+use std.cli.Args
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput, Stdio}
+use std.task.{TimedOut, apply, join, timeout}
+use std.time.{Clock, ms, sleep}
+
+fn shell(script: string) -> *mut Command:
+    Command::new("sh").arg("-c").arg(script)
+
+fn shown(ran: Result[ProcessOutput, ProcessError]) -> string:
+    match ran:
+        .Ok(out) => "${out.status} ${debug(out.signal)} ${debug(out.stdout)} ${debug(out.stderr)}"
+        .Err(error) => "$error"
+
+fn ends!() -> void $ Console + Process:
+    for script in [
+        "printf out; printf err >&2; exit 7",
+        "kill -TERM \$\$",
+        "kill -KILL \$\$",
+        # An exit of 137 is no signal.
+        "exit 137",
+        "pwd | sed 's/.*\\///'",
+    ]:
+        println("$script: ${shown(shell(script).current_dir(Path("work")).run!())}")
+    println(
+        "literal: ${shown(shell("printf '%s' \"\$1\"").arg("fixture").arg("a; \$(echo no)").run!())}",
+    )
+    # Both streams fill while the input is still being written.
+    zeros := "dd if=/dev/zero bs=65536 count=4"
+    let input: List[u8] = List::filled(262144, 0)
+    ran := shell("$zeros 2>/dev/null; $zeros >&2 2>/dev/null; wc -c | tr -d ' '")
+        .stdin_bytes(input.clone())
+        .run!()
+        .unwrap()
+    println("drained ${ran.stdout.len()} ${ran.stderr.len()} ${ran.stdout.ends_with("262144\n")}")
+    early := shell("exec 0<&-; printf out; exit 7").stdin_bytes(input).run!()
+    println("an early exit ${shown(early)}")
+
+fn refusals!() -> void $ Console + Process:
+    for command in [
+        Command::new("hd-no-such-program"),
+        Command::new(""),
+        Command::new("a\0b"),
+        Command::new("sh").arg("first").arg("a\0b"),
+        Command::new("sh").env("A", "1").env("B=C", "2"),
+        Command::new("sh").env("", "1"),
+        Command::new("sh").env("A", "a\0b"),
+        Command::new("sh").current_dir(Path("a\0b")),
+        Command::new("sh").current_dir(Path("hd-no-such-directory")),
+    ]:
+        println(debug(shown(command.run!())))
+
+fn environments!() -> void $ Console + Process:
+    script := "printf '%s %s' \"\${EDIT-none}\" \"\${HOME-none}\""
+    edited := shell(script)
+        .env("EDIT", "first")
+        .env_remove("EDIT")
+        .env("EDIT", "last")
+        .env_remove("HOME")
+    println("edited ${shown(edited.run!())}")
+    println(
+        "cleared ${shown(Command::new("/bin/sh").arg("-c").arg(script).env_clear().env("EDIT", "only").run!())}",
+    )
+    println("untouched ${shell("printf '%s' \"\$HOME\"").run!().unwrap().stdout != ""}")
+
+fn outputs!() -> void $ Clock + Console + FsRead + FsWrite + Process:
+    log := Path("work/log")
+    write_text!(log, "prior:").unwrap()
+    script := "printf A; while [ ! -e work/go ]; do sleep 0.01; done; printf B >&2; printf C; exit 7"
+    logged := shell(script).stdout(.Append(log)).stderr(.Append(log))
+    let (ran, _) = join!(logged.run(), releases(log))
+    println("a live log ${shown(ran)}, then ${read_text!(log).unwrap()}")
+    for (name, out, err) in [("out", true, false), ("err", false, true), ("both", true, true)]:
+        to := Path("work/$name")
+        command := shell("printf O; printf E >&2")
+        if out:
+            _ := command.stdout(.Append(to))
+        if err:
+            _ := command.stderr(.Append(to))
+        println("$name ${shown(command.run!())}, then ${read_text!(to).unwrap()}")
+    println("nowhere ${shown(shell("printf O; printf E >&2").stdout(.Null).stderr(.Null).run!())}")
+    # Both grants come before either file, and before the child.
+    for out in ["work/allowed", "first"]:
+        ran := Command::new("hd-no-such-program")
+            .stdout(.Append(Path(out)))
+            .stderr(.Append(Path("second")))
+            .run!()
+        println("${shown(ran)}, made ${stat!(Path("work/allowed")).unwrap().is_some()}")
+
+fn releases!(log: Path) -> void $ Clock + Console + FsRead + FsWrite:
+    while read_text!(log).unwrap() != "prior:A":
+        sleep!(ms(5))
+    write_text!(Path("work/go"), "").unwrap()
+
+# Whether each process that `file` names is gone, waiting a while for it.
+fn gone!(file: string) -> bool $ Clock + FsRead + Process:
+    pids := read_text!(Path(file)).unwrap().trim_end().to_string()
+    for _ in 0..1000:
+        if (
+            shell("for pid in $pids; do kill -0 \$pid 2>/dev/null && exit 1; done; exit 0")
+                .run!()
+                .unwrap()
+                .status
+            == 0
+        ):
+            return true
+        sleep!(ms(10))
+    false
+
+@derive(Debug)
+enum Late:
+    GivenUp
+    Failed(string)
+
+impl From[TimedOut] for Late:
+    fn from(_error: TimedOut) -> Late:
+        .GivenUp
+
+fn given_up!(command: *mut Command, file: string) -> string $ Clock + FsRead + Process:
+    let ran: Result[string, Late] = apply!(timeout(ms(300)), fn!() -> Result[
+        string,
+        Late,
+    ] $ Process:
+        command.run!().map(fn(_out): "it ended").map_err(fn(error): Late.Failed("$error"))
+    )
+    "${debug(ran)}, gone ${gone!(file)}"
+
+fn lifetimes!() -> void $ Clock + Console + FsRead + Process:
+    # A child that ignores the signal to end, and its own child.
+    script := "trap '' TERM; sleep 30 & echo \$\$ \$! > work/PIDS; wait"
+    println("a group ${given_up!(shell(script.replace("PIDS", "group")), "work/group")}")
+    streams := shell(script.replace("PIDS", "shared")).stdout(.Inherit).stderr(.Inherit)
+    println("sharing streams ${given_up!(streams, "work/shared")}")
+    # A child that ended while its own child holds the pipes.
+    holds := "exec 3<&0; sleep 30 0<&3 1>/dev/null & echo \$! > work/holder; exit 0"
+    println(
+        "a holder ${given_up!(shell(holds).stdin_bytes(List::filled(262144, 0)), "work/holder")}",
+    )
+
+pub fn main!() -> void $ Args + Clock + Console + FsRead + FsWrite + Process:
+    if !$.use(Args).list().is_empty():
+        println(
+            "refused ${shown(Command::new("hd-no-such-program").run!())}, ${shown(Command::new("a\0b").run!())}",
+        )
+        return
+    ends!()
+    refusals!()
+    environments!()
+    outputs!()
+    lifetimes!()

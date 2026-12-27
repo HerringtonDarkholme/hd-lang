@@ -1,0 +1,38 @@
+partial "ab" "" "cdef"
+given up NetError.Timeout
+the next "xy" "z"
+expired NetError.Timeout
+after it "again"
+last "last"
+end "" ""
+closed NetError.Closed Result.Err(NetError.Closed)
+a read whose stream closes NetError.Closed, its peer ""
+an accept Result.Err(NetError.Closed)
+refused true
+a receive Result.Err(NetError.Closed)
+closed first Result.Err(NetError.Closed)
+closed first Result.Err(NetError.Closed)
+closed first Result.Err(NetError.Closed)
+datagrams "he" "" "" "wide"
+given up Result.Err(NetError.Timeout), expired true
+the next kept
+accept given up Result.Err(NetError.Timeout), expired true
+accepted "ok"
+in use true
+a write no one reads Result.Err(NetError.Timeout)
+two at once 200 ok, 200 ok
+headers: HttpError.Timeout, the client left true
+headers given up: HttpError.Timeout, the client left true
+body: HttpError.Timeout, the client left true
+body given up: HttpError.Timeout, the client left true
+handshake: HttpError.Timeout, the client left true
+handshake given up: HttpError.Timeout, the client left true
+a broken answer
+200: GET /a/b/c?x= HTTP/1.1, accept-encoding=br, ""
+200: GET /a/b/c?x= HTTP/1.1, accept-encoding=identity, range=bytes=0-3, ""
+200: GET /a/b/c?x= HTTP/1.1, accept-encoding=gzip, deflate, ""
+200: POST /a/b/c?x= HTTP/1.1, content-length=4, host=custom.example:88, "body"
+200: POST /a/b/c?x= HTTP/1.1, transfer-encoding=chunked, "4\r\nbody\r\n0\r\n\r\n"
+200: GET /a/d/e?y HTTP/1.1, ""
+to http://bücher.example/: HttpError.InvalidUrl(url="http://bÃ¼cher.example/")
+to http://localhost:1/: HttpError.NotGranted(host="localhost")

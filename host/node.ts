@@ -39,7 +39,13 @@ import {
   timeLimitReport,
 } from "./core.ts";
 import { NetError } from "./gen/abi.ts";
-import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
+import {
+  fileOperation,
+  resolvePath,
+  resolveTarget,
+  temporaryRoot,
+  validHost,
+} from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { serverProvider } from "./node-server.ts";
@@ -218,6 +224,8 @@ export const syncClient = (
         const { port1, port2 } = new MessageChannel();
         const flag = new Int32Array(new SharedArrayBuffer(4));
         const worker = new Worker(new URL(file, import.meta.url), {
+          // A session's `--input-type` would keep a worker from loading its file.
+          execArgv: [],
           workerData: { port: port2, flag, reactor },
           transferList: [port2],
           // It closes files that the program's thread opened.
@@ -1044,10 +1052,6 @@ function testRunnerProvider({ env, st }: DynamicRecord): DynamicRecord {
   };
   return { provider: { temp_dir: tempDir }, tempDir };
 }
-
-// A relative path is from `cwd` (the process's by default), with `..` and
-// links resolved (cli.cap.scope.path.resolved).
-const resolveTarget = (path: string, cwd = process.cwd()): string => resolvePath(path, cwd);
 
 // The grant with Node's path resolution.
 export const createGrant = (limits: DynamicRecord = {}) =>

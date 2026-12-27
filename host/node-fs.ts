@@ -17,6 +17,7 @@ import {
   readOpen,
   readOpenAt,
   resolvePath,
+  resolveTarget,
   temporaryRoot,
   writeAll,
   writeOpen,
@@ -61,9 +62,9 @@ function closeAtExit(table: Map<number, { fd: number } | { special: number }>): 
 // The same refusal spelling as hd_run::refused_path. Resolving cwd first
 // avoids mistaking a link in the working directory itself for a change in
 // the requested relative path. Path hints use std.path's / separators.
-function refusedPath(path: string, cwd = process.cwd()): string {
+function refusedPath(path: string, follow = true, cwd = process.cwd()): string {
   const base = resolvePath(cwd);
-  const target = resolvePath(path, cwd);
+  const target = resolveTarget(path, cwd, follow);
   if (target === resolve(base, path)) {
     return path;
   }
@@ -164,6 +165,22 @@ const waitFile = (
   );
 };
 
+// The methods that act on a link at the last name of a path, not on where it
+// leads (std-fs.link.itself), or that make that name anew.
+const ON_LINKS = new Set([
+  "lstat",
+  "read_link",
+  "remove",
+  "remove_file",
+  "remove_dir",
+  "remove_dir_all",
+  "remove_temp_dir",
+  "create_dir",
+  "rename",
+  "hard_link",
+  "symlink",
+]);
+
 // Options are checked against each capability they request before any path I/O.
 function optionGrants(path: string, options: Dynamic): [string, string][] {
   const checks: [string, string][] = [];
@@ -251,6 +268,18 @@ export function fsProviders({
   };
   const createdSpecial = (opened: Dynamic): Dynamic =>
     opened.ok ? issueWriter({ special: opened.value }) : opened;
+  // The error of a call that the grants of `checks` do not all cover. It names
+  // where the path leads when that is not covered, else the link itself.
+  // `symlink` leads nowhere: its link is all that it names.
+  const refusal = (name: string, args: Dynamic[], checks: [string, string][]): Dynamic => {
+    const onLink = name === "open_options" ? args[1].create_new_file : ON_LINKS.has(name);
+    const refused = checks.find(([key, path]) => !grant.coversPath(key, path, undefined, !onLink));
+    if (refused === undefined) {
+      return undefined;
+    }
+    const leads = name !== "symlink" && !grant.coversPath(refused[0], refused[1]);
+    return fsErr(refusedPath(refused[1], leads), "NotGranted");
+  };
   // The methods `ops` of `module`, each `run` once the grant covers every
   // path it names, its `Path` arguments (its resource, gen/abi.ts). A
   // special-file call is offloaded after these checks. Output is flushed
@@ -280,9 +309,9 @@ export function fsProviders({
                   name === "copy" && i === 0 ? "FsRead" : module.slice("hd:".length),
                   item,
                 ]);
-          const refused = checks.find(([key, path]) => !grant.coversPath(key, path));
+          const refused = refusal(name, args, checks);
           if (refused !== undefined) {
-            return fsErr(refusedPath(refused[1]), "NotGranted");
+            return refused;
           }
           if (name === "open_options") {
             const invalid = openOptionsError(args[1]);
