@@ -368,14 +368,14 @@ jobs:
           key: ${{ steps.deps.outputs.key }}
 
       # rust-cache excludes paths inside the checkout, including our
-      # patched cranelift-codegen, and all that is compiled against it. Each
+      # patched Cranelift crates, and all that is compiled against it. Each
       # run of this job compiled them again, 50 to 105 s before any crate
       # that uses Wasmtime could start (52007174006, 52014414196), unless
       # sccache held them all. Keep Cranelift and its dependents together so
       # Cargo sees their original build order (#3217), in an entry named by
       # the build they go with (scripts/ci-vendored.sh).
       # Remove these steps and the save below when the upstream release
-      # lets us delete vendor/cranelift-codegen.
+      # lets us delete vendor/.
       - &name-cranelift
         name: Name the vendored Cranelift build
         id: vendor
@@ -408,7 +408,7 @@ jobs:
         name: Preserve unchanged Cranelift inputs
         if: steps.cranelift.outputs.cache-hit == 'true'
         shell: bash
-        run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
+        run: find vendor -type f -exec touch -t 200001010000 {} +
 
       - &fetch-stages
         name: Fetch the compiler's stages

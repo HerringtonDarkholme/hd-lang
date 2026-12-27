@@ -85,6 +85,19 @@ pub(crate) enum TestSession {
 }
 
 impl TestSession {
+    /// Reads on a thread what the engine keeps of `program` across runs, while
+    /// the build makes the program. One job leaves no thread for it.
+    pub(crate) fn read_ahead(
+        kind: EngineKind,
+        level: OptLevel,
+        jobs: usize,
+        program: hd_base::Hash128,
+    ) {
+        if kind == EngineKind::Wasmtime && jobs > 1 {
+            wasmtime::read_ahead(level, jobs, program);
+        }
+    }
+
     pub(crate) fn new(
         kind: EngineKind,
         level: OptLevel,

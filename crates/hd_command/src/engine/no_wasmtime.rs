@@ -31,6 +31,9 @@ impl Programs {
     }
 }
 
+/// No machine code is kept.
+pub(crate) fn read_ahead(_level: hd_driver::OptLevel, _jobs: usize, _program: hd_base::Hash128) {}
+
 /// No session is ever started.
 pub(crate) enum Session {}
 

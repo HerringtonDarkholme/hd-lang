@@ -165,6 +165,18 @@ impl Package {
     }
 }
 
+/// What names test program `chunk` of the package at `root`, across edits, for
+/// the machine code that an engine keeps of it. `program` is
+/// [`Built::program`]. A chunk move can change which pack is searched, never
+/// which native code is accepted.
+fn program_id(root: &std::path::Path, program: &str, chunk: usize) -> hd_base::Hash128 {
+    let mut id = hd_base::StableHasher::new("test-program");
+    id.bytes(root.as_os_str().as_encoded_bytes());
+    id.str(program);
+    id.u64(chunk as u64);
+    id.finish()
+}
+
 /// `test build`: builds the test programs of a package, and answers with its
 /// reports and, without an error among them, its plan.
 pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
@@ -201,6 +213,11 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let stored = stored_build(&program, &unit, &shared.options, &store);
     let hit = stored.and_then(|(key, client)| decode_prepared(&key.read_program(&store, client)?));
     let prep = hit.unwrap_or_else(|| {
+        let o = &shared.options;
+        if unit.file.is_none() {
+            let tests = program_id(&unit.root, "", 0);
+            TestSession::read_ahead(o.engine, crate::level_of(o.release), o.jobs, tests);
+        }
         let prep = prepare(&mut program, &unit, &shared, &store);
         if let Some((key, client)) = stored
             && !prep.diags.iter().any(Diag::is_error)
@@ -1587,22 +1604,14 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
         property.as_deref(),
     )?;
     let mut prepared = Vec::with_capacity(built.len());
-    // Stable across body edits. A chunk move can change which pack
-    // we search, never which native code Cranelift accepts.
-    let mut stable = hd_base::StableHasher::new("test-package");
-    stable.bytes(root.as_os_str().as_encoded_bytes());
-    let stable = stable.finish();
     for (chunk, (program, running)) in built.iter().zip(&running).enumerate() {
         if running.is_empty() {
             prepared.push(None);
             continue;
         }
         let wasm = program.wasm.as_deref().ok_or(NOT_BUILT.to_owned())?;
-        let mut id = hd_base::StableHasher::new("test-chunk");
-        id.hash(stable);
-        id.str(&program.program);
-        id.u64(chunk as u64);
-        prepared.push(Some(session.prepare(wasm, program.here, id.finish())?));
+        let id = program_id(root, &program.program, chunk);
+        prepared.push(Some(session.prepare(wasm, program.here, id)?));
     }
     // Every program's cases form one queue, in program then source
     // order, shared by up to `jobs` workers: an atomic index, as in

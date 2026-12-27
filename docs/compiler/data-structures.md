@@ -821,7 +821,7 @@ The keys are recomputed from the skims, not stored.
 | `finish` | one function's finish in a release link |
 | `lint` | a root module's lint findings |
 | `uses` | a module's uses index, which references read |
-| `clpack` | one module's Cranelift machine code: per function, Cranelift's key and its serialized code |
+| `clpack` | one module's Cranelift machine code: per function, Cranelift's key and its serialized code, and the key of its Wasm with Cranelift's key and its callees |
 
 Positions in `check` entries are relative to code lines (§3.7), so
 emission never needs the syntax tree. `clpack` holds one module's Cranelift machine code

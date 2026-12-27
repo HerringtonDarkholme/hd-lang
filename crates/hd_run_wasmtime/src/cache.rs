@@ -117,7 +117,7 @@ impl ModuleCache {
                 return self.compile(engine, wasm);
             };
             let (module, stats) = crate::code_cache::compile_test_with(
-                &*packs,
+                &packs,
                 engine,
                 salt,
                 program,
@@ -126,8 +126,8 @@ impl ModuleCache {
             );
             let _trace = hd_base::trace::span("phase", || {
                 format!(
-                    "wasmtime test: compiled {}, reused {}",
-                    stats.compiled, stats.hits
+                    "wasmtime test: compiled {}, reused {}, {} of them untranslated",
+                    stats.compiled, stats.hits, stats.known
                 )
             });
             module.map(Arc::new)

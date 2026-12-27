@@ -2331,8 +2331,6 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-cranelift"
 version = "52.0.0-rc.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "490776e8bfadc27bf2d8e21dcec92917491c688cd6555989b840b4c763293db4"
 dependencies = [
  "cranelift-codegen",
  "cranelift-control",
@@ -2343,6 +2341,7 @@ dependencies = [
  "itertools",
  "log",
  "object",
+ "sha2",
  "smallvec",
  "target-lexicon",
  "wasmparser 0.264.0",

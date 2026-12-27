@@ -1,0 +1,7 @@
+wasmtime-internal-cranelift 52.0.0-rc.1 with one hd patch, for hd issue #3384. Published crates build against upstream: crates.io ignores `[patch]`, and `publish-crates` drops it from the staged workspace, so only git and repository builds get the patch. Without it hd does the same work more slowly.
+
+The incremental cache finds a function by its Wasm. Upstream finds the machine code by a hash of the CLIF, so a compile validates and translates every function to learn that none changed. For the 78,726 functions of the compiler's own tests that takes 24 processor seconds, and 5 with the patch. The patch first asks the same `CacheStore` with a key of the function's Wasm, and an entry holds the CLIF's key and the names that the code calls. `src/body_key.rs` is new and says what such a key holds. The changes in `src/compiler.rs` are marked `hd patch`.
+
+A function has such a key only where the code follows from what the key holds. `body_key.rs` lists the operators; a function with any other, a reference type or a branch hint goes upstream's way, and so does every function in a build with debug information, an inliner, record and replay, or checks of the cache.
+
+When upgrading Wasmtime, vendor the new crate, apply the patch, and read again what `func_environ.rs` reads of the module for each listed operator. `crates/hd_run_wasmtime/tests/unit/code_cache.rs` compares the images with a cold compile's. Drop the directory and its `[patch.crates-io]` entry in the root Cargo.toml if upstream's cache skips the translation.

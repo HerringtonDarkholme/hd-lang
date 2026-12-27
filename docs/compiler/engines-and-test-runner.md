@@ -81,8 +81,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   the whole pack.
 - **One pack per test chunk.** For the test programs it prepares,
   `hd test` finds the pack by package directory, program path, chunk
-  index and engine settings. Each edit still goes through Wasmtime
-  validation. Cranelift reuses functions whose keys match, even if the
+  index and engine settings. Functions whose keys match are reused, even if the
   module bytes changed. The linker gives static data and table slots
   numbers that an edit elsewhere leaves
   (`crates/hd_wasm/DESIGN.md`, "Numbers that stay"). A different chunk order can cost hits. The
@@ -93,8 +92,19 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   with no inlining, a callee's edit leaves its callers' keys alone. The
   image is byte-identical to a cold compile's.
   `hd install` still compiles whole.
-- **Wasm is still translated.** Only Cranelift's code generation is
-  skipped; parsing, validation and the CLIF translation run every time.
+- **A function found by its Wasm is not translated.** A patch of
+  `wasmtime-internal-cranelift` (`vendor/wasmtime-internal-cranelift/README.md`)
+  looks a function up by its bytes first, with each index replaced by what the
+  translation reads of the item it names, and each callee by its place among the
+  function's callees. The entry holds Cranelift's key and the callees. So a
+  kept function costs one read and one hash of its bytes, not its validation
+  and its translation, and keeps its entry where only other functions came or
+  went. The rest of the module is validated every time. An `hd` built
+  from crates.io has upstream's crate, and translates every function.
+- **Beside the build and the cases.** With more than one job, `hd test` reads
+  the pack of a package's unit tests on a thread while the build makes the
+  program, and writes a changed pack while the cases run. The command waits
+  for the write before it ends.
 - **Private entries.** A pack is machine code wasmtime runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic

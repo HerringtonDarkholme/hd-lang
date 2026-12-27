@@ -4,10 +4,13 @@
 //! compiled cache, so a warm run compiles no function.
 //!
 //! Loading a precompiled module (`Module::deserialize`) is `unsafe`, so
-//! this caches one step lower. wasmtime still parses and validates the
-//! module and translates each function to CLIF. Cranelift then looks the
-//! function up by its own key and takes the machine code it emitted
-//! before, through a safe decoder that also checks Cranelift's version.
+//! this caches one step lower. wasmtime still parses the module and
+//! validates all but its functions. It looks each function up by its Wasm
+//! (`vendor/wasmtime-internal-cranelift`, `body_key.rs`), and one it does not
+//! know it validates and translates to CLIF, which Cranelift looks up by its
+//! own key. Either way the machine code of before comes through a safe decoder
+//! that also checks Cranelift's version. An `hd` built from crates.io has
+//! upstream's crate, which has the second lookup alone.
 //!
 //! - **One pack per module.** wasmtime asks for one function at a time,
 //!   and a file per function costs more to publish and open than
@@ -17,11 +20,13 @@
 //!   (`Engine::precompile_compatibility_hash`: the target, Cranelift's
 //!   flags, the tunables, the Wasm features and wasmtime's version).
 //!   Inside a pack, Cranelift's key finds each function: a hash of its
-//!   CLIF with the target and flags. A module that changed misses whole
+//!   CLIF with the target and flags. The key of its Wasm finds that key and
+//!   the functions it calls. A module that changed misses whole
 //!   unless the caller supplies a stable artifact identity.
 //! - **Test programs** use one pack per package and test chunk. The
-//!   identity selects a set of candidates only. Wasmtime validates the
-//!   current bytes and Cranelift checks each function's key on every edit.
+//!   identity selects a set of candidates only: a function's key is of its
+//!   current bytes. While the program is built, a thread reads the pack
+//!   ([`read_ahead`]), and while its cases run, one writes it.
 //! - **A release artifact's pack** ([`precompile_with`], #2826) is keyed
 //!   by the artifact instead, its output path, so an edit's rebuild finds
 //!   the pack of the build before and compiles only the functions whose
@@ -76,6 +81,9 @@ pub const MAX_IDLE: u8 = 8;
 const FUNCTIONS: u16 = 1;
 /// The one section of an image entry: a module wasmtime serialized whole.
 const IMAGE: u16 = 2;
+
+/// The bytes of Cranelift's key of a function. The key of its Wasm is longer.
+const CLIF_KEY: usize = 32;
 
 /// Where packs live: the compiled cache, or a test's memory.
 pub trait Packs: Send + Sync {
@@ -143,6 +151,7 @@ static INSTALLED: Mutex<Installed> = Mutex::new(Installed {
 });
 
 static HITS: AtomicU64 = AtomicU64::new(0);
+static KNOWN: AtomicU64 = AtomicU64::new(0);
 static COMPILED: AtomicU64 = AtomicU64::new(0);
 
 /// Keeps the code cache installed; the last one to drop removes it.
@@ -151,6 +160,7 @@ pub struct CodeCache(());
 
 impl Drop for CodeCache {
     fn drop(&mut self) {
+        finish_writing();
         let removed = {
             let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
             installed.holders -= 1;
@@ -225,6 +235,8 @@ pub(crate) fn installed() -> Option<Arc<dyn Packs>> {
 pub struct CodeCacheStats {
     /// Functions whose machine code came from a pack.
     pub hits: u64,
+    /// Those of them that their Wasm found, which were not translated.
+    pub known: u64,
     /// Functions Cranelift compiled while a pack was open.
     pub compiled: u64,
 }
@@ -234,6 +246,7 @@ pub struct CodeCacheStats {
 pub fn code_cache_stats() -> CodeCacheStats {
     CodeCacheStats {
         hits: HITS.load(Ordering::Relaxed),
+        known: KNOWN.load(Ordering::Relaxed),
         compiled: COMPILED.load(Ordering::Relaxed),
     }
 }
@@ -253,7 +266,7 @@ pub(crate) fn configure(config: &mut wasmtime::Config) -> bool {
 /// 0.139 (wasmtime#15398) clears the exception table a trampoline leaves in
 /// its context, so the keys do not depend on what a thread compiled before.
 pub fn configure_with(config: &mut wasmtime::Config) -> wasmtime::Result<()> {
-    config.enable_incremental_compilation(Arc::new(Functions))?;
+    config.enable_incremental_compilation(Arc::new(OpenPack))?;
     Ok(())
 }
 
@@ -322,16 +335,85 @@ pub fn compile_with_jobs(
 
 /// Like a release rebuild, use the previous test program's pack even
 /// after an edit. The pack name has no say in whether a function hits.
+///
+/// With more than one job, a thread writes the changed pack while the
+/// program runs ([`finish_writing`]).
 pub fn compile_test_with(
-    packs: &dyn Packs,
+    packs: &Arc<dyn Packs>,
     engine: &wasmtime::Engine,
     salt: Hash128,
     program: Hash128,
     wasm: &[u8],
     jobs: usize,
 ) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
-    let key = pack_key("test-program", salt, &program.0.to_le_bytes());
-    with_pack(packs, key, salt, || compile_module(engine, wasm, jobs))
+    let key = test_key(salt, program);
+    let functions = ahead(key).or_else(|| read(&**packs, key));
+    let session = Session::of(functions);
+    let compiled = in_session(&session, || compile_module(engine, wasm, jobs));
+    let stats = lock(&session).stats;
+    if compiled.is_ok() && lock(&session).dirty {
+        let packs = Arc::clone(packs);
+        let write = move || write(&*packs, key, salt, &lock(&session));
+        if jobs > 1 {
+            lock(&WRITING).push(std::thread::spawn(write));
+        } else {
+            write();
+        }
+    }
+    (compiled, stats)
+}
+
+fn test_key(salt: Hash128, program: Hash128) -> Hash128 {
+    pack_key("test-program", salt, &program.0.to_le_bytes())
+}
+
+/// The threads that write a test program's pack.
+static WRITING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// Waits until the packs of the test programs compiled so far are written.
+pub fn finish_writing() {
+    let threads = std::mem::take(&mut *lock(&WRITING));
+    for thread in threads {
+        if let Err(panic) = thread.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+}
+
+/// A pack's functions, by key.
+pub type Functions = HashMap<Box<[u8]>, Function>;
+
+/// The pack that a thread reads before its program is built.
+type Ahead = std::thread::JoinHandle<Option<(Hash128, Functions)>>;
+static AHEAD: Mutex<Option<Ahead>> = Mutex::new(None);
+
+/// Reads the pack of test program `program` on a thread, for an engine made
+/// from `config`, whose compile then takes it. A hint: where it names another
+/// pack than the compile does, that one reads its own.
+pub(crate) fn read_ahead(
+    packs: Arc<dyn Packs>,
+    config: impl FnOnce() -> Option<wasmtime::Config> + Send + 'static,
+    program: Hash128,
+) {
+    let read = move || {
+        let engine = wasmtime::Engine::new(&config()?).ok()?;
+        let key = test_key(salt(&engine), program);
+        read(&*packs, key).map(|functions| (key, functions))
+    };
+    *lock(&AHEAD) = Some(std::thread::spawn(read));
+}
+
+/// The functions of pack `key`, when a thread read it ahead.
+fn ahead(key: Hash128) -> Option<Functions> {
+    let thread = lock(&AHEAD).take()?;
+    let (of, functions) = thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    (of == key).then_some(functions)
+}
+
+fn lock<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The release image of `wasm` (`Engine::precompile_module`) on `engine`,
@@ -361,24 +443,32 @@ fn with_pack<T>(
     salt: Hash128,
     compile: impl FnOnce() -> wasmtime::Result<T>,
 ) -> (wasmtime::Result<T>, CodeCacheStats) {
-    let functions = packs
-        .read(&key)
-        .and_then(|bytes| decode(&bytes, key))
-        .unwrap_or_default();
-    let session = Arc::new(Mutex::new(Session {
-        functions,
-        dirty: false,
-        stats: CodeCacheStats::default(),
-    }));
-    let _scope = SessionScope::enter(Some(Arc::clone(&session)));
-    let compiled = compile();
-    let session = session.lock().unwrap_or_else(PoisonError::into_inner);
-    HITS.fetch_add(session.stats.hits, Ordering::Relaxed);
-    COMPILED.fetch_add(session.stats.compiled, Ordering::Relaxed);
+    let session = Session::of(read(packs, key));
+    let compiled = in_session(&session, compile);
+    let session = lock(&session);
     if compiled.is_ok() && session.dirty {
-        packs.write(&key, &encode(key, salt, &session.functions));
+        write(packs, key, salt, &session);
     }
     (compiled, session.stats)
+}
+
+fn read(packs: &dyn Packs, key: Hash128) -> Option<Functions> {
+    decode(&packs.read(&key)?, key)
+}
+
+fn write(packs: &dyn Packs, key: Hash128, salt: Hash128, session: &Session) {
+    packs.write(&key, &encode(key, salt, &session.functions));
+}
+
+/// Runs `compile` with `session` open, and adds its counts to the process's.
+fn in_session<T>(session: &Arc<Mutex<Session>>, compile: impl FnOnce() -> T) -> T {
+    let _scope = SessionScope::enter(Some(Arc::clone(session)));
+    let compiled = compile();
+    let stats = lock(session).stats;
+    HITS.fetch_add(stats.hits, Ordering::Relaxed);
+    KNOWN.fetch_add(stats.known, Ordering::Relaxed);
+    COMPILED.fetch_add(stats.compiled, Ordering::Relaxed);
+    compiled
 }
 
 /// [`compile`] for a module hd built itself (the property engine,
@@ -452,10 +542,19 @@ pub struct Function {
 /// The pack of one module, shared only by that compile's workers.
 #[derive(Default)]
 struct Session {
-    functions: HashMap<Box<[u8]>, Function>,
-    /// Cranelift compiled a function: the pack is written again.
+    functions: Functions,
+    /// The pack got a function: it is written again.
     dirty: bool,
     stats: CodeCacheStats,
+}
+
+impl Session {
+    fn of(functions: Option<Functions>) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self {
+            functions: functions.unwrap_or_default(),
+            ..Self::default()
+        }))
+    }
 }
 
 thread_local! {
@@ -528,9 +627,9 @@ pub fn with_compiler_pool<T: Send>(
 /// Cranelift's view of the pack: the function store wasmtime calls while
 /// it compiles, on the compiling thread.
 #[derive(Debug)]
-struct Functions;
+struct OpenPack;
 
-impl wasmtime::CacheStore for Functions {
+impl wasmtime::CacheStore for OpenPack {
     fn get(&self, key: &[u8]) -> Option<Cow<'_, [u8]>> {
         SESSION.with_borrow(|session| {
             let mut session = session
@@ -542,7 +641,11 @@ impl wasmtime::CacheStore for Functions {
                 function.used = true;
                 function.code.to_vec()
             };
-            session.stats.hits += 1;
+            if key.len() == CLIF_KEY {
+                session.stats.hits += 1;
+            } else {
+                session.stats.known += 1;
+            }
             Some(Cow::Owned(code))
         })
     }
@@ -553,7 +656,7 @@ impl wasmtime::CacheStore for Functions {
                 return false;
             };
             let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-            session.stats.compiled += 1;
+            session.stats.compiled += u64::from(key.len() == CLIF_KEY);
             session.dirty = true;
             session.functions.insert(
                 key.into(),
@@ -572,7 +675,7 @@ impl wasmtime::CacheStore for Functions {
 /// length, key, code length and code. A function this compile did not use
 /// ages by one write, and one idle for more than [`MAX_IDLE`] is dropped.
 #[must_use]
-pub fn encode(key: Hash128, salt: Hash128, functions: &HashMap<Box<[u8]>, Function>) -> Vec<u8> {
+pub fn encode(key: Hash128, salt: Hash128, functions: &Functions) -> Vec<u8> {
     let mut kept: Vec<_> = functions
         .iter()
         .filter_map(|(k, f)| {
@@ -604,7 +707,7 @@ pub fn encode(key: Hash128, salt: Hash128, functions: &HashMap<Box<[u8]>, Functi
 /// The functions of a pack stored under `key`; `None` for anything else,
 /// which is a miss.
 #[must_use]
-pub fn decode(bytes: &[u8], key: Hash128) -> Option<HashMap<Box<[u8]>, Function>> {
+pub fn decode(bytes: &[u8], key: Hash128) -> Option<Functions> {
     let (header, sections) = decode_entry(bytes).ok()?;
     if header.kind != EntryKind::Clpack || header.layout != LAYOUT || header.key != key {
         return None;

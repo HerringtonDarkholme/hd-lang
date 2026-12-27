@@ -1,4 +1,6 @@
 mod tests {
+    use std::sync::Arc;
+
     use hd_base::Hash128;
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
 
@@ -50,7 +52,10 @@ mod tests {
     /// An hd program's module: GC structs, strings, closures, trait calls
     /// and the runtime, as `hd run` and `hd test` compile them.
     fn program() -> Vec<u8> {
-        let source = include_str!("programs/code_cache.hd");
+        program_of(include_str!("programs/code_cache.hd"))
+    }
+
+    fn program_of(source: &str) -> Vec<u8> {
         let mut sources = hd_project::MemorySources::default();
         sources.insert("main.hd", source);
         let store = MemoryStore::default();
@@ -308,13 +313,15 @@ mod tests {
     #[test]
     fn test_program_reuses_unchanged_functions_across_edits()
     -> Result<(), Box<dyn std::error::Error>> {
-        use hd_run_wasmtime::internals::code_cache::compile_test_with;
-        let packs = MemoryStore::default();
+        use hd_run_wasmtime::internals::code_cache::{compile_test_with, finish_writing};
+        let store = Arc::new(MemoryStore::default());
+        let packs: Arc<dyn Packs> = store.clone();
         let compile = |id, k, o, jobs| -> Result<_, Box<dyn std::error::Error>> {
             let (engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
             let (module, stats) =
                 compile_test_with(&packs, &engine, salt, Hash128(id), &calls(k, o), jobs);
             let module = module?;
+            finish_writing();
             assert_eq!(call(&engine, &module, "caller"), k + 1);
             assert_eq!(call(&engine, &module, "other"), o);
             Ok(stats.compiled)
@@ -325,8 +332,312 @@ mod tests {
         assert_eq!(compile(1, 20, 6, 1)?, 1);
         assert_eq!(compile(1, 20, 6, 2)?, 0);
         assert_eq!(compile(2, 20, 6, 1)?, cold);
-        assert_eq!(packs.len(), 2);
+        assert_eq!(store.len(), 2);
         Ok(())
+    }
+
+    /// What an edit elsewhere changes of a module.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct Edit {
+        /// A type, functions and a global before all others.
+        types: bool,
+        functions: u32,
+        globals: bool,
+        /// What one function returns.
+        returned: i32,
+        /// The value of a global that never changes.
+        fixed: i32,
+        slots: u64,
+        pages: u64,
+        exported: bool,
+    }
+
+    /// How many functions [`edited`] has besides those an [`Edit`] adds.
+    const EDITED: u64 = 8;
+
+    /// A module whose functions name each kind of thing a module has.
+    fn edited(edit: Edit) -> Vec<u8> {
+        use wasm_encoder::{
+            BlockType, CodeSection, ConstExpr, ElementSection, Elements, ExportKind, ExportSection,
+            Function, FunctionSection, GlobalSection, GlobalType, Ieee64, Instruction as I, MemArg,
+            MemorySection, MemoryType, Module, RefType, TableSection, TableType, TypeSection,
+            ValType,
+        };
+        let [t, g] = [edit.types, edit.globals].map(u32::from);
+        let f = edit.functions;
+        let at = |offset| MemArg {
+            offset,
+            align: 2,
+            memory_index: 0,
+        };
+        let mut types = TypeSection::new();
+        if edit.types {
+            types.ty().function([ValType::F32], []);
+        }
+        types.ty().function([], [ValType::I32]);
+        types.ty().function([ValType::I32], [ValType::I32]);
+        let mut globals = GlobalSection::new();
+        let global = |mutable, val_type| GlobalType {
+            val_type,
+            mutable,
+            shared: false,
+        };
+        if edit.globals {
+            globals.global(global(true, ValType::I64), &ConstExpr::i64_const(1));
+        }
+        globals.global(global(true, ValType::I32), &ConstExpr::i32_const(3));
+        globals.global(
+            global(false, ValType::I32),
+            &ConstExpr::i32_const(edit.fixed),
+        );
+        let bodies: [(u32, &[I<'_>]); 8] = [
+            (0, &[I::I32Const(edit.returned)]),
+            // Two callees, one of them twice.
+            (
+                0,
+                &[
+                    I::Call(f),
+                    I::Call(f + 2),
+                    I::Call(f + 2),
+                    I::Call(f),
+                    I::I32Add,
+                ],
+            ),
+            (
+                1,
+                &[
+                    I::LocalGet(0),
+                    I::GlobalGet(g),
+                    I::I32Add,
+                    I::GlobalSet(g),
+                    I::GlobalGet(g),
+                ],
+            ),
+            (0, &[I::GlobalGet(g + 1)]),
+            (
+                1,
+                &[
+                    I::LocalGet(0),
+                    I::I32Const(0),
+                    I::CallIndirect {
+                        type_index: t + 1,
+                        table_index: 0,
+                    },
+                ],
+            ),
+            (
+                1,
+                &[
+                    I::LocalGet(0),
+                    I::Loop(BlockType::FunctionType(t + 1)),
+                    I::If(BlockType::Result(ValType::I32)),
+                    I::I32Const(1),
+                    I::Else,
+                    I::RefFunc(f + 2),
+                    I::Drop,
+                    I::I32Const(2),
+                    I::End,
+                    I::End,
+                ],
+            ),
+            (
+                0,
+                &[
+                    I::I32Const(8),
+                    I::I32Const(5),
+                    I::I32Store(at(4)),
+                    I::I32Const(16),
+                    I::I32Const(8),
+                    I::I32Const(8),
+                    I::MemoryCopy {
+                        src_mem: 0,
+                        dst_mem: 0,
+                    },
+                    I::I32Const(0),
+                    I::MemoryGrow(0),
+                    I::I32Const(16),
+                    I::I32Const(1),
+                    I::I32AtomicRmwAdd(at(4)),
+                    I::I32Add,
+                ],
+            ),
+            (
+                0,
+                &[
+                    I::V128Const(7),
+                    I::I32Const(1),
+                    I::I32x4Splat,
+                    I::I32x4Add,
+                    I::I32x4ExtractLane(0),
+                    I::F64Const(Ieee64::from(2.5)),
+                    I::I32TruncSatF64S,
+                    I::I32Extend8S,
+                    I::I32Add,
+                ],
+            ),
+        ];
+        let mut functions = FunctionSection::new();
+        let mut code = CodeSection::new();
+        for _ in 0..f {
+            functions.function(t);
+            code.function(
+                Function::new([])
+                    .instruction(&I::I32Const(9))
+                    .instruction(&I::End),
+            );
+        }
+        for (ty, body) in bodies {
+            functions.function(t + ty);
+            let mut function = Function::new([(1, ValType::I64)]);
+            for ins in body {
+                function.instruction(ins);
+            }
+            code.function(function.instruction(&I::End));
+        }
+        let mut tables = TableSection::new();
+        tables.table(TableType {
+            element_type: RefType::FUNCREF,
+            table64: false,
+            minimum: 2 + edit.slots,
+            maximum: Some(2 + edit.slots),
+            shared: false,
+        });
+        let mut memories = MemorySection::new();
+        memories.memory(MemoryType {
+            minimum: 1 + edit.pages,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        let mut exports = ExportSection::new();
+        for k in 0..8 {
+            exports.export(&format!("f{k}"), ExportKind::Func, f + k);
+        }
+        if edit.exported {
+            exports.export("memory", ExportKind::Memory, 0);
+        }
+        let mut elements = ElementSection::new();
+        let first = [f + 2];
+        let first = Elements::Functions(first.as_slice().into());
+        elements.active(None, &ConstExpr::i32_const(0), first);
+        let mut m = Module::new();
+        m.section(&types)
+            .section(&functions)
+            .section(&tables)
+            .section(&memories)
+            .section(&globals)
+            .section(&exports)
+            .section(&elements)
+            .section(&code);
+        m.finish()
+    }
+
+    /// A function that its Wasm finds has the code a cold compile gives it,
+    /// whatever changed around it, and one whose code would differ is not found.
+    #[test]
+    fn a_function_found_by_its_wasm_has_a_cold_compiles_code() {
+        use hd_run_wasmtime::internals::code_cache::precompile_with;
+        let plain = Edit::default();
+        // Each edit, and how many functions it leaves to translate.
+        let edits = [
+            (plain, 0),
+            (
+                Edit {
+                    returned: 4,
+                    ..plain
+                },
+                1,
+            ),
+            (Edit { fixed: 4, ..plain }, 1),
+            // The one that checks a type at run time, and the one that names a
+            // function, whose record says its type.
+            (
+                Edit {
+                    types: true,
+                    ..plain
+                },
+                2,
+            ),
+            (
+                Edit {
+                    functions: 1,
+                    ..plain
+                },
+                1,
+            ),
+            // Two name a function by a number that now takes two bytes.
+            (
+                Edit {
+                    functions: 200,
+                    ..plain
+                },
+                3,
+            ),
+            // The one of the global that changes, and the one that names a
+            // function: its record stands after the globals.
+            (
+                Edit {
+                    globals: true,
+                    ..plain
+                },
+                2,
+            ),
+            (Edit { slots: 5, ..plain }, 1),
+            // The bytes of an operator name the memory.
+            (Edit { pages: 5, ..plain }, EDITED),
+            (
+                Edit {
+                    exported: true,
+                    ..plain
+                },
+                EDITED,
+            ),
+        ];
+        let (engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
+        let build = |packs: &MemoryStore, edit| {
+            let wasm = edited(edit);
+            let (image, stats) = precompile_with(packs, &engine, salt, b"a", &wasm, 1);
+            (image.expect("the module compiles"), stats)
+        };
+        for (from, _) in edits {
+            for (to, translated) in edits {
+                let packs = MemoryStore::default();
+                build(&packs, from);
+                let (image, stats) = build(&packs, to);
+                let (cold, _) = build(&MemoryStore::default(), to);
+                assert!(image == cold, "{from:?} -> {to:?}");
+                if from == plain {
+                    let count = EDITED + u64::from(to.functions);
+                    assert_eq!(count - stats.known, translated, "{to:?}: {stats:?}");
+                }
+            }
+        }
+    }
+
+    /// An hd program's edit gives the image of a cold compile, and its other
+    /// functions are not translated.
+    #[test]
+    fn an_edited_hd_program_has_a_cold_compiles_code() {
+        use hd_run_wasmtime::internals::code_cache::precompile_with;
+        let (engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
+        let packs = MemoryStore::default();
+        let source = include_str!("programs/code_cache.hd");
+        let edit = source.replace(
+            "    println(\"total",
+            "    println(\"in all\")\n    println(\"total",
+        );
+        assert_ne!(source, edit);
+        for (source, again) in [(source, false), (edit.as_str(), true), (source, true)] {
+            let wasm = program_of(source);
+            let (image, stats) = precompile_with(&packs, &engine, salt, b"a", &wasm, 1);
+            let none = MemoryStore::default();
+            let (cold, all) = precompile_with(&none, &engine, salt, b"a", &wasm, 1);
+            assert!(image.expect("warm") == cold.expect("cold"));
+            if again {
+                assert!(stats.known * 2 > all.compiled, "{stats:?} of {all:?}");
+            }
+        }
     }
 
     /// A release image over the pack of artifact `a` (#2826): an edit

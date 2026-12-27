@@ -70,13 +70,36 @@ pub struct PreparedTest {
 }
 
 impl TestEngine {
-    pub fn new(config: EngineConfig, pool: TestPoolConfig) -> Result<Self, String> {
-        // Every case has a time limit the host enforces while it computes
-        // (`report_timeout`, `--time-limit`): its code has epoch checks.
-        let config = EngineConfig {
+    /// Every case has a time limit the host enforces while it computes
+    /// (`report_timeout`, `--time-limit`): its code has epoch checks.
+    fn timed(config: EngineConfig) -> EngineConfig {
+        EngineConfig {
             epochs: true,
             ..config
+        }
+    }
+
+    /// Reads what `store` keeps of the machine code of test program `program`
+    /// on a thread, for [`TestEngine::compile_test`] on an engine with these
+    /// settings.
+    pub fn read_ahead(
+        store: hd_cache::DiskStore,
+        config: EngineConfig,
+        pool: TestPoolConfig,
+        program: hd_base::Hash128,
+    ) {
+        let settings = move || {
+            let mut base = Self::settings(Self::timed(config), pool).ok()?;
+            crate::code_cache::configure_with(&mut base).ok()?;
+            Some(base)
         };
+        if let Some(packs) = crate::code_cache::owned(store) {
+            crate::code_cache::read_ahead(packs, settings, program);
+        }
+    }
+
+    /// The settings of an engine for `pool`'s cases.
+    fn settings(config: EngineConfig, pool: TestPoolConfig) -> Result<wasmtime::Config, String> {
         if pool.workers == 0 {
             return Err("the test pool needs at least one worker".into());
         }
@@ -115,6 +138,12 @@ impl TestEngine {
             .max_core_instance_size(1 << 22);
         base.memory_reservation_for_growth(0)
             .allocation_strategy(InstanceAllocationStrategy::Pooling(allocator));
+        Ok(base)
+    }
+
+    pub fn new(config: EngineConfig, pool: TestPoolConfig) -> Result<Self, String> {
+        let config = Self::timed(config);
+        let mut base = Self::settings(config, pool)?;
         let code = crate::code_cache::configure(&mut base);
         let engine = Arc::new(wasmtime::Engine::new(&base).map_err(|error| error.to_string())?);
         crate::runtime::epochs::register(&engine)?;

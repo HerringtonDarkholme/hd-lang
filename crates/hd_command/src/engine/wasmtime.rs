@@ -64,6 +64,34 @@ pub(crate) fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
     hd_run_wasmtime::install_code_cache(crate::open_disk_store())
 }
 
+/// The settings of a test run's engine, and of its pool for the cases.
+fn settings(
+    level: hd_driver::OptLevel,
+    jobs: usize,
+) -> Result<
+    (
+        hd_run_wasmtime::EngineConfig,
+        hd_run_wasmtime::TestPoolConfig,
+    ),
+    String,
+> {
+    let mut config = hd_run_wasmtime::EngineConfig::pipeline(level);
+    config.compilation_jobs = jobs;
+    let workers = u32::try_from(jobs).map_err(|_| "too many test workers")?;
+    let pool = hd_run_wasmtime::TestPoolConfig {
+        workers,
+        shrink_spares: workers,
+    };
+    Ok((config, pool))
+}
+
+/// Reads the machine code kept for `program` while it is built.
+pub(crate) fn read_ahead(level: hd_driver::OptLevel, jobs: usize, program: hd_base::Hash128) {
+    if let Ok((config, pool)) = settings(level, jobs) {
+        hd_run_wasmtime::TestEngine::read_ahead(crate::open_disk_store(), config, pool, program);
+    }
+}
+
 /// One engine and compiled child-program list for a package's test run.
 pub(crate) struct Session {
     engine: hd_run_wasmtime::TestEngine,
@@ -82,16 +110,9 @@ impl Session {
         property: Option<&[u8]>,
     ) -> Result<Self, String> {
         let code = code_cache();
-        let mut config = hd_run_wasmtime::EngineConfig::pipeline(level);
-        config.compilation_jobs = jobs;
-        let workers = u32::try_from(jobs).map_err(|_| "too many test workers")?;
-        let engine = hd_run_wasmtime::TestEngine::new(
-            config,
-            hd_run_wasmtime::TestPoolConfig {
-                workers,
-                shrink_spares: workers,
-            },
-        )?;
+        let (config, cases) = settings(level, jobs)?;
+        let workers = cases.workers;
+        let engine = hd_run_wasmtime::TestEngine::new(config, cases)?;
         let children = match programs {
             Some(TestPrograms::Wasmtime(programs)) => {
                 let mut children = programs
