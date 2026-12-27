@@ -22,7 +22,6 @@ pub(crate) mod process;
 pub(crate) mod process_wire;
 pub(crate) mod release_asset;
 pub(crate) mod runtime;
-pub(crate) mod sampling;
 pub(crate) mod server;
 pub(crate) mod session_tests;
 pub(crate) mod sys;

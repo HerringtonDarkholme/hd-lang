@@ -1,5 +1,3 @@
-# Input 1 calls `touch`, which runs this module's init. No input reads the
-# bindings until the second.
 pub let LIMIT: u64 = 70000
 pub let READY: bool = true
 pub let NAME: string = "limits"

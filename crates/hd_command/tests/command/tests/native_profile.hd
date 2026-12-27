@@ -2,7 +2,8 @@
 ## unchanged, including when both modes reuse the same stored artifacts.
 use pkg.wasm.{Section, function_names, sections}
 use pkg.{Place, exits, place, prints, program, unix, wasmtime}
-use std.fs.{FsRead, FsWrite}
+use std.encoding.json.parse
+use std.fs.{FsRead, FsWrite, list_dir, write_bytes}
 use std.host.{Env, Sys}
 use std.process.Process
 use std.testing.TestRunner
@@ -52,3 +53,47 @@ it("names the functions of a profiled image, and no others"):
         build!(&root, .None, ["--engine", "wasmtime"], "shop.cwasm") == plain,
         "a stored profiled image must not change a release",
     )
+
+# The names in the first thread of the profile `file` of `at`, which
+# has samples and names the program's `fib`, which calls itself, so no build inlines it.
+fn profiled!(at: &Place, file: string) -> void $ FsRead:
+    thread := parse(at.read!(file)).expect("JSON").pointer("/threads/0").expect("a thread")
+    count := thread.pointer("/samples/length").and_then(fn(n): n.as_u64())
+    assert(count.expect("a count") > 0, file)
+    texts := thread.get("stringArray").expect("the texts")
+    let .Some(.Array(functions)) = thread.pointer("/funcTable/name") else:
+        panic("$file names no function")
+    # cost: one step per function that a run of 200 ms was in.
+    named := [for name in functions => texts.at(usize(name.as_u64().expect("an index")))
+        .and_then(fn(text): text.as_text())
+        .expect("a name")]
+    # A dev build says `hot/main/fib#0`, a release `hot.main.fib`.
+    fib := named.iter().any(fn(name): name.replace("/", ".").starts_with("hot.main.fib"))
+    assert(fib, named.join("\n"))
+
+it("profiles a run that a time limit ends, compiled now or before"):
+    wasmtime()
+    at := place!(
+        "hot",
+        [
+            ("hd.toml", prints("hot")),
+            ("src/main.hd", "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void:\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n"),
+        ],
+    )
+    limited := ["--engine=wasmtime", "--time-limit=200ms"]
+    ran := at.hd!(["run", limited.clone()..., "--profile=dev.json"])
+    exits(&ran, 3)
+    profiled!(&at, "dev.json")
+    again := at.hd!(["run", "--release", limited..., "--profile=release.json"])
+    exits(&again, 3)
+    profiled!(&at, "release.json")
+
+it("keeps the last profile when a run cannot start"):
+    wasmtime()
+    at := place!("none", [("p.json", "the last one"), ("empty.txt", "")])
+    write_bytes!(at.root.join("main.wasm"), [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).expect("a module")
+    ran := at.hd!(["--engine=wasmtime", "--profile=p.json", "main.wasm"])
+    assert(ran.status != 0, ran.stdout)
+    assert_equal(at.read!("p.json"), "the last one")
+    left := [for entry in list_dir!(at.root).expect("the folder") => entry.name].sorted()
+    assert_equal(left, ["empty.txt", "main.wasm", "p.json"])
