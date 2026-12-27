@@ -8,6 +8,8 @@
 # per round.
 fn total_len(xs: List[string]) -> usize:
     let n: usize = 0
+> app/main/total_len
+>   release List[string] (last use)
     for p in &xs:
         n += p.len()
     n
@@ -22,6 +24,4 @@ fn shouted(prices: List[string]) -> List[string]:
     let mut out = prices
     for p in &mut out:
         *p = *p + "!"
-> app/main/shouted
->   release counted reference (overwritten)
     out

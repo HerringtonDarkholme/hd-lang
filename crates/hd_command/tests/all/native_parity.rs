@@ -809,7 +809,7 @@ fn a_union_crosses_as_its_case_and_payload() {
     assert_eq!(run.stdout, "int 42\ntext a\ni64 7\npoint 1,2\nlist p+q\n");
 }
 
-const FAILING: &str = include_str!("programs/native_parity/failing.hd");
+const FAILING: &str = include_str!("../command/programs/native_parity/failing.hd");
 
 /// How the `failures` provider answers: `read` throws, or `wait!` throws
 /// at once, or its pending call fails.
@@ -908,7 +908,7 @@ companion!(bench, "bench-surface");
 /// hdru's renderer boundary: `apply!` takes a list of commands with named
 /// payloads, strings, numbers and optionals and answers at once;
 /// `next_event!` answers through a pending call.
-const SURFACE: &str = include_str!("programs/native_parity/surface.hd");
+const SURFACE: &str = include_str!("../command/programs/native_parity/surface.hd");
 
 const SURFACE_JS: &str = "export default {
   apply(commands: unknown[]) {

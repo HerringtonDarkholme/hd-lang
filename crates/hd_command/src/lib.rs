@@ -13,20 +13,14 @@ mod built;
 mod caps;
 mod check_cmd;
 mod disk;
-mod doc_cmd;
-mod doc_facts;
 mod doc_include;
-mod doc_stage;
-mod editor;
+mod doc_job;
 mod engine;
 mod host_text;
 mod launcher;
 mod linter;
 #[cfg(any(unix, windows))]
-mod lsp_cmd;
-mod native_assets;
-#[cfg(feature = "wasmtime")]
-mod native_fetch;
+mod lsp_job;
 mod node;
 #[cfg(test)]
 mod pipeline_tests;
@@ -53,6 +47,8 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
+#[cfg(feature = "wasmtime")]
+mod prompt;
 mod repl;
 mod report;
 mod test_cmd;
@@ -83,14 +79,13 @@ fn usage() -> ExitCode {
     launcher::command(&[])
 }
 
-/// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
-/// command that compiles, for a test that calls the driver itself.
+/// Installs the stages, as `hd` does before a command that compiles, for a
+/// test that calls the driver itself.
 ///
 /// # Errors
-/// As the command's: an unknown stage, or one that does not build.
+/// Stages are already installed, or an engine cannot run them.
 #[cfg(feature = "testing")]
 pub fn install_stages() -> Result<(), String> {
-    selfhost::install_packages();
     selfhost::install()
 }
 
@@ -214,19 +209,14 @@ fn dispatch_command() -> ExitCode {
         }
         _ => {}
     }
-    selfhost::install_packages();
     let arguments = format_after_command(std::env::args_os().skip(1).collect());
     let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
-        if !std::io::stdin().is_terminal() {
-            return launcher::command(&["--stdin".into()]);
-        }
-        if let Err(error) = selfhost::install() {
-            return fail(&error);
-        }
-        return repl_command();
+        let terminal = std::io::stdin().is_terminal();
+        let word = if terminal { "--terminal" } else { "--stdin" };
+        return launcher::command(&[word.into()]);
     };
     let asks_help = arguments[1..]
         .iter()
@@ -235,84 +225,14 @@ fn dispatch_command() -> ExitCode {
     if !launcher::IN_RUST.contains(&command) || asks_help {
         return launcher::command(&arguments);
     }
-    if compiles(command)
-        && let Err(error) = cache_cap().and_then(|_| selfhost::install())
-    {
-        return fail(&error);
-    }
     match (command, &arguments[1..]) {
         ("--version", []) => {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("--repl", rest) => repl_script_command(rest),
-        ("doc", rest) => doc_cmd::command(rest),
-        #[cfg(any(unix, windows))]
-        ("lsp", rest) => lsp_cmd::command(rest),
         ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
         _ => usage(),
     }
-}
-
-/// `hd` on a terminal (`cli.repl.open.terminal`): the REPL, which runs on
-/// wasmtime only.
-#[cfg(feature = "wasmtime")]
-fn repl_command() -> ExitCode {
-    repl::command()
-}
-
-/// `hd` on a terminal, in a build without wasmtime, which the REPL needs.
-#[cfg(not(feature = "wasmtime"))]
-fn repl_command() -> ExitCode {
-    fail(
-        "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
-    )
-}
-
-/// `hd --repl [--engine NAME] FILE` (`cli.repl.script`): a session whose
-/// inputs are the lines of FILE, run on the selected engine.
-fn repl_script_command(args: &[OsString]) -> ExitCode {
-    let mut script: Option<PathBuf> = None;
-    let mut named = None;
-    let mut i = 0;
-    while i < args.len() {
-        match engine::engine_flag(args, i) {
-            Some(Ok((kind, used))) => {
-                named = Some(kind);
-                i += used;
-                continue;
-            }
-            Some(Err(error)) => return fail(&error),
-            None => {}
-        }
-        if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
-            script = Some(PathBuf::from(&args[i]));
-            i += 1;
-        } else {
-            return usage();
-        }
-    }
-    // The REPL's own engine is wasmtime, so it is the default when neither
-    // `--engine` nor HD_ENGINE names one (`cli.repl.script.engine`).
-    let engine = match named {
-        Some(kind) => kind,
-        None if std::env::var_os("HD_ENGINE").is_none_or(|v| v.is_empty()) => {
-            engine::EngineKind::Wasmtime
-        }
-        None => match engine::from_env() {
-            Ok(kind) => kind,
-            Err(error) => return fail(&error),
-        },
-    };
-    let Some(script) = script else {
-        return usage();
-    };
-    repl::script(&script, engine)
-}
-
-/// Whether a command that is still in Rust compiles.
-fn compiles(command: &str) -> bool {
-    matches!(command, "doc" | "lsp" | "--repl")
 }
 
 /// `--format` is a global flag (`hd help`): written before a command's
@@ -394,20 +314,6 @@ pub(crate) fn disk_store() -> work::Store {
     }))
 }
 
-/// The store of the package stage's answers, which a command opens before
-/// its build's. The build's holds the cap for both as the command ends:
-/// evicting here would make the build compute what it is about to read. It
-/// also warns for both when the cache cannot be written.
-pub(crate) fn package_store() -> work::Store {
-    work::Store::new(hd_base::work::uncounted(|| {
-        set_cache_file_budget();
-        DiskStore::new(cache_dir())
-            .with_cap(u64::MAX)
-            .on_collection_due(spawn_collection)
-            .with_claims()
-    }))
-}
-
 /// The name of this command's run record (`DiskStore::with_record`,
 /// #3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
@@ -417,7 +323,16 @@ fn run_record_name() -> hd_base::Hash128 {
     let mut h = hd_base::StableHasher::new("run-record");
     let cwd = std::env::current_dir().unwrap_or_default();
     h.str(&cwd.to_string_lossy());
-    for arg in std::env::args_os() {
+    let mut args = std::env::args_os().peekable();
+    let program = args.next().unwrap_or_default();
+    h.str(&program.to_string_lossy());
+    // `hd --launcher` has a file of its own before the command's words, and two
+    // runs of one command share no file.
+    if args.peek().is_some_and(|arg| arg == "--launcher") {
+        args.by_ref().take_while(|arg| arg != "--").for_each(drop);
+    }
+    // cost: one word for each of the command line.
+    for arg in args {
         h.str(&arg.to_string_lossy());
     }
     let exe = std::env::current_exe().unwrap_or_default();
@@ -431,10 +346,20 @@ fn run_record_name() -> hd_base::Hash128 {
 /// of its work is counted.
 pub(crate) fn open_disk_store() -> DiskStore {
     set_cache_file_budget();
-    DiskStore::new(cache_dir())
+    let store = DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
         .on_write_failure(|root, error| warn_cache_write(root, error))
-        .on_collection_due(spawn_collection)
+        .on_collection_due(spawn_collection);
+    // A path that is no text names no compiler: its builds' entries stay
+    // until the cap takes them.
+    match std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::to_str)
+    {
+        Some(path) => store.with_compiler(path, hd_driver::build_identity()),
+        None => store,
+    }
 }
 
 /// Gives the stores of this process a quarter of its open-file limit for
@@ -629,28 +554,6 @@ fn profile_of(release: bool) -> BuildProfile {
     }
 }
 
-/// Builds `goal` in `profile` over a program's sources and reports its
-/// manifest's and the compiler's diagnostics. Warnings are shown; only
-/// errors stop the command, which then ends with status 101. `doc_scopes`
-/// asks for each module's scope in the output (`hd doc` resolves its links
-/// in them). Such a build emits no module that runs, so it keeps the
-/// program's default pipeline.
-pub(crate) fn build_goal_with(
-    program: &disk::Program,
-    goal: &Goal,
-    profile: BuildProfile,
-    doc_scopes: bool,
-    rep: &mut Reporter,
-) -> Result<Output, ExitCode> {
-    let packages = program.packages();
-    let pipeline = Pipeline {
-        target: packages.target,
-        level: packages.level,
-        features: packages.features,
-    };
-    build_goal_in(program, goal, (profile, pipeline), doc_scopes, rep)
-}
-
 /// The optimization level `--release` selects (`cli.profile.pipeline.one`).
 pub(crate) const fn level_of(release: bool) -> OptLevel {
     if release {
@@ -726,51 +629,19 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// [`build_goal_with`], with the pipeline chosen apart from the profile:
-/// `hd test --release` builds checked and runs the optimized pipeline
-/// (`cli.profile.pipeline.one`), and every build that runs is tuned for
-/// the engine that runs it.
-pub(crate) fn build_goal_in(
-    program: &disk::Program,
-    goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
-    rep: &mut Reporter,
-) -> Result<Output, ExitCode> {
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the entries
-    // reach the disk when the store drops, after the diagnostics.
-    let store = hd_cache::DeferredStore::new(disk_store());
-    build_goal_through(program, goal, settings, doc_scopes, rep, &store)
-}
-
-/// [`build_goal_in`] through `store`.
-fn build_goal_through(
-    program: &disk::Program,
-    goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
-    rep: &mut Reporter,
-    store: &dyn hd_cache::CacheStore,
-) -> Result<Output, ExitCode> {
-    let (diags, out) = output_of(program, goal, settings, doc_scopes, store);
-    rep.diags(&diags);
-    out.ok_or_else(|| rep.finish(HD_FAILURE))
-}
-
 /// What a build of `goal` reports, its manifest's diagnostics first, and what
 /// it gives; none when one of them is an error.
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
     store: &dyn hd_cache::CacheStore,
 ) -> (Vec<report::Diag>, Option<Output>) {
     let mut diags = program.problems.clone();
     if diags.iter().any(report::Diag::is_error) {
         return (diags, None);
     }
-    let out = build_output(program, goal, settings, doc_scopes, store);
+    let out = build_output(program, goal, settings, store);
     let mut found = report::from_output(&out, program.as_written.as_deref());
     found.extend(caps::required(program, &out));
     report::relocate(&mut found, |f| program.sources.display(f));
@@ -785,7 +656,6 @@ fn build_output(
     program: &disk::Program,
     goal: &Goal,
     (profile, pipeline): (BuildProfile, Pipeline),
-    doc_scopes: bool,
     store: &dyn hd_cache::CacheStore,
 ) -> Output {
     let clock = Wall(Instant::now());
@@ -802,8 +672,6 @@ fn build_output(
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-
-        doc_scopes,
         ..program.packages()
     };
     let out: Output = hd_driver::build_packages(&host, &program.package, &packages, goal);
@@ -860,14 +728,6 @@ pub(crate) fn host_c_tables(
         .map_err(|e| format!("the built host contract: {e}"))?;
     let modules = tables.iter().map(|t| t.module.clone()).collect();
     Ok((tables, modules))
-}
-
-/// The message of every command that needs a package and finds none
-/// (`cli.run.package-only`).
-pub(crate) fn no_package(command: &str) -> String {
-    format!(
-        "`hd {command}` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`"
-    )
 }
 
 pub(crate) use hd_stages::node::publish;
@@ -1154,21 +1014,11 @@ mod warning_tests {
 
 #[cfg(test)]
 mod limit_tests {
-    use super::{compiles, format_after_command};
+    use super::format_after_command;
     use std::ffi::OsString;
 
     fn args(words: &[&str]) -> Vec<OsString> {
         words.iter().map(OsString::from).collect()
-    }
-
-    #[test]
-    fn a_command_of_the_program_compiles_nothing_here() {
-        for command in ["doc", "lsp", "--repl"] {
-            assert!(compiles(command));
-        }
-        for command in ["check", "run", "main.wasm", "--version", "unknown"] {
-            assert!(!compiles(command));
-        }
     }
 
     #[test]

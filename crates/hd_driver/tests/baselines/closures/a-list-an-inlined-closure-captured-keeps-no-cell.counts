@@ -23,3 +23,4 @@ pub fn main() -> void $ Console:
         on_list(&mut list, 60)
         list[3]
     println("${run()}")
+>   release List[f64] (last use)

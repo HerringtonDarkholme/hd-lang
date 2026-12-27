@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hd_base::Hash128;
+use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
 use hd_driver::selfhost::{self, Front, Given, StageRunner};
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
@@ -23,23 +24,25 @@ use hd_stages::Program;
 #[derive(Clone, Copy)]
 enum Bug {
     None,
-    /// The instance ends at the entry job of the unit that holds the
-    /// module `app.group7`, as a trap ends it.
+    /// An instance ends at the seventh interface that the run builds, as a trap
+    /// ends it.
     TrapsAt7,
-    /// As [`Bug::TrapsAt7`], once it was asked to parse a file for other
+    /// It ends once it was asked to parse a file for other
     /// instances and to build std's import index, which it then holds.
     TrapsAtHint,
     /// It gives no column of the file whose text the job asked for.
     GivesNothing,
     Stops,
     /// Each unit's interface names an item of `std.http`, which the package
-    /// does not reach (`Run::out_of_order`).
+    /// does not reach.
     OutOfOrder,
 }
 
 static BUG: Mutex<Bug> = Mutex::new(Bug::None);
 /// What the instances of the running build did.
 static DONE: Mutex<Vec<Done>> = Mutex::new(Vec::new());
+/// How many interfaces the running build started on.
+static STARTED: AtomicUsize = AtomicUsize::new(0);
 /// One test at a time: they share [`BUG`].
 static RUNNING: Mutex<()> = Mutex::new(());
 
@@ -52,16 +55,15 @@ static INSTANCES: AtomicUsize = AtomicUsize::new(0);
 
 struct Buggy;
 
-/// A job of an instance: its first two lines (its goal and its unit), and
-/// how many files it parsed and interfaces of other units it read, and the
-/// modules whose place it asked for.
+/// A job of an instance, and how many files it parsed and interfaces of other
+/// units it read, and whether it asked for the run's modules.
 #[derive(Clone, Default)]
 struct Done {
     instance: usize,
     job: String,
     parses: usize,
     interfaces: usize,
-    places: Vec<Vec<u8>>,
+    project: bool,
 }
 
 /// An instance, by its number, and whether a trap ended it.
@@ -102,7 +104,7 @@ impl Front for BuggyFront {
         let text = String::from_utf8_lossy(&job);
         let mut done = Done {
             instance: self.1,
-            job: text.lines().take(2).collect::<Vec<_>>().join(" "),
+            job: text.into_owned(),
             ..Done::default()
         };
         if self.2 {
@@ -114,9 +116,9 @@ impl Front for BuggyFront {
             return self.0.run(job, given, serve);
         }
         if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
-            self.2 = text
-                .lines()
-                .any(|line| line.starts_with("file app.group7 "));
+            // Counted as they start: two that end at once would step over the
+            // seventh.
+            self.2 = STARTED.fetch_add(1, Ordering::Relaxed) == 6;
             if self.2 {
                 return Err("a trap".to_owned());
             }
@@ -130,8 +132,7 @@ impl Front for BuggyFront {
                         done.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
                     }
                     done.interfaces += usize::from(request.starts_with(b"interface "));
-                    done.places
-                        .extend(request.strip_prefix(b"place ").map(<[u8]>::to_vec));
+                    done.project |= request == b"project";
                     trapped |= request.starts_with(b"parsed ");
                     answer
                 });
@@ -144,16 +145,42 @@ impl Front for BuggyFront {
             }
             (Bug::GivesNothing, given) => Ok(given),
             (Bug::Stops, _) => Err("no job for me".to_owned()),
-            (Bug::OutOfOrder, Given::Unit(mut columns)) => {
-                serve(b"deep std.http");
-                for column in &mut *columns {
-                    *column = Some(vec![0]);
+            (Bug::OutOfOrder, given @ Given::Unit(_)) if done.job.starts_with("goal entry") => {
+                let mut ran = self.0.run(job, given, serve)?;
+                if let Given::Unit(columns) = &mut ran
+                    && let Some(digest) = &mut columns[8]
+                {
+                    *digest = naming(digest, "std.http");
                 }
-                Ok(Given::Unit(columns))
+                Ok(ran)
             }
             (Bug::OutOfOrder, given) => self.0.run(job, given, serve),
         }
     }
+}
+
+/// The digest of an interface that also names the unit `unit`
+/// (`selfhost/src/resolve/digest.hd`): its hashes and what it holds, a list
+/// that it keeps, and the units that it names.
+fn naming(digest: &[u8], unit: &str) -> Vec<u8> {
+    let mut r = Reader::new(digest);
+    let mut w = Writer::default();
+    for _ in 0..4 {
+        w.hash(r.hash());
+    }
+    w.u8(r.u8());
+    w.u8(r.u8());
+    let held: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
+    let mut named: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
+    named.push(unit);
+    for list in [held, named] {
+        w.len_of(&list);
+        for text in list {
+            w.str(text);
+        }
+    }
+    w.bytes.extend_from_slice(r.rest());
+    w.bytes
 }
 
 /// What a check gave: its report, its cache entries, and what the
@@ -172,6 +199,7 @@ fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
     let _ = selfhost::install(Arc::new(Buggy), Hash128(1), &[]);
     *locked(&BUG) = bug;
     locked(&DONE).clear();
+    STARTED.store(0, Ordering::Relaxed);
     let store = MemoryStore::default();
     // Its import index is the run's to build.
     let std = hd_testkit::fresh_std_library();
@@ -295,7 +323,7 @@ fn every_number_of_threads_gives_the_same_bytes() {
 /// One parse per file and one build per unit, at every number of threads.
 /// A job of a unit whose instance is at work goes to another instance, which
 /// reads the unit's interface. Each instance reads an interface of another's
-/// at most once, and asks once where a module is, however many units use it.
+/// at most once, and asks once what the run says of its modules.
 /// So the work is linear in the package.
 #[test]
 fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
@@ -304,18 +332,12 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
         let done = check(&package(groups, hint), threads, Bug::None).done;
         let mut built = BTreeMap::<&str, usize>::new();
         let mut instances = std::collections::BTreeSet::new();
-        let mut places = std::collections::BTreeSet::new();
+        let mut told = std::collections::BTreeSet::new();
         for job in &done {
             instances.insert(job.instance);
-            for module in &job.places {
-                let name = String::from_utf8_lossy(module);
-                assert!(places.insert((job.instance, module)), "{name} asked twice");
-            }
-            let Some((goal, unit)) = job.job.split_once(" unit ") else {
-                continue;
-            };
-            if goal == "goal entry" {
-                *built.entry(unit).or_default() += 1;
+            assert!(!job.project || told.insert(job.instance), "{}", job.job);
+            if let Some(entry) = job.job.strip_prefix("goal entry ") {
+                *built.entry(entry).or_default() += 1;
             }
         }
         assert!(instances.len() <= threads);
@@ -346,7 +368,7 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
 fn an_instance_that_ends_ends_the_run_and_names_the_unit() {
     for threads in [1, 2, 4, 8] {
         let report = check(&package(24, false), threads, Bug::TrapsAt7).report;
-        let why = "the front stage failed on unit app.group7";
+        let why = "the front stage failed on unit ";
         assert!(report.contains(why), "{threads} threads: {report}");
         let bugs = report.matches("the compiler hit a bug").count();
         assert_eq!(bugs, 1, "{threads} threads: {report}");

@@ -23,7 +23,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 35
+pub let VERSION: u32 = 36
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -82,6 +82,12 @@ pub enum CountAction:
     Release
     Free
 
+impl CountAction:
+    ## The subject and the reason of a count that the source itself calls.
+    pub fn source_call(&self) -> (string, Reason):
+        block := *self == CountAction.Free
+        (if block: "block" else: "counted reference", Reason.Conservative("source call"))
+
 @derive(Eq, Hash)
 pub struct CountOrigin:
     pub origin: u32?
@@ -129,6 +135,9 @@ pub struct Func:
     pub frame_paths: List[string] = []
     ## Whether the function's locals are shared already.
     pub coalesced: bool = false
+    ## Whether the function is as the passes that read it alone leave it
+    ## (`pkg.wasm_opt.alone`).
+    pub cleaned: bool = false
 
 ## A block of the unit's static data.
 @derive(Eq, Hash)
@@ -317,6 +326,21 @@ impl Func:
         match self.count_origin(at):
             .Some(note) => note.origin
             .None => .Some(at)
+
+    ## Keeps where each instruction is from, for tools to show the code before a
+    ## pass ran.
+    pub fn note_before_opt(&mut self) -> void:
+        let mut before: List[u32?] = []
+        match &self.origins:
+            .Some(all) =>
+                for origin in all:
+                    before.push(
+                        match origin:
+                            .Some(at) => self.source_origin(at)
+                            .None => .None
+                    )
+            .None => pass
+        self.origins_before_opt = before
 
     ## Notes that the code from instruction `start` on is one count, of
     ## `subject` for `reason`: each of its origins becomes a note that names
@@ -696,6 +720,7 @@ impl Func:
         self.results.put(o)
         self.locals.put(o)
         self.coalesced.put(o)
+        self.cleaned.put(o)
         # What a rewrite of the body keeps true of it.
         self.origins.put(o)
         self.origin_root.put(o)
@@ -719,6 +744,7 @@ impl Func:
             locals: replace(&mut self.locals, []),
             body: replace(&mut self.body, []),
             coalesced: self.coalesced,
+            cleaned: self.cleaned,
             origins: replace(&mut self.origins, .None),
             origin_root: self.origin_root,
             local_names: replace(&mut self.local_names, .None),
@@ -736,6 +762,7 @@ impl Func:
         self.locals = replace(&mut code.locals, [])
         self.body = replace(&mut code.body, [])
         self.coalesced = code.coalesced
+        self.cleaned = code.cleaned
         self.origins = replace(&mut code.origins, .None)
         self.origin_root = code.origin_root
         self.local_names = replace(&mut code.local_names, .None)
@@ -778,6 +805,7 @@ pub fn next_code(i: &mut In) -> Func?:
             results: read(i)?,
             locals: read(i)?,
             coalesced: read(i)?,
+            cleaned: read(i)?,
             origins: read(i)?,
             origin_root: read(i)?,
             local_names: read(i)?,

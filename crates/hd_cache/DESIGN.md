@@ -24,17 +24,18 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
-| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `UnitGraph` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`); per job about a build's modules, the same (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
-| `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/made.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads | `Collect`, after the passes on a miss | `Collect`, before running them |
-| `scans` | what collection's scans of one instance, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), under its `owned` entry's key: the digest of what that entry was made from and the owned hash of each other body they read, checked on load, then each scan's columns | `Collect`, after a scan in a dev build | `Collect`, in place of the instance's body |
+| `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `link` | the program's Wasm, keyed by `prog_key`; the module that a build writes or a test runs, made from it, under the run key of §5.5; the REPL prelude with its session exports | `Link`; `hd build`, `hd run`, `hd test` | D2, the REPL; the same commands |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. A dev build's entry of a whole body also holds what the walk of the program reads of it and what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2) | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `decls` | the deep hash of each declaration of a program, by its path hash (`selfhost/src/program/declared.hd`), which `owned` and `unit` entries hold. Keyed by the bytes of its modules' items, so an edit in a body keeps it | the first ownership walk of a build | the same |
+| `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
+| `linked` | in a release build, what the link of one program made of one instance's unit, step by step, each with a hash of what the step read (`crates/hd_wasm/DESIGN.md` §23.45). Keyed by the run, the program (its package and what is built of it) and the instance key, not by content: the link checks the hashes, and replaces the entry when they are others | `Link`, for the units its passes ran on | the next `Link` of the program |
 | `clpack` | the Cranelift machine code of every function of one module, by Cranelift's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_run_wasmtime::code_cache`, after a compile that compiled a function | the next compile of the same module on wasmtime |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
@@ -46,21 +47,16 @@ smaller one: a module's diagnostics, items and TIR are sections of one
 `check` entry, all functions of `check_key(m)`. A reader takes only the
 sections it needs.
 
-- **Graph parts.** Coherence and init order are parts of one `graph`
-  entry per package run, keyed by the sorted keys of their parts. A part
-  whose result is empty stores nothing; its key in the list is enough.
-  Header findings are not a part: they live in the unit's row (§5.5),
-  under `hdr_key`. The parts are coherence's (the coarse key over
-  every built interface) and each built unit's init order
-  (`init_key`). `PackageResult` computes their keys and looks up the
-  one entry. A hit runs neither task. On a miss it adds both tasks, and
-  the last part to finish writes the entry, unless a part is blocked or
-  reports an initialization cycle. So a change to one part reruns every
-  part: an interface change reruns `Coherence` (§5.3) and each unit's
-  init order. `Coherence` runs after `PackageResult`, so the key can hold
-  both kinds of part.
-- **Init order stays a part.** Computing a unit's part key and reading
-  its run costs less than running `InitOrder` again.
+- **What was judged of several modules.** The order of a unit's module
+  cycles and that no units overlap are rows of the package's module record
+  (`ORDER` and `APART` of `selfhost/src/graph/rows.hd`), without bytes of
+  their own: the row of an order holds its runs in the index. The first is
+  keyed by the flow of each module of a cycle, so an edit of a body that
+  reads the same keeps it; the second by the hashes of every interface. One
+  with an error has no row, so every run reports it again. The errors of a
+  unit's modules together and those of the crossing closures have none
+  either: a look at what each check found says that most programs need no
+  such job.
 
 ### 5.3 Key Composition
 
@@ -92,7 +88,6 @@ parse_key(f)  = H("parse", toolchain_key, source_hash(f))
 hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
                   check_reads(F), tuple-template text hashes)
-init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
 depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
 ```
@@ -208,9 +203,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **Coherence.** A unit's own checks report its overlaps with every
   implementation that its heads can name
   ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),
-  so they are in its `check` entries. `Coherence` compares what is left,
+  so they are in its `check` entries. One job compares what is left,
   the implementations in units that do not name each other. Few programs
-  have one, so its part has one key, over every built interface, and keeps
+  have one, so its row has one key, over every built interface, and keeps
   no row per trait: the units of such implementations are read again when
   any interface changes.
 - **The solver memo is never persisted** and is never part of a key. It
@@ -306,6 +301,8 @@ obj/
       <32 hex>.seg            a segment: changes the log spilled, by bucket
     run, run-lock, solo       run membership (each entry computed once)
     claims/<kind><key>        a claim's lock file, removed by its holder
+    compilers/<32 hex>        an executable's path, and the toolchains of its
+                              last two builds
     runs/<32 hex>             a run record: the location of each entry the
                               last run of one command in one directory used
     waits                     announced waits, removed by the last run to leave
@@ -325,15 +322,31 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   toolchain and layout; packs did not change `LAYOUT_VERSION`. Pack IDs and offsets are
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
-- **One pending batch, one pack.** `DeferredStore` retains a command's writes
-  in memory, and its reads see those waiting entries. A key written again
-  before the batch is sent keeps its first place and takes the new bytes,
-  so a batch writes each key once. After reporting, it
-  sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
-  data pack; the default batch implementation preserves individual put order
-  for memory/browser stores. Explicit publishes can create more than one
-  pack in a command, except beside other runs (next item). A same-key update
-  replaces that key's index location; keys are not assumed insert-only.
+- **One pending batch, one pack.** `DeferredStore` retains a command's
+  writes in memory, and its reads see those waiting entries. A key written
+  again before the batch is sent keeps its first place and takes the new
+  bytes, so a batch writes each key once. After reporting, or when 16 MiB
+  wait (`WAITING_BYTES`), it sends the pending batch to
+  `CacheStore::put_many`. What the inner store took of a batch sent for its
+  size is then forgotten, since a read finds it there: a cold check of the
+  compiler's own sources puts 106 MB, all of which it held at its peak
+  before. RocksDB's `write_buffer_size` bounds its memtable for the same
+  reason. `DiskStore` writes one data pack; the default batch implementation
+  preserves individual put order for memory/browser stores. Explicit
+  publishes can create more than one pack in a command, except beside other
+  runs (next item). A same-key update replaces that key's index location;
+  keys are not assumed insert-only.
+- **A large entry has its own pack.** An entry of 1 MiB or more gets a pack
+  of its own, whose ID ends in `a10e`. Those are the entries of a whole
+  program or source set, which each edit writes again. In one pack with a
+  build's other entries, the replaced ones were dead bytes that only a
+  collection removed, since no merge takes a pack over 8 MiB. Now the run
+  that replaces such an entry removes its pack as it settles, and no merge
+  copies one. RocksDB does the same: BlobDB keeps values over
+  `min_blob_size` in blob files, and drops a file that is all garbage. A run
+  that dies first leaves the pack to the collection. Cost: one lease, one
+  rename and one commit per large entry, one page read per `depfiles` row
+  written, and one `stat` and unlink per entry replaced.
 - **One pack per crowded run.** Beside other runs a store publishes each
   claimed entry as it is put, so packs per batch would leave a pack per
   entry. Instead a
@@ -640,9 +653,6 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     check. Bodies within a module fork and join on the pool, and a join
     lets its worker run another task, such as another module's
     `module_prep`, while this one is suspended under it.
-  - `graph_hit` (`graph`, the package's entry): after every interface and
-    check. The Coherence part it starts reads interfaces, and the InitOrder
-    parts read summaries, all in memory.
 
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before
@@ -930,6 +940,41 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   If any row is old, it sorts rows by pack and offset and reads each
   frame's fixed header for the toolchain ID. An inconsistent inventory
   or a failed pack read skips age eviction for this collection.
+- **A replaced program goes.** A `link` key holds the program's content, so
+  each edit left the last program behind whole; cargo overwrites one file
+  instead. The run record names the programs of one command in one
+  directory. A run that links keeps in its record, with a last use of 0, the
+  programs that its last run used and it did not, and removes the rows of
+  those that already had 0. So an undone edit still hits, and a command
+  keeps the programs of its last two links. A run that links nothing, such
+  as one with an error, removes none. A program that another directory still
+  wanted is linked again from its units.
+- **A replaced compiler's entries go.** Every key holds the compiler's
+  build, so a rebuilt `hd` reads nothing that the last build wrote, and age
+  alone kept it for 30 days. `compilers/` has a file for each path that an
+  `hd` ran from, with the toolchains its last two builds published under;
+  std's hash is part of a build. The run that adds a third removes the
+  packs of the oldest, and those of a path that is gone, unless the file of
+  another path names the toolchain, as Nix keeps what a live root reaches.
+  Two builds, so that switching back and forth between two versions hits.
+  Cost: nothing for a run that publishes nothing, one small read for one
+  that does, and on a new build a read of `compilers/`, two entry headers per
+  tracked pack (each entry's of a pack under 8 MiB, which a merge may have
+  mixed), and the victims' eviction. Four builds of `hd` in turn, each
+  building one executable of `selfhost/` from cold, leave 231, 452, 473 and
+  483 MB: the packs of two builds, and an index whose pages wait for the
+  next collection to fold.
+- **What n edits leave.** The live program, two linked ones, and the
+  entries of the edited bodies and their modules. One executable of
+  `selfhost/`, after n edits of one function's body each, wasmtime, x86-64
+  Linux (#3396):
+
+  | Command | cold | n = 10 | n = 40 | n = 40 before |
+  | --- | ---: | ---: | ---: | ---: |
+  | `hd check` | 101 MB | 103 MB | 108 MB | 466 MB |
+  | `hd build` | 231 MB | 239 MB | 243 MB | 1,149 MB |
+  | `hd build --release` | 330 MB | 337 MB | 342 MB | 1,007 MB |
+
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
   writes and the 32-byte lock are not
@@ -1038,8 +1083,15 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   collection, has no time limit and prints physical bytes before/after,
   subject to outstanding readers preventing deletion.
 - **The cap** comes from `HD_CACHE_MAX_SIZE` (bytes, with `K`, `M`, `G`
-  suffixes). GC follows no links, removes only recognized managed names,
-  and never touches fetched versions in `pkg/`.
+  suffixes). The default, 10 GiB, is sccache's. ccache's is 5 GiB, for
+  object files alone. Go's build cache has none and removes what no build
+  used for 5 days; Bazel's disk cache has none unless
+  `--disk_cache_gc_max_size` sets it; cargo never trims `target/`. A dev and
+  a release build of one executable of `selfhost/` take about 0.5 GB, and
+  two builds of the compiler twice that, so the cap holds some ten such
+  working sets, and it is per cache directory. GC follows no links, removes
+  only recognized managed names, and never touches fetched versions in
+  `pkg/`.
 
 ### 5.8 The Browser `CacheStore`
 

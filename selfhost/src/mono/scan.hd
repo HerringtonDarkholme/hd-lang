@@ -21,26 +21,23 @@ use pkg.mono.program.{
     Target,
     adapter_call_body,
     behind_mut_pointer,
-    default_needs_bracket,
-    default_returns_new_object,
     dispatches_through_table,
     lifted_args,
     runs_at_reference,
-    scalar_constant,
     trait_value_widens,
 }
 use pkg.mono.stable.ZERO
 use pkg.mono.trace.{Tracer, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
-use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, is_const}
-use pkg.tir.tag.{CALL_VALUE, READ, STORE}
+use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, is_const}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
 
 # The evidence that a type's `Clone` is the compiler's: one past the
 # solver's built-in number of `Clone`.
-let CLONE_EVIDENCE: u32 = 17
+pub let CLONE_EVIDENCE: u32 = 17
 
 # What an instruction's request gave.
 type Requested = Outcome[Target?]
@@ -131,7 +128,7 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             constant(cx, &mut scan, Constant { binding, ty, several: true, words })?
     derived := b.kind == KIND_DERIVE_INSTANCE
     match scan.trace.finish(cx.out.table.closed_depth[usize(id)], derived):
-        .Some(trace) => cx.out.traces.push((id, trace))
+        .Some(trace) => cx.traces.push((id, trace))
         .None => pass
     record(cx, id, scan.calls)
     # A thread may start while this instance is scanned: the instance is
@@ -189,7 +186,7 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
         return bug("an instance of `${cx.env.describe(item)}` with no body")
     context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
     facts := fact_proof(cx, body, context, &[])
-    let mut trace = tracer(cx.traces())
+    let mut trace = tracer(cx.asks)
     for t in cx.signature(item):
         at := cx.subst(item, args, t)
         trace.drop(at)
@@ -199,8 +196,12 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     for key in cx.env.row_keys(cx.pool, item, args):
         trace.key(key)
         note_slot_user(cx, id, key)
-    plan := cx.plan(item, body)
     known := cx.out.table.known[k].clone()
+    # A plan says where the closures go that the instance knows or makes.
+    let plan: *BodyPlan? = if known.is_empty() && !makes_code(body.body):
+        .None
+    else:
+        cx.plan(item, body)
     # A copy is no item's own code, and a dispatcher's arms are the
     # program's literals.
     if plan.is_some() || cx.dispatches(item) || !cx.own_code(id):
@@ -221,6 +222,10 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
             trace,
         },
     )
+
+# Whether `b` makes a function value.
+fn makes_code(b: &Body) -> bool:
+    b.tags.any(fn(tag): *tag == CLOSURE || *tag == ITEM_REF)
 
 # The depth of the deepest type `item`'s source body writes closed, which a
 # request may name without growing by substitution (§13.4).
@@ -289,11 +294,15 @@ fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
                     s.trace.stop()
                     return crossing(cx, s, i, def, args)
                 _ => pass
-            match cx.default_target(s.body, at, def, args, s.id)?:
-                .Some(found) =>
-                    s.trace.stop()
-                    return .Ok(.Some(.Call(found)))
-                .None => pass
+            omitted := cx.omitted(s.body, at, def)
+            if !omitted.is_empty():
+                if cx.asks:
+                    # Who plays it finds whether the defaults fold into a copy.
+                    s.trace.omits(at, def, args, &omitted)
+                    return .Ok(.Some(.Call(cx.target(def, args, s.id)?)))
+                match cx.default_target(def, args, &omitted, s.id)?:
+                    .Some(found) => return .Ok(.Some(.Call(found)))
+                    .None => pass
             let sources: List[Source?]? = .None
             match s.plan:
                 .Some(plan) => sources = plan.spec_args_at(at)
@@ -444,24 +453,13 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     rec := b.record(b.a[i])
     if rec.len() < 2:
         return bug("a malformed default call record")
-    let bracket = false
-    let owned = false
-    match cx.env.body(rec[0]):
-        .Some(body) =>
-            s.trace.read(rec[0])
-            match scalar_constant(body):
-                .Some(bits) =>
-                    s.trace.constant(u32(i), bits)
-                    return .Ok(.Some(.ConstDefault(bits)))
-                .None => pass
-            bracket = default_needs_bracket(body)
-            owned = default_returns_new_object(body)
-        .None => pass
     types := at_instance(cx, s, rec[1])
     args := cx.pool.list(&types)
-    target := cx.target(rec[0], args, s.id)?
-    s.trace.default(u32(i), rec[0], args, bracket, owned)
-    .Ok(.Some(.Default(target, bracket, owned)))
+    if cx.asks:
+        # What it gives is in the default's body, which who plays it reads.
+        s.trace.default(u32(i), rec[0], args)
+        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false, false)))
+    .Ok(.Some(cx.omitted_target(rec[0], args, s.id)?))
 
 # A closure literal's code instance. One that a specialized instance
 # creates carries the known closures for the parameters its plan lists, so
@@ -497,19 +495,19 @@ fn closure(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32) -> Requested:
     s.trace.closure(u32(i), s.item, b.a[i], at)
     child := cx.ids[&key]
     let shared: BodyRef? = .None
-    if at != s.args:
+    if at != s.args && !cx.asks:
         shared = cx.item_body(s.item, at)?
     else if s.own_body:
         shared = .Some(s.body)
     match shared:
-        .Some(body) =>
+        .Some(body) if !cx.asks =>
             if !cx.out.bodies.contains_key(&child):
                 cx.out.bodies[child] = body
             if at == s.args && !cx.fact_contexts.contains_key(&child):
                 match cx.fact_contexts.get(&s.id).copied():
                     .Some(context) => cx.fact_contexts[child] = context
                     .None => pass
-        .None => pass
+        _ => pass
     .Ok(.Some(.Closure(key)))
 
 # A function reference is a closure whose code is the adapter instance of
@@ -695,3 +693,36 @@ fn adapter_target(cx: &mut Cx, id: u32, item: u32, args: u32) -> Outcome[Target]
         return .Ok(.Dyn)
     targs := all.slice(1, all.len())
     .Ok(.Call(cx.method_target(trait_, item, all[0], &targs, NONE, id)?))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.collect_cases.{Program, calls_of, code_values, program}
+    use pkg.mono.cx.new_cx
+    use pkg.mono.table_env.table_env
+    use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS}
+
+    # How many plans the scan of `main` asks for.
+    fn plans(p: Program, main: u32) -> usize:
+        paths := box(p.paths)
+        env := table_env(paths, &p.defs, p.tables)
+        let mut cx = new_cx(box(p.pool), paths, env, env, false)
+        _ := cx.push(main, .Body(0), EMPTY_LIST, NONE)
+        _ := scan_instance(&mut cx, 0)
+        cx.plans.len()
+
+    it("an instance that neither knows nor makes a closure needs no plan"):
+        i := u32(I32)
+        let mut p = program()
+        main := p.def("main")
+        id := p.generic("id")
+        row := p.pool.list(&[i])
+        p.function(main, [], VOID, calls_of(main, id, &[(i, row), (i, row)]))
+        assert_equal(plans(p, main), 0)
+
+        let mut q = program()
+        start := q.def("main")
+        named := q.def("named")
+        one := q.pool.list(&[i])
+        code := q.pool.intern_ty(&.Fn(one, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+        q.function(start, [], VOID, code_values(start, code, named, &[]))
+        assert_equal(plans(q, start), 1)

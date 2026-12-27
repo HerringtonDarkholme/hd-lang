@@ -41,17 +41,17 @@ impl Grid:
 
 pub fn main() -> void $ Console:
     let a: *mut Cell = box(Cell { alive: true, next: false })
+> app/main/main
+>   release app.main.Grid (last use)
     let b: *mut Cell = box(Cell { alive: false, next: false })
     let mut grid = Grid { cells: [[a, b]] }
     grid.step()
     grid.step_mut()
     println(grid.cells[0][1].next)
-> app/main/main
 >   retain *mut app.main.Cell (conservative: copy read)
 >   release *mut app.main.Cell (last use)
 == @build: release
 # @dump: counts
-> no count operations
 # @build: dev | release
 # #2948: a `&T` parameter's referent is frozen for the call
 # (`ref.excl.shared`), so a pointer copied out of a row of `self.cells`
@@ -86,6 +86,8 @@ impl Grid:
 
 pub fn main() -> void $ Console:
     let a: *mut Cell = box(Cell { alive: true, next: false })
+> app/main/main
+>   release app.main.Grid (last use)
     let b: *mut Cell = box(Cell { alive: false, next: false })
     let mut grid = Grid { cells: [[a, b]] }
     grid.step()

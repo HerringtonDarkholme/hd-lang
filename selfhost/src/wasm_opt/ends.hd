@@ -1,6 +1,6 @@
 ## What is left to do with a function once a link has settled the whole program:
-## the calls that cost more than what they run, the jumps, and its code in
-## bytes ([`Object`]).
+## the calls that cost more than what they run, those of small functions, the
+## jumps, and its code in bytes ([`Object`]).
 ##
 ## A worker does this for each function that it still has (`Parts.ends` of
 ## `pkg.wasm_opt.parts`), so a function's code crosses back only when the link's
@@ -9,13 +9,16 @@
 ## it has.
 ##
 ## Cost: a fixed number of walks of the function.
+use std.mem.replace
+
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.object.{Object, encode}
+use pkg.wasm_opt.copies.{Copies, SMALL}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, is_void, number_const}
+use pkg.wasm_opt.object.{Object, encode}
 use pkg.wasm_opt.tail
 use pkg.wasm_opt.tail.Results
 use pkg.wasm_opt.verify.Check
@@ -28,12 +31,17 @@ pub struct Leaf:
     pub refs: List[DataAddr]
     pub params: usize
 
-## What stands for the direct calls (`pkg.link.leaves`), by callee: nothing for
-## most, and both are empty when no call changes.
+## What stands for the direct calls (`pkg.link.leaves`, `pkg.link.tiny`), by
+## callee: nothing for most, and a list is empty when no call changes.
 pub struct Calls:
     pub leaves: List[Leaf?] = []
     ## The function that a call of a forwarder calls.
     pub to: List[u32?] = []
+    ## The functions that a call becomes a copy of, after the others.
+    pub copies: Copies = Copies {}
+    ## How many inlined frames and paths of frames the link has of each function
+    ## that a worker keeps, by symbol, where it has any.
+    pub frames: List[(u32, u32)?] = []
 
 ## What the last steps read of the program.
 pub struct Ends:
@@ -47,6 +55,10 @@ pub struct Ended:
     pub at: u32
     pub object: Object
     pub refs: List[DataAddr]
+    ## The inlined frames of its copies and their paths, after those that the
+    ## link has.
+    pub inlined: List[(u32, u32, u32)]
+    pub frame_paths: List[string]
 
 ## How many instructions of `body` come before the returns that close it.
 pub fn closed(body: &List[Ins]) -> usize:
@@ -55,9 +67,12 @@ pub fn closed(body: &List[Ins]) -> usize:
         n -= 1
     n
 
-## Whether `pkg.link.leaves` may take `f` for a leaf or a forwarder: it reads
-## the code of no other function.
-pub fn read_whole(f: &Func) -> bool:
+## Whether `pkg.link.tiny` may copy `f`, in an optimized build, or
+## `pkg.link.leaves` take it for a leaf or a forwarder: they read the code of no
+## other function.
+pub fn read_whole(f: &Func, optimized: bool) -> bool:
+    if optimized && closed(&f.body) <= SMALL:
+        return true
     if !f.locals.is_empty():
         return false
     for i in f.body.iter().take(closed(&f.body)):
@@ -127,11 +142,20 @@ impl Ends:
         lower_counts(f)
         self.calls.apply(f)
         check.after(&"the last calls in place", f, &self.env)
+        had := self.calls.frames.get_ref(usize(at)).and_then(fn(x): *x).unwrap_or((0, 0))
+        self.calls.copies.apply(f, had, false)
+        check.after(&"copies of small functions", f, &self.env)
         _ := tail.run(f, at, &self.results, &self.env)
         check.jumps = true
         check.after(&"tail calls", f, &self.env)
         check.jumps = false
-        Ended { at, object: encode(f, false), refs: f.data_refs.clone() }
+        Ended {
+            at,
+            object: encode(f, false),
+            refs: replace(&mut f.data_refs, []),
+            inlined: replace(&mut f.inlined, []),
+            frame_paths: replace(&mut f.frame_paths, []),
+        }
 
 impl Coded for Leaf:
     fn put(&self, o: &mut Out) -> void:
@@ -171,6 +195,9 @@ impl Coded for Ends:
     fn put(&self, o: &mut Out) -> void:
         put_few(&self.calls.leaves, o)
         put_few(&self.calls.to, o)
+        put_few(&self.calls.copies.of, o)
+        o.w.len(self.calls.copies.locals)
+        put_few(&self.calls.frames, o)
         self.results.calls.put(o)
         self.results.signatures.put(o)
         self.env.put(o)
@@ -178,7 +205,12 @@ impl Coded for Ends:
     fn get(i: &mut In) -> Ends?:
         .Some(
             Ends {
-                calls: Calls { leaves: next_few(i)?, to: next_few(i)? },
+                calls: Calls {
+                    leaves: next_few(i)?,
+                    to: next_few(i)?,
+                    copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
+                    frames: next_few(i)?,
+                },
                 results: Results { calls: read(i)?, signatures: read(i)? },
                 env: read(i)?,
             },
@@ -189,6 +221,16 @@ impl Coded for Ended:
         self.at.put(o)
         self.object.put(o)
         self.refs.put(o)
+        self.inlined.put(o)
+        self.frame_paths.put(o)
 
     fn get(i: &mut In) -> Ended?:
-        .Some(Ended { at: read(i)?, object: read(i)?, refs: read(i)? })
+        .Some(
+            Ended {
+                at: read(i)?,
+                object: read(i)?,
+                refs: read(i)?,
+                inlined: read(i)?,
+                frame_paths: read(i)?,
+            },
+        )

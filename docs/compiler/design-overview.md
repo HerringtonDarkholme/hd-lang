@@ -29,12 +29,14 @@ Part of the [compiler design](ARCHITECTURE.md).
                        (resolve uses + headers, blob, deep hash)
                                           │ frozen interfaces + impl tables
               ┌───────────────────────────┼──────────────────────────────┐
-     HeaderCheck(F) ═► [row: hdr]     ModulePrep(m)              Coherence ═► [graph: coh]
+     HeaderCheck(F) ═► [row: hdr]     ModulePrep(m)              overlaps apart ═► [row: apart]
                                           │ on a miss, in the same task:
                                           │ Body (every body), then Finish
                                           ═══════════════════════════► [check entry]
                                           │
-                                   PackageResult ──► InitOrder(F) ═► [graph: init]
+                          jobs of several modules (order ═► [row: order])
+                                          │
+                                   PackageResult
                                           │
                                    Collect ─► Link: emit and link the whole program ═► [link]
 ```
@@ -64,14 +66,15 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 | Body check | body tree, frozen tables | TIR, diagnostics, facts | module (all its bodies) | inside `check` | |
 | Module finish | the module's body results | the `check` entry | module | `check` | `check_key` |
 | Test overlay | `tests:` block and doc tests of a module | TIR, diagnostics | module | `check`, role `test` | `check_key` |
-| Coherence | impl heads of units that do not name each other | `overlapping-impl` | one task | `coh` part of `graph` | every built interface |
-| Init order | init summaries of a unit's modules | statement order, `top-level-read-before-initialization` | unit | `init` part of `graph` | `init_key` |
+| Overlaps apart | impl heads of units that do not name each other | `overlapping-impl` | one task | a row of the module record | every built interface |
+| Init order | the flows of the modules of a unit's cycles | statement order, `top-level-read-before-initialization` | unit | a row of the module record | those flows |
+| Unit errors, reach | a part of each module of a unit; the flows of the root package | errors that several modules make together | unit; package | no | |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
 | Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `pkg.program.stored` |
 
 A unit's own check finds its overlaps with the impls its heads can name.
-`Coherence` (`hd_driver::Run::coherence`) runs when any interface changes
-and compares the rest (`crates/hd_iface/DESIGN.md` §4.12.3).
+One job compares the rest (`apart` of `selfhost/src/check/coherence.hd`),
+again when any interface changes (`crates/hd_iface/DESIGN.md` §4.12.3).
 
 Under `hd test` and `hd check --tests`, the package's modules are checked
 with their `tests:` blocks into `check` entries of role `test`.
@@ -81,9 +84,9 @@ with their `tests:` blocks into `check` entries of role `test`.
 ```text
 Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ──────────────────────────────────┐
                 │              │    └──► HeaderCheck(F) ─────────────────────────────────────────┤
-                │              └──► Coherence ───────────────────────────────────────────────────┤
+                │              └──► overlaps apart ──────────────────────────────────────────────┤
                 └── UnitIface(G) for each unit G that F uses                                 ▼
-                                                     Collect ◄── InitOrder(F) ◄── PackageResult
+                             Collect ◄── PackageResult ◄── order, unit errors, reach
 ```
 
 - `UnitGraph` creates the rest of the front half. A `UnitIface(F)`
@@ -99,9 +102,10 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
   It adds no edge to the graph.
 - Bodies never wait on each other, with one exception: a private
   function with an omitted result type, which `ModulePrep` infers first.
-- `PackageResult` waits for every header check, `Coherence` and module
-  finish. It creates one `InitOrder(F)` per built
-  unit, and, for a program with no error, `Collect` after them.
+- A job that judges several modules (`Together`) starts when the last check
+  or interface that it reads is there, beside the checks that are left.
+- `PackageResult` waits for every header check, module finish and such job.
+  For a program with no error it creates `Collect`.
   `Collect` creates one `Link`, which emits and links the whole program.
 - A file is parsed on demand, by the task that first needs its tree,
   and at most once per run. `hd check` and `hd doc` also add a
@@ -121,8 +125,8 @@ is module `check` entries computed, the summary's `modules_checked`.
 Other necessary work is reported separately:
 
 - an edit to a top-level statement in a multi-module init group also
-  reruns that unit's `InitOrder`;
-- any interface change reruns `Coherence` (§1.2).
+  orders that unit's cycles again;
+- any interface change compares the overlaps apart again (§1.2).
 
 The target holds for an edit that changes no exported semantic
 information. Work that correctness needs is never skipped to meet it.
@@ -157,7 +161,7 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
    through the supplied clock. The browser build then needs no stubs.
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
-   derive `serde` just for the package stage's messages;
+   derive `serde` just for what the program `hd` says of packages;
    `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

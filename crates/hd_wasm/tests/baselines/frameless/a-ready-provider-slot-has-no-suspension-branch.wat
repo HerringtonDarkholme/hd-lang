@@ -131,7 +131,7 @@
     i32.store $heap
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 400 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -144,11 +144,6 @@
       local.get $t0
       call $rt:release_ref
     end
-  )
-  (func $"impl Read for Ready.read" (param $self i32) (result i32)
-    ;; 15 |         self.value
-    local.get $self
-    i32.load $heap
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 19 |     $.use(Read).read!()

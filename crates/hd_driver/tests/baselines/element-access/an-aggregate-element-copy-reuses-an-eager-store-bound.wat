@@ -14,14 +14,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -54,21 +54,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 20 |     items[at].left = 11
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -108,9 +93,9 @@
     ;; 19 |     let mut items = values
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $values.buffer.capacity
     ;; 21 |     copied := items[at]
@@ -139,7 +124,7 @@
     end
     local.get $t4
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -159,14 +144,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -199,21 +184,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 20 |     items[at].left = 11
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -253,9 +223,9 @@
     ;; 19 |     let mut items = values
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $values.buffer.capacity
     ;; 21 |     copied := items[at]
@@ -284,7 +254,7 @@
     end
     local.get $t4
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -301,9 +271,9 @@
     local.get $values.len
     i32.ge_u
     if
-      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 467 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
+      i32.const 486 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -347,9 +317,9 @@
     local.get $values.len
     i32.ge_u
     if
-      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 467 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
+      i32.const 486 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

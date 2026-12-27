@@ -732,7 +732,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -872,7 +872,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -968,7 +968,7 @@
     i32.const 1
     i32.eq
     local.set $holder
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     local.get $holder
     select
     local.set $start
@@ -1062,7 +1062,7 @@
     i32.const 1
     i32.eq
     local.set $text.0
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     local.get $text.0
     select
     local.set $text.1
@@ -1202,7 +1202,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -1298,7 +1298,7 @@
     i32.const 1
     i32.eq
     local.set $holder
-    i32.const 321 ;; &"a"
+    i32.const 287 ;; &"a"
     local.get $holder
     select
     local.set $start

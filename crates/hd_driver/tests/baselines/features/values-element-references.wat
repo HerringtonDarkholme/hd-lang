@@ -27,9 +27,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $t1
@@ -37,6 +34,9 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=12
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     local.get $t0
     local.get $m.slots.ptr
     i32.store $heap offset=24
@@ -106,7 +106,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $player i32) (local $t1 i32)
+  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $player i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     let mut out = players
     global.get $stack
     global.get $stack_limit
@@ -122,9 +122,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $players.buffer.ptr
     ;; 17 |     reward(&mut out[best], 10)
     local.get $best
@@ -133,7 +130,7 @@
     if
       i32.const 166 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 497 ;; &"list index out of bounds"
+      i32.const 463 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -176,7 +173,7 @@
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 521 ;; &"collection capacity does not fit the address space"
+        i32.const 487 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -186,6 +183,9 @@
       i32.const 1
       i32.add
       local.set $best
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       local.get $players.buffer.ptr
       i32.store $heap offset=8

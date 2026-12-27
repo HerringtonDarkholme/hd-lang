@@ -20,7 +20,7 @@
     ;; 8 |     &p.name
     local.get $p
   )
-  (func $borrow_then_change (result i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $borrow_then_change (result i32 i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 11 |     let mut ps = [box(P { name: "a" })]
     global.get $stack
     global.get $stack_limit
@@ -36,9 +36,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 12
     call $alloc
     local.tee $block
@@ -51,6 +48,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -62,7 +62,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $block
-    i32.const 564 ;; &"a"
+    i32.const 530 ;; &"a"
     i32.store $heap
     local.get $block
     i32.const 1
@@ -131,9 +131,9 @@
     i32.load $heap offset=40
     i32.ge_u
     if
-      i32.const 565 ;; &"index-out-of-bounds"
+      i32.const 531 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 584 ;; &"list index out of bounds"
+      i32.const 550 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -148,7 +148,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t1
-    i32.const 608 ;; &"b"
+    i32.const 574 ;; &"b"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -174,9 +174,9 @@
     i32.load $heap offset=40
     i32.ge_u
     if
-      i32.const 565 ;; &"index-out-of-bounds"
+      i32.const 531 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 584 ;; &"list index out of bounds"
+      i32.const 550 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)

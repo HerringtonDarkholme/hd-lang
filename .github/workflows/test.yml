@@ -312,17 +312,18 @@ jobs:
       # shard's archive holds. A binary runs in each shard whose pattern
       # matches "<package directory>/<test target>" (scripts/ci-tests.sh),
       # inverted with `invert: -v`; `filter` goes to the binary.
-      # Driver all took 489 s, conformance 111 s and stages 174 s
-      # (#3217). Split all on a complementary libtest filter, and pair
-      # stages with conformance. No shard recompiles a test.
+      # Of the driver's binaries stages takes 430 s and all 193 + 61 s, split
+      # on a complementary libtest filter; conformance takes 145 s without the
+      # suite, which has jobs of its own (run 52011317000, #3384). No shard
+      # recompiles a test.
       # The inverted remainder also covers future workspace test targets.
       RUST_TEST_SHARDS: >-
         [
           {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/", "filter": ""},
           {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/", "filter": ""},
-          {"shard": "driver workloads", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "--skip pathological::"},
+          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
-          {"shard": "driver stages and conformance", "invert": "", "pattern": "^crates/hd_driver/(stages|conformance)$", "filter": ""},
+          {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
           {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
         ]
     steps:
@@ -365,6 +366,49 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
+
+      # rust-cache excludes paths inside the checkout, including our
+      # patched cranelift-codegen, and all that is compiled against it. Each
+      # run of this job compiled them again, 50 to 105 s before any crate
+      # that uses Wasmtime could start (52007174006, 52014414196), unless
+      # sccache held them all. Keep Cranelift and its dependents together so
+      # Cargo sees their original build order (#3217), in an entry named by
+      # the build they go with (scripts/ci-vendored.sh).
+      # Remove these steps and the save below when the upstream release
+      # lets us delete vendor/cranelift-codegen.
+      - &name-cranelift
+        name: Name the vendored Cranelift build
+        id: vendor
+        if: hashFiles('vendor/cranelift-codegen/Cargo.toml') != ''
+        shell: bash
+        env: &cranelift-key
+          PREFIX: cranelift-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ needs.dedupe.outputs.deps }}
+        run: echo "key=$PREFIX-$(bash scripts/ci-vendored.sh)" >> "$GITHUB_OUTPUT"
+
+      - &restore-cranelift
+        name: Restore the vendored Cranelift build
+        id: cranelift
+        if: steps.vendor.outputs.key != ''
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.vendor.outputs.key }}
+          path: &cranelift-paths |
+            target/*/build/cranelift-codegen
+            target/*/build/cranelift-native
+            target/*/build/cranelift-frontend
+            target/*/build/cranelift-module
+            target/*/build/cranelift-jit
+            target/*/build/wasmtime-internal-cranelift
+            target/*/build/wasmtime-internal-unwinder
+            target/*/build/wasmtime
+
+      # A checkout gives the local path dependency newer timestamps
+      # than the restored build. Only an exact content hit can reuse it.
+      - &keep-cranelift
+        name: Preserve unchanged Cranelift inputs
+        if: steps.cranelift.outputs.cache-hit == 'true'
+        shell: bash
+        run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
 
       - &fetch-stages
         name: Fetch the compiler's stages
@@ -423,45 +467,54 @@ jobs:
           mkdir -p target/tools
           cargo test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
           cp target/release/hd target/release/examples/count_ops target/tools/
-          export PATH="$PWD/target/release:$PATH"
-          node scripts/bootstrap-tools-std.ts target/ci-build.json
-          export HD_STD="$PWD/target/tools-bootstrap/lib/std"
           echo "$PWD/target/release" >> "$GITHUB_PATH"
-          HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/release/lib/std
-          HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/tools/lib/std
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
                (.executable | ltrimstr($root)), .profile.test] | @tsv' target/ci-build.json > target/ci-build.tsv
           awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
-          # Everything but the test binaries, which the next step packs by shard.
           cut -f3 target/ci-tests.tsv | sort -u > target/ci-test-files.txt
-          { cut -f3 target/ci-build.tsv | sort -u | comm -23 - target/ci-test-files.txt; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; HD=hd bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json; } > target/ci-files.txt
 
-          # Each conformance shard runs only this binary. Keep the same
-          # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
-          conformance=$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "conformance" { print $3 }' target/ci-tests.tsv)
-          test -x "$conformance"
-          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std | zstd -T0 -3 -q -o target/conformance.tar.zst
+      # Named again, since a build without a cache has made the crates that
+      # Cranelift goes with.
+      - &name-built-cranelift
+        name: Name the built Cranelift
+        id: built
+        if: steps.vendor.outputs.key != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch')
+        shell: bash
+        env: *cranelift-key
+        run: echo "key=$PREFIX-$(bash scripts/ci-vendored.sh)" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke test the native SDK archive
-        env:
-          HD: hd
-        run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-build.json
+      - &save-cranelift
+        name: Save the vendored Cranelift build
+        if: steps.built.outputs.key != '' && steps.built.outputs.key != steps.cranelift.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.built.outputs.key }}
+          path: *cranelift-paths
+
+      # std beside hd, the shared archive's file list, and the smoke test of
+      # the release archive, which ran one after another before the uploads
+      # and took 62 s of run 52011317000. They run beside the uploads now;
+      # the last step gives their result.
+      - name: Start the native SDK and its smoke test
+        shell: bash
+        run: bash scripts/ci-sdk.sh start
 
       # One shared archive (`ci-common`: hd, the examples, std, the test
       # list) and one per Rust test shard with only its test binaries
       # (`ci-tests-<shard>`). A shard fetched the whole 446 MB build for a
       # few of its 64 binaries: 14.3 s a job, 112 runner minutes a day
       # (2026-12-22). Checks fetches them all.
-      - name: Pack the build
+      # Each test binary holds the same 60 MB of stages, so zstd looks for
+      # repeats in the last 128 MB (`--long`), the most that it unpacks
+      # without being asked: the largest archive is 125 MB, not 365.
+      - name: Pack the test binaries
         id: pack
         shell: bash
         env:
           DRIVER_TESTS: ${{ needs.dedupe.outputs.driver-tests }}
         run: |
           set -euo pipefail
-          tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-common.tar.zst
-          echo "shared: $(du -h target/ci-common.tar.zst | cut -f1)"
           jq -r '.[] | [.shard, .invert, .pattern] | @tsv' <<< "$RUST_TEST_SHARDS" > target/ci-shards.tsv
           : > target/ci-packed.txt
           while IFS=$'\t' read -r shard invert pattern; do
@@ -469,7 +522,7 @@ jobs:
             # shellcheck disable=SC2086 # $invert is empty or -v
             scripts/ci-tests.sh --list $invert "$pattern" > "target/ci-tests-$id.txt"
             cat "target/ci-tests-$id.txt" >> target/ci-packed.txt
-            tar -cf - -T "target/ci-tests-$id.txt" | zstd -T0 -3 -q -o "target/ci-tests-$id.tar.zst"
+            tar -cf - -T "target/ci-tests-$id.txt" | zstd -T0 -3 --long=27 -q -o "target/ci-tests-$id.tar.zst"
             echo "$shard: $(wc -l < "target/ci-tests-$id.txt") test binaries, $(du -h "target/ci-tests-$id.tar.zst" | cut -f1)"
           done < target/ci-shards.tsv
           # Every test binary is in some shard's archive.
@@ -481,15 +534,6 @@ jobs:
           # The driver shards run only in the driver scope (Already
           # tested); their archives are still packed, for Checks.
           echo "test-shards=$(jq -c --arg driver "$DRIVER_TESTS" 'map(select($driver != "false" or (.shard | startswith("driver ") | not)) | . + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
-
-      - name: Store the build
-        uses: actions/upload-artifact@v7
-        with:
-          name: ci-common
-          path: target/ci-common.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
 
       # One upload per shard of RUST_TEST_SHARDS (an upload step stores
       # one artifact). A shard without its step fails its job's fetch; a
@@ -512,11 +556,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Store the driver-workloads test binaries
+      - name: Store the driver-workloads-and-conformance test binaries
         uses: actions/upload-artifact@v7
         with:
-          name: ci-tests-driver-workloads
-          path: target/ci-tests-driver-workloads.tar.zst
+          name: ci-tests-driver-workloads-and-conformance
+          path: target/ci-tests-driver-workloads-and-conformance.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -530,11 +574,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Store the driver-stages-and-conformance test binaries
+      - name: Store the driver-stages test binaries
         uses: actions/upload-artifact@v7
         with:
-          name: ci-tests-driver-stages-and-conformance
-          path: target/ci-tests-driver-stages-and-conformance.tar.zst
+          name: ci-tests-driver-stages
+          path: target/ci-tests-driver-stages.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -544,6 +588,28 @@ jobs:
         with:
           name: ci-tests-workspace-remainder
           path: target/ci-tests-workspace-remainder.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Pack the shared build
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci-sdk.sh files
+          tar -cf - -T target/ci-files.txt | zstd -T0 -3 --long=27 -q -o target/ci-common.tar.zst
+          echo "shared: $(du -h target/ci-common.tar.zst | cut -f1)"
+          # Each conformance shard runs only this binary. Keep the same
+          # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
+          conformance=$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "conformance" { print $3 }' target/ci-tests.tsv)
+          test -x "$conformance"
+          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std | zstd -T0 -3 --long=27 -q -o target/conformance.tar.zst
+
+      - name: Store the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-common
+          path: target/ci-common.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -569,6 +635,10 @@ jobs:
       # Doc tests compile at test time, against the libraries just built.
       - name: Doc tests
         run: cargo test --release --all-features --workspace --doc
+
+      - name: Smoke test the native SDK archive
+        shell: bash
+        run: bash scripts/ci-sdk.sh smoke
 
   # Checks and native gates reuse the commit's one release build.
   checks:
@@ -647,6 +717,8 @@ jobs:
           HD_JOBS: 4
         run: |
           timeout 30 hd fmt --check
+          # The tests of the command, which its cargo test runs.
+          (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
           # One cold release build of the whole port: 280 to 295 s with two
           # jobs, so it has the runner's four cores.
           timeout 420 nice -n 10 hd test --release --engine wasmtime
@@ -1299,18 +1371,21 @@ jobs:
         os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    steps: &host-build-steps
-      - name: Check out
+    steps:
+      - &checkout
+        name: Check out
         uses: actions/checkout@v7
 
       # The parity tests compare with the Node host.
-      - name: Set up Node
+      - &host-node
+        name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Cache Rust build
+      - &host-rust-cache
+        name: Cache Rust build
         id: rust-cache
         uses: Swatinem/rust-cache@v2.9.3
         # Only main and lane/batch save, as in Build.
@@ -1324,7 +1399,8 @@ jobs:
       # (821 s on Windows in 50355863011). Seed from the base just on
       # that miss. Cargo checks fingerprints and rebuilds changed units.
       # Only the first action may save, under the current key.
-      - name: Reuse unchanged host dependencies from the base
+      - &host-base-cache
+        name: Reuse unchanged host dependencies from the base
         if: >-
           steps.rust-cache.outputs.cache-hit == 'false' &&
           needs.dedupe.outputs.base-deps != '' &&
@@ -1335,78 +1411,30 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ needs.dedupe.outputs.base-deps }}
 
-      # rust-cache excludes paths inside the checkout, including our
-      # patched cranelift-codegen. Its ordinary cache can also predate
-      # the patch. Keep the matching Cranelift and Wasmtime dependents
-      # together so Cargo sees their original build order (#3217).
-      # Remove these steps and the save below when the upstream release
-      # lets us delete vendor/cranelift-codegen.
-      - name: Identify the vendored Cranelift tree
-        id: vendor
-        if: hashFiles('vendor/cranelift-codegen/Cargo.toml') != ''
-        shell: bash
-        run: |
-          tree=$(git rev-parse HEAD:vendor/cranelift-codegen)
-          echo "tree=$tree" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the host Cranelift build
-        id: cranelift
-        if: steps.vendor.outputs.tree != ''
-        uses: actions/cache/restore@v6
-        with:
-          key: host-cranelift-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.dedupe.outputs.deps }}-${{ steps.vendor.outputs.tree }}
-          path: &host-cranelift-paths |
-            target/*/build/cranelift-codegen
-            target/*/build/cranelift-native
-            target/*/build/cranelift-frontend
-            target/*/build/cranelift-module
-            target/*/build/cranelift-jit
-            target/*/build/wasmtime-internal-cranelift
-            target/*/build/wasmtime-internal-unwinder
-            target/*/build/wasmtime
-
-      # A checkout gives the local path dependency newer timestamps
-      # than the restored build. Only an exact content hit can reuse it.
-      - name: Preserve unchanged Cranelift inputs
-        if: steps.cranelift.outputs.cache-hit == 'true'
-        shell: bash
-        run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
+      - *name-cranelift
+      - *restore-cranelift
+      - *keep-cranelift
 
       - *fetch-stages
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       # Its post step prints cache hits, misses and non-cacheable calls.
-      - name: Set up sccache
+      - &host-sccache
+        name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
         with:
           version: v0.21.0
 
-      # Use it only once its server is up: on Windows it once timed out
-      # starting, and then every compile failed (run 45182764260).
-      - name: Use sccache
-        shell: bash
-        # Only main and lane/batch write objects (as in Cache Rust build): any
-        # other branch's objects serve that branch alone
-        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
-        # evicting main's, so a branch build compiled twice as long.
-        env:
-          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
-        run: |
-          export SCCACHE_GHA_ENABLED=true
-          if sccache --start-server; then
-            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
-            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
-            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-          else
-            echo "::warning::sccache did not start; building without it"
-          fi
+      - *use-sccache
 
-      - name: Lint host crates
+      - &host-lint
+        name: Lint host crates
         run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist --all-targets -- -D warnings
 
-      - name: Build host test binaries and the matching std manifest
+      - &host-build
+        name: Build host test binaries and the matching std manifest
         shell: bash
         env:
           HD: hd
@@ -1421,16 +1449,20 @@ jobs:
 
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
       # has empty PATH and no HD_STD, so the adjacent SDK tree must be usable.
-      - name: Smoke test the native SDK archive
+      - &host-smoke
+        name: Smoke test the native SDK archive
         env:
           HD: hd
         run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-host-build.json
 
       # Rustdoc still needs Cargo and the built dependencies.
-      - name: Test host documentation
+      - &host-docs
+        name: Test host documentation
         run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command
 
-      - name: Pack host tests
+      - &host-list
+        name: List host tests
+        id: ready
         shell: bash
         env:
           HD: hd
@@ -1452,7 +1484,10 @@ jobs:
             echo target/release/lib/std
             bash scripts/hd-tools.sh std-assets artifacts target/ci-host-build.json
           } | tr -d '\r' > target/ci-files.txt
-          tar -cf target/host-tests.tar -T target/ci-files.txt
+
+      - name: Pack host tests
+        shell: bash
+        run: tar -cf target/host-tests.tar -T target/ci-files.txt
 
       - name: Share host tests
         uses: actions/upload-artifact@v7
@@ -1464,23 +1499,8 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
-      - name: Save the host Cranelift build
-        if: github.ref == 'refs/heads/main' && steps.vendor.outputs.tree != '' && steps.cranelift.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          key: ${{ steps.cranelift.outputs.cache-primary-key }}
-          path: *host-cranelift-paths
-
-  macos-hosts:
-    name: Build host crates on ${{ matrix.os }}
-    needs: [dedupe, stages, lint]
-    if: contains(fromJSON(needs.dedupe.outputs.todo), 'macos')
-    strategy:
-      matrix:
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps: *host-build-steps
+      - *name-built-cranelift
+      - *save-cranelift
 
   host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
@@ -1492,7 +1512,7 @@ jobs:
         shard: [command, runtime]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    steps: &host-test-steps
+    steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -1503,7 +1523,7 @@ jobs:
           name: host-tests-${{ matrix.os }}
           path: target
       - name: Unpack host tests
-        id: unpack
+        id: ready
         shell: bash
         run: |
           tar -xf target/host-tests.tar
@@ -1517,7 +1537,8 @@ jobs:
       # - every test of hd_cache, hd_deps, hd_run and hd_run_wasmtime;
       # - hd_command's tests except the modules in SHARED, which check
       #   language and command logic through `hd` and take no OS branch.
-      #   A new module runs on every OS until it is listed here;
+      #   A new module runs on every OS until it is listed here. Of its tests
+      #   that are hd programs, a push runs the files in SYSTEM;
       # - the CLI cases with an OS-dependent step: a program that uses a host
       #   std module, a fetch from local git remotes into the read-only
       #   dependency cache, or a command that writes outside the build or
@@ -1526,7 +1547,8 @@ jobs:
       # step took 384 s and 344 s, the CLI cases 156 s and 96 s of it.
       # No CLI filters apply to runtime. Invert the selector so future
       # non-command targets run too.
-      - name: Test runtime
+      - &host-runtime
+        name: Test runtime
         if: matrix.shard != 'command'
         shell: bash
         env:
@@ -1538,19 +1560,25 @@ jobs:
           export HD
           bash scripts/ci-tests.sh -v '^crates/hd_command/'
 
-      - name: Test command
+      - &host-command
+        name: Test command
         # A runtime failure must not suppress the second suite.
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard != 'runtime' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard != 'runtime' }}
         shell: bash
         env:
           HD: hd
           HD_STD: ${{ github.workspace }}/target/release/lib/std
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: fix:: doc_cmd:: wat:: pipeline_tests:: test_cmd::
-            affected:: build_wat:: dbg:: doc_links:: doc_name:: doc_tests:: fixing::
-            panic_frames:: property_tests:: spread_position:: test_bodies:: tests_block_items::
-            work_report::
+            repl:: lsp_job:: wat:: pipeline_tests::
+          # The files of crates/hd_command/tests/command/tests that a push runs.
+          SYSTEM: >-
+            c_providers cache_gc check_cmd claims_concurrent deps durable_faults
+            durable_runs edit_script fifo host_traits http_server install
+            instance_cache_edit launcher native_companion native_profile node_host_exit
+            reproducible_build resource_limits run run_record same_size_edit selfhost
+            signals stage_work stage_work_collection stat_manifest std_override test_env
+            wasmtime_engine
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
           # Resolve the commit's compiler before Cargo starts so nested
@@ -1561,11 +1589,13 @@ jobs:
           args=()
           if [ "$FULL" != true ]; then
             for module in $SHARED; do args+=(--skip "$module"); done
+            export HD_COMMAND_TESTS="$SYSTEM"
           fi
           bash scripts/ci-tests.sh '^crates/hd_command/' ${args[@]+"${args[@]}"}
 
-      - name: Test the CLI cases
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard != 'runtime' }}
+      - &host-cli
+        name: Test the CLI cases
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard != 'runtime' }}
         timeout-minutes: 10
         shell: bash
         env:
@@ -1588,18 +1618,54 @@ jobs:
           fi
           bash scripts/hd-tools.sh cli-conformance
 
-  macos-host-tests:
+  # One macOS machine a run, where there were two jobs that each waited for
+  # one: 5 minutes at the median and over 12 for a tenth of them, and GitHub
+  # cancelled 11 runs of 60 whose machine did not come in 15 minutes
+  # (2026-12-26). It runs the steps of both Windows jobs in their order, and
+  # packs and uploads nothing between them. scripts/ci-todo.sh knows the job by
+  # its name. Its ID is that of the former build job, which the Rust cache's
+  # key holds.
+  macos-hosts:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
-    needs: macos-hosts
+    needs: [dedupe, stages, lint]
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'macos')
     strategy:
       matrix:
         os: [macos-latest]
-        # Share one macOS allocation and artifact download. Separate jobs
-        # repeatedly exhausted hosted arm64 runner capacity (#3336).
         shard: [both]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps: *host-test-steps
+    # The limits of the two jobs together.
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *host-node
+      - *host-rust-cache
+      - *host-base-cache
+      - *name-cranelift
+      - *restore-cranelift
+      - *keep-cranelift
+      - *fetch-stages
+      - *host-sccache
+      - *use-sccache
+      - *host-lint
+      - *host-build
+      - *host-smoke
+      - *host-docs
+      - *name-built-cranelift
+      - *save-cranelift
+      - *host-list
+
+      # A failed test must not lose the build that the next run starts from.
+      # The tests get no compiler wrapper, as on Windows.
+      - name: Finish the build
+        shell: bash
+        run: |
+          echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+
+      - *host-runtime
+      - *host-command
+      - *host-cli
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
@@ -1618,7 +1684,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four modes, each partitioned by case index with no repeats:
+        # Four modes, each partitioned by case with no repeats, evenly by
+        # measured time (scripts/conformance-shards.py):
         # - Each mode still builds a quarter of the runtime cases twice, on one
         #   thread and on eight, cold and warm on the shared store, and needs
         #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
@@ -1708,13 +1775,16 @@ jobs:
           scripts/ci-tests.sh '^crates/hd_driver/conformance$' "${conformance_args[@]}"
 
       # The room audit's probes and std's runtime modules under the optimized
-      # pipeline, with the checked runtime's asserts in the checked job (the
-      # two tests run at once): an optimization that drops a buffer before a
+      # pipeline, and with the checked runtime's asserts too in the checked job
+      # (the two tests run at once): an optimization that drops a buffer before a
       # raw read through it frees the room early there only (sroa's
       # forwarding, lane 281), and one that lets such a read keep the buffer
       # turns a move into a copy (lane 282).
+      #
+      # The step sets the whole mode that it tests, and so runs with the checked
+      # runtime in the job of the `checked` mode, which has the time for it.
       - name: Room audit and std runtime modules (optimized)
-        if: ${{ !cancelled() && matrix.pipeline == 'optimized' && matrix.partition == '0/2' }}
+        if: ${{ !cancelled() && (matrix.mode == 'optimized' || matrix.mode == 'checked') && matrix.partition == '0/2' }}
         env:
           HD_CONFORMANCE_PIPELINE: optimized
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}

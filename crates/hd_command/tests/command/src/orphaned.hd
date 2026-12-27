@@ -1,0 +1,68 @@
+## Runs a program on Node, ends the `hd` that started it, and asserts that Node
+## ends too.
+##
+## `orphaned MODE TOOLS HD ARGS...` starts `HD ARGS`, whose program prints its
+## process id and then does what MODE says: it ends at once (`exit`), waits
+## (`wait`, `group`, `stopped`) or computes (`busy`). `group` ends `hd` with its
+## whole process group, `stopped` ends it while Node is stopped. TOOLS is the
+## folder `tools` of the checkout.
+use pkg.ps.ends
+use std.cli.{Args, args}
+use std.io.{BufReader, read_to_string}
+use std.path.Path
+use std.process.{Command, Process, Stdio}
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ms, s, sleep}
+
+# The process group of `id`.
+fn group!(id: u32) -> u32 $ Process:
+    shown := Command::new("ps").args(["-o", "pgid=", "-p", "$id"]).run!().expect("ps")
+    shown.stdout.trim().parse().expect(shown.stdout)
+
+# Sends the signal `name` to a process, or to a group whose id has a `-`.
+fn send!(name: string, to: string) -> void $ Process:
+    assert_equal(Command::new("kill").args(["-s", name, "--", to]).status!(), .Ok(0), "$name $to")
+
+pub fn main!() -> void $ Args + Clock + Console + Process:
+    named := args()
+    let (mode, tools, hd) = (named[0], named[1], named[2])
+    let mut run = Command::new(hd)
+        .args([for arg in named.iter().skip(3) => *arg])
+        .input(.Null)
+        .stdout(.Piped)
+        .stderr(.Piped)
+        .spawn!()
+        .expect(hd)
+    let mut out = BufReader::new(run.take_stdout().expect("standard output"))
+    first := out.read_line!().expect("standard output")
+    if first.is_none():
+        panic("Node did not start: ${debug(run.wait!())}")
+    node := first.unwrap().trim().parse::[u32]().expect("a process id")
+    if mode != "exit":
+        launcher := run.id()
+        assert(group!(node) != launcher, "Node shares the group of hd")
+        assert_equal(group!(node), node, "Node leads no group")
+        sampled := Command::new(hd)
+            .args(["run", "check-process-tree-fixture", "--engine=node", "--jobs=2"])
+            .args(["--", "$launcher", "$node"])
+            .current_dir(Path(tools))
+            .run!()
+            .expect(hd)
+        assert_equal(
+            (sampled.status, sampled.stdout),
+            (0, "RSS includes launcher and separately grouped Node\n"),
+            sampled.stderr,
+        )
+        if mode == "stopped":
+            send!("STOP", "-$node")
+            sleep!(50ms)
+        send!("KILL", if mode == "group": "-$launcher" else: "$launcher")
+    if !ends!(node, if mode == "exit": 15s else: 5s):
+        send!("KILL", "$node")
+        panic("Node outlived hd")
+    # Nothing holds the pipes now.
+    _ := read_to_string!(&mut out).expect("standard output")
+    ran := run.wait!().expect("its end")
+    assert_equal(ran.stderr, "")
+    if mode == "exit":
+        assert_equal(ran.status, 0)

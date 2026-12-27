@@ -20,9 +20,12 @@
     ;; 11 |     f()
     local.get $f
     i32.const 0
-    return_call $escapes#1
+    drop
+    i64.load $heap offset=8
+    i64.const 0
+    i64.gt_s
   )
-  (func $summed (param $x i64) (result i64) (local $t0 i32) (local $block i32) (local $t1 i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32)
+  (func $summed (param $x i64) (result i64) (local $block i32) (local $t0 i32) (local $t1 i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32)
     ;; 20 |     xs := [x, x + 1]
     global.get $stack
     global.get $stack_limit
@@ -38,9 +41,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 24
     call $alloc
     local.tee $block
@@ -53,6 +53,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -88,9 +91,9 @@
     local.get $block
     i32.ge_u
     if
-      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 357 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 410 ;; &"list index out of bounds"
+      i32.const 376 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -101,9 +104,9 @@
     local.get $block
     i32.ge_u
     if
-      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 357 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 410 ;; &"list index out of bounds"
+      i32.const 376 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

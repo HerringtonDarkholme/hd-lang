@@ -28,14 +28,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -123,21 +123,6 @@
       local.get $escaped
       local.get $t2
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
       local.set $t1
@@ -271,9 +256,9 @@
     ;; 33 |     escaped := "ab%01"
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $escaped
     ;; 38 |     println("${decode(&short)[1]}")
@@ -286,21 +271,6 @@
       local.get $escaped
       local.get $t1
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
       local.get $escaped
       local.set $short
       local.get $short
@@ -405,7 +375,7 @@
     ;; 33 |     escaped := "ab%01"
     end
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -414,14 +384,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -461,21 +431,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 27 |     let at = 0
       i32.const 0
       local.set $text
@@ -539,29 +494,26 @@
     end
     local.get $self.0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $t0 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       local.get $text
       i32.load $heap
@@ -598,21 +550,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 13 |     let mut out: List[u8] = []
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
@@ -621,7 +558,10 @@
       local.set $self
     ;; 12 |     bytes := text.to_utf8()
       local.get $t0
-      i32.const 48
+      i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
+      i32.const 32
       i32.add
       local.set $out
     ;; 13 |     let mut out: List[u8] = []
@@ -943,7 +883,7 @@
     local.get $self.0
     local.get $self
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -977,14 +917,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1072,21 +1012,6 @@
       local.get $escaped
       local.get $t2
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
       local.set $t1
@@ -1220,9 +1145,9 @@
     ;; 33 |     escaped := "ab%01"
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $escaped
     ;; 38 |     println("${decode(&short)[1]}")
@@ -1235,21 +1160,6 @@
       local.get $escaped
       local.get $t1
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
       local.get $escaped
       local.set $short
       local.get $short
@@ -1354,7 +1264,7 @@
     ;; 33 |     escaped := "ab%01"
     end
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -1363,14 +1273,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1410,21 +1320,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 27 |     let at = 0
       i32.const 0
       local.set $text
@@ -1488,29 +1383,26 @@
     end
     local.get $self.0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $t0 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       local.get $text
       i32.load $heap
@@ -1547,21 +1439,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 13 |     let mut out: List[u8] = []
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
@@ -1570,7 +1447,10 @@
       local.set $self
     ;; 12 |     bytes := text.to_utf8()
       local.get $t0
-      i32.const 48
+      i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
+      i32.const 32
       i32.add
       local.set $out
     ;; 13 |     let mut out: List[u8] = []
@@ -1892,7 +1772,7 @@
     local.get $self.0
     local.get $self
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -1901,7 +1781,7 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
@@ -1914,7 +1794,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 501 ;; &"ab%01"
+    i32.const 467 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len
@@ -1930,9 +1810,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1960,7 +1840,8 @@
     local.set $t1
     if
       local.get $decoded.buffer.ptr
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1
@@ -2040,7 +1921,7 @@
       call $rt:release_known
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 506 ;; &"x%"
+    i32.const 472 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $decoded.len
@@ -2050,9 +1931,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2072,7 +1953,8 @@
     local.set $decoded.buffer.ptr
     if
       local.get $bytes.buffer.capacity
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $decoded.buffer.ptr
     end
     local.get $decoded.buffer.ptr
@@ -2116,7 +1998,7 @@
       local.get $decoded.buffer.ptr
       call $rt:release_known
     end
-    i32.const 508 ;; &"abc"
+    i32.const 474 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $decoded.len
@@ -2140,9 +2022,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2165,7 +2047,8 @@
     local.set $bytes.buffer.capacity
     if
       local.get $decoded.len
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $bytes.buffer.capacity
     end
     local.get $bytes.buffer.capacity
@@ -2242,9 +2125,9 @@
     local.get $text
     i32.ge_u
     if
-      i32.const 511 ;; &"index-out-of-bounds"
+      i32.const 477 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 530 ;; &"list index out of bounds"
+      i32.const 496 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2326,9 +2209,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2345,9 +2228,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2565,9 +2448,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2584,9 +2467,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 511 ;; &"index-out-of-bounds"
+                i32.const 477 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 530 ;; &"list index out of bounds"
+                i32.const 496 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -2756,7 +2639,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 935 ;; &"ab%01"
+    i32.const 901 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len
@@ -2772,9 +2655,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2884,7 +2767,7 @@
       call $skipped_test
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 940 ;; &"x%"
+    i32.const 906 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $decoded.len
@@ -2894,9 +2777,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -2962,7 +2845,7 @@
     else
       call $skipped_test
     end
-    i32.const 942 ;; &"abc"
+    i32.const 908 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $decoded.len
@@ -2986,9 +2869,9 @@
     local.get $decoded.len
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -3090,9 +2973,9 @@
     local.get $text
     i32.ge_u
     if
-      i32.const 945 ;; &"index-out-of-bounds"
+      i32.const 911 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 964 ;; &"list index out of bounds"
+      i32.const 930 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -3172,9 +3055,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3191,9 +3074,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3409,9 +3292,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3428,9 +3311,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 945 ;; &"index-out-of-bounds"
+                i32.const 911 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 964 ;; &"list index out of bounds"
+                i32.const 930 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)

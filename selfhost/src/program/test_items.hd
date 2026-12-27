@@ -4,6 +4,7 @@ use std.mem.swap
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.items.{BODY, DROPPED, HAS_ITEM}
+use pkg.program.memory.write_mask
 use pkg.program.settings.Settings
 use pkg.resolve.item.{
     CallAttrs,
@@ -268,7 +269,7 @@ impl Items:
                 match &decl.holds:
                     .Some(types) =>
                         fields := [for ty in types => Field { name: unnamed, ty: *ty }]
-                        .Struct(fields, TypeAttrs {})
+                        .Struct(fields, TypeAttrs { not_copy: decl.hooked })
                     .None => .Fn(sig, FnAttrs { call })
         Item { def, name, public: true, data }
 
@@ -347,9 +348,9 @@ impl Asker for Items:
             w.u8(if left.settled: 1 else: 0)
             # No walk recorded what it writes.
             w.u8(0)
-            # Nor the fields it reaches.
-            w.len(0)
             if left.settled:
-                w.u64(left.lends)
-                w.u64(left.relies)
+                write_mask(left.relies, &mut w)
+                # No pass recorded the fields it reaches.
+                w.len(0)
+                write_mask(left.lends, &mut w)
         w.bytes

@@ -7,9 +7,17 @@
 ## key of each body that calls it, so what the search read is no read of the
 ## job that made it.
 ##
+## A build that has the instances' keys (`pkg.program.stored`) keeps each summary
+## for the next one, in an entry of its own: the digest of what each callee did,
+## and what was read of the program. The next build takes it while all of that
+## holds, and so reads the body of an edited instance, and of one that calls
+## something which now does something else, alone.
+##
 ## Cost: each instance's body is read once in the stage that summarizes it,
 ## and one question of a job names all the instances of one round of a search.
+## An entry is one store read, and linear in the instance's calls.
 use std.collections.Set
+use std.mem.replace
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
 use pkg.inline.program.Hashed
@@ -21,14 +29,15 @@ use pkg.mono.subst.{close, substitute_in}
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.own.full_copy.sink.Action
 use pkg.own.memory_effects.{Call, Writes, external}
-use pkg.program.build.{Build, callee_key}
+use pkg.program.build.{Build, Worked, callee_key}
 use pkg.program.equation.{Meaning, Reach, equation_of}
 use pkg.program.facts.ItemFacts
 use pkg.program.freshness.Addresses
 use pkg.program.intrinsics.{action_of, lends_all, measures, memory_of, reads_only}
 use pkg.program.memory.{write_transfer, write_writes}
 use pkg.program.removal.{Calls, Removal, early_return}
-use pkg.program.summaries.{Instances, Summary, View, summaries}
+use pkg.program.stored.{Naming, Settings, effects_key, read_source}
+use pkg.program.summaries.{Instances, Kept, Summary, View, summaries}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -63,10 +72,10 @@ use pkg.tir.tag.{
     REF_DYN,
     STORE,
 }
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, U8}
-use pkg.types.wire.{Reader, TableWriter, Writer}
+use pkg.types.wire.{Reader, TableWriter, Writer, read_tables, table_writer, writer}
 
 type Key = ((u32, u32, u32), (u32, u32, u32, u32))
 
@@ -80,8 +89,21 @@ struct Found:
     depths: Depths
     # Per item, whether its body only calls what a handle holds; and per
     # allocator, when it returns before it can panic.
-    forwards: Map[u32, bool] = {}
-    guards: Map[usize, Removal] = {}
+    forwards: *mut Map[u32, Worked[bool]] = box({})
+    guards: *mut Map[usize, Worked[Removal]] = box({})
+    # What keys the instances, once a job said; the key of each that no other
+    # stage had found; what an earlier build kept of those; and what this one
+    # found and has not told the driver.
+    naming: (Settings, *mut Naming)? = .None
+    keys: Map[usize, Hash128] = {}
+    kept: Map[usize, *Kept] = {}
+    keeping: List[Keeping] = []
+
+# What to keep of an instance, and the numbers of what that read.
+struct Keeping:
+    node: usize
+    found: Kept
+    reads: List[u32]
 
 ## What a body writes, for the walk of the inlined bodies to solve.
 pub struct Told:
@@ -211,11 +233,11 @@ impl Effects:
             .None => self.build.body(def)?
         b := &code.body
         at := self.reading(def, args)
-        subs := topology(b).sub
+        within := subs(b)
         let runs = false
         for i in 0..b.len():
             tag := b.tags[i]
-            if subs[i] != 0 || !runs_code(tag):
+            if within[i] != 0 || !runs_code(tag):
                 continue
             gone := if tag == CALL:
                 self.discards(&at, b, i)
@@ -399,6 +421,12 @@ impl Effects:
                 return true
         false
 
+    ## Has the summaries found from now on kept for the next build, under the
+    ## keys that `naming` makes for `settings`.
+    pub fn keep_by(&self, settings: Settings, naming: *mut Naming) -> void:
+        let mut found = self.found
+        found.naming = .Some((settings, naming))
+
     # The number of `def`'s instance at `args`.
     fn node(&self, def: u32, args: u32) -> usize:
         item := self.build.item(def)
@@ -423,8 +451,9 @@ impl Effects:
         reads.begin()
         all := self.clone()
         made := summaries(known).resolve(k, self, fn(round): all.share(round))
-        reads.forget()
         self.tell(&made)
+        self.keep_all()
+        reads.forget()
         known[&k]
 
     # Takes from the driver what is found already of the instances `round`.
@@ -440,11 +469,104 @@ impl Effects:
             if !self.name(&mut tables, &mut words, def, args):
                 return
         let (mut r, _) = self.build.ask("summaries", &tables, &words)
+        let mut found = self.found
+        let mut keyed: List[usize] = []
+        let mut keys: List[u32] = []
         for k in &wanted:
             if r.u8() != 0:
+                _ := r.count()
                 known[*k] = box(read_summary(&mut r))
+                continue
+            source := read_source(&mut r)
+            let .Some((settings, naming)) = &found.naming else:
+                continue
+            let (def, args) = found.nodes[*k]
+            let mut naming = naming
+            let .Some(own) = naming.name(&self.build, &settings, def, args, &source).key else:
+                continue
+            key := effects_key(own)
+            keyed.push(*k)
+            for half in [key.lo, key.hi]:
+                keys.push(u32(half & 0xFFFF_FFFF))
+                keys.push(u32(half >> 32))
+            found.keys[*k] = key
         if !r.ok():
             self.build.decline("summaries the driver does not know")
+            return
+        if keyed.is_empty():
+            return
+        let mut words = [u32(keyed.len())]
+        words.extend(keys)
+        let (mut r, _) = self.build.ask("kept_effects", &self.build.tables(), &words)
+        for k in keyed:
+            if r.u8() == 0:
+                continue
+            match self.read_kept(&mut r):
+                .Some(kept) => found.kept[k] = box(kept)
+                .None =>
+                    self.build.decline("a kept summary that does not read")
+                    return
+        if !r.ok():
+            self.build.decline("kept summaries that do not read")
+
+    # One entry: tables, each callee's rows and the digest of what it did, and
+    # the instance's own summary.
+    fn read_kept(&self, r: &mut Reader) -> Kept?:
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let .Some(t) = read_tables(r, &mut *pool, &mut *paths, &[]) else:
+            return .None
+        let mut calls: List[(usize, Hash128)] = []
+        for _ in 0..r.count():
+            let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
+                return .None
+            calls.push((self.node(def, args), r.hash()))
+        summary := box(read_summary(r))
+        if r.ok(): .Some(Kept { summary, calls }) else: .None
+
+    # Gives the driver what this build found, for the next one.
+    fn keep_all(&self) -> void:
+        let mut found = self.found
+        keeping := replace(&mut found.keeping, [])
+        if keeping.is_empty():
+            return
+        let mut told = self.build.told
+        let mut tables = self.build.tables()
+        let mut words: List[u32] = []
+        for made in &keeping:
+            let (def, args) = found.nodes[made.node]
+            if !self.name(&mut tables, &mut words, def, args):
+                return
+        let mut out = writer()
+        tables.tell(&*self.build.paths, &mut *told, &mut out)
+        out.len(keeping.len())
+        let mut reads = self.build.reads
+        for (at, made) in keeping.into_iter().enumerate():
+            out.u32(words[2 * at])
+            out.u32(words[2 * at + 1])
+            out.hash(found.keys[&made.node])
+            let mut own = table_writer()
+            let mut calls = writer()
+            calls.len(made.found.calls.len())
+            for (callee, digest) in &made.found.calls:
+                let (def, args) = found.nodes[callee]
+                calls.u32(own.def(&*self.build.paths, def))
+                let .Some(row) = own.list(&*self.build.pool, &*self.build.paths, args) else:
+                    self.build.decline("type arguments with no wire form")
+                    return
+                calls.u32(row)
+                calls.hash(digest)
+            let mut entry = writer()
+            own.write(&*self.build.paths, &mut entry)
+            entry.append(calls.bytes)
+            out.take_blob(entry.bytes)
+            let mut summary: List[u32] = []
+            write_summary(&*made.found.summary, &mut summary)
+            out.len(4 * summary.len())
+            out.words(&summary)
+            read := reads.join(NONE, made.reads)
+            self.build.write_reads(&reads.notes_of(read), &mut out)
+        _ := self.build.ask_body("keep_effects", &out.bytes)
 
     # Gives the driver the summaries `made`, for the other stages.
     fn tell(&self, made: &List[usize]) -> void:
@@ -454,7 +576,10 @@ impl Effects:
             let (def, args) = self.found.nodes[*k]
             if !self.name(&mut tables, &mut words, def, args):
                 return
+            at := words.len()
+            words.push(0)
             write_summary(&*self.found.known[k], &mut words)
+            words[at] = u32(4 * (words.len() - at - 1))
         _ := self.build.ask("summarized", &tables, &words)
 
     # The rows of `def` and of its arguments.
@@ -505,15 +630,11 @@ impl Effects:
     # its first parameter's record that the generator fills with a closure of
     # reads alone, and writes nothing but its own locals: `(self.f)(x)`.
     fn forwarder(&self, def: u32) -> bool:
-        let mut found = self.found
-        match found.forwards.get(&def):
-            .Some(known) => return *known
-            .None => pass
-        answer := match self.build.body(def):
-            .Some(code) => self.calls_a_field(&code.body)
-            .None => false
-        found.forwards[def] = answer
-        answer
+        self.build.worked(self.found.forwards, def, fn() -> bool:
+            match self.build.body(def):
+                .Some(code) => self.calls_a_field(&code.body)
+                .None => false
+        )
 
     fn calls_a_field(&self, b: &Body) -> bool:
         let .Some(first) = params(b).first() else:
@@ -566,6 +687,22 @@ impl Instances for Effects:
         let (def, args) = self.found.nodes[k]
         let mut found = self.found
         found.canons.instance_key(&*self.build.pool, &*self.build.paths, def, .Body(0), args)
+
+    fn kept(&self, k: usize) -> (*Kept)?:
+        self.found.kept.get(&k).copied()
+
+    fn begin(&self) -> void:
+        let mut reads = self.build.reads
+        reads.begin()
+
+    fn end(&self) -> u32:
+        let mut reads = self.build.reads
+        reads.end()
+
+    fn keep(&self, k: usize, found: Kept, reads: &List[u32]) -> void:
+        let mut all = self.found
+        if all.keys.contains_key(&k):
+            all.keeping.push(Keeping { node: k, found, reads: reads.clone() })
 
 # A body's callees and types at an instance's arguments.
 struct At:
@@ -704,21 +841,18 @@ impl Calls for At:
             _ => pass
         let .Instance(k) = self.target(c)._0 else:
             return .Never
-        let mut found = e.found
+        found := e.found
         if self.memory(c) != .Allocate:
             return match found.known.get(&k):
                 .Some(known) => known.removal.clone()
                 .None => .Never
         # An allocator writes, yet a call of it may go when it returns before
         # it can panic, which its own body says.
-        match found.guards.get(&k):
-            .Some(known) => return known.clone()
-            .None => pass
-        answer := match e.view(k):
-            .Some((code, at)) => early_return(&code.body, e.build.wasm64, &*at)
-            .None => .Never
-        found.guards[k] = answer
-        answer
+        e.build.worked(found.guards, k, fn() -> Removal:
+            match e.view(k):
+                .Some((code, at)) => early_return(&code.body, e.build.wasm64, &*at)
+                .None => .Never
+        )
 
     fn drops(&self, ty: u32) -> bool:
         self.effects.build.ty(self.at(ty)).drops()

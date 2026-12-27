@@ -1,0 +1,281 @@
+## Installed commands use this exact compiler through a fresh shell and `PATH`.
+use pkg.{Place, exits, has_wasmtime, place, program, tested, wasmtime}
+use std.encoding.json.{Json, Number, encode, parse}
+use std.fs.{FsRead, FsWrite, copy, read_bytes, remove_dir_all, remove_file, symlink, write_bytes}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{Command, Process, ProcessOutput}
+use std.testing.TestRunner
+
+let NAME: string = "install-control"
+
+let MANIFEST: string = "[package]\nname=\"install-control\"\n[capabilities]\nArgs=true\nConsole=true\nConsoleInput=true\n"
+
+# A package to install, a root that takes its command, and the package that the
+# caller of the command is in.
+struct Case:
+    at: Place
+    windows: bool
+
+# The program of the package, as version `version`.
+fn control!(version: string) -> string $ FsRead:
+    program!("install/program.hd").replace("VERSION", version)
+
+fn case!() -> Case $ Env + FsRead + FsWrite + Sys + TestRunner:
+    windows := $.use(Sys).os() == .Ok("windows")
+    at := place!(
+        "install",
+        [
+            ("app/hd.toml", MANIFEST),
+            ("app/src/main.hd", control!("v1")),
+            # Neither discovery nor grants may come from the caller's package.
+            (
+                "caller/hd.toml",
+                "[package]\nname=\"caller\"\n[capabilities]\nConsole=false\nConsoleInput=false\nArgs=false\nFsRead=true\n",
+            ),
+            ("runtime/none", ""),
+        ],
+    )
+    if windows:
+        copy!(Path(tested!()), at.root.join("runtime/hd.exe")).unwrap()
+    else:
+        symlink!(Path(tested!()), at.root.join("runtime/hd")).unwrap()
+    Case { at, windows }
+
+impl Case:
+    # A folder of the case, as an argument.
+    fn path(&self, path: string) -> string:
+        self.at.root.join(path).to_string()
+
+    # The folder that the command is installed below.
+    fn root(&self) -> string:
+        self.path("root space ' λ")
+
+    # `program ARGS` in the caller's package, with the command and `hd` on PATH.
+    fn command!(
+        &self,
+        program: string,
+        args: List[string],
+    ) -> *mut Command $ Env + FsRead + FsWrite:
+        path := [
+            Path(self.root()).join("bin").to_string(),
+            self.path("runtime"),
+            env("PATH").unwrap_or(""),
+        ].join(if self.windows: ";" else: ":")
+        self.at.at("caller")
+            .through!(program, args)
+            .env("PATH", path)
+            .env("HD_ENGINE", "node")
+            .env("HD_INSTALL_ROOT", self.path("other-root"))
+
+    fn hd!(&self, args: List[string]) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        self.command!(tested!(), [args..., "--root", self.root()]).run!().expect("hd")
+
+    # Installs the package `app` into the root.
+    fn install!(&self, how: List[string] = []) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        self.hd!(["install", self.path("app"), how...])
+
+    # Runs the installed command `name` from a shell.
+    fn invoke!(
+        &self,
+        args: List[string],
+        input: string = "",
+        name: string = NAME,
+        engine: string = "node",
+    ) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        command := if self.windows:
+            self.command!("cmd.exe", ["/d", "/c", name, args...])
+        else:
+            self.command!("sh", ["-c", "exec \"\$0\" \"\$@\"", name, args...])
+        command.env("HD_ENGINE", engine).stdin(input).run!().expect(name)
+
+    fn registry(&self) -> Path:
+        Path(self.root()).join("installed/registry.json")
+
+    # The registry's record of the command `name`.
+    fn record!(&self, name: string) -> Json $ FsRead:
+        data := parse(self.at.read!(self.registry().to_string())).unwrap()
+        data.pointer("/commands/$name").expect(name)
+
+    # The folder that holds the installed module of `name`.
+    fn payload!(&self, name: string) -> string $ FsRead:
+        generation := self.record!(name).get("generation").and_then(fn(g): g.as_text()).unwrap()
+        Path(self.root()).join("installed").join(generation).to_string()
+
+    # Writes the registry with the member `key` of the command's record as `value`.
+    fn forge!(&self, key: string, value: Json) -> void $ FsRead + FsWrite:
+        registry := self.registry().to_string()
+        data := parse(self.at.read!(registry)).unwrap()
+        commands := data.get("commands").unwrap()
+        record := with(commands.get(NAME).unwrap(), key, value)
+        forged := with(data, "commands", with(commands, NAME, record))
+        self.at.write!([(registry, encode(forged).unwrap())])
+
+# The object `data` with its member `key` as `value`.
+fn with(data: Json, key: string, value: Json) -> Json:
+    match data:
+        .Object(fields) =>
+            let mut all = fields
+            all.set(key, value)
+            .Object(all)
+        _ => panic("no object")
+
+fn rejected(ran: &ProcessOutput, reason: string) -> void:
+    exits(ran, 101)
+    assert(ran.stderr.contains(reason), ran.stderr)
+
+# What the program prints for `args` and `input`.
+fn expected(args: &List[string], input: string) -> string:
+    words := [for arg in args => "arg=$arg\n"].join("")
+    "v1\nname=$NAME\n${words}stdin=$input\n"
+
+it("runs from a fresh shell without its checkout"):
+    c := case!()
+    exits(&c.install!(), 0)
+    assert(!c.at.has!("other-root"), "--root precedes HD_INSTALL_ROOT")
+    if c.windows:
+        # A caller-local executable must not select the runtime.
+        c.at.write!([("caller/hd.exe", "not hd")])
+    args := ["one two", "a'b", "λ", "", "--cap", "Process=true"]
+    input := "first line\nλ\n"
+    said := expected(&args, input)
+    before := c.invoke!(args.clone(), input)
+    assert_equal((before.status, before.stdout, before.stderr), (7, said, ""))
+    remove_dir_all!(Path(c.path("app"))).unwrap()
+    after := c.invoke!(args.clone(), input)
+    assert_equal((after.status, after.stdout, after.stderr), (7, said, ""))
+    if has_wasmtime():
+        native := c.invoke!(args, input, engine="wasmtime")
+        assert_equal((native.status, native.stdout, native.stderr), (7, said, ""))
+    payload := c.payload!(NAME)
+    exits(&c.hd!(["uninstall", NAME]), 0)
+    assert(!c.at.has!(payload), "the module is still there")
+    list := c.hd!(["install", "--list"])
+    assert_equal((list.status, list.stdout), (0, ""))
+
+it("keeps an old command when an update fails, and a denial for one time"):
+    c := case!()
+    rejected(&c.install!(["--deny", "Args"]), "Args")
+    assert(!c.at.has!(c.registry().to_string()), "it installed something")
+    exits(&c.install!(), 0)
+    original := c.at.read!(c.registry().to_string())
+    failing := "install/updates_preserve_old_commands_on_failure_and_deny_is_one_time"
+    c.at.write!(
+        [
+            (
+                "unrelated/hd.toml",
+                "[package]\nname=\"install-control\"\n[capabilities]\nConsole=true\n",
+            ),
+            ("unrelated/src/main.hd", program!("$failing.hd")),
+        ],
+    )
+    rejected(&c.hd!(["install", c.path("unrelated")]), "another source")
+    assert_equal(c.at.read!(c.registry().to_string()), original)
+    # A build that fails leaves the command as it was.
+    c.at.write!([("app/src/main.hd", program!("${failing}_2.hd"))])
+    exits(&c.install!(), 101)
+    assert_equal(c.at.read!(c.registry().to_string()), original)
+    old := c.invoke!([])
+    exits(&old, 7)
+    assert(old.stdout.starts_with("v1\n"), old.stdout)
+    c.at.write!([("app/src/main.hd", control!("v2"))])
+    exits(&c.install!(), 0)
+    updated := c.invoke!([])
+    exits(&updated, 7)
+    assert(updated.stdout.starts_with("v2\n"), updated.stdout)
+
+it("checks the ABI, the hash and the paths of the registry before it runs"):
+    c := case!()
+    exits(&c.install!(), 0)
+    registry := c.registry().to_string()
+    saved := c.at.read!(registry)
+    c.forge!("abi", .Number(Number::from_u64(4_294_967_295)))
+    other := c.invoke!([])
+    rejected(&other, "incompatible installed Wasm/runtime ABI")
+    assert_equal(other.stdout, "")
+    c.at.write!([(registry, saved)])
+    artifact := Path(c.payload!(NAME)).join("$NAME.wasm")
+    bytes := read_bytes!(artifact).unwrap()
+    write_bytes!(artifact, [bytes.clone()..., "invalid-wasm-tail".to_utf8()...]).unwrap()
+    corrupt := c.invoke!([])
+    rejected(&corrupt, "hash mismatch")
+    assert_equal(corrupt.stdout, "")
+    write_bytes!(artifact, bytes).unwrap()
+    c.forge!("name", .Text("../victim"))
+    victim := Path(c.root()).join("victim").to_string()
+    c.at.write!([(victim, "untouched")])
+    rejected(&c.hd!(["install", "--list"]), "invalid installed command name")
+    assert_equal(c.at.read!(victim), "untouched")
+
+it("grants the paths of its own package, not of the caller's"):
+    c := case!()
+    c.at.write!(
+        [
+            (
+                "app/hd.toml",
+                "[package]\nname=\"install-control\"\n[capabilities]\nArgs=true\nConsole=true\nFsRead=[\"data\"]\n",
+            ),
+            (
+                "app/src/main.hd",
+                program!("install/install_time_path_grants_do_not_follow_the_callers_package.hd"),
+            ),
+            ("app/data/value.txt", "inside"),
+            ("caller/data/value.txt", "outside"),
+        ],
+    )
+    exits(&c.install!(), 0)
+    # cost: two runs.
+    for (folder, said) in [("app", "inside\n"), ("caller", "denied\n")]:
+        ran := c.invoke!([c.path("$folder/data/value.txt")])
+        assert_equal((ran.status, ran.stdout), (0, said), ran.stderr)
+
+it("keeps a module that another command needs, and owns its launchers"):
+    c := case!()
+    one := MANIFEST + "\n[[executable]]\nname=\"install-control\"\nmodule=\"main\"\n"
+    both := one + "\n[[executable]]\nname=\"side-tool\"\nmodule=\"main\"\n"
+    c.at.write!([("app/hd.toml", both)])
+    exits(&c.install!(), 0)
+    payload := c.payload!("side-tool")
+    exits(&c.hd!(["uninstall", NAME]), 0)
+    assert(!c.at.has!("$payload/$NAME.wasm"), "the removed command's module is there")
+    assert(c.at.has!("$payload/side-tool.wasm"), "the other's module is gone")
+    remaining := c.invoke!([], name="side-tool")
+    exits(&remaining, 7)
+    assert(remaining.stdout.starts_with("v1\nname=side-tool\n"), remaining.stdout)
+    file := if c.windows: "side-tool.cmd" else: "side-tool"
+    launcher := Path(c.root()).join("bin").join(file).to_string()
+    original := c.at.read!(launcher)
+    c.at.write!([(launcher, "unrelated command")])
+    rejected(&c.install!(), "modified command")
+    rejected(&c.hd!(["uninstall", "side-tool"]), "modified command")
+    c.at.write!([(launcher, original)])
+    remove_file!(Path(launcher)).unwrap()
+    exits(&c.install!(), 0)
+    assert(c.at.has!(launcher), "a second install puts a missing launcher back")
+    assert(!c.at.has!(payload), "a second install removes the old module")
+    c.at.write!([("app/hd.toml", one)])
+    exits(&c.install!(), 0)
+    assert(!c.at.has!(launcher), "an update removes a command that is no longer declared")
+    list := c.hd!(["install", "--list"])
+    exits(&list, 0)
+    assert(!list.stdout.contains("side-tool"), list.stdout)
+
+it("installs an image, which needs no checkout"):
+    wasmtime()
+    c := case!()
+    exits(&c.install!(["--engine", "wasmtime"]), 0)
+    assert_equal(c.record!(NAME).get("format"), .Some(Json.Text("cwasm")))
+    assert(c.at.has!("${c.payload!(NAME)}/$NAME.cwasm"), "no image")
+    remove_dir_all!(Path(c.path("app"))).unwrap()
+    ran := c.invoke!(["native"], "input\n", engine="wasmtime")
+    said := expected(&["native"], "input\n")
+    assert_equal((ran.status, ran.stdout, ran.stderr), (7, said, ""))
+
+it("installs portable Wasm for Wasmtime when asked"):
+    wasmtime()
+    c := case!()
+    exits(&c.install!(["--engine=wasmtime", "--format=wasm"]), 0)
+    assert_equal(c.record!(NAME).get("format"), .Some(Json.Text("wasm")))
+    assert(c.at.has!("${c.payload!(NAME)}/$NAME.wasm"), "no module")
+    ran := c.invoke!([], "portable\n", engine="wasmtime")
+    assert_equal((ran.status, ran.stdout), (7, expected(&[], "portable\n")), ran.stderr)

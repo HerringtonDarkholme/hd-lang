@@ -150,7 +150,7 @@
   )
   (func $overflowing (result v128)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
-    i32.const 292 ;; &vtable[overflowing#1]
+    i32.const 256 ;; &vtable[overflowing#1]
     call $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]"
   )
   (func $ramp#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)

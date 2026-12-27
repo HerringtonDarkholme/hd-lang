@@ -36,8 +36,16 @@ pub let REQUEST: u8 = 5
 ## The answer to it, for the compiler to have the units' bytes.
 pub let KEEP: u8 = 6
 pub let INNER: u8 = 7
+## A question of the job itself (`pkg.program.asker`).
+pub let ASKED: u8 = 8
+## What the store has under each key that the question lists, of what an earlier
+## link of the program made of a unit (`pkg.wasm_opt.kept`): a blob apiece,
+## empty for none. The answer joins the units' bytes.
+pub let MADE: u8 = 9
+## Such entries to store: for each its key and a blob.
+pub let KEEP_MADE: u8 = 10
 
-## The units' bytes are the answers to `GET` and `EMIT` and what `KEEP` gave,
+## The units' bytes are the answers to `GET`, `EMIT` and `MADE` and what `KEEP` gave,
 ## one after another in the order of the questions. `question` is as it was
 ## after the answer.
 pub trait Host:

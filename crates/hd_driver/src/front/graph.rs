@@ -11,9 +11,9 @@
 //! own, so that a long job never holds it up.
 
 use super::{
-    Arc, CacheSection, ENGINE_MODULE, EntryKind, Goal, Hash128, ModuleId, Mutex, NotImplemented,
-    OnceLock, Reader, ReusedIface, Role, Run, SkimOut, Spawn, Stage, TaskId, TaskKind, UnitIface,
-    Writer, decode_iface_diags, language_modules, lock, rows, rt_roots, selfhost, u32_of,
+    Arc, CacheSection, ENGINE_MODULE, EntryKind, Found, Goal, Hash128, HashMap, ModuleId, Mutex,
+    NotImplemented, OnceLock, Reader, ReusedIface, Run, SkimOut, Spawn, Stage, TaskId, TaskKind,
+    UnitIface, Writer, decode_runs, lock, rows, rt_roots, selfhost, u32_of,
 };
 
 /// A job that ended (`Ended` of `selfhost/src/graph/run.hd`).
@@ -26,7 +26,10 @@ pub(crate) enum Ended {
     /// With the length of the row that the run holds now, if any, as after.
     Used(usize, Option<usize>),
     Pathed(usize),
-    Checked(usize, Option<usize>),
+    /// With what the check found of the module ([`Run::check_ended`]).
+    Checked(usize, u8, Option<usize>),
+    /// A job of several modules, with what it gave unless there is an error.
+    Judged(usize, Option<Vec<u8>>),
 }
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
@@ -36,14 +39,11 @@ enum From {
     Kept(usize),
 }
 
-/// What the run is about: per unit, whether it builds or reads its interface;
-/// per module, whether it is about it and whether it checks its bodies; and
-/// the files that a row says parse.
+/// What the run is about: per module, whether it builds it, and whether a row
+/// says that its file parses.
 #[derive(Default)]
 pub(crate) struct About {
-    pub(crate) units: Vec<bool>,
     pub(crate) modules: Vec<bool>,
-    pub(crate) checked: Vec<bool>,
     pub(crate) parsed: Vec<bool>,
 }
 
@@ -57,6 +57,13 @@ pub(crate) struct Loop {
     pub(crate) checks: Vec<OnceLock<(Hash128, Option<std::ops::Range<usize>>)>>,
     /// Per unit whose uses a job looks at, the keys of its source and of that.
     pub(crate) uses: Vec<OnceLock<(Hash128, Hash128)>>,
+    /// The jobs of several modules that did not start yet, by number.
+    pub(crate) judges: Mutex<HashMap<usize, String>>,
+    /// The units that no job is left of, in the order that the loop said so.
+    pub(crate) settled: Mutex<Vec<u32>>,
+    /// Whether the run reads the builds of its units after the loop
+    /// ([`Run::doc_scopes`]), so that no unit is said to be settled.
+    keeps: bool,
 }
 
 #[derive(Default)]
@@ -72,7 +79,7 @@ struct Steps {
 }
 
 impl Loop {
-    pub(crate) fn new(threads: usize, modules: usize, units: usize) -> Self {
+    pub(crate) fn new(threads: usize, modules: usize, units: usize, keeps: bool) -> Self {
         Self {
             own: (threads > 1).then(|| selfhost::Session::holding(1)),
             steps: Mutex::new(Steps {
@@ -83,41 +90,17 @@ impl Loop {
             about: OnceLock::new(),
             checks: (0..modules).map(|_| OnceLock::new()).collect(),
             uses: (0..units).map(|_| OnceLock::new()).collect(),
+            judges: Mutex::default(),
+            settled: Mutex::default(),
+            keeps,
         }
     }
 }
 
-/// The flags of a run (`selfhost/src/graph/given.hd`).
-mod run_is {
-    pub(super) const ANALYZE: u32 = 1;
-    pub(super) const INTERFACES: u32 = 2;
-    pub(super) const VERIFY: u32 = 4;
-    pub(super) const FIXTURE: u32 = 8;
-    pub(super) const TESTS: u32 = 16;
-    pub(super) const PROGRAM: u32 = 32;
-    pub(super) const NARROWED: u32 = 64;
-    pub(super) const SUPPLIED_STD: u32 = 128;
-    pub(super) const LEAVES: u32 = 256;
-}
+/// No module (`NONE` of `selfhost/src/graph/project.hd`).
+pub(super) const NONE: u32 = u32::MAX;
 
-/// Those of a module.
-mod module_is {
-    pub(super) const ENTRY: u32 = 1;
-    pub(super) const ENTERED: u32 = 2;
-    pub(super) const HAS_TESTS: u32 = 4;
-    pub(super) const DERIVES: u32 = 8;
-    pub(super) const BROKEN_USE: u32 = 16;
-    pub(super) const READ: u32 = 32;
-    pub(super) const ROOT: u32 = 64;
-    pub(super) const USABLE: u32 = 128;
-    pub(super) const TEST: u32 = 256;
-    pub(super) const PUBLISHED: u32 = 512;
-}
-
-/// No module (`NONE` of `selfhost/src/graph/given.hd`).
-const NONE: u32 = u32::MAX;
-
-fn flags(of: &[(u32, bool)]) -> u32 {
+pub(super) fn flags(of: &[(u32, bool)]) -> u32 {
     of.iter().filter(|(_, on)| *on).map(|(flag, _)| flag).sum()
 }
 
@@ -128,7 +111,7 @@ fn perhaps(w: &mut Writer, hash: Option<Hash128>) {
     }
 }
 
-fn places(w: &mut Writer, at: impl IntoIterator<Item = usize>) {
+pub(super) fn places(w: &mut Writer, at: impl IntoIterator<Item = usize>) {
     let at: Vec<usize> = at.into_iter().collect();
     w.len_of(&at);
     for k in at {
@@ -204,6 +187,7 @@ impl Run<'_> {
         let asked = String::from_utf8_lossy(asked);
         let words: Vec<&str> = asked.split(' ').collect();
         match words[..] {
+            ["project"] => self.project().to_vec(),
             ["claim", package, key] => {
                 let has = (package.parse().ok())
                     .zip(u128::from_str_radix(key, 16).ok())
@@ -215,76 +199,80 @@ impl Run<'_> {
             ["text", m] => (m.parse().ok())
                 .and_then(|m: usize| (m < self.texts.len()).then(|| self.texts[m].as_bytes()))
                 .map_or_default(<[u8]>::to_vec),
+            ["flow", m] => self.part_of("flow", m),
             _ => Vec::new(),
         }
     }
 
-    /// The job that starts the loop: `Given` of `selfhost/src/graph/given.hd`.
-    /// Cost: linear in the modules and the edges.
-    fn start(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.bytes.extend_from_slice(b"graph start\n");
-        let entry = match &self.goal {
+    /// The modules that module `m` depends on, itself left out: the module
+    /// graph's dependency edges, which order initialization
+    /// (`module.init.use-graph`).
+    pub(crate) fn use_edges(&self, m: usize) -> Vec<usize> {
+        self.graph.deps[m].iter().map(|d| d.idx()).collect()
+    }
+
+    /// The module of a run of one.
+    pub(super) fn one_entry(&self) -> Option<ModuleId> {
+        match &self.goal {
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
                 let root = hd_project::package_ident(&self.package);
                 self.table.module(&format!("{root}.{entry}"))
             }
             Goal::Engine => self.table.module(ENGINE_MODULE),
             _ => None,
-        };
-        let analyze = self.analyze();
-        let roots = self.check_roots.as_ref().filter(|_| analyze);
-        w.u32(flags(&[
-            (run_is::ANALYZE, analyze),
-            (run_is::INTERFACES, self.metadata_only),
-            (run_is::VERIFY, self.verify_tir),
-            (run_is::FIXTURE, matches!(self.goal, Goal::Fixture { .. })),
-            (
-                run_is::TESTS,
-                matches!(self.goal, Goal::Tests { .. } | Goal::CheckTests),
-            ),
-            (run_is::PROGRAM, entry.is_some()),
-            (run_is::NARROWED, roots.is_some()),
-            (run_is::SUPPLIED_STD, self.package != "std"),
-            (run_is::LEAVES, self.reusing.is_some()),
-        ]));
+        }
+    }
+
+    /// The job that starts the loop: what `Given` of
+    /// `selfhost/src/graph/given.hd` has beside the project. Cost: linear in
+    /// the modules and the edges.
+    fn start(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.bytes.extend_from_slice(b"graph start\n");
         for key in [self.toolchain, self.check_package, self.root_settings] {
             w.hash(key);
         }
-        w.u8(u8::from(self.body_fuel.is_some()));
-        if let Some(steps) = self.body_fuel {
-            w.u64(steps);
-        }
         perhaps(&mut w, self.host_reads.entry);
-        self.give_packages(&mut w);
-        w.len_of(&self.table.modules);
-        for m in 0..self.table.modules.len() {
-            self.give_module(&mut w, m, roots);
+        for p in 0..self.table.packages.len() {
+            // Two packages of one name never share a row
+            // (`module.dep.identity`).
+            w.hash(if p == 0 {
+                self.package_key
+            } else {
+                hd_cache::package_key(&self.table.identities[p])
+            });
+            w.u8(u8::from(self.fetched[p]));
+            w.u8(u8::from(self.rows.partial(p)));
+            w.hash(self.rows.unit_record(p));
+            let requires = self.table.requires[p].iter();
+            let all = requires.chain(&self.table.dev_requires[p]);
+            places(&mut w, all.map(|(_, q)| usize::from(*q)));
         }
-        w.len_of(&self.table.units);
-        for unit in &self.table.units {
-            let u = unit.id.idx();
-            w.str(&unit.path);
-            w.u32(unit.package.into());
-            places(&mut w, unit.modules.iter().map(|m| m.idx()));
-            places(&mut w, self.graph.uses[u].iter().map(|v| v.idx()));
-            let namespace = self.graph.namespaces.get(u).copied().unwrap_or(false);
-            w.u8(u8::from(namespace));
+        for m in 0..self.table.modules.len() {
+            let SkimOut { file, names } = self.skim_of(m);
+            w.u32(file.len);
+            for hash in [
+                file.token_hash,
+                file.api_text_hash,
+                file.doc_hash,
+                file.template_text_hash,
+                names.publication,
+            ] {
+                w.hash(hash);
+            }
+            let id = ModuleId::from_raw(u32_of(m));
+            perhaps(&mut w, self.host_reads.boundaries.get(&id).copied());
+            let modules = &self.table.modules;
+            let near =
+                (self.use_edges(m).into_iter()).filter(|&d| modules[d].unit == modules[m].unit);
+            places(&mut w, near);
         }
         places(&mut w, self.graph.order.iter().map(|u| u.idx()));
-        places(&mut w, language_modules(&self.table));
         let runtime = rt_roots(&self.table, self.checked(), self.report());
         places(&mut w, runtime.map(ModuleId::idx));
-        let repl = self.repl_inputs();
-        for m in [entry.map(ModuleId::idx), repl.input, repl.lib] {
+        let entry = self.one_entry().map(ModuleId::idx);
+        for m in [entry, self.repl_inputs().input] {
             w.u32(m.map_or(NONE, u32_of));
-        }
-        w.len_of(&repl.sorted);
-        for &(number, m) in &repl.sorted {
-            w.u32(number);
-            w.u32(u32_of(m));
-            w.u8(u8::from(!repl.failed.contains(&number)));
-            w.u8(u8::from(repl.with_lib[m]));
         }
         let kept: Vec<_> = (self.iface.iter().enumerate())
             .filter_map(|(u, held)| Some((u, held.get()?.as_ref()?)))
@@ -307,81 +295,6 @@ impl Run<'_> {
         w.bytes
     }
 
-    fn give_packages(&self, w: &mut Writer) {
-        w.len_of(&self.table.packages);
-        for (p, uses) in self.table.uses.iter().enumerate() {
-            // Two packages of one name never share a row
-            // (`module.dep.identity`).
-            w.hash(if p == 0 {
-                self.package_key
-            } else {
-                hd_cache::package_key(&self.table.identities[p])
-            });
-            w.u8(u8::from(self.fetched[p]));
-            w.u8(u8::from(self.rows.partial(p)));
-            w.hash(self.rows.unit_record(p));
-            let requires = self.table.requires[p].iter();
-            let all = requires.chain(&self.table.dev_requires[p]);
-            places(w, all.map(|(_, q)| usize::from(*q)));
-            let mut roots = hd_base::StableHasher::new("use-roots");
-            roots.str(&self.table.roots[p]);
-            roots.u32(u32_of(uses.deps.len()));
-            for (name, root) in &uses.deps {
-                roots.str(name);
-                roots.str(root);
-            }
-            for (name, root, back) in &uses.dev {
-                roots.str(name);
-                roots.str(root);
-                roots.u8(u8::from(*back));
-            }
-            w.hash(roots.finish());
-        }
-    }
-
-    fn give_module(&self, w: &mut Writer, m: usize, roots: Option<&Vec<String>>) {
-        let module = &self.table.modules[m];
-        let SkimOut { file, names } = self.skim_of(m);
-        w.str(&module.path);
-        w.str(&self.table.sources[m].1);
-        w.u32(module.package.into());
-        w.u32(module.unit.raw());
-        let read = self.reached.as_ref().is_none_or(|reached| reached[m]);
-        let root = roots.is_some_and(|roots| roots.contains(&self.table.files[module.file.idx()]));
-        w.u32(flags(&[
-            (module_is::ENTRY, self.entry_module(m)),
-            (module_is::ENTERED, self.runs_entry_behavior(m)),
-            (module_is::HAS_TESTS, file.has_tests_block),
-            (module_is::DERIVES, file.derives),
-            (module_is::BROKEN_USE, names.broken),
-            (module_is::READ, read),
-            (module_is::ROOT, root),
-            (module_is::USABLE, !module.entry),
-            (module_is::TEST, module.role == Role::Test),
-            (module_is::PUBLISHED, module.published),
-        ]));
-        w.u32(file.len);
-        for hash in [
-            file.source_hash,
-            file.token_hash,
-            file.api_text_hash,
-            file.doc_hash,
-            file.template_text_hash,
-            names.publication,
-        ] {
-            w.hash(hash);
-        }
-        let mut own = hd_base::StableHasher::new("module-roots");
-        own.str(&module.base);
-        own.str(&module.floor);
-        own.u8(module.access as u8);
-        w.hash(own.finish());
-        let id = ModuleId::from_raw(u32_of(m));
-        perhaps(w, self.host_reads.boundaries.get(&id).copied());
-        places(w, names.library.iter().map(|m| m.idx()));
-        places(w, names.tests.iter().map(|m| m.idx()));
-    }
-
     /// Does what the loop says, in its order: what a job reads is there before
     /// the job starts. `None` when the list does not read.
     fn follow(&self, sp: &dyn Spawn, todo: &[u8]) -> Option<()> {
@@ -395,9 +308,7 @@ impl Run<'_> {
             if what == 0 {
                 let mut mask = || r.blob().iter().map(|on| *on != 0).collect();
                 let _ = self.looping.about.set(About {
-                    units: mask(),
                     modules: mask(),
-                    checked: mask(),
                     parsed: mask(),
                 });
                 continue;
@@ -426,7 +337,19 @@ impl Run<'_> {
                     self.take_iface(at, &from, (own, read), (deep, loose), note);
                 }
                 4 => {
-                    self.blocked(Stage::UnitIface);
+                    let named = r.str();
+                    if named.is_empty() {
+                        self.blocked(Stage::UnitIface);
+                    } else {
+                        // ruled out: every name of an interface comes through a
+                        // `use`, an edge of the graph, or from a language unit.
+                        // Only one of those that names a later unit gets here.
+                        let what = format!(
+                            "its interface names an item of unit {named}, which it does not use"
+                        );
+                        let bug = selfhost::resolve_bug(&self.table.units[at].path, &what);
+                        self.stage::<()>(Stage::UnitIface, Err(bug));
+                    }
                     let _ = self.iface[at].set(None);
                 }
                 5 => {
@@ -463,6 +386,16 @@ impl Run<'_> {
                     self.rows.write(at, index, changed, &mut r);
                 }
                 12 => self.rows.release(at),
+                14 => {
+                    lock(&self.looping.judges).insert(at, r.str().to_owned());
+                    // cost: one job for each unit whose modules' checks ran and may err together, and two for a run.
+                    spawn(sp, TaskKind::Together(u32_of(at)), 0, None);
+                }
+                15 => {
+                    let _ = self.init_runs[at].set(decode_runs(r.blob())?);
+                }
+                16 if self.looping.keeps => {}
+                16 => lock(&self.looping.settled).push(u32_of(at)),
                 _ => {
                     lock(&self.counters).key_steps = at;
                     sp.add(TaskKind::PackageResult, &[]);
@@ -523,7 +456,7 @@ impl Run<'_> {
             return;
         };
         let broken = match from {
-            From::Built => lock(&self.built[u]).as_ref().map(|b| b.broken.clone()),
+            From::Built => lock(&self.built[u]).take(),
             _ => None,
         };
         let made = match from {
@@ -547,12 +480,7 @@ impl Run<'_> {
         }
         let m = unit.modules[0].idx();
         self.keep_input(m, |e| &mut e.iface, || held.clone());
-        if let Some(diags) = decode_iface_diags(&held.sections[1]) {
-            self.emit_iface_diags(u, &diags);
-        } else {
-            let e = bug("its diagnostics do not read");
-            self.stage::<()>(Stage::UnitIface, Err(e));
-        }
+        self.found(Found::Unit, u, &held.sections[1], true);
         {
             let mut c = lock(&self.counters);
             if matches!(from, From::Built) {
@@ -561,13 +489,10 @@ impl Run<'_> {
             c.deep_hashes.insert(unit.path.clone(), deep);
         }
         self.report_lock().ok(Stage::UnitIface);
-        let _ = self.iface[u].set(Some(held));
-        let trace = lock(&self.built[u]).as_mut().and_then(|b| b.trace.take());
-        if let Some((entry, asked)) = trace
-            && let Err(e) = self.trace_unit(u, &entry, asked)
-        {
-            self.stage::<()>(Stage::UnitIface, Err(e));
+        if held.loose {
+            lock(&self.loose).push(u32_of(u));
         }
+        let _ = self.iface[u].set(Some(held));
     }
 
     /// Leaves the interface `held` of unit `u` for the later builds of an
@@ -601,9 +526,7 @@ impl Run<'_> {
             self.computed(Stage::HeaderCheck);
         }
         match sections.as_deref() {
-            Some([uses]) => {
-                self.report_uses(u, uses, keys);
-            }
+            Some([uses]) => self.report_uses(u, uses, keys),
             _ => self.no_uses(u),
         }
     }
@@ -646,13 +569,6 @@ impl Eq for HeldIface {}
 impl HeldIface {
     pub(crate) fn digest(&self) -> &[u8] {
         &self.sections[SECTIONS - 1]
-    }
-
-    /// The hash of every item, which coherence reads: the second of a digest.
-    pub(crate) fn heads(&self) -> Hash128 {
-        let mut r = Reader::new(self.digest());
-        r.hash();
-        r.hash()
     }
 
     /// The units that it names.
@@ -728,9 +644,17 @@ fn told(ended: &[Ended]) -> Vec<u8> {
                 row(&mut w, *len);
             }
             Ended::Pathed(u) => head(&mut w, 4, *u),
-            Ended::Checked(m, len) => {
+            Ended::Checked(m, found, len) => {
                 head(&mut w, 5, *m);
+                w.u8(*found);
                 row(&mut w, *len);
+            }
+            Ended::Judged(k, result) => {
+                head(&mut w, 6, *k);
+                w.u8(u8::from(result.is_some()));
+                if let Some(result) = result {
+                    w.blob(result);
+                }
             }
         }
     }

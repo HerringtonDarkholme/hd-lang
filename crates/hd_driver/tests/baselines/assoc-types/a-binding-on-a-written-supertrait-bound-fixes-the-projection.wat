@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     let mut c = Cells { items: [1, 2] }
     global.get $stack
     global.get $stack_limit
@@ -24,12 +24,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -78,9 +72,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 467 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
+      i32.const 486 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -100,9 +94,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 467 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
+      i32.const 486 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

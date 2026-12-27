@@ -77,7 +77,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 380 ;; &"collection capacity does not fit the address space"
+        i32.const 344 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 5
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -127,7 +127,7 @@
     ;; (no span)
     i32.add
   )
-  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t2 i32)
+  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -143,12 +143,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     ;; 16 |     let mut xs: List[string] = []
     i32.const 4
     local.set $alignment
@@ -158,6 +152,9 @@
       end
     end
     ;; 19 |     add()
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     ;; 16 |     let mut xs: List[string] = []
     local.get $alignment
@@ -200,6 +197,9 @@
     i32.const 1
     i32.le_u
     if
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $xs.buffer.ptr
       i32.store $heap offset=32

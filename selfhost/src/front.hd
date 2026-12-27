@@ -8,15 +8,14 @@
 ##   column per section as the driver's store keeps one; what its uses
 ##   report; one module of it as the checks read it; its bodies
 ##   (`pkg.check.give`); or what its templates ask (`pkg.check.plans`).
-## - a question about several modules (`pkg.check.joint`), with what the
-##   bodies of each gave.
-## - `apart` and the paths of units, each on a line after `+`, or after `-` when
-##   no job checks its modules: the implementations of the program that overlap
-##   and that no check finds (`pkg.check.coherence.apart`).
+## - `unit`, `reach`, `order` or `apart` and the places of modules or units: a
+##   question about several of them (`pkg.check.together`).
+## - `hosts` and what the packages' tables say of their host traits
+##   (`pkg.check.hosts`).
 ## - `graph start` and `graph told`: the loop of the run's front half, which
 ##   names the other jobs (`pkg.graph.job`).
-## - `fetched PACKAGE`: what the linter says of a fetched package that prints
-##   for debugging, its code and its message (`pkg.lint.run.fetched_debug`).
+## - `report` and all that the run's jobs found: the rows of each, placed in
+##   the run's files (`pkg.check.reported`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
@@ -26,7 +25,9 @@
 ## this program for each of its threads, and what another made comes in as
 ## bytes: an interface as the store keeps one, a parse as its columns. A
 ## file no instance parsed, as one whose syntax the compiler had cached, is
-## parsed when a job needs it. All of it is freed with the
+## parsed when a job needs it. The files and the build of a unit go when no
+## job of it is left, which the loop says (`Do.Settled`): what the checks of
+## its dependents read is its interface. The rest is freed with the
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##
@@ -42,11 +43,13 @@
 ## module asked for of a reused interface with its bodies, one question per
 ## module or unit asked about, and one read of the tables of each cached
 ## interface it opens; an item of one is decoded when it is asked for.
-## Memory: the trees and texts of the run's files and the items of its units.
+## Memory: the trees, texts and builds of the units with a job left, and the
+## items of every unit it opened.
 use std.collections.Set
-use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
-use pkg.check.joint.{answer, question}
+use pkg.check.hosts
+use pkg.check.reported.reported
+use pkg.check.together.{together, words}
 use pkg.check.linted.Linter
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
@@ -55,7 +58,6 @@ use pkg.driver.{Driver, new_driver}
 use pkg.graph.job.{of_graph, run_graph}
 use pkg.graph.run.Run
 use pkg.host.Compiler
-use pkg.lint.run.fetched_debug
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
@@ -64,10 +66,10 @@ use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
 use pkg.resolve.resolver.{Exports, bind_scopes, use_paths}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Src
-use pkg.resolve.std_names.index_of
-use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
+use pkg.resolve.job.{read_line, unit_of_job}
+use pkg.resolve.module.{Parts, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store, read_job}
+use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store}
 use pkg.syntax.columns.give
 use pkg.types.wire.writer
 
@@ -81,12 +83,6 @@ struct Held:
     parts: Parts? = .None
 
 impl Held:
-    # The unit's module at `path`.
-    fn module(&mut self, path: string) -> ModuleOut:
-        self.share()
-        parts := self.parts.as_ref().expect("the build was shared out")
-        module_out(&self.unit, &self.built, parts, self.place(path))
-
     # The modules that the job `asked` for bodies names, with what it asks of
     # each, and what the build has of them. Cost: linear in them.
     fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
@@ -173,27 +169,22 @@ impl Front:
     pub fn run(&mut self, job: List[u8]) -> void:
         if of_graph(&job):
             driver := self.driver
-            let (run, todo) = run_graph(self.graph, job, fn(what): driver.raw(what))
+            ask := fn(what: string) -> List[u8]: driver.raw(what)
+            let (run, todo) = run_graph(self.graph, job, driver.project(), ask)
             self.graph = .Some(run)
             self.compiler.bytes(1, &todo)
             return
         for lines in asked(&job):
             self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
             return
-        for of in question(&job):
-            self.compiler.bytes(1, &answer(&job, of))
+        for words in words(&job):
+            self.compiler.bytes(1, &together(&words, self.driver, self.store))
             return
-        for units in units_apart(&job):
-            world := box(Answers { live: .Some(self.driver) })
-            found := apart(self.store, world, &units)
-            self.compiler.bytes(1, &write_met(self.store.names, &found))
+        for asked in after("hosts\n", &job):
+            self.compiler.bytes(1, &hosts.answer(asked))
             return
-        for package in fetched(&job):
-            for f in fetched_debug(package, 0, 0):
-                let mut w = writer()
-                w.str(f.code)
-                w.str(f.message)
-                self.compiler.bytes(1, &w.bytes)
+        for asked in after("report\n", &job):
+            self.compiler.bytes(1, &reported(asked, self.driver, self.store))
             return
         match file_key(&job):
             .Some(key) =>
@@ -201,25 +192,9 @@ impl Front:
                 give(self.compiler, file.parse, &file.diagnostics, &file.skim)
             .None => resolve(self, job)
 
-# The units of a job that compares their implementations.
-fn units_apart(job: &List[u8]) -> List[Apart]?:
-    head := "apart\n".to_utf8()
-    if !job.starts_with(&head):
-        return .None
-    lines := string::from_utf8_lossy(job.slice(head.len(), job.len()))
-    .Some(
-        [for l in lines.split("\n") if !l.is_empty() => Apart {
-            path: l.slice(1, l.len()),
-            judged: l.starts_with("+"),
-        }],
-    )
-
-# The package of a job that a fetched package's `dbg` makes.
-fn fetched(job: &List[u8]) -> string?:
-    head := "fetched ".to_utf8()
-    if !job.starts_with(&head):
-        return .None
-    .Some(string::from_utf8_lossy(job.slice(head.len(), job.len())))
+# What follows `head` in a job that starts with it.
+fn after(head: string, job: &List[u8]) -> List[u8]?:
+    if job.starts_with(&head.to_utf8()): .Some(job.slice(head.len(), job.len())) else: .None
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:
@@ -231,8 +206,13 @@ fn file_key(job: &List[u8]) -> string?:
 fn resolve(front: &mut Front, job: List[u8]) -> void:
     let (compiler, driver, store) = (front.compiler, front.driver, front.store)
     units := &mut front.built
-    let (goal, taken) = read_job(store.names, driver, job)
-    let mut unit = taken
+    job := read_line(string::from_utf8_lossy(job))
+    for path in driver.begin(&job):
+        _ := units.remove(&path)
+        if front.over.is_some_and(fn(held): held.unit.path == path):
+            front.over = .None
+    goal := job.goal
+    let mut unit = unit_of_job(driver, &job)
     let sources: List[*Src] = [for m in &unit.mods => m.src]
     if goal == .Uses:
         compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
@@ -240,14 +220,8 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     if goal == .Paths:
         compiler.bytes(13, &encode_diags(&sources, &use_paths(&mut unit, store)))
         return
-    if goal == .Hints:
-        driver.keep_index(box(index_of(&mut unit, new_store())))
-        return
     if goal == .Scope:
         compiler.bytes(1, &scope_names(front, unit))
-        return
-    if goal == .Module:
-        give_module(front, unit)
         return
     if goal == .Plans:
         unit.over = true
@@ -322,18 +296,6 @@ fn alone(asked: &UnitIn) -> bool:
     let mut paths: Set[string] = Set::new()
     asked.mods.all(fn(m): !m.with_tests && paths.insert(m.path))
 
-# Gives the only module of `asked`: from its unit's build, or lowered over
-# the unit's interface.
-fn give_module(front: &mut Front, asked: UnitIn) -> void:
-    path := asked.mods[0].path
-    m := held_module(front, asked).module(path)
-    compiler := front.compiler
-    compiler.bytes(1, &m.items)
-    compiler.bytes(2, &m.docs)
-    compiler.bytes(3, &m.facts)
-    compiler.bytes(4, &m.use_diags)
-    compiler.bytes(5, &m.test_diags)
-
 # The names that the scope of the only module of `asked` binds, those that
 # stand for nothing or for several left out: a count, then for each the name,
 # the module that it is or that declares what it names, and whether it names an
@@ -365,7 +327,8 @@ fn scope_names(front: &mut Front, asked: UnitIn) -> List[u8]:
     w.append(rows.bytes)
     w.bytes
 
-# The build that has the only module of `asked`, as [`give_module`] says.
+# The build that has the only module of `asked`: that of its unit, or one
+# lowered over the unit's interface.
 fn held_module(front: &mut Front, asked: UnitIn) -> *mut Held:
     let mut asked = asked
     match front.built.get(&asked.path):

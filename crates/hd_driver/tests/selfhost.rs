@@ -9,25 +9,21 @@
 //! reference with it.
 //!
 //! A stage whose Rust is gone has the bootstrap check that stays: the
-//! reference of the syntax and resolve stages is the one that the last
-//! release built from the same sources, embedded in this test
-//! (`hd_stages`), whose views `hd_testkit::stages::whole_view` and the
-//! driver's `resolve_trace` give. The stage here is built by this
+//! reference of the syntax stage is the one that the last release built from
+//! the same sources, embedded in this test (`hd_stages`), whose columns
+//! `hd_testkit::stages::whole_view` renders. The stage here is built by this
 //! checkout's `hd`, so a difference is one between the two compilers.
 //!
 //! ```sh
 //! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_STAGE=resolve cargo test -p hd_driver --test selfhost
+//! HD_SELFHOST_STAGE=check cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
+//! `HD_SELFHOST_STAGE=check` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
-//! `HD_SELFHOST_VIEWS=1` also writes the reference views of each resolve bundle
-//! beside it, as the stage's own `--batch` output, so a port iterates on
-//! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
@@ -67,11 +63,9 @@
 //! are O(corpus bytes) too. The check stage's inputs cost one
 //! `Goal::Analyze` build per batch of 64 corpus files over one store, so
 //! std is analyzed once (about 22 s for the 14,945 inputs on a laptop,
-//! one thread). The resolve stage's inputs cost one interface-only build
-//! per batch of 64 corpus files over one store and one `Reuse`, so each
-//! std unit is built once (about 6 s for the 14,892 inputs). Records are
-//! compared as the stage prints them, so the harness holds one record at
-//! a time.
+//! one thread). Records are compared as the stage prints them, so the harness
+//! holds the records of [`BESIDE`] inputs at a time. The stages, their builds
+//! and inputs, and the reference views run beside each other, on every core.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -98,11 +92,6 @@ enum Input {
     Source,
     /// The unit interface blobs of a corpus file ([`interface_inputs`]).
     Interfaces,
-    /// The unit bundles of a corpus file built as a program
-    /// ([`program_inputs`]): each unit's modules and the world's answers
-    /// to its resolution, which the driver writes down, with the views of
-    /// what the embedded front stage gave.
-    Programs,
 }
 
 const STAGES: &[Stage] = &[
@@ -117,12 +106,6 @@ const STAGES: &[Stage] = &[
         entry: "bin.check",
         views: &["types"],
         input: Input::Interfaces,
-    },
-    Stage {
-        name: "resolve",
-        entry: "bin.resolve",
-        views: &["iface", "held", "module"],
-        input: Input::Programs,
     },
 ];
 
@@ -190,15 +173,35 @@ fn main() {
             .is_none_or(|only| STAGES.iter().any(|s| s.name == only)),
         "HD_SELFHOST_STAGE names no stage"
     );
-    for stage in STAGES {
-        if stage_only.as_deref().is_some_and(|only| only != stage.name) {
-            continue;
-        }
-        let inputs = match stage.input {
-            Input::Source => &files[..],
-            Input::Interfaces | Input::Programs => &files[..corpus_files],
-        };
-        let outcome = run_stage(&root, stage, inputs, &known);
+    let stages: Vec<&Stage> = STAGES
+        .iter()
+        .filter(|stage| stage_only.as_deref().is_none_or(|only| only == stage.name))
+        .collect();
+    // The stages are independent, so they run beside each other: one that
+    // ends early leaves its core to the others' builds and views.
+    let store = shared_store();
+    let outcomes = std::thread::scope(|scope| {
+        let running: Vec<_> = stages
+            .iter()
+            .map(|stage| {
+                let inputs = match stage.input {
+                    Input::Source => &files[..],
+                    Input::Interfaces => &files[..corpus_files],
+                };
+                let (root, store, known) = (&root, &store, &known);
+                scope.spawn(move || run_stage(root, store, stage, inputs, known))
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|stage| {
+                stage
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))
+            })
+            .collect::<Vec<_>>()
+    });
+    for (stage, outcome) in stages.iter().zip(outcomes) {
         print!("{}", outcome.report);
         failed.extend(outcome.failures);
         if stage.input == Input::Source {
@@ -501,45 +504,61 @@ struct Counts {
     rust: Duration,
 }
 
+/// How many inputs' records the harness holds at once: enough that the cores
+/// make their reference views beside each other.
+const BESIDE: usize = 64;
+
+/// What the harness's builds share: an entry one of them makes serves the
+/// others, which wait for it.
+type Store = hd_cache::SingleFlight<hd_cache::MemoryStore>;
+
+fn shared_store() -> Store {
+    use hd_cache::EntryKind::{Check, Graph, Parse};
+    hd_cache::SingleFlight::new(hd_cache::MemoryStore::default(), &[Check, Graph, Parse])
+}
+
 fn run_stage(
     root: &Path,
+    store: &Store,
     stage: &Stage,
     files: &[String],
     known: &BTreeMap<(String, String), String>,
 ) -> Outcome {
-    let started = Instant::now();
-    let wasm = build(root, stage);
-    let built = started.elapsed();
-    let started = Instant::now();
-    let image = native_image(root, stage, &wasm);
-    let precompiled = started.elapsed();
-    let started = Instant::now();
-    // The builds take the compiler's worker stack, as `hd` runs them
-    // (`hd_command::main`): a corpus case nests past a main thread's.
-    let on_worker_stack = |build: &(dyn Fn() -> Vec<(String, PathBuf)> + Sync)| {
+    let threads = hd_testkit::runner::threads(8);
+    // The stage's program and its inputs have nothing of each other, so they
+    // are made at once. The builds take the compiler's worker stack, as `hd`
+    // runs them (`hd_command::main`): a corpus case nests past a main thread's.
+    let ((image, wasm_size, built, precompiled), (inputs, prepared)) =
         std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(hd_sched::pool::WORKER_STACK)
-                .spawn_scoped(scope, build)
-                .expect("the input builds' thread")
-                .join()
-                .expect("the input builds")
-        })
-    };
-    // Each input's name, as records and KNOWN_MISMATCHES.tsv name it, and
-    // the file the stage reads; for a program input, the Rust view text.
-    let views = std::sync::Mutex::new(Vec::new());
-    let inputs: Vec<(String, PathBuf)> = match stage.input {
-        Input::Source => files.iter().map(|f| (f.clone(), root.join(f))).collect(),
-        Input::Interfaces => on_worker_stack(&|| interface_inputs(root, files)),
-        Input::Programs => on_worker_stack(&|| {
-            let (inputs, rust) = program_inputs(root, files);
-            *views.lock().expect("the program views") = rust;
-            inputs
-        }),
-    };
-    let program_views = views.into_inner().expect("the program views");
-    let prepared = started.elapsed();
+            let worker = || std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
+            let program = worker().spawn_scoped(scope, || {
+                let started = Instant::now();
+                let wasm = build(root, store, stage, threads);
+                let built = started.elapsed();
+                let started = Instant::now();
+                let image = native_image(root, stage, &wasm);
+                (image, wasm.len(), built, started.elapsed())
+            });
+            // Each input's name, as records and KNOWN_MISMATCHES.tsv name it,
+            // and the file the stage reads.
+            let inputs = worker().spawn_scoped(scope, || {
+                let started = Instant::now();
+                let inputs = match stage.input {
+                    Input::Source => {
+                        let named = files.iter().map(|f| (f.clone(), root.join(f)));
+                        named.collect()
+                    }
+                    Input::Interfaces => interface_inputs(root, files, threads),
+                };
+                (inputs, started.elapsed())
+            });
+            let program = program.expect("the build's thread");
+            let inputs = inputs.expect("the inputs' thread");
+            (
+                (program.join()).unwrap_or_else(|e| std::panic::resume_unwind(e)),
+                (inputs.join()).unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            )
+        });
     let mut args = vec!["--batch".to_owned()];
     args.extend(
         inputs
@@ -556,73 +575,78 @@ fn run_stage(
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
         let mut records = Records(output);
-        for (at, (file, path)) in inputs.iter().enumerate() {
-            let bytes = std::fs::read(path).expect("a stage input");
-            let text = match stage.input {
-                Input::Source => String::from_utf8(bytes.clone()).ok(),
-                Input::Interfaces | Input::Programs => None,
-            };
-            let failed = failures.len();
-            for (place, view) in stage.views.iter().enumerate() {
-                let (name, status, hd_text) = records
-                    .next()
-                    .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
-                assert_eq!(name, *view, "{}: record order at {file}", stage.name);
-                let count = counts.get_mut(view).expect("a stage view");
-                match status.as_str() {
-                    "todo" => {
+        for some in inputs.chunks(BESIDE) {
+            let read: Vec<Vec<Option<Vec<u8>>>> = some
+                .iter()
+                .map(|(file, _)| records.of(stage, file))
+                .collect();
+            // The reference views are the harness's own work, one job of an
+            // embedded stage each, so the cores share them.
+            let order: Vec<usize> = (0..some.len()).collect();
+            let views = hd_testkit::runner::beside(threads, None, &order, |k| {
+                let bytes = std::fs::read(&some[k].1).expect("a stage input");
+                let text = match stage.input {
+                    Input::Source => String::from_utf8(bytes.clone()).ok(),
+                    Input::Interfaces => None,
+                };
+                let ported = stage.views.iter().zip(&read[k]);
+                ported
+                    .map(|(view, record)| {
+                        record.as_ref()?;
+                        let started = Instant::now();
+                        let rust = match stage.input {
+                            Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
+                            Input::Interfaces => Some(check_view(&bytes)),
+                        };
+                        Some((rust, started.elapsed()))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (((file, path), read), views) in some.iter().zip(read).zip(views) {
+                let failed = failures.len();
+                for ((view, record), rust) in stage.views.iter().zip(read).zip(views) {
+                    let count = counts.get_mut(view).expect("a stage view");
+                    let (Some(hd_text), Some((rust, took))) = (record, rust) else {
                         count.todo += 1;
                         continue;
-                    }
-                    "ok" => {}
-                    other => panic!(
-                        "{}: {file}: status `{other}`: {}",
-                        stage.name,
-                        lossy(&hd_text)
-                    ),
-                }
-                let started = Instant::now();
-                let rust = match stage.input {
-                    Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
-                    Input::Interfaces => Some(check_view(&bytes)),
-                    Input::Programs => program_views.get(at).map(|v| v[place].clone()),
-                };
-                // The Rust tables must read back to the bytes they were read
-                // from, or both stages could agree on a lossy round trip.
-                if let Some(line) = rust.as_deref().filter(|_| *view == "types").and_then(|t| {
-                    t.lines()
-                        .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
-                }) {
-                    failures.push(format!(
-                        "{file} ({view}): the Rust tables do not write back: {line}\n"
-                    ));
-                }
-                count.rust += started.elapsed();
-                count.compared += 1;
-                let row = known.get(&(file.clone(), (*view).to_owned()));
-                match (
-                    compare(file, view, rust.as_deref().map(str::as_bytes), &hd_text),
-                    row,
-                ) {
-                    (None, None) => count.identical += 1,
-                    (None, Some(issue)) => {
-                        count.identical += 1;
+                    };
+                    // The Rust tables must read back to the bytes they were read
+                    // from, or both stages could agree on a lossy round trip.
+                    if let Some(line) = rust.as_deref().filter(|_| *view == "types").and_then(|t| {
+                        t.lines()
+                            .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
+                    }) {
                         failures.push(format!(
-                        "{file} ({view}): matches, so remove its KNOWN_MISMATCHES.tsv row ({issue})\n"
-                    ));
+                            "{file} ({view}): the Rust tables do not write back: {line}\n"
+                        ));
                     }
-                    (Some(_), Some(_)) => count.known += 1,
-                    (Some(difference), None) => {
-                        count.mismatched += 1;
-                        failures.push(difference);
+                    count.rust += took;
+                    count.compared += 1;
+                    let row = known.get(&(file.clone(), (*view).to_owned()));
+                    match (
+                        compare(file, view, rust.as_deref().map(str::as_bytes), &hd_text),
+                        row,
+                    ) {
+                        (None, None) => count.identical += 1,
+                        (None, Some(issue)) => {
+                            count.identical += 1;
+                            failures.push(format!(
+                                "{file} ({view}): matches, so remove its KNOWN_MISMATCHES.tsv row ({issue})\n"
+                            ));
+                        }
+                        (Some(_), Some(_)) => count.known += 1,
+                        (Some(difference), None) => {
+                            count.mismatched += 1;
+                            failures.push(difference);
+                        }
                     }
                 }
-            }
-            // A check input is this run's own. Its records are here, so the stage has read it:
-            // it goes, and the disk a run leaves stays flat. One that failed
-            // stays, to run the stage on by hand.
-            if stage.input == Input::Interfaces && failures.len() == failed && !keep {
-                std::fs::remove_file(path).expect("remove a stage input");
+                // A check input is this run's own. Its records are here, so the
+                // stage has read it: it goes, and the disk a run leaves stays
+                // flat. One that failed stays, to run the stage on by hand.
+                if stage.input == Input::Interfaces && failures.len() == failed && !keep {
+                    std::fs::remove_file(path).expect("remove a stage input");
+                }
             }
         }
         assert!(
@@ -656,13 +680,32 @@ fn run_stage(
     Outcome {
         report,
         failures,
-        wasm_size: wasm.len(),
+        wasm_size,
     }
 }
 
 /// The batch records of a stage's output: a header line
 /// `VIEW STATUS LENGTH`, then LENGTH bytes of text.
 struct Records<'a>(&'a mut dyn BufRead);
+
+impl Records<'_> {
+    /// The text of each view of `stage` for `file`, the next in the batch:
+    /// none for a view that is not ported.
+    fn of(&mut self, stage: &Stage, file: &str) -> Vec<Option<Vec<u8>>> {
+        let mut read = |view: &str| {
+            let (name, status, text) = self
+                .next()
+                .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
+            assert_eq!(name, view, "{}: record order at {file}", stage.name);
+            match status.as_str() {
+                "todo" => None,
+                "ok" => Some(text),
+                other => panic!("{}: {file}: status `{other}`: {}", stage.name, lossy(&text)),
+            }
+        };
+        stage.views.iter().map(|view| read(view)).collect()
+    }
+}
 
 impl Iterator for Records<'_> {
     type Item = (String, String, Vec<u8>);
@@ -972,8 +1015,7 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
 /// module `f<k>.hd`; and when the corpus holds `lib/std/` files, one
 /// bundle per std unit, from an analyze build of std itself as the root
 /// package. A bundle is a unit count, then each unit's path and blob
-/// (`hd_base::wire`). The self-hosted resolve stage will write the same
-/// blobs, and replace these builds (#3384).
+/// (`hd_base::wire`).
 ///
 /// Cost: one analyze build per batch over one store and one [`Reuse`],
 /// so std is read and decoded once; each build's fixed work over std (its
@@ -981,7 +1023,7 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
 /// batch, not per file. Then one write of each bundle.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
+fn interface_inputs(root: &Path, files: &[String], threads: usize) -> Vec<(String, PathBuf)> {
     let dir = scratch(root).join("selfhost-check");
     std::fs::create_dir_all(&dir).expect("the check input directory");
     let store = hd_cache::MemoryStore::default();
@@ -1004,8 +1046,8 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         .enumerate()
         .filter(|(_, f)| !f.starts_with("lib/std/"))
         .collect();
-    let mut inputs = Vec::new();
-    for chunk in own.chunks(BATCH) {
+    let build = |chunk: &[(usize, &String)]| {
+        let mut inputs = Vec::new();
         // Each file is one module of the batch's package, `app.f<k>`.
         let mut sources = hd_project::MemorySources::default();
         sources.insert("main.hd", "");
@@ -1034,7 +1076,15 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             let units = by_file.remove(&k).unwrap_or_default();
             inputs.push((file.clone(), write(&k.to_string(), &units)));
         }
-    }
+        inputs
+    };
+    let chunks: Vec<_> = own.chunks(BATCH).collect();
+    let (first, rest) = chunks.split_at(chunks.len().min(1));
+    let mut inputs: Vec<_> = first.iter().flat_map(|chunk| build(chunk)).collect();
+    let order: Vec<usize> = (0..rest.len()).collect();
+    let stack = Some(hd_sched::pool::WORKER_STACK);
+    let rest = hd_testkit::runner::beside(threads, stack, &order, |k| build(rest[k]));
+    inputs.extend(rest.into_iter().flatten());
     if files.iter().any(|f| f.starts_with("lib/std/")) {
         let sources = hd_testkit::std_sources();
         let host = hd_testkit::serial_host(&sources, &store);
@@ -1064,112 +1114,6 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
             (cols.next()? == "runtime").then(|| path.to_owned())
         })
         .collect()
-}
-
-/// The resolve stage's inputs, one bundle file each under the scratch
-/// directory, with the views of what the front stage gave of them: for each corpus file
-/// outside `lib/std/`, the units of a traced interface-only build
-/// ([`hd_driver::Packages::resolve_trace`]) of an `app` package that
-/// holds [`BATCH`] corpus files, each as its own module `f<k>.hd`; first,
-/// std's units, each from the build that built it. A bundle is its units'
-/// bundles in build order, and each view is their views in the same order.
-///
-/// Cost: one interface-only build per batch over one store and one
-/// [`Reuse`], so each std unit is built, traced and decoded once and each
-/// build's fixed work over std is paid per batch, not per file (E10's
-/// check inputs, d9ea9ec8fb). Then one write of each bundle.
-///
-/// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 3]>) {
-    let dir = scratch(root).join("selfhost-resolve");
-    std::fs::create_dir_all(&dir).expect("the resolve input directory");
-    let store = hd_cache::MemoryStore::default();
-    // The first build's interners and unit interfaces, which every later
-    // build adopts.
-    let reuse = hd_driver::Reuse::default();
-    let analyze = |sources: &hd_project::MemorySources| {
-        let host = hd_testkit::serial_host(sources, &store);
-        let packages = hd_driver::Packages {
-            resolve_trace: true,
-            reuse: Some(&reuse),
-            ..hd_driver::Packages::default()
-        };
-        // Interfaces only: no body is checked.
-        hd_driver::granted_c_providers(&host, "app", &packages, &|_| false)
-            .0
-            .resolve_traces
-    };
-    let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
-    let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
-        let mut bundle = Vec::new();
-        let [mut iface, mut held, mut module] = [const { String::new() }; 3];
-        for unit in units {
-            bundle.extend_from_slice(&unit.bundle);
-            iface.push_str(&unit.iface);
-            held.push_str(&unit.held);
-            module.push_str(&unit.module);
-        }
-        let path = dir.join(file);
-        std::fs::write(&path, &bundle).expect("write a resolve input");
-        if keep_views {
-            let mut views = String::new();
-            for (view, text) in [("iface", &iface), ("held", &held), ("module", &module)] {
-                let _ = write!(views, "{view} ok {}\n{text}", text.len());
-            }
-            std::fs::write(path.with_extension("views"), views).expect("write the views");
-        }
-        ((name, path), [iface, held, module])
-    };
-    let own: Vec<(usize, &String)> = files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.starts_with("lib/std/"))
-        .collect();
-    let mut inputs = Vec::new();
-    // Each build builds the std units it reaches that no earlier build
-    // did, after the ones they use: in this order, each comes after its
-    // dependencies.
-    let mut std_units: Vec<hd_driver::ResolveTrace> = Vec::new();
-    for chunk in own.chunks(BATCH) {
-        // Each file is one module of the batch's package, `app.f<k>`.
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", "");
-        let mut module = BTreeMap::new();
-        for &(k, file) in chunk {
-            let Ok(text) = std::fs::read_to_string(root.join(file)) else {
-                continue;
-            };
-            sources.insert(&format!("f{k}.hd"), &text);
-            module.insert(format!("app.f{k}"), (k, file));
-        }
-        let mut by_file: BTreeMap<usize, Vec<hd_driver::ResolveTrace>> = BTreeMap::new();
-        for trace in analyze(&sources) {
-            if is_std_unit(&trace.unit) {
-                std_units.push(trace);
-            } else if let Some(&(k, _)) = module.get(&trace.unit) {
-                by_file.entry(k).or_default().push(trace);
-            }
-        }
-        for (k, file) in module.into_values() {
-            let units = by_file.remove(&k).unwrap_or_default();
-            inputs.push(write(file.clone(), &format!("{k}.bundle"), &units));
-        }
-    }
-    if std_units.is_empty() {
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", "");
-        std_units = analyze(&sources)
-            .into_iter()
-            .filter(|t| is_std_unit(&t.unit))
-            .collect();
-    }
-    inputs.insert(0, write("std units".to_owned(), "std.bundle", &std_units));
-    inputs.into_iter().unzip()
-}
-
-/// Whether a unit path names a unit of std.
-fn is_std_unit(path: &str) -> bool {
-    path == "std" || path.starts_with("std/") || path.starts_with("std.")
 }
 
 /// A unit interface a build leaves: its path and blob.
@@ -1472,7 +1416,7 @@ fn row_tags(tables: &[u8]) -> Vec<u8> {
 
 /// The stage's executable, built as `hd build --release` builds it for
 /// Wasmtime: the package's sources from `selfhost/src` and std.
-fn build(root: &Path, stage: &Stage) -> Vec<u8> {
+fn build(root: &Path, store: &Store, stage: &Stage, threads: usize) -> Vec<u8> {
     let dir = root.join("selfhost");
     let mut sources = hd_project::MemorySources::default();
     let mut pending = vec![dir.join("src")];
@@ -1498,8 +1442,11 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
             s.entry
         );
     }
-    let store = hd_cache::MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
+    let store = store.run();
+    let host = hd_driver::Host {
+        executor: hd_driver::Executor::Pool(threads),
+        ..hd_testkit::serial_host(&sources, &store)
+    };
     // The package's `[host]` table: `host.Compiler`, the trait its
     // `syntax-stage` reaches the compiler through (#3389).
     let host_packages = vec![hd_driver::HostPackage {
@@ -1613,7 +1560,7 @@ impl NodeOutput<'_> {
             .count();
         let (now, later) = self.rest.split_at(fits);
         assert!(
-            later.is_empty() || (!now.is_empty() && self.stage.input != Input::Programs),
+            later.is_empty() || !now.is_empty(),
             "selfhost {}: its inputs' paths pass one process's arguments",
             self.stage.name
         );

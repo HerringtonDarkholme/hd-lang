@@ -16,7 +16,7 @@
   (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t0 i32) (local $t1 i32) (local $block i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t1 i32) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 31 | struct Record:
     global.get $stack
     global.get $stack_limit
@@ -32,9 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
     i32.const 1
     i32.eq
@@ -58,7 +55,7 @@
       global.set $stack
       return
     end
-    i32.const 592 ;; &"Record.name"
+    i32.const 560 ;; &"Record.name"
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
@@ -78,7 +75,7 @@
     call $rt:new/class-1
     local.tee $t1
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 603 ;; &"mark"
+    i32.const 571 ;; &"mark"
     i32.store $heap
     local.get $t1
     i32.const 4
@@ -96,6 +93,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -109,7 +109,7 @@
     ;; 35 |     name = [Mark { label: "mark" }]
     local.get $t1
     ;; 31 | struct Record:
-    i32.const 480 ;; &vtable[rt:type_id]
+    i32.const 448 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -176,7 +176,7 @@
   )
   (func $inspect_field (result i32)
     ;; 38 |     Record { name: "name" }.has_facts()
-    i32.const 607 ;; &"name"
+    i32.const 575 ;; &"name"
     i32.const 4
     call $"impl HasFacts for Record by Structure.has_facts"
   )

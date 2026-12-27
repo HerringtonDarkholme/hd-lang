@@ -20,7 +20,7 @@ pub use store::{
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
 /// toolchain key, so a layout change misses instead of misreading.
-pub const LAYOUT_VERSION: u16 = 54;
+pub const LAYOUT_VERSION: u16 = 55;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.
@@ -64,21 +64,6 @@ pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
     let mut k = StableHasher::new("depfiles");
     k.hash(toolchain);
     k.str(identity);
-    k.finish()
-}
-
-/// `init_key(F) = H("init", toolchain, F, [(module, init summary hash)])`,
-/// the modules sorted by path: a part key of the `graph` entry
-/// (`InitOrder`'s statement order, one entry per unit here).
-#[must_use]
-pub fn init_key(toolchain: Hash128, unit: &str, modules: &[(&str, Hash128)]) -> Hash128 {
-    let mut k = StableHasher::new("init");
-    k.hash(toolchain);
-    k.str(unit);
-    for (m, h) in modules {
-        k.str(m);
-        k.hash(*h);
-    }
     k.finish()
 }
 
@@ -160,9 +145,5 @@ mod tests {
         let p = prog_key(tc, dev, checked, "pkg.main", &modules);
         assert_ne!(p, prog_key(tc, dev, release, "pkg.main", &modules));
         assert_ne!(package_key("a"), package_key("b"));
-        let i = init_key(tc, "pkg", &[("pkg.a", Hash128(1))]);
-        assert_ne!(i, init_key(tc, "pkg", &[("pkg.a", Hash128(2))]));
-        assert_ne!(i, init_key(tc, "pkg", &[("pkg.b", Hash128(1))]));
-        assert_ne!(i, init_key(tc, "app", &[("pkg.a", Hash128(1))]));
     }
 }

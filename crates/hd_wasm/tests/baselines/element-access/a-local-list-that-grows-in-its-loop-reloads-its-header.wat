@@ -3,7 +3,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $grow (param $n i32) (result i64) (local $t2 i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
+  (func $grow (param $n i32) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; ...
     ;; 12 |     for i in 0..n:
     block
@@ -22,9 +22,9 @@
         local.get $xs.len
         i32.ge_u
         if
-          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 357 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 410 ;; &"list index out of bounds"
+          i32.const 376 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -53,7 +53,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 341 ;; &"collection capacity does not fit the address space"
+            i32.const 307 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)

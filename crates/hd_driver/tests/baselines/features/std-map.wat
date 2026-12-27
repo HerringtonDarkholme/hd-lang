@@ -8,7 +8,6 @@
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (param i32 i32) (result i32)))
@@ -33,9 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -262,6 +258,9 @@
           local.get $text.0
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -591,7 +590,7 @@
     i32.add
     global.set $stack
   )
-  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $t0 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $self i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32)
+  (func $group (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (local $alignment i32) (local $t4 i32) (local $t5 i32) (local $t1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t2 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t3 i32) (local $t6 i32)
     ;; 18 |     m.get_or_insert(k, []).push(v)
     global.get $stack
     global.get $stack_limit
@@ -607,9 +606,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     i32.const 4
     local.set $alignment
     block
@@ -847,6 +843,9 @@
           local.get $text.0
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -1172,7 +1171,12 @@
     call $rt:release_spilled'1
     local.get $m
     local.get $entry
-    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, List[string]]]"
+    local.set $t6
+    i32.load $heap
+    local.get $t6
+    i32.const 24
+    i32.mul
+    i32.add
     local.set $m
     block
       block
@@ -1186,7 +1190,7 @@
         local.set $m
         br 1
       end
-      i32.const 404 ;; &"map inserted key is absent"
+      i32.const 370 ;; &"map inserted key is absent"
       i32.const 26
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1215,7 +1219,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 430 ;; &"collection capacity does not fit the address space"
+        i32.const 396 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -1265,9 +1269,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -1488,6 +1489,9 @@
           local.get $text.0
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -1738,7 +1742,7 @@
             local.set $t6
             br 1
           end
-          i32.const 480 ;; &"map found a deleted entry"
+          i32.const 446 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 1
           call_indirect $table0 (param i32 i32)

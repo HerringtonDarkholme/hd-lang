@@ -825,10 +825,10 @@
 )
 == @build: release
 (module
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $capacity'1 i32) (local $alignment'1 i32) (local $t1 i32) (local $alignment'2 i32) (local $t2 i32) (local $alignment'3 i32) (local $t3 i32) (local $alignment'4 i32) (local $t4 i32) (local $t6 i32) (local $capacity'2 i32) (local $t0 i32) (local $a i32) (local $b i32) (local $c i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $capacity'1 i32) (local $alignment'1 i32) (local $t1 i32) (local $alignment'2 i32) (local $t5 i32) (local $t2 i32) (local $alignment'3 i32) (local $t3 i32) (local $alignment'4 i32) (local $t4 i32) (local $t6 i32) (local $capacity'2 i32) (local $t0 i32) (local $a i32) (local $b i32) (local $c i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.set $t0
@@ -949,7 +949,7 @@
           if
             i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 486 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -971,7 +971,7 @@
           if
             i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 486 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -993,7 +993,7 @@
           if
             i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 486 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1015,7 +1015,7 @@
           if
             i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 486 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1038,7 +1038,7 @@
           if
             i32.const 236 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 486 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1062,7 +1062,7 @@
     local.get $t5
     i32.const 8
     i32.add
-    call $"release_value[List[usize]]"
+    call $"impl[T] Drop for Buffer[T].drop[usize]"
     ;; ...
   )
 )

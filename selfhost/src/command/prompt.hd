@@ -1,0 +1,69 @@
+## The line editor of the REPL's terminal, which is `Launcher.prompt!`: it reads
+## keys, and asks at some of them for the line in color or for what Tab offers.
+## Its other half is `crates/hd_command/src/prompt.rs`.
+##
+## Each side says one thing at a time, a byte for its kind and its fields
+## ([`pkg.types.wire`]). This side:
+##
+## | kind | holds |
+## | --- | --- |
+## | 0, read a line | the prompt, the text already typed, and whether to color it |
+## | 1, what Tab offers | the byte where the word starts, and the names |
+## | 2, the line in color | its text |
+##
+## and the editor:
+##
+## | kind | holds |
+## | --- | --- |
+## | 0, the line | its text |
+## | 1, Ctrl-C | |
+## | 2, Ctrl-D, or no terminal any more | |
+## | 3, Tab | the line, and the cursor's byte |
+## | 4, a key that changed the line | the line |
+##
+## Cost: a message each way per key that changes the line.
+use pkg.host.Launcher
+use pkg.lsp.repl.{Repl, painted}
+use pkg.types.wire.{Writer, reader, writer}
+
+@derive(Eq, Debug)
+pub enum Typed:
+    Line(string)
+    Interrupted
+    End
+
+fn saying(kind: u8) -> Writer:
+    let mut w = writer()
+    w.u8(kind)
+    w
+
+## Reads a line after `prompt`, with `typed` already there, and answers the
+## editor by the rules of `repl`.
+pub fn typed!(
+    repl: &mut Repl,
+    prompt: string,
+    typed: string,
+    color: bool,
+) -> Result[Typed, string] $ Launcher:
+    let mut say = saying(0)
+    say.str(prompt)
+    say.str(typed)
+    say.u8(if color: 1 else: 0)
+    while true:
+        let mut r = reader($.use(Launcher).prompt!(say.bytes)?)
+        match r.u8():
+            0 => return .Ok(.Line(r.str()))
+            1 => return .Ok(.Interrupted)
+            3 =>
+                line := r.str()
+                let (start, names) = repl.complete!(line, usize(r.u32()))
+                say = saying(1)
+                say.u32(u32(start))
+                say.len(names.len())
+                for name in names:
+                    say.str(name)
+            4 =>
+                say = saying(2)
+                say.str(painted(r.str()))
+            _ => return .Ok(.End)
+    .Ok(.End)

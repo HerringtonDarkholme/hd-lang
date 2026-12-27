@@ -194,10 +194,13 @@ impl hd_cache::CacheStore for Store {
     fn touch(&self, kind: hd_cache::EntryKind, key: &hd_base::Hash128) {
         hd_base::work::uncounted(|| (**self).touch(kind, key));
     }
-    fn put_many(&self, entries: &[(hd_cache::EntryKind, hd_base::Hash128, std::sync::Arc<[u8]>)]) {
+    fn put_many(
+        &self,
+        entries: &[(hd_cache::EntryKind, hd_base::Hash128, std::sync::Arc<[u8]>)],
+    ) -> bool {
         hd_base::work::uncounted(|| {
             if crate::stdlib::inputs_valid() {
-                (**self).put_many(entries);
+                (**self).put_many(entries)
             } else {
                 // Deferred stores may publish on drop or to satisfy a waiter.
                 // Reject failed-input facts at that common boundary and end
@@ -206,8 +209,9 @@ impl hd_cache::CacheStore for Store {
                 for (kind, key, _) in entries {
                     (**self).abandon(*kind, key);
                 }
+                false
             }
-        });
+        })
     }
     fn wanted(&self, kind: hd_cache::EntryKind, key: &hd_base::Hash128) -> bool {
         (**self).wanted(kind, key)

@@ -9,7 +9,7 @@
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -37,9 +37,9 @@
         i64.const 4294836224
         i64.gt_u
         if
-          i32.const 218 ;; &"heap-exhausted"
+          i32.const 184 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 267 ;; &"a buffer does not fit the heap"
+          i32.const 233 ;; &"a buffer does not fit the heap"
           i32.const 30
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -130,7 +130,7 @@
     i32.store $heap offset=32
     local.get $t0
     ;; 11 |     out.push("header:")
-    i32.const 297 ;; &"header:"
+    i32.const 263 ;; &"header:"
     i32.const 7
     call $"impl StringBuilder.push"
     ;; 12 |     out.reserve(128)
@@ -139,7 +139,7 @@
     call $"impl StringBuilder.reserve"
     ;; 13 |     out.push("tail")
     local.get $t0
-    i32.const 304 ;; &"tail"
+    i32.const 270 ;; &"tail"
     i32.const 4
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()
@@ -163,14 +163,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -193,15 +193,6 @@
     local.get $t0
     i32.const 64
     i32.store $heap offset=12
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
     ;; 18 |     room.at(63).write(91)
     local.get $t0
     i32.load $heap offset=8
@@ -225,9 +216,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.rt.memory.Buffer[u8]]"
+    call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -242,9 +233,9 @@
     i32.sub
     i32.gt_u
     if
-      i32.const 218 ;; &"heap-exhausted"
+      i32.const 184 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 352 ;; &"collection capacity does not fit the address space"
+      i32.const 318 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -300,9 +291,9 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 218 ;; &"heap-exhausted"
+        i32.const 184 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 267 ;; &"a buffer does not fit the heap"
+        i32.const 233 ;; &"a buffer does not fit the heap"
         i32.const 30
         i32.const 1
         call_indirect $table0 (param i32 i32 i32 i32)

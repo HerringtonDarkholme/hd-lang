@@ -1,0 +1,16 @@
+
+tests:
+    use std.testing.it_each
+
+    it("saves with room"):
+        save(10)?
+        .Ok(())
+
+    it("saves on a full disk"):
+        save(0)?
+        .Ok(())
+
+    it_each("saves each", [5, 0], body=fn!(free: i64):
+        save(free)?
+        .Ok(())
+    )

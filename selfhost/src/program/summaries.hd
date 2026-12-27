@@ -4,7 +4,10 @@
 ## bottom-up over the components of the call graph.
 ##
 ## Cost: each instance is read once, and its calls are visited a fixed number
-## of times (`pkg.own.memory_effects.solve`), whatever their graph.
+## of times (`pkg.own.memory_effects.solve`), whatever their graph. A build
+## takes each one that an earlier build kept and that still holds, and reads the
+## bodies of the others alone.
+use std.collections.Set
 use std.testing.{assert, assert_equal}
 
 use pkg.hash.xxh3.Hash128
@@ -36,6 +39,14 @@ pub struct Summary:
     ## Of this and of each summary below it.
     pub digest: Hash128
 
+## What an earlier build found of an instance, and each instance it calls, once,
+## with the digest of what that did. It holds while what was read of the program
+## is unchanged, which whoever has it knows, and while each of these digests is
+## the same: rustc's red-green marking.
+pub struct Kept:
+    pub summary: *Summary
+    pub calls: List[(usize, Hash128)]
+
 ## An instance's body, read at its arguments.
 pub trait View < Meaning & Calls:
     ## What `ty` is there.
@@ -53,6 +64,13 @@ pub trait Instances:
     fn view(&self, k: usize) -> (*Hashed, *dyn View)?
     ## The same in every build.
     fn identity(&self, k: usize) -> Hash128
+    ## What an earlier build found of it.
+    fn kept(&self, k: usize) -> (*Kept)?
+    ## Starts to note what is read of the program; `end` gives a number for it.
+    fn begin(&self) -> void
+    fn end(&self) -> u32
+    ## Keeps what this build found of `k`, which read the notes `reads`.
+    fn keep(&self, k: usize, found: Kept, reads: &List[u32]) -> void
 
 ## A search for summaries, with those there are. It holds the table by its
 ## address, for the search's callbacks read and fill the table themselves.
@@ -64,19 +82,42 @@ pub struct Summaries:
 pub fn summaries(known: *mut Map[usize, *Summary]) -> Summaries:
     Summaries { known }
 
-# An instance whose summary is wanted.
+# An instance whose summary is wanted: the instances that it calls, and what an
+# earlier build found of it, or else its body.
 struct Member:
     node: usize
     identity: Hash128
+    calls: List[usize]
+    kept: (*Kept)?
+    read: (*Read)?
+
+# A member's body, and the number of what was read for its equation.
+struct Read:
     code: *Hashed
     view: *dyn View
     equation: Equation
+    reads: u32
+
+fn read_member(all: &dyn Instances, node: usize) -> (*Read)?:
+    all.begin()
+    let found: (*Hashed, *dyn View, Equation)? = match all.view(node):
+        .Some((code, view)) => .Some((code, view, equation_of(&code.body, &*view)))
+        .None => .None
+    reads := all.end()
+    let (code, view, equation) = found?
+    .Some(box(Read { code, view, equation, reads }))
 
 impl Summaries:
     ## Finds the summary of instance `root` and of each one below it. `share`
     ## puts into `known` those of a list that are found already; it is given
     ## one round of the search at a time, before any of them is read. The
     ## instances summarized here, callees first.
+    ##
+    ## Others search at the same time, and `share` has a component's members
+    ## together or none of them. One that they give after the first round may
+    ## be of a component with members that this search read before, so it asks
+    ## for all of those once more: a component is never cut in two, and its
+    ## digest does not depend on who found it.
     pub fn resolve(
         &mut self,
         root: usize,
@@ -84,45 +125,103 @@ impl Summaries:
         share: fn(&List[usize]) -> void,
     ) -> List[usize]:
         let mut members: List[*Member] = []
-        let mut place: Map[usize, usize] = {}
+        let late = false
         let mut found: List[usize] = []
         let mut round = [root]
         let mut seen: Map[usize, bool] = { root: true }
         while !round.is_empty():
+            before := self.known.len()
             share(&round)
+            late = late || !members.is_empty() && self.known.len() != before
             let mut next: List[usize] = []
             for node in &round:
                 if self.known.contains_key(node):
                     continue
-                let .Some((code, view)) = all.view(*node) else:
+                kept := all.kept(*node)
+                read := if kept.is_none(): read_member(all, *node) else: .None
+                if kept.is_none() && read.is_none():
                     let mut known = self.known
                     known[*node] = box(unread(all.identity(*node)))
                     found.push(*node)
                     continue
-                equation := equation_of(&code.body, &*view)
-                for call in &equation.calls:
+                let mut calls: List[usize] = []
+                match &kept:
+                    .Some(kept) => calls = [for (callee, _) in &kept.calls => callee]
+                    .None => pass
+                match &read:
+                    .Some(read) =>
+                        let mut own: Set[usize] = Set::new()
+                        for call in &read.equation.calls:
+                            self.work += 1
+                            if own.insert(call.callee):
+                                calls.push(call.callee)
+                    .None => pass
+                for callee in &calls:
                     self.work += 1
-                    if !seen.contains_key(&call.callee):
-                        seen[call.callee] = true
-                        next.push(call.callee)
-                place[*node] = members.len()
+                    if !seen.contains_key(callee):
+                        seen[*callee] = true
+                        next.push(*callee)
                 identity := all.identity(*node)
-                members.push(box(Member { node: *node, identity, code, view, equation }))
+                members.push(box(Member { node: *node, identity, calls, kept, read }))
             round = next
-        edges := [for m in &members => [for call in &m.equation.calls if place.contains_key(
-            &call.callee,
-        ) => place[&call.callee]]]
+        if late:
+            share(&[for m in &members => m.node])
+            members = [for m in &members if !self.known.contains_key(&m.node) => *m]
+        place := {for (at, m) in members.iter().enumerate() => m.node: at}
+        edges := [for m in &members => [for callee in &m.calls if place.contains_key(
+            callee,
+        ) => place[callee]]]
         for group in components(&edges):
             let mut of = [for at in group => members[at]]
             # Whichever member the search met first, the digest is the same.
             of.sort_by(fn(a, b): hash_order(&a.identity, &b.identity))
             found.extend([for m in &of => m.node])
-            self.summarize(of)
+            if !self.stands(&of):
+                self.summarize(of, all)
         found
 
+    # Whether an earlier build kept what the members of one component do, each
+    # callee outside it known, and takes that. Each edge is of a member, so what
+    # was kept of a larger component does not hold: a member calls out of this
+    # one what gave the larger one's digest.
+    fn stands(&mut self, of: &List[*Member]) -> bool:
+        let .Some(first) = &of[0].kept else:
+            return false
+        digest := first.summary.digest
+        let own: Map[usize, bool] = {for m in of => m.node: true}
+        for m in of:
+            let .Some(kept) = &m.kept else:
+                return false
+            if kept.summary.digest != digest:
+                return false
+            for (callee, was) in &kept.calls:
+                self.work += 1
+                now := if own.contains_key(&callee): digest else: self.known[&callee].digest
+                if now != was:
+                    return false
+        let mut known = self.known
+        for m in of:
+            match &m.kept:
+                .Some(kept) => known[m.node] = kept.summary
+                .None => pass
+        true
+
     # The members of one component, each callee outside it known.
-    fn summarize(&mut self, of: List[*Member]) -> void:
-        let place: *Map[usize, usize] = box({for k in 0..of.len() => of[k].node: k})
+    fn summarize(&mut self, given: List[*Member], all: &dyn Instances) -> void:
+        let mut of: List[*Read] = []
+        for m in &given:
+            match m.read:
+                .Some(read) => of.push(read)
+                .None =>
+                    # What was kept of it no longer holds.
+                    let .Some(read) = read_member(all, m.node) else:
+                        let mut known = self.known
+                        for m in &given:
+                            known[m.node] = box(unread(m.identity))
+                        return
+                    of.push(read)
+        all.begin()
+        let place: *Map[usize, usize] = box({for k in 0..given.len() => given[k].node: k})
         let mut actions: List[Action] = []
         let mut appends: List[Append] = []
         for m in &of:
@@ -150,6 +249,7 @@ impl Summaries:
         only := &of[0]
         ends := of.len() == 1 && sums[0].calls.is_empty() && !writes[0].any()
         removal := if ends: removal_of(&only.code.body, &*only.view) else: .Never
+        reads := all.end()
         let mut h = stable("effects-v1")
         match removal:
             .Never => h.u8(0)
@@ -159,7 +259,7 @@ impl Summaries:
                 h.len(k)
         h.len(of.len())
         for k in 0..of.len():
-            h.hash(of[k].identity)
+            h.hash(given[k].identity)
             actions[k].write_digest(&mut h)
             h.u64(masks[k])
             h.u8(if writes[k].external: 1 else: 0)
@@ -173,7 +273,7 @@ impl Summaries:
         digest := h.finish()
         let mut known = self.known
         for k in 0..of.len():
-            known[of[k].node] = box(
+            known[given[k].node] = box(
                 Summary {
                     writes: writes[k].clone(),
                     appends: masks[k],
@@ -182,9 +282,16 @@ impl Summaries:
                     digest,
                 },
             )
+        for k in 0..of.len():
+            m := given[k]
+            found := Kept {
+                summary: known[&m.node],
+                calls: [for callee in &m.calls => (*callee, known[callee].digest)],
+            }
+            all.keep(m.node, found, &[of[k].reads, reads])
 
     # What one member does to the byte buffers and lists it is given.
-    fn buffers(&self, m: &Member, place: *Map[usize, usize]) -> (Action, Append):
+    fn buffers(&self, m: &Read, place: *Map[usize, usize]) -> (Action, Append):
         view := m.view
         known := self.known
         e := &m.equation
@@ -231,7 +338,7 @@ fn may_classify(types: &List[u32], view: &dyn View) -> bool:
         _ => false
 
 struct Asking['a]:
-    member: &'a Member
+    member: &'a Read
     called: &'a Map[usize, usize]
     known: *mut Map[usize, *Summary]
 
@@ -261,6 +368,8 @@ struct Graph:
     calls: List[List[usize]]
     stores: List[bool]
     reads: *mut Map[usize, u32] = box({})
+    # What an earlier build kept, but for those edited since.
+    kept: *mut Map[usize, *Kept] = box({})
 
 impl Instances for Graph:
     fn view(&self, k: usize) -> (*Hashed, *dyn View)?:
@@ -284,6 +393,25 @@ impl Instances for Graph:
 
     fn identity(&self, k: usize) -> Hash128:
         Hash128 { lo: u64(k), hi: 7 }
+
+    fn kept(&self, k: usize) -> (*Kept)?:
+        self.kept.get(&k).copied()
+
+    fn begin(&self) -> void:
+        pass
+
+    fn end(&self) -> u32:
+        NONE
+
+    fn keep(&self, k: usize, found: Kept, _reads: &List[u32]) -> void:
+        let mut kept = self.kept
+        kept[k] = box(found)
+
+# `g` in a later build, where the instances `edited` have other bodies: they
+# call `calls` or store.
+fn later(g: &Graph, edited: &List[usize], calls: List[List[usize]], stores: List[bool]) -> Graph:
+    kept := {for (k, found) in g.kept.iter() if !edited.contains(k) => *k: *found}
+    Graph { calls, stores, kept: box(kept) }
 
 struct Plain:
     unused: bool = false
@@ -397,3 +525,73 @@ tests:
         )
         assert_equal(g.reads[&15], reads)
         assert(!found.contains(&15) && found.contains(&0))
+
+    it("gives one digest when another search ends while this one goes on"):
+        # 1, 2 and 3 are a cycle that 0 calls.
+        # Each search has a graph of its own, with nothing kept.
+        ring := fn() -> Graph:
+            Graph { calls: [[1], [2, 4], [3], [1], []], stores: List::filled(5, false) }
+        other := resolved(&ring(), 1)
+        whole := resolved(&ring(), 0)
+        for ends in 0..6usize:
+            let mut out = summaries(box({}))
+            let mut known = out.known
+            let asked: usize = 0
+            _ := out.resolve(0, &ring(), fn(round):
+                asked += 1
+                for k in round:
+                    match other.known.get(k):
+                        .Some(s) if asked > ends => known[*k] = *s
+                        _ => pass
+            )
+            for k in 1..5usize:
+                for found in out.known.get(&k):
+                    assert_equal(found.digest, other.known[&k].digest, reason="$ends $k")
+            assert_equal(out.known[&0].digest, whole.known[&0].digest)
+
+    it("reads only an edited body whose calls do what they did"):
+        g := line(100)
+        whole := resolved(&g, 0)
+        h := later(&g, &[60], g.calls.clone(), g.stores.clone())
+        again := resolved(&h, 0)
+        assert_equal(h.reads.len(), 1)
+        for k in 0..100usize:
+            assert_equal(again.known[&k].digest, whole.known[&k].digest)
+
+    it("reads each caller of a body that does something else, and no other"):
+        g := Graph { calls: [[1, 3], [2], [], [4], []], stores: List::filled(5, false) }
+        _ := resolved(&g, 0)
+        let mut stores = g.stores.clone()
+        stores[2] = true
+        h := later(&g, &[2], g.calls.clone(), stores)
+        again := resolved(&h, 0)
+        let mut read = [for k in h.reads.keys() => *k]
+        read.sort()
+        assert_equal(read, [0, 1, 2])
+        clean := resolved(&Graph { calls: h.calls.clone(), stores: h.stores.clone() }, 0)
+        for k in 0..5usize:
+            assert_equal(again.known[&k].digest, clean.known[&k].digest)
+
+    it("keeps nothing of a cycle that an edit cut or closed"):
+        ring := [[1usize], [2], [0]]
+        cut := [[1usize], [2], []]
+        for (from, to) in [(ring.clone(), cut.clone()), (cut, ring)]:
+            g := Graph { calls: from.clone(), stores: List::filled(3, false) }
+            _ := resolved(&g, 0)
+            h := later(&g, &[2], to.clone(), g.stores.clone())
+            again := resolved(&h, 0)
+            assert_equal(h.reads.len(), 3)
+            clean := resolved(&Graph { calls: to.clone(), stores: g.stores.clone() }, 0)
+            for k in 0..3usize:
+                assert_equal(again.known[&k].digest, clean.known[&k].digest)
+                assert_equal(again.known[&k].removal, clean.known[&k].removal)
+
+    it("takes what was kept in work linear in the calls"):
+        let mut work: List[usize] = []
+        for n in [100usize, 400]:
+            g := line(n)
+            _ := resolved(&g, 0)
+            h := later(&g, &[], g.calls.clone(), g.stores.clone())
+            work.push(resolved(&h, 0).work)
+            assert(h.reads.is_empty())
+        assert(work[1] <= 4 * work[0] + 100, reason=debug(work))

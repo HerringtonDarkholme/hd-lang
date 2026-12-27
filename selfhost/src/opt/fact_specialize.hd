@@ -8,7 +8,7 @@ use std.collections.Set
 
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
-use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.inline.calls.{Site, inline_sites, plain_call, unshared}
 use pkg.mono.keys.Canons
 use pkg.mono.origins.{
     Item,
@@ -237,7 +237,7 @@ pub fn specialize_calls[S < Sources](
                         continue
                     match present_copy(b, call, want):
                         .Some(copy) =>
-                            sites.push(Site { call, copy })
+                            sites.push(Site { call, copy: unshared(copy) })
                             proofs.push(origins.signature(&[origin]))
                         .None => pass
                     continue

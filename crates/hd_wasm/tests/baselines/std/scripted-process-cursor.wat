@@ -22,9 +22,7 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -645,15 +643,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=80
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -1015,6 +1004,9 @@
           local.get $t10
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap
         local.get $t0
         local.get $t24
         i64.store $heap offset=8
@@ -1512,6 +1504,9 @@
               local.get $t47
               call $retain
             end
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=40
             local.get $t0
             local.get $t24
             i64.store $heap offset=48
@@ -2066,6 +2061,9 @@
                 local.get $t1
                 call $retain
               end
+              local.get $t0
+              i64.const 0
+              i64.store $heap offset=80
               local.get $t0
               local.get $t24
               i64.store $heap offset=88
@@ -2933,7 +2931,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t31 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t0 i32) (param $t16 i64) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t1 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t32 i32) (param $t24 i64) (param $t25 i32) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t33 i32) (local $t34 i32) (local $t35 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t37 i64) (local $t36 i64) (local $t38 i64) (local $t39 i64) (local $t52 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t49 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t60 i64) (local $t59 i64) (local $t40 i32) (local $t51 i32) (local $t61 i32)
+  (func $"impl Process for ScriptedProcess.run" (param $t31 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t0 i32) (param $t16 i64) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t1 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t32 i32) (param $t24 i64) (param $t25 i32) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t33 i32) (local $t34 i32) (local $t35 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t37 i64) (local $t36 i64) (local $t38 i64) (local $t39 i64) (local $t52 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t49 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t60 i64) (local $t59 i64) (local $t40 i32) (local $t51 i32) (local $t61 i32) (local $t62 i32) (local $t63 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -2949,15 +2947,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=112
     i32.const 408
     i32.const 2
     call $rt:new/class-14
@@ -4048,6 +4037,9 @@
           call $retain
         end
         local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
+        local.get $t0
         local.get $t20
         i64.store $heap offset=40
         local.get $t0
@@ -4544,6 +4536,9 @@
               local.get $t48
               call $retain
             end
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=72
             local.get $t0
             local.get $t20
             i64.store $heap offset=80
@@ -5099,6 +5094,9 @@
                 call $retain
               end
               local.get $t0
+              i64.const 0
+              i64.store $heap offset=112
+              local.get $t0
               local.get $t20
               i64.store $heap offset=120
               local.get $t0
@@ -5500,7 +5498,19 @@
             local.get $t3
             local.get $t46
             local.get $t45
-            call $"retain_value[std.process.ProcessOutput]"
+            drop
+            local.set $t62
+            drop
+            drop
+            drop
+            drop
+            local.set $t63
+            drop
+            call $retain
+            local.get $t63
+            call $retain
+            local.get $t62
+            call $retain
             local.get $t4
             i32.load $heap
             local.get $t4
@@ -5522,37 +5532,12 @@
             local.set $t46
             local.get $t2
             if
-              local.get $t52
-              local.tee $t2
-              local.get $t47
-              i32.add
-              local.tee $t52
-              i32.eqz
-              if (result i32)
-                i32.const 16 ;; &"heap-exhausted"
-              else
-                local.get $t52
-                call $rt:str
-              end
-              local.tee $t6
-              local.tee $t7
               local.get $t31
-              local.get $t2
-              call $rt:memory_copy/0/0
-              local.get $t7
-              local.get $t2
-              i32.add
+              local.get $t52
               local.get $t48
               local.get $t47
-              call $rt:memory_copy/0/0
-              local.get $t31
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t31
-                call $rt:release_ref
-              end
-              local.get $t6
+              call $rt:str_append
+              local.set $t52
               local.set $t31
               local.get $t48
               global.get $heap_floor
@@ -5664,9 +5649,7 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -9423,7 +9406,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t31 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t0 i32) (param $t16 i64) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t1 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t32 i32) (param $t24 i64) (param $t25 i32) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t33 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t36 i64) (local $t37 i64) (local $t38 i64) (local $t39 i64) (local $t51 i32) (local $t50 i32) (local $t49 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t53 i32) (local $t52 i32) (local $t47 i64) (local $t54 i32) (local $t56 i32) (local $t55 i32) (local $t57 i32) (local $t58 i64) (local $t34 i32) (local $t35 i32) (local $t40 i32) (local $t48 i32) (local $t59 i32)
+  (func $"impl Process for ScriptedProcess.run" (param $t31 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t0 i32) (param $t16 i64) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t1 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t32 i32) (param $t24 i64) (param $t25 i32) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t33 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t36 i64) (local $t37 i64) (local $t38 i64) (local $t39 i64) (local $t51 i32) (local $t50 i32) (local $t49 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t53 i32) (local $t52 i32) (local $t47 i64) (local $t54 i32) (local $t56 i32) (local $t55 i32) (local $t57 i32) (local $t58 i64) (local $t34 i32) (local $t35 i32) (local $t40 i32) (local $t48 i32) (local $t59 i32) (local $t60 i32) (local $t61 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -12784,7 +12767,19 @@
             local.get $t3
             local.get $t46
             local.get $t45
-            call $"retain_value[std.process.ProcessOutput]"
+            drop
+            local.set $t60
+            drop
+            drop
+            drop
+            drop
+            local.set $t61
+            drop
+            call $retain
+            local.get $t61
+            call $retain
+            local.get $t60
+            call $retain
             local.get $t4
             i32.load $heap
             local.get $t4
@@ -12806,37 +12801,12 @@
             local.set $t46
             local.get $t2
             if
-              local.get $t51
-              local.tee $t1
-              local.get $t49
-              i32.add
-              local.tee $t51
-              i32.eqz
-              if (result i32)
-                i32.const 16 ;; &"heap-exhausted"
-              else
-                local.get $t51
-                call $rt:str
-              end
-              local.tee $t34
-              local.tee $t35
               local.get $t31
-              local.get $t1
-              call $rt:memory_copy/0/0
-              local.get $t35
-              local.get $t1
-              i32.add
+              local.get $t51
               local.get $t50
               local.get $t49
-              call $rt:memory_copy/0/0
-              local.get $t31
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t31
-                call $rt:release_ref
-              end
-              local.get $t34
+              call $rt:str_append
+              local.set $t51
               local.set $t31
               local.get $t50
               global.get $heap_floor

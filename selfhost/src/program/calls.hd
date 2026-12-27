@@ -114,9 +114,16 @@ impl Calls:
                 continue
             if !seen.insert((def, args)) || self.effects.open(args):
                 continue
-            if self.build.item(def).intrinsic.is_none() && self.effects.runs_body(def, args):
+            if self.runs_code(def, args):
                 out.push((def, args))
         out
+
+    ## Whether instance `(def, args)` runs a body: its item's, or one that the
+    ## compiler writes for it. Its caller asks for its summary either way.
+    pub fn runs_code(&self, def: u32, args: u32) -> bool:
+        if self.build.item(def).intrinsic.is_some():
+            return false
+        self.effects.runs_body(def, args) || self.build.generated(def, args).is_some()
 
     fn make(&self, c: &Callee) -> Called:
         chosen := self.chosen(c)

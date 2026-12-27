@@ -27,7 +27,19 @@ use std.mem.replace
 use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, NONE, SUPPLIED_STD}
 use pkg.graph.keys.{Keys, new_keys}
 use pkg.graph.reach.{Scope, scope, units_read}
-use pkg.graph.rows.{Bytes, CHECK, HEADER, INTERFACE, New, Record, read_record, write_record}
+use pkg.graph.rows.{
+    APART,
+    Bytes,
+    CHECK,
+    HEADER,
+    INTERFACE,
+    New,
+    ORDER,
+    Record,
+    read_record,
+    write_record,
+}
+use pkg.graph.together.{Judge, Judges, Together, new_together}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.{Digest, read_digest}
 use pkg.resolve.iface.{finish, tagged}
@@ -46,9 +58,9 @@ pub enum From:
 ## What the compiler does next.
 @derive(Clone)
 pub enum Do:
-    ## The run is about these units, these modules and these modules' bodies.
-    ## The files of `parsed` are known to parse.
-    About(units: List[bool], modules: List[bool], checked: List[bool], parsed: List[bool])
+    ## The run is about these modules, and the files of `parsed` are known to
+    ## parse.
+    About(modules: List[bool], parsed: List[bool])
     ## Parse module `m`'s file: a job. Each job has its rank.
     Parse(m: usize, rank: usize)
     ## Build the interface of unit `u`: a job.
@@ -66,8 +78,9 @@ pub enum Do:
         loose: bool,
         note: List[u8],
     )
-    ## Unit `u` has no interface: one that it uses has none.
-    NoInterface(u: usize)
+    ## Unit `u` has no interface: one that it uses has none, or it names a
+    ## unit that it does not use, `named`, a bug of the compiler or of std.
+    NoInterface(u: usize, named: string)
     ## Find what the uses of unit `u` report: a job.
     Uses(u: usize, own: Hash128, key: Hash128, rank: usize)
     ## Report what the uses of unit `u` were found to.
@@ -79,10 +92,19 @@ pub enum Do:
     ## Check module `m`: a job. `row` is where its row under the key is.
     Check(m: usize, key: Hash128, row: (usize, usize)?, rank: usize)
     NoCheck(m: usize)
+    ## Judge several modules together (`pkg.graph.together`): a job, by its
+    ## number, whose text is `line`.
+    Judge(k: usize, line: string)
+    ## The statements of the module cycles of unit `u` run in the order `runs`,
+    ## the bytes that such a job gave.
+    Runs(u: usize, runs: List[u8])
     ## Write the record of a set.
     Write(set: usize, index: List[u8], bytes: List[Bytes], changed: bool)
     ## End the claim on the units of a package, which are written.
     Release(package: usize)
+    ## No job of unit `u` is left, nor one of its modules: what was held for
+    ## them can go.
+    Settled(u: usize)
     ## The front half is done. `steps` counts the work of the keys.
     Finish(steps: usize)
 
@@ -98,8 +120,12 @@ pub enum Ended:
     ## What the uses of unit `u` report has `len` bytes, or the job stopped.
     Used(u: usize, len: usize?)
     Pathed(u: usize)
-    ## Module `m` is checked. With `len`, the compiler holds a new row for it.
-    Checked(m: usize, len: usize?)
+    ## Module `m` is checked, and `found` is what of it others are judged with
+    ## (`pkg.graph.together`). With `len`, the compiler holds a new row for it.
+    Checked(m: usize, found: u8, len: usize?)
+    ## The job `k` that judges several modules ended, without an error when it
+    ## has a result.
+    Judged(k: usize, result: List[u8]?)
 
 ## What the loop asks of the compiler while it runs.
 pub trait Store:
@@ -111,6 +137,8 @@ pub trait Store:
     fn record(&mut self, set: usize) -> List[u8]
     ## The text of module `m`.
     fn text(&mut self, m: usize) -> string
+    ## The bytes of the flow of module `m`, which is checked.
+    fn flow(&mut self, m: usize) -> List[u8]
 
 # What waits for nothing more.
 enum Ready:
@@ -164,7 +192,12 @@ pub struct Run:
     early: List[usize]
     # The headers, checks and paths that are left.
     left_jobs: usize
+    # Per unit, the jobs that are left of it and of its modules.
+    left_of: List[usize]
     build_rank: List[usize]
+    # What is judged of several modules, and the jobs that do.
+    together: Together
+    judges: List[Judge]
     ready: List[Ready]
     out: List[Do]
     finished: bool = false
@@ -176,7 +209,11 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
     let mut kept = [for _ in 0..units => false]
     for k in &given.kept:
         kept[k.unit] = true
-    about := scope(given, &kept)
+    let mut about = scope(given, &kept)
+    # Only the interfaces are asked for.
+    if given.has(INTERFACES):
+        about.checked = [for _ in 0..modules => false]
+    together := new_together(given, &about, &kept)
     let mut is_input = [for _ in 0..units => false]
     for i in &given.inputs:
         is_input[given.modules[i.module].unit] = true
@@ -222,7 +259,10 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         of_language,
         early: [],
         left_jobs: 0,
+        left_of: [for _ in 0..units => 0],
         build_rank: [for _ in 0..units => 0],
+        together,
+        judges: [],
         ready: [],
         out: [],
     }
@@ -247,17 +287,12 @@ impl Run:
         parses := self.parses(&building)
         self.out.insert(
             0,
-            .About(
-                self.scope.units.clone(),
-                self.scope.modules.clone(),
-                self.scope.checked.clone(),
-                [for c in &self.clean => *c == .Some(true)],
-            ),
+            .About(self.scope.modules.clone(), [for c in &self.clean => *c == .Some(true)]),
         )
         self.out.extend(parses)
-        for u in &self.scope.paths:
-            self.left_jobs += 1
-            self.out.push(.Paths(*u, 1))
+        for u in self.scope.paths.clone():
+            self.owe(u)
+            self.out.push(.Paths(u, 1))
         for u in &g.order:
             if self.scope.units[*u] && self.unit_waits[*u] == 0:
                 self.ready.push(.Interface(*u))
@@ -273,7 +308,7 @@ impl Run:
                 .Parsed(m, clean) =>
                     self.clean[m] = .Some(clean)
                     u := self.given.modules[m].unit
-                    if self.builds(u): self.came_one(u) else: self.left_jobs -= 1
+                    if self.builds(u): self.came_one(u) else: self.did(u)
                 .Built(u, found, len, uses) => self.took_built(u, found, len, uses)
                 .Stopped(u) => self.miss(u)
                 .Used(u, len) =>
@@ -281,8 +316,9 @@ impl Run:
                         (.Some(n), .Some(key)) => self.keep_header(u, key, n)
                         _ => pass
                     self.unit_done(u)
-                .Pathed(_) => self.left_jobs -= 1
-                .Checked(m, len) => self.check_done(m, len)
+                .Pathed(u) => self.did(u)
+                .Checked(m, found, len) => self.check_done(m, found, len)
+                .Judged(k, result) => self.judged(k, result)
         self.go()
 
     # Does all that waits for nothing, and gives what the compiler does.
@@ -318,13 +354,13 @@ impl Run:
                     self.users[*v].push(u)
             # The unit's interface and its header.
             if self.builds(u):
-                self.units_left[g.units[u].package] += if headers: 2 else: 1
+                jobs := if headers: 2 else: 1
+                self.units_left[g.units[u].package] += jobs
+                self.left_of[u] += jobs
         for m in 0..g.modules.len():
-            if !headers:
-                self.scope.checked[m] = false
             if !self.scope.checked[m]:
                 continue
-            self.left_jobs += 1
+            self.owe(g.modules[m].unit)
             for u in units_read(g, m):
                 if self.scope.units[u]:
                     self.check_waits[m] += 1
@@ -389,7 +425,7 @@ impl Run:
             if building[module.unit]:
                 self.unit_waits[module.unit] += 1
             else:
-                self.left_jobs += 1
+                self.owe(module.unit)
             out.push(.Parse(m, work(module.len) + self.build_rank[module.unit]))
         out
 
@@ -433,7 +469,7 @@ impl Run:
 
     # The keys of the row of `path`, and where it is among the record's.
     fn row(&mut self, kind: u8, package: usize, path: string) -> (Hash128, Hash128, usize)?:
-        record := self.record(package * 2 + (if kind == CHECK: 0 else: 1))
+        record := self.record(package * 2 + (if kind == INTERFACE || kind == HEADER: 1 else: 0))
         k := record.place(kind, path)?
         .Some((record.rows[k].key, record.rows[k].source, k))
 
@@ -448,7 +484,7 @@ impl Run:
             self.ready.push(.Interface(u))
 
     # Unit `u`'s interface is there, or never will be: what waited for it.
-    fn came(&mut self, u: usize) -> void:
+    fn came(&mut self, u: usize, there: bool) -> void:
         for v in replace(&mut self.users[u], []):
             self.came_one(v)
         for m in replace(&mut self.readers[u], []):
@@ -466,6 +502,9 @@ impl Run:
                 for m in 0..self.given.modules.len():
                     if self.scope.checked[m] && self.check_waits[m] > 0:
                         self.check_came(m)
+        self.together.came(there)
+        for judge in self.together.apart(&self.keys.closed):
+            self.judge(judge)
 
     fn check_came(&mut self, m: usize) -> void:
         self.check_waits[m] -= 1
@@ -480,11 +519,26 @@ impl Run:
             self.write(p * 2 + 1)
             self.written[p] = true
             self.out.push(.Release(p))
+        self.one_less(u)
+
+    # A header, check, path or parse of unit `u` that is a job of its own.
+    fn owe(&mut self, u: usize) -> void:
+        self.left_jobs += 1
+        self.left_of[u] += 1
+
+    fn did(&mut self, u: usize) -> void:
+        self.left_jobs -= 1
+        self.one_less(u)
+
+    fn one_less(&mut self, u: usize) -> void:
+        self.left_of[u] -= 1
+        if self.left_of[u] == 0:
+            self.out.push(.Settled(u))
 
     fn miss(&mut self, u: usize) -> void:
         if self.builds(u):
             self.unit_done(u)
-        self.came(u)
+        self.came(u, false)
 
     # Whether every file of unit `u` parses.
     fn parsed(&self, u: usize) -> bool:
@@ -495,14 +549,14 @@ impl Run:
     fn interface(&mut self, u: usize) -> void:
         g := self.given
         if g.units[u].uses.any(fn(v): *v != u && self.keys.closed[*v].is_none()):
-            self.out.push(.NoInterface(u))
+            self.out.push(.NoInterface(u, ""))
             self.miss(u)
             return
         match self.kept[u]:
             .Some(at) =>
                 kept := &g.kept[at]
                 self.keys.close(u, read_digest(&mut reader(kept.digest.clone())), kept.deep)
-                self.came(u)
+                self.came(u, true)
                 return
             .None => pass
         # The key ignores comments, which can break a parse. So a unit with a
@@ -593,7 +647,7 @@ impl Run:
         self.out.push(.Take(u, from, own, read, deep, !digest.loose.is_empty(), given))
         self.keys.close(u, digest, deep)
         self.unit_done(u)
-        self.came(u)
+        self.came(u, true)
 
     fn took_built(&mut self, u: usize, found: List[u8], len: usize, uses: usize) -> void:
         own := self.keys.own(u)
@@ -604,7 +658,7 @@ impl Run:
         reads := r.blob()
         digest := read_digest(&mut r)
         let .Some(deep) = self.keys.deep(&digest) else:
-            self.out.push(.NoInterface(u))
+            self.out.push(.NoInterface(u, self.keys.lacking(&digest)))
             self.miss(u)
             return
         read := self.read_key(u, own, &reads).unwrap_or(own)
@@ -667,7 +721,7 @@ impl Run:
         store := self.store
         let .Some(key) = self.keys.check(m, fn(at: usize) -> string: store.text(at)) else:
             self.out.push(.NoCheck(m))
-            self.check_done(m, .None)
+            self.check_done(m, 0, .None)
             return
         g := self.given
         module := &g.modules[m]
@@ -683,8 +737,11 @@ impl Run:
         self.out.push(.Check(m, key, row, work(10 * module.len)))
         self.checking[m] = .Some(key)
 
-    fn check_done(&mut self, m: usize, len: usize?) -> void:
-        self.left_jobs -= 1
+    fn check_done(&mut self, m: usize, found: u8, len: usize?) -> void:
+        self.did(self.given.modules[m].unit)
+        store := self.store
+        for judge in self.together.checked(m, found, fn(at: usize) -> List[u8]: store.flow(at)):
+            self.judge(judge)
         module := &self.given.modules[m]
         match (len, self.checking[m]):
             (.Some(n), .Some(key)) =>
@@ -703,6 +760,55 @@ impl Run:
         for next in replace(&mut self.after[m], []):
             self.check_came(next)
 
+    # Where the row of `judge` is, for one that has a key: its set's package,
+    # its kind and its path.
+    fn row_of(&self, judge: &Judge) -> (usize, u8, string)?:
+        match judge.what:
+            .Order(u) => .Some((self.given.units[u].package, ORDER, self.given.units[u].path))
+            .Apart => .Some((0, APART, ""))
+            _ => .None
+
+    # Judges several modules together: a row that still holds, or a job.
+    fn judge(&mut self, judge: Judge) -> void:
+        for (package, kind, path) in self.row_of(&judge):
+            match self.row(kind, package, path):
+                .Some((held, _, k)) if judge.key == .Some(held) =>
+                    runs := self.record(package * 2).rows[k].note.clone()
+                    self.ordered(&judge, runs)
+                    return
+                _ => pass
+        self.left_jobs += 1
+        self.out.push(.Judge(self.judges.len(), judge.line))
+        self.judges.push(judge)
+
+    fn ordered(&mut self, judge: &Judge, runs: List[u8]) -> void:
+        match judge.what:
+            .Order(u) => self.out.push(.Runs(u, runs))
+            _ => pass
+
+    fn judged(&mut self, k: usize, result: List[u8]?) -> void:
+        self.left_jobs -= 1
+        # An error is found again by every run.
+        let .Some(note) = result else:
+            return
+        judge := self.judges[k].clone()
+        self.ordered(&judge, note.clone())
+        for (package, kind, path) in self.row_of(&judge):
+            for key in judge.key:
+                source := Hash128 { lo: 0, hi: 0 }
+                self.made[package * 2].push(
+                    New {
+                        kind,
+                        path,
+                        of: 0,
+                        key,
+                        source,
+                        note: note.clone(),
+                        len: 0,
+                        stored: .Some(0),
+                    },
+                )
+
     # Writes the record of a set over its old one.
     fn write(&mut self, set: usize) -> void:
         g := self.given
@@ -710,6 +816,9 @@ impl Run:
         let mut listed: List[(u8, string)] = []
         if set % 2 == 0:
             listed = self.files[p].clone()
+            listed.push((APART, ""))
+            for u in &self.package_units[p]:
+                listed.push((ORDER, g.units[*u].path))
         else:
             for u in &self.package_units[p]:
                 listed.push((INTERFACE, g.units[*u].path))

@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "release_value[Table]" (func $"release_value[Table]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -53,31 +53,22 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $t0 i32) (local $block'1 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (local $block'1 i32) (local $t0 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 152
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 152
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=128
     i32.const 12
     call $alloc
     local.tee $block'1
@@ -90,6 +81,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -123,6 +117,9 @@
     local.get $block'2
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 1
@@ -163,39 +160,6 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=120
     ;; 23 |     rotate(&mut table)
     local.get $t0
     i32.const 56
@@ -217,16 +181,19 @@
     i32.const 8
     i32.add
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
-    i32.store $heap offset=136
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=80
+    i32.store $heap offset=88
     ;; 24 |     old := rebuild(&mut table, [3])
     local.get $t0
     i32.const 1
-    i32.store $heap offset=140
+    i32.store $heap offset=92
     local.get $t0
     i32.const 0
-    i32.store $heap offset=144
+    i32.store $heap offset=96
     local.get $t0
-    i32.const 136
+    i32.const 88
     i32.add
     i32.const 3
     call $"impl[T] List[T].push[i32]"
@@ -234,11 +201,11 @@
     i32.const 56
     i32.add
     local.get $t0
-    i32.load $heap offset=136
+    i32.load $heap offset=88
     local.get $t0
-    i32.load $heap offset=140
+    i32.load $heap offset=92
     local.get $t0
-    i32.load $heap offset=144
+    i32.load $heap offset=96
     call $rebuild
     local.tee $block'1
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
@@ -256,13 +223,18 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[Table]"
+    local.tee $t4
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
+    local.get $t4
+    i32.const 12
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     i32.add
     i32.const 3
     i32.ne
     if
     ;; 26 |         panic("bad")
-      i32.const 407 ;; &"bad"
+      i32.const 373 ;; &"bad"
       i32.const 3
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -271,7 +243,7 @@
     end
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     local.get $t0
-    i32.const 152
+    i32.const 104
     i32.add
     global.set $stack
   )

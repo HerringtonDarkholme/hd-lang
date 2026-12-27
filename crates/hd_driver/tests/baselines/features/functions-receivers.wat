@@ -40,7 +40,6 @@
   (func $counted (param $b i32) (result i32)
     ;; 49 |     b.keep().name.len()
     local.get $b
-    call $"impl Vec2.keep"
     drop
     local.get $b
     i32.load $heap offset=4
@@ -75,9 +74,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 311 ;; &"index-out-of-bounds"
+      i32.const 277 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 330 ;; &"list index out of bounds"
+      i32.const 296 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -102,9 +101,9 @@
     local.get $xs.len
     i32.ge_u
     if
-      i32.const 311 ;; &"index-out-of-bounds"
+      i32.const 277 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 330 ;; &"list index out of bounds"
+      i32.const 296 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

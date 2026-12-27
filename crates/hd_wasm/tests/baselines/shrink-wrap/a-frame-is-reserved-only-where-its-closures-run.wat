@@ -376,11 +376,17 @@
     end
     local.get $t1
   )
-  (func $apply'2 (param $f i32) (param $x i64) (result i64)
+  (func $apply'2 (param $f i32) (param $x i64) (result i64) (local $t0 i64) (local $t1 i32)
     ;; 12 |     f(x)
     local.get $f
     local.get $x
     i32.const 0
-    return_call $returning_inside#2
+    drop
+    local.set $t0
+    local.set $t1
+    local.get $t0
+    local.get $t1
+    i64.load $heap offset=8
+    i64.sub
   )
 )

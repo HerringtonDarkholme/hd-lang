@@ -17,7 +17,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t7 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     global.get $stack
     global.get $stack_limit
@@ -34,15 +34,6 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
-    local.get $t0
     i32.const 2
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, List[*Item]]"
@@ -51,6 +42,9 @@
     local.set $t3
     local.set $t4
     local.set $t5
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $t5
@@ -72,6 +66,9 @@
     i32.const 4
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     i32.store $heap offset=48
     local.get $t0
     i32.const 1
@@ -104,6 +101,9 @@
     i32.const 4
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=64
     i32.store $heap offset=72
     local.get $t0
     i32.const 1
@@ -134,7 +134,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1196 ;; &"a"
+    i32.const 1164 ;; &"a"
     i32.const 1
     local.get $t2
     local.get $t3
@@ -143,7 +143,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1197 ;; &"b"
+    i32.const 1165 ;; &"b"
     i32.const 1
     local.get $t5
     local.get $t6
@@ -214,7 +214,7 @@
     i32.store $heap offset=60
     local.get $t7
     ;; 13 |     println(m[&"b"][0].n)
-    i32.const 1188 ;; &bytes[8]
+    i32.const 1156 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
     local.set $t2
     i32.const 0
@@ -224,7 +224,7 @@
     if
       i32.const 702 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1198 ;; &"list index out of bounds"
+      i32.const 1166 ;; &"list index out of bounds"
       i32.const 24
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)

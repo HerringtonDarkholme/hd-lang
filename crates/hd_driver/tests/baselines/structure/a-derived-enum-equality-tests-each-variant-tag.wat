@@ -430,7 +430,7 @@
     end
     i32.const 0
   )
-  (func $"Marked.structure member facts 0 0" (result i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"Marked.structure member facts 0 0" (result i32) (local $block i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 | @derive(Eq)
     global.get $stack
     global.get $stack_limit
@@ -446,9 +446,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     global.get $"Marked.structure member facts 0 0#once.1"
     i32.const 1
     i32.eq
@@ -472,7 +469,7 @@
       global.set $stack
       return
     end
-    i32.const 717 ;; &"Marked.value"
+    i32.const 685 ;; &"Marked.value"
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
@@ -515,6 +512,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -528,7 +528,7 @@
     ;; 37 |     @stamp()
     local.get $t1
     ;; 35 | @derive(Eq)
-    i32.const 600 ;; &vtable[rt:type_id]
+    i32.const 568 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -667,9 +667,9 @@
                         local.set $other
                         br 1
                       end
-                      i32.const 729 ;; &"structure-variant-mismatch"
+                      i32.const 697 ;; &"structure-variant-mismatch"
                       i32.const 26
-                      i32.const 755 ;; &"the value does not hold the variant `Circle`"
+                      i32.const 723 ;; &"the value does not hold the variant `Circle`"
                       i32.const 44
                       i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
@@ -728,9 +728,9 @@
                       local.set $t0
                       br 1
                     end
-                    i32.const 729 ;; &"structure-variant-mismatch"
+                    i32.const 697 ;; &"structure-variant-mismatch"
                     i32.const 26
-                    i32.const 799 ;; &"the value does not hold the variant `Rect`"
+                    i32.const 767 ;; &"the value does not hold the variant `Rect`"
                     i32.const 42
                     i32.const 7
                     call_indirect $table0 (param i32 i32 i32 i32)
@@ -772,9 +772,9 @@
                       local.set $other
                       br 1
                     end
-                    i32.const 729 ;; &"structure-variant-mismatch"
+                    i32.const 697 ;; &"structure-variant-mismatch"
                     i32.const 26
-                    i32.const 799 ;; &"the value does not hold the variant `Rect`"
+                    i32.const 767 ;; &"the value does not hold the variant `Rect`"
                     i32.const 42
                     i32.const 7
                     call_indirect $table0 (param i32 i32 i32 i32)

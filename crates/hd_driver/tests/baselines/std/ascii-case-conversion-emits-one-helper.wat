@@ -4,13 +4,13 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:prim/string_upper" (func $rt:prim/string_upper (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:prim/string_lower" (func $rt:prim/string_lower (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |     println(text.lower())
-    i32.const 345 ;; &"AbC_09"
+    i32.const 311 ;; &"AbC_09"
     i32.const 6
     i32.const 0
     call $ascii_case
@@ -28,7 +28,7 @@
       local.get $t1
       call $rt:release_ref
     end
-    i32.const 345 ;; &"AbC_09"
+    i32.const 311 ;; &"AbC_09"
     i32.const 6
     i32.const 1
     call $ascii_case
@@ -264,7 +264,8 @@
     local.set $t6
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t6
     end
     local.get $t6

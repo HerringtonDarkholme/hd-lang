@@ -5,7 +5,7 @@ use std::time::Instant;
 use crate::abi::{self, Entry, FsError};
 use crate::codec::Enc;
 
-use super::api::{Failure, check_deadline, entry, error, named_entry, ok};
+use super::api::{Failure, check_deadline, entry, error, named_entry, ok, ok_in, room};
 use super::durable;
 use super::io::{open, read, write};
 use super::sandbox::{Place, Sandbox, below_a_file};
@@ -81,7 +81,11 @@ pub fn run(
                 place.symlink_metadata()
             };
             match found {
-                Ok(st) => ok(Some(entry(path, &st))),
+                Ok(st) => {
+                    let entry = entry(path, &st);
+                    let room = room(&entry);
+                    ok_in(Some(entry), room)
+                }
                 Err(err)
                     if matches!(
                         err.kind(),
@@ -146,7 +150,8 @@ pub fn run(
                     found.push(named_entry(&format!("{under}{shown}"), shown, &st));
                 }
             }
-            ok(found)
+            let room = 16 + found.iter().map(room).sum::<usize>();
+            ok_in(found, room)
         }
         "write_bytes" | "write_text" | "append_text" | "append_bytes" => {
             let append = method.starts_with("append");

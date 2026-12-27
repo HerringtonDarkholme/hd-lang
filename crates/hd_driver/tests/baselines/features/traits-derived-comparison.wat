@@ -137,9 +137,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $gmask
@@ -166,6 +163,9 @@
       i32.mul
       i32.add
       local.set $base
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $m.seed
       i64.store $heap offset=32
@@ -391,7 +391,7 @@
             local.set $t4
             br 1
           end
-          i32.const 374 ;; &"map found a deleted entry"
+          i32.const 340 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)
@@ -457,9 +457,6 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
     local.get $s.0
     i32.store $heap offset=8
     local.get $t0
@@ -484,6 +481,9 @@
       i32.mul
       i32.add
       local.set $s.1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $m.seed
       i64.store $heap offset=32
@@ -709,7 +709,7 @@
             local.set $t4
             br 1
           end
-          i32.const 374 ;; &"map found a deleted entry"
+          i32.const 340 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)

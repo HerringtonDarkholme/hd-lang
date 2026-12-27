@@ -1,0 +1,412 @@
+## The default profile's host traits end to end (`crates/hd_run_wasmtime/DESIGN.md`
+## §17, spec/cli/command-line.md "Host Capabilities"): each program runs under
+## `hd`, its host calls crossing the exchange buffer with the codecs of §17.4,
+## and each provider asks the grant first (`cli.host.default-profile.granted`).
+use pkg.site.serving
+use pkg.{Place, checkout, exits, has_wasmtime, place, program, start, tested, unix}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text}
+use std.host.{Env, Sys}
+use std.net.{Net, bind_udp, listen}
+use std.path.Path
+use std.process.{Process, ProcessOutput}
+use std.testing.TestRunner
+use std.time.minutes
+
+# The program `name` as a file of its own.
+fn single!(name: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!(name, [("main.hd", program!("host_traits/$name.hd"))])
+
+# The engines of the command under test.
+fn engines() -> List[string] $ Env:
+    if has_wasmtime(): ["node", "wasmtime"] else: ["node"]
+
+# The Node that `hd` finds.
+fn node!() -> string $ Process:
+    found := start("node", ["-p", "process.execPath"]).run!().unwrap()
+    exits(&found, 0)
+    found.stdout.trim()
+
+fn printed(ran: &ProcessOutput, stdout: string) -> void:
+    assert_equal((ran.stdout.clone(), ran.stderr.clone(), ran.status), (stdout, "", 0))
+
+# `Args` (`std-cli.args.*`, `cli.args.pass`): `program` is the FILE that the
+# command ran, and `list` the words after `--`, in order.
+it("gives a program its name and arguments", timeout=3minutes):
+    at := single!("args_hold_the_program_and_its_arguments")
+    printed(&at.hd!(["main.hd", "--", "a", "b c", ""]), "main.hd\n[a]\n[b c]\n[]\n")
+
+# `Env` (`std-host.env.*`, `cli.cap.env.*`): a granted variable reads its
+# value, an ungranted one reads as unset with one notice per name, and `names`
+# lists only granted variables. With no grant, every variable reads.
+it("reads the granted variables and names the rest", timeout=3minutes):
+    at := single!("env_program")
+    let mut found = []
+    for grant in [["--cap", "Env=HD_T176_SEEN,HD_T176_UNSET"], []]:
+        command := at.command!([grant..., "main.hd"])
+            .env("HD_T176_SEEN", "yes")
+            .env("HD_T176_HIDDEN", "no")
+            .env_remove("HD_T176_UNSET")
+        found.push(command.run!().unwrap())
+    assert_equal(found[0].stdout, "yes\n(none)\n(none)\n(none)\n1\n")
+    assert_equal(
+        found[0].stderr,
+        "hd: env HD_T176_HIDDEN is set but not granted; run with --cap Env=HD_T176_HIDDEN\n",
+    )
+    assert(found[1].stdout.starts_with("yes\nno\nno\n(none)\n"), found[1].stdout)
+    assert_equal(found[1].stderr, "")
+
+# `ConsoleInput` (`std-console.input.*`,
+# `cli.host.default-profile.input-closed`): each line of standard input without
+# its ending, then `.None` at the end, and again after it.
+it("reads standard input by lines", timeout=3minutes):
+    at := single!("console_input_reads_standard_input_by_lines")
+    ran := at.command!(["main.hd"]).stdin("first\r\nsecond\n\nlast").run!().unwrap()
+    printed(&ran, "[first]\n[second]\n[]\n[last]\nend\nstill end\n")
+
+# The default profile's `Process` (`module.process.*`,
+# `cli.cap.scope.process`): a granted program runs with the given input and its
+# output and status come back; a program outside the grant is `NotGranted`, and
+# a missing one `NotFound`.
+it("runs a granted program of the host", timeout=3minutes):
+    at := single!("process_runs_a_granted_host_program")
+    printed(
+        &at.hd!(["--cap", "Process=sh,hd-no-such-program-176", "main.hd"]),
+        "3 [fed] [oops\n]\nprogram not granted\nprogram not found: hd-no-such-program-176\n",
+    )
+
+# The default `TestRunner` keeps snapshot files (`std-testing.snapshot-file.*`):
+# a missing one fails, `--update` records it under `__snapshots__/pkg` for
+# `src/lib.hd`, it then passes, and a differing one fails again.
+it("keeps the snapshot files of tests", timeout=5minutes):
+    snapshot := "__snapshots__/pkg/greets-ada--1.snap"
+    at := place!(
+        "shop",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"shop\"\n\n[capabilities]\nArgs = true\nConsole = true\nConsoleInput = true\nFsRead = true\n",
+            ),
+            ("src/lib.hd", program!("host_traits/the_default_test_runner_keeps_snapshot_files.hd")),
+        ],
+    )
+    missing := at.hd!(["test"])
+    exits(&missing, 1)
+    assert(missing.stdout.contains("$snapshot is missing"), missing.stdout)
+    assert(!at.has!(snapshot))
+    exits(&at.hd!(["test", "--update"]), 0)
+    assert_equal(at.read!(snapshot), "hello, Ada")
+    exits(&at.hd!(["test"]), 0)
+    at.write!([(snapshot, "hello, Bob")])
+    other := at.hd!(["test"])
+    exits(&other, 1)
+    assert(other.stdout.contains("differs from the snapshot file"), other.stdout)
+
+# `TestRunner.report_timeout` (`std-testing.option.timeout-any-duration`,
+# `.timeout-at-run`, `std-testing.runner.timeout`): a body that never returns
+# fails with `time-limit` once past its timeout, a table's other rows and the
+# later cases still run, and a timeout from a call or `.None` limits nothing.
+it("fails a body past its timeout", timeout=3minutes):
+    at := place!("timed", [("timed.hd", program!("host_traits/timeout_tests.hd"))])
+    ran := at.hd!(["test", "timed.hd"])
+    past := "    panic: time-limit: the test case ran longer than its timeout of 100ms\n    repro: hd test timed.hd --filter"
+    assert_equal(
+        ran.stdout,
+        "PANIC timed.hd:14: spins\n$past \"spins\"\n"
+        + "PANIC timed.hd:17: rows[1]\n$past \"rows[1]\"\n"
+        + "test result: FAILED. 4 passed; 2 failed; 0 ignored\n",
+    )
+    assert_equal(ran.status, 1)
+
+# A host wait is cut at the timeout (`crates/hd_run_wasmtime/DESIGN.md` §17.8):
+# an integration test that sleeps past its timeout fails with `time-limit`,
+# while one within it passes.
+it("cuts a sleep past the timeout of its case", timeout=3minutes):
+    at := place!(
+        "naps",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"naps\"\n\n[dev-capabilities]\nClock = true\nConsole = true\n",
+            ),
+            ("src/lib.hd", program!("host_traits/a_sleep_past_the_timeout_fails_the_case.hd")),
+            ("tests/naps.hd", program!("host_traits/a_sleep_past_the_timeout_fails_the_case_2.hd")),
+        ],
+    )
+    ran := at.hd!(["test", "--format", "json"])
+    exits(&ran, 1)
+    for row in [
+        "{\"kind\":\"test\",\"name\":\"oversleeps\",\"outcome\":\"failed\",\"message\":\"panic: time-limit: the test case ran longer than its timeout of 50ms\"",
+        "{\"kind\":\"test\",\"name\":\"naps\",\"outcome\":\"passed\"",
+    ]:
+        assert(ran.stdout.contains(row), ran.stdout + ran.stderr)
+
+# `Sys` (`std-host.sys.*`, `cli.cap.scope.sys-method-name`): the host's
+# operating system and architecture by std's names, its host name and processor
+# count; a grant names the methods it covers, and another method returns
+# `NotGranted` with its name.
+it("reads the system inside the grant", timeout=3minutes):
+    at := single!("sys_program")
+    sys := $.use(Sys)
+    let (os, arch) = (sys.os().unwrap(), sys.arch().unwrap())
+    printed(&at.hd!(["main.hd"]), "$os\n$arch\ntrue\ntrue\nread\n")
+    printed(
+        &at.hd!(["--cap", "Sys=os,cpu_count", "main.hd"]),
+        "$os\nsys access to arch is not granted\nfalse\ntrue\nrefused hostname\n",
+    )
+
+# Both engines report `hd` rather than Node, and grants remain per method.
+it("names the directory and the hd that runs the program", timeout=5minutes):
+    at := single!("locations")
+    here := canonicalize!(at.root).unwrap()
+    hd := canonicalize!(Path(tested!())).unwrap()
+    for engine in engines():
+        run := ["--engine", engine, "--time-limit", "10s"]
+        printed(&at.hd!([run.clone()..., "main.hd"]), "$here\n$hd\n")
+        denied := at.hd!([run..., "--cap", "Sys=os", "main.hd"])
+        exits(&denied, 0)
+        assert_equal(
+            denied.stdout,
+            "sys access to current_dir is not granted\nsys access to current_exe is not granted\n",
+        )
+
+# A named child of a test has a directory of its own, and the process that runs
+# the tests stays in its own.
+it("gives a test's child program its own directory", timeout=5minutes):
+    at := place!(
+        "locations",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"locations\"\n[capabilities]\nConsole = true\nSys = true\nEnv = true\n[dev-capabilities]\nProcess = true\n",
+            ),
+            ("src/lib.hd", "pub fn ready() -> bool: true\n"),
+            ("tasks/probe.hd", program!("host_traits/locations.hd")),
+            ("tests/run.hd", program!("host_traits/locations_test.hd")),
+            ("kid/none", ""),
+        ],
+    )
+    child := canonicalize!(at.root.join("kid")).unwrap().to_string()
+    hd := canonicalize!(Path(tested!())).unwrap().to_string()
+    for engine in engines():
+        ran := at.command!(["test", "--engine", engine, "--time-limit", "10s"])
+            .env("HD_LOCATION_CHILD", child)
+            .env("HD_LOCATION_LAUNCHER", hd)
+            .run!()
+            .unwrap()
+        exits(&ran, 0)
+
+# `Http` (`std-http.send.*`, `cli.cap.scope.host`, `.redirect`): a request to a
+# granted host completes with every status as a response, repeated headers kept;
+# redirects are followed up to 10; an ungranted host and a URL that is not http
+# are errors. Every request goes to a server on this computer; the ungranted
+# host is refused before any connection.
+it("sends requests inside the grant", timeout=5minutes):
+    at := single!("http_program")
+    serving!(fn!(port: u16):
+        base := "http://127.0.0.1:$port"
+        said := [
+            "200 hello Option.Some(\"a=1\") 4",
+            "200 hello Option.Some(\"a=1\") 4",
+            "302  Option.None 3",
+            "status error 404 missing",
+            "HttpError.TooManyRedirects(url=\"$base/loop\")",
+            "201 got abc Option.None 2",
+            "HttpError.NotGranted(host=\"example.com\")",
+            "HttpError.InvalidUrl(url=\"ftp://127.0.0.1/\")",
+            "HttpError.InvalidUrl(url=\"http://bücher.example/\")",
+            "HttpError.NotGranted(host=\"xn--bcher-kva.example\")",
+            "",
+        ].join("\n")
+        for engine in engines():
+            printed(
+                &at.hd!(["--engine", engine, "--cap", "Http=127.0.0.1", "main.hd", "--", base]),
+                said,
+            )
+        # A grant for another port of the host covers none of these requests.
+        other := at.hd!(["--cap", "Http=127.0.0.1:${port ^ 1}", "main.hd", "--", base])
+        assert(
+            other.stdout.starts_with("HttpError.NotGranted(host=\"127.0.0.1\")\n"),
+            other.stdout + other.stderr,
+        )
+    )
+
+# `Http` in an integration test (`cli.test.env.integration`) under the test
+# grant of `[dev-capabilities]` (`cli.cap.dev.entries`), and in a plain function
+# through `block_on`, which the request never leaves waiting on the event loop.
+it("reaches a granted host from an integration test", timeout=3minutes):
+    serving!(fn!(port: u16):
+        at := place!(
+            "fetcher",
+            [
+                (
+                    "hd.toml",
+                    "[package]\nname = \"fetcher\"\n\n[capabilities]\nArgs = true\nConsole = true\nConsoleInput = true\nFsRead = true\n\n[dev-capabilities]\nHttp = [\"127.0.0.1\"]\n",
+                ),
+                (
+                    "src/lib.hd",
+                    program!("host_traits/http_reaches_a_granted_host_from_an_integration_test.hd"),
+                ),
+                (
+                    "tests/fetch.hd",
+                    program!("host_traits/http_package_fetch.hd").replace("__PORT__", "$port"),
+                ),
+            ],
+        )
+        ran := at.hd!(["test"])
+        exits(&ran, 0)
+        assert_equal(ran.stdout, "test result: ok. 2 passed; 0 failed; 0 ignored\n")
+    )
+
+# An HTTP/1.1 request carries `Host` from the URL's authority, as a server
+# requires (a real server answers 400 without one); a request that names its own
+# `Host` keeps it.
+it("sends the host of the URL with a request", timeout=3minutes):
+    at := single!("http_requests_carry_a_host_header")
+    serving!(fn!(port: u16):
+        base := "http://127.0.0.1:$port"
+        printed(
+            &at.hd!(["--cap", "Http=127.0.0.1", "main.hd", "--", base]),
+            "host 127.0.0.1:$port\nhost example.test\n",
+        )
+    )
+
+# A TCP and a UDP port that no socket holds now. The two kinds have ports of
+# their own, so a free TCP port can be another program's UDP port, and
+# `bind_udp!` reports an address in use as `Refused`.
+fn free_ports!() -> (u16, u16) $ Net:
+    using! listener = listen!("127.0.0.1", 0).unwrap()
+    using! socket = bind_udp!("127.0.0.1", 0).unwrap()
+    (listener.local_address().unwrap()._1, socket.local_address().unwrap()._1)
+
+# `Net` and its handles (`std-net.*`, `cli.cap.scope.net`): a lookup, a TCP
+# listener, connection and stream that read at most `max` bytes and an empty
+# list at the end, every operation after `close` `Closed`, an address in use
+# refused, an address or host outside the grant and one that is no host refused
+# before any connection, and a UDP datagram. Everything stays on this computer.
+it("opens sockets inside the grant", timeout=3minutes):
+    at := single!("net_program")
+    let (tcp, udp) = free_ports!()
+    printed(
+        &at.hd!(["--cap", "Net=127.0.0.1", "main.hd", "--", "$tcp", "$udp"]),
+        [
+            "lookup [\"127.0.0.1\"]",
+            "read [112, 105]",
+            "reply 4",
+            "rest 2",
+            "at end 0",
+            "NetError.Closed",
+            "the socket is closed",
+            "listening again",
+            "NetError.NotGranted(address=\"example.com:80\")",
+            "NetError.NotGranted(address=\"example.com\")",
+            "NetError.InvalidAddress(address=\"bad host:80\")",
+            "datagram [104, 101] from 127.0.0.1",
+            "net access to example.com:53 is not granted",
+            "",
+        ].join("\n"),
+    )
+    # A socket's methods import from `hd:Net`, so `Net = false` refuses the
+    # program before it starts (`cli.cap.total.refuse`).
+    denied := at.hd!(["--cap", "Net=false", "main.hd", "--", "1", "2"])
+    exits(&denied, 101)
+    assert_equal(denied.stdout, "")
+
+# The driver that embeds a program without waiting runs the same compiled
+# fixture as conformance, by explicit turns instead of `host.run`.
+it("runs a compiled program by the host's own turns", timeout=5minutes):
+    root := checkout!()
+    at := place!(
+        "driver",
+        [
+            ("hd.toml", "[package]\nname=\"driver\"\n[capabilities]\nClock=true\nConsole=true\n"),
+            (
+                "src/main.hd",
+                read_text!(root.join("spec/conformance/std/time/clock/host-driver-turns.hd"))
+                    .unwrap(),
+            ),
+        ],
+    )
+    exits(&at.hd!(["build", "--engine", "node"]), 0)
+    turns := start("node", ["--test", "host/driver.test.ts"])
+        .current_dir(root)
+        .env("HD_DRIVER_GUEST", at.root.join("build/debug/driver.wasm").to_string())
+        .run!()
+        .unwrap()
+    exits(&turns, 0)
+
+# The real `Process` of Node and, on Windows, the launcher of this `hd` that
+# holds a child's descendants in a job.
+it("owns the descendants of a child on Node", timeout=5minutes):
+    at := place!("job", [])
+    ran := at.through!(
+        "node",
+        [
+            "--test",
+            "--test-name-pattern=Process|Windows (processLauncher|launcher protocol)",
+            "host/node.test.ts",
+            "host/process.test.ts",
+            "host/process-bytes.test.ts",
+        ],
+    )
+        .current_dir(checkout!())
+        .env("HD_PROCESS_LAUNCHER", tested!())
+        .run!()
+        .unwrap()
+    exits(&ran, 0)
+
+# Node's reader of standard input joins each result once and searches each byte
+# once, also when the input grows tenfold from 1 MiB.
+it("keeps the work of Node's input reader linear", timeout=3minutes):
+    ran := start("node", ["--test", "host/node-input.test.ts"])
+        .current_dir(checkout!())
+        .run!()
+        .unwrap()
+    exits(&ran, 0)
+
+# Inherited streams reach the real child on both engines, a piped standard
+# input too.
+it("hands its streams to a child", timeout=5minutes):
+    at := single!("process_status_inherits_streams")
+    node := node!()
+    for engine in engines():
+        ran := at.command!(["main.hd", "--engine", engine, "--time-limit", "5s", "--", node])
+            .stdin("parent input\n")
+            .run!()
+            .unwrap()
+        assert_equal(
+            (ran.stdout, ran.stderr, ran.status),
+            ("false false false\nchild:parent input\nstatus=7\nrun=captured\n", "child error\n", 0),
+            engine,
+        )
+
+# Runs the script `script`.py, which gives `hd` a terminal, on each engine with
+# the arguments HD, FILE, ENGINE and Node.
+fn in_terminal!(at: &Place, script: string) -> void $ Env + FsRead + FsWrite + Process:
+    node := node!()
+    main := at.root.join("main.hd").to_string()
+    at.write!([("script.py", program!("host_traits/$script.py"))])
+    for engine in engines():
+        exits(
+            &at.through!("python3", ["script.py", tested!(), main, engine, node]).run!().unwrap(),
+            0,
+        )
+
+# A child in a terminal can read the inherited standard input and `/dev/tty`,
+# and its parent gets the terminal back.
+it("hands its terminal to a child and takes it back", timeout=5minutes):
+    unix()
+    at := single!("process_status_terminal")
+    # The script waits a few seconds: a cold compile is no part of that.
+    exits(&at.hd!(["check", "main.hd"]), 0)
+    in_terminal!(&at, "process_status_terminal")
+
+# The console asks each real stream, that of a Node worker too, and sees a
+# resize without reading the input or making a terminal.
+it("reads the size of the terminal of each stream", timeout=5minutes):
+    unix()
+    at := single!("console_sizes")
+    # The script waits 5 seconds for each report. The compile comes first, so
+    # that a busy machine's cold one is no part of a wait.
+    for engine in engines():
+        exits(&at.hd!(["main.hd", "--engine", engine, "--time-limit", "10s"]), 0)
+    in_terminal!(&at, "console_sizes")

@@ -217,7 +217,7 @@ impl Session {
     /// Its analysis shares the store with compiles.
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn hover(
         &mut self,
         files: &[(String, String)],
@@ -233,7 +233,7 @@ impl Session {
     /// ([`lsp::Worker::complete`]).
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn complete(
         &mut self,
         files: &[(String, String)],
@@ -249,7 +249,7 @@ impl Session {
     /// ([`lsp::Worker::resolve`]).
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn resolve(&self, key: lsp::Key) -> Result<Option<String>, String> {
         self.lsp.resolve(key)
     }

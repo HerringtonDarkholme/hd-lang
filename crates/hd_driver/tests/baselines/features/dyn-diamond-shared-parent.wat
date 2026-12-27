@@ -897,7 +897,7 @@
     i32.const 8
     i32.add
     ;; 42 |     println(read(&S {}))
-    i32.const 436 ;; &vtable[]
+    i32.const 400 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -909,7 +909,7 @@
     ;; 43 |     let boxed: *dyn Top = box(S {})
     local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-    i32.const 436 ;; &vtable[]
+    i32.const 400 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -921,7 +921,7 @@
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-    i32.const 436 ;; &vtable[]
+    i32.const 400 ;; &vtable[]
     call $read
     local.get $mutable.0
     global.get $heap_floor
@@ -935,7 +935,7 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $boxed.0
-    i32.const 436 ;; &vtable[]
+    i32.const 400 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -943,7 +943,7 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    i32.const 436 ;; &vtable[]
+    i32.const 400 ;; &vtable[]
     call $read
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
@@ -984,12 +984,16 @@
     local.get $x.0
     local.get $x.1
     i32.load $heap
-    call $left
+    i32.load $heap
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
     i32.add
     local.get $x.0
     local.get $x.1
     i32.load $heap offset=4
-    call $right
+    i32.load $heap
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
     i32.add
   )
   (func $"impl Base for S.d" (param $self i32) (result i32)
@@ -1048,7 +1052,7 @@
     i32.const 8
     i32.add
     ;; 42 |     println(read(&S {}))
-    i32.const 868 ;; &vtable[]
+    i32.const 836 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1060,7 +1064,7 @@
     ;; 43 |     let boxed: *dyn Top = box(S {})
     local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-    i32.const 868 ;; &vtable[]
+    i32.const 836 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1072,7 +1076,7 @@
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-    i32.const 868 ;; &vtable[]
+    i32.const 836 ;; &vtable[]
     call $read
     local.get $mutable.0
     global.get $heap_floor
@@ -1088,7 +1092,7 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $boxed.0
-    i32.const 868 ;; &vtable[]
+    i32.const 836 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1096,7 +1100,7 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    i32.const 868 ;; &vtable[]
+    i32.const 836 ;; &vtable[]
     call $read
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0

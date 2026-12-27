@@ -1677,9 +1677,8 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -1692,6 +1691,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
@@ -1756,7 +1756,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 840 ;; &"alias"
+      i32.const 804 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -1874,7 +1874,7 @@
             i32.const 0
             i32.store $heap offset=8
             local.get $provider0
-            i32.const 845 ;; &"held"
+            i32.const 809 ;; &"held"
             i32.const 4
             call $"impl[T] List[T].push[string]"
             local.get $provider0
@@ -2179,7 +2179,7 @@
           i32.mul
           i32.add
           local.tee $t3
-          i32.const 849 ;; &"after"
+          i32.const 813 ;; &"after"
           i32.store $heap
           local.get $t3
           i32.const 5
@@ -2242,7 +2242,9 @@
           local.get $t5
           if
             local.get $frame
-            call $rt:free_frame
+            i32.const 8
+            i32.sub
+            call $rt:free_class
             i32.const 0
             local.set $frame
           end
@@ -2338,7 +2340,9 @@
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 31 |     p := box(Slots { items: ["held"] })
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2985,7 +2989,9 @@
   )
   (func $held.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 25 |     value := p.first()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3127,9 +3133,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 854 ;; &"index-out-of-bounds"
+      i32.const 818 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 873 ;; &"list index out of bounds"
+      i32.const 837 ;; &"list index out of bounds"
       i32.const 24
       i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)

@@ -1,0 +1,139 @@
+## `HD_STD` names std's folder, which has to be the one this `hd` was made with
+## (`cli.command.std-version`).
+use pkg.{Place, checkout, exits, place, program, version}
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, FsWrite, copy_dir_all, create_dir_all, read_bytes, remove_file, write_bytes}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.{Process, ProcessOutput}
+use std.testing.{TestRunner, skip}
+
+# A directory with a copy of the matching std in `std`, for a test to change.
+fn copied!() -> Place $ Env + FsRead + FsWrite + TestRunner:
+    at := place!("copied", [])
+    match env("HD_TESTED_STD"):
+        .Some(from) => copy_dir_all!(Path(from), at.root.join("std")).expect(from)
+        .None => skip("HD_TESTED_STD names no copy of std")
+    at
+
+# `hd check FILE --format json` with `std` of `at` as std, over a cache `cache`
+# with no object of another test.
+fn check!(
+    at: &Place,
+    cache: string,
+    file: string,
+) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+    own := Place { root: at.root, cache: at.root.join(cache) }
+    own.own_objects!()
+    std := at.root.join("std").to_string()
+    own.command!(["check", file, "--format", "json"]).env("HD_STD", std).run!().unwrap()
+
+fn contracts!() -> string $ FsRead:
+    checkout!().join("examples/contracts.hd").to_string()
+
+# It never falls back to the checkout's sources.
+it("reports a std without its manifest"):
+    at := place!("missing", [])
+    create_dir_all!(at.root.join("std")).unwrap()
+    std := at.root.join("std").to_string()
+    ran := at.command!(["check", contracts!()]).env("HD_STD", std).run!().unwrap()
+    assert(ran.status != 0, ran.stdout)
+    assert(ran.stderr.contains("hd-std.manifest"), ran.stderr)
+    assert(ran.stderr.contains(std), ran.stderr)
+
+# A readable but mismatched SDK is rejected before any source is checked, with
+# both versions and the fix (#2752): one from another release, and one from
+# before manifests recorded a version.
+it("reports a std of another version"):
+    at := copied!()
+    path := at.root.join("std/hd-std.manifest")
+    ours := read_bytes!(path).unwrap()
+    # The header: magic, identity, then the version's length and bytes.
+    length := usize(ours[24]) + usize(ours[25]) * 256
+    after := ours.slice(28 + length, ours.len())
+    let mut magic = ours.slice(0, 24)
+    magic[8] = magic[8] ^ 1
+    other := [magic.clone()..., 5, 0, 0, 0, "0.0.1".to_utf8()..., after.clone()...]
+    magic[7] = 1
+    # cost: two commands that check nothing.
+    for (bytes, from) in [(other, "hd 0.0.1"), ([magic..., after...], "an older hd")]:
+        write_bytes!(path, bytes).unwrap()
+        ran := check!(&at, "cache", contracts!())
+        exits(&ran, 101)
+        both := "is from $from, and this compiler is hd ${version!()}"
+        assert(ran.stdout.contains(both), ran.stdout)
+        fix := "reinstall the release, or rebuild `hd_command` and repackage std"
+        assert(ran.stdout.contains(fix), ran.stdout)
+        assert(ran.stdout.contains("\"modules_checked\":0"), ran.stdout)
+
+# Asserts that `ran` printed one diagnostic, about std's `module`, and the
+# summary of a check that did not start; the diagnostic's message.
+fn stale(ran: &ProcessOutput, module: string) -> string:
+    exits(ran, 101)
+    assert_equal(ran.stderr, "")
+    rows := [for line in ran.stdout.lines() => parse(line.to_string()).expect(line.to_string())]
+    assert_equal(rows.len(), 2, ran.stdout)
+    assert_equal(rows[0].get("kind"), .Some(Json.Text("diagnostic")))
+    assert_equal(rows[0].get("code"), .Some(Json.Text("invalid-manifest")))
+    message := rows[0].get("message").and_then(fn(m): m.as_text()).expect("a message")
+    assert(message.contains(module), message)
+    assert_equal(rows[1].get("kind"), .Some(Json.Text("summary")))
+    # cost: three members.
+    for (name, count) in [("errors", 1), ("modules_checked", 0), ("status", 101)]:
+        assert_equal(rows[1].get(name).and_then(fn(n): n.as_u64()), .Some(count), name)
+    message
+
+# The 32 digits after `words` in `message`.
+fn digest(message: string, words: string) -> string:
+    let (_, after) = message.split_once("$words digest ").expect(message)
+    digits := after.slice(0, 32)
+    assert(digits.chars().all(fn(c): c.is_ascii_hexdigit()), message)
+    digits
+
+# A stale source digest follows `cli.command.std-version` and
+# `cli.exit.hd-failure` (#3153), whether the module's size changed or not.
+it("reports an edited module of std"):
+    at := copied!()
+    at.write!([("main.hd", program!("stale_std/main.hd"))])
+    exits(&check!(&at, "valid", "main.hd"), 0)
+    text := at.read!("std/meta.hd")
+    let (before, after) = text.split_once("a").unwrap()
+    let mut expected: List[string] = []
+    let mut found: List[string] = []
+    # cost: one command for each of two edits.
+    for (name, edited) in [("longer", text + "\n"), ("same-size", "${before}A$after")]:
+        at.write!([("std/meta.hd", edited)])
+        message := stale(&check!(&at, name, "main.hd"), "std module meta.hd")
+        assert(message.contains("reinstall the release"), message)
+        assert(message.contains("rebuild `hd_command` and repackage std"), message)
+        expected.push(digest(message, "expected"))
+        found.push(digest(message, "found"))
+    assert_equal(expected[0], expected[1])
+    assert(found[0] != found[1] && !found.contains(&expected[0]), debug(&found))
+
+# A failed std read is an invalid compiler input, not a diagnostic to store:
+# once the module is back, the same cache gives a clean check.
+it("checks again once an edited module is back"):
+    at := copied!()
+    probe := "crates/hd_driver/tests/cases/std-regex/capture-names-keep-group-indices.hd"
+    file := checkout!().join(probe).to_string()
+    exits(&check!(&at, "valid", file), 0)
+    regex := at.root.join("std/regex.hd")
+    original := read_bytes!(regex).unwrap()
+    let mut changed = original.clone()
+    changed[0] = changed[0] ^ 1
+    no_text := [for _ in &original => u8(0xff)]
+    let edits: List[(string, List[u8]?)] = [
+        ("size", .Some([])),
+        ("missing", .None),
+        ("content", .Some(changed)),
+        ("utf8", .Some(no_text)),
+    ]
+    # cost: two commands for each of four edits.
+    for (name, bytes) in edits:
+        match bytes:
+            .Some(bytes) => write_bytes!(regex, bytes).unwrap()
+            .None => remove_file!(regex).unwrap()
+        _ := stale(&check!(&at, name, file), "regex.hd")
+        write_bytes!(regex, original.clone()).unwrap()
+        exits(&check!(&at, name, file), 0)

@@ -282,8 +282,8 @@ slot and type, but another module cannot import or refer to it. So
 `UnitIface` carries neither its declaration nor its initializer.
 
 **Declaration locations.** Every item, impl head and stored header
-diagnostic carries an anchor (`src/anchor.rs`) relative to its
-declaration, kept in its own entry section outside every semantic hash.
+diagnostic carries an anchor (`selfhost/src/resolve/anchor.hd`) relative to
+its declaration, kept in its own entry section outside every semantic hash.
 Stage B and coherence resolve an anchor through the current file, never
 the module file's zero offset.
 
@@ -529,7 +529,8 @@ reported as `trait-resolution-depth`.
 - **In the program.** Two units may each implement a third one's trait
   for its type, `impl[P] Pick[Left, P] for Target` and
   `impl[P] Pick[P, Right] for Target`, and neither names the other. One
-  `Coherence` task compares those (`apart` of the same file). It reads
+  job compares those once every interface is there (`apart` of the same
+  file, [Jobs Of Several Modules](../hd_sched/DESIGN.md#61-tasks)). It reads
   only the units with an impl that a trait argument alone places, of a
   trait that another unit has such an impl of, so most programs start no
   job. A local dependency that `hd check` does not check has no check of
@@ -622,14 +623,22 @@ The driver's jobs, each the answer to `next`:
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
-| `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
-| `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
-| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
 
-A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
-path, file key and use roots, and what a REPL input's session is made of
-(below). The stage asks with
+**What the run's modules are crosses once.** The first job of an instance
+asks for `project`: every package, module and unit by place, with the
+hash of each text, what each module and each unit uses, and what a module's
+job needs besides (`selfhost/src/graph/project.hd`, written by `hd_driver`'s
+`front/project.rs`). A job then names its unit and modules by place, `goal
+entry UNIT TESTS MODULE...` (`selfhost/src/resolve/job.hd`), and the stage
+works out the rest from the project: use roots, the scope of a REPL input's
+session (below), what `main` binds, whose interfaces the job may read (those
+its unit's uses lead to), and in which of them an implementation may lie
+that no use shows. The run's texts and what each unit uses are fixed before
+the first job, so nothing in it changes; a session has a project for each
+input. It costs one list of the modules and their uses an instance, and a
+job's own words are as many as its modules. The stage asks with
 `Compiler.ask`, a line of words, and takes the answer with
 `Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
 flag `0` or `1`:
@@ -639,14 +648,14 @@ flag `0` or `1`:
 | `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::write_file`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
-| `place M` | what the project says of module `M`, a word each: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it. An instance keeps it, and a unit's `rank`, to the run's end |
-| `iface U` | whether unit `U` has an interface that the job's unit may read: one its uses lead to, or for `goal bodies` one the language's do. Any other may be built by now or not, so the answer is no |
+| `project` | the run's packages, modules and units (above) |
+| `outside M` | the file outside the source root that would be module `M`, or nothing |
+| `iface U` | whether unit `U` has an interface, for a job of no unit. A unit's job knows: one that its uses lead to has, and it does not read any other, built by now or not |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
-| `deep U`, `rank U` | its deep hash; its place in the build order |
-| `hints N` | std's exports and modules named `N` |
-| `module M` | the job for `src/lib.hd`, module `M`, whose scope a REPL input's session starts with |
-| `std names` | the job for std's import index, when `hints` answered `?`: the driver holds none |
-| `universe U` | the units in the closure of the unit `U` with an implementation that neither its trait nor its type leads to |
+| `deep U` | its deep hash |
+| `hints N` | std's exports and modules named `N`; `?` when no run and no store has the index, which the stage then builds and tells (`index`) |
+| `loose N` | the units with an implementation that neither its trait nor its type leads to, of those whose interface is there, from the `N`th on. A job reads those that its unit leads to |
+| `settled N` | the units that no job is left of, nor of a module of theirs, from the `N`th on, in the order that the loop said so (`Do.Settled`). An instance asks as it starts a job, and frees what it holds of their files and builds |
 
 A unit's columns of `Compiler.bytes` are, from 1: the read list; the
 entry's ten sections (items, diagnostics, anchors, private names, looping
@@ -672,9 +681,7 @@ read from a build groups the build's records by module once, so a cycle's
 modules cost their own size each.
 
 The checks and the linter read the build in place, as rustc's read the
-resolver's tables. `goal module` gives a module's bytes to the view of the
-resolver's output alone (`hd_driver`'s `src/resolve_trace.rs`), and
-`goal scope` the names a module binds to the documentation and the REPL.
+resolver's tables. `goal scope` gives the names a module binds to the documentation and the REPL.
 
 - **Cost.** One parse per file, one resolution per unit, and at most one
   lowering per module checked. One request per module, and per unit
@@ -682,12 +689,19 @@ resolver's output alone (`hd_driver`'s `src/resolve_trace.rs`), and
   threads and back; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
   `decode_lazy_in`'s do.
-- **Memory.** An instance holds the text, tokens and tree of every file
-  it parsed or read and the items of every unit it resolved or opened. So a
-  tree lies in two instances when its file's unit went to another than its
-  skim, and an interface in each that opens it. Nothing is
-  freed before the run ends, since a later unit, and the checker once it
-  joins, may read any of it; the instance and its heap go with the run.
+- **Memory.** An instance holds the text, tokens, tree and build of each
+  unit it parsed or resolved until no job of that unit is left, and the
+  items of every unit it resolved or opened until the run ends, since a
+  later check may read any interface. So a tree lies in two instances when
+  its file's unit went to another than its skim, and an interface in each
+  that opens it. The loop counts the jobs left of each unit and says when
+  there is none (`one_less` in `selfhost/src/graph/run.hd`); an instance
+  hears of it when it starts its next job, so an idle one holds what it has.
+  rustc frees the MIR of a body in the same way, once its last reader took
+  it (`Steal`). A run that reads its builds after the loop
+  (`Loop::keeps`) keeps them all. The heap reuses freed blocks and gives no
+  page back before the instance ends. Cost: one step per job, one request
+  per unit's job, and each unit's files once an instance.
 - **Parallel.** An instance does one job at a time, and the run's threads
   work in one each. The result is the same at every `HD_JOBS`, since no
   answer depends on what is built by then or on which instance asks
@@ -697,7 +711,7 @@ resolver's output alone (`hd_driver`'s `src/resolve_trace.rs`), and
   unit or file it had.
 - **Sessions.** A REPL input's unit also lists the modules its scope is
   nested in, in order: `src/lib.hd`, when the session holds it, then each
-  earlier input, a row `nest BY MODULE UNIT` each. The stage nests them
+  earlier input. The stage nests them
   (`nest_session`): the library's scope, private names included, bound
   once a run over its finished interface, then the exports and module uses
   of each input's interface. Each input is a run, so an instance.

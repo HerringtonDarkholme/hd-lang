@@ -105,9 +105,8 @@ pub enum TaskKind {
     /// Prepare a module and, on a miss, check its bodies and finish
     /// the entry in the same task.
     ModulePrep(u32),
-    /// One task over the traits whose key changed.
-    Coherence,
-    InitOrder(u32),
+    /// Judge several checked modules together, by the number of the job.
+    Together(u32),
     PackageResult,
     Ext(ExtTask),
 }
@@ -129,8 +128,7 @@ impl TaskKind {
             TaskKind::UnitIface(_) => "UnitIface",
             TaskKind::HeaderCheck(_) => "HeaderCheck",
             TaskKind::ModulePrep(_) => "ModulePrep",
-            TaskKind::Coherence => "Coherence",
-            TaskKind::InitOrder(_) => "InitOrder",
+            TaskKind::Together(_) => "Together",
             TaskKind::PackageResult => "PackageResult",
             TaskKind::Ext(ExtTask::Collect) => "Collect",
             TaskKind::Ext(ExtTask::Link) => "Link",
@@ -645,7 +643,7 @@ mod tests {
             })
             .collect();
         for &to in ready.iter().step_by(2) {
-            let before = g.add(TaskKind::Coherence, &[]);
+            let before = g.add(TaskKind::Together(0), &[]);
             g.edge(before, to);
         }
         g
@@ -776,7 +774,7 @@ mod tests {
         let a = g.add(TaskKind::Skim(0), &[]);
         let b = g.add(TaskKind::Skim(1), &[]);
         let c = g.add(TaskKind::Skim(2), &[]);
-        let gate = g.add_held(TaskKind::Coherence, &[], 0);
+        let gate = g.add_held(TaskKind::Together(0), &[], 0);
         g.edge(gate, a);
         g.release(gate);
         assert_eq!(g.state(a), State::Waiting);
@@ -803,7 +801,7 @@ mod tests {
         let mut g = TaskGraph::default();
         let low = g.add_with_priority(TaskKind::Skim(0), &[], 0);
         let high = g.add_with_priority(TaskKind::Skim(1), &[], 7);
-        let gate = g.add(TaskKind::Coherence, &[]);
+        let gate = g.add(TaskKind::Together(0), &[]);
         let late = g.add_with_priority(TaskKind::Skim(2), &[], 9);
         g.edge(gate, late);
         assert_eq!(g.pop(SerialOrder::Fifo), Some(low));

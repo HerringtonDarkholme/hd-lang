@@ -6,13 +6,12 @@
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $increment_or_insert (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $self i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $other.0 i32) (local $t2 i32)
+  (func $increment_or_insert (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $other.0 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     *counts.get_or_insert(word, 0) += 1
     global.get $stack
     global.get $stack_limit
@@ -28,9 +27,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $counts
     local.set $self
     local.get $t0
@@ -259,6 +255,9 @@
           local.get $text.0
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
         local.get $t0
         local.get $hasher.accumulator
         i64.store $heap offset=24
@@ -572,7 +571,12 @@
     end
     local.get $counts
     local.get $entry
-    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+    local.set $t3
+    i32.load $heap
+    local.get $t3
+    i32.const 24
+    i32.mul
+    i32.add
     local.set $counts
     block
       block
@@ -586,7 +590,7 @@
         local.set $counts
         br 1
       end
-      i32.const 404 ;; &"map inserted key is absent"
+      i32.const 370 ;; &"map inserted key is absent"
       i32.const 26
       i32.const 1
       call_indirect $table0 (param i32 i32)

@@ -3,21 +3,12 @@
 ## read, which a caller that takes the answer reads too (`Program.reads_note`).
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
-use pkg.inline.program.{Hashed, Program}
+use pkg.inline.program.{Candidate, Hashed, Program}
 use pkg.opt.static_data.source.Source
 use pkg.types.intern.NONE
 
 ## An instance: its function and type arguments.
 pub type Instance = (u32, u32)
-
-## What a call of one instance copies.
-pub enum Candidate:
-    ## Nothing: the call stays.
-    Kept
-    Ready(copy: *Hashed)
-    ## A reader too costly until its caller's constants are known, and the
-    ## parameters it only reads through.
-    Reader(copy: *Hashed, refs: u64)
 
 ## What the memo knows of a callee.
 pub enum Known:
@@ -105,8 +96,7 @@ impl Memo:
     ## A finished preparation wins over a mark made since.
     pub fn known(&self, key: Instance) -> Known:
         match self.inlined.get(&key):
-            .Some(.Ready(copy)) => .Settled(.Some(copy))
-            .Some(_) => .Settled(.None)
+            .Some(found) => .Settled(found.ready())
             .None =>
                 if self.recursive.contains(&key): .Settled(.None) else: .Unsettled
 

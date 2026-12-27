@@ -672,7 +672,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $message.0'1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $error'1 i32) (local $t7 i32) (local $t8 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t9 i32) (local $message.1'2 i32) (local $message.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $message.0'1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t0 i32) (local $error'1 i32) (local $t7 i32) (local $t8 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t9 i32) (local $message.1'2 i32) (local $message.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -688,12 +688,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
@@ -703,6 +697,9 @@
       local.set $t4
       local.set $t5
       local.set $message.0'1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -845,6 +842,9 @@
       local.set $message.0'1
       local.set $t6
       local.set $error'1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=40
       local.get $t0
       i32.const 48
       i32.add
@@ -1565,7 +1565,7 @@
     local.get $t0
     local.get $env
   )
-  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t1 i32)
+  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1581,9 +1581,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $provider0
       local.get $provider0.vtable
@@ -1601,6 +1598,9 @@
       call_indirect $table0 (param i32 i32 i32) (result i32 i32)
       local.set $provider0
       local.set $provider0.vtable
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -2185,7 +2185,7 @@
     local.get $t9
     local.get $t8
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -2202,12 +2202,6 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
     i32.const 1
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]"
@@ -2216,6 +2210,9 @@
     local.set $t3
     local.set $value.1
     local.set $value.0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $value.0
@@ -2237,7 +2234,7 @@
     i32.add
     i32.const 123 ;; &"HOME"
     i32.const 4
-    i32.const 1492 ;; &"/home/alice"
+    i32.const 1460 ;; &"/home/alice"
     i32.const 11
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2315,6 +2312,9 @@
     local.set $t3
     local.set $value.1
     local.set $value.0
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     i32.store $heap offset=48
     local.get $t0
     local.get $value.0
@@ -2336,7 +2336,7 @@
     i32.add
     i32.const 1005 ;; &"os"
     i32.const 2
-    i32.const 1503 ;; &"linux"
+    i32.const 1471 ;; &"linux"
     i32.const 5
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2408,9 +2408,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t6
-    i32.const 1480 ;; &vtable[rt:dyn_slot]
+    i32.const 1448 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1476 ;; &vtable[rt:dyn_slot]
+    i32.const 1444 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2464,12 +2464,12 @@
         end
         br 1
       end
-      i32.const 1508 ;; &"home"
+      i32.const 1476 ;; &"home"
       i32.const 4
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1484 ;; &vtable[rt:dyn_slot]
+      i32.const 1452 ;; &vtable[rt:dyn_slot]
       i32.const 7
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2492,7 +2492,7 @@
         br_if 0
         br 1
       end
-      i32.const 1512 ;; &"available home"
+      i32.const 1480 ;; &"available home"
       i32.const 14
       i32.const 8
       call_indirect $table0 (param i32 i32)
@@ -2515,9 +2515,9 @@
     end
     i32.const 1
     local.get $t6
-    i32.const 1480 ;; &vtable[rt:dyn_slot]
+    i32.const 1448 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1476 ;; &vtable[rt:dyn_slot]
+    i32.const 1444 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2571,12 +2571,12 @@
         end
         br 1
       end
-      i32.const 1526 ;; &"config"
+      i32.const 1494 ;; &"config"
       i32.const 6
       local.get $t0
       i32.const 120
       i32.add
-      i32.const 1484 ;; &vtable[rt:dyn_slot]
+      i32.const 1452 ;; &vtable[rt:dyn_slot]
       i32.const 7
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2599,7 +2599,7 @@
         br_if 0
         br 1
       end
-      i32.const 1532 ;; &"available config"
+      i32.const 1500 ;; &"available config"
       i32.const 16
       i32.const 8
       call_indirect $table0 (param i32 i32)
@@ -2622,9 +2622,9 @@
     end
     i32.const 2
     local.get $t6
-    i32.const 1480 ;; &vtable[rt:dyn_slot]
+    i32.const 1448 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1476 ;; &vtable[rt:dyn_slot]
+    i32.const 1444 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2678,12 +2678,12 @@
         end
         br 1
       end
-      i32.const 1548 ;; &"cache"
+      i32.const 1516 ;; &"cache"
       i32.const 5
       local.get $t0
       i32.const 88
       i32.add
-      i32.const 1484 ;; &vtable[rt:dyn_slot]
+      i32.const 1452 ;; &vtable[rt:dyn_slot]
       i32.const 7
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2706,7 +2706,7 @@
         br_if 0
         br 1
       end
-      i32.const 1553 ;; &"available cache"
+      i32.const 1521 ;; &"available cache"
       i32.const 15
       i32.const 8
       call_indirect $table0 (param i32 i32)

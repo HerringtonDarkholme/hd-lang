@@ -232,16 +232,18 @@ tests:
     use pkg.resolve.unit.{UnitOut, build_unit}
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.world.{Answers, ModIn, Place, Questions, Session, UnitIn, new_store}
+    use pkg.graph.project.{Input, Module, Package, Project, Unit as UnitOf, new_project}
     use pkg.syntax.file.File
+    use pkg.syntax.parser.MAX_CHAIN_LINKS
     use pkg.tir.view as tir_view
     use pkg.tir.wire.write_body
 
-    # The driver of a session: the job of each input before the one checked, and
-    # the units of std.
+    # The driver of a session: its inputs, and the units of std.
     struct Inputs:
         std: *mut dyn Questions
         modules: List[string]
-        jobs: Map[string, string] = {}
+        texts: Map[string, string]
+        project: *mut Project
         # The modules asked for.
         asked: List[string] = []
 
@@ -257,12 +259,14 @@ tests:
 
     impl Questions for Inputs:
         fn file(&mut self, key: string, module: string) -> *File:
-            panic("the file $key of $module is not asked for")
+            _ := key
+            self.asked.push(module)
+            box(File::new(self.texts[&module].to_utf8(), MAX_CHAIN_LINKS))
+
+        fn project(&mut self) -> *mut Project:
+            self.project
 
         fn ask(&mut self, question: string, key: string) -> string:
-            if question == "module":
-                self.asked.push(key)
-                return self.jobs[&key]
             if question == "iface" && self.holds(key).is_some():
                 return "1"
             self.std.ask(question, key)
@@ -271,7 +275,7 @@ tests:
             unit := self.holds(module)
             if unit.is_none():
                 return box(Place { ...*self.std.place(module), published: .None })
-            box(Place { unit, usable: true, test: false, published: .Some(true), outside: .None })
+            box(Place { unit, usable: true, test: false, published: .Some(true) })
 
         fn interface(&mut self, key: string) -> List[u8]:
             panic("the interface of $key is held")
@@ -286,21 +290,53 @@ tests:
         facts: List[string]
         asked: List[string]
 
+    # A run whose modules are the inputs `paths` of a session, in order.
+    fn session_of(paths: &List[string]) -> Project:
+        modules := [for (k, path) in paths.iter().enumerate() => Module {
+            path: *path,
+            file: "",
+            shown: "",
+            package: 0,
+            unit: k,
+            flags: 0,
+            base: *path,
+            floor: "repl",
+        }]
+        units := [for (k, path) in paths.iter().enumerate() => UnitOf {
+            path: *path,
+            package: 0,
+            modules: [k],
+            uses: [],
+            namespace: false,
+        }]
+        let mut project = new_project([Package { root: "repl" }], modules, units)
+        project.inputs = [for k in 0..paths.len() => Input {
+            number: u32(k + 1),
+            module: k,
+            visible: true,
+            library: false,
+        }]
+        project
+
     # The check of each of `inputs`, the inputs of one session in order.
     fn session(inputs: &List[string]) -> List[Found]:
         store := new_store()
         let (std, _) = beside_std("", "app", store)
         modules := [for m in &std._0.mods => m.path]
-        world := box(Inputs { std: from_store(store), modules })
+        paths := [for k in 1..=inputs.len() => "repl.n$k"]
+        world := box(
+            Inputs {
+                std: from_store(store),
+                modules,
+                texts: {for (path, text) in paths.iter().zip(inputs) => *path: *text},
+                project: box(session_of(&paths)),
+            },
+        )
         let mut out: List[Found] = []
         let mut outer: List[(string, string, string)] = []
         for (k, source) in inputs.iter().enumerate():
             path := "repl.n${k + 1}"
             modules := [for (_, module, _) in &outer => module]
-            nests := [for (by, module, unit) in &outer => "nest $by $module $unit\n"].join("")
-            world.jobs[
-                path
-            ] = "goal uses\nunit $path\nmodule $path 0 ${source.len()}\n$source\nroots repl $path repl none 0\nsession ${modules.join(" ")}\n${nests}end\n"
             s := box(Session { modules, outer: outer.clone() })
             src := box(Src::new(0, source.bytes().collect()))
             roots := UseRoots { pkg: "repl", base: path, floor: "repl" }

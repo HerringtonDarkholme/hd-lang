@@ -14,6 +14,8 @@ pub struct Settings:
     ## Whether a checked build reports its counts.
     pub report: bool = false
     pub verify: bool = false
+    ## Whether the build has more than one worker.
+    pub shares: bool = false
     pub pipeline: *Pipeline = box(Pipeline { name: "stage", flags: 0 })
 
 fn spill(w: u32) -> ColdSpill:
@@ -32,5 +34,6 @@ pub fn read_settings(r: &mut Reader) -> Settings:
     max_insts := r.u32()
     max_depth := r.u32()
     knobs := Knobs { max_insts, max_depth, cold_spill: spill(r.u32()) }
+    shares := r.u8() != 0
     pipeline := box(Pipeline { name: "stage", flags, knobs })
-    Settings { wasm64, whole, release, checked, report, verify, pipeline }
+    Settings { wasm64, whole, release, checked, report, verify, shares, pipeline }

@@ -19,26 +19,27 @@ them), and there is no document outline and there are no code actions.
 | Part | Does |
 | --- | --- |
 | `selfhost/src/ide` | the answers: what a name refers to, where else it is named, what may be written at a place. It runs in the front stage, with the checked modules at hand |
-| `selfhost/src/lsp` | the protocol, the documents, what an editor shows, and the REPL's rules. It runs in the editor's stage (`src/bin/lsp_stage.hd`), one instance for a session |
+| `selfhost/src/lsp` | the protocol, the documents, what an editor shows, and the REPL's rules. They run in the program `hd` |
 | `crates/hd_driver/src/ide.rs` | which modules a question is about, and the entries that keep each module's names |
-| `crates/hd_command/src/editor.rs` | what the editor's stage asks of its host: the run that answers a question, the text of a module, where a file's project is |
-| `crates/hd_command/src/lsp_cmd.rs` | standard input and output, and the projects on disk |
-| `crates/hd_command/src/repl.rs` | the terminal and the runtime's session, which the REPL's rules drive |
+| `selfhost/src/command/lsp.hd` | `hd lsp`: standard input and output, and which project holds a file |
+| `selfhost/src/command/repl.hd` | `hd` on a terminal and `hd --repl`: where lines come from, and the session (`session.hd`, `prompt.hd`) |
+| `crates/hd_command/src/lsp_job.rs` | the run of the driver that answers a question, and the files that it read |
+| `crates/hd_command/src/repl.rs`, `prompt.rs` | the runtime's session, and the terminal's line editor |
 | `crates/hd_web/src/lsp.rs` | the same jobs for the playground, whose page speaks no JSON-RPC |
 
 The bytes of an answer pass from the front stage through the driver to the
-editor's stage unread (`selfhost/src/ide/wire.hd`).
+program `hd` unread (`selfhost/src/ide/wire.hd`).
 
 ## 2. A Request
 
 ```text
- editor ─► hd lsp ─ bytes ─► the editor's stage: frames, documents, requests
-                              │ `analyze ROOT KIND FILE OFFSET`, open texts
+ editor ─► hd lsp ─ bytes ─► the program hd: frames, documents, requests
+                              │ the job `analyze`: root, question, file, offset, open texts
                               ▼
             one run of the driver, Goal::CheckTests over an overlay
                               │ the front stage's answer (pkg.ide)
                               ▼
-          the editor's stage: Markdown, locations, items ─ `write` ─► editor
+          the program hd: Markdown, locations, items ─ bytes ─► editor
 ```
 
 - **An edit** changes the document's text, in the session's position
@@ -68,7 +69,7 @@ editor's stage unread (`selfhost/src/ide/wire.hd`).
   number of its completion and its place in that. The server keeps the last
   completion's run, so the request costs one parse of the declaring file. An
   item of an earlier completion resolves to itself.
-- **Formatting** runs the formatter over the open text in the editor's stage
+- **Formatting** runs the formatter over the open text in the program
   (`pkg.fmt`), and answers one edit of the whole document.
 
 A project's runs share its `Reuse` while it has an open document, so a
@@ -77,11 +78,11 @@ published on a thread after the response.
 
 ## 3. The REPL
 
-The editor's stage holds the rules (`selfhost/src/lsp/repl.hd`): when an
-input is complete, what a command does, which inputs the session keeps, and
-what Tab offers. `hd` gives it a line, and it says what to read, build or run
-next. The Rust side keeps the sources of the inputs, builds each one through
-the driver and runs it in the engine's session
+The rules are `selfhost/src/lsp/repl.hd`: when an input is complete, what a
+command does, which inputs the session keeps, and what Tab offers. The command
+gives them a line, and they say what to read, build or run next. An input is
+two jobs of the Rust side, which keeps the sources of the inputs: one builds it
+through the driver, and one runs it in the engine's session
 ([hd_command §7.8](../../crates/hd_command/DESIGN.md#78-the-repl)).
 
 Tab analyzes the line being edited as the next input, `repl#N`, with the

@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "clear#adapter" (func $clear#adapter (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -41,7 +40,7 @@
             br_if 0
             br 1
           end
-          i32.const 340 ;; &"nothing"
+          i32.const 308 ;; &"nothing"
           i32.const 7
           i32.const 1
           call_indirect $table0 (param i32 i32)
@@ -174,7 +173,7 @@
       call $rt:release_ref
     end
   )
-  (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32)
+  (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32) (local $t0 i32)
     ;; 55 |         match self:
     block
     ;; 56 |             .Just(item) => change(item)
@@ -185,7 +184,11 @@
       local.get $change
       local.get $self
       i32.const 0
-      call $clear#adapter
+      drop
+      local.set $t0
+      drop
+      local.get $t0
+      call $clear
     ;; 55 |         match self:
       return
     end
@@ -213,9 +216,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 347 ;; &"index-out-of-bounds"
+            i32.const 315 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 366 ;; &"list index out of bounds"
+            i32.const 334 ;; &"list index out of bounds"
             i32.const 24
             i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -227,7 +230,7 @@
           i32.const 8
           i32.mul
           i32.add
-          i32.const 336 ;; &vtable[clear#adapter]
+          i32.const 304 ;; &vtable[clear#adapter]
           call $"impl[T] Maybe[T].update[string]"
     ;; 66 |     for i in 0..xs.len():
           br 1

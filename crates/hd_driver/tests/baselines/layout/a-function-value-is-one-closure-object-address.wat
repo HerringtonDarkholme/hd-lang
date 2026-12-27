@@ -2,7 +2,7 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -129,7 +129,8 @@
     local.set $t4
     if
       local.get $t3
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t4
     end
     local.get $t4
@@ -322,7 +323,7 @@
   )
   (func $named (result i32 i32)
     ;; 20 |     Handler { run: double, maybe: .None }
-    i32.const 356 ;; &vtable[double#adapter]
+    i32.const 320 ;; &vtable[double#adapter]
     i32.const 0
   )
   (func $call_field'2 (param $h i32) (param $x i32) (result i32)
@@ -348,7 +349,7 @@
     local.get $k
     i32.store $heap offset=4
     local.get $t0
-    i32.const 356 ;; &vtable[double#adapter]
+    i32.const 320 ;; &vtable[double#adapter]
   )
   (func $capturing#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
     ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }

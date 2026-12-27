@@ -4,25 +4,26 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $doubled (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $doubled (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 8 |     let mut out = values
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -68,24 +69,6 @@
     local.get $t0
     local.get $values.buffer.ptr
     i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
     block
       loop
         local.get $t0
@@ -114,7 +97,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 376 ;; &"collection capacity does not fit the address space"
+            i32.const 344 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -152,7 +135,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t2
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 11 |     out
     local.get $t0
     i32.load $heap offset=8
@@ -162,23 +148,23 @@
     i32.load $heap offset=16
     ;; 8 |     let mut out = values
     local.get $t0
-    i32.const 72
+    i32.const 48
     i32.add
     global.set $stack
   )
-  (func $cursor_then_push (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $cursor_then_push (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     let mut items = values
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -195,21 +181,6 @@
       local.get $t0
       local.get $values.len
       i32.store $heap offset=16
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=36
     ;; 15 |     snapshot := items.clone()
       local.get $t0
       i32.load $heap offset=16
@@ -228,35 +199,20 @@
     ;; 14 |     let mut items = values
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
-      i32.store $heap offset=48
+      i64.store $heap offset=24
+      i32.store $heap offset=32
     ;; 15 |     snapshot := items.clone()
       local.get $t0
       local.get $values.buffer.capacity
-      i32.store $heap offset=52
+      i32.store $heap offset=36
       local.get $t0
       local.get $values.buffer.ptr
-      i32.store $heap offset=56
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=60
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=64
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=68
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=72
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=76
+      i32.store $heap offset=40
     ;; 16 |     for first in snapshot.iter():
       local.get $t0
-      i32.load $heap offset=48
+      i32.load $heap offset=32
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=40
       local.set $values.buffer.ptr
       local.set $values.buffer.capacity
       block
@@ -288,7 +244,7 @@
                 if
                   i32.const 16 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 376 ;; &"collection capacity does not fit the address space"
+                  i32.const 344 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 0
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -329,11 +285,17 @@
               local.get $t0
               i32.const 8
               i32.add
-              call $"release_value[List[string]]"
+              local.tee $t1
+              call $"impl[T] Drop for List[T].drop[string]"
+              local.get $t1
+              call $"impl[T] Drop for Buffer[T].drop[string]"
               local.get $t0
-              i32.const 48
+              i32.const 32
               i32.add
-              call $"release_value[List[string]]"
+              local.tee $t1
+              call $"impl[T] Drop for List[T].drop[string]"
+              local.get $t1
+              call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 18 |         return first.len() + items.len()
               local.set $values.buffer.ptr
               br 4
@@ -346,9 +308,12 @@
         end
       end
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
-      call $"release_value[List[string]]"
+      local.tee $t1
+      call $"impl[T] Drop for List[T].drop[string]"
+      local.get $t1
+      call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 19 |     items.push(s)
       local.get $t0
       i32.load $heap offset=16
@@ -366,7 +331,7 @@
         if
           i32.const 16 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 376 ;; &"collection capacity does not fit the address space"
+          i32.const 344 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -404,12 +369,15 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[string]]"
+      local.tee $t1
+      call $"impl[T] Drop for List[T].drop[string]"
+      local.get $t1
+      call $"impl[T] Drop for Buffer[T].drop[string]"
       local.set $values.buffer.ptr
     end
     local.get $values.buffer.ptr
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )

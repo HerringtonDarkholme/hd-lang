@@ -68,7 +68,7 @@ fn node_run(name: &str, wasm: &[u8]) -> std::process::Output {
 }
 
 /// Builds cold, then warm from the same store, and runs the program: the
-/// warm build reads `InitOrder`'s part and links the same Wasm.
+/// warm build reads the order's row and links the same Wasm.
 fn run(name: &str, files: &[(&str, &str)]) -> String {
     run_wasm(name, &build_twice(name, files))
 }

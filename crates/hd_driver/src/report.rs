@@ -86,6 +86,8 @@ impl PipelineReport {
 pub struct InlineWork {
     /// The copies asked for that no earlier one answered.
     pub preparations: usize,
+    /// The copies that another instance of the stage had made.
+    pub taken: usize,
     /// Of those, the ones given their instance's cleanup.
     pub simplified: usize,
     /// The rows judged as call sites.
@@ -123,16 +125,19 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
+    /// How many functions of the units a release link's passes ran on, rather
+    /// than taking what an earlier link of the program made of them
+    /// (`pkg.wasm_opt.kept`).
+    pub linked_functions: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
-    /// a dev rebuild, those of the instances an edit changed and those the
-    /// compiler writes.
+    /// a dev build, only those whose scans the job that owned them could not
+    /// keep, and those the compiler writes.
     pub collected_bodies: usize,
     /// How many nodes the ownership walks probed the store for an owned
     /// form (#2106): none in release, which keys each component's owned
     /// form instead (#2826).
     pub owned_probes: usize,
-    /// Of those, the probes a walk made one at a time, for a node no
-    /// prefetch probed first (#2637).
+    /// Of those, the probes a walk made one at a time (#2637).
     pub owned_serial_probes: usize,
     /// Dev bodies prepared in a batch of independent instances (#3351).
     /// Counts work eligible for parallel execution even on one thread.

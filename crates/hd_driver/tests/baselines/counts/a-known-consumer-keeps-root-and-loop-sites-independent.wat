@@ -4,7 +4,8 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -19,7 +20,7 @@
     i32.add
     i32.store $heap
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32)
     ;; 19 |     println(mixed(["a", "bb"])) # prints: 12
     global.get $stack
     global.get $stack_limit
@@ -35,9 +36,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 24
     call $alloc
     local.tee $block
@@ -50,6 +48,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -60,13 +61,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 501 ;; &"a"
+    i32.const 467 ;; &"a"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 502 ;; &"bb"
+    i32.const 468 ;; &"bb"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -84,19 +85,19 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $mixed (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $mixed (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; 12 |     let total: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -113,26 +114,11 @@
     local.get $front
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     i32.const 0
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 13 |     for _ in 0..3:
     block
       loop
@@ -172,10 +158,10 @@
                 local.set $front
                 local.get $t0
                 local.get $t0
-                i32.load $heap offset=48
+                i32.load $heap offset=32
                 local.get $front
                 i32.add
-                i32.store $heap offset=48
+                i32.store $heap offset=32
                 br 0
               end
             end
@@ -212,23 +198,26 @@
         local.set $front
         local.get $t0
         local.get $t0
-        i32.load $heap offset=48
+        i32.load $heap offset=32
         local.get $front
         i32.add
-        i32.store $heap offset=48
+        i32.store $heap offset=32
         br 0
       end
     end
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 16 |     total
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     ;; 12 |     let total: usize = 0
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )

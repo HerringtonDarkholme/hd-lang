@@ -15,7 +15,7 @@ interfaces and does not reach around them:
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
 | unit interfaces (crates/hd_iface/DESIGN.md §4.10) | `hd_iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
-| init order | `InitOrder` | statement order per module cycle |
+| init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
 | scheduler | `hd_sched` | `TaskKind::Ext` tasks with dependencies on frontend tasks |
@@ -569,13 +569,15 @@ every closure entry.
 
 **Scans between builds.** A scan is a function of the instance's owned
 form and of the declarations that form reaches, and the store proves both
-unchanged when it gives the form back. So a dev build keeps a **trace** of
-each scan beside the form (`pkg.mono.trace`, `hd_driver`'s `own::scans`;
-the `scans` entry): the types whose glue, layout and data it asked for, the
+unchanged when it gives the form back. So a dev build scans each body in the
+job that owns it (`pkg.mono.scanning`), on the thread that has it, and keeps a
+**trace** of each scan in the form's own entry (`pkg.mono.trace`,
+`pkg.mono.scans`): the types whose glue, layout and data it asked for, the
 calls with their resolved item and arguments, the tables, closures and
-defaults, all in order. A rebuild plays the trace of an unchanged instance:
-it pushes the same instances in the same order, so the program is the one a
-scan of every body gives, and the body never reaches the stage. A trace
+defaults, all in order. Collection plays the trace, of a new instance as of an
+unchanged one: it pushes the same instances in the same order, so the program
+is the one a scan of every body gives, and the body never reaches the
+collecting job. A trace
 says only what the scan asked for, not what the program made of it. What
 instances share is worked out again in each build: release glue, tables and
 their slots, boundary codecs, and the bodies the compiler writes.
@@ -588,11 +590,12 @@ names are kept once, by the item's own code, for the closures beside it. So
 those questions read no body of an unchanged instance either; the one
 exception is a closure whose item no instance runs, whose body is read again.
 
-A trace also holds the owned hash of each body that the scan read besides
-the instance's own: the defaults of its omitted arguments, and the maker of
-each closure type it names, whose captures are that type's layout. A scan
-whose requests rest on more than that keeps no trace, and its instance is
-scanned in every build:
+What a scan reads of other bodies, as the maker of each closure type it names,
+whose captures are that type's layout, is in the job's reads, which the
+form's entry lists. An argument that a call omits is asked for as what the call
+leaves out, and collection finds its default, whose value may name an
+instance. A scan whose requests rest on more than that keeps no trace, and its
+instance is scanned in every build:
 
 - its body holds code under a `threads_reachable()` guard: whether a
   thread starts is the program's to say;
@@ -610,11 +613,12 @@ A body the compiler writes is written again in every build. A derived
 traversal's methods are instances like any other. An intrinsic's body
 (`is_copy`, a `dbg` body) and an adapter's call have their owned forms
 stored too (`hd_driver`'s `own::made`), so the passes run only on a new one,
-and it goes to the stage only where no trace of it stands.
+and it goes to the stage only where it has no trace.
 
 A release build keeps none: which copy a call runs depends on both bodies.
-Precedent: rustc's `items_of_instance` query, whose stored result a rebuild
-loads in place of the MIR. Cost: linear in what the scans asked for.
+Precedent: rustc's `items_of_instance` query, which runs on each of the
+collector's threads and whose stored result a rebuild loads in place of the
+MIR. Cost: linear in what the scans asked for.
 
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
@@ -965,7 +969,7 @@ thread (`hd_wasm::build`), and links them into one module.
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one
   `hd.init`; each runs exactly the init groups its module reaches, in
-  `InitOrder`'s order (docs/compiler/engines-and-test-runner.md §19.1).
+  the module cycles' order (docs/compiler/engines-and-test-runner.md §19.1).
 - **Custom sections**: `hd.lines`, then the compact `hd.names` in a
   release build, so release omits the standard `name` section, or `name`
   otherwise (crates/hd_wasm/DESIGN.md §15.9).

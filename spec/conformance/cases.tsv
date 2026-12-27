@@ -8687,6 +8687,11 @@ lang/references/boxes/a-for-loop-over-a-boxed-list-keeps-the-list-through-each-e
 lang/references/boxes/an-element-a-function-returns-at-its-lists-last-use-keeps-the-list-through-its-field-read.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.root
 lang/references/boxes/an-element-bound-at-its-lists-last-use-stays-the-lists-element-through-a-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.root
 lang/references/boxes/a-list-returned-through-a-call-keeps-a-boxed-element-for-a-field-read.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.root
+lang/references/boxes/a-push-into-a-boxed-list-ends-its-loan-before-a-copy-of-the-box-is-read.hd	runtime	accept	lang/13-values-and-references.md#r-ref.convert.lend.loan
+lang/references/boxes/a-push-into-a-boxed-list-ends-its-loan-before-a-list-takes-the-box.hd	runtime	accept	lang/13-values-and-references.md#r-ref.convert.lend.loan
+lang/references/boxes/a-mut-reference-to-a-boxed-list-of-local-references-conflicts-with-a-read-through-a-copy.hd	runtime	panic	lang/13-values-and-references.md#r-ref.convert.lend.loan
+lang/references/boxes/a-local-reference-pushed-into-a-boxed-list-outlives-the-lists-last-use.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.scope
+lang/references/boxes/a-local-reference-pushed-into-a-boxed-list-keeps-its-place-unwritten.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.shared
 std/collections/list-and-map-values/a-map-get-result-at-the-maps-last-use-keeps-the-map-through-its-field-read.hd	runtime	accept	std/collections.md#r-std-collections.map.get-borrowed
 std/collections/list-and-map-values/a-list-get-ref-result-at-the-lists-last-use-keeps-the-list-through-its-field-read.hd	runtime	accept	std/collections.md#r-std-collections.list.get-ref
 std/collections/list-and-map-values/a-list-get-mut-result-at-the-lists-last-use-keeps-the-list-through-its-field-read.hd	runtime	accept	std/collections.md#r-std-collections.list.get-mut

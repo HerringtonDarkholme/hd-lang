@@ -24,9 +24,6 @@
     i32.sub
     local.tee $provider1
     global.set $stack
-    local.get $provider1
-    i64.const 0
-    i64.store $heap
     i32.const 20
     call $alloc
     local.tee $provider1.vtable
@@ -39,6 +36,9 @@
     local.get $provider1.vtable
     i32.const 8
     i32.add
+    local.get $provider1
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $provider1
     i32.const 3
@@ -101,7 +101,7 @@
     local.get $provider1.vtable
     call $rt:release_spilled
     ;; 14 |     println("{sum}")
-    i32.const 639 ;; &"{sum}"
+    i32.const 603 ;; &"{sum}"
     i32.const 5
     local.get $provider0
     local.get $provider0.vtable

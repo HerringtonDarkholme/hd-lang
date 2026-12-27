@@ -24,7 +24,7 @@
 //! | `HD_CONFORMANCE_PHASE=runtime` | takes only the cases that run. The others only check, so one mode of CI has them |
 //! | `HD_CONFORMANCE_TIER` | `lang` or `std`: takes only that tier's runtime cases, and reports their times |
 //! | `HD_CONFORMANCE_SHARD=k/n` | takes the `k`th of `n` parts of those cases. CI's two are measured (`data/conformance-shards.tsv`) |
-//! | `HD_CONFORMANCE_DETERMINISM` | builds each program again on the suite's store, once on one thread and once on eight, and fails unless both make the same bytes: `1` for every case, `k/n` for the `k`th of `n` parts by path hash, whatever the shard is, or `warm` for both builds on one thread. Those cases also audit each cache hit |
+//! | `HD_CONFORMANCE_DETERMINISM` | builds each program again on the suite's store, once on one thread and once on eight, and fails unless both make the same bytes: `1` for every case, `k/n` for the `k`th of `n` parts by path hash, whatever the shard is, or `warm` for both builds on one thread. Those cases also audit each cache hit, once: the build again does, which hits all that the first one did |
 //! | `HD_CONFORMANCE_WASM_DIGEST` | `record` keeps the hash of each module that a case runs, in `target/conformance-wasm-digests-<engine>-<pipeline>.tsv`, and `check` fails on any difference from it, which proves that a refactor leaves the emitted code alone |
 //! | `HD_VERIFY` | verifies each body between the stages |
 //! | `HD_TEST_TIMINGS=1` | logs each case's time, that of each of its builds by kind of task, and that in Node |
@@ -231,11 +231,14 @@ impl Job<'_> {
         let reuse = self.reuse.entry(build.label.clone()).or_default();
         let started = Instant::now();
         let run = self.suite.store.run();
-        let out = built(build, &run, reuse, build.threads);
+        // The build again reads each entry that this one hits, and those that it
+        // makes. So it audits them all, and an audit here would be a second one.
+        let audit = build.audit && build.again.is_none();
+        let out = built(build, &run, reuse, build.threads, audit);
         let seconds = started.elapsed().as_secs_f64();
         if let Some(threads) = build.again {
             let run = self.suite.store.run();
-            let again = built(build, &Again(&run), reuse, threads);
+            let again = built(build, &Again(&run), reuse, threads, build.audit);
             alike(&out, &again, [build.threads, threads]);
         }
         let said = described(&out, seconds, out.wasm.as_ref().map(|_| self.modules.len()));
@@ -317,8 +320,15 @@ fn sources(files: &Files, mut into: MemorySources) -> MemorySources {
     into
 }
 
-/// One build of `build` on `store`.
-fn built(build: &Build, store: &dyn CacheStore, reuse: &Reuse, threads: usize) -> Output {
+/// One build of `build` on `store`, which makes each cache hit again and
+/// compares it when `audit`.
+fn built(
+    build: &Build,
+    store: &dyn CacheStore,
+    reuse: &Reuse,
+    threads: usize,
+    audit: bool,
+) -> Output {
     let std = build.package == "std";
     // Cases share one store and usually the same package and entry. The name
     // keeps each program's packs for its own build again.
@@ -386,7 +396,7 @@ fn built(build: &Build, store: &dyn CacheStore, reuse: &Reuse, threads: usize) -
         checked: build.checked,
         report: true,
         verify_own: true,
-        cache_verification: if build.audit {
+        cache_verification: if audit {
             CacheVerification::Always
         } else {
             CacheVerification::TrustValidated
@@ -447,10 +457,10 @@ impl CacheStore for Again<'_> {
             self.0.put(kind, key, bytes);
         }
     }
-    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
+    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) -> bool {
         let mut kept = entries.to_vec();
         kept.retain(|(kind, ..)| *kind != EntryKind::Link);
-        self.0.put_many(&kept);
+        self.0.put_many(&kept) && kept.len() == entries.len()
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.0.touch(kind, key);
@@ -474,10 +484,12 @@ impl CacheStore for Again<'_> {
 /// the store has (#2479, #2485).
 fn alike(first: &Output, again: &Output, threads: [usize; 2]) {
     let (a, b) = (first.wasm.as_deref(), again.wasm.as_deref());
-    if a == b {
+    // Without a module only the reports say that the second one's audit failed.
+    if a == b && (a.is_some() || first.render() == again.render()) {
         return;
     }
     let detail = match (a, b) {
+        (None, None) => format!("they report {}\nand {}", first.render(), again.render()),
         (Some(a), Some(b)) => {
             let at = a.iter().zip(b).position(|(x, y)| x != y);
             let at = at.unwrap_or(a.len().min(b.len()));

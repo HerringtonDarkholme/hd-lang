@@ -6,7 +6,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
@@ -32,9 +32,9 @@
     local.get $value.len
     i32.ge_u
     if
-      i32.const 372 ;; &"index-out-of-bounds"
+      i32.const 336 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 391 ;; &"list index out of bounds"
+      i32.const 355 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -172,7 +172,7 @@
   )
   (func $adapter (result i32)
     ;; 25 |     ident
-    i32.const 368 ;; &vtable[ident#adapter]
+    i32.const 332 ;; &vtable[ident#adapter]
   )
   (func $weaken (param $p i32) (result i32)
     ;; 32 |     p
@@ -203,7 +203,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1

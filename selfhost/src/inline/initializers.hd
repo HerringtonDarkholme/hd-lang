@@ -287,7 +287,8 @@ fn definition[C < RowCost](
     if !left.spend(cost):
         return .None
     places := p.place_refs(pool, b, c, &made.body, loans)
-    .Some((Site { call: c, copy: made.body, places, by_ref: places }, made.hash))
+    hash := made.hash
+    .Some((Site { call: c, copy: box(made), places, by_ref: places }, hash))
 
 # Chooses each bound call whose receiver is closed, opaque results opened.
 # An open receiver's stays bound.
