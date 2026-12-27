@@ -8,27 +8,44 @@
 ## | [`LINES`] | whether as JSON, reports | the lines of each report |
 ## | [`SUMMARY`] | the counts of a command | the summary's JSON line |
 ## | [`FRAMES`] | the [`Trace`] of a program's panic | its lines, below the `panic:` line |
+## | [`NAMES`] | sections of a module, and names of functions | the module's `name` section ([`name_section`]) |
 use pkg.diag.record.{Edit, Fix, Label, Place, Report, read_reports, write_reports}
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
+use pkg.diag.function_names.name_section
 use pkg.diag.trace.{Trace, read_trace}
+use pkg.host_abi.sections.{Section, read_section}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 pub let LINES: u8 = 0
 pub let SUMMARY: u8 = 1
 pub let FRAMES: u8 = 2
+pub let NAMES: u8 = 3
 
-## The text of `job`. One that the compiler never sends stops the stage.
-pub fn run(job: List[u8]) -> string:
+## What `job` gives, a text in UTF-8. One that the compiler never sends stops
+## the stage.
+pub fn run(job: List[u8]) -> List[u8]:
     let mut r = reader(job)
     kind := r.u8()
+    if kind == NAMES: names(&mut r) else: text(kind, &mut r).to_utf8()
+
+fn names(r: &mut Reader) -> List[u8]:
+    let sections: List[Section] = [for _ in 0..r.count() => read_section(r)]
+    let named: List[(u32, string)] = [for _ in 0..r.count() => (r.u32(), r.str())]
+    whole(r)
+    match name_section(&sections, &named):
+        .Ok(section) => section
+        # `hd` made the module just now.
+        .Err(why) => panic("a malformed module: $why")
+
+fn text(kind: u8, r: &mut Reader) -> string:
     if kind == LINES:
-        json := flag(&mut r)
-        lines(&whole_reports(&mut r), json)
+        json := flag(r)
+        lines(&whole_reports(r), json)
     else if kind == SUMMARY:
-        summary_line(&read_summary(&mut r))
+        summary_line(&read_summary(r))
     else if kind == FRAMES:
-        trace := read_trace(&mut r)
-        whole(&r)
+        trace := read_trace(r)
+        whole(r)
         frame_lines(&trace)
     else:
         panic("no diagnostics job $kind")
@@ -67,6 +84,8 @@ fn job(kind: u8) -> Writer:
     w
 
 tests:
+    use pkg.host_abi.sections.FUNCTIONS
+
     it("reads what it wrote"):
         let mut w = writer()
         place := Place { file: .Some("a.hd"), line: .Some(1), end_column: .Some(4294967296) }
@@ -103,7 +122,7 @@ tests:
         for n in [3u64, 4, 5]:
             w.u64(n)
         w.u8(101)
-        done := run(w.bytes)
+        done := string::from_utf8_lossy(run(w.bytes))
         assert(done.ends_with("\"passed\":3,\"failed\":4,\"ignored\":5,\"status\":101}\n"), done)
 
     it("words where a program panicked"):
@@ -116,4 +135,17 @@ tests:
         w.u32(0)
         w.u32(0)
         w.u8(0)
-        assert_equal(run(w.bytes), "    a.hd:3 a.f\n    ... frame repeated 1 more time\n")
+        assert_equal(
+            string::from_utf8_lossy(run(w.bytes)),
+            "    a.hd:3 a.f\n    ... frame repeated 1 more time\n",
+        )
+
+    it("names a module's functions"):
+        let mut w = job(NAMES)
+        w.len(1)
+        w.u8(FUNCTIONS)
+        w.blob(&[2, 0, 0])
+        w.len(1)
+        w.u32(1)
+        w.str("a.f")
+        assert_equal(run(w.bytes), name_section(&[(FUNCTIONS, [2, 0, 0])], &[(1, "a.f")]).unwrap())

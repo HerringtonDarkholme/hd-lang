@@ -1,0 +1,33 @@
+# @dump: stdout
+# @build: std release checked
+# The write of
+# `a-hook-that-writes-what-a-caller-reads-breaks-the-rule-of-std`, made by the
+# callee itself: the checked build finds it.
+use std.meta.cold
+use std.core.Copy
+use std.rt.Drop
+
+let counter = +0
+
+struct Token:
+    pass
+
+impl !Copy for Token
+
+impl Drop for Token:
+    fn drop(&mut self) -> void:
+        counter += 1
+
+@cold
+fn destroy(value: Token) -> void:
+    pass
+
+@cold
+fn observed(value: &i32) -> i32:
+    counter += 1
+    *value
+
+pub fn main() -> void:
+    result := observed(&counter)
+    if result != 0:
+        panic("violated Drop live-reference invariant: observed $result")

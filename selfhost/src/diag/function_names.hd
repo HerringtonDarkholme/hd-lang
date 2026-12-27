@@ -1,0 +1,140 @@
+## The names of a module's functions, for its text (`HD_WAT`) and for a native
+## profiler: every function has one, those of the runtime too, so each call
+## names its callee.
+##
+## Cost: one pass over the sections that name functions, and a step for each
+## function.
+use pkg.host_abi.bytes.Writer
+use pkg.host_abi.sections.{CUSTOM, CUT, FUNCTIONS, IMPORTS, Section, imports, name as section_name}
+use pkg.types.wire.{Reader, reader}
+
+# The number of the subsection of a `name` section with the functions' names.
+let FUNCTION_NAMES: u8 = 1
+
+## The `name` section, from its number on, of the module that has `sections`:
+## its imports, its functions' types and its own `name` section.
+##
+## A function has its name of `names`, or else that of the module's section,
+## or else an import's module and field (`rt:panic`), or else its index. What
+## the module's section says of anything else stays.
+pub fn name_section(
+    sections: &List[Section],
+    names: &List[(u32, string)],
+) -> Result[List[u8], string]:
+    let mut functions: List[string] = []
+    for (id, bytes) in sections:
+        if id == IMPORTS:
+            for import in imports(bytes)?:
+                if import.function:
+                    module := import.module.strip_prefix("hd:").unwrap_or(import.module)
+                    functions.push("$module:${import.name}")
+    for (id, bytes) in sections:
+        if id == FUNCTIONS:
+            let mut r = reader(bytes.clone())
+            count := r.small()
+            # Each function has a type, of a byte or more.
+            if count > u64(r.left()):
+                return .Err(CUT)
+            for _ in 0..count:
+                functions.push("func${functions.len()}")
+    let mut kept = Writer {}
+    for (id, bytes) in sections:
+        if id == CUSTOM:
+            let mut r = reader(bytes.clone())
+            _ := section_name(&mut r)
+            while r.ok() && !r.at_end():
+                part := r.u8()
+                body := sized(&mut r)
+                if part == FUNCTION_NAMES:
+                    let mut r = reader(body)
+                    for _ in 0..r.small():
+                        if !r.ok():
+                            return .Err(CUT)
+                        index := usize(r.small())
+                        rename(&mut functions, index, section_name(&mut r))
+                else:
+                    kept.byte(part)
+                    kept.len(body.len())
+                    kept.bytes.extend(body)
+            if !r.ok():
+                return .Err(CUT)
+    for (index, name) in names:
+        rename(&mut functions, usize(index), name)
+    .Ok(section(&functions, kept.bytes))
+
+# A function index past the module's names nothing.
+fn rename(functions: &mut List[string], index: usize, name: string) -> void:
+    if index < functions.len():
+        functions[index] = name
+
+fn sized(r: &mut Reader) -> List[u8]:
+    n := usize(r.small())
+    r.raw(n)
+
+fn section(functions: &List[string], kept: List[u8]) -> List[u8]:
+    let mut map = Writer {}
+    map.len(functions.len())
+    for (index, name) in functions.iter().enumerate():
+        map.len(index)
+        map.text(*name)
+    let mut body = Writer {}
+    body.text("name")
+    body.byte(FUNCTION_NAMES)
+    body.len(map.bytes.len())
+    body.bytes.extend(map.bytes)
+    body.bytes.extend(kept)
+    let mut out = Writer {}
+    out.byte(CUSTOM)
+    out.len(body.bytes.len())
+    out.bytes.extend(body.bytes)
+    out.bytes
+
+tests:
+    # A module of an imported `hd:rt.panic` (0), a memory, and three functions
+    # of which its section names 1 `own`, with its local 0 `x`.
+    fn module() -> List[Section]:
+        let mut imports = Writer {}
+        imports.len(2)
+        for (module, name, rest) in [("env", "m", [2u8, 0, 1]), ("hd:rt", "panic", [0, 0])]:
+            imports.text(module)
+            imports.text(name)
+            imports.bytes.extend(rest)
+        let mut own = Writer {}
+        own.text("name")
+        own.bytes.extend([1, 6, 1, 1, 3])
+        own.bytes.extend("own".to_utf8())
+        own.bytes.extend(local())
+        [(IMPORTS, imports.bytes), (FUNCTIONS, [3, 0, 0, 0]), (CUSTOM, own.bytes)]
+
+    # What the section says of the local.
+    fn local() -> List[u8]:
+        [2, 6, 1, 1, 1, 0, 1, 120]
+
+    # The functions that `names` names, and what is after them.
+    fn read(bytes: List[u8]) -> (string, List[u8]):
+        let mut r = reader(bytes)
+        assert_equal((r.u8(), r.small()), (CUSTOM, u64(r.left())))
+        assert_equal((section_name(&mut r), r.u8()), ("name", FUNCTION_NAMES))
+        let mut map = reader(sized(&mut r))
+        names := [for i in 0..map.small() => (map.small() == i, section_name(&mut map))._1]
+        assert(map.ok() && map.at_end())
+        (names.join(" "), r.rest())
+
+    it("each function has a name, and what else is named keeps its own"):
+        made := name_section(&module(), &[(2, "origin"), (9, "none")]).unwrap()
+        assert_equal(read(made), ("rt:panic own origin func3", local()))
+
+    it("a name that is given wins over the section's"):
+        made := name_section(&module(), &[(1, "origin")]).unwrap()
+        assert_equal(read(made), ("rt:panic origin func2 func3", local()))
+
+    it("a module without names gets them"):
+        made := name_section(&[(FUNCTIONS, [1, 0])], &[]).unwrap()
+        assert_equal(read(made), ("func0", []))
+
+    it("a section that is cut short is told"):
+        for i in 0..3:
+            let mut sections = module()
+            let (id, bytes) = sections[i].clone()
+            sections[i] = (id, bytes.slice(0, bytes.len() - 1))
+            assert(name_section(&sections, &[]).is_err(), "$i")

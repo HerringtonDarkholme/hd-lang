@@ -1,0 +1,4 @@
+# @dump: diagnostics
+# A missing name that is a module of std offers the module (#1876).
+pub fn main() -> void:
+    a := json

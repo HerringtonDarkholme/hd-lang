@@ -29,7 +29,7 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     // Total, Eq and FormatWalk all use walk. Count checked bodies before
     // linking can discard an unused build traversal and its directories.
     let entry = checked_module(include_str!(
-        "../all/programs/structure_specialize/source.hd"
+        "../cases/structure/a-generated-walk-specializes-and-an-enum-get-keeps-its-check.hd"
     ));
     let pool = InternPool::new();
     let paths = PathTable::new();

@@ -1,4 +1,5 @@
 # @dump: stdout
+# @build: dev | release
 trait Grow:
     fn grow(self, depth: i32) -> i32
 

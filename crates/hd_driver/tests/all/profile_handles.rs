@@ -1,10 +1,6 @@
-//! A runtime profile's host method may return a value of another trait
-//! the profile declares itself: a handle the profile made
-//! (`module.resource.closed`, spec/conformance/README.md "Runtime Profiles").
-//! It crosses as its number, and its methods are imported from
-//! `hd:<Trait>` by name with the number first, including a method that
-//! returns its own trait (#1551). A method no code calls is imported by
-//! no one.
+//! Host traits that a runtime profile names: relinking after an edit, the
+//! host side of a supertrait, and the adapters' reach. What each program
+//! imports is stage cases (`tests/cases/host-handles/`).
 
 use std::io::Write as _;
 use std::process::Stdio;
@@ -18,13 +14,9 @@ const FILES: &str = include_str!("programs/profile_handles/files.hd");
 
 const MAIN: &str = include_str!("programs/profile_handles/main.hd");
 
-/// Builds `main.hd` with `text` under a profile of the traits `traits`
-/// that it declares, or under the default profile when there are none.
-fn build(text: &str, traits: &[&str]) -> Output {
-    build_in(&crate::warm_store(), text, traits)
-}
-
-/// [`build`] on `store`.
+/// Builds `main.hd` with `text` on `store`, under a profile of the traits
+/// `traits` that it declares, or under the default profile when there are
+/// none.
 fn build_in(store: &dyn CacheStore, text: &str, traits: &[&str]) -> Output {
     build_in_mode(store, text, traits, BuildProfile::Checked, OptLevel::Dev)
 }
@@ -169,58 +161,6 @@ fn host_adapter_reaches(
     false
 }
 
-#[test]
-fn a_returned_profile_trait_value_is_a_handle_whose_methods_take_its_number() {
-    let out = build(&format!("{FILES}{MAIN}"), &["Files", "FileHandle"]);
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    let wasm = out.wasm.as_deref().expect("the program links");
-    assert_eq!(
-        profile_imports(wasm),
-        [
-            "hd:FileHandle close",
-            "hd:FileHandle read.finish",
-            "hd:FileHandle read.start",
-            "hd:Files open.finish",
-            "hd:Files open.start",
-        ]
-    );
-}
-
-#[test]
-fn a_handle_trait_that_its_own_method_returns_links() {
-    let text = format!(
-        "{FILES}    fn again(&mut self) -> *mut dyn FileHandle\n{MAIN}    let _ = handle.again()\n"
-    );
-    let out = build(&text, &["Files", "FileHandle"]);
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    let wasm = out.wasm.as_deref().expect("the program links (#1551)");
-    assert_eq!(
-        profile_imports(wasm),
-        [
-            "hd:FileHandle again",
-            "hd:FileHandle close",
-            "hd:FileHandle read.finish",
-            "hd:FileHandle read.start",
-            "hd:Files open.finish",
-            "hd:Files open.start",
-        ]
-    );
-}
-
-/// The trait method's edit leaves every body's TIR as it was. No code
-/// calls the new method, so its slot is a trap that crosses nothing.
-#[test]
-fn an_uncalled_self_returning_handle_method_links_after_the_handle_free_build() {
-    let store = crate::warm_store();
-    let traits = ["Files", "FileHandle"];
-    let free = build_in(&store, &format!("{FILES}{MAIN}"), &traits);
-    let free = free.wasm.as_deref().expect("the handle-free program links");
-    let text = format!("{FILES}    fn again(self) -> *mut dyn FileHandle\n{MAIN}");
-    let out = build_in(&store, &text, &traits);
-    let wasm = out.wasm.as_deref().expect("the program links");
-    assert_eq!(profile_imports(wasm), profile_imports(free));
-}
-
 /// A handle trait's new method relinks, though no body changed; no code
 /// calls it, so it imports nothing.
 #[test]
@@ -239,22 +179,6 @@ fn a_handle_trait_edit_relinks() {
         !imports.contains(&"hd:FileHandle name".to_owned()),
         "{imports:?}"
     );
-}
-
-/// A host trait of the ABI table links only the methods the program
-/// calls: `println` alone imports no `write_error`.
-#[test]
-fn an_uncalled_host_method_is_not_imported() {
-    let out = build(include_str!("programs/profile_handles/hello.hd"), &[]);
-    let Some(wasm) = out.wasm.as_deref() else {
-        panic!("{}", out.render());
-    };
-    assert_eq!(profile_imports(wasm), ["hd:Console write_sync"]);
-    let out = build(include_str!("programs/profile_handles/hello_error.hd"), &[]);
-    let Some(wasm) = out.wasm.as_deref() else {
-        panic!("{}", out.render());
-    };
-    assert_eq!(profile_imports(wasm), ["hd:Console write_error_sync"]);
 }
 
 /// A coded `ConsoleError` decoder validates its enum and integer payloads
@@ -339,38 +263,6 @@ try {{
         );
     }
     Ok(())
-}
-
-#[test]
-fn the_builtin_file_handle_needs_no_private_codecs() {
-    // FsRead.open returns File. Its set_times accepts FileTimes, but
-    // built-in methods use the ABI table even for private fields.
-    let out = build_in(
-        &hd_testkit::warm_std_store(),
-        include_str!("programs/profile_handles/builtin_file.hd"),
-        &[],
-    );
-    assert!(out.wasm.is_some(), "{}", out.render());
-    let units = &out.counters.units_emitted;
-    assert!(!units.is_empty());
-    assert!(
-        !units
-            .iter()
-            .any(|p| matches!(p.as_str(), "std/host/host_encode" | "std/host/host_decode"))
-    );
-}
-
-#[test]
-fn a_profile_still_encodes_the_same_private_file_times() {
-    let out = build_in(
-        &hd_testkit::warm_std_store(),
-        include_str!("programs/profile_handles/profile_file_times.hd"),
-        &["Times"],
-    );
-    assert!(out.wasm.is_some(), "{}", out.render());
-    let units = &out.counters.units_emitted;
-    assert!(units.iter().any(|p| p == "std/host/host_encode"));
-    assert!(!units.iter().any(|p| p == "std/host/host_decode"));
 }
 
 /// Builds an integration test file `file` whose one case calls its own

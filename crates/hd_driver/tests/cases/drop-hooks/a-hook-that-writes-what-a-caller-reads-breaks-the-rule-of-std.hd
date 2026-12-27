@@ -1,0 +1,34 @@
+# @dump: stdout
+# @build: std release checked
+# `module.rt.drop.caller-read`: this hook writes a global that a caller holds
+# a reference to, which no build finds. The value that the caller then reads
+# shows the boundary; it is no accepted behavior. The hooks of std are
+# reviewed by `selfhost/tests/drop_hooks.hd`.
+use std.meta.cold
+use std.core.Copy
+use std.rt.Drop
+
+let counter = +0
+
+struct Token:
+    pass
+
+impl !Copy for Token
+
+impl Drop for Token:
+    fn drop(&mut self) -> void:
+        counter += 1
+
+@cold
+fn destroy(value: Token) -> void:
+    pass
+
+@cold
+fn observed(value: &i32) -> i32:
+    destroy(Token {})
+    *value
+
+pub fn main() -> void:
+    result := observed(&counter)
+    if result != 0:
+        panic("violated Drop live-reference invariant: observed $result")

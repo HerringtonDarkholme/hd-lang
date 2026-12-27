@@ -1,0 +1,19 @@
+# @dump: functions
+# @profile: disposed-file
+# No code calls `again`, so its slot is a trap that crosses nothing: the
+# imports are those of `a-handles-methods-are-imported-by-its-trait`.
+pub enum IoError:
+    Failed(message: string)
+    Closed
+
+pub trait FileHandle:
+    fn read!(&mut self) -> Result[string, IoError]
+    fn close(&mut self) -> Result[void, IoError]
+    fn again(self) -> *mut dyn FileHandle
+pub trait Files:
+    fn open!(&self) -> *mut dyn FileHandle
+
+pub fn main!() -> void $ Files:
+    let handle: &mut dyn FileHandle = $.use(Files).open!()
+    let _ = handle.close()
+    let _ = handle.read!()

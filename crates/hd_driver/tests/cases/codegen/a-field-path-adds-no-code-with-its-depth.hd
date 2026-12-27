@@ -1,0 +1,36 @@
+# @dump: wat
+# A field's offset is known when the program is built, so a path of two
+# fields and one of six are the same code.
+struct S0:
+    item: i32
+
+struct S1:
+    child: S0
+
+struct S2:
+    child: S1
+
+struct S3:
+    child: S2
+
+struct S4:
+    child: S3
+
+struct S5:
+    child: S4
+
+struct S6:
+    child: S5
+
+fn write2(value: &mut S2) -> void:
+    value.child.child.item += 1
+
+fn write6(value: &mut S6) -> void:
+    value.child.child.child.child.child.child.item += 1
+
+pub fn main() -> void $ Console:
+    let mut near = S2 { child: S1 { child: S0 { item: 0 } } }
+    write2(&mut near)
+    let mut far = S6 { child: S5 { child: S4 { child: S3 { child: S2 { child: S1 { child: S0 { item: 0 } } } } } } }
+    write6(&mut far)
+    println(near.child.child.item + far.child.child.child.child.child.child.item)

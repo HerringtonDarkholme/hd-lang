@@ -7,8 +7,8 @@ use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, CachePlace, Goal};
 
 use crate::asked::cache;
-use crate::report::Diag;
-use crate::{Pipeline, disk, wat};
+use crate::report::{self, Diag};
+use crate::{Pipeline, disk};
 
 /// A module, with what else its build gave.
 pub(crate) struct Artifact {
@@ -19,6 +19,23 @@ pub(crate) struct Artifact {
     /// for them (`Program::c_tables`) and the module is no stored one: each
     /// its path, its library and its table.
     pub(crate) c_tables: Option<Vec<u8>>,
+}
+
+/// Whether `hd build` writes `NAME.wat` beside each module (`HD_WAT`): its
+/// text, every function by hd's own name, runtime helpers included
+/// (`call $rt:retain`), one instruction per line, so `scripts/ir-audit.py DIR`
+/// reads the bench programs as it reads the stage baselines (#1973). Such a
+/// build records its instruction origins, which bypasses the stored artifact.
+pub(crate) fn writes_text() -> bool {
+    std::env::var_os("HD_WAT").is_some()
+}
+
+/// The text of `wasm`, with `names` for its functions.
+///
+/// cost: the text.
+fn text(mut wasm: Vec<u8>, names: &[(u32, &str)]) -> Result<String, String> {
+    report::name_functions(&mut wasm, names)?;
+    wasmprinter::print_bytes(wasm).map_err(|e| e.to_string())
 }
 
 /// The module of `program`, kept in `store` at `place` once it is built
@@ -54,12 +71,9 @@ pub(crate) fn artifact(
     let text = if out.instruction_origins.is_empty() {
         None
     } else {
-        let names: Vec<(u32, &str)> = out
-            .instruction_origins
-            .iter()
-            .map(|f| (f.index, f.name.as_str()))
-            .collect();
-        Some(wat::text(&wasm, &names).map_err(|e| format!("HD_WAT: {e}"))?)
+        let origins = out.instruction_origins.iter();
+        let names: Vec<_> = origins.map(|f| (f.index, f.name.as_str())).collect();
+        Some(text(wasm.clone(), &names).map_err(|e| format!("HD_WAT: {e}"))?)
     };
     let native_profile = hd_run::NativeProfiler::from_env().is_some();
     let span = hd_base::trace::span("phase", || "positions section".to_owned());
@@ -68,7 +82,9 @@ pub(crate) fn artifact(
     hd_run::frames::cut_inlined(&mut wasm);
     if native_profile {
         wasm.extend(section);
-        wasm = wat::for_native_profiler(&wasm)?;
+        let table = hd_run::frames::LineTable::parse(&wasm)?;
+        let names: Vec<_> = table.function_names().collect();
+        report::name_functions(&mut wasm, &names)?;
         hd_run::frames::cut_names(&mut wasm);
     } else {
         hd_run::frames::cut_names(&mut wasm);

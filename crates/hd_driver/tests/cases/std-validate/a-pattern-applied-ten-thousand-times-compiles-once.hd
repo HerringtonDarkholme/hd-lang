@@ -1,0 +1,45 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# A pattern is compiled when its rule is made, a broken one too: ten thousand
+# applications allocate fewer blocks than one more compilation would, by the
+# count of the checked allocator.
+use std.rt.checked.allocated
+use std.validate.{Pattern, Rule, Validate, ValidationContext, pattern}
+
+struct Repeated:
+    rule: Pattern[string]
+    text: string
+
+impl Validate for Repeated:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        let index: usize = 0
+        while index < 10000:
+            self.rule.apply(&self.text, context)
+            index += 1
+
+fn check(ok: bool, what: string) -> void:
+    if !ok:
+        panic(what)
+
+pub fn main() -> void $ Console:
+    let before = allocated()
+    value := Repeated { rule: pattern("^[a-z][a-z0-9_]{2,31}$"), text: "valid_user42" }
+    compiled := allocated() - before
+    check(value.clone().validated().is_ok(), "the text fits")
+    before = allocated()
+    check(value.validated().is_ok(), "the text still fits")
+    check(allocated() - before < compiled, "the pattern was compiled again")
+
+    broken := Repeated { rule: pattern("["), text: "anything" }
+    match broken.validated():
+        .Err(.Definition(path, reason)) => println("${path.len()} steps: $reason")
+        _ => panic("expected the pattern's own error")
+
+    other := Repeated {
+        rule: pattern("^other$", message=.Some("custom mismatch")),
+        text: "valid_user42",
+    }
+    match other.validated():
+        .Err(.Invalid(issues, _)) =>
+            println("${issues.len()} ${issues[0].problem.code} ${issues[0].problem.message}")
+        _ => panic("expected a mismatch")

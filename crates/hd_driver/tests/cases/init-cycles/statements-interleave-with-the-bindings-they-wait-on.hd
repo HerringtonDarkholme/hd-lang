@@ -1,0 +1,50 @@
+# @dump: stdout
+# @build: dev | release
+# The `y` of b is constant-initialized, and `${y}` gives it a static slot,
+# which holds 1 before the cycle's first statement: the `x` of a reads it
+# before the init of b starts.
+use pkg.mix.b.{get_w}
+use pkg.log.{recorded}
+
+pub fn main() -> void $ Console:
+    println(get_w())
+    for line in recorded():
+        println(line)
+
+# @file: log/mod.hd
+let mut lines: List[string] = []
+
+pub fn record(line: string) -> void:
+    lines.push(line)
+
+pub fn recorded() -> List[string]:
+    lines.clone()
+
+# @file: mix/mod.hd
+pub use pkg.mix.{b}
+
+# @file: mix/a.hd
+use pkg.mix.b.{get_y}
+use pkg.log.{record}
+
+let x = get_y() + 1
+record("a second")
+let z = x * 10
+
+pub fn get_z() -> i32:
+    z
+
+# @file: mix/b.hd
+use pkg.mix.a.{get_z}
+use pkg.log.{record}
+
+let y = +1
+record("b y ${y}")
+let w = get_z() + 1
+record("b w ${w}")
+
+pub fn get_y() -> i32:
+    y
+
+pub fn get_w() -> i32:
+    w

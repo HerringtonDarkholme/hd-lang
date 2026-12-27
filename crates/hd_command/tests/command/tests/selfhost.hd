@@ -355,7 +355,7 @@ it("checks the modules of a cycle apart", timeout=5minutes):
 
 # The program whose match has 500 guarded arms and `arms` arms `(0, k, _)`
 # before a final `_`. Its checks take `1009 * arms + 4016` steps:
-# `match_of_work` of `crates/hd_driver/tests/all/match_work.rs`, for these
+# `match_of_work` of `tools/src/metrics_scale_builds.hd`, for these
 # numbers.
 fn matches!(arms: usize) -> string $ FsRead:
     let mut lines: List[string] = []

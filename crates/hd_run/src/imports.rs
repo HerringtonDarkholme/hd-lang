@@ -149,16 +149,19 @@ pub fn module_exports(wasm: &[u8]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The sections of `wasm` that say what it needs and what it is, each its id
-/// and its body: its imports, its exports and the custom sections `named`
-/// (`selfhost/src/host_abi/module.hd` reads them).
+/// The sections of `wasm` with an id of `ids`, and its custom ones `named`,
+/// each its id and its body: what `selfhost/src/host_abi/sections.hd` reads.
 ///
 /// cost: a step for each section, and the name of each custom one.
-pub fn sections_of<'a>(wasm: &'a [u8], named: &[&str]) -> Result<Vec<(u8, &'a [u8])>, String> {
+pub fn sections_of<'a>(
+    wasm: &'a [u8],
+    ids: &[u8],
+    named: &[&str],
+) -> Result<Vec<(u8, &'a [u8])>, String> {
     let is_named = |body| (Bytes { b: body, at: 0 }.name()).is_ok_and(|n| named.contains(&&*n));
     Ok(all_sections(wasm)?
         .into_iter()
-        .filter(|&(id, _, body)| matches!(id, 2 | 7) || (id == 0 && is_named(body)))
+        .filter(|&(id, _, body)| ids.contains(&id) || (id == 0 && is_named(body)))
         .map(|(id, _, body)| (id, body))
         .collect())
 }
@@ -274,14 +277,14 @@ mod tests {
         e.extend(b"hd.init");
         e.extend([0, 0]);
         assert_eq!(module_exports(&e).expect("exports"), ["hd.init"]);
-        // Those that say what a module is.
+        // Those that are asked for.
         let ids = |wasm, named| {
-            let sections = sections_of(wasm, named).expect("sections");
+            let sections = sections_of(wasm, &[2, 7], named).expect("sections");
             sections.iter().map(|s| s.0).collect::<Vec<_>>()
         };
         assert_eq!(ids(&m, &[]), [2]);
         assert_eq!(ids(&m, &["y", "x"]), [0, 2]);
         assert_eq!(ids(&e, &["x"]), [7]);
-        assert!(sections_of(b"not wasm", &[]).is_err());
+        assert!(sections_of(b"not wasm", &[], &[]).is_err());
     }
 }

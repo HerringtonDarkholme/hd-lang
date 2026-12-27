@@ -13,6 +13,7 @@ use pkg.host.Launcher
 use pkg.host_abi.bytes.Writer as Bytes
 use pkg.host_abi.c.{Table, encode}
 use pkg.host_abi.schema.{Contract, Identity, Interface}
+use pkg.host_abi.sections.Section
 use pkg.host_abi.table.TABLE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
@@ -247,9 +248,6 @@ pub enum Written:
     ## No sections, for this reason.
     NoModule(why: string)
     Sections(sections: List[Section])
-
-## A section of a module: its number and its bytes.
-pub type Section = (u8, List[u8])
 
 ## A custom section.
 pub fn custom(name: string, bytes: List[u8]) -> Section:

@@ -552,7 +552,7 @@ tests:
             assert(spent <= 2 * work, reason="$spent steps, and $work")
 
     it("stops an exponential match with few cells kept"):
-        # The 3-SAT match of `match_work.rs`, 129 clauses over 30 columns.
+        # A 3-SAT match, 129 clauses over 30 columns.
         let mut m = Arms {}
         let (yes, no) = (m.literal("true"), m.literal("false"))
         let seed: u64 = 11400714819323198485

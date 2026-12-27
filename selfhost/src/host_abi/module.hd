@@ -9,13 +9,9 @@
 use pkg.host_abi.c.{Table, decode as decode_tables}
 use pkg.host_abi.schema.{Contract, decode as decode_contract}
 use pkg.host_abi.table.{PRIMITIVES, RUNTIME_IMPORTS, RUNTIME_MODULES, TABLE}
-use pkg.types.wire.{Reader, reader}
+use pkg.host_abi.sections.{EXPORTS, IMPORTS, CUT, Section, imports, name}
+use pkg.types.wire.reader
 use std.collections.Set
-
-# The sections of the import and of the export list. A custom section has the
-# number 0 and a name.
-let IMPORTS: u8 = 2
-let EXPORTS: u8 = 7
 
 ## What the sections of a module hold.
 pub struct Said:
@@ -38,16 +34,16 @@ pub enum Fault:
 
 ## What `sections` say, each its number and its bytes: those that
 ## `hd_run::sections_of` picks of a module.
-pub fn said(sections: &List[(u8, List[u8])]) -> Result[Said, Fault]:
+pub fn said(sections: &List[Section]) -> Result[Said, Fault]:
     let mut out = Said {}
     let mut met: Set[string] = Set::new()
     for (id, bytes) in sections:
-        let mut r = reader(bytes.clone())
         if id == IMPORTS:
-            for _ in 0..r.small():
-                import := read_import(&mut r).map_err(fn(why): Fault.Invalid(why))?
-                out.imports.push(import)
-        else if id == EXPORTS:
+            for import in imports(bytes).map_err(fn(why): Fault.Invalid(why))?:
+                out.imports.push((import.module, import.name))
+            continue
+        let mut r = reader(bytes.clone())
+        if id == EXPORTS:
             for _ in 0..r.small():
                 if !r.ok():
                     break
@@ -59,48 +55,9 @@ pub fn said(sections: &List[(u8, List[u8])]) -> Result[Said, Fault]:
                 return .Err(.Metadata("a second section `$custom`"))
             out.custom(custom, r.rest()).map_err(fn(why): Fault.Metadata(why))?
         if !r.ok():
-            return .Err(.Invalid("a section ends early"))
+            return .Err(.Invalid(CUT))
     out.bound().map_err(fn(why): Fault.Metadata(why))?
     .Ok(out)
-
-fn name(r: &mut Reader) -> string:
-    n := usize(r.small())
-    string::from_utf8_lossy(r.raw(n))
-
-# The module and the name of the next import, past what it imports.
-fn read_import(r: &mut Reader) -> Result[(string, string), string]:
-    import := (name(r), name(r))
-    if !r.ok():
-        return .Err("a section ends early")
-    match r.u8():
-        # A function, by its type.
-        0 => _ := r.small()
-        # A table.
-        1 =>
-            value_type(r)
-            limits(r)
-        # A memory.
-        2 => limits(r)
-        # A global, and whether it changes.
-        3 =>
-            value_type(r)
-            _ := r.u8()
-        # A tag, by its type.
-        4 => _ := (r.u8(), r.small())
-        kind => return .Err("an import of unknown kind $kind")
-    .Ok(import)
-
-# One byte, or a reference type: `(ref null? ht)`.
-fn value_type(r: &mut Reader) -> void:
-    kind := r.u8()
-    if kind == 0x63 || kind == 0x64:
-        _ := r.small()
-
-fn limits(r: &mut Reader) -> void:
-    flags := r.u8()
-    _ := r.small()
-    if flags & 1 != 0:
-        _ := r.small()
 
 impl Said:
     # Takes the custom section `name`.
