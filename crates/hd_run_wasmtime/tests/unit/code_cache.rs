@@ -623,12 +623,8 @@ mod tests {
         let (engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
         let packs = MemoryStore::default();
         let source = include_str!("programs/code_cache.hd");
-        let edit = source.replace(
-            "    println(\"total",
-            "    println(\"in all\")\n    println(\"total",
-        );
-        assert_ne!(source, edit);
-        for (source, again) in [(source, false), (edit.as_str(), true), (source, true)] {
+        let edit = include_str!("programs/code_cache_edited.hd");
+        for (source, again) in [(source, false), (edit, true), (source, true)] {
             let wasm = program_of(source);
             let (image, stats) = precompile_with(&packs, &engine, salt, b"a", &wasm, 1);
             let none = MemoryStore::default();

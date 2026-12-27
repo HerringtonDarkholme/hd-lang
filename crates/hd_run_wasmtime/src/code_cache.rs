@@ -355,6 +355,7 @@ pub fn compile_test_with(
         let packs = Arc::clone(packs);
         let write = move || write(&*packs, key, salt, &lock(&session));
         if jobs > 1 {
+            // cost: one thread for each test program that got a function.
             lock(&WRITING).push(std::thread::spawn(write));
         } else {
             write();
