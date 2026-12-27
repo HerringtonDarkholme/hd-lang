@@ -19,13 +19,13 @@ use hd_run_wasmtime::{EngineConfig, HostIo, Ran, WasmtimeEngine, WasmtimeSession
 mod parity;
 
 /// A session's standard output and error, read after each input.
-struct Streams {
-    out: Shared,
-    err: Shared,
+pub(crate) struct Streams {
+    pub(crate) out: Shared,
+    pub(crate) err: Shared,
 }
 
 /// Runs `body` with a new session, on a thread with the stack it needs.
-fn with_session(body: impl FnOnce(&mut WasmtimeSession, &Streams) + Send) {
+pub(crate) fn with_session(body: impl FnOnce(&mut WasmtimeSession, &Streams) + Send) {
     with_session_input(None, body);
 }
 
@@ -74,8 +74,8 @@ fn with_session_input(
 
 /// The inputs the session keeps, as the `repl#N` files of the next build,
 /// and the session they run in.
-struct Repl<'s> {
-    session: &'s mut WasmtimeSession,
+pub(crate) struct Repl<'s> {
+    pub(crate) session: &'s mut WasmtimeSession,
     /// The std every build of the session uses.
     std: &'s hd_driver::StandardLibrary,
     files: hd_project::MemorySources,
@@ -84,14 +84,14 @@ struct Repl<'s> {
     /// with status 0, so later inputs see it.
     kept: BTreeMap<u32, (String, bool)>,
     /// The build cache every build of the session shares.
-    store: hd_cache::MemoryStore,
+    store: hd_cache::OverlayStore<'static>,
     /// What the session's linked modules hold, for the next build.
     metadata: hd_driver::Session,
 }
 
 impl Repl<'_> {
     /// Builds the next input over the kept ones and runs it.
-    fn input(&mut self, text: &str) -> Outcome {
+    pub(crate) fn input(&mut self, text: &str) -> Outcome {
         let built = self.build(text);
         self.run(built)
     }
@@ -246,19 +246,19 @@ struct Built {
     added: Option<hd_driver::Session>,
 }
 
-fn repl(session: &mut WasmtimeSession) -> Repl<'_> {
+pub(crate) fn repl(session: &mut WasmtimeSession) -> Repl<'_> {
     Repl {
         session,
         std: hd_testkit::std_library(),
         files: hd_project::MemorySources::default(),
         next: 0,
         kept: BTreeMap::new(),
-        store: hd_cache::MemoryStore::default(),
+        store: hd_testkit::warm_std_store(),
         metadata: hd_driver::Session::linked(),
     }
 }
 
-fn text(stream: &Shared) -> String {
+pub(crate) fn text(stream: &Shared) -> String {
     String::from_utf8(stream.take()).expect("UTF-8")
 }
 
@@ -922,7 +922,7 @@ fn a_program_run_records_no_journal() {
     let main = include_str!("programs/repl/a_program_run_records_no_journal.hd");
     let mut src = hd_project::MemorySources::default();
     src.insert("main.hd", main);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let goal = hd_driver::Goal::Program {
         entry: "main".into(),
@@ -1317,83 +1317,6 @@ fn a_later_input_first_reads_a_runtime_constant() {
         let read = include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant.hd");
         assert_eq!(repl.input(read), Outcome::Exit(0), "{}", text(&io.err));
         assert_eq!(text(&io.out), "70000\n");
-    });
-}
-
-/// Old input code is bounded by live execution state, rather than by the
-/// number of inputs. The binding is deliberately outside the base module:
-/// it must survive reclamation of its defining instance as a host global.
-#[test]
-fn completed_execution_epochs_do_not_accumulate_in_a_long_session() {
-    with_session(|session, io| {
-        let mut repl = repl(session);
-        // Prime the binding helper too: a module that defines reusable
-        // code correctly survives, unlike the next binding-only epoch.
-        for input in ["+0\n", "let primer = +0\n"] {
-            assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
-        }
-        text(&io.out);
-        let primed = repl.session.retention();
-        assert!(primed.is_ok(), "primed retention: {primed:?}");
-        assert_eq!(
-            repl.input("let total = +0\n"),
-            Outcome::Exit(0),
-            "{}",
-            text(&io.err)
-        );
-        let binding = repl.session.retention();
-        assert!(binding.is_ok(), "binding retention: {binding:?}");
-        assert_eq!(
-            binding.unwrap_or_default().kept_modules,
-            primed.unwrap_or_default().kept_modules,
-            "the binding epoch must be reclaimable"
-        );
-        let mut first_budget = None;
-        let mut peak_instances = 0;
-        for input in 1..=1000 {
-            assert_eq!(
-                repl.input("total += +1\n"),
-                Outcome::Exit(0),
-                "{}",
-                text(&io.err)
-            );
-            let held = repl.session.retention();
-            assert!(
-                held.is_ok(),
-                "session retention after input {input}: {held:?}"
-            );
-            let held = held.unwrap_or_default();
-            assert_eq!(
-                held.shared_extensions, 0,
-                "extension pinned outside the Store: {held:?}"
-            );
-            assert!(
-                held.dead_bytes < held.live_bytes,
-                "overdue compaction: {held:?}"
-            );
-            assert!(held.minimum_module_bytes > 0, "{held:?}");
-            let budget = held.kept_modules + held.live_bytes.div_ceil(held.minimum_module_bytes);
-            assert!(held.instances <= budget, "input {input}: {held:?}");
-            assert_eq!(held.instances, held.modules, "input {input}: {held:?}");
-            peak_instances = peak_instances.max(held.instances);
-            if input == 100 {
-                first_budget = Some(budget);
-            }
-            if input == 1000 {
-                assert!(held.compactions > 0, "no Store was reclaimed: {held:?}");
-                assert!(
-                    held.snapshot_bytes < held.live_bytes,
-                    "not sparse: {held:?}"
-                );
-                assert!(
-                    first_budget.is_some_and(|first| peak_instances <= first),
-                    "retention grew with input count: first={first_budget:?}, peak={peak_instances}, {held:?}"
-                );
-            }
-        }
-        assert_eq!(repl.input("total\n"), Outcome::Exit(0), "{}", text(&io.err));
-        assert_eq!(text(&io.out), "1000 : i32\n");
-        assert_eq!(text(&io.err), "");
     });
 }
 
@@ -2081,7 +2004,7 @@ fn a_rebuilt_session_reads_no_fifo_again() {
 
 fn build_linked_input(
     files: &hd_project::MemorySources,
-    store: &hd_cache::MemoryStore,
+    store: &dyn hd_cache::CacheStore,
     metadata: &hd_driver::Session,
     failed: &[u32],
     number: u32,
@@ -2123,7 +2046,7 @@ fn linked_checkpoints_restore_aliases_and_replay_only_the_active_tail() {
     for cap in [1024, 20_000, 1_000_000] {
         with_session(move |session, io| {
             session.set_journal_cap(cap);
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let mut files = hd_project::MemorySources::default();
             let mut metadata = hd_driver::Session::linked();
             let mut sources = Vec::new();
@@ -2198,7 +2121,7 @@ fn linked_cancelled_input_rolls_back_before_the_next_extension() {
     for cap in [1, 1_000_000] {
         with_session(move |session, io| {
             session.set_journal_cap(cap);
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let mut files = hd_project::MemorySources::default();
             let mut metadata = hd_driver::Session::linked();
             let first = include_str!(
@@ -2273,7 +2196,7 @@ fn linked_panic_retains_escaped_closure_code_across_a_checkpoint() {
     for cap in [1, 1_000_000] {
         with_session(move |session, io| {
             session.set_journal_cap(cap);
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let mut files = hd_project::MemorySources::default();
             let mut metadata = hd_driver::Session::linked();
             let inputs = [
@@ -2326,7 +2249,7 @@ fn a_historical_rebuild_adopts_a_linked_base_on_both_hosts() {
     use std::io::Write as _;
     with_session(|session, io| {
         session.set_journal_cap(1);
-        let store = hd_cache::MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let mut files = hd_project::MemorySources::default();
         let mut metadata = hd_driver::Session::linked();
         let sources = [
@@ -2482,7 +2405,7 @@ fn linked_cycles_and_captured_references_survive_checkpoint_restore() {
     for cap in [1, 20_000] {
         with_session(move |session, io| {
             session.set_journal_cap(cap);
-            let store = hd_cache::MemoryStore::default();
+            let store = hd_testkit::warm_std_store();
             let mut files = hd_project::MemorySources::default();
             let mut metadata = hd_driver::Session::linked();
             let sources = [

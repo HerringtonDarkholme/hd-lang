@@ -50,7 +50,7 @@ impl Sink for Disk {
 pub(crate) fn build(source: &str) -> Vec<u8> {
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let out = hd_driver::build_packages(
         &host,
@@ -709,10 +709,28 @@ fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
 /// The calls `cancelled.hd` has made once it waits in its long sleep.
 const IN_LONG_SLEEP: usize = 2;
 
+/// `run`, whose cancel comes once the long sleep's row is written, again
+/// while the cancel arrived in the few instructions between that row and the
+/// wait: a request that finds Wasm running stops the run and cancels nothing
+/// (`hd_run_wasmtime`'s `cancel.rs`).
+fn cancelled_in_the_wait<T>(run: impl Fn() -> T, ran: impl Fn(&T) -> &Ran) -> T {
+    let mut result = run();
+    for _ in 0..10 {
+        if ran(&result).err != "stopped\n" {
+            break;
+        }
+        result = run();
+    }
+    result
+}
+
 #[test]
 fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
     let wasm = build(include_str!("resume/cancelled.hd"));
-    let (whole, bytes) = run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP));
+    let (whole, bytes) = cancelled_in_the_wait(
+        || run_with(&wasm, fresh(usize::MAX, false), Some(IN_LONG_SLEEP)),
+        |(ran, _)| ran,
+    );
     assert_eq!(whole.end, Ok(Outcome::Cancelled), "{}", whole.err);
     assert_eq!(whole.out, "");
     let uninterrupted = durable::read(&bytes, RUN).unwrap();
@@ -748,7 +766,10 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
             } else {
                 usize::MAX
             };
-            let (journal, second, after) = resume_with(&wasm, &bytes[..end], Some(again));
+            let (journal, second, after) = cancelled_in_the_wait(
+                || resume_with(&wasm, &bytes[..end], Some(again)),
+                |(_, ran, _)| ran,
+            );
             assert_eq!(journal.events().len(), k, "row {k}");
             assert_eq!(
                 second.end,

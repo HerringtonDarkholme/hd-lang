@@ -172,6 +172,7 @@ fn a_collection_keeps_an_entry_of_every_kind() {
         .collect();
     store.put_many(&entries);
     drop(store);
+    crate::shared_images(&cache);
     let r = hd(&dir, &cache, None, &["cache", "gc"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     let store = DiskStore::new(cache.join("obj"));
