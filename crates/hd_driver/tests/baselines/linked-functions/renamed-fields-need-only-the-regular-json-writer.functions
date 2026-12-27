@@ -21,7 +21,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/Row.structure handle 0 1#1
 app/main/Row.structure handle 0#1
@@ -46,9 +45,12 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/encoding.serde/skipped#0 [app.main.Row, i32]
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
@@ -90,7 +92,6 @@ std/rt.cycle/mark#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i32]
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail_call#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.cycle/collect#0

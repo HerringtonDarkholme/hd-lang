@@ -4,7 +4,6 @@ std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].get#0 [std.fs.StoredFile, List[u8]
 std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
-std/rt.alloc/class_of#0
 std/fs/impl MemoryFs.path#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, std.time.Timestamp]
@@ -30,7 +29,6 @@ std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, st
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
@@ -162,6 +160,7 @@ std/meta/Structure.structure tuple.structure handle 0 3#1 [std.fs.StoredFile, us
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, u64]]
 std/rt.cycle/pop#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, string]
@@ -180,6 +179,7 @@ std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, std.fs.EntryKind]
 std/meta/Structure.structure tuple.structure handle 0 0#1 [std.fs.StoredFile, List[u8]]
 std/fs/impl MemoryFs.file_at#0
+std/rt.alloc/free_pages#0
 std/path/impl Display for Path.to_string#0
 std/num/Integer.min_value#0 [usize]
 std/format/impl Display for string.write#0

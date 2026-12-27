@@ -4,7 +4,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.net.ScriptedListener?]
 std/console/println#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/core/string_to_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[u8]]
@@ -17,7 +16,6 @@ std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
 std/net/impl ScriptedNet.take_connection#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, List[string]]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
@@ -79,6 +77,7 @@ std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/net/impl ScriptedStream.written#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.hash/impl HashBytes for string.word4#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -90,6 +89,7 @@ std/rt.loan/grow#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -287,7 +287,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.net.ScriptedListener?]
 std/console/println#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/core/string_to_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[u8]]
@@ -325,6 +324,7 @@ std/rt.loan/find#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
 std/rt.alloc/settle#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [std.net.ScriptedConnection?, usize]
+std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
@@ -371,6 +371,7 @@ std/net/impl ScriptedStream.is_closed#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/net/impl ScriptedStream.written#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.hash/impl HashBytes for string.word4#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -382,6 +383,7 @@ std/rt.loan/grow#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -609,7 +611,6 @@ std/rt.alloc/grown#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.net.ScriptedConnection?]
@@ -628,12 +629,15 @@ std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [u8]
 std/rt.loan/remove#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.loan/loan_unshare#0
@@ -663,7 +667,6 @@ std/collections.list/impl[T] List[T].push#0 [List[u8]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/net/impl ScriptedNet.new#0
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/net/impl Net for ScriptedNet.connect#0
@@ -767,7 +770,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
@@ -791,13 +794,16 @@ std/rt.checked/skipped_test#0
 std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
+std/rt.alloc/free_pages#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/net/impl TcpStream for ScriptedStream.write#0
@@ -836,7 +842,6 @@ std/collections.list/impl[T] List[T].push#0 [List[u8]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/net/impl ScriptedNet.new#0
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/net/impl Net for ScriptedNet.connect#0

@@ -10,7 +10,6 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
@@ -18,8 +17,11 @@ app/main/main#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#0
 std/rt.alloc/move_table#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#2
+std/rt.alloc/give_back#0
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.Inspectable]
 std/rt.entry/host_provider#0 [Console]
@@ -38,7 +40,6 @@ std/console/println#0 [i32]
 std/rt.cycle/mark#0
 app/main/derive Weigh for Choice.weight#0
 app/main/impl Weigh for Row by Structure.weight#0
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 app/main/derive Weigh for Envelope.weight#0
 std/rt.cycle/collect#0

@@ -4,7 +4,6 @@ std/encoding.json/render#0 [std.encoding.json.CompactLayout]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.encoding.json.ObjectIndex]
 std/float_text_internal/big_add_small#0
 std/text/slice_out_of_bounds#0
-std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.ObjectIndex]
@@ -19,7 +18,6 @@ std/encoding.serde/init.init#0
 std/encoding.json/TextLayout.line_break#0 [std.encoding.json.CompactLayout]
 std/console/println#0 [std.encoding.json.Json]
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, usize]
 std/rt.memory/impl[T] Buffer[T].new#0 [std.encoding.json.ObjectEntry]
@@ -37,6 +35,7 @@ std/text/read_float64#0
 std/text/impl StringBuilder.value_at#0
 std/encoding.json/exact_float#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [string]
+std/rt.alloc/alloc_class#0
 std/float_text_internal/div_wide#0
 std/rt.bytes/string_from_bytes#0
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [usize, usize]
@@ -99,6 +98,7 @@ std/encoding.json/impl Parser.value#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u64, usize]
 std/rt.hash/impl HashBytes for string.word4#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -111,6 +111,7 @@ std/encoding.json/impl JsonObject.take_metadata#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, usize]
 std/text/impl StringBuilder.unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.encoding.json.ObjectEntry]
+std/rt.alloc/free_pages#0
 std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.hash/impl HashBytes for string.word8#0
@@ -200,7 +201,6 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u32, us
 std/text/impl string.parse#0 [f64]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/encoding.json/escape_bits#0
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/rt.alloc/allocation_pages#0
 std/collections.list/impl[T] List[T].iter#0 [std.encoding.json.ObjectEntry]
@@ -287,8 +287,8 @@ rt:release_drain
 rt:new
 rt:panic#9
 rt:entry_poll
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: release
 std/encoding.json/render#0 [std.encoding.json.CompactLayout]
@@ -306,6 +306,7 @@ std/rt.alloc/grown#0
 std/encoding.json/impl Parser.hex4#0
 std/encoding.json/push_escaped_from#0
 std/text/read_float64#0
+std/rt.alloc/alloc_class#0
 std/float_text_internal/div_wide#0
 std/encoding.json/impl JsonObject.position#0
 std/rt.alloc/release_acyclic#0
@@ -344,10 +345,13 @@ std/float_text_internal/pow10#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/encoding.json/impl Parser.value#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/float_text_internal/display#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, usize]
 std/encoding.json/impl JsonObject.take_metadata#0
+std/rt.alloc/free_pages#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/encoding.json/scalar_text#0
 std/float_text_internal/pow5_approx#0
@@ -388,7 +392,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIn
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [string]
 std/encoding.json/float_number#0
 std/float_text_internal/approximate#0
-std/collections.list/growth_capacity#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.Json]
 std/result/expect_failed#0
 std/encoding.json/error Display for JsonError.to_string#0

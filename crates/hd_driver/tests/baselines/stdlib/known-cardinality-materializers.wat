@@ -514,7 +514,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 393 ;; &"chunks: size must be positive"
+      i32.const 437 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 7
       call_indirect $table0 (param i32 i32)
@@ -1781,7 +1781,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 664 ;; &"chunks: size must be positive"
+      i32.const 708 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 7
       call_indirect $table0 (param i32 i32)

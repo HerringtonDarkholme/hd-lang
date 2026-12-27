@@ -5,7 +5,6 @@ app/main/value#0
 app/main/value#0.poll
 app/main/value#0.drop
 app/main/value#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
@@ -43,9 +42,11 @@ std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.alloc/free#0
@@ -150,8 +151,8 @@ rt:alloc_class/4
 rt:pending_cancel
 rt:free_class_loaded
 rt:free_class
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: checked
 std/rt.cycle/compact#0
@@ -159,7 +160,6 @@ app/main/value#0
 app/main/value#0.poll
 app/main/value#0.drop
 app/main/value#0
-std/rt.alloc/class_of#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/rt.checked/free#0
@@ -176,6 +176,7 @@ std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 app/main/impl Read for Pending.read#0
@@ -209,10 +210,12 @@ std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.checked/hold_bytes#0
@@ -325,8 +328,8 @@ rt:dyn_slot#2
 rt:entry_poll
 rt:panic#9
 rt:pending_cancel
-rt:memory_fill/0/0
 rt:memory_copy/0/0
+rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: release
 std/rt.cycle/compact#0
@@ -338,7 +341,6 @@ std/rt.alloc/init_classes#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
@@ -356,8 +358,11 @@ app/main/impl Read for Ready.read#0.drop
 app/main/impl Read for Ready.read#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll
@@ -456,7 +461,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.checked/retain#0
 app/main/impl Read for Pending.read#0
 app/main/impl Read for Pending.read#0.poll
@@ -482,9 +487,12 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll

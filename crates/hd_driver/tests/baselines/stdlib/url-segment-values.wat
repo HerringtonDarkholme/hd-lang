@@ -4526,7 +4526,7 @@
               br_if 0
               br 1
             end
-            i32.const 681 ;; &"encoded path segment preserves UTF-8"
+            i32.const 725 ;; &"encoded path segment preserves UTF-8"
             i32.const 36
             i32.const 2
             call_indirect $table0 (param i32 i32)

@@ -3769,7 +3769,7 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 354 ;; &"integer-overflow"
+      i32.const 398 ;; &"integer-overflow"
       i32.const 16
       i32.const 705 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
@@ -3888,7 +3888,7 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 354 ;; &"integer-overflow"
+        i32.const 398 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
@@ -3998,7 +3998,7 @@
           i32.eqz
           br_if 1
         end
-        i32.const 354 ;; &"integer-overflow"
+        i32.const 398 ;; &"integer-overflow"
         i32.const 16
         i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
@@ -4058,7 +4058,7 @@
           i32.eqz
           br_if 1
         end
-        i32.const 354 ;; &"integer-overflow"
+        i32.const 398 ;; &"integer-overflow"
         i32.const 16
         i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
@@ -4117,7 +4117,7 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 354 ;; &"integer-overflow"
+      i32.const 398 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6
@@ -4187,7 +4187,7 @@
         i32.eqz
         br_if 1
       end
-      i32.const 354 ;; &"integer-overflow"
+      i32.const 398 ;; &"integer-overflow"
       i32.const 16
       i32.const 786 ;; &"Duration::from_secs_f64 overflows"
       i32.const 33

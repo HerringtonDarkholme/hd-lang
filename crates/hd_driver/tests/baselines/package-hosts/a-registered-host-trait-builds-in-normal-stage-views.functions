@@ -4,16 +4,11 @@ std/rt.alloc/release_acyclic#0
 std/rt.entry/host_provider#0 [app.main.Input]
 std/rt.alloc/block_of#0
 app/main/main#0
-std/rt.alloc/full#0
 std/rt.alloc/returned#0
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
-std/rt.alloc/head#0
-std/rt.alloc/class_bytes#0
-std/rt.alloc/span_pages#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free_block#0
 std/rt.alloc/lower_hint#0
-std/rt.alloc/set_head#0
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
 rt:panic#0
 rt:panic_with
@@ -31,7 +26,6 @@ rt:release_drain
 rt:memory_fill/0/0
 rt:memory_copy/0/1
 == @build: checked
-std/rt.alloc/class_of#0
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
@@ -41,6 +35,7 @@ std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
+std/rt.alloc/alloc_class#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
@@ -56,8 +51,10 @@ std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.alloc/unlink#0
+std/rt.alloc/give_back#0
 std/rt.alloc/head#0
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/class_bytes#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
@@ -141,6 +138,7 @@ std/rt.checked/first_live#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.alloc/alloc_class#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
 std/rt.entry/host_provider#0 [app.main.Input]
@@ -150,8 +148,11 @@ std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
+std/rt.alloc/give_back#0
+std/rt.alloc/free_pages#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.checked/released#0
 std/rt.alloc/alloc#0

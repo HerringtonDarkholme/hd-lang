@@ -8,12 +8,10 @@ std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u8]
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/drain#0
@@ -54,7 +52,6 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
 std/text/scalar_value#0
 std/io/Read.read_to_end#0 [std.fs.File]
@@ -67,13 +64,14 @@ std/text/impl StringBuilder.push#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
+std/rt.alloc/free_pages#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
@@ -126,7 +124,6 @@ std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
@@ -139,7 +136,6 @@ std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/rt.alloc/crowded#0
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
 std/format/Display.write#0 [std.path.Path]
 std/io/read_to_end#0 [std.fs.File]
@@ -291,7 +287,6 @@ std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u8]
@@ -323,6 +318,7 @@ std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
 std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.bytes/string_from_bytes#0
@@ -344,7 +340,6 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
@@ -361,14 +356,15 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/text/impl StringBuilder.push#0
 std/rt.alloc/unlink#0
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/path/impl Display for Path.to_string#0
-std/num/Integer.min_value#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
@@ -436,7 +432,6 @@ std/rt.scan/utf8_vector_start#6
 std/rt.checked/stale#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
-std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.checked/hold#0
@@ -450,7 +445,6 @@ std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/rt.alloc/crowded#0
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
 std/format/Display.write#0 [std.path.Path]
 std/io/read_to_end#0 [std.fs.File]
@@ -608,7 +602,6 @@ std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
@@ -627,10 +620,13 @@ std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/collections.list/impl[T] List[T].extend#0 [u8, List[u8]]
@@ -663,7 +659,6 @@ std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0

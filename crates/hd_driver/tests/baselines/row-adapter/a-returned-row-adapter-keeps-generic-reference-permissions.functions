@@ -2,7 +2,6 @@
 == @build: dev
 std/console/println#0 [string]
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 app/main/discard#adapter
 std/rt.cycle/scan#0
@@ -29,10 +28,12 @@ std/rt.alloc/move_table#0
 std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 app/main/widen#0 [&mut i32]
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.alloc/free#0
@@ -116,7 +117,6 @@ rt:memory_copy/0/1
 == @build: checked
 std/console/println#0 [string]
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 app/main/discard#adapter
 std/rt.checked/free#0
@@ -133,6 +133,7 @@ std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 app/main/read#adapter
@@ -153,11 +154,13 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 app/main/widen#0 [&mut i32]
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/rt.checked/hold_bytes#0
@@ -263,7 +266,6 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/read#adapter
 std/rt.alloc/release#0
@@ -271,9 +273,12 @@ std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
@@ -343,7 +348,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.checked/retain#0
 app/main/read#adapter
 std/rt.checked/allocate#0
@@ -356,10 +361,13 @@ std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/rt.alloc/give_back#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
+std/rt.alloc/free_pages#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]

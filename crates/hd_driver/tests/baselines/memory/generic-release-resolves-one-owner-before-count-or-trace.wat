@@ -186,8 +186,10 @@
     i32.store $heap
     local.get $t1
     i32.load $heap offset=4
-    i32.const -2147483648
+    i32.const -1073741824
     i32.and
+    i32.const -2147483648
+    i32.eq
     if
       local.get $t1
       call $suspect
@@ -443,8 +445,10 @@
     i32.store $heap
     local.get $t1
     i32.load $heap offset=4
-    i32.const -2147483648
+    i32.const -1073741824
     i32.and
+    i32.const -2147483648
+    i32.eq
     if
       local.get $t1
       call $suspect

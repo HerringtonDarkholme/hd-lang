@@ -19,7 +19,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].pop_fram
 std/encoding.json/push_escaped_from#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/text/replace_text#0
@@ -41,11 +40,14 @@ std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/rt.alloc/retain#0
+std/rt.alloc/give_back#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
+std/rt.alloc/free_pages#0
 std/rt.alloc/free#0
 app/main/derive Serialize for Row.structure handle 0 0#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
@@ -82,7 +84,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/rt.cycle/mark#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
 app/main/derive Serialize for Row.structure handle 0#0

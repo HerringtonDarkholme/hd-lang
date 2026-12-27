@@ -15,7 +15,6 @@ std/process/ProcessError.structure handle 1#0
 std/text/debug_escape#0
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
-std/rt.alloc/class_of#0
 std/collections.list/impl[T] List[T].with_capacity#0 [string]
 std/format/impl DebugTuple.field#0 [&i32]
 std/process/ProcessError.structure handle 5 0#1
@@ -100,6 +99,7 @@ std/meta/Structure.structure tuple.structure handle 0 7#0 [std.process.Command, 
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.process.Stdio]
 std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/meta/Structure.structure tuple.structure handle 0 9#0 [std.process.Command, List[u8]?]
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
@@ -166,7 +166,6 @@ std/meta/Structure.structure tuple.structure handle 0 6#2 [std.process.Command, 
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
@@ -232,6 +231,7 @@ std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput]
 std/process/ProcessOutput.signal#0
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.path.Path]
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/rt.cycle/pop#0
 std/format/dbg_nested#adapter
 std/rt.alloc/head#0
@@ -253,8 +253,8 @@ std/rt.memory/impl[T] Buffer[T].at#0 [usize]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [(string, string?)]
 std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/free_pages#0
 std/meta/Structure.structure tuple.structure handle 0 3#1 [std.process.Command, std.path.Path?]
-std/num/Integer.min_value#0 [usize]
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/impl Display for string.write#0
@@ -403,7 +403,6 @@ std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
 std/process/ProcessOutput.structure walk#0 [std.core.EqualWalker[std.process.ProcessOutput, &()]]
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessError]
-std/num/Integer.max_value#0 [usize]
 std/process/impl Drop for Child.drop#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
@@ -433,7 +432,6 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.met
 std/rt.alloc/crowded#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [i32]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
-std/option/impl[T] T?.unwrap_or#0 [usize]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [string, usize]
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.path.Path?, std.process.ProcessError]
 std/rt.alloc/allocation_pages#0
@@ -722,7 +720,7 @@ std/process/impl Command.stderr#0
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.process.Command]
 std/process/impl Command.new#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
-std/rt.alloc/settle#0
+std/rt.alloc/alloc_class#0
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
@@ -779,6 +777,7 @@ std/process/impl Child.wait#0.poll
 std/process/impl Child.wait#0.cancel
 std/process/impl Child.wait#0.drop
 std/rt.cycle/opaque#0
+std/rt.alloc/give_back#0
 std/collections.list/impl[T] List[T].push#0 [string]
 std/format/dbg_nested#adapter
 std/path/impl Debug for Path.debug#0
@@ -793,6 +792,7 @@ std/process/which#0.poll
 std/process/which#0.cancel
 std/process/which#0.drop
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
+std/rt.alloc/free_pages#0
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/Display.write#0 [std.process.ProcessError]
@@ -801,6 +801,7 @@ std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/format/impl DebugStruct.part#0 [&i32?]
+std/rt.alloc/reclaim#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [i32]
 std/rt.alloc/claim#0
 std/format/impl DebugTuple.named_field#0 [&string]
@@ -879,7 +880,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string?)]
 std/format/impl Debug for string.debug#0
 std/meta/Structure.build#0 [std.process.Command, std.core.CloneSource[std.process.Command, &()]]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [string]
-std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
 std/format/impl DebugWriter.struct_close#0
