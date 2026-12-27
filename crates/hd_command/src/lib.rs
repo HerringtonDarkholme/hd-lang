@@ -12,11 +12,9 @@ mod built;
 mod caps;
 mod check_cmd;
 mod disk;
-mod doc_include;
 mod doc_job;
 mod engine;
 mod host_text;
-mod kept;
 mod launcher;
 #[cfg(any(unix, windows))]
 mod lsp_job;
@@ -105,7 +103,7 @@ pub fn main() -> ExitCode {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => command_main(),
     };
-    publish_all();
+    join_publishing();
     selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
@@ -143,29 +141,6 @@ type Waiting = std::sync::Mutex<Vec<hd_cache::DeferredStore<work::Store>>>;
 /// What [`publish_last`] holds.
 static LAST: Waiting = Waiting::new(Vec::new());
 
-/// What [`publish_later`] holds.
-static LATER: Waiting = Waiting::new(Vec::new());
-
-/// Publishes `store`'s waiting entries with those of the next build: a load
-/// of packages has no report.
-fn publish_later(store: hd_cache::DeferredStore<work::Store>) {
-    LATER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(store);
-}
-
-/// Publishes all that waits, at the command's end or before the next load.
-fn publish_all() {
-    let later = std::mem::take(
-        &mut *LATER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    drop(later);
-    join_publishing();
-}
-
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
@@ -173,22 +148,23 @@ fn publish_last(store: hd_cache::DeferredStore<work::Store>) {
     let mut last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    last.append(
-        &mut LATER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
     last.push(store);
 }
 
-/// The store that [`publish_last`] was given last, for a job that goes on with
-/// what that one made: nothing is published between the two.
+/// The store of the command, which its jobs hand on to each other through
+/// [`publish_last`]: each reads what those before it made, before it is
+/// published. A command opens the cache once, unless what it made reached the
+/// disk beside the user's program ([`publish_beside`]).
 fn last_store() -> hd_cache::DeferredStore<work::Store> {
     let last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .pop();
-    last.unwrap_or_else(|| hd_cache::DeferredStore::new(disk_store()))
+    last.unwrap_or_else(|| {
+        // What a job before made, this one reads from the disk.
+        join_publishing();
+        hd_cache::DeferredStore::new(disk_store())
+    })
 }
 
 /// Publishes what [`publish_last`] holds while the user's program runs.
@@ -349,20 +325,6 @@ pub(crate) fn disk_store() -> work::Store {
         open_disk_store()
             .with_claims()
             .with_record(run_record_name())
-    }))
-}
-
-/// The store of a job that a command asks for before its build. The build's
-/// store holds the cap for both as the command ends: a collection that starts
-/// here would miss what the build writes, and make it compute what it is about
-/// to read. The run record is the build's too.
-pub(crate) fn early_store() -> work::Store {
-    work::Store::new(hd_base::work::uncounted(|| {
-        set_cache_file_budget();
-        DiskStore::new(cache_dir())
-            .with_cap(u64::MAX)
-            .on_write_failure(|root, error| warn_cache_write(root, error))
-            .with_claims()
     }))
 }
 
@@ -784,17 +746,21 @@ mod stored_artifact_tests {
     fn built_of(
         program: &disk::Program,
         pipeline: Pipeline,
+        place: Option<hd_driver::CachePlace>,
         store: &CountingStore,
     ) -> (Vec<report::Diag>, Vec<u8>, usize) {
         store.reset();
         let settings = (profile_of(false), pipeline);
-        let (diags, artifact) = built::artifact(program, settings, store).expect("a build");
+        let (diags, artifact) = built::artifact(program, settings, place, store).expect("a build");
         (diags, artifact.expect("built").wasm, store.gets())
     }
 
-    fn compiled(program: &disk::Program, store: &CountingStore) -> (Vec<u8>, usize) {
+    /// The module of `program`, which is kept under `key`.
+    fn compiled(program: &disk::Program, key: u128, store: &CountingStore) -> (Vec<u8>, usize) {
         let pipeline = Pipeline::of(engine::EngineKind::default(), false);
-        let (diags, wasm, gets) = built_of(program, pipeline, store);
+        let key = hd_base::Hash128(key);
+        let place = hd_driver::CachePlace::new(hd_base::Hash128(0), key, true);
+        let (diags, wasm, gets) = built_of(program, pipeline, Some(place), store);
         assert_eq!(diags.len(), 0);
         (wasm, gets)
     }
@@ -832,7 +798,7 @@ mod stored_artifact_tests {
             false,
         );
         take_built();
-        let (diags, _, _) = built_of(&program, pipeline, &store);
+        let (diags, _, _) = built_of(&program, pipeline, None, &store);
         assert_eq!(take_built(), [pipeline]);
         assert_eq!(diags.len(), 1);
     }
@@ -873,9 +839,9 @@ mod stored_artifact_tests {
             let dir = panicking(&format!("run-stored-module-{n}"), n);
             let store = CountingStore::default();
             let program = load(&dir);
-            let (cold, gets) = compiled(&program, &store);
+            let (cold, gets) = compiled(&program, 1, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
-            let (warm, gets) = compiled(&program, &store);
+            let (warm, gets) = compiled(&program, 1, &store);
             assert_eq!(gets, 1, "{n}: warm");
             assert_eq!(warm, cold);
             assert_eq!(
@@ -895,9 +861,9 @@ mod stored_artifact_tests {
             )
             .expect("edit");
             let program = load(&dir);
-            let (_, gets) = compiled(&program, &store);
+            let (_, gets) = compiled(&program, 2, &store);
             assert!(gets > 1, "{n}: an edit builds again");
-            let (warm, gets) = compiled(&program, &store);
+            let (warm, gets) = compiled(&program, 2, &store);
             assert_eq!(gets, 1, "{n}: warm after the edit");
             assert_eq!(
                 panic_lines(&warm),
@@ -929,9 +895,9 @@ mod stored_artifact_tests {
         std::fs::write(&file, text("")).expect("file");
         let store = CountingStore::default();
         let program = disk::load_file(&file).expect("file");
-        let (cold, gets) = compiled(&program, &store);
+        let (cold, gets) = compiled(&program, 1, &store);
         assert!(gets > 3, "cold, {gets} lookups");
-        let (warm, gets) = compiled(&program, &store);
+        let (warm, gets) = compiled(&program, 1, &store);
         assert_eq!(gets, 1, "warm");
         assert_eq!(warm, cold);
         assert_eq!(
@@ -944,9 +910,9 @@ mod stored_artifact_tests {
         );
         std::fs::write(&file, text("# Picks.\n")).expect("edit");
         let program = disk::load_file(&file).expect("file");
-        let (_, gets) = compiled(&program, &store);
+        let (_, gets) = compiled(&program, 2, &store);
         assert!(gets > 1, "an edit builds again");
-        let (warm, gets) = compiled(&program, &store);
+        let (warm, gets) = compiled(&program, 2, &store);
         assert_eq!(gets, 1, "warm after the edit");
         assert_eq!(
             panic_lines(&warm),
@@ -956,29 +922,6 @@ mod stored_artifact_tests {
                 "pick.hd:6 pick.main"
             ]
         );
-    }
-
-    /// Cost Model (#1510): standard input is keyed by its text: the same text again takes the stored module with one
-    /// lookup, and another text builds its own.
-    #[test]
-    fn a_warm_stdin_run_is_keyed_by_its_text() {
-        let stdin = |n: i32| {
-            let text = format!("pub fn main() -> void:\n    let _ = [{n}]\n");
-            let found = hd_deps::file_in(&PathBuf::from("/main.hd"), Path::new(""));
-            disk::load_text(text.as_bytes(), found.expect("a file"), hd_base::Hash128(1))
-                .expect("stdin")
-        };
-        let store = CountingStore::default();
-        let one = stdin(1);
-        let (cold, gets) = compiled(&one, &store);
-        assert!(gets > 3, "cold, {gets} lookups");
-        let again = stdin(1);
-        let (warm, gets) = compiled(&again, &store);
-        assert_eq!((gets, warm == cold), (1, true), "warm");
-        let two = stdin(2);
-        let (other, gets) = compiled(&two, &store);
-        assert!(gets > 1, "another text builds");
-        assert_ne!(other, cold);
     }
 }
 

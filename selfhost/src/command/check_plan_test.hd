@@ -1,3 +1,4 @@
+use pkg.command.basis.Basis
 use pkg.command.check_jobs.{Finding, Ran}
 use pkg.command.check_plan.{Check, Target, checked}
 use pkg.command.loaded.Package
@@ -8,6 +9,7 @@ use pkg.deps.program.{Files, Program}
 use pkg.diag.record.{Edit, Fix, Place, Report, error}
 use pkg.host.Launcher
 use pkg.lint.rules.Level
+use pkg.mono.stable.ZERO
 use pkg.project.manifest.{LintNames, LintTable}
 use pkg.syntax.std_manifest.{MANIFEST, archive, identity}
 use pkg.types.wire.{reader, writer}
@@ -25,7 +27,20 @@ fn target(
 ) -> Target:
     files := Files { directory: "/w", name: "w", source_directory: "lib", files }
     package := Package { number: 7, files, program: Program { files: 0 } }
-    unit := Unit { number: 7, root: "/w", file, member, package: .Some(package) }
+    basis := Basis {
+        toolchain: ZERO,
+        hd: ZERO,
+        inputs: ZERO,
+        files: [for listed in &package.files.files => (*listed, ZERO)],
+    }
+    unit := Unit {
+        number: 7,
+        basis: .Some(basis),
+        root: "/w",
+        file,
+        member,
+        package: .Some(package),
+    }
     Target { unit, lint }
 
 fn disk!() -> *mut MemoryFs:
@@ -71,8 +86,15 @@ fn answer(compiler: *mut Compiler, job: List[u8]) -> Result[List[u8], string]:
     compiler.answer(job)
 
 ## What the check of `target` says, a line for each report, and the jobs.
-fn said!(compiler: *mut Compiler, check: Check) -> (List[string], List[string]):
-    $.with(FsRead=disk!(), Launcher=box(FakeLauncher { compiled: fn(job): answer(compiler, job) })):
+fn said!(
+    compiler: *mut Compiler,
+    check: Check,
+    on: (*mut MemoryFs)? = .None,
+) -> (List[string], List[string]):
+    files := match on:
+        .Some(files) => files
+        .None => disk!()
+    $.with(FsRead=files, Launcher=box(FakeLauncher { compiled: fn(job): answer(compiler, job) })):
         let (_, reports) = checked!(&check).unwrap()
         lines := [for report in &reports => "${report.place.file.unwrap_or("-")}:${report.place.line.unwrap_or(0)} ${report.code.unwrap_or(report.message)}"]
         (lines, compiler.lines())
@@ -86,14 +108,14 @@ let LEVELS: List[(List[(string, Level)], List[string]?, List[string])] = [
 ]
 
 it_each("a check covers what the command says, and what it includes is kept", [
-    ("", "", [" 7(tasks/seed.hd,tests/t.hd)", " 0.0", " 0.0 1"]),
+    ("", "", [" 7(tasks/seed.hd,tests/t.hd)", " 0.0", " 7"]),
     (
         "tests",
         "",
         [
             " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
             " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
-            " 0.0 1 0.1 g.md=/w/g.md 1",
+            " 7 7",
         ],
     ),
     (
@@ -102,17 +124,17 @@ it_each("a check covers what the command says, and what it includes is kept", [
         [
             " 7(tasks/seed.hd,tests/t.hd | ) documented",
             " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
-            " 0.0 1 0.1 g.md=/w/g.md 1",
+            " 7 7",
         ],
     ),
-    ("", "tasks/seed.hd", [" 7(tests/t.hd)", " 0.0 roots=tasks/seed.hd", " 0.0 0"]),
+    ("", "tasks/seed.hd", [" 7(tests/t.hd)", " 0.0 roots=tasks/seed.hd", " 7"]),
     (
         "tests",
         "src/a.hd",
         [
             " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
             " 0.0 roots=src/a.hd 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
-            " 0.0 0 0.1 0",
+            " 7 7",
         ],
     ),
 ], body=fn!(row: (string, string, List[string])):
@@ -121,7 +143,7 @@ it_each("a check covers what the command says, and what it includes is kept", [
     let file: string? = if row._1 == "": .None else: .Some(row._1)
     check := Check { targets: [target(file)], test_code: row._0 == "tests", all: row._0 == "all" }
     let (_, jobs) = said!(compiler, check)
-    assert_equal(jobs, ["check${row._2[0]}", "check roles${row._2[1]}", "check keep${row._2[2]}"])
+    assert_equal(jobs, ["check${row._2[0]}", "check roles${row._2[1]}", "keep${row._2[2]}"])
 )
 
 it("both roles' reports are one, and name what the user wrote"):
@@ -132,6 +154,28 @@ it("both roles' reports are one, and name what the user wrote"):
     assert_equal(lines, ["m/lib/b.hd:2 unknown-name", "m/lib/a.hd:3 unknown-name", "-:0 a bug"])
     # A failure of the compiler is not kept.
     assert_equal(jobs.len(), 2)
+
+it("a check with the inputs of an earlier one asks the compiler nothing"):
+    compiler := compiler()
+    compiler.reports = [at("src/b.hd", 2)]
+    disk := disk!()
+    check := fn(test_code: bool) -> Check: Check { targets: [target()], test_code }
+    let (first, jobs) = said!(compiler, check(true), .Some(disk))
+    assert_equal(jobs.len(), 3)
+    compiler.reports = []
+    assert_equal(said!(compiler, check(true), .Some(disk)), (first.clone(), []))
+    # What the library's role found is the check without the tests.
+    assert_equal(said!(compiler, check(false), .Some(disk)), (first.clone(), []))
+    # Beside it only the role of the tests runs, when they are others.
+    assert_equal(
+        said!(compiler, Check { targets: [target()], all: true }, .Some(disk))._1[1],
+        "check roles 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+    )
+    # A file that the documentation includes is one of the inputs.
+    $.with(FsWrite=disk):
+        write_text!(Path("/w/g.md"), "Another guide.\n").unwrap()
+    assert_equal(said!(compiler, check(true), .Some(disk))._1.len(), 3)
+    assert_equal(said!(compiler, check(false), .Some(disk))._1, [])
 
 it("FILE's reports are those of what it uses"):
     for (file, lines) in [

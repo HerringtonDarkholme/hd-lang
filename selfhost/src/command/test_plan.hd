@@ -7,11 +7,13 @@
 ## Cost: the build. Besides it one step for each file and case of a program,
 ## for each unit test module the files that it reaches, and a read of each
 ## source with documentation that may hold a doc test.
-use pkg.command.doc_tests.{Doc, Flags, at_source, documented, placed}
+use pkg.command.basis.{Basis, Place}
+use pkg.command.doc_tests.{Doc, Flags, at_source, documented, hold, placed}
 use pkg.command.engine.Engine
+use pkg.command.keep.{Kept, keep, one}
 use pkg.command.test_jobs.{Case, Compiled, Fixed, Made, Plan, Planned}
 use pkg.command.test_jobs.{Program, Record, Selection, Source, Unit, Wanted}
-use pkg.command.test_jobs.{find, keep, make, put_wanted}
+use pkg.command.test_jobs.{Tested, begin, hold_built, make, put_wanted, taken, tested}
 use pkg.diag.record.{Report, write_reports}
 use pkg.doc.examples.DocTest
 use pkg.hash.xxh3.Hash128
@@ -34,14 +36,24 @@ pub fn plan!(
     selection: &Selection,
     hd: string,
 ) -> Result[(List[Report], Plan?), string] $ Env + FsRead + Launcher:
-    let (problems, found) = find!(at)?
-    let mut reports = problems
-    let (wanted, planned) = match found:
-        .Stopped => return .Ok((reports, .None))
-        .Kept(wanted, kept, planned) =>
-            reports.extend(kept)
-            (wanted, planned)
-        .Files(flags) =>
+    let mut reports = unit.problems.clone()
+    if reports.any(fn(report): report.is_error()):
+        return .Ok((reports, .None))
+    plan_place := place_of("test-plan", unit, selection)
+    programs_place := place_of("test-programs", unit, selection)
+    # The outcomes are never kept: they depend on capabilities, not only on the
+    # sources.
+    let mut kept: Tested? = .None
+    for (plan, programs) in plan_place.as_ref().zip(programs_place.as_ref()):
+        for there in one!(plan)?.and_then(tested):
+            if hold!(&there.reads, unit.root) && taken!(at, programs, &there.wanted)?:
+                kept = .Some(there)
+    let (wanted, planned) = match kept:
+        .Some(kept) =>
+            reports.extend(kept.reports)
+            (kept.wanted, kept.planned)
+        .None =>
+            flags := begin!(at)?
             without := untested(unit, &flags)
             filter := selection.filter
             # One that must not compile is built only when the filter selects it,
@@ -53,19 +65,19 @@ pub fn plan!(
                 .Err(errors) =>
                     reports.extend(errors)
                     return .Ok((reports, .None))
-            reads := documented.reads
             wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
             made := make!(at, &w.bytes)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
-            failed := found.any(fn(report): report.is_error())
-            if !failed:
-                keep!(at, &reads, &found, &planned)?
-            reports.extend(found)
-            if failed:
+            reports.extend(found.clone())
+            if found.any(fn(report): report.is_error()):
                 return .Ok((reports, .None))
-            (w.bytes, planned)
+            hold_built!(at, &programs_place)?
+            out := Tested { reads: documented.reads, wanted: w.bytes, reports: found, planned }
+            for place in plan_place:
+                keep!(&[Kept { place, of: .Some(unit.number), bytes: out.bytes() }])?
+            (out.wanted, out.planned)
     let sources: List[string] = if unit.alone:
         []
     else:
@@ -81,6 +93,23 @@ pub fn plan!(
         wanted,
     }
     .Ok((reports, .Some(plan)))
+
+## Where the tests of `unit` are kept, `kind` telling their plan from their
+## programs: by what the build reads besides the package, which is FILE, the
+## member, the filter and the engine, and by the program `hd`, which makes the
+## plan.
+fn place_of(kind: string, unit: &Unit, selection: &Selection) -> Place?:
+    let .Some(basis) = &unit.basis else:
+        return .None
+    let mut h = stable(kind)
+    h.hash(basis.hd)
+    for part in [unit.file, unit.member, selection.filter]:
+        h.u8(if part.is_some(): 1 else: 0)
+        h.str(part.unwrap_or(""))
+    h.u8(if unit.alone: 1 else: 0)
+    h.u8(if selection.engine == .Node: 0 else: 1)
+    h.u8(if selection.release: 1 else: 0)
+    .Some(basis.place(h, fn(_file): true, program=true))
 
 ## The tasks and the entry modules of executables without a `tests:` block,
 ## which no test program holds (`cli.test.tasks.no-tests`).

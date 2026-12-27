@@ -15,6 +15,7 @@ use crate::repl::Desk;
 use crate::{check_cmd, disk, doc_job, lsp_job, stdlib, test_cmd};
 
 pub(crate) mod build;
+pub(crate) mod cache;
 mod durable;
 mod granted;
 pub(crate) mod run;
@@ -39,8 +40,8 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
     let answer = match r.str() {
         "check" => check_cmd::targets(&mut r),
         "check roles" => deep(check_cmd::roles, r.rest()),
-        "check keep" => check_cmd::keep(&mut r),
         "tests" => test_cmd::hold(&mut r),
+        "test kept" => test_cmd::kept(&mut r),
         "test build" => test_cmd::build(&mut r),
         "test programs" => deep(test_cmd::programs, r.rest()),
         "test keep" => test_cmd::keep(&mut r),
@@ -101,7 +102,9 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "repl" => in_session(r.rest(), desk),
         #[cfg(not(feature = "wasmtime"))]
         "reply" => talk::reply(r.blob().to_vec()),
-        "kept" => build::tables(&mut r),
+        "compiler" => whole(&r).and_then(|()| cache::compiler()),
+        "found" => cache::found(&mut r),
+        "keep" => cache::keep(&mut r),
         "programs" => build::programs(&mut r),
         "single" => build::single(&mut r),
         "granted" => granted::granted(&mut r),

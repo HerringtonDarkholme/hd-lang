@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap, SliceSort as _, StableHasher};
 use hd_deps::Runnable;
-use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages, ResultKey};
+use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
 use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
 
 use crate::report::{Diag, Edit, Fix};
@@ -212,9 +212,6 @@ pub type Requires = Vec<(String, u16)>;
 #[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
-    /// The hash of all it is made of but the root's files; none of what no
-    /// command keeps anything of, as a REPL's session.
-    pub inputs: Option<Hash128>,
     pub host_packages: Vec<hd_driver::HostPackage>,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
@@ -260,7 +257,6 @@ impl Program {
     fn base(std: &'static hd_driver::StandardLibrary) -> Program {
         Program {
             std,
-            inputs: None,
             host_packages: Vec::new(),
             c_tables: false,
             sources: DiskSources::default(),
@@ -301,29 +297,6 @@ impl Program {
             entry: module_below(file),
             ..self
         }
-    }
-
-    /// The key of what a job makes of this program with the root's files
-    /// `sources`, `job` holding what else it depends on. None when the job must run: for `HD_VERIFY`, which asks
-    /// for its checks, and for `HD_WAT`, which asks for its text.
-    ///
-    /// cost: one step for each of the root's files.
-    pub(crate) fn key(&self, sources: &DiskSources, mut job: StableHasher) -> Option<ResultKey> {
-        if std::env::var_os("HD_VERIFY").is_some() || crate::wat::requested() {
-            return None;
-        }
-        job.hash(self.inputs?);
-        job.str(&self.entry);
-        // The reports name a single file as the command line does
-        // (`cli.diagnostic.file`).
-        job.str(self.as_written.as_deref().unwrap_or(""));
-        job.u8(u8::from(self.c_tables));
-        job.len(sources.files.len());
-        for file in &sources.files {
-            job.str(&file.path);
-            job.hash(file.stamp);
-        }
-        Some(ResultKey::new(self.std, self.target(), job.finish()))
     }
 
     /// Whether a file of it held something else than when it was loaded.
@@ -420,13 +393,11 @@ impl Program {
     }
 }
 
-/// What the files of a [`hd_deps::Loaded`] hold, by the hash of each, and what
-/// its programs are made of (`selfhost/src/command/contents.hd`).
+/// What the files of a [`hd_deps::Loaded`] hold, by the hash of each
+/// (`selfhost/src/command/contents.hd`).
 pub(crate) struct Contents {
     /// For each of `files`, the hash of each of its files.
     files: Vec<Vec<Hash128>>,
-    /// For each of `programs`, [`Program::inputs`].
-    inputs: Vec<Hash128>,
 }
 
 impl Contents {
@@ -434,7 +405,6 @@ impl Contents {
         let hashes = |r: &mut Reader<'_>| (0..r.count()).map(|_| r.hash()).collect();
         Contents {
             files: (0..r.count()).map(|_| hashes(r)).collect(),
-            inputs: hashes(r),
         }
     }
 }
@@ -501,15 +471,8 @@ pub(crate) fn programs(
             ..Program::base(std)
         }
     };
-    let programs = (0..).zip(loaded.programs);
-    let programs = programs.map(|(i, p)| {
-        let inputs = contents.and_then(|c| c.inputs.get(i).copied());
-        Ok(Program {
-            inputs,
-            ..program(p?)
-        })
-    });
-    Ok(programs.collect())
+    let programs = loaded.programs.into_iter();
+    Ok(programs.map(|p| p.map(program)).collect())
 }
 
 /// A diagnostic of a package, as a command reports it.
@@ -537,12 +500,11 @@ fn diag(report: hd_deps::Report) -> Diag {
 
 /// FILE as a single-file program that holds `bytes`, whether or not a package
 /// has it (`cli.file.run`): only FILE is a source, and it may use only std
-/// (`module.single-file.definition`). `inputs` is the hash of `found`.
+/// (`module.single-file.definition`).
 pub(crate) fn load_alone(
     target: &Path,
     bytes: &[u8],
     found: hd_deps::FileIn,
-    inputs: Hash128,
 ) -> Result<Program, String> {
     let single = found.single?;
     let root = target
@@ -569,7 +531,6 @@ pub(crate) fn load_alone(
     sources.add_synthetic(&name, bytes);
     Ok(Program {
         sources,
-        inputs: Some(inputs),
         package: single.name,
         entry: module_below(&name),
         problems: single.problems.into_iter().map(diag).collect(),
@@ -584,11 +545,7 @@ pub(crate) fn load_alone(
 /// A single-file program read from standard input (`cli.stdin.program`):
 /// `bytes` as a synthetic `main.hd`, alone as a file with no `hd.toml`
 /// above it is: no package sources, requirements, or capabilities.
-pub(crate) fn load_text(
-    bytes: &[u8],
-    found: hd_deps::FileIn,
-    inputs: Hash128,
-) -> Result<Program, String> {
+pub(crate) fn load_text(bytes: &[u8], found: hd_deps::FileIn) -> Result<Program, String> {
     let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
     let found = found.single?;
     // One name for every standard input: a new text replaces its last-run
@@ -601,7 +558,6 @@ pub(crate) fn load_text(
     sources.add_synthetic("main.hd", bytes);
     Ok(Program {
         sources,
-        inputs: Some(inputs),
         package: found.name,
         entry: module_below("main.hd"),
         problems: found.problems.into_iter().map(diag).collect(),
@@ -634,20 +590,13 @@ const SESSION_PACKAGE: &str = "repl";
 #[cfg(test)]
 mod loads {
     #[cfg(unix)]
-    use super::{Hash128, load_alone};
-    use super::{Path, Program, StableHasher, programs};
+    use super::load_alone;
+    use super::{Path, Program, programs};
 
     /// The package in `root`.
     pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
         hd_testkit::install_packages();
-        let mut program = programs(hd_deps::load(&[root])?, None)?.remove(0)?;
-        let mut inputs = StableHasher::new("test-inputs");
-        inputs.str(&std::fs::read_to_string(root.join("hd.toml")).map_err(|e| e.to_string())?);
-        for file in program.deps.iter().flat_map(|d| &d.sources.files) {
-            inputs.hash(file.stamp);
-        }
-        program.inputs = Some(inputs.finish());
-        Ok(program)
+        programs(hd_deps::load(&[root])?, None)?.remove(0)
     }
 
     /// The file `target` alone.
@@ -657,7 +606,7 @@ mod loads {
         let path = std::path::absolute(target).map_err(|e| e.to_string())?;
         let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
         let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
-        load_alone(target, &bytes, found, Hash128(1))
+        load_alone(target, &bytes, found)
     }
 
     /// The scope of a REPL session that starts in `cwd`.
@@ -870,17 +819,8 @@ mod stamp_tests {
         let out = build_packages(&host, &program.package, &packages, &Goal::Analyze);
         assert!(out.render().contains("changed while the command ran"));
         assert!(program.changed());
-        let key = program.key(&program.sources, StableHasher::new("test"));
-        assert!(key.is_some());
-        let none = crate::doc_include::Trace::default();
-        crate::kept::write(
-            &program,
-            key,
-            crate::kept::Holds::Report,
-            &store,
-            Some(&none),
-            b"answer",
-        );
-        assert!(crate::kept::read(&program, key, crate::kept::Holds::Report, &store).is_none());
+        let place = hd_driver::CachePlace::new(Hash128(1), Hash128(2), false);
+        crate::asked::cache::put(Some(place), &program, &store, b"answer");
+        assert!(place.read(&store).is_none());
     }
 }

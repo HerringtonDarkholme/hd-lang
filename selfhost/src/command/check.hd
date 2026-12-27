@@ -177,7 +177,12 @@ fn named_by!(
             .Ok([for package in loaded => target(package, directory, file=.Some(listed))])
         _ =>
             single := alone!(file, .None, &options.builds)?
-            unit := Unit { number: single.number, root: "", alone: true }
+            unit := Unit {
+                number: single.number,
+                basis: single.basis.clone(),
+                root: "",
+                alone: true,
+            }
             .Ok([Target { unit, problems: single.problems }])
 
 ## The check of `package`, which is in the directory `root`, or of its `file`.
@@ -185,7 +190,14 @@ fn target(package: Loaded, root: string, file: string? = .None, member: string? 
     Target {
         problems: package.program.problems.clone(),
         lint: package.program.lint.clone(),
-        unit: Unit { number: package.number, root, file, member, package: .Some(package) },
+        unit: Unit {
+            number: package.number,
+            basis: package.basis.clone(),
+            root,
+            file,
+            member,
+            package: .Some(package),
+        },
     }
 
 ## A file that a fix may change: the name its reports have, the path that the
@@ -396,7 +408,7 @@ tests:
                 "check 0() documented",
                 "check roles 0.0",
                 "check roles 0.0 lints texts links",
-                "check keep 0.0 3",
+                "keep 0",
             ],
         )
         assert(!err.is_empty())
@@ -425,7 +437,7 @@ tests:
                 "programs jobs=0 /work",
                 "check 0( | ) documented",
                 "check roles 0.0 0.1 tests",
-                "check keep 0.0 1 0.1 1",
+                "keep 0 0",
                 "check 0( | ) documented src/a.hd:ab",
             ],
         )

@@ -15,7 +15,9 @@
 ## | `close` | a project that `analyze` needs no more | nothing |
 ## | `session`, `repl` | a REPL's ([`pkg.command.session`]) | |
 ## | `reply` | the answer to what the job `repl` asked | what it says next |
-## | `kept` | keys | what the cache has under each |
+## | `compiler` | nothing | what a kept result depends on of this toolchain ([`pkg.command.keep`]) |
+## | `found` | places in the cache | what it has at each |
+## | `keep` | results, each with its place | nothing |
 ## | `programs`, `single` | what is loaded | the number that each program gets |
 ## | `granted` | packages that are loaded | the reports that stop it, or what the packages of each say of their host traits (`pkg.graph.owners`) |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
@@ -36,6 +38,7 @@
 ## [`pkg.command.check_jobs`] those of `hd check` and `hd lint`.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
+use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.Engine
 use pkg.command.material.{Material, Std, read_material}
 use pkg.diag.record.{Report, read_reports}
@@ -46,6 +49,8 @@ use pkg.host.Launcher
 use pkg.host_abi.c.{Table, decode as decode_tables}
 use pkg.host_abi.schema.{Contract, decode as decode_contract}
 use pkg.lsp.server.{Ask, File, Query}
+use pkg.modules.paths.in_program
+use pkg.mono.stable.stable
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.FsRead
@@ -297,10 +302,33 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
             .Wasmtime => 1
     )
 
+## Where the cache keeps the module of [`module!`].
+##
+## Two builds of one program that differ only in how they spell the features of
+## an engine have one module: `hd run` finds what `hd build` made.
+fn module_place(basis: &Basis, entry: string?, how: &How) -> Where:
+    let mut h = stable("program")
+    for flag in [how.release, how.checked, how.c_tables]:
+        h.u8(if flag: 1 else: 0)
+    h.u8(if how.engine == .Node: 0 else: 1)
+    h.u8(
+        match how.features:
+            .Chosen if basis.hosted => 2
+            .Portable => 0
+            _ =>
+                if how.engine == .Node: 0 else: 1
+    )
+    h.str(entry.unwrap_or(""))
+    basis.place(h, fn(file):
+        entry.is_none_or(fn(entry): in_program(entry, file))
+    , program=true)
+
 ## The module of the program `program`, whose `entry` is a file of it; with
-## no `entry`, of a single file. None when a report is an error.
+## no `entry`, of a single file. None when a report is an error. The compiler
+## keeps it for a later command, and finds it there, when there is a `basis`.
 pub fn module!(
     program: u64,
+    basis: &(Basis?),
     entry: string?,
     how: &How,
 ) -> Result[(List[Report], Module?), string] $ Launcher:
@@ -325,6 +353,9 @@ pub fn module!(
         .None =>
             w.u8(0)
             w.u8(0)
+    w.u8(if basis.is_some(): 1 else: 0)
+    for basis in basis.as_ref():
+        put_place(&mut w, &module_place(basis, entry, how))
     let (reports, module) = asked!(w, fn(r):
         reports := read_reports(r)
         (reports, if r.u8() == 0: Option.None else: .Some(read_module(r)))

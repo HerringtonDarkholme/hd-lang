@@ -282,11 +282,9 @@ impl ReplInput<'_> {
             ("held", _) => return self.held(of),
             ("before", [number]) => return self.before(*number),
             ("implements", _) => {
-                let impls = self.session.map(|s| &s.impls);
-                numbers(
-                    &mut w,
-                    impls.map_or(&Default::default(), |i| i).iter().copied(),
-                );
+                let impls = self.session.iter().flat_map(|s| &s.impls);
+                let impls: Vec<u32> = impls.copied().collect();
+                numbers(&mut w, impls.into_iter());
             }
             ("needs", _) => {
                 for number in of {
@@ -678,7 +676,9 @@ impl Tool<'_> {
         let found = found.filter(|_| r.ok() && r.at_end());
         let found = found.ok_or_else(|| unread("package"))?;
         if let Some(key) = key {
-            rows.iter().for_each(|rows| self.records.write(key, rows));
+            for rows in &rows {
+                self.records.write(key, rows);
+            }
         }
         Ok(found)
     }

@@ -15,17 +15,15 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::{Executor, Goal, Host, ResultKey, TestCase};
+use hd_driver::{Executor, Goal, Host, TestCase};
 use hd_project::{Grant, SourceSet as _};
 
 use crate::asked::put_text;
-use crate::doc_include::Trace;
 use crate::engine::{
     CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestProgram, TestPrograms,
     TestSession,
 };
-use crate::kept::{self, Holds};
-use crate::report::{self, Diag};
+use crate::report;
 use crate::{Wall, disk};
 
 /// How the test programs of a command are built and run.
@@ -47,9 +45,6 @@ struct Unit {
     file: Option<String>,
     /// In workspace mode, the member's directory below the workspace root.
     member: Option<String>,
-    /// Whether FILE is a single-file program (`FileIn::alone`), whose root
-    /// is its directory.
-    alone: bool,
     /// The grants of its tests and its tasks.
     grants: Vec<(String, Grant)>,
 }
@@ -114,7 +109,6 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 root: PathBuf::from(r.str()),
                 file: text(r),
                 member: text(r),
-                alone: flag(r),
                 grants: grants(r),
             };
             Ok(unit)
@@ -151,7 +145,6 @@ struct Making {
     shared: Arc<Shared>,
     unit: Unit,
     loaded: disk::Program,
-    key: Option<ResultKey>,
     /// What `test programs` built, and the bytes of what it was to build.
     made: Option<(Vec<u8>, disk::Program, Vec<Built>)>,
 }
@@ -182,7 +175,7 @@ impl Package {
 
     fn rebuilt(&self) -> Vec<Option<Frames>> {
         let mut program = self.loaded.clone();
-        let store = hd_cache::DeferredStore::new(crate::disk_store());
+        let store = crate::last_store();
         let wanted = Wanted::read(&self.wanted);
         make(&mut program, &self.unit, &self.shared, &wanted, &store)
             .1
@@ -193,19 +186,8 @@ impl Package {
     }
 }
 
-/// `test build`: begins with the tests of a package. It answers with the
-/// reports of its manifest, and without an error among them with what an
-/// earlier run of the same inputs kept, or with what each source file holds.
-///
-/// A run whose sources and build options are unchanged takes the build half
-/// that an earlier one stored (#1510): one lookup, no doc-test skim, no
-/// per-module entry. The outcomes are never stored: they depend on
-/// capabilities, not only on the sources.
-pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let at = r.u32();
-    crate::asked::whole(r)?;
-    // The package before has printed its reports.
-    crate::join_publishing();
+/// Takes the package at `at`: the one before it has ended.
+fn begin(at: u32) -> Result<(Arc<Shared>, Unit, disk::Program), String> {
     let (shared, unit) = command(|command| {
         let ran = command.package.take().map(|(_, last)| last.unit.number);
         let stopped = command.making.take().map(|last| last.unit.number);
@@ -217,47 +199,56 @@ pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     })?;
     let unit = unit.ok_or("internal: no such package to test")?;
     let loaded = crate::asked::loaded(unit.number)?;
+    Ok((shared, unit, loaded))
+}
+
+/// `test kept`: takes the programs of a package that an earlier run built and
+/// kept, as the program `hd` wanted them, and says whether they are there.
+pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let at = r.u32();
+    let place = crate::asked::cache::place(r);
+    let wanted = r.blob().to_vec();
+    crate::asked::whole(r)?;
+    let store = crate::last_store();
+    let built = place.read(&store).and_then(|bytes| read_built(&bytes));
+    crate::publish_last(store);
     let mut out = Writer::default();
-    out.bytes
-        .extend(hd_driver::diagnostics::encode(&loaded.problems));
-    if loaded.problems.iter().any(Diag::is_error) {
-        out.u8(0);
-        return Ok(out.bytes);
-    }
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let key = build_key(&loaded, &unit, &shared.options);
-    let stored = kept::read(&loaded, key, Holds::Program, &store).and_then(|b| Stored::read(&b));
-    if let Some(stored) = stored {
-        crate::publish_last(store);
-        out.u8(1);
-        out.blob(&stored.wanted);
-        out.bytes.extend(stored.planned);
+    out.u8(built.is_some().into());
+    if let Some(built) = built {
+        let (shared, unit, loaded) = begin(at)?;
         let package = Arc::new(Package {
             shared,
             unit,
             program: loaded.clone(),
             loaded,
-            wanted: stored.wanted,
-            built: stored.built,
+            wanted,
+            built,
             again: OnceLock::new(),
         });
         command(|command| {
             command.package = Some((at, package));
             Ok(())
         })?;
-        return Ok(out.bytes);
     }
-    out.u8(2);
-    // Each file's flags from its skim, read only for a changed file.
+    Ok(out.bytes)
+}
+
+/// `test build`: begins to build the tests of a package. It answers with what
+/// each source file holds, from its skim, read only for a changed file.
+pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let at = r.u32();
+    crate::asked::whole(r)?;
+    let (shared, unit, loaded) = begin(at)?;
+    let store = crate::last_store();
     let flags = hd_driver::source_flags(&loaded.package, &loaded.sources, &store);
     crate::publish_last(store);
+    let mut out = Writer::default();
     put_flags(&mut out, &flags);
     let making = Making {
         at,
         shared,
         unit,
         loaded,
-        key,
         made: None,
     };
     command(|command| {
@@ -315,36 +306,23 @@ pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(answer)
 }
 
-/// `test keep`: stores the plan of the programs that `test programs` built,
-/// whose cases run next.
+/// `test keep`: holds the programs that `test programs` built, whose cases run
+/// next, and keeps them for the next run.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let at = r.u32();
-    let trace = Trace::read(r);
-    let planned = r.rest().to_vec();
+    let place = crate::asked::cache::maybe(r);
+    crate::asked::whole(r)?;
     let Making {
         shared,
         unit,
         loaded,
-        key,
         made,
         ..
     } = making(at)?;
     let (wanted, program, built) = made.ok_or("internal: the package is not built")?;
-    let stored = Stored {
-        wanted,
-        planned,
-        built,
-    };
-    if key.is_some() {
+    if place.is_some() {
         let store = crate::last_store();
-        kept::write(
-            &loaded,
-            key,
-            Holds::Program,
-            &store,
-            Some(&trace),
-            &stored.bytes(),
-        );
+        crate::asked::cache::put(place, &loaded, &store, &built_bytes(&built));
         crate::publish_last(store);
     }
     let package = Arc::new(Package {
@@ -352,8 +330,8 @@ pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         unit,
         program,
         loaded,
-        wanted: stored.wanted,
-        built: stored.built,
+        wanted,
+        built,
         again: OnceLock::new(),
     });
     command(|command| {
@@ -440,69 +418,36 @@ fn doc_program(r: &mut Reader<'_>) -> DocProgram {
     DocProgram { path, text, source }
 }
 
-/// The key of a package's test build: what the build reads besides the package,
-/// the FILE, member and filter, the engine and the pipeline, and the program
-/// `hd`, which makes the plan.
-fn build_key(program: &disk::Program, unit: &Unit, o: &Options) -> Option<ResultKey> {
-    let mut job = hd_base::StableHasher::new("test-build");
-    for part in [&unit.file, &unit.member, &o.filter] {
-        job.u8(u8::from(part.is_some()));
-        job.str(part.as_deref().unwrap_or(""));
-    }
-    job.u8(u8::from(unit.alone));
-    job.hash(hd_base::hash128(hd_stages::HD));
-    let pipeline = crate::Pipeline::of(o.engine, o.release);
-    job.str(&format!("{:?} {pipeline:?}", o.engine));
-    program.key(&program.sources, job)
-}
-
-/// What a run keeps of a build without an error.
-struct Stored {
-    /// What was built ([`Wanted`]).
-    wanted: Vec<u8>,
-    /// The reports and the plan of the program `hd`, which reads them.
-    planned: Vec<u8>,
-    /// Without the frames, which are left to [`Package::frames`].
-    built: Vec<Built>,
-}
-
-impl Stored {
-    fn bytes(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.blob(&self.wanted);
-        w.blob(&self.planned);
-        w.len_of(&self.built);
-        for b in &self.built {
-            w.u8(u8::from(b.wasm.is_some()));
-            if let Some(wasm) = &b.wasm {
-                w.blob(wasm);
-            }
-            w.u8(u8::from(b.here));
-            w.str(&b.file);
-            w.str(&b.classes);
+/// Built programs as a run keeps them, without the frames, which are left to
+/// [`Package::frames`].
+fn built_bytes(built: &[Built]) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.len_of(built);
+    for b in built {
+        w.u8(u8::from(b.wasm.is_some()));
+        if let Some(wasm) = &b.wasm {
+            w.blob(wasm);
         }
-        w.bytes
+        w.u8(u8::from(b.here));
+        w.str(&b.file);
+        w.str(&b.classes);
     }
+    w.bytes
+}
 
-    /// `None` when the bytes do not decode.
-    fn read(bytes: &[u8]) -> Option<Stored> {
-        let mut r = Reader::new(bytes);
-        let (wanted, planned) = (r.blob().to_vec(), r.blob().to_vec());
-        let built = (0..r.count())
-            .map(|_| Built {
-                wasm: flag(&mut r).then(|| r.blob().to_vec()),
-                here: flag(&mut r),
-                file: r.str().to_owned(),
-                frames: None,
-                classes: r.str().into(),
-            })
-            .collect();
-        (r.ok() && r.at_end()).then_some(Stored {
-            wanted,
-            planned,
-            built,
+/// None when `bytes` do not decode.
+fn read_built(bytes: &[u8]) -> Option<Vec<Built>> {
+    let mut r = Reader::new(bytes);
+    let built = (0..r.count())
+        .map(|_| Built {
+            wasm: flag(&mut r).then(|| r.blob().to_vec()),
+            here: flag(&mut r),
+            file: r.str().to_owned(),
+            frames: None,
+            classes: r.str().into(),
         })
-    }
+        .collect();
+    (r.ok() && r.at_end()).then_some(built)
 }
 
 /// What a chunk of a test program is worth on `engine` (§19.1). Only V8 does
@@ -1437,7 +1382,6 @@ pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) 
         root: root.to_path_buf(),
         file: Some(file.to_owned()),
         member: None,
-        alone: false,
         grants: Vec::new(),
     };
     let options = Options {
@@ -1507,7 +1451,6 @@ mod stored_build_tests {
             root: root.to_path_buf(),
             file: file.map(str::to_owned),
             member: None,
-            alone: file.is_some(),
             grants: Vec::new(),
         }
     }
@@ -1546,41 +1489,21 @@ mod stored_build_tests {
     /// Builds the tests of `unit`, keeps them, and reads them back with one
     /// lookup: the lookups of the build.
     fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> usize {
-        let shared = shared();
         let store = CountingStore::default();
-        let find = |program: &disk::Program| {
-            let key = build_key(program, unit, &shared.options);
-            assert!(key.is_some(), "a key");
-            (key, kept::read(program, key, Holds::Program, &store))
-        };
-        let (key, none) = find(&load());
-        assert!(none.is_none(), "cold");
+        let place = hd_driver::CachePlace::new(hd_base::Hash128(1), hd_base::Hash128(2), true);
         let mut program = load();
-        let wanted = vec![0; 8];
-        let (_, built) = make(&mut program, unit, &shared, &Wanted::read(&wanted), &store);
+        let wanted = Wanted::read(&[0; 8]);
+        let (_, built) = make(&mut program, unit, &shared(), &wanted, &store);
         let cold = store.gets();
         assert!(built.iter().all(|b| b.frames.is_some()));
-        let bytes = Stored {
-            wanted,
-            planned: vec![1],
-            built,
-        }
-        .bytes();
-        kept::write(
-            &program,
-            key,
-            Holds::Program,
-            &store,
-            Some(&Trace::default()),
-            &bytes,
-        );
-        let program = load();
+        let bytes = built_bytes(&built);
+        crate::asked::cache::put(Some(place), &program, &store, &bytes);
         store.reset();
-        let read = find(&program).1.and_then(|kept| Stored::read(&kept));
+        let read = place.read(&store).and_then(|kept| read_built(&kept));
         let read = read.expect("kept");
         assert_eq!(store.gets(), 1, "warm");
-        assert_eq!(read.bytes(), bytes);
-        assert!(read.built.iter().all(|b| b.frames.is_none()));
+        assert_eq!(built_bytes(&read), bytes);
+        assert!(read.iter().all(|b| b.frames.is_none()));
         cold
     }
 }

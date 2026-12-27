@@ -144,11 +144,8 @@ fn units!(
             loaded := load!(members.map(fn(m): m.directory), &selection.builds)?
             return .Ok(
                 [for (package, member) in loaded.into_iter().zip(members) => Unit {
-                    number: package.number,
-                    root: member.directory,
+                    ...of_package(package, member.directory),
                     member: .Some(member.shown),
-                    grants: granted(&package),
-                    package: .Some(package),
                 }],
             )
         .None => ()
@@ -156,8 +153,17 @@ fn units!(
         "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
     )?
     package := one(load!([root], &selection.builds)?)?
-    grants := granted(&package)
-    .Ok([Unit { number: package.number, root, grants, package: .Some(package) }])
+    .Ok([of_package(package, root)])
+
+fn of_package(package: Package, root: string) -> Unit:
+    Unit {
+        number: package.number,
+        basis: package.basis.clone(),
+        root,
+        grants: granted(&package),
+        problems: package.program.problems.clone(),
+        package: .Some(package),
+    }
 
 # The grants of the tests of `package`, and of its tasks.
 fn granted(package: &Package) -> List[(string, Grant)]:
@@ -172,14 +178,14 @@ fn unit_of!(
     match found.package:
         .Some(root) if !found.alone =>
             package := one(load!([root], builds)?)?
-            let (number, grants) = (package.number, granted(&package))
-            file := Option.Some(found.listed)
-            return .Ok(Unit { number, root, file, grants, package: .Some(package) })
+            return .Ok(Unit { ...of_package(package, root), file: .Some(found.listed) })
         _ => ()
     alone := alone!(file, .None, builds)?
     .Ok(
         Unit {
             number: alone.number,
+            basis: alone.basis.clone(),
+            problems: alone.problems,
             root: "${full.parent().unwrap_or(Path("."))}",
             file: full.file_name(),
             alone: true,
@@ -400,7 +406,7 @@ fn children!(
         (&program.tasks, &of.grants),
     ]:
         for runnable in list:
-            let (reports, built) = match module!(of.number, .Some(runnable.file), &how):
+            let (reports, built) = match module!(of.number, &of.basis, .Some(runnable.file), &how):
                 .Ok(built) => built
                 .Err(why) => return .Err(report.reporter.fail(why))
             _ := report.reporter.reports(&reports)
@@ -518,7 +524,7 @@ fn run_cases!(
 tests:
     use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
-    use pkg.command.test_jobs.{Planned, Program, Record, put_planned}
+    use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
     use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
@@ -618,7 +624,19 @@ tests:
             let mut r = reader(bytes)
             let mut w = writer()
             kind := r.str()
-            if kind != "kept":
+            if kind == "found":
+                # An earlier run kept its plan.
+                kept := Before { reads: [], wanted: [], reports: [], planned: a_plan(only) }
+                n := r.count()
+                w.len(n)
+                for _ in 0..n:
+                    _ := (r.hash(), r.hash())
+                    program := r.u8()
+                    w.u8(program)
+                    if program == 1:
+                        w.blob(&kept.bytes())
+                return .Ok(w.bytes)
+            if kind != "compiler":
                 jobs.push(kind)
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
@@ -630,18 +648,11 @@ tests:
                     for _ in 0..r.count():
                         let (number, _root) = (r.u64(), r.str())
                         let (file, member) = (text(&mut r), text(&mut r))
-                        alone := if r.u8() == 1: " alone" else: ""
-                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}$alone")
+                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}")
                         for _ in 0..r.count():
                             units.push("${r.str()} ${r.u8()}")
                     w.str("/bin/hd")
-                "test build" =>
-                    # An earlier run kept its plan.
-                    write_reports(&mut w, &[])
-                    w.u8(1)
-                    w.blob(&[])
-                    write_reports(&mut w, &[])
-                    put_planned(&mut w, &a_plan(only))
+                "test kept" => w.u8(1)
                 "test run" =>
                     _ := r.u32()
                     for _ in 0..4:
@@ -743,8 +754,8 @@ tests:
     it_each("a FILE is tested in its package, or alone", [
         ("", "0 - -"),
         ("src/a.hd", "0 src/a.hd -"),
-        ("/x/b.hd", "0 b.hd - alone"),
-        ("own/c.hd", "0 c.hd - alone"),
+        ("/x/b.hd", "0 b.hd -"),
+        ("own/c.hd", "0 c.hd -"),
     ], body=fn!(row: (string, string)):
         disk := package!()
         $.with(FsWrite=disk):
@@ -784,7 +795,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs tests test build test run tested tested")
+        assert_equal(did.jobs, "programs tests test kept test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -803,7 +814,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
         assert_equal(did.units, ["0 - -", "Http 0"])
-        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test build", ""))
+        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
 
@@ -836,7 +847,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         )
         did := ran!("--affected", disk, ok=true)
         assert_equal(ended(&did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
-        assert_equal(did.jobs, "programs tests test build")
+        assert_equal(did.jobs, "programs tests test kept")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(

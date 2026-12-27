@@ -4,9 +4,10 @@ use pkg.command.check_jobs.Ran
 use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
-use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.diag.record.{Report, write_reports}
 use pkg.graph.owners.{Bound, Owning, known_by, write_owners}
 use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.ZERO
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, encode}
 use pkg.host_abi.schema.{Contract, Identity, Interface}
@@ -275,7 +276,6 @@ fn check_target(r: &mut Reader) -> string:
     number := r.u64()
     let mut scopes: List[string] = []
     for _ in 0..r.count():
-        _ := r.hash()
         scopes.push(names(r).join(","))
     " $number(${scopes.join(" | ")})${flag(r, "documented")}"
 
@@ -307,9 +307,9 @@ fn programs(loaded: string) -> List[(string, string)]:
         found.push((text("directory"), text("name")))
     found
 
-# The answer to `kept` when the cache has `held`.
+# The answer to `found` when the cache has `held`, by their keys.
 fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
-    keys := [for _ in 0..r.count() => r.hash()]
+    keys := [for _ in 0..r.count() => place(r)]
     let mut w = writer()
     w.len(keys.len())
     for key in keys:
@@ -318,6 +318,22 @@ fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
                 w.u8(1)
                 w.blob(bytes)
             .None => w.u8(0)
+    w.bytes
+
+# The key of a place in the cache.
+fn place(r: &mut Reader) -> Hash128:
+    _ := r.hash()
+    key := r.hash()
+    _ := r.u8()
+    key
+
+# The answer to `compiler`: one of no name, whose results are kept.
+fn named() -> List[u8]:
+    let mut w = writer()
+    w.str("")
+    w.hash(ZERO)
+    w.hash(ZERO)
+    w.u8(1)
     w.bytes
 
 # The answer to `programs` that numbers `n` of them from 0.
@@ -338,7 +354,9 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
                 pass
             _ := r.u64()
             .Some(numbered(programs(r.str()).len()))
-        "kept" => .Some(found(r, &{}))
+        "compiler" => .Some(named())
+        "found" => .Some(found(r, &{}))
+        "keep" => .Some([])
         "single" => .Some([0, 0, 0, 0, 0, 0, 0, 0])
         _ => .None
 
@@ -366,8 +384,21 @@ impl Compiler:
         let mut r = reader(job)
         let mut w = writer()
         kind := r.str()
-        if kind == "kept":
-            return .Ok(found(&mut r, &self.kept))
+        match kind:
+            "compiler" => return .Ok(named())
+            "found" => return .Ok(found(&mut r, &self.kept))
+            "keep" =>
+                # A line has the results of a program, by its number.
+                let said = ""
+                for _ in 0..r.count():
+                    key := place(&mut r)
+                    if r.u8() == 1:
+                        said += " ${r.u64()}"
+                    self.kept[key] = r.blob()
+                if !said.is_empty():
+                    self.said.push("keep$said")
+                return .Ok([])
+            _ => ()
         said := match kind:
             "programs" =>
                 builds := "${shown(text(&mut r), "target")} jobs=${r.u64()}"
@@ -407,7 +438,6 @@ impl Compiler:
                 self.fixed = !texts.is_empty()
                 w.len(targets.len())
                 for _ in &targets:
-                    w.u8(0)
                     w.len(self.flags.len())
                     for (file, flags) in &self.flags:
                         w.str(file)
@@ -425,16 +455,6 @@ impl Compiler:
                         self.material.clone().filter(fn(_m): role.ends_with(" links"))
                     )
                 roles.join("")
-            "check keep" =>
-                let said = ""
-                for _ in 0..r.count():
-                    said += " ${r.u32()}.${r.u32()}"
-                    for _ in 0..r.count():
-                        said += " ${r.str()}=${r.str()}"
-                        _ := r.hash()
-                    let mut reports = reader(r.blob())
-                    said += " ${read_reports(&mut reports).len()}"
-                said
             "real" =>
                 w.len(2)
                 w.str("Clock")
@@ -515,8 +535,11 @@ impl Compiler:
             _ => " chosen"
         c_tables := r.u8() == 1
         image := flag(r, "image")
-        epochs := flag(r, "epochs")
+        epochs := if image == "": "" else: flag(r, "epochs")
         there := text(r)
+        # Where its result is kept.
+        if r.u8() == 1:
+            _ := place(r)
         write_reports(w, &self.reports)
         if !self.reports.is_empty():
             w.u8(0)

@@ -42,7 +42,7 @@ impl Set {
     fn old(&self, store: &dyn CacheStore) -> Option<&(Arc<[u8]>, usize)> {
         self.old
             .get_or_init(|| {
-                let bytes: Arc<[u8]> = self.at.read(store, self.kind)?.into();
+                let bytes: Arc<[u8]> = self.at.place(self.kind).read(store)?.into();
                 let mut r = Reader::new(&bytes);
                 r.blob();
                 let at = r.pos();
@@ -241,7 +241,7 @@ impl<'a> Rows<'a> {
             w.bytes.extend_from_slice(bytes.unwrap_or_default());
         }
         if changed {
-            set.at.write(self.store, set.kind, &w.bytes);
+            set.at.place(set.kind).write(self.store, &w.bytes);
         }
     }
 

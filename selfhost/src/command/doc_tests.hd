@@ -14,7 +14,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.modules.paths.{is_integration, module_below}
 use pkg.types.wire.{Reader, Writer}
 use std.collections.Set
-use std.fs.{FsRead, read_text}
+use std.fs.{FsRead, canonicalize, read_bytes, read_text}
 use std.ops.Fn
 use std.path.Path
 
@@ -90,6 +90,28 @@ pub fn put_reads(w: &mut Writer, reads: &List[Read]) -> void:
         w.str(read.path)
         w.str(read.file)
         w.hash(read.hash)
+
+pub fn read_reads(r: &mut Reader) -> List[Read]:
+    [for _ in 0..r.count() => read_read(r)]
+
+fn read_read(r: &mut Reader) -> Read:
+    path := r.str()
+    file := r.str()
+    Read { path, file, hash: r.hash() }
+
+## Whether each file of `reads`, which a kept result was made of, is where it was
+## below `root` and holds the text that it held.
+##
+## Cost: a read of each.
+pub fn hold!(reads: &List[Read], root: string) -> bool $ FsRead:
+    for read in reads:
+        now := canonicalize!(Path(root).join(read.path))
+        if !now.is_ok_and(fn(now): "$now" == read.file):
+            return false
+        text := read_bytes!(Path(read.file))
+        if !text.is_ok_and(fn(text): content_hash(&text) == read.hash):
+            return false
+    true
 
 ## The documentation of the sources of `unit`, or of its FILE's
 ## (`cli.test.doc.default`), whose files have `flags`, or what is wrong with the

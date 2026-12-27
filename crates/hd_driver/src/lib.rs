@@ -93,6 +93,7 @@ mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
 mod values;
+pub use values::CachePlace;
 pub mod work;
 pub use hd_base::lines::count_indexed_bytes;
 pub use texts::Texts;
@@ -176,13 +177,20 @@ pub fn build_identity() -> Hash128 {
 /// puts the target triple in every crate's hash, so no stage's output is
 /// shared between targets, and a Wasm32 key is the one it always was.
 fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
+    toolchain_key(&compiler(), target.name(), options)
+}
+
+/// What names this compiler among those that share a cache: its version, and
+/// the stages that are written in hd.
+#[must_use]
+pub fn compiler() -> String {
     #[cfg(feature = "testing")]
     if let Some(compiler) = testing::compiler() {
-        return toolchain_key(&compiler, target.name(), options);
+        return compiler;
     }
     match selfhost::identity() {
-        Some(stages) => toolchain_key(&format!("{COMPILER} {stages}"), target.name(), options),
-        None => toolchain_key(COMPILER, target.name(), options),
+        Some(stages) => format!("{COMPILER} {stages}"),
+        None => COMPILER.to_owned(),
     }
 }
 const ROLE: &str = "lib";
@@ -1931,63 +1939,24 @@ fn phase(name: &'static str) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || name.to_owned())
 }
 
-/// The key of what is kept of a job, for one toolchain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResultKey {
+/// Where a record of rows is, for one toolchain: under `key` and the kind of
+/// its rows ([`rows`]).
+#[derive(Clone, Copy)]
+struct ResultKey {
     toolchain: Hash128,
     key: Hash128,
 }
 
 impl ResultKey {
-    /// That of a job whose inputs have the hash `key`, on this compiler with
-    /// `std` and `target`.
-    #[must_use]
-    pub fn new(std: &StandardLibrary, target: WasmTarget, key: Hash128) -> ResultKey {
-        let toolchain = toolchain(target, &format!("a1=bounded;std={:032x}", std.hash.0));
-        ResultKey { toolchain, key }
-    }
-
-    /// The opaque build-input identity, including the caller's further inputs.
-    #[must_use]
-    pub fn entry(self, client: Hash128) -> Hash128 {
+    fn entry(self, kind: Hash128) -> Hash128 {
         hd_cache::depfiles_key(
             self.toolchain,
-            &format!("client:{:032x}:{:032x}", self.key.0, client.0),
+            &format!("client:{:032x}:{:032x}", self.key.0, kind.0),
         )
     }
 
-    /// The bytes a caller stored under this key and `client`, the hash of
-    /// its own further inputs. One lookup, and one per
-    /// part of a large value (`values`).
-    #[must_use]
-    pub fn read(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.place(EntryKind::Depfiles, client).read(store)
-    }
-
-    /// The program a caller stored under this key and `client`. It is a
-    /// `link` entry, as the module it is made from, so the store lets it go
-    /// once later builds replaced it.
-    #[must_use]
-    pub fn read_program(self, store: &dyn CacheStore, client: Hash128) -> Option<Vec<u8>> {
-        self.place(EntryKind::Link, client).read(store)
-    }
-
-    /// Stores `bytes` under this key and `client`.
-    pub fn write(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.place(EntryKind::Depfiles, client).write(store, bytes);
-    }
-
-    /// Stores the program `bytes` under this key and `client`.
-    pub fn write_program(self, store: &dyn CacheStore, client: Hash128, bytes: &[u8]) {
-        self.place(EntryKind::Link, client).write(store, bytes);
-    }
-
-    fn place(self, kind: EntryKind, client: Hash128) -> values::Place {
-        values::Place {
-            kind,
-            toolchain: self.toolchain,
-            key: self.entry(client),
-        }
+    fn place(self, kind: Hash128) -> CachePlace {
+        CachePlace::new(self.toolchain, self.entry(kind), false)
     }
 }
 

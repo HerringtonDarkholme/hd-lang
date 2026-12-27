@@ -9,7 +9,8 @@
 ##
 ## Cost: one table for each directory, one step for each file, and one read of
 ## each file that is new, changed or just written.
-use pkg.command.compile.{asked, job}
+use pkg.command.basis.{Place, place}
+use pkg.command.keep.{Compiler, lookup}
 use pkg.deps.program.{Files, Loaded, Program}
 use pkg.disk.stamp.change_stamp
 use pkg.hash.xxh3.Hash128
@@ -28,8 +29,8 @@ let READS: usize = 32
 pub struct Contents:
     ## For each of `Loaded.files`, the hash of each of its files.
     pub hashes: List[List[Hash128]]
-    ## The tables that changed, by their keys in the cache.
-    pub tables: List[(Hash128, List[u8])]
+    ## The tables that changed, by their places in the cache.
+    pub tables: List[(Place, List[u8])]
     ## For each program, the hash of all it is made of but its own files, which
     ## a command may use in part.
     pub inputs: List[Hash128]
@@ -37,19 +38,11 @@ pub struct Contents:
 impl Contents:
     ## Writes them as the job `programs` holds them.
     pub fn put(&self, w: &mut Writer) -> void:
-        w.len(self.tables.len())
-        for (key, bytes) in &self.tables:
-            w.hash(key)
-            w.blob(bytes)
         w.len(self.hashes.len())
         for hashes in &self.hashes:
-            put_hashes(w, hashes)
-        put_hashes(w, &self.inputs)
-
-fn put_hashes(w: &mut Writer, hashes: &List[Hash128]) -> void:
-    w.len(hashes.len())
-    for hash in hashes:
-        w.hash(*hash)
+            w.len(hashes.len())
+            for hash in hashes:
+                w.hash(*hash)
 
 ## The stamp of a file, and the hash of what it held under it.
 @derive(Eq)
@@ -59,7 +52,7 @@ struct Row:
 
 ## The files of one directory.
 struct Table:
-    key: Hash128
+    place: Place
     old: Map[string, Row]
     new: Map[string, Row] = {}
     # Whether every file of the directory was listed.
@@ -114,9 +107,12 @@ struct Unread:
 ## `started` on. One that cannot be read ends the load: nothing says what it
 ## holds, so no answer about it would be true.
 pub fn contents!(
+    compiler: &Compiler,
     loaded: &Loaded,
     started: Timestamp,
 ) -> Result[Contents, string] $ FsRead + Launcher:
+    # No target changes what a file holds.
+    toolchain := compiler.toolchain(.None)
     let mut places: Map[Hash128, usize] = {}
     let mut tables: List[Table] = []
     # The table of each of `loaded.files`.
@@ -125,13 +121,16 @@ pub fn contents!(
         let mut h = stable("contents-of-directory")
         h.str(files.directory)
         h.str(files.source_directory)
-        key := h.finish()
-        at := *places.get_or_insert(key, tables.len())
+        at := *places.get_or_insert(h.finish(), tables.len())
         if at == tables.len():
-            tables.push(Table { key, old: {} })
+            tables.push(Table { place: place(toolchain, h), old: {} })
         tables[at].whole = tables[at].whole || !files.library
         table_of.push(at)
-    for (at, bytes) in kept!(tables.map(fn(table): table.key))?.into_iter().enumerate():
+    for (at, bytes) in (
+        lookup!(&tables.map(fn(table): table.place.clone()))?
+            .into_iter()
+            .enumerate()
+    ):
         tables[at].old = bytes.map(rows).unwrap_or({})
     let mut hashes: List[List[Hash128]] = []
     let mut unread: List[Unread] = []
@@ -161,26 +160,12 @@ pub fn contents!(
         for stamp in next.stamp:
             file := loaded.files[next.files].files[next.file]
             tables[table_of[next.files]].new[file] = Row { stamp, held }
-    let mut changed: List[(Hash128, List[u8])] = []
+    let mut changed: List[(Place, List[u8])] = []
     for i in 0..tables.len():
         for bytes in tables[i].changed():
-            changed.push((tables[i].key, bytes))
+            changed.push((tables[i].place.clone(), bytes))
     inputs := inputs(loaded, &hashes)
     .Ok(Contents { hashes, tables: changed, inputs })
-
-## What the cache has under each of `keys`, which a load before kept there.
-fn kept!(keys: List[Hash128]) -> Result[List[List[u8]?], string] $ Launcher:
-    let mut w = job("kept")
-    w.len(keys.len())
-    for key in &keys:
-        w.hash(*key)
-    asked!(w, fn(r):
-        let all: List[List[u8]?] = [for _ in 0..r.count() => if r.u8() == 1:
-            .Some(r.blob())
-        else:
-            .None]
-        all
-    )
 
 fn inputs(loaded: &Loaded, hashes: &List[List[Hash128]]) -> List[Hash128]:
     let packages: List[Hash128] = [for (files, held) in loaded.files.iter()
@@ -213,7 +198,8 @@ fn program_hash(program: &Program, own: &Files, packages: &List[Hash128]) -> Has
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.command.testing.Compiler
+    use pkg.command.keep.compiler as this_compiler
+    use pkg.command.testing.Compiler as Fake
     use pkg.deps.remote.Remote
     use pkg.deps.testing.FakeMachine
     use pkg.deps.machine.Machine
@@ -257,7 +243,7 @@ tests:
     struct Loads:
         closed: string = ""
         machine: *mut FakeMachine = FakeMachine::new()
-        compiler: *mut Compiler = box(Compiler {})
+        fake: *mut Fake = box(Fake {})
 
     impl Loads:
         ## Loads the packages in `directories`, long after they were written:
@@ -265,8 +251,8 @@ tests:
         fn load!(&self, directories: List[string], late: bool = true) -> (Contents, usize):
             let (found, read) = self.tried!(directories, late)
             contents := found.unwrap()
-            for (key, bytes) in &contents.tables:
-                self.compiler.kept[key] = bytes.clone()
+            for (place, bytes) in &contents.tables:
+                self.fake.kept[place.key] = bytes.clone()
             (contents, read)
 
         fn tried!(
@@ -274,7 +260,7 @@ tests:
             directories: List[string],
             late: bool = true,
         ) -> (Result[Contents, string], usize):
-            compiler := self.compiler
+            compiler := self.fake
             disk := box(Disk { files: self.machine.files, closed: self.closed })
             $.with(
                 FsRead=disk,
@@ -287,7 +273,8 @@ tests:
                     loader.add!(directory, &mut remote)
                 loaded := loader.finish()
                 time := if late: 4_000_000_000_000 else: 0
-                contents := contents!(&loaded, Timestamp::from_unix_milliseconds(time))
+                started := Timestamp::from_unix_milliseconds(time)
+                contents := contents!(&this_compiler!().unwrap(), &loaded, started)
                 (contents, disk.read.len())
 
     fn package!(loads: &Loads, name: string, needs: List[string], files: usize) -> string:

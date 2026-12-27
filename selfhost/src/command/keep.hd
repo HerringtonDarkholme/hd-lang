@@ -1,0 +1,92 @@
+## What a command keeps in the cache: a report or a plan, under the key of all
+## that it was made of ([`pkg.command.basis`]). The compiler keeps modules
+## itself, under the key that a job gives it.
+##
+## Cost: one entry read or written for each result.
+use pkg.cache.keys.toolchain_key
+use pkg.command.basis.{Place, put_place}
+use pkg.command.compile.{asked, job}
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.types.wire.{reader, writer}
+
+## The parts of this toolchain that a result depends on.
+pub struct Compiler:
+    # The compiler, and the hash of its std.
+    name: string
+    std: Hash128
+    ## The program `hd`, which words the reports and makes the plans.
+    pub hd: Hash128
+    ## Whether results are kept: `HD_VERIFY` asks for the checks of a build,
+    ## `HD_WAT` for its text and `HD_PROFILE` for its names.
+    pub keeps: bool
+
+## Which compiler this is.
+pub fn compiler!() -> Result[Compiler, string] $ Launcher:
+    asked!(job("compiler"), fn(r):
+        name := r.str()
+        std := r.hash()
+        hd := r.hash()
+        Compiler { name, std, hd, keeps: r.u8() == 1 }
+    )
+
+impl Compiler:
+    ## What a build for `target` depends on besides its program
+    ## (`cli.target.select`). A name that is no target is wasm32.
+    pub fn toolchain(&self, target: string?) -> Hash128:
+        name := if target == .Some("wasm64"): "wasm64" else: "wasm32"
+        toolchain_key(self.name, name, "a1=bounded;std=${self.std.hex()}")
+
+## What the cache has at `places`.
+pub fn lookup!(places: &List[Place]) -> Result[List[List[u8]?], string] $ Launcher:
+    if places.is_empty():
+        return .Ok([])
+    let mut w = job("found")
+    w.len(places.len())
+    for place in places:
+        put_place(&mut w, place)
+    asked!(w, fn(r):
+        let all: List[List[u8]?] = [for _ in 0..r.count() => if r.u8() == 1:
+            .Some(r.blob())
+        else:
+            .None]
+        all
+    )
+
+## What the cache has at `place`.
+pub fn one!(place: &Place) -> Result[List[u8]?, string] $ Launcher:
+    .Ok(lookup!(&[place.clone()])?.pop().and_then(fn(found): found))
+
+## A result to keep.
+pub struct Kept:
+    pub place: Place
+    ## The number of the program that it is made of. Nothing is kept when one of
+    ## its files changed since it was loaded.
+    pub of: u64? = .None
+    pub bytes: List[u8]
+
+pub fn keep!(results: &List[Kept]) -> Result[void, string] $ Launcher:
+    if results.is_empty():
+        return .Ok(())
+    let mut w = job("keep")
+    w.len(results.len())
+    for result in results:
+        put_place(&mut w, &result.place)
+        w.u8(if result.of.is_some(): 1 else: 0)
+        for number in result.of:
+            w.u64(number)
+        w.blob(&result.bytes)
+    asked!(w, fn(_r): ())
+
+## Reports as a result that is kept.
+pub fn reports_bytes(reports: &List[Report]) -> List[u8]:
+    let mut w = writer()
+    write_reports(&mut w, reports)
+    w.bytes
+
+## The reports that a result holds; none when it does not read.
+pub fn kept_reports(bytes: List[u8]) -> List[Report]?:
+    let mut r = reader(bytes)
+    reports := read_reports(&mut r)
+    if r.ok() && r.at_end(): .Some(reports) else: .None

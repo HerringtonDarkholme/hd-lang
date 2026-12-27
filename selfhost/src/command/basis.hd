@@ -1,0 +1,117 @@
+## What a program is made of, and the key of what a job makes of it. A command
+## keeps such a result under that key ([`pkg.command.keep`]), so a run with the
+## same inputs reads one entry and compiles nothing (#1510).
+##
+## Cost: for a key one step for each file of the program.
+use pkg.cache.keys.depfiles_key
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.Stable
+use pkg.types.wire.Writer
+use std.ops.Fn
+
+## Where the cache has a result.
+@derive(Eq, Clone, Debug)
+pub struct Place:
+    ## This compiler, its std and the target.
+    pub toolchain: Hash128
+    pub key: Hash128
+    ## Whether the result is a program. That has its own kind of entry, so that
+    ## the cache removes the one that an edit replaces (#3396).
+    pub program: bool = false
+
+## The place of the result `made`, which holds all that it depends on besides
+## `toolchain`.
+pub fn place(toolchain: Hash128, made: Stable, program: bool = false) -> Place:
+    let mut made = made
+    key := depfiles_key(toolchain, "client:${made.finish().hex()}")
+    Place { toolchain, key, program }
+
+## What a program is made of, for the keys of what is made of it.
+@derive(Clone)
+pub struct Basis:
+    pub toolchain: Hash128
+    ## The program `hd`.
+    pub hd: Hash128
+    ## The hash of all that it is made of but its own files.
+    pub inputs: Hash128
+    ## Its FILE as the command line has it, which reports name
+    ## (`cli.diagnostic.file`); empty for a package.
+    pub shown: string = ""
+    ## Its own files, each with the hash of what it holds.
+    pub files: List[(string, Hash128)]
+    ## Whether something provides host traits of its packages, so that these
+    ## choose the engine.
+    pub hosted: bool = false
+
+impl Basis:
+    ## The place of what the job `made` makes of the files that `held` takes.
+    pub fn place[F < Fn(string) -> bool](
+        &self,
+        made: Stable,
+        held: F,
+        program: bool = false,
+    ) -> Place:
+        let mut made = made
+        made.hash(self.inputs)
+        made.str(self.shown)
+        for (file, holds) in &self.files:
+            if held(file):
+                made.str(file)
+                made.hash(holds)
+        place(self.toolchain, made, program)
+
+    ## The same program with `texts` in place of what those files hold.
+    pub fn with_texts(&self, texts: &Map[string, Hash128]) -> Basis:
+        files := [for (file, holds) in &self.files => (
+            file,
+            texts.get(&file).copied().unwrap_or(holds),
+        )]
+        Basis { ...self.clone(), files }
+
+pub fn put_place(w: &mut Writer, place: &Place) -> void:
+    w.hash(place.toolchain)
+    w.hash(place.key)
+    w.u8(if place.program: 1 else: 0)
+
+## Writes the place of what a job makes, which the compiler then keeps itself.
+pub fn put_maybe(w: &mut Writer, place: &(Place?)) -> void:
+    w.u8(if place.is_some(): 1 else: 0)
+    for place in place.as_ref():
+        put_place(w, place)
+
+tests:
+    use pkg.mono.stable.stable
+
+    fn shop(files: List[(string, Hash128)]) -> Basis:
+        zero := Hash128 { lo: 0, hi: 0 }
+        Basis { toolchain: zero, hd: zero, inputs: zero, files }
+
+    fn held(lo: u64) -> Hash128:
+        Hash128 { lo, hi: 0 }
+
+    # The key of a report of `basis`, which covers all but its tests.
+    fn key(basis: &Basis) -> Hash128:
+        basis.place(stable("report"), fn(file): !file.starts_with("tests/")).key
+
+    it("a result has the key of all that it is made of"):
+        basis := shop([("src/a.hd", held(1)), ("tests/t.hd", held(2))])
+        assert_equal(key(&basis), key(&basis.clone()))
+        others := [
+            # An edit, an added file, a removed one and one of another name.
+            shop([("src/a.hd", held(9)), ("tests/t.hd", held(2))]),
+            shop([("src/a.hd", held(1)), ("src/b.hd", held(1))]),
+            shop([]),
+            shop([("src/b.hd", held(1))]),
+            # The manifest or a dependency, another way to write FILE, another
+            # compiler and another std.
+            Basis { ...basis.clone(), inputs: held(3) },
+            Basis { ...basis.clone(), shown: "./a.hd" },
+            Basis { ...basis.clone(), toolchain: held(4) },
+        ]
+        for other in &others:
+            assert(key(other) != key(&basis))
+        # Not a file that the result is not made of.
+        assert_equal(key(&shop([("src/a.hd", held(1)), ("tests/t.hd", held(9))])), key(&basis))
+        texts := { "src/a.hd": held(9) }
+        assert_equal(key(&basis.with_texts(&texts)), key(&others[0]))
+        assert(basis.place(stable("other"), fn(_file): true).key != key(&basis))

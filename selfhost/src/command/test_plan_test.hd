@@ -6,6 +6,7 @@ use pkg.host.Launcher
 use std.fs.FsRead
 use std.host.Env
 use std.path.Path
+use pkg.command.basis.Basis
 use pkg.command.compile.put_text
 use pkg.command.denied.Needs
 use pkg.command.loaded.Package
@@ -17,6 +18,8 @@ use pkg.diag.record.{Edit, Fix, error}
 use pkg.types.wire.{Writer, reader, writer}
 use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
 use std.host.ScriptedEnv
+
+let NO_HASH: Hash128 = Hash128 { lo: 0, hi: 0 }
 
 let FENCE: string = "## ```hd\n## v()\n## ```\n"
 
@@ -32,7 +35,8 @@ fn unit(file: string? = .None, member: string? = .None) -> Unit:
     }
     program := Loaded { files: 0, executables: [Runnable { name: "w", file: "src/main.hd" }] }
     package := Package { number: 0, files, program }
-    Unit { number: 0, root: "/w", file, member, package: .Some(package) }
+    basis := Basis { toolchain: NO_HASH, hd: NO_HASH, inputs: NO_HASH, files: [] }
+    Unit { number: 0, basis: .Some(basis), root: "/w", file, member, package: .Some(package) }
 
 fn disk!() -> *mut MemoryFs:
     disk := MemoryFs::new()
@@ -92,8 +96,6 @@ fn put_made(w: &mut Writer, made: &Made) -> void:
         w.len(program.modules.len())
         for module in &program.modules:
             put_program(w, module)
-
-let NO_HASH: Hash128 = Hash128 { lo: 0, hi: 0 }
 
 fn at(file: string, line: u64, message: string = "wrong") -> Report:
     line := Option.Some(line)
@@ -174,7 +176,8 @@ fn ran!(
     made: Made,
     of: Unit = unit(),
     filter: string? = .None,
-    kept: List[u8] = [],
+    kept: *mut Map[Hash128, List[u8]] = box({}),
+    there: bool = true,
     on: (*mut MemoryFs)? = .None,
 ) -> Did:
     files := match on:
@@ -188,19 +191,25 @@ fn ran!(
         kind := r.str()
         jobs.push(kind)
         match kind:
+            "found" =>
+                w.len(r.count())
+                _ := r.hash()
+                key := r.hash()
+                w.u8(if kept.contains_key(&key): 1 else: 0)
+                for bytes in kept.get(&key):
+                    w.blob(bytes)
+            "keep" =>
+                _ := (r.count(), r.hash())
+                key := r.hash()
+                _ := (r.u8(), r.u8(), r.u64())
+                kept[key] = r.blob()
+            "test kept" =>
+                w.u8(if there: 1 else: 0)
             "test build" =>
-                write_reports(&mut w, &[])
-                if kept.is_empty():
-                    w.u8(2)
-                    w.len(FLAGS.len())
-                    for (file, flags) in &FLAGS:
-                        w.str(file)
-                        w.u8(flags)
-                else:
-                    w.u8(1)
-                    w.blob(&[])
-                    write_reports(&mut w, &[])
-                    w.bytes.extend(kept.clone())
+                w.len(FLAGS.len())
+                for (file, flags) in &FLAGS:
+                    w.str(file)
+                    w.u8(flags)
             "test programs" =>
                 _ := r.u32()
                 let mut r = reader(r.blob())
@@ -238,7 +247,7 @@ fn shown(case: &Case) -> string:
 
 it("a run builds the doc tests, and leaves out what has no test"):
     let did = ran!(made())
-    assert_equal(did.jobs, ["test build", "test programs", "test keep"])
+    assert_equal(did.jobs, ["found", "test build", "test programs", "test keep", "keep"])
     assert_equal(
         did.wanted,
         [
@@ -305,7 +314,7 @@ it("a change of a file changes the records of the programs that read it"):
 it("a report is told once, at the source that its program came from"):
     did := ran!(made(failed=true), of=unit(member=.Some("m")))
     assert(did.plan.is_none())
-    assert_equal(did.jobs, ["test build", "test programs"])
+    assert_equal(did.jobs, ["found", "test build", "test programs"])
     assert_equal(
         [for r in &did.reports => (r.place.file, r.place.line, r.place.column, r.fixes.len())],
         [(.Some("m/lib/a.hd"), .Some(3), .Some(3), 1), (.Some("m/lib/a.hd"), .Some(2), .None, 0)],
@@ -316,17 +325,26 @@ it("a line that includes no file stops the run"):
     files := disk!()
     files.write_text!(Path("/w/lib/b.hd"), "## @include(\"no.md\")\nfn f(): pass\n").unwrap()
     did := ran!(made(), on=.Some(files))
-    assert_equal(did.jobs, ["test build"])
+    assert_equal(did.jobs, ["found", "test build"])
     assert_equal(did.reports[0].place.file, .Some("lib/b.hd"))
 
+# How many sources each program of `plan` is made of.
+fn sources(plan: &Plan) -> List[usize]:
+    [for record in &plan.records => record.sources.len()]
+
 it("a plan that an earlier run kept is taken as it is"):
-    let mut w = writer()
-    kept := Planned {
-        programs: [Program { name: "x", doc: .Some("d") }],
-        records: [Record { id: "r" }],
-    }
-    put_planned(&mut w, &kept)
-    did := ran!(made(), kept=w.bytes)
-    assert_equal(did.jobs, ["test build"])
-    plan := did.plan.unwrap()
-    assert_equal((plan.programs[0].name, plan.records[0].id), ("x", "r"))
+    kept := box({})
+    files := disk!()
+    built := ran!(made(), kept=kept, on=.Some(files))
+    did := ran!(made(b=9), kept=kept, on=.Some(files))
+    assert_equal(did.jobs, ["found", "test kept"])
+    let (plan, before) = (did.plan.unwrap(), built.plan.unwrap())
+    assert_equal(plan.cases.map(shown), before.cases.map(shown))
+    assert_equal(sources(&plan), sources(&before))
+    assert_equal(plan.doc(3).unwrap().path, "tests/\$doc1.hd")
+    # The cache removed its programs, or the documentation includes another text.
+    assert_equal(ran!(made(), kept=kept, there=false).jobs.len(), 6)
+    files.write_text!(Path("/w/g.md"), "```hd\nw()\n```\n").unwrap()
+    assert_equal(ran!(made(), kept=kept, on=.Some(files)).jobs.len(), 5)
+    # Another filter is another build.
+    assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "test build")

@@ -7,14 +7,11 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_cache::{CacheStore, DeferredStore};
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Host, Output, Reuse};
 use hd_project::SourceSet as _;
 
-use crate::doc_include::Trace;
-use crate::kept::{self, Holds};
 use crate::report::{self, Diag};
 use crate::{Wall, asked, disk, doc_job, executor, test_cmd};
 
@@ -24,15 +21,10 @@ static CHECK: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 /// A program to check.
 struct Target {
     program: disk::Program,
-    scopes: Vec<Scope>,
+    /// The files that each of its checks covers.
+    scopes: Vec<disk::DiskSources>,
     /// What its roles share, once other targets have filled their own.
     reuse: Reuse,
-}
-
-/// The files that a check covers, and the key of its report.
-struct Scope {
-    sources: disk::DiskSources,
-    key: Option<hd_driver::ResultKey>,
 }
 
 /// One check of a scope (`Role` of `check_jobs.hd`).
@@ -48,17 +40,12 @@ struct Role {
 }
 
 impl Target {
-    fn new(program: disk::Program, scopes: Vec<(Hash128, Vec<String>)>) -> Target {
-        // The report is hd's words, which its program may change.
-        let scope = |(tag, without): (Hash128, Vec<String>)| {
+    fn new(program: disk::Program, scopes: Vec<Vec<String>>) -> Target {
+        let scope = |without: Vec<String>| {
             let without: hd_base::HashSet<String> = without.into_iter().collect();
             let mut sources = program.sources.clone();
             sources.retain(|path| !without.contains(path));
-            let mut job = hd_base::StableHasher::new("check-report");
-            job.hash(tag);
-            job.hash(hd_base::hash128(hd_stages::HD));
-            let key = program.key(&sources, job);
-            Scope { sources, key }
+            sources
         };
         Target {
             scopes: scopes.into_iter().map(scope).collect(),
@@ -68,21 +55,20 @@ impl Target {
     }
 }
 
-/// `check`: what the cache has of the targets that the job names, with the
-/// texts that it holds in place of what is on disk.
+/// `check`: holds the targets that the job names, with the texts that it has in
+/// place of what is on disk, and says the flags of the files of each that is
+/// documented.
 pub(crate) fn targets(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let named: Vec<_> = (0..r.count())
         .map(|_| {
             let number = asked::number(r);
-            let scopes = (0..r.count()).map(|_| (r.hash(), strings(r)));
+            let scopes = (0..r.count()).map(|_| strings(r));
             (number, scopes.collect::<Vec<_>>(), r.u8() == 1)
         })
         .collect();
     let written: Vec<(&str, &str)> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
     asked::whole(r)?;
-    // The check before may have entries that this one reads.
-    crate::join_publishing();
-    let store = DeferredStore::new(crate::disk_store());
+    let store = crate::last_store();
     let mut out = Writer::default();
     out.len_of(&named);
     let mut targets = Vec::with_capacity(named.len());
@@ -92,7 +78,11 @@ pub(crate) fn targets(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             program.sources.set_text(listed, text);
         }
         let target = Target::new(program, scopes);
-        kept(&target, documented, &store, &mut out);
+        let all = target.scopes.last().filter(|_| documented);
+        let flags = all.map_or_else(Vec::new, |sources| {
+            hd_driver::source_flags(&target.program.package, sources, &store)
+        });
+        test_cmd::put_flags(&mut out, &flags);
         targets.push(target);
     }
     crate::publish_last(store);
@@ -106,34 +96,6 @@ fn held() -> std::sync::MutexGuard<'static, Vec<Target>> {
 
 fn strings(r: &mut Reader<'_>) -> Vec<String> {
     (0..r.count()).map(|_| r.str().to_owned()).collect()
-}
-
-/// What `store` has of `target`: the report of its last scope that has one, and
-/// unless that is its last the flags of its files, when the check is
-/// `documented`.
-///
-/// cost: one lookup for a check whose inputs an earlier one had, before any
-/// file is read.
-fn kept(target: &Target, documented: bool, store: &dyn CacheStore, out: &mut Writer) {
-    let report = target.scopes.iter().enumerate().rev().find_map(|(i, s)| {
-        let report = kept::read(&target.program, s.key, Holds::Report, store)?;
-        Some((i, report))
-    });
-    let last = target.scopes.last().filter(|_| {
-        documented
-            && report
-                .as_ref()
-                .is_none_or(|(i, _)| i + 1 < target.scopes.len())
-    });
-    out.u8(u8::from(report.is_some()));
-    if let Some((scope, report)) = report {
-        out.u32(place(scope));
-        out.bytes.extend(report);
-    }
-    let flags = last.map_or_else(Vec::new, |scope| {
-        hd_driver::source_flags(&target.program.package, &scope.sources, store)
-    });
-    test_cmd::put_flags(out, &flags);
 }
 
 fn place(at: usize) -> u32 {
@@ -183,34 +145,10 @@ fn role(r: &mut Reader<'_>) -> Role {
     }
 }
 
-/// `check keep`: keeps the reports that the program made.
-pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let store = crate::last_store();
-    let targets = held();
-    for _ in 0..r.count() {
-        let (target, scope) = (r.u32() as usize, r.u32() as usize);
-        let trace = Trace::read(r);
-        let report = r.blob();
-        let target = targets.get(target).ok_or("internal: no such check")?;
-        let key = target.scopes.get(scope).and_then(|scope| scope.key);
-        kept::write(
-            &target.program,
-            key,
-            Holds::Report,
-            &store,
-            Some(&trace),
-            report,
-        );
-    }
-    crate::publish_last(store);
-    asked::whole(r)?;
-    Ok(Vec::new())
-}
-
 /// Runs one role: what it found, as `Ran` of `check_jobs.hd` is read.
 fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reuse>) -> Vec<u8> {
     let clock = Wall(Instant::now());
-    let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope].sources);
+    let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope]);
     for (path, text) in &role.docs {
         sources.to_mut().add_synthetic(path, text);
     }
@@ -459,7 +397,7 @@ fn schedule_members<Work: Send>(
 mod tests {
     use std::path::Path;
 
-    use hd_testkit::{CountingStore, Scratch};
+    use hd_testkit::Scratch;
 
     use super::*;
 
@@ -480,7 +418,7 @@ mod tests {
     fn target(program: disk::Program) -> Target {
         let listed = program.sources.list().into_iter().map(|entry| entry.path);
         let tests = listed.filter(|path| path.starts_with("tests/")).collect();
-        Target::new(program, vec![(Hash128(1), tests), (Hash128(2), Vec::new())])
+        Target::new(program, vec![tests, Vec::new()])
     }
 
     fn role(target: usize, scope: usize, lints: bool) -> Role {
@@ -494,95 +432,6 @@ mod tests {
             texts: lints,
             links: false,
         }
-    }
-
-    /// Whether `store` has the report of `target`, and the lookups that said so.
-    /// A check without one runs, and its report is kept.
-    fn check(target: Target, store: &CountingStore) -> (bool, usize) {
-        store.reset();
-        let mut out = Writer::default();
-        kept(&target, false, store, &mut out);
-        let (there, gets) = (out.bytes[0] == 1, store.gets());
-        if !there {
-            let targets = [target];
-            let roles = vec![role(0, 0, false), role(0, 1, false)];
-            let found = ran(&targets, roles, store, None);
-            assert_eq!(found.len(), 2);
-            let [target] = targets;
-            let trace = Trace::default();
-            let key = target.scopes[1].key;
-            let kind = Holds::Report;
-            kept::write(&target.program, key, kind, store, Some(&trace), b"told");
-        }
-        (there, gets)
-    }
-
-    /// Cost Model (#1510): a warm `hd check` of a package or a file takes the
-    /// report that an earlier one kept with one cache lookup. An edit, an added
-    /// file, a removed file and a manifest edit each miss.
-    #[test]
-    fn a_kept_report_is_one_lookup_and_each_change_misses() {
-        let dir = scratch("check-kept-report");
-        let root = dir.join("p");
-        let manifest = "[package]\nname = \"shop\"\n";
-        write(&root, "hd.toml", manifest);
-        write(&root, "src/lib.hd", "pub fn v() -> i32: 1\n");
-        write(&root, "tests/a.hd", "use shop.v\nit(\"one\"): _ := v()\n");
-        let store = CountingStore::default();
-        let run = |change: &str| {
-            let load = || target(disk::load_package(&root).expect("package"));
-            assert!(!check(load(), &store).0, "{change} misses");
-            assert_eq!(check(load(), &store), (true, 1), "after {change}");
-        };
-        run("nothing");
-        write(&root, "src/lib.hd", "pub fn v() -> i32: 2\n");
-        run("an edit");
-        write(&root, "src/b.hd", "pub fn w() -> i32: 2\n");
-        run("an added file");
-        std::fs::remove_file(root.join("src/b.hd")).expect("remove");
-        write(&root, "src/lib.hd", "pub fn v() -> i32: 3\n");
-        run("a removed file");
-        write(
-            &root,
-            "hd.toml",
-            &format!("{manifest}version = \"0.1.0\"\n"),
-        );
-        run("a manifest edit");
-
-        let file = dir.join("alone.hd");
-        std::fs::write(&file, "pub fn main() -> void: pass\n").expect("file");
-        let alone = |path: &Path| target(disk::load_file(path).expect("file"));
-        assert!(!check(alone(&file), &store).0);
-        assert_eq!(check(alone(&file), &store), (true, 1));
-        // The report names the file as the command line does.
-        let spelled = dir.join(".").join("alone.hd");
-        assert!(!check(alone(&spelled), &store).0);
-    }
-
-    /// A report that includes a file is there while the file is as it was.
-    #[test]
-    fn a_kept_report_holds_while_what_it_includes_does() {
-        let dir = scratch("check-include");
-        write(&dir, "hd.toml", "[package]\nname = \"shop\"\n");
-        write(&dir, "src/lib.hd", "pub fn v() -> i32: 1\n");
-        write(&dir, "g.md", "one");
-        let target = target(disk::load_package(&dir).expect("package"));
-        let store = CountingStore::default();
-        let guide = hd_run::canonicalize(dir.join("g.md")).expect("a file");
-        let mut row = Writer::default();
-        row.len_of(&[()]);
-        row.str("g.md");
-        row.str(&guide.to_string_lossy());
-        row.hash(hd_project::content_stamp(b"one"));
-        let (program, key) = (&target.program, target.scopes[1].key);
-        let trace = Trace::read(&mut Reader::new(&row.bytes));
-        kept::write(program, key, Holds::Report, &store, Some(&trace), b"told");
-        let there = || kept::read(program, key, Holds::Report, &store).is_some();
-        assert!(there());
-        write(&dir, "g.md", "two");
-        assert!(!there());
-        write(&dir, "g.md", "one");
-        assert!(there());
     }
 
     /// Scheduling leaves the same cache entries and results, at every number of

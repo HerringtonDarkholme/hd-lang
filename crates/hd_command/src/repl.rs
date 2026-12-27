@@ -200,6 +200,9 @@ impl Desk {
         let (io, cap) = (given.io, given.journal_cap);
         let (jobs, asked) = mpsc::channel::<Asked>();
         let (start, started) = mpsc::channel();
+        // The session has a store of its own, and one of them at a time writes
+        // the record of the run.
+        crate::join_publishing();
         let thread = std::thread::Builder::new()
             .name("hd-repl".into())
             .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))

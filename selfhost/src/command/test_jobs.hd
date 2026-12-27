@@ -5,9 +5,10 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `tests` | how to build ([`hold!`]), and the packages, each a [`Unit`] | the path of the program `hd` |
-## | `test build` | a package's number | [`Found`] |
+## | `test kept` | a package's number, where its programs are kept, and the [`Wanted`] that they were built from | whether they are there |
+## | `test build` | a package's number | the [`Flags`] of its files |
 ## | `test programs` | the same, and a [`Wanted`] | what each program is ([`Made`]) |
-## | `test keep` | the same, the reports and the plan ([`put_planned`]) | nothing: the compiler keeps them for the next run |
+## | `test keep` | the same number, and where to keep the programs that were built | nothing: their cases run next |
 ## | `test run` | a [`Run`] | nothing: the cases run while `hd` goes on |
 ## | `tested` | | the [`Event`]s since the last one, at least one |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
@@ -16,9 +17,10 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
 ## has every event that waits, so many short cases take few jobs.
+use pkg.command.basis.{Basis, Place, put_maybe, put_place}
 use pkg.command.compile.{Builds, Providers, asked, job, put_engine, put_providers, put_text}
 use pkg.command.denied.Needs
-use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags}
+use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Package
 use pkg.command.words.Cap
@@ -27,7 +29,7 @@ use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
-use pkg.types.wire.{Reader, Writer, reader}
+use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.FsRead
 
 ## What a command line names, and how its test programs are built.
@@ -44,6 +46,8 @@ pub struct Unit:
     ## Its program, as the compiler numbered it, which has that number until
     ## the next one is built.
     pub number: u64
+    ## None when nothing is kept of it.
+    pub basis: Basis? = .None
     pub root: string
     ## FILE, as the package lists it.
     pub file: string? = .None
@@ -55,6 +59,8 @@ pub struct Unit:
     ## The grants of its tests and its tasks: its production and development
     ## tables.
     pub grants: List[(string, Grant)] = []
+    ## What is wrong with its manifest.
+    pub problems: List[Report] = []
     ## Its package; none for a file of its own.
     pub package: Package? = .None
 
@@ -74,16 +80,6 @@ impl Unit:
     ## A file below the package's directory, as reports show it.
     pub fn shown(&self, below: string) -> string:
         self.member.map_or(below, fn(member): "$member/$below")
-
-## What a build of a package found before it builds anything.
-pub enum Found:
-    ## The package cannot be built.
-    Stopped
-    ## What a run of the same inputs kept: its [`Wanted`], its reports and its
-    ## plan.
-    Kept(wanted: List[u8], reports: List[Report], planned: Planned)
-    ## The flags of its files.
-    Files(files: List[Flags])
 
 ## What a run builds.
 pub struct Wanted:
@@ -314,28 +310,25 @@ pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[string, string
         w.str(unit.root)
         put_text(&mut w, unit.file)
         put_text(&mut w, unit.member)
-        put_flag(&mut w, unit.alone)
         w.len(unit.grants.len())
         for (key, grant) in &unit.grants:
             put_grant(&mut w, key, grant)
     asked!(w, fn(r): r.str())
 
-## What is known of the tests of the package `unit` before a build, and the
-## reports of its manifest.
-pub fn find!(unit: u32) -> Result[(List[Report], Found), string] $ Launcher:
+## Has the compiler take the programs that an earlier run kept at `place`, which
+## it built from `wanted`; says whether they are there.
+pub fn taken!(unit: u32, place: &Place, wanted: &List[u8]) -> Result[bool, string] $ Launcher:
+    let mut w = job("test kept")
+    w.u32(unit)
+    put_place(&mut w, place)
+    w.blob(wanted)
+    asked!(w, flag)
+
+## The flags of the files of the package `unit`, which is built next.
+pub fn begin!(unit: u32) -> Result[List[Flags], string] $ Launcher:
     let mut w = job("test build")
     w.u32(unit)
-    asked!(w, fn(r):
-        problems := read_reports(r)
-        found := match r.u8():
-            0 => Found.Stopped
-            1 =>
-                wanted := r.blob()
-                reports := read_reports(r)
-                .Kept(wanted, reports, planned(r))
-            _ => .Files([for _ in 0..r.count() => read_flags(r)])
-        (problems, found)
-    )
+    asked!(w, fn(r): [for _ in 0..r.count() => read_flags(r)])
 
 ## Builds the programs of `wanted`, which [`put_wanted`] wrote.
 pub fn make!(unit: u32, wanted: &List[u8]) -> Result[Made, string] $ Launcher:
@@ -351,20 +344,40 @@ fn hashed(r: &mut Reader) -> (string, Hash128):
     file := r.str()
     (file, r.hash())
 
-## Keeps the plan of the programs that were just built, whose cases run next.
-## `reads` is what the documentation of the package includes.
-pub fn keep!(
-    unit: u32,
-    reads: &List[Read],
-    reports: &List[Report],
-    planned: &Planned,
-) -> Result[void, string] $ Launcher:
+## Has the compiler hold the programs that were just built, whose cases run
+## next, and keep them at `place`.
+pub fn hold_built!(unit: u32, place: &(Place?)) -> Result[void, string] $ Launcher:
     let mut w = job("test keep")
     w.u32(unit)
-    put_reads(&mut w, reads)
-    write_reports(&mut w, reports)
-    put_planned(&mut w, planned)
+    put_maybe(&mut w, place)
     asked!(w, fn(_r): ())
+
+## What a run keeps of the tests of a package beside its programs.
+pub struct Tested:
+    ## What the documentation of the package includes.
+    pub reads: List[Read]
+    ## The bytes of its [`Wanted`].
+    pub wanted: List[u8]
+    pub reports: List[Report]
+    pub planned: Planned
+
+impl Tested:
+    pub fn bytes(&self) -> List[u8]:
+        let mut w = writer()
+        put_reads(&mut w, &self.reads)
+        w.blob(&self.wanted)
+        write_reports(&mut w, &self.reports)
+        put_planned(&mut w, &self.planned)
+        w.bytes
+
+## What `bytes` hold; none when they do not read.
+pub fn tested(bytes: List[u8]) -> Tested?:
+    let mut r = reader(bytes)
+    reads := read_reads(&mut r)
+    wanted := r.blob()
+    reports := read_reports(&mut r)
+    planned := planned(&mut r)
+    if r.ok() && r.at_end(): .Some(Tested { reads, wanted, reports, planned }) else: .None
 
 pub fn put_wanted(w: &mut Writer, wanted: &Wanted) -> void:
     put_texts(w, &wanted.without)

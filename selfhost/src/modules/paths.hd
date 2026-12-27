@@ -136,6 +136,20 @@ pub fn role_of(file: string) -> Role:
         _ =>
             if file == "src/main.hd": .Exe else if file.ends_with("_test.hd"): .Test else: .Lib
 
+## Whether a file of a package belongs to the program whose entry is the file
+## `entry`: the library, the executables and `entry` (`cli.check.default`,
+## `module.test.code`). Test code and the other tasks are no part of a program
+## that `hd run` or `hd build` builds. A task's program also has the shared task
+## modules, its own copy of them (`cli.task.shared-copy`); no other program does
+## (`cli.task.not-shipped`).
+pub fn in_program(entry: string, file: string) -> bool:
+    match role_of(file):
+        _ if file == entry => true
+        .Lib => true
+        .Exe => true
+        .Test => false
+        .Task => role_of(entry) == .Task && root_of(file)._1.contains("/")
+
 ## The segments of a library file's module path that a source spells; none
 ## for a file that has no module path of its own.
 pub fn written_segments(file: string) -> List[string]:

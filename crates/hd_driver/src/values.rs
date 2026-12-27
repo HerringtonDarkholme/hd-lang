@@ -1,4 +1,4 @@
-//! The value of a [`crate::ResultKey`], at any size. An entry of the
+//! The value at a [`CachePlace`], at any size. An entry of the
 //! compiled cache holds at most [`hd_cache::MAX_ENTRY`] bytes, and a store
 //! leaves a larger one out, so a large value is stored in parts, each under
 //! a key made from its bytes, as restic and Borg store a large file. Parts
@@ -23,17 +23,40 @@ const PARTS: u16 = 2;
 /// Where a value is: its entry's kind, and the build and key that the
 /// entry's header repeats.
 #[derive(Clone, Copy)]
-pub(crate) struct Place {
-    pub(crate) kind: EntryKind,
-    pub(crate) toolchain: Hash128,
-    pub(crate) key: Hash128,
+pub struct CachePlace {
+    kind: EntryKind,
+    toolchain: Hash128,
+    key: Hash128,
 }
 
-impl Place {
+impl CachePlace {
+    /// The place `key` of the build `toolchain`. A `program` is a `link`
+    /// entry, as the module it is made from, so the store lets it go once
+    /// later builds replaced it.
+    #[must_use]
+    pub fn new(toolchain: Hash128, key: Hash128, program: bool) -> CachePlace {
+        let kind = if program {
+            EntryKind::Link
+        } else {
+            EntryKind::Depfiles
+        };
+        CachePlace {
+            kind,
+            toolchain,
+            key,
+        }
+    }
+
+    #[must_use]
+    pub fn key(self) -> Hash128 {
+        self.key
+    }
+
     /// The value here, or `None` when it or a part of it is gone.
     ///
     /// cost: one lookup, and one more per [`PART`] bytes of a larger value.
-    pub(crate) fn read(self, store: &dyn CacheStore) -> Option<Vec<u8>> {
+    #[must_use]
+    pub fn read(self, store: &dyn CacheStore) -> Option<Vec<u8>> {
         let (what, mut value) = self.entry(store)?;
         match what {
             VALUE => Some(value),
@@ -70,7 +93,7 @@ impl Place {
     }
 
     /// Stores `value` here.
-    pub(crate) fn write(self, store: &dyn CacheStore, value: &[u8]) {
+    pub fn write(self, store: &dyn CacheStore, value: &[u8]) {
         self.write_by(store, value, PART);
     }
 
@@ -99,11 +122,11 @@ impl Place {
 
 #[cfg(test)]
 mod tests {
-    use super::{EntryKind, Place};
+    use super::{CachePlace, EntryKind};
     use hd_base::Hash128;
     use hd_cache::MemoryStore;
 
-    const AT: Place = Place {
+    const AT: CachePlace = CachePlace {
         kind: EntryKind::Link,
         toolchain: Hash128(1),
         key: Hash128(2),
@@ -141,7 +164,7 @@ mod tests {
         store.drain_new();
         let mut edited = value(100);
         edited[55] = 0;
-        let after = Place {
+        let after = CachePlace {
             key: Hash128(3),
             ..AT
         };
@@ -170,7 +193,7 @@ mod tests {
             }
             assert_eq!(AT.read(&store), None);
         }
-        let other = Place {
+        let other = CachePlace {
             toolchain: Hash128(9),
             ..AT
         };

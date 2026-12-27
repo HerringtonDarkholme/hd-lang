@@ -99,7 +99,7 @@ static CHECKED: Mutex<Option<disk::Program>> = Mutex::new(None);
 /// Checks `program`, or std, as `hd check` does: its reports, and if none is an
 /// error what the pages need ([`material`]).
 pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, String> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
+    let store = crate::last_store();
     let mut out = Writer::default();
     let (diags, output) = if let Some(program) = &mut program {
         // No test is documented, and no task.
@@ -243,8 +243,6 @@ fn package(
 /// name in them refers to. It gives the module of each program, and that
 /// answer (`selfhost/src/ide/wire.hd`).
 pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
-    // This run reads what that one compiled.
-    crate::join_publishing();
     let mut program = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
     let mut alone = MemorySources::default();
     let std;
@@ -264,7 +262,7 @@ pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
             std = stdlib::library()?;
             (&alone, "stddoc", Packages::default())
         };
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
+    let store = crate::last_store();
     let clock = Wall(Instant::now());
     let host = Host {
         std,
