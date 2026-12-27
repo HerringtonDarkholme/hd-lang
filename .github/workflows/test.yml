@@ -155,7 +155,7 @@ jobs:
               done
             done
           fi
-          bash scripts/ci-todo.sh "$EVENT" "$REF" "$RUNNER_TEMP/scope" "$jobs" | tee -a "$GITHUB_OUTPUT"
+          bash scripts/ci-todo.sh "$EVENT" "$RUNNER_TEMP/scope" "$jobs" | tee -a "$GITHUB_OUTPUT"
 
   # JS lint and format, beside Build: they need no compiler, and every
   # job that runs tests needs this one, so a run they fail stops after
@@ -224,7 +224,8 @@ jobs:
       # next seven hours built from nothing, 109 to 290 s. main and
       # lane/batch each save them at most twice a day, since the repository's
       # caches have 10 GB together. main's serve every branch; lane/batch keeps
-      # its own because main can go hours without a landing.
+      # its own, since main can go hours without a landing, and then runs none
+      # of the jobs that lane/batch passed.
       - name: Name the stages' compiled objects
         id: objects
         shell: bash
