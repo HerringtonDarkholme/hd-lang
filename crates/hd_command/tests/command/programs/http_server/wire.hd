@@ -12,7 +12,7 @@ use std.http.{
 }
 use std.io.{BufReader, IoError, Read, Write}
 use std.net.{Net, TcpStream, connect}
-use std.process.{Command, Process}
+use std.process.{Command, Process, Stdio}
 use std.task.join
 use std.time.{Clock, ms, s, sleep}
 
@@ -271,11 +271,22 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
     say("work", &next.get!("/work"))
     say("after the work", &admitted!(&mut next, "/"))
 
-    # A stop drains for its bound, then answers what still runs.
+    # A stop drains for its bound, then answers what still runs. The shell that
+    # sends it is up before the request, whose deadline a slow start would pass.
+    let mut stop = Command::new("sh")
+        .args(["-c", "pid=\$(cat pid); echo up; read -r _; kill -TERM \$pid"])
+        .input(Stdio.Piped)
+        .stdout(Stdio.Piped)
+        .spawn!()
+        .expect("a shell")
+    let mut up = BufReader::new(stop.take_stdout().expect("its output"))
+    _ := up.read_line!().expect("a shell that is up")
+    let mut go = stop.take_stdin().expect("its input")
     next.send!("GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
     sleep!(ms(20))
-    _ := Command::new("sh").args(["-c", "kill -TERM \$(cat pid)"]).run!().expect("a signal")
+    go.write!("\n".to_utf8()).expect("a shell that reads")
     say("stop", &Reply { ...next.reply!(), body: "" })
+    _ := stop.wait!().expect("a signal")
 
 fn listen!() -> string $ Clock + HttpServer:
     limits := ServerLimits {
