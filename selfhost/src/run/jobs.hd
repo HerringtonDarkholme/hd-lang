@@ -1,0 +1,156 @@
+## The jobs of the running program's host (`src/bin/run_stage.hd`), as
+## `crates/hd_run/src/grant.rs` writes them, little-endian (`pkg.types.wire`).
+## A job starts with its number. A text is its length and its bytes, a list its
+## length and its items, a path a list of numbers (`pkg.run.paths`), and a flag
+## a byte.
+##
+## | job | holds | answer |
+## | --- | --- | --- |
+## | [`NAMES`] | the flags of [`covers_name`], entries, names | a flag for each name |
+## | [`HOST`] | entries, a host, whether there is a port, and that | a flag |
+## | [`LISTEN`] | whether there is a limit and its entries, and whether there is a port variable and its text | [`listen`]'s |
+## | [`PLACE`] | whether by text, whether a last link is followed, entries, the directory, a path | [`place!`]'s |
+## | [`REFUSED`] | the same but for the entries | whether another path is shown, and that |
+## | [`REAL`] | whether by text, a path | the real path |
+## | [`CONSENT`] | what each name says, a trait's identity and its source paths | whether its provider may load, and why not |
+##
+## A job of paths asks the disk, and one of a server the system: `r` and a path
+## for its real path, `l` and a path for the target of the link there, each a
+## flag and the path, and `i` and a host for whether that is an IP address.
+##
+## Cost: the job in, its rule, and the answer out. Nothing stays between jobs.
+use pkg.host.Compiler
+use pkg.run.consent.Consent
+use pkg.run.grants.{ListenRefusal, covers_host, covers_name, listen}
+use pkg.run.paths.{Disk, place, refused, resolve}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+pub let NAMES: u8 = 1
+pub let HOST: u8 = 2
+pub let LISTEN: u8 = 3
+pub let PLACE: u8 = 4
+pub let REFUSED: u8 = 5
+pub let REAL: u8 = 6
+pub let CONSENT: u8 = 7
+
+## The answer to `job`, one of the table's.
+pub fn answer!(job: List[u8], host: *mut dyn Compiler) -> List[u8]:
+    let mut r = reader(job)
+    let mut w = writer()
+    kind := r.u8()
+    if kind == NAMES:
+        let (prefixes, folds) = (flag(&mut r), flag(&mut r))
+        entries := texts(&mut r)
+        for name in texts(&mut r):
+            put_flag(&mut w, covers_name(&entries, name, prefixes, folds))
+    else if kind == HOST:
+        entries := texts(&mut r)
+        host := r.str()
+        let port: u16? = if flag(&mut r): .Some(u16(r.u32())) else: .None
+        put_flag(&mut w, covers_host(&entries, host, port))
+    else if kind == LISTEN:
+        let entries: List[string]? = if flag(&mut r): .Some(texts(&mut r)) else: .None
+        let port: string? = if flag(&mut r): .Some(r.str()) else: .None
+        put_listen(&mut w, listen(entries, port, fn(name): is_ip(host, name)))
+    else if kind == PLACE:
+        let (by_text, follows) = (flag(&mut r), flag(&mut r))
+        entries := [for _ in 0..r.count() => path(&mut r)]
+        let (cwd, at) = (path(&mut r), path(&mut r))
+        match place!(disk(host), &entries, &cwd, &at, follows, by_text):
+            .Refused(follows) =>
+                w.u8(if follows: 0 else: 1)
+            .Under(entry, target) =>
+                w.u8(2)
+                w.len(entry)
+                put_path(&mut w, &target)
+    else if kind == REFUSED:
+        let (by_text, follows) = (flag(&mut r), flag(&mut r))
+        let (cwd, at) = (path(&mut r), path(&mut r))
+        shown := refused!(disk(host), &cwd, &at, follows, by_text)
+        put_flag(&mut w, shown.is_some())
+        for shown in shown:
+            put_path(&mut w, &shown)
+    else if kind == REAL:
+        by_text := flag(&mut r)
+        put_path(&mut w, &resolve!(disk(host), path(&mut r), by_text))
+    else if kind == CONSENT:
+        let mut consent = Consent::new()
+        for _ in 0..r.count():
+            name := r.str()
+            consent.say(name, flag(&mut r))
+        trait_name := r.str()
+        given := consent.given(trait_name, &texts(&mut r))
+        put_flag(&mut w, given.is_ok())
+        for why in given.err():
+            w.str(why)
+    else:
+        panic("no job $kind of a running program")
+    if !r.ok() || !r.at_end():
+        panic("a malformed job $kind of a running program")
+    w.bytes
+
+fn flag(r: &mut Reader) -> bool:
+    r.u8() != 0
+
+fn put_flag(w: &mut Writer, value: bool) -> void:
+    w.u8(if value: 1 else: 0)
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn path(r: &mut Reader) -> List[u32]:
+    n := r.count()
+    r.words(n)
+
+fn put_path(w: &mut Writer, path: &List[u32]) -> void:
+    w.len(path.len())
+    w.words(path)
+
+# 0 and the address, 1 and why there is none, or 2 for one that no entry covers.
+fn put_listen(w: &mut Writer, found: Result[(string, u16), ListenRefusal]) -> void:
+    match found:
+        .Ok((host, port)) =>
+            w.u8(0)
+            w.str(host)
+            w.u32(u32(port))
+        .Err(.Listen(address, message)) =>
+            w.u8(1)
+            w.str(address)
+            w.str(message)
+        .Err(.NotGranted(address)) =>
+            w.u8(2)
+            w.str(address)
+
+# The host's answer to `question`.
+fn asked(host: *mut dyn Compiler, question: &Writer) -> Reader:
+    let mut into = List::filled(host.ask(&question.bytes), u8(0))
+    host.answer(&mut into)
+    reader(into)
+
+fn is_ip(host: *mut dyn Compiler, name: string) -> bool:
+    let mut w = writer()
+    w.u8(0x69)
+    w.str(name)
+    flag(&mut asked(host, &w))
+
+# The disk that the host sees.
+struct Asked:
+    host: *mut dyn Compiler
+
+fn disk(host: *mut dyn Compiler) -> *mut dyn Disk:
+    box(Asked { host })
+
+impl Asked:
+    fn path(&mut self, kind: u8, at: &List[u32]) -> List[u32]?:
+        let mut w = writer()
+        w.u8(kind)
+        put_path(&mut w, at)
+        let mut r = asked(self.host, &w)
+        if flag(&mut r): .Some(path(&mut r)) else: .None
+
+impl Disk for Asked:
+    fn real!(&mut self, path: &List[u32]) -> List[u32]?:
+        self.path(0x72, path)
+
+    fn target!(&mut self, path: &List[u32]) -> List[u32]?:
+        self.path(0x6C, path)

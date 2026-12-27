@@ -176,6 +176,7 @@ fn guarded(contract: &Contract) -> Vec<u8> {
 
 /// A run whose app says of each source path whether it consents.
 fn setup_with(says: &[(&str, bool)]) -> HostSetup {
+    hd_testkit::install_rules();
     let consent = says.iter().map(|(path, yes)| ((*path).to_owned(), *yes));
     HostSetup {
         grants: Grants::with_consent(consent.collect()),

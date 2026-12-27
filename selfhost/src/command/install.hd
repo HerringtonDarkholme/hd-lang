@@ -28,7 +28,7 @@ use pkg.command.limits.real
 use pkg.command.loaded.{Installed, installed}
 use pkg.command.options.Options
 use pkg.command.places.here
-use pkg.command.providers.{Consent, Hosts, select}
+use pkg.command.providers.{Hosts, consent_of, select}
 use pkg.command.report.{Reporter, fail}
 use pkg.command.run.{Ready, start}
 use pkg.command.words.{Flag, Flags, Words}
@@ -431,12 +431,12 @@ fn compiled!(
         module := unless_reported(&made._0, made._1, reporter)?
         for refusal in without_c(&module):
             return .Err(reporter.fail(refusal))
-        consent := Consent::new(&program.capabilities, &[])
+        consent := consent_of(&program.capabilities, &[])
         homes := Hosts.Packages(package.homes.clone())
         found := match select!(.Wasmtime, &module.contract, &module.tables, &homes, &consent):
             .Ok(found) => found
             .Err(report) => return .Err(reporter.stop(&[report]))
-        grants := unless_failed(real!(&program.capabilities, package.files.directory), reporter)?
+        grants := real!(&program.capabilities, package.files.directory)
         built.push(Built { name, module, grants, libraries: found.libraries })
     .Ok(built)
 

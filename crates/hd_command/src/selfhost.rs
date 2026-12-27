@@ -167,6 +167,15 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
+/// The rules of the user's program, whose module is in the binary too. The
+/// first access that a grant's entries limit starts them.
+static RULES: hd_stages::Rules = hd_stages::Rules::new(|| start_tool(Program::Run, hd_stages::RUN));
+
+/// Has a program that this process runs ask them.
+pub(crate) fn install_rules() {
+    hd_run::rules::install(|job, ask| RULES.answer(job, ask));
+}
+
 /// The image of `module`, that of `program` in this `hd`, which its first use
 /// makes.
 ///

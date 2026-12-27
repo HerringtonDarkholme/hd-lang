@@ -14,7 +14,7 @@ use pkg.command.loaded.{Package, alone, load, no_package}
 use pkg.command.node
 use pkg.command.options.{Options, options}
 use pkg.command.places.here
-use pkg.command.providers.{Consent, Hosts, select}
+use pkg.command.providers.{Hosts, consent_of, select}
 use pkg.command.resume.kept_in
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
 use pkg.deps.machine.Machine
@@ -72,7 +72,7 @@ pub fn start!(
             return reporter.fail("a durable run runs on wasmtime; add `--engine wasmtime`")
         if ready.module.image:
             return reporter.fail("a durable run runs a Wasm module, not a native artifact")
-    consent := Consent::new(&ready.table, &options.caps)
+    consent := consent_of(&ready.table, &options.caps)
     providers := match select!(engine, contract, &ready.module.tables, &ready.hosts, &consent):
         .Ok(providers) => providers
         .Err(report) => return reporter.stop(&[report])
@@ -115,16 +115,12 @@ pub fn start!(
 
 ## What the program may do. A path of `--cap` is relative to the directory that
 ## the program starts in, and one of a file of its own to that too.
-fn limits_of!(ready: &Ready, options: &Options) -> Result[Limits, string] $ Env + Launcher + Sys:
+fn limits_of!(ready: &Ready, options: &Options) -> Result[Limits, string] $ Env + FsRead + Sys:
     here := match ready.here:
         .Some(here) => here
         .None => "${here()?}"
-    limits!(
-        &ready.table,
-        ready.directory.unwrap_or(here),
-        &[for cap in &options.caps => (cap.key, cap.grant.clone())],
-        here,
-    )
+    caps := [for cap in &options.caps => (cap.key, cap.grant.clone())]
+    .Ok(limits!(&ready.table, ready.directory.unwrap_or(here), &caps, here))
 
 ## How a durable run says its id, before its program does anything.
 fn started_run(id: string, json: bool) -> string:

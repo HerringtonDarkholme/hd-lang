@@ -2,14 +2,14 @@
 ## `--cap` flags of the command limit together (Grant Precedence). The host
 ## checks each access against these limits.
 ##
-## Cost: one step for each grant, flag and scope, and one job of the launcher
-## for all the paths.
-use pkg.command.compile.{asked, job}
-use pkg.host.Launcher
+## Cost: one step for each grant, flag and scope, and the look for the real path
+## of each scope that is one.
+use pkg.command.real_paths.real_paths
 use pkg.project.manifest.Grant
 use pkg.types.wire.Writer
 use std.collections.Set
 use std.encoding.json.{Json, JsonObject}
+use std.fs.FsRead
 use std.host.{Env, Sys, temp_dir}
 use std.path.Path
 
@@ -39,7 +39,7 @@ pub fn limits!(
     directory: string,
     flags: &List[(string, Grant)],
     here: string,
-) -> Result[Limits, string] $ Env + Launcher + Sys:
+) -> Limits $ Env + FsRead + Sys:
     let mut of: Map[string, Limit] = {}
     for (key, grant) in table:
         old := of.get(&key).map(fn(old): old.clone())
@@ -58,8 +58,8 @@ pub fn limits!(
             (.Some(.Only(old)), .Only(more)) if !first => Limit.Only([old..., more...])
             (_, new) => new
     let mut limits = Limits { of }
-    limits.follow!()?
-    .Ok(limits)
+    limits.follow!()
+    limits
 
 fn limit(key: string, grant: &Grant, base: string) -> Limit $ Env + Sys:
     match grant:
@@ -74,25 +74,14 @@ fn limit(key: string, grant: &Grant, base: string) -> Limit $ Env + Sys:
                 )
             )
 
-## The real path of each of `paths`, as far as it exists
-## (`cli.cap.scope.path.resolved`).
-pub fn real_paths!(paths: &List[string]) -> Result[List[string], string] $ Launcher:
-    if paths.is_empty():
-        return .Ok([])
-    let mut w = job("paths")
-    w.len(paths.len())
-    for path in paths:
-        w.str(*path)
-    asked!(w, fn(r): [for _ in 0..r.count() => r.str()])
-
 ## The grants `table` of the package in `directory`, each path of which is the
 ## real one (`cli.install.path-scopes`).
 pub fn real!(
     table: &List[(string, Grant)],
     directory: string,
-) -> Result[List[(string, Grant)], string] $ Env + Launcher + Sys:
-    limits := limits!(table, directory, &[], directory)?
-    .Ok([for (key, _) in table => (key, limits.of.get(&key).map(fn(l): l.grant()).unwrap_or(.All))])
+) -> List[(string, Grant)] $ Env + FsRead + Sys:
+    limits := limits!(table, directory, &[], directory)
+    [for (key, _) in table => (key, limits.of.get(&key).map(fn(l): l.grant()).unwrap_or(.All))]
 
 impl Limit:
     fn grant(&self) -> Grant:
@@ -106,7 +95,7 @@ impl Limits:
         Limits {}
 
     # Has each path be the real one, so none leaves the directory that it names.
-    fn follow!(&mut self) -> Result[void, string] $ Launcher:
+    fn follow!(&mut self) -> void $ FsRead + Sys:
         let mut paths: List[string] = []
         # How many of them each trait has.
         let mut counts: List[(string, usize)] = []
@@ -116,12 +105,11 @@ impl Limits:
                     counts.push((*key, scopes.len()))
                     paths.extend(scopes.clone())
                 _ => ()
-        real := real_paths!(&paths)?
+        real := real_paths!(&paths)
         let at: usize = 0
         for (key, n) in counts:
             self.of[key] = Limit.Only(real.slice(at, at + n))
             at += n
-        .Ok(())
 
     ## What a test case may do beside: read the package's directory and its own
     ## temporary one, and write the latter, unless the grants say otherwise
@@ -168,9 +156,7 @@ impl Limits:
         .Object(fields)
 
 tests:
-    use pkg.command.machine.FakeLauncher
-    use pkg.command.testing.taken
-    use pkg.types.wire.reader
+    use std.fs.MemoryFs
     use std.host.{ScriptedEnv, ScriptedSys}
     use std.testing.it_each
 
@@ -185,19 +171,14 @@ tests:
                 _ => (*word, Grant.All)
         )
 
-    fn answered(job: List[u8]) -> Result[List[u8], string]:
-        let mut r = reader(job)
-        kind := r.str()
-        .Ok(taken(kind, &mut r).unwrap_or([]))
-
     ## Those of a package in `/w` and of flags in `/h`, as the host reads them.
     fn found!(table: string, flags: string) -> Limits:
         $.with(
             Env=ScriptedEnv::new({}),
-            Launcher=box(FakeLauncher { compiled: answered }),
+            FsRead=MemoryFs::new(),
             Sys=ScriptedSys::new({ "os": "linux" }),
         ):
-            limits!(&grants(table), "/w", &grants(flags), "/h").unwrap()
+            limits!(&grants(table), "/w", &grants(flags), "/h")
 
     it_each(
         "a deny wins, then the flags, then the table",
@@ -217,7 +198,7 @@ tests:
             (
                 "FsRead=../a,/b,temp Process=temp",
                 "FsWrite=out,./temp",
-                "{\"FsRead\":[\"/w/../a\",\"/b\",\"/tmp\"],\"FsWrite\":[\"/h/out\",\"/h/./temp\"],\"Process\":[\"temp\"]}",
+                "{\"FsRead\":[\"/a\",\"/b\",\"/tmp\"],\"FsWrite\":[\"/h/out\",\"/h/temp\"],\"Process\":[\"temp\"]}",
             ),
         ],
         body=fn!(row: (string, string, string)):

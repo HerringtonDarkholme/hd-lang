@@ -184,6 +184,7 @@ fn calls(held: &libloading::Library) -> u32 {
 /// Runs `init` with the library bound: its outcome and standard error.
 #[allow(unsafe_code)]
 fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
+    hd_testkit::install_rules();
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -300,6 +301,7 @@ fn run_wrapped(
     init: &[I<'_>],
     engine: &hd_run_wasmtime::Wrapped,
 ) -> (Outcome, String) {
+    hd_testkit::install_rules();
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),

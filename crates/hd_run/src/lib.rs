@@ -24,14 +24,14 @@ pub mod journal;
 #[cfg(any(unix, windows))]
 pub mod process_path;
 pub mod replay;
+pub mod rules;
 pub mod runs;
 #[cfg(any(unix, windows))]
 pub mod signals;
 pub mod stdio;
 
 pub use grant::{
-    Consent, Grants, Limit, ListenRefusal, PackageRefusal, SERVER_HOST, SERVER_PORT, env_notice,
-    lexical_path, refused_path, resolve_path,
+    Consent, Grants, Limit, ListenRefusal, Reach, env_notice, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
 pub use imports::{metadata_projection, module_exports, module_imports, sections_of};

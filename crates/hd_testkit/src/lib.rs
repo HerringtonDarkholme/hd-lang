@@ -28,7 +28,7 @@ pub mod programs;
 pub use hd_node as node;
 pub mod runner;
 pub mod stages;
-pub use hd_stages::testing::install_lexer;
+pub use hd_stages::testing::{install_lexer, install_rules};
 
 /// What the driver keeps of the file `text`.
 ///

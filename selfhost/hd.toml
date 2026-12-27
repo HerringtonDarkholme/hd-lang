@@ -69,6 +69,11 @@ module = "bin.diag_stage"
 name = "host_abi-stage"
 module = "bin.host_abi_stage"
 
+# The rules that the host of a running program asks: what its grants cover.
+[[executable]]
+name = "run-stage"
+module = "bin.run_stage"
+
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]
 name = "abi_model-stage"

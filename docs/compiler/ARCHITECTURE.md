@@ -119,6 +119,8 @@ Tools and front ends:
   files of the ABI model from it, and the generators of a package's
   JavaScript glue, Rust companion and C header, an hd program that
   `hd_stages` holds.
+- `selfhost/src/run`: the rules of a running program: what its grants
+  cover, an hd program that `hd_stages` holds and the hosts of `hd_run` ask.
 - `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
   language server behind `hd lsp` and the REPL's rules. The front stage
   answers the questions; the rest is an hd program that `hd_stages` holds.
