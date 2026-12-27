@@ -141,6 +141,7 @@ fn signature(cx: &Cx, i: usize) -> (u32, u32, u64):
 # The body instance `id` runs.
 fn selected_body(cx: &mut Cx, id: u32) -> Outcome[BodyRef?]:
     item := cx.out.table.item[usize(id)]
+    cx.take_copy(id)?
     let own = cx.out.bodies.get(&id).copied()
     if own.is_none():
         own = cx.out.supplied_body(cx.pool, item, cx.out.table.args[usize(id)])

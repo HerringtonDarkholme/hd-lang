@@ -25,7 +25,7 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.trace.Trace
 use pkg.mono.type_depth.closed_types
 use pkg.mono.value.Defaults
-use pkg.tir.body.Body
+use pkg.tir.body.{Body, S_EXCLUSIVE}
 use pkg.tir.builder.builder
 use pkg.tir.rechoose.Chosen
 use pkg.tir.tag.CALL_VALUE
@@ -76,6 +76,8 @@ pub struct Tables:
     ## What an earlier collection's scans asked for, by item, arguments and
     ## sub-body.
     pub traces: Map[(u32, u32, u32), *Trace] = {}
+    ## The same of an item's exclusive copy.
+    pub copy_traces: Map[(u32, u32, u32), *Trace] = {}
     ## Whether calls may run copies: by item, the parameters its exclusive
     ## copy relies on and those its promoted copy takes by value. Each copy
     ## runs the item's own body.
@@ -301,8 +303,9 @@ impl ProgramEnv for TableEnv:
     fn shape_body(&self, def: u32) -> *Body?:
         self.body(def)
 
-    fn trace(&self, def: u32, args: u32, sub: u32) -> (Held, *Trace)?:
-        trace := self.tables.traces.get(&(def, args, sub))?
+    fn trace(&self, def: u32, args: u32, sub: u32, copied: bool) -> (Held, *Trace)?:
+        traces := if copied: &self.tables.copy_traces else: &self.tables.traces
+        trace := traces.get(&(def, args, sub))?
         .Some((Held { body: box(Body { item: def, kind: 0 }) }, *trace))
 
     fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
@@ -323,7 +326,10 @@ impl ProgramEnv for TableEnv:
         self.tables.relies.get(&def).copied()
 
     fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> Held?:
-        .Some(Held { body: *self.tables.bodies.get(&def)? })
+        self.tables.relies.get(&def)?
+        let mut copy = Body::clone(*self.tables.bodies.get(&def)?)
+        copy.sub_flags[0] |= S_EXCLUSIVE
+        .Some(Held { body: box(copy) })
 
     fn promoted_body(
         &self,
